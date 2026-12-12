@@ -25,7 +25,8 @@ class Share(unittest.TestCase):
 
     def test_candidates(self):
         """후보: 숨김·제외 폴더는 빠지고, 비밀값 파일은 숨김이어도 보이되 표시가 붙어요."""
-        found, cut = share.candidates(self.folder)
+        found, cut, partial = share.candidates(self.folder)
+        self.assertFalse(partial)
         names = {e.rel: e.secret for e in found}
         self.assertFalse(cut)
         self.assertEqual(set(names), {"index.html", "css/tokens.css", "menu.txt", ".env", "server.pem",
@@ -86,6 +87,18 @@ class Share(unittest.TestCase):
         for name in ("photo.png", "data.bin", "big.txt"):
             self.assertIsNone(found[name], name)
             self.assertNotIn(name, opened)
+
+    def test_scan_budget(self):
+        """내용 검사 한도: 작은 파일부터 읽고, 한도를 넘으면 큰 파일은 건너뛰고 알려요."""
+        key = "password = 'hunter2hunter'\n"
+        (self.folder/"small.cfg").write_text(key, encoding="utf8")
+        (self.folder/"large.txt").write_text(key + "x"*5000, encoding="utf8")
+        with patch.object(share, "SCAN_BUDGET", 2000):
+            found, cut, partial = share.candidates(self.folder)
+        why = {e.rel: e.why for e in found}
+        self.assertEqual(why["small.cfg"], share.BY_CONTENT)
+        self.assertIsNone(why["large.txt"])
+        self.assertTrue(partial)
 
 
 if __name__ == "__main__":

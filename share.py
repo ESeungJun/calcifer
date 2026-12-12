@@ -24,8 +24,11 @@ TEXT_SUFFIXES = {
     ".xml", ".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue", ".svelte", ".py", ".rb", ".php",
     ".java", ".kt", ".swift", ".go", ".rs", ".c", ".h", ".cpp", ".cs", ".sh", ".bat", ".ps1", ".sql", ".gradle", ".plist",
 }
-SCAN_BYTES = 256*1024     # 파일마다 앞부분만
+SCAN_BYTES = 64*1024      # 파일마다 앞부분만
 SCAN_MAX_SIZE = 2*1024*1024  # 이보다 큰 파일은 읽지 않는다
+SCAN_BUDGET = 8*1024*1024    # 한 번에 읽는 양. 창이 바로 떠야 해서 작은 파일(설정 파일)부터 이만큼만 본다
+# 이 낱말이 하나도 없는 글은 정규식을 돌리지 않는다(대부분의 글이 여기서 끝난다)
+HINTS = ("private key", "sk-", "gh", "github_pat_", "akia", "aiza", "xox", "key", "secret", "passw", "token")
 SECRET_TEXT = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----"          # 개인 키
     r"|\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}"      # Anthropic·OpenAI 키
@@ -61,6 +64,9 @@ def secret_text(path, size):
             text = f.read(SCAN_BYTES).decode("utf8", "ignore")
     except OSError:
         return False
+    lower = text.lower()
+    if not any(h in lower for h in HINTS):
+        return False
     return bool(SECRET_TEXT.search(text))
 
 
@@ -75,8 +81,9 @@ def secret(rel):
 
 
 def candidates(folder):
-    """(후보 목록, 잘렸는지). 숨김(점으로 시작) 파일·폴더와 제외 폴더는 빼되, .env 처럼 비밀값 파일은
-    숨김이어도 넣어서 '빠졌다'는 걸 사용자가 볼 수 있게 한다(기본 해제)."""
+    """(후보 목록, 잘렸는지, 내용을 다 못 봤는지). 숨김(점으로 시작) 파일·폴더와 제외 폴더는 빼되,
+    .env 처럼 비밀값 파일은 숨김이어도 넣어서 '빠졌다'는 걸 사용자가 볼 수 있게 한다(기본 해제).
+    내용 검사는 목록에 남은 파일만, 작은 파일부터 SCAN_BUDGET 까지 읽는다."""
     root = Path(folder)
     found, stack = [], [root]
     while stack:
@@ -100,10 +107,21 @@ def candidates(folder):
                     size = entry.stat().st_size
                 except OSError:
                     continue
-                why = BY_NAME if secret(rel) else BY_CONTENT if secret_text(entry, size) else None
-                found.append(Entry(rel, size, why))
+                found.append(Entry(rel, size, BY_NAME if secret(rel) else None))
     found.sort(key=lambda e: e.rel)
-    return found[:MAX_FILES], len(found) > MAX_FILES
+    kept = found[:MAX_FILES]
+    budget, partial = SCAN_BUDGET, False
+    for entry in sorted((e for e in kept if not e.why), key=lambda e: e.size):
+        if Path(entry.rel).suffix.lower() not in TEXT_SUFFIXES or entry.size > SCAN_MAX_SIZE:
+            continue
+        cost = min(entry.size, SCAN_BYTES)
+        if cost > budget:
+            partial = True
+            break
+        budget -= cost
+        if secret_text(root/entry.rel, entry.size):
+            entry.why = BY_CONTENT
+    return kept, len(found) > MAX_FILES, partial
 
 
 def make_zip(folder, rels, out):

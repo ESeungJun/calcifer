@@ -32,7 +32,7 @@ class ShareBox(QDialog):
         lead.setWordWrap(True)
         col.addWidget(lead)
 
-        self.entries, cut = share.candidates(folder)
+        self.entries, cut, partial = share.candidates(folder)
         self.list = QListWidget()
         self.list.setObjectName("shareList")
         for entry in self.entries:
@@ -61,8 +61,11 @@ class ShareBox(QDialog):
             notes.append("보낼 파일이 없어요. 먼저 결과물을 만들어 주세요.")
         if secrets:
             notes.append(f"비밀값이 들었을 수 있는 파일 {secrets}개는 기본으로 뺐어요.")
+        unseen = "큰 파일은 안에 비밀값이 있는지 확인하지 못했어요. 보내기 전에 한 번 살펴 주세요."
         if cut:
-            notes.append(f"파일이 많아 앞의 {share.MAX_FILES}개만 보여요.")
+            notes.append(f"파일이 많아 앞의 {share.MAX_FILES}개만 보여요." + (" " + unseen if partial else ""))
+        elif partial:
+            notes.append("파일이 많아 " + unseen)
         self.notes.setText("\n".join(notes))
         self.notes.setVisible(bool(notes))
 

@@ -2,8 +2,8 @@ import os
 import sys
 import threading
 from pathlib import Path
-from PySide6.QtCore import Qt, Signal, QLockFile, QTimer
-from PySide6.QtGui import QFont, QIcon, QKeySequence, QShortcut, QTextCursor
+from PySide6.QtCore import Qt, Signal, QLockFile, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QFont, QIcon, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QWidget, QHBoxLayout, QVBoxLayout, QLabel, QPushButton,
     QComboBox, QListWidget, QPlainTextEdit, QFrame, QMessageBox, QScrollArea,
@@ -167,6 +167,7 @@ class Studio(QWidget):
         self.notice = self.store.notice
         self.busy = False
         self.active = None
+        self.ready = None  # 지금 서비스의 engine.Readiness. 확인 전이면 None(보내기 허용)
         self.setWindowTitle(APP)
         self.resize(1080, 720)
         self.setMinimumSize(890, 570)
@@ -178,9 +179,10 @@ class Studio(QWidget):
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.save)
         self.entry.textChanged.connect(self.draft)
+        # 뒤에서 오는 결과(상태 확인 등)를 받기 전에 먼저 연결한다
+        self.event.connect(self.receive)
         self.provider.currentIndexChanged.connect(self.models)
         self.models()
-        self.event.connect(self.receive)
         self.refresh(0)
 
     def _sidebar(self):
@@ -228,6 +230,7 @@ class Studio(QWidget):
         self.pages.addWidget(self._intro())
         self.thread = Thread()
         self.pages.addWidget(self.thread)
+        main.addWidget(self._notice())
         status = box(None, True, gap=10)
         status.setContentsMargins(6, 0, 6, 0)
         main.addLayout(status)
@@ -239,6 +242,26 @@ class Studio(QWidget):
         self.note = label(main, "보낸 내용과 관련 파일은 선택한 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.")
         self.note.setAlignment(Qt.AlignCenter)
         return body
+
+    def _notice(self):
+        """서비스가 준비되지 않았을 때 입력창 위에 보이는 안내 띠."""
+        self.notice_box = QFrame()
+        self.notice_box.setObjectName("notice")
+        rows = box(self.notice_box, gap=6)
+        rows.setContentsMargins(16, 12, 12, 12)
+        self.notice_title = label(rows, "", "title")
+        self.notice_text = text_block("", "lead")
+        rows.addWidget(self.notice_text)
+        self.notice_code = label(rows, "", "code")
+        self.notice_code.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        actions = box(None, True, gap=6)
+        rows.addLayout(actions)
+        self.copy_login = button(actions, "명령 복사", self.copy_command)
+        self.open_guide = button(actions, "안내 열기", self.guide_page)
+        button(actions, "다시 확인", self.check_ready)
+        actions.addStretch()
+        self.notice_box.hide()
+        return self.notice_box
 
     def _intro(self):
         intro = QWidget()
@@ -253,8 +276,9 @@ class Studio(QWidget):
         label(center, "무엇을 만들어 볼까요?", "hero").setAlignment(Qt.AlignCenter)
         label(center, "하고 싶은 일을 편하게 적어 주세요. 필요한 도구부터 같이 골라 드릴게요.", "lead").setAlignment(Qt.AlignCenter)
         center.addSpacing(18)
-        picks = box(None, True, gap=10)
-        center.addLayout(picks)
+        self.picks = QWidget()
+        picks = box(self.picks, True, gap=10)
+        center.addWidget(self.picks)
         picks.addStretch()
         for title, desc, text in [
             ("웹사이트 만들기", "가게 메뉴와 위치를 보여 주는 페이지",
@@ -325,15 +349,60 @@ class Studio(QWidget):
     def models(self):
         self.model.clear()
         self.model.addItems(["기본 모델"] + (ai.models() if self.provider.currentIndex() else ["sonnet","opus","haiku"]))
-        self.describe()
+        self.ready = None  # 서비스가 바뀌었으니 이전 확인 결과는 버린다
+        self.check_ready()
+
+    def service(self):
+        return ai.SERVICES[self.provider.currentIndex()]
+
+    def check_ready(self):
+        """설치·로그인 상태를 뒤에서 확인한다. 결과는 receive 의 "ready" 로 온다."""
+        index, service = self.provider.currentIndex(), self.service()
+        self.describe()  # 결과가 올 때까지 지난 결과를 그대로 보인다(다시 확인할 때 띠가 깜빡이지 않게)
+
+        def work():
+            result = ai.readiness(service)
+            try:
+                self.event.emit(("ready", index, result))
+            except RuntimeError:
+                pass  # 확인이 끝나기 전에 창이 닫혔다
+        threading.Thread(target=work, daemon=True).start()
 
     def describe(self):
-        exe = "codex" if self.provider.currentIndex() else "claude"
-        if ai.executable(exe):
+        """지금 서비스의 준비 상태를 안내 띠와 진행 줄에 보인다."""
+        ready, name = self.ready, self.service().name
+        if self.busy:
+            return
+        if not ready or not ready.blocked:
+            self.notice_box.hide()
+            self.picks.show()
             self.status(READY)
+            return
+        self.picks.hide()  # 준비 전에는 추천을 눌러도 보낼 수 없다. 할 일 하나만 보이게
+        if ready.state == "missing":
+            self.notice_title.setText(f"{name}가 아직 설치되지 않았어요")
+            self.notice_text.setText("설치 안내를 따라 설치한 뒤 '다시 확인'을 눌러 주세요.\n"
+                                     "입력창 아래에서 다른 AI 서비스를 골라도 돼요.")
+            self.notice_code.hide()
+            self.copy_login.hide()
+            self.open_guide.setText("설치 안내 열기")
         else:
-            self.status(self.provider.currentText()+" 실행 파일을 찾지 못했어요.",
-                        "설치한 뒤 앱을 다시 열거나 다른 AI를 고르세요.", "error")
+            self.notice_title.setText(f"{name}에 로그인이 필요해요")
+            self.notice_text.setText("터미널을 열어 아래 명령을 붙여 넣고 Enter를 눌러 주세요.\n"
+                                     "브라우저에서 로그인을 마치면 '다시 확인'을 눌러 주세요.")
+            self.notice_code.setText(self.service().login)
+            self.notice_code.show()
+            self.copy_login.show()
+            self.open_guide.setText("터미널 여는 법")
+        self.notice_box.show()
+        self.status("")  # 안내 띠가 같은 말을 하므로 진행 줄은 비운다
+
+    def copy_command(self):
+        QApplication.clipboard().setText(self.service().login)
+        self.status("명령을 복사했어요.", "터미널에 붙여 넣고 Enter를 눌러 주세요.")
+
+    def guide_page(self):
+        QDesktopServices.openUrl(QUrl(self.service().guide))
 
     def draft(self):
         if self.active:
@@ -440,6 +509,10 @@ class Studio(QWidget):
         text = self.entry.toPlainText().strip()
         if not text or self.busy:
             return
+        if self.ready and self.ready.blocked:
+            self.describe()
+            self.notice_box.setFocus()
+            return
         if not self.active:
             self.choose()
             if not self.active:
@@ -486,6 +559,11 @@ class Studio(QWidget):
         threading.Thread(target=work,daemon=True).start()
 
     def receive(self, msg):
+        if msg[0] == "ready":
+            if msg[1] == self.provider.currentIndex():
+                self.ready = msg[2]
+                self.describe()
+            return
         if msg[0] == "confirm":
             try:
                 ask = QMessageBox(self)
@@ -506,6 +584,8 @@ class Studio(QWidget):
                 self.decision.set()
         elif msg[0] is None:
             self.controls(False)
+            if any(body.startswith("로그인이 필요해요") for _, body in self.active["messages"][-3:]):
+                self.check_ready()  # 요청 중 로그인이 풀렸으면 안내 띠로 다시 알린다
             if self.stop.stopped.is_set():
                 self.status("중지했어요.", "이미 바뀐 파일은 자동으로 되돌리지 않아요.", "error")
             elif self.declined:

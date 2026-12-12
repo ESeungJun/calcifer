@@ -54,3 +54,24 @@ class Request(unittest.TestCase):
 
     def test_stop(self):
         self.assertEqual(self.simulate("MORU_EDIT\nplan", True, True), [e.CHAT, e.DESIGN, e.BUILD, e.CHECK])
+
+
+class Diagnose(unittest.TestCase):
+    def test_diagnose(self):
+        """diagnose: CLI 오류 원문을 로그인·모델·사용량·네트워크로 나눈다."""
+        cases = {
+            "Invalid API key · Please run /login": "로그인이 필요해요",
+            "Error: Not logged in": "로그인이 필요해요",
+            "The model 'gpt-9' does not exist or you do not have access": "이 계정에서 쓸 수 없는 모델이에요",
+            "429 Too Many Requests: usage limit reached": "사용량 한도에 걸렸어요",
+            "getaddrinfo ENOTFOUND api.anthropic.com": "인터넷 연결을 확인해 주세요",
+        }
+        for raw, title in cases.items():
+            self.assertEqual(e.diagnose(raw)[0], title, raw)
+        self.assertIsNone(e.diagnose("알 수 없는 문제"))
+
+    def test_explain_keeps_raw(self):
+        text = e.explain("Error: Not logged in")
+        self.assertTrue(text.startswith("로그인이 필요해요"))
+        self.assertIn("Error: Not logged in", text)
+        self.assertEqual(e.explain("boom"), "실행 실패. boom")

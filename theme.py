@@ -148,6 +148,12 @@ QScrollArea {{border:0;background:{c['bg']}}}
 #report[kind="error"] {{border-color:{c['danger']}}}
 #body {{{_font('body')};color:{c['text-1']}}}
 
+#notice {{background:{c['accent-soft']};border:1px solid {c['accent']};border-radius:{r['lg']}px}}
+#notice QLabel {{background:transparent}}
+#notice QPushButton {{background:{c['surface']}}}
+#code {{font-family:Menlo,Consolas,monospace;{_font('label')};background:{c['surface']};border:1px solid {c['border']};
+  border-radius:{r['sm']}px;padding:6px 10px}}
+
 QScrollBar:vertical {{background:transparent;width:10px;margin:2px}}
 QScrollBar::handle:vertical {{background:{c['border-strong']};border-radius:4px;min-height:32px}}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{height:0}}

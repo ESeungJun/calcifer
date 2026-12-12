@@ -99,3 +99,20 @@ class Reaped(unittest.TestCase):
                 raise AssertionError("kill 하면 안 됨")
         with patch.object(e.os, "killpg", side_effect=AssertionError("killpg 하면 안 됨")):
             e.kill_tree(Done())
+
+
+@unittest.skipIf(sys.platform == "win32", "POSIX 셸 스크립트로 시험")
+class Ready(unittest.TestCase):
+    def check(self, body):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = fake(tmp, body) if body else None
+            with patch.object(e, "executable", return_value=exe):
+                return e.readiness(e.SERVICES[0]).state
+
+    def test_readiness(self):
+        """readiness: 로그인 상태 명령이 0 이면 준비, 1 이면 로그인 필요, 실행 파일이 없으면 설치 필요."""
+        self.assertEqual(self.check("#!/bin/sh\nexit 0\n"), "ready")
+        self.assertEqual(self.check("#!/bin/sh\nexit 1\n"), "logged_out")
+        self.assertEqual(self.check(None), "missing")
+        self.assertEqual(self.check("#!/bin/sh\nexit 3\n"), "unknown")
+        self.assertFalse(e.Readiness("unknown", "x").blocked)

@@ -109,14 +109,18 @@ class Snapshot:
             entry = entry[0]
         return digest(path) != entry
 
-    def restore(self):
-        """폴더를 사본 시점으로 돌린다. 바꾼 파일 수를 돌려준다.
+    def restore(self, only=None):
+        """폴더를 사본 시점으로 돌린다. 바꾼 파일 수를 돌려준다. only(상대 경로 모음)를 주면 그 파일만.
 
         지금 상태는 지우거나 덮어쓰지 않는다. 새 파일·고친 파일의 지금 내용, 길을 막는 링크·폴더는
         먼저 undone/<시각>/ 으로 옮기고(되돌리기를 다시 되돌릴 수 있게), 그다음 사본을 복사한다.
         쓰는 경로는 링크를 따라가지 않고 폴더 안인지 확인한다.
         """
         changes = self.diff()
+        if only is not None:
+            keep = set(only)
+            changes = Changes(*[[p for p in group if p in keep]
+                                for group in (changes.added, changes.modified, changes.removed)])
         undone = self.place/"undone"/time.strftime("%Y%m%d-%H%M%S")
         root = self.folder.resolve()
 

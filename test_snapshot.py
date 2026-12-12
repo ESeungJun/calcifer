@@ -171,6 +171,27 @@ class Snap(unittest.TestCase):
         snap.restore()
         self.assertEqual(list(empty.iterdir()), [])
 
+    def test_restore_only_picked(self):
+        """골라 되돌리기: 고른 파일만 사본 시점으로 돌아가고, 나머지 변경은 그대로 남아요."""
+        folder = Path(self.tmp.name)/"골라"
+        folder.mkdir()
+        (folder/"a.txt").write_text("1", encoding="utf8")
+        (folder/"b.txt").write_text("1", encoding="utf8")
+        (folder/"c.txt").write_text("1", encoding="utf8")
+        snap = snapshot.take(folder, self.base)
+        (folder/"a.txt").write_text("2", encoding="utf8")
+        (folder/"b.txt").write_text("2", encoding="utf8")
+        (folder/"c.txt").unlink()
+        (folder/"new.txt").write_text("새", encoding="utf8")
+        self.assertEqual(snap.restore(only={"a.txt", "c.txt", "new.txt"}), 3)
+        self.assertEqual((folder/"a.txt").read_text(encoding="utf8"), "1")
+        self.assertEqual((folder/"c.txt").read_text(encoding="utf8"), "1")
+        self.assertFalse((folder/"new.txt").exists())
+        self.assertEqual((folder/"b.txt").read_text(encoding="utf8"), "2")
+        left = snap.diff()
+        self.assertEqual((left.added, left.modified, left.removed), ([], ["b.txt"], []))
+        self.assertEqual(snap.restore(only=set()), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

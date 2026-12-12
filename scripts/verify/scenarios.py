@@ -320,7 +320,7 @@ class Run:
                 self.shot("2_공유창", box)
                 box.check("menu.txt", False)
                 box.save_button.click()
-            QTimer.singleShot(100, press)
+            box.when_loaded(lambda: QTimer.singleShot(50, press))
             return real(box)
         self.choice = "닫기"
         with patch.object(ShareBox, "exec", fake), \

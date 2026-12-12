@@ -7,6 +7,7 @@ import subprocess
 import threading
 from pathlib import Path
 import attach
+import connections as cx
 
 HOME = Path(os.environ.get("CODEX_HOME", Path.home()/".codex"))
 DESIGN = "설계"
@@ -89,9 +90,26 @@ def executable(name):
     return shutil.which(name, path=os.pathsep.join([os.environ.get("PATH", ""), *map(str, roots)]))
 
 
+def program(name):
+    """연결(MCP)을 켤 실행 파일. Windows 는 npx.cmd 같은 .cmd·.bat 도 찾는다(PATHEXT, #44)."""
+    if sys.platform == "win32":
+        return shutil.which(name)
+    return executable(name)
+
+
 def environment(exe):
     env = os.environ.copy()
     env["PATH"] = os.path.dirname(exe) + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def link_env(exe, links, keys):
+    """연결(MCP)을 켤 실행 파일(npx 등)이 있는 폴더를 PATH 에 더하고, 열쇠 환경 변수를 넣는다(#44)."""
+    env = environment(exe)
+    dirs = [os.path.dirname(p) for p in map(program, cx.commands(links)) if p]
+    if dirs:
+        env["PATH"] = os.pathsep.join(dict.fromkeys(dirs)) + os.pathsep + env["PATH"]
+    env.update(keys)
     return env
 
 
@@ -205,7 +223,7 @@ class Stop:
             self.cancel()
 
 
-def invoke(role, folder, model, effort, prompt, report, stop=None, files=()):
+def invoke(role, folder, model, effort, prompt, report, stop=None, files=(), links=()):
     exe = executable("codex")
     if not exe:
         raise RuntimeError("Codex 실행 파일을 찾지 못했습니다. Codex CLI 설치와 로그인을 확인하세요.")
@@ -218,9 +236,11 @@ def invoke(role, folder, model, effort, prompt, report, stop=None, files=()):
     for path in files:  # 사진은 프롬프트에 붙이고, 다른 첨부는 프롬프트의 경로로 읽는다
         if attach.is_image(path):
             args.extend(["-i", path])
+    mcp, keys = cx.for_codex(links, role in WRITE_ROLES)  # 쓰는 단계 밖에서는 읽기 도구만(#44)
+    args.extend(mcp)
     with subprocess.Popen(args + ["-"], cwd=folder, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          env=environment(exe), **SPAWN) as proc, Watchdog(proc) as watch:
+                          env=link_env(exe, links, keys), **SPAWN) as proc, Watchdog(proc) as watch:
         if stop:
             stop.track(proc)
         errors = []
@@ -284,7 +304,7 @@ def workflow(folder, model, effort, context, number, report, run=invoke):
     return not failure
 
 
-def claude(role, folder, model, effort, prompt, report, stop=None, files=()):
+def claude(role, folder, model, effort, prompt, report, stop=None, files=(), links=()):
     exe = executable("claude")
     if not exe:
         raise RuntimeError("Claude Code 설치와 로그인을 확인하세요.")
@@ -299,8 +319,11 @@ def claude(role, folder, model, effort, prompt, report, stop=None, files=()):
         args.extend(["--effort", EFFORT[effort]])
     for place in attach.dirs(files):  # 첨부 사본 폴더를 읽을 수 있게 연다(Read 는 사진도 읽는다)
         args.extend(["--add-dir", place])
+    # 켜진 연결(MCP). 쓰는 단계 밖에서는 읽기 전용 도구만 허용한다. 열쇠는 환경 변수로만(#44)
+    mcp, keys = cx.for_claude(links, write)
+    args.extend(mcp)
     with subprocess.Popen(args, cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, env=environment(exe), **SPAWN) as proc, Watchdog(proc) as watch:
+                          stderr=subprocess.PIPE, env=link_env(exe, links, keys), **SPAWN) as proc, Watchdog(proc) as watch:
         if stop:
             stop.track(proc)
         output, error = proc.communicate(prompt.encode("utf8"))
@@ -320,8 +343,10 @@ def claude(role, folder, model, effort, prompt, report, stop=None, files=()):
         report(f"읽기 전용 단계에서 {tools} 사용이 거부됐어요. 파일은 바뀌지 않았어요.")
     return data["result"]
 
-def request(folder, model, effort, context, number, report, run, stop, confirm, files=()):
-    extra = {"files": list(files)} if files else {}  # 첨부가 없으면 예전 호출 모양 그대로
+def request(folder, model, effort, context, number, report, run, stop, confirm, files=(), links=()):
+    extra = {"files": list(files)} if files else {}  # 첨부·연결이 없으면 예전 호출 모양 그대로
+    if links:
+        extra["links"] = list(links)
 
     def guarded(role, *args):
         if role == CHECK:

@@ -172,3 +172,53 @@ class Attachments(unittest.TestCase):
         with patch.object(e, "executable", return_value=exe):
             e.claude(e.CHAT, self.tmp.name, "", "자동", "x", lambda *a: None)
         self.assertNotIn("--add-dir", self.args())
+
+
+@unittest.skipIf(sys.platform == "win32", "POSIX 셸 스크립트로 시험")
+class Links(unittest.TestCase):
+    """켜진 연결(MCP)이 AI 호출 인자로 넘어가고, 열쇠는 인자에 없는지(#44)."""
+
+    def setUp(self):
+        import connections as cx
+        self.tmp = tempfile.TemporaryDirectory()
+        notion = cx.Connection("notion", command="npx", args=["-y", "n"], env={"NOTION_TOKEN": "ntn_secret"},
+                               tools=[cx.Tool("search", read_only=True), cx.Tool("create_page")])
+        self.links = [notion]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def args(self):
+        return (Path(self.tmp.name)/"args.txt").read_text(encoding="utf8").splitlines()
+
+    def test_claude_read_and_write(self):
+        exe = fake(self.tmp.name, ECHO_CLAUDE)
+        with patch.object(e, "executable", return_value=exe):
+            e.claude(e.CHAT, self.tmp.name, "", "자동", "x", lambda *a: None, links=self.links)
+            read = self.args()
+            e.claude(e.BUILD, self.tmp.name, "", "자동", "x", lambda *a: None, links=self.links)
+            write = self.args()
+        self.assertIn("--strict-mcp-config", read)
+        self.assertEqual(read[read.index("--allowedTools")+1], "mcp__notion__search")
+        self.assertEqual(write[write.index("--allowedTools")+1], "mcp__notion__*")
+        self.assertFalse(any("ntn_secret" in a for a in read + write))
+
+    def test_codex_links(self):
+        exe = fake(self.tmp.name, ECHO_CODEX)
+        with patch.object(e, "executable", return_value=exe):
+            e.invoke(e.CHAT, self.tmp.name, "", "자동", "x", lambda *a: None, links=self.links)
+        args = self.args()
+        self.assertIn('mcp_servers.notion.enabled_tools=["search"]', args)
+        self.assertFalse(any("ntn_secret" in a for a in args))
+
+    def test_request_passes_links(self):
+        seen = []
+
+        def run(role, *args, **kwargs):
+            seen.append(kwargs.get("links"))
+            return "답"
+        e.request(".", "", "자동", "x", 0, lambda *a: None, run, e.Stop(), lambda _: False, links=self.links)
+        self.assertEqual(seen, [self.links])
+        seen.clear()
+        e.request(".", "", "자동", "x", 0, lambda *a: None, run, e.Stop(), lambda _: False)
+        self.assertEqual(seen, [None])

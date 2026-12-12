@@ -84,3 +84,11 @@
 - `version.py`(1.0.0), 왼쪽 아래 버전 표시, `scripts/release/mac.sh`(서명·공증·dmg), `.github/workflows/release.yml`(v 태그 → 맥 2개·Windows → 초안). 절차는 docs/배포.md.
 - 이 맥(Intel)에서 Apple Development 인증서로 강화 런타임 서명 빌드·실행 확인. 실제 Developer ID 서명·공증은 Secrets 등록 뒤 CI 에서.
 - 남은 것: 새 버전 알림은 #42 에서 만들었지만 저장소가 비공개라 아직 꺼져 있는 것과 같아요(docs/배포.md). Windows 서명은 인증서가 없어 하지 않기로 했어요(2026-12-13 사용자).
+
+## 2026-12-13 공유·업데이트·도구 연결 (#41·#42·#44)
+
+- #41 공유 창 목록을 작업 스레드에서 채움. #42 새 버전 알림(update.py, 저장소 비공개라 지금은 꺼진 것과 같음).
+- #44 도구 연결(MCP): `connections.py`(붙여넣기 해석·저장·AI 인자), `mcpprobe.py`(직접 켜서 도구 목록), `connectbox.py`(창). 설계는 설계서 「도구 연결(MCP)」.
+- 실계정 확인 전: 진짜 Claude Code·Codex 가 `--mcp-config` 의 `${MORU_KEY_n}`·`env_vars` 로 열쇠를 받아 연결을 켜는지(가짜 CLI·가짜 MCP 서버로만 확인). 사이트 로그인(OAuth) 연결은 아직 직접 지원하지 않음.
+- 다음: #45 스킬·에이전트 점검과 만들기 전 추천, #46 쓸수록 맞춰지는 기억.
+

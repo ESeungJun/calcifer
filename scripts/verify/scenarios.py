@@ -336,8 +336,53 @@ class Run:
         self.shot("3_저장뒤")
 
 
+    def sc08(self):
+        """사이트에서 복사한 연결 설정을 붙여 넣어 열쇠를 채우고 확인·저장한 뒤, 질문에 그 연결의 읽기 도구만 쓰인다."""
+        from connectbox import ConnectBox
+        self.login(True)
+        w = self.open(self.base/"SC-08"/"s.json")
+        place = self.folder("가게")
+        server = Path(__file__).with_name("fake_mcp.py")
+        paste = json.dumps({"mcpServers": {"notion": {"command": sys.executable, "args": [str(server)],
+                                                      "env": {"FAKE_TOKEN": "<YOUR_TOKEN>"}}}}, indent=2)
+        seen = {}
+        real = ConnectBox.exec
+
+        def fake(box):
+            def step1():
+                box.paste.setPlainText(paste)
+                box.read_button.click()
+                seen["fields"] = [f[2] for f in box.fields]
+                seen["locked"] = box.save_button.isEnabled()
+                box.fields[0][3].setText("good")
+                self.shot("1_붙여넣기", box)
+                box.after.append(lambda: QTimer.singleShot(50, step2))
+                box.save_button.click()
+
+            def step2():
+                seen["list"] = [box.list.item(i).text() for i in range(box.list.count())]
+                seen["note"] = box.note.text()
+                self.shot("1_저장뒤", box)
+                box.accept()
+            QTimer.singleShot(50, step1)
+            return real(box)
+        with patch.object(ConnectBox, "exec", fake):
+            w.links_button.click()
+        self.expect("1. 열쇠 칸", seen.get("fields") == ["FAKE_TOKEN"], ["FAKE_TOKEN"], seen.get("fields"))
+        self.expect("1. 채우기 전 저장 꺼짐", seen.get("locked") is False, False, seen.get("locked"))
+        want = "notion   할 수 있는 일 2가지 (질문에도 쓰는 읽기 1가지)"
+        self.expect("1. 목록에 남음", seen.get("list") == [want], [want], seen.get("list") or seen.get("note"))
+        self.expect("2. 왼쪽 아래 수", w.links_button.text() == "도구 연결  1", "도구 연결  1", w.links_button.text())
+        self.send("노션에서 이번 주 메뉴 찾아 줘", place)
+        self.done("3. 질문")
+        answer = w.sessions[-1]["messages"][-1][1] if w.sessions else ""
+        want = "연결 도구 mcp__notion__search 를 쓸 수 있어요. 열쇠는 환경 변수 1개로 받았어요."
+        self.expect("3. 읽기 도구만·열쇠는 환경 변수로", answer == want, want, answer)
+        self.shot("3_답")
+
+
 SCENARIOS = {"SC-01": Run.sc01, "SC-02": Run.sc02, "SC-03": Run.sc03, "SC-04": Run.sc04, "SC-05": Run.sc05,
-             "SC-06": Run.sc06, "SC-07": Run.sc07}
+             "SC-06": Run.sc06, "SC-07": Run.sc07, "SC-08": Run.sc08}
 ORIGINAL_EXEC = QMessageBox.exec
 
 

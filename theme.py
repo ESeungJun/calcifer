@@ -126,9 +126,13 @@ QPushButton:focus {{border-color:{c['border-strong']}}}
 #primary {{background:{c['primary']};color:{c['text-on-primary']};border:0}}
 #primary:hover {{background:{c['primary-hover']}}}
 #primary:disabled {{background:{c['primary-disabled']};color:{c['text-on-primary']}}}
-#shareTitle {{{_font('title')}}}
-#shareList, #revertList {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:4px}}
-#shareList::item, #revertList::item {{padding:4px 2px}}
+#shareTitle, #dialogTitle {{{_font('title')}}}
+#sectionTitle, #cardTitle {{color:{c['text-1']};{_font('label')}}}
+#shareList, #revertList, #linkList {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:4px}}
+#shareList::item, #revertList::item, #linkList::item {{padding:4px 2px}}
+#linkCard {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px}}
+#pasteBox {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:6px;{_font('body')}}}
+#divider {{color:{c['border']};background:{c['border']};max-height:1px;border:0}}
 
 QLineEdit {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:7px 10px;
   selection-background-color:{c['selection']};selection-color:{c['text-1']}}}

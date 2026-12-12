@@ -899,3 +899,173 @@ class UpdateNotice(unittest.TestCase):
         self.w.prefs.data["update"]["url"] = "https://evil.example/x"
         self.w.check_update(get=never, now=1000 + 3600)
         self.assertTrue(self.w.update_link.isHidden())
+
+
+class Links(unittest.TestCase):
+    """도구 연결 창(#44). 연결 확인은 가짜로 바꿔 진짜 서버를 켜지 않는다."""
+    JSON = '{"mcpServers": {"notion": {"command": "npx", "args": ["-y", "@notionhq/notion-mcp-server"], "env": {"NOTION_TOKEN": "ntn_****"}}}}'
+
+    def setUp(self):
+        import connections as cx
+        self.cx = cx
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        self.book = cx.Book(Path(self.tmp.name)/"connections.json")
+        self.claude = patch.object(cx, "from_claude", return_value=[])
+        self.claude.start()
+
+    def tearDown(self):
+        self.claude.stop()
+        self.tmp.cleanup()
+
+    def box(self, result):
+        from connectbox import ConnectBox
+        self.probed = []
+
+        def probe(conn):
+            self.probed.append(conn)
+            return result
+        return ConnectBox(None, self.book, probe=probe)
+
+    def wait(self, box):
+        import time
+        end = time.monotonic() + 5
+        while time.monotonic() < end and "켜 보는 중" in box.note.text():
+            QApplication.processEvents()
+            time.sleep(0.02)
+
+    def ok(self):
+        import mcpprobe
+        return mcpprobe.Result(True, [self.cx.Tool("search", "찾기", True), self.cx.Tool("create", "만들기")])
+
+    def test_paste_fill_check_save(self):
+        """붙여 넣고 알아보면 열쇠 칸이 보이고, 채우기 전에는 저장이 꺼져 있어요. 확인되면 할 수 있는 일과 함께 저장돼요."""
+        box = self.box(self.ok())
+        box.paste.setPlainText(self.JSON)
+        box.read_button.click()
+        self.assertEqual(len(box.fields), 1)
+        self.assertFalse(box.save_button.isEnabled())
+        box.fields[0][3].setText("ntn_진짜")
+        self.assertTrue(box.save_button.isEnabled())
+        box.save_button.click()
+        self.wait(box)
+        saved = self.cx.Book(self.book.path).get("notion")
+        self.assertEqual(saved.env, {"NOTION_TOKEN": "ntn_진짜"})
+        self.assertEqual([t.name for t in saved.tools], ["search", "create"])
+        self.assertEqual(box.list.item(0).text(), "notion   할 수 있는 일 2가지 (질문에도 쓰는 읽기 1가지)")
+        self.assertIn("'notion' 연결됨", box.note.text())
+        self.assertNotIn("ntn_진짜", box.note.text() + box.list.item(0).toolTip())
+
+    def test_failed_check_not_saved(self):
+        """확인이 안 되면 저장하지 않고 이유를 보이며, '확인 없이 저장'을 고를 수 있어요."""
+        import mcpprobe
+        box = self.box(mcpprobe.Result(False, problem="'npx' 이(가) 이 컴퓨터에 없어요."))
+        box.paste.setPlainText("npx -y @playwright/mcp@latest")
+        box.read_button.click()
+        box.save_button.click()
+        self.wait(box)
+        self.assertEqual(self.book.items, [])
+        self.assertIn("이 컴퓨터에 없어요", box.note.text())
+        self.assertTrue(box.raw_button.isEnabled())
+        box.raw_button.click()
+        self.assertEqual([c.name for c in self.cx.Book(self.book.path).items], ["playwright"])
+
+    def test_unknown_paste(self):
+        box = self.box(self.ok())
+        box.paste.setPlainText("안녕하세요")
+        box.read_button.click()
+        self.assertIn("연결 설정을 찾지 못했어요", box.note.text())
+        self.assertTrue(box.save_button.isHidden())
+
+    def test_toggle_and_remove(self):
+        """체크를 끄면 꺼진 채 저장되고, 지우면 목록에서 빠져요."""
+        from studio import Qt
+        self.book.put(self.cx.Connection("notion", command="npx", args=["n"]))
+        box = self.box(self.ok())
+        box.list.item(0).setCheckState(Qt.Unchecked)
+        self.assertFalse(self.cx.Book(self.book.path).get("notion").enabled)
+        box.list.setCurrentRow(0)
+        box.remove_button.click()
+        self.assertEqual(self.cx.Book(self.book.path).items, [])
+        self.assertFalse(box.empty.isHidden())
+
+    def test_import_from_claude(self):
+        """Claude Code 에 있는 연결이 있으면 가져오기 버튼이 보이고, 누르면 저장할 카드로 보여요."""
+        self.claude.stop()
+        found = [self.cx.Connection("linear", url="https://mcp.linear.app/mcp", source="Claude Code")]
+        with patch.object(self.cx, "from_claude", return_value=found):
+            box = self.box(self.ok())
+            self.assertEqual(box.importer.text(), "Claude Code 에 있는 연결 1개 가져오기")
+            box.importer.click()
+        self.assertEqual([c.name for c in box.drafts], ["linear"])
+        self.claude.start()
+
+    def test_busy_and_partial_failure(self):
+        """확인하는 동안에는 다시 알아볼 수 없고, 하나만 실패하면 넣은 열쇠 칸이 그대로 남아요."""
+        import mcpprobe
+        import threading
+        gate = threading.Event()
+        from connectbox import ConnectBox
+
+        def probe(conn):
+            gate.wait(5)
+            return self.ok() if conn.name == "a" else mcpprobe.Result(False, problem="열쇠가 맞지 않아요.")
+        box = ConnectBox(None, self.book, probe=probe)
+        box.paste.setPlainText("A=<k> npx -y a-mcp\nB=<k> npx -y b-mcp")
+        box.read_button.click()
+        for _, _, _, edit in box.fields:
+            edit.setText("값")
+        box.save_button.click()
+        self.assertFalse(box.read_button.isEnabled())
+        self.assertFalse(box.save_button.isEnabled())
+        gate.set()
+        self.wait(box)
+        self.assertEqual([c.name for c in self.cx.Book(self.book.path).items], ["a"])
+        self.assertEqual([(c.name, e.text()) for c, _, _, e in box.fields], [("b", "값")])
+        self.assertTrue(box.save_button.isEnabled())
+
+    def test_unusual_program_needs_ok(self):
+        """흔한 실행기가 아닌 프로그램은 '실행해도 돼요'를 체크해야 저장할 수 있어요. 함께 넘기는 값도 보여요."""
+        box = self.box(self.ok())
+        box.paste.setPlainText('{"mcpServers": {"x": {"command": "bash", "args": ["-c", "run"], "env": {"DEBUG": "1", "API_TOKEN": "t"}}}}')
+        box.read_button.click()
+        self.assertFalse(box.save_button.isEnabled())
+        from studio import QLabel
+        texts = [w.text() for w in box.draft_area.findChildren(QLabel)]
+        self.assertIn("함께 넘기는 값: DEBUG=1, API_TOKEN=••••", texts)
+        box.allows[0][1].setChecked(True)
+        self.assertTrue(box.save_button.isEnabled())
+
+    def test_late_result_after_close_dropped(self):
+        """확인 중에 창을 닫으면 늦게 온 결과는 저장하지 않아요."""
+        import threading
+        gate = threading.Event()
+        from connectbox import ConnectBox
+
+        def probe(conn):
+            gate.wait(5)
+            return self.ok()
+        box = ConnectBox(None, self.book, probe=probe)
+        box.paste.setPlainText("npx -y @playwright/mcp@latest")
+        box.read_button.click()
+        box.save_button.click()
+        box.reject()
+        gate.set()
+        import time
+        end = time.monotonic() + 2
+        while time.monotonic() < end:
+            QApplication.processEvents()
+            time.sleep(0.02)
+        self.assertEqual(self.cx.Book(self.book.path).items, [])
+
+    def test_studio_passes_links(self):
+        """켜진 연결은 왼쪽 아래 버튼에 수가 보이고, 변경 계획 창 글에 이름이 들어가요."""
+        with patch.object(self.cx, "Book", lambda path: self.book):
+            w = Studio(Path(self.tmp.name)/"t.json")
+        self.assertEqual(w.links_button.text(), "도구 연결")
+        self.book.put(self.cx.Connection("notion", command="npx", args=["n"]))
+        self.book.put(self.cx.Connection("off", command="npx", args=["o"], enabled=False))
+        w.show_links()
+        self.assertEqual(w.links_button.text(), "도구 연결  1")
+        self.assertIn("승인하면 연결도 쓸 수 있어요: notion.", w.links_note())
+        w.close()

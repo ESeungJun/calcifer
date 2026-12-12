@@ -1241,11 +1241,18 @@ class Memory(unittest.TestCase):
         box = SettingsBox(w, w.theme_mode, w.memory)
         box.show()
         box.list.item(0).setSelected(True)
-        for target in (box.entry, box.remember):
-            target.setFocus()
-            box.accept = lambda: None  # 닫기(기본 단추)가 눌려도 창을 닫지 않고 계속 본다
-            QTest.keyClick(target, Qt.Key_Return)
+        box.entry.setFocus()
+        QTest.keyClick(box.entry, Qt.Key_Return)  # 빈 입력칸
         self.assertEqual(len(w.memory.items), 2)
+        box.entry.setText("내 메일 me@example.com")
+        QTest.keyClick(box.entry, Qt.Key_Return)  # 입력칸 Enter 는 더하기만, 창은 열린 채 거절 이유가 보인다
+        self.assertTrue(box.isVisible())
+        self.assertTrue(box.memory_note.isVisible())
+        box.list.item(0).setSelected(True)
+        box.remember.setFocus()
+        QTest.keyClick(box.remember, Qt.Key_Return)  # 체크 상자 Enter 는 닫기(기본 단추)
+        self.assertEqual(len(w.memory.items), 2)
+        self.assertFalse(box.isVisible())
         box.close()
         w.close()
 

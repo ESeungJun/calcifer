@@ -365,7 +365,8 @@ def request(folder, model, effort, context, number, report, run, stop, confirm, 
             remember=False, taste=""):
     """readonly 면 답이 MORU_EDIT 로 시작해도 계획·승인·쓰기로 가지 않고 답으로만 보인다(AI 로 점검, #45).
     remember 면 답변 단계에 기억 안내를 붙이고, 답 끝 표식 줄을 report(MEMORY, 줄) 로 넘긴다(#46).
-    taste(기억한 취향, memory.prompt)는 답변 단계에만 붙는다. 승인 뒤 쓰기 단계·연결 도구가 열린 단계로는 가지 않는다.
+    taste(기억한 취향, memory.prompt)는 답변 단계에만 붙는다(이 단계는 읽기 전용 연결 도구만 열린다).
+    승인 뒤 쓰기 단계와 쓰기 도구로는 가지 않는다.
     표식 줄은 기억이 꺼져 있어도 답·계획에서 늘 뺀다."""
     extra = {"files": list(files)} if files else {}  # 첨부·연결이 없으면 예전 호출 모양 그대로
     if links:

@@ -24,16 +24,16 @@ HEAD = ("Moru 가 기억하는 사용자 취향이에요. 답의 말투·형식�
 OPEN, CLOSE = "<기억>", "</기억>"  # 다른 글과 섞이지 않게 감싸는 경계(extensions.BOUNDARY 와 같은 뜻)
 
 _LIST = r"(?:[-+]\s+|\d+[.)]\s+)?"  # 목록 기호(- , 1. )
-_MARK_LINE = re.compile(r"^\s*[`>]*\s*" + _LIST + r"([`*_]*)\s*MORU_MEMORY\s*[`*_]*\s*[:：]\s*[`*]*\s*(.*?)\s*$", re.I)  # 답에서 뺄 줄
-_TAIL_LINE = re.compile(r"^\s*" + _LIST + r"([*_]*)\s*MORU_MEMORY\s*[*_]*\s*[:：]\s*\**\s*(.*?)\s*$", re.I)  # 받을 줄(인용·코드 아님). 콜론 뒤는 ** 만 벗긴다
-_WORDS = re.compile(r"비밀\s*번호|패스\s*워드|" + SECRET_WORDS.pattern, re.I)
+_MARK_LINE = re.compile(r"^[\s`>]*" + _LIST + r"([`*_]*)\s*MORU_MEMORY\s*[`*_]*\s*[:：]\s*[`*]*\s*(.*?)\s*$", re.I)  # 답에서 뺄 줄
+_TAIL_LINE = re.compile(r"^ {0,3}" + _LIST + r"([*_]*)MORU_MEMORY\s*[*_]*\s*[:：]\s*\**\s*(.*?)\s*$", re.I)  # 받을 줄(인용·코드 아님). 콜론 뒤는 ** 만 벗긴다
+_WORDS = re.compile(r"비밀\s*번호|패스\s*워드|\bpw\b|\bpin\b|" + SECRET_WORDS.pattern, re.I)
 _RISKY = re.compile(
     r"[\w.+-]+@[\w-]+\.[\w.-]+"                         # 메일
     r"|(?<!\d)(?:\+?82[- ]?|0)1\d[- ]?\d{3,4}[- ]?\d{4}(?!\d)"  # 휴대전화
     r"|(?<!\d)0\d{1,2}-\d{3,4}-\d{4}(?!\d)"             # 전화
     r"|/Users/|/home/|[A-Za-z]:\\Users\\"               # 내 컴퓨터 경로
     r"|(?<!\d)\d{6}\s?-\s?[1-4]\d{6}(?!\d)"                 # 주민등록번호
-    r"|(?<!\d)(?:\d[- ]?){10,}\d"                         # 카드·계좌처럼 숫자 11자리 넘는 덩어리
+    r"|(?<!\d)(?:\d[-. ]?){9,}\d"                         # 카드·계좌·전화처럼 숫자 10자리 넘는 덩어리
 )
 _CHUNK = re.compile(r"[A-Za-z0-9_\-+/=]{21,}")
 
@@ -48,9 +48,9 @@ def risky(text):
     """열쇠·토큰, 메일, 전화번호, 주민·카드·계좌 번호, 내 컴퓨터 경로, 영문·숫자가 섞인 긴 덩어리면 참(기억하지 않는다)."""
     if SECRET_TEXT.search(text) or _RISKY.search(text):
         return True
-    for word in _WORDS.finditer(text):  # "비밀번호는 hunter2": 낱말 뒤에 값이 붙으면 거른다("비밀번호는 묻지 마"는 둔다)
-        value = re.match(r"\s*(?:은|는|이|가|을|를|:|=)?\s*([^\s,.]{4,})", text[word.end():])
-        if value and re.search(r"[A-Za-z0-9]", value.group(1)):  # "비밀 이야기는 하지 마"는 둔다
+    for word in _WORDS.finditer(text):  # "비밀번호는 hunter2": 낱말 뒤 몇 낱말 안에 영문·숫자 값이 오면 거른다
+        after = re.split(r"[.!?\n]", text[word.end():], maxsplit=1)[0].split()[:4]
+        if any(len(w) >= 4 and re.search(r"[A-Za-z0-9]", w) for w in after):  # "비밀 이야기는 하지 마"는 둔다
             return True
     return any(re.search(r"[A-Za-z]", c) and re.search(r"\d", c) for c in _CHUNK.findall(text))
 
@@ -63,6 +63,20 @@ def _unwrap(found):
     return tidy(text)
 
 
+def _open_fence(lines):
+    """마지막에 코드 블록(``` 또는 ~~~)이 열린 채로 끝나는지. 여는 펜스와 같은 문자·그 이상 길이로 닫힌다."""
+    fence = None
+    for line in lines:
+        mark = re.match(r" {0,3}(`{3,}|~{3,})(.*)", line)
+        if not mark or (mark.group(1)[0] == "`" and "`" in mark.group(2)):  # ```x``` 처럼 한 줄에서 닫히면 펜스가 아니다
+            continue
+        if fence is None:
+            fence = mark.group(1)
+        elif mark.group(1)[0] == fence[0] and len(mark.group(1)) >= len(fence):
+            fence = None
+    return fence is not None
+
+
 def take(answer):
     """(표식 줄을 뺀 답, 기억할 줄 목록). 표식 줄은 어디에 있든 모두 뺀다.
     기억으로 받는 것은 답 맨 끝에 이어진 표식 줄뿐이고(인용·코드 블록 안은 받지 않는다) 앞에서 EACH 개까지다.
@@ -71,11 +85,14 @@ def take(answer):
     end = len(lines)
     while end and not lines[end-1].strip():
         end -= 1
-    start = end
-    while start and _TAIL_LINE.match(lines[start-1]):
-        start -= 1
-    fenced = sum(1 for line in lines[:start] if line.lstrip().startswith("```")) % 2 == 1  # 닫히지 않은 코드 블록 안
-    notes = [] if fenced else [n for n in (_unwrap(_TAIL_LINE.match(line)) for line in lines[start:end]) if n][:EACH]
+    start, back = end, end
+    while back and (_TAIL_LINE.match(lines[back-1]) or not lines[back-1].strip()):  # 표식 줄 사이 빈 줄은 건너뛴다
+        back -= 1
+        if lines[back].strip():
+            start = back
+    fenced = _open_fence(lines[:start])  # 닫히지 않은 코드 블록 안
+    tail = [line for line in lines[start:end] if line.strip()]
+    notes = [] if fenced else [n for n in (_unwrap(_TAIL_LINE.match(line)) for line in tail) if n][:EACH]
     kept = [line for line in lines if not _MARK_LINE.match(line)]
     return "\n".join(kept).strip(), notes
 
@@ -89,7 +106,7 @@ def prompt(items, budget=BUDGET):
     """답변 단계 요청에 붙일 글(<기억> 경계 안). items 는 최신이 앞. 없으면 빈 글."""
     lines, used = [], 0
     for item in items:
-        line = "- " + item["text"].replace("<", "‹").replace(">", "›")  # 경계를 흉내 내지 못하게
+        line = "- " + re.sub(r"[<＜〈]", "‹", re.sub(r"[>＞〉]", "›", item["text"]))  # 경계를 흉내 내지 못하게
         if used + len(line) > budget:
             break
         lines.append(line)
@@ -126,9 +143,10 @@ class Book:
         self.on = data.get("on", True) is not False
         items = [dict(text=tidy(i["text"]), at=i["at"], by=i["by"]) for i in data.get("items", []) if _valid(i)]
         safe = [i for i in items if not risky(i["text"])]  # 거르기 규칙이 늘어도 이미 저장된 것까지 보내지 않는다
+        self.items = sorted(safe, key=lambda i: i["at"], reverse=True)[:MOST]
         if len(safe) < len(items):
             self.notice = f"개인정보처럼 보이는 기억 {len(items) - len(safe)}개는 보내지 않고 뺐어요."
-        self.items = sorted(safe, key=lambda i: i["at"], reverse=True)[:MOST]
+            self.save()  # 뺀 것을 파일에서도 지워, 켤 때마다 같은 안내가 뜨지 않게
 
     def _keep_broken(self):
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -159,9 +177,17 @@ class Book:
         return next((i for i, item in enumerate(self.items) if item["text"] == text), -1)
 
     def _overlapping(self, k, skip=-1):
-        """새 글(key k)과 같거나 한쪽이 다른 쪽을 품는 기억들의 자리."""
-        return [i for i, item in enumerate(self.items)
-                if i != skip and (old := key(item["text"])) and (old == k or old in k or k in old)]
+        """새 글(key k)과 같거나, 한쪽이 다른 쪽을 품는 기억들의 자리. 품는 쪽이 세 글자 이하면 절반 넘게 겹칠 때만.
+        "짧게" 같은 짧은 글이 서로 다른 긴 기억 여럿을 품는다고 보지 않게 한다."""
+        found = []
+        for i, item in enumerate(self.items):
+            old = key(item["text"])
+            if i == skip or not old:
+                continue
+            short = min(len(old), len(k))
+            if old == k or ((old in k or k in old) and (short >= 4 or 2 * short > max(len(old), len(k)))):
+                found.append(i)
+        return found
 
     def add(self, text, by=AI, now=None):
         """기억을 더한다. 새로 기억한 글을 돌려주고, 못 더했으면 None(이유는 self.why).
@@ -176,6 +202,8 @@ class Book:
             return None
         now = now or _now()
         same = self._overlapping(k)
+        if by == AI:  # AI 가 적은 글은 사용자가 직접 적은 기억을 바꾸지 못한다(같은 글이면 시각만 새로)
+            same = [i for i in same if self.items[i]["by"] == AI or key(self.items[i]["text"]) == k]
         merged = [self.items[i] for i in same]
         if any(key(item["text"]) == k for item in merged) and len(merged) == 1:
             item = merged[0]  # 같은 말을 다시 했다: 맨 앞으로만

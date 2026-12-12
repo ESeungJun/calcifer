@@ -1,7 +1,7 @@
 """설정 창(#50): 화면 테마, 기억(#46). 화면 모듈(PySide6).
 테마는 고르면 바로 바뀌고 저장은 Studio 가 ui.json 에 한다. 기억은 memory.Book 을 바로 고친다(memory.json)."""
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QLineEdit,
                                QListWidget, QListWidgetItem, QMessageBox, QPushButton, QRadioButton, QVBoxLayout)
 
 import memory
@@ -103,6 +103,8 @@ class SettingsBox(QDialog):
         self.list.setWordWrap(True)
         self.list.itemSelectionChanged.connect(self.update_buttons)
         self.list.itemChanged.connect(self.edited)
+        self.later = False
+        self.list.itemDelegate().closeEditor.connect(lambda *_: self.later and QTimer.singleShot(0, self.fill))
         col.addWidget(self.list)
         bar = QHBoxLayout()
         self.remove_button = QPushButton("지우기")
@@ -134,7 +136,16 @@ class SettingsBox(QDialog):
         col.addWidget(self.memory_note)
         self.fill()
 
+    def keyPressEvent(self, event):
+        if self.book is not None and self.focusWidget() is self.entry and event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            return  # 입력칸의 Enter 는 더하기만(returnPressed). 창을 닫지 않아야 거절 이유가 보인다
+        super().keyPressEvent(event)
+
     def fill(self):
+        if self.list.state() == QAbstractItemView.EditingState:
+            self.later = True  # 줄을 고치는 중이면 고친 글이 사라지지 않게, 편집이 끝난 뒤 다시 그린다
+            return
+        self.later = False
         self.list.blockSignals(True)
         self.list.clear()
         for item in self.book.items:

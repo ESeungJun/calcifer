@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 import engine as ai
 import snapshot
+from filepanel import FilePanel
 import theme
 from store import Store
 
@@ -179,12 +180,17 @@ class Studio(QWidget):
         self.active = None
         self.ready = None  # 지금 서비스의 engine.Readiness. 확인 전이면 None(보내기 허용)
         self.setWindowTitle(APP)
-        self.resize(1080, 720)
+        self.resize(1280, 760)  # 파일 패널까지 펼쳐지는 크기(FILES_AT)
         self.setMinimumSize(890, 570)
         self.setStyleSheet(theme.stylesheet())
         row = box(self, True, gap=0)
         row.addWidget(self._sidebar())
         row.addWidget(self._main(), 1)
+        self.files = FilePanel()
+        self.files_choice = None  # 사용자가 직접 접거나 편 상태. None 이면 창 폭으로 정한다
+        self.marks = {}  # id(대화) → (만든 파일, 고친 파일). 앱을 켜 둔 동안만
+        self.files.toggled.connect(self.toggle_files)
+        row.addWidget(self.files)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.save)
@@ -587,6 +593,7 @@ class Studio(QWidget):
             self.display(*msg)
         self.pages.setCurrentIndex(int(bool(self.active["messages"])))
         self.undo.setVisible(not self.busy and bool(self.last_change()))
+        self.show_files()
         self.describe()
 
     def display(self, title, body):
@@ -779,18 +786,22 @@ class Studio(QWidget):
         """(작업 스레드) 지금 대화의 사본과 폴더를 비교해 (요약 글, 바뀐 것이 있는지)를 돌려준다."""
         snap = self.last_change()
         if not snap:
-            return "변경 전 사본이 없어서 바뀐 파일 목록을 보여 드릴 수 없어요.", False
+            return "변경 전 사본이 없어서 바뀐 파일 목록을 보여 드릴 수 없어요.", False, None
         try:
             changes = snap.diff()
         except (OSError, ValueError) as exc:  # ValueError: 사본 목록(manifest)이 깨짐. 여기서 막아야 끝 신호가 간다
-            return f"바뀐 파일을 비교하지 못했어요. ({getattr(exc, 'strerror', None) or exc})", True
-        return (changes.summary() + ("\n\n'변경 되돌리기'로 변경 전으로 돌릴 수 있어요." if changes else "")), bool(changes)
+            return f"바뀐 파일을 비교하지 못했어요. ({getattr(exc, 'strerror', None) or exc})", True, None
+        return ((changes.summary() + ("\n\n'변경 되돌리기'로 변경 전으로 돌릴 수 있어요." if changes else "")),
+                bool(changes), (changes.added, changes.modified))
 
     def summarize(self, report):
         """변경을 승인한 요청이 끝나면(완료·실패·중지) 무엇이 바뀌었는지 대화에 남긴다."""
         if not report:
             return  # 질문만 했거나 거절했다. 지난 변경의 되돌리기 버튼은 controls 가 그대로 둔다
-        body, changed = report
+        body, changed, files = report
+        if files:
+            self.marks[id(self.active)] = files
+            self.show_files()
         if not changed and self.last_change():
             self.active["snapshot"]["restored"] = True  # 되돌릴 것이 없다
         self.active["messages"].append(["변경 요약", body])
@@ -852,11 +863,36 @@ class Studio(QWidget):
         else:
             body = f"변경 전으로 되돌렸어요. 파일 {count}개를 원래대로 돌렸어요."
             self.active["snapshot"]["restored"] = True
+            self.marks.pop(id(self.active), None)
+            self.show_files()
         self.active["messages"].append(["되돌리기", body])
         self.display("되돌리기", body)
         self.save()
         self.controls(False)
         self.status(body.split(".")[0] + ".", "", "error" if error else "")
+
+    def show_files(self):
+        """오른쪽 패널에 지금 대화의 폴더와 마지막 변경을 보인다."""
+        if self.active:
+            self.files.show_folder(self.active["folder"], *self.marks.get(id(self.active), ((), ())))
+        else:
+            self.files.show_folder(None)
+
+    def toggle_files(self, open_):
+        self.files_choice = open_
+        self.fit_files()
+
+    def fit_files(self):
+        """사용자가 정하지 않았으면 넓은 창(FILES_AT 이상)에서만 펼친다."""
+        open_ = self.files_choice if self.files_choice is not None else self.width() >= self.FILES_AT
+        if open_ != self.files.is_open():
+            self.files.expand(open_)
+
+    FILES_AT = 1100  # 이보다 좁으면 패널을 막대로 접어 대화 폭을 지킨다
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_files()
 
     def closeEvent(self,event):
         if self.timer.isActive():

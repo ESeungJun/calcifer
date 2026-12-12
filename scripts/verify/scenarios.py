@@ -151,6 +151,8 @@ class Run:
         status = self.done("3. 변경 시작")
         self.expect("3. 파일 생김", (place/"index.html").exists(), "index.html 있음", "없음")
         self.expect("3. 빈 폴더에서도 되돌리기 가능", not w.undo.isHidden(), "변경 되돌리기 보임", w.active["messages"][-1])
+        mark = w.files.marks.kind(w.files.model.index(str(place/"index.html")))
+        self.expect("3. 오른쪽 파일에 새로 표시", mark == "새로", "새로", mark)
         self.expect("3. 진행 줄", status == "응답을 마쳤어요.", "응답을 마쳤어요.", status)
         steps = [s for s in seen if "진행 중" in s]
         self.expect("4. 단계 표시", any("구현 진행 중" in s for s in steps), "구현 진행 중", steps)

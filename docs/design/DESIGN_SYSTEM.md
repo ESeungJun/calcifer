@@ -58,6 +58,7 @@
 | 선택 상자 | `QComboBox` | 기본·호버·비활성, 펼친 목록 | "선택 상자" |
 | 입력 | `QLineEdit`, `#composer QPlainTextEdit` | 기본·포커스 | "입력" |
 | 추천 카드 | `#card` | 기본·호버, 폭 150~210 로 줄어듦 | "추천 카드" |
+| 파일 패널 | `#files`·`#fileTree`·`#filesRail`·`#filesFold`, 표시는 `filepanel.Marks` | 펼침(252px)·접힌 막대(40px, 바뀐 파일 있으면 점·accent-text)·'새로'(accent-soft/accent-text)·'고침'(surface-hover/text-2)·변경 든 폴더 점(accent)·제외 폴더 흐림(text-3) | 시안 `시안/3단_화면.html` |
 | 대화 목록 행 | `#chats::item` (QTreeWidget) | 기본·호버·선택. 폴더 묶음 머리는 굵게, 대화 수·＋는 text-3, 고를 수 없고 누르면 접힘 | "대화 목록 행", 시안 `시안/3단_화면.html` |
 | 말풍선 | `#bubble` + `#meta` | 하나 | "대화" |
 | 보고 카드 | `#report[kind=""/"plan"/"error"]` | 단계 보고·변경 계획·오류 | "보고 카드" |

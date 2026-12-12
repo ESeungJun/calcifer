@@ -94,3 +94,28 @@ class Notice(unittest.TestCase):
             w.describe()
             self.assertTrue(w.notice_box.isHidden())
             w.close()
+
+
+class Undo(unittest.TestCase):
+    def test_new_snapshot_drops_other_sessions(self):
+        """같은 폴더의 다른 대화에 남은 사본은 새 변경을 기억할 때 지운다(오래된 사본으로 새 변경까지 되돌리지 않게)."""
+        import snapshot
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)/"가게"
+            folder.mkdir()
+            (folder/"a.txt").write_text("1", encoding="utf8")
+            (Path(tmp)/"data").mkdir()  # 실제 앱은 database() 가 기록 폴더를 만든다
+            w = Studio(Path(tmp)/"data"/"t.json")
+            with patch.object(QFileDialog, "getExistingDirectory", return_value=str(folder)):
+                w.choose()
+                old = snapshot.take(folder, w.snapshots)
+                w.remember(old)
+                w.choose()
+            w.list.setCurrentRow(0)
+            new = snapshot.take(folder, w.snapshots)
+            w.remember(new)
+            self.assertFalse(old.exists())
+            self.assertNotIn("snapshot", w.sessions[1])
+            self.assertTrue(w.last_change())
+            w.close()

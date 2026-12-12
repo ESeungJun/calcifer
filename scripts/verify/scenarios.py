@@ -213,8 +213,44 @@ class Run:
         self.expect("3. 원본 보관", bool(kept), "broken 파일", [p.name for p in db.parent.iterdir()])
         self.shot("3_깨진기록")
 
+    def sc05(self):
+        self.login(True)
+        place = self.folder("가게")
+        db = self.folder("data")/"sessions.json"  # 사본 폴더(data/snapshots)를 다른 시나리오와 나누지 않게
+        w = self.open(db)
+        (place/"menu.txt").write_text("김밥", encoding="utf8")
+        store = db.parent/"snapshots"
+        self.choice = "그대로 두기"
+        self.send("가격을 넣어 메뉴 페이지를 만들어 줘", place)
+        self.done("1. 그대로 두기")
+        left = list(store.iterdir()) if store.exists() else []
+        self.expect("1. 거절하면 사본을 버림", not left, "사본 없음", left)
+        self.expect("1. 되돌리기 버튼 없음", w.undo.isHidden(), "숨김", "보임")
+        self.choice = "변경 시작"
+        self.send("가격을 넣어 메뉴 페이지를 만들어 줘")
+        self.done("2. 변경 시작")
+        title, body = w.active["messages"][-1]
+        self.expect("2. 변경 요약 카드", title == "변경 요약" and "새 파일  index.html" in body
+                    and "고친 파일  menu.txt" in body, "index.html 새 파일, menu.txt 고침", body)
+        self.expect("2. 되돌리기 버튼", not w.undo.isHidden(), "보임", "숨김")
+        names = sorted(p.name for p in place.rglob("*"))
+        self.expect("2. 사용자 폴더에 보관 파일 없음", names == ["index.html", "menu.txt"], ["index.html", "menu.txt"], names)
+        self.shot("2_변경요약")
+        self.send("무엇이 바뀌었어?")
+        self.done("3. 질문 뒤에도")
+        self.expect("3. 질문 뒤에도 되돌리기 버튼", not w.undo.isHidden(), "보임", "숨김")
+        self.choice = "되돌리기"
+        w.undo.click()
+        self.app.processEvents()
+        self.expect("4. 새 파일 치움", not (place/"index.html").exists(), "index.html 없음", "있음")
+        menu = (place/"menu.txt").read_text(encoding="utf8")
+        self.expect("4. 고친 파일 복구", menu == "김밥", "김밥", menu)
+        self.expect("4. 되돌리기 안내", w.active["messages"][-1][0] == "되돌리기", "되돌리기 카드", w.active["messages"][-1])
+        self.expect("4. 버튼 숨김", w.undo.isHidden(), "숨김", "보임")
+        self.shot("4_되돌림")
 
-SCENARIOS = {"SC-01": Run.sc01, "SC-02": Run.sc02, "SC-03": Run.sc03, "SC-04": Run.sc04}
+
+SCENARIOS = {"SC-01": Run.sc01, "SC-02": Run.sc02, "SC-03": Run.sc03, "SC-04": Run.sc04, "SC-05": Run.sc05}
 ORIGINAL_EXEC = QMessageBox.exec
 
 

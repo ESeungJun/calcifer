@@ -4,7 +4,7 @@ scenarios.py 가 `claude` 라는 이름의 실행 파일로 감싸 PATH 맨 앞�
 - `claude auth status`: FAKE_STATE 폴더에 logged_in 파일이 있으면 0, 없으면 1 로 끝난다.
 - `claude -p ... --output-format json`: 표준 입력의 프롬프트를 보고 engine.claude 가 읽는 JSON 을 낸다.
   - 질문 단계(답변 역할): 요청에 "만들어"가 있으면 MORU_EDIT 계획, 아니면 바로 답.
-  - 쓰는 단계(--tools 에 Edit): 작업 폴더에 index.html 을 만든다.
+  - 쓰는 단계(--tools 에 Edit): 작업 폴더에 index.html 을 만들고, 요청에 "가격"이 있으면 menu.txt 를 고친다.
   - 요청에 "천천히"가 있으면 질문 단계 뒤 단계마다 오래 걸린다(중지 시험용).
 - FAKE_BREAK=1 이면 변경 요청에도 계획 없이 답만 한다(흐름이 깨졌을 때 스크립트가 실패하는지 보는 용도).
 """
@@ -37,6 +37,8 @@ def main(args):
             time.sleep(60)
         if "Edit" in tools:
             Path("index.html").write_text("<h1>가게 메뉴</h1>\n", encoding="utf8")
+            if "가격" in request and Path("menu.txt").exists():
+                Path("menu.txt").write_text(Path("menu.txt").read_text(encoding="utf8") + " 3000원", encoding="utf8")
             result = "index.html 을 만들었어요."
         else:
             result = "확인했어요. 바꿀 것은 없어요."

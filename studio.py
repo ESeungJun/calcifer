@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QFileDialog, QStackedWidget, QInputDialog, QLineEdit, QSizePolicy
 )
 import engine as ai
+import snapshot
 import theme
 from store import Store
 
@@ -91,7 +92,7 @@ def text_block(text, name="body"):
 
 class Thread(QScrollArea):
     """대화 한 개의 메시지 목록. 내 요청은 오른쪽 말풍선, AI 단계 보고는 카드로 보인다."""
-    REPORTS = {ai.DESIGN, ai.BUILD, ai.CARE, ai.CHECK}
+    REPORTS = {ai.DESIGN, ai.BUILD, ai.CARE, ai.CHECK, "변경 요약", "되돌리기"}
     ERRORS = {"오류", "요청 확인 실패"}
 
     def __init__(self):
@@ -163,7 +164,16 @@ class Studio(QWidget):
     def __init__(self, db):
         super().__init__()
         self.store = Store(db)
+        self.snapshots = Path(db).parent/"snapshots"  # 변경 전 사본(사용자 폴더 밖)
+        self.pending = None  # 이번 요청에서 만든 사본. 승인되면 대화에 기억한다
+        self.approved = False
         self.sessions = self.store.sessions
+        try:  # 지난번에 꺼지면서 남은, 어느 대화도 기억하지 않는 사본을 지운다
+            snapshot.prune(self.snapshots, [s["snapshot"]["place"] for s in self.sessions
+                                            if isinstance(s.get("snapshot"), dict)
+                                            and isinstance(s["snapshot"].get("place"), str)])
+        except OSError:
+            pass
         self.notice = self.store.notice
         self.busy = False
         self.active = None
@@ -238,6 +248,8 @@ class Studio(QWidget):
         self.detail = label(status, "", "muted")
         self.detail.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         status.setStretch(1, 1)
+        self.undo = button(status, "변경 되돌리기", self.revert)
+        self.undo.hide()
         main.addWidget(self._composer())
         self.note = label(main, "보낸 내용과 관련 파일은 선택한 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.")
         self.note.setAlignment(Qt.AlignCenter)
@@ -471,6 +483,7 @@ class Studio(QWidget):
         for msg in self.active["messages"]:
             self.display(*msg)
         self.pages.setCurrentIndex(int(bool(self.active["messages"])))
+        self.undo.setVisible(not self.busy and bool(self.last_change()))
         self.describe()
 
     def display(self, title, body):
@@ -504,6 +517,7 @@ class Studio(QWidget):
         self.stop_button.setEnabled(busy)
         for w in (self.list,self.new,self.folder,self.provider,self.model,self.effort,self.send,self.search):
             w.setEnabled(not busy)
+        self.undo.setVisible(not busy and bool(self.last_change()))
 
     def submit(self):
         text = self.entry.toPlainText().strip()
@@ -545,7 +559,14 @@ class Studio(QWidget):
                 ai.invoke if self.provider.currentIndex() else ai.claude)
 
         def confirm(proposal):
-            self.event.emit(("confirm",proposal,n))
+            self.event.emit(("사본 보관 중: 바꾸기 전 폴더를 복사하고 있어요",))
+            try:
+                self.pending, note = snapshot.take(folder, self.snapshots), ""
+            except snapshot.TooBig as exc:
+                self.pending, note = None, f"{exc}. 너무 커서 이번 변경은 되돌릴 수 없어요."
+            except OSError as exc:
+                self.pending, note = None, f"변경 전 사본을 만들지 못해 이번 변경은 되돌릴 수 없어요. ({exc.strerror or exc})"
+            self.event.emit(("confirm",proposal,n,note))
             self.decision.wait()
             return self.approved
 
@@ -572,7 +593,7 @@ class Studio(QWidget):
                 folder = Path(self.active["folder"])
                 ask.setText(f"'{folder.name or folder}' 폴더의 파일을 바꿀게요.\n"
                             "단계: "+" → ".join(ai.plan(msg[2]))+"\n\n"+msg[1][:450]+
-                            "\n\nAI를 여러 번 불러요. 중요한 파일은 먼저 백업해 주세요.")
+                            "\n\nAI를 여러 번 불러요. "+(msg[3] or "변경 전 사본을 보관해 두어서 끝난 뒤 되돌릴 수 있어요."))
                 yes = ask.addButton("변경 시작", QMessageBox.AcceptRole)
                 no = ask.addButton("그대로 두기", QMessageBox.RejectRole)
                 ask.setDefaultButton(no)
@@ -581,11 +602,18 @@ class Studio(QWidget):
                 if ask.clickedButton() == yes:
                     self.active["count"] += 1
                     self.approved = self.save()
+                if self.approved:
+                    self.remember(self.pending)  # 저장이 된 뒤에 다른 대화 사본을 정리한다
+                    self.save()
+                elif self.pending:
+                    self.pending.discard()
+                self.pending = None
                 self.declined = not self.approved
             finally:
                 self.decision.set()
         elif msg[0] is None:
             self.controls(False)
+            self.summarize()
             if any(body.startswith("로그인이 필요해요") for _, body in self.active["messages"][-3:]):
                 self.check_ready()  # 요청 중 로그인이 풀렸으면 안내 띠로 다시 알린다
             if self.stop.stopped.is_set():
@@ -609,6 +637,82 @@ class Studio(QWidget):
             self.active["messages"].append(pair)
             self.display(*pair)
             self.save()
+
+    def remember(self, snap):
+        """승인된 변경의 사본을 이 대화에 기억한다. 대화마다 가장 최근 것 하나만 둔다."""
+        # 같은 폴더의 다른 대화 사본은 이번 변경 전 상태가 아니게 되므로 함께 지운다
+        for session in self.sessions:
+            info = session.get("snapshot")
+            if isinstance(info, dict) and snapshot.same_place(session["folder"], self.active["folder"]):
+                if isinstance(info.get("place"), str):
+                    snapshot.Snapshot(session["folder"], info["place"]).discard()
+                session.pop("snapshot", None)
+        if snap:
+            self.active["snapshot"] = dict(place=str(snap.place), restored=False)
+
+    def last_change(self, any_state=False):
+        """지금 대화에서 되돌릴 수 있는 사본. 없거나 이미 되돌렸으면 None."""
+        info = self.active.get("snapshot") if self.active else None
+        if not isinstance(info, dict) or not isinstance(info.get("place"), str):
+            return None
+        if info.get("restored") and not any_state:
+            return None
+        snap = snapshot.Snapshot(self.active["folder"], info["place"])
+        return snap if snap.exists() else None
+
+    def summarize(self):
+        """변경을 승인한 요청이 끝나면(완료·실패·중지) 무엇이 바뀌었는지 대화에 남긴다."""
+        if not self.approved:
+            return  # 질문만 했거나 거절했다. 지난 변경의 되돌리기 버튼은 controls 가 그대로 둔다
+        snap = self.last_change()
+        if snap:
+            try:
+                changes = snap.diff()
+            except OSError as exc:
+                changes, body = None, f"바뀐 파일을 비교하지 못했어요. ({exc.strerror or exc})"
+            if changes is not None:
+                body = changes.summary() + ("\n\n'변경 되돌리기'로 변경 전으로 돌릴 수 있어요." if changes else "")
+                if not changes:
+                    self.active["snapshot"]["restored"] = True  # 되돌릴 것이 없다
+        else:
+            body = "변경 전 사본이 없어서 바뀐 파일 목록을 보여 드릴 수 없어요."
+        self.active["messages"].append(["변경 요약", body])
+        self.display("변경 요약", body)
+        self.save()
+        self.undo.setVisible(bool(self.last_change()))
+
+    def revert(self):
+        snap = self.last_change()
+        if self.busy or not snap:
+            return
+        try:
+            changes = snap.diff()
+        except OSError as exc:
+            QMessageBox.warning(self, "되돌리기", f"바뀐 파일을 비교하지 못했어요.\n{exc}")
+            return
+        name = Path(self.active["folder"]).name or self.active["folder"]
+        ask = QMessageBox(self)
+        ask.setWindowTitle("변경 되돌리기")
+        ask.setTextFormat(Qt.PlainText)
+        ask.setText(f"'{name}' 폴더를 이번 변경 전으로 되돌릴까요?\n\n{changes.summary()}\n\n"
+                    "새로 만든 파일은 지우지 않고 Moru 보관 폴더로 옮겨요.")
+        yes = ask.addButton("되돌리기", QMessageBox.AcceptRole)
+        ask.setDefaultButton(ask.addButton("취소", QMessageBox.RejectRole))
+        ask.exec()
+        if ask.clickedButton() != yes:
+            return
+        try:
+            count = snap.restore()
+            body = f"변경 전으로 되돌렸어요. 파일 {count}개를 원래대로 돌렸어요."
+            self.active["snapshot"]["restored"] = True
+        except OSError as exc:
+            body = (f"되돌리다가 멈췄어요. 일부 파일만 돌아갔을 수 있어요. ({exc.strerror or exc})\n"
+                    "파일을 닫은 뒤 '변경 되돌리기'를 다시 눌러 주세요.")
+        self.active["messages"].append(["되돌리기", body])
+        self.display("되돌리기", body)
+        self.save()
+        self.undo.setVisible(bool(self.last_change()))
+        self.status(body.split(".")[0] + ".")
 
     def closeEvent(self,event):
         if self.timer.isActive():

@@ -1,6 +1,7 @@
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 from PySide6.QtCore import Qt, Signal, QLockFile, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QShortcut, QTextCursor
@@ -13,6 +14,7 @@ import engine as ai
 import attach
 import attachui
 import snapshot
+import update
 import version
 from filepanel import FilePanel, RevertBox, opener
 from sharebox import ShareBox
@@ -304,6 +306,14 @@ class Studio(QWidget):
         ver = label(None, f"{APP} {version.VERSION}", "version")
         ver.setToolTip("지금 쓰는 Moru 버전이에요")
         left.addWidget(ver)
+        self.update_link = QPushButton()
+        self.update_link.setObjectName("updateLink")
+        self.update_link.setCursor(Qt.PointingHandCursor)
+        self.update_link.setToolTip("브라우저에서 새 설치 파일을 받아요. 받은 뒤 지금 Moru 를 끄고 새로 설치해 주세요")
+        self.update_link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(self.update_url)))
+        self.update_link.hide()
+        self.update_url = ""
+        left.addWidget(self.update_link)
         return rail
 
     def _main(self):
@@ -881,7 +891,43 @@ class Studio(QWidget):
             self.event.emit((None, ok, self.change_report() if self.approved else None))
         threading.Thread(target=work,daemon=True).start()
 
+    def check_update(self, get=update.fetch, now=None):
+        """새 버전을 하루 한 번 뒤에서 확인한다(#42). 지난번에 찾은 새 버전은 바로 보인다. 앱 시작(main)에서만 부른다."""
+        saved = self.prefs.data.get("update")
+        saved = saved if isinstance(saved, dict) else {}
+        found = saved.get("version"), saved.get("url")
+        if (all(isinstance(v, str) for v in found) and found[1].startswith(update.SAFE)
+                and update.newer(found[0])):
+            self.show_update(update.Update(*found))
+        now = time.time() if now is None else now
+        if not update.due(saved.get("checked"), now):
+            return
+
+        def work():
+            data = get()
+            try:
+                self.event.emit(("update", now, data is not None, update.pick(data)))
+            except RuntimeError:
+                pass  # 확인이 끝나기 전에 창이 닫혔다
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_update(self, found):
+        self.update_url = found.url
+        self.update_link.setText(f"새 버전 {found.version} 받기")
+        self.update_link.show()
+
     def receive(self, msg):
+        if msg[0] == "update":
+            _, now, reached, found = msg
+            if reached:  # 연결하지 못했으면 기록하지 않고 다음 실행 때 다시 확인한다
+                self.prefs.data["update"] = {"checked": now, **({"version": found.version, "url": found.url}
+                                                                 if found else {})}
+                self.prefs.save()
+                if found:
+                    self.show_update(found)
+                else:
+                    self.update_link.hide()
+            return
         if msg[0] == "revert-check":
             self.revert_ask(*msg[1:])
             return
@@ -1157,6 +1203,7 @@ def main():
         return 1
     window = Studio(db)
     window.show()
+    window.check_update()
     if window.notice:
         QMessageBox.information(window, "대화 기록", window.notice)
     return app.exec()

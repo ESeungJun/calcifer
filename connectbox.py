@@ -6,10 +6,10 @@ import copy
 import os
 import re
 import threading
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 import connections as cx
 import mcpprobe
@@ -110,7 +110,12 @@ class ConnectBox(QDialog):
         self.draft_form = QVBoxLayout(self.draft_area)
         self.draft_form.setContentsMargins(0, 0, 0, 0)
         self.draft_form.setSpacing(6)
-        col.addWidget(self.draft_area)
+        # 카드가 여럿이면 창이 화면 높이의 2/3 를 넘지 못해 칸이 눌린다(#50 잘림 검사): 카드만 스크롤한다
+        self.draft_scroll = QScrollArea()
+        self.draft_scroll.setWidgetResizable(True)
+        self.draft_scroll.setFrameShape(QFrame.NoFrame)
+        self.draft_scroll.setWidget(self.draft_area)
+        col.addWidget(self.draft_scroll, 1)
         self.note = QLabel()
         self.note.setObjectName("muted")
         self.note.setWordWrap(True)
@@ -236,13 +241,28 @@ class ConnectBox(QDialog):
                     if not path:
                         edit.setEchoMode(QLineEdit.Password)
                     edit.setPlaceholderText("예: /Users/나/문서" if path else "사이트에서 받은 값을 넣어 주세요")
+                    edit.setMinimumHeight(edit.sizeHint().height())
                     edit.textChanged.connect(self.update_buttons)
                     form.addRow(conn.label(place, key), edit)
                     self.fields.append((conn, place, key, edit))
                 box.addLayout(form)
             self.draft_form.addWidget(card)
-        self.draft_area.setVisible(bool(self.drafts))
+        self.draft_scroll.setVisible(bool(self.drafts))
+        self.fit_drafts()
+        QTimer.singleShot(0, self.fit_drafts)  # 글꼴·스타일이 입혀진 뒤 다시 잰다
         self.update_buttons()
+
+    def fit_drafts(self):
+        """카드 영역 높이: 카드가 다 보이게, 단 240px 를 넘으면 스크롤한다."""
+        try:
+            self.draft_area.adjustSize()
+            self.draft_scroll.setMinimumHeight(min(self.draft_area.sizeHint().height(), 240))
+        except RuntimeError:
+            pass  # 창이 이미 지워졌다
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.fit_drafts()
 
     def update_buttons(self):
         ready = (bool(self.drafts) and not self.busy and all(e.text().strip() for *_, e in self.fields)

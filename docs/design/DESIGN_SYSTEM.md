@@ -10,7 +10,7 @@
 ## 방향
 - 흰 배경, 따뜻한 옅은 회색, 강조색은 **불꽃(ember)** 하나. 주 버튼은 강조색이 아니라 짙은 먹색(primary)으로 두고, 강조색은 로고 불꽃·변경 계획 카드·진행 중 글자에만 써요.
 - 테두리는 가늘고 옅게, 그림자 없이 면 색 차이로 위계를 나눠요.
-- 라이트 테마 하나(기획서 "흰 배경과 옅은 회색"). 다크는 아직 범위 밖이에요.
+- 밝게·어둡게 두 테마(#50). 기본은 컴퓨터 설정을 따라가고, 왼쪽 아래 **설정**에서 밝게·어둡게로 고정할 수 있어요. 두 테마는 같은 의미 토큰 이름을 쓰고(`theme.LIGHT`·`theme.DARK`), `theme.use()` 가 바꿔 끼워요. 화면 코드는 그대로예요.
 
 ## 색 (의미 토큰)
 
@@ -21,12 +21,19 @@
 | `surface` / `surface-hover` / `surface-selected` | white / gray-100 / gray-150 | 버튼·카드 면, 호버, 선택·눌림 |
 | `bubble` | gray-100 | 내 요청 말풍선 |
 | `border` / `border-strong` | gray-200 / gray-300 | 기본 테두리 / 포커스·호버 테두리, 스크롤 막대 |
-| `text-1` / `text-2` / `text-3` | gray-900 / gray-600 / gray-500 | 본문 / 보조 / 설명·캡션 |
+| `text-1` / `text-2` / `text-3` | gray-900 / gray-600 / gray-500 | 본문 / 보조 / 설명·캡션 (2026-12-13 #50 에 gray-600·500 을 어둡게 조정) |
 | `primary` / `primary-hover` / `primary-disabled` | gray-900 / gray-800 / gray-300 | 보내기·중지 버튼 |
 | `accent` / `accent-text` / `accent-soft` | ember-500 / ember-700 / ember-50 | 변경 계획 카드 테두리 / 진행 중 글자 / 변경 계획 카드 면·선택 영역 |
 | `danger` / `success` | red-600 / green-600 | 오류 카드·글자 / (예약) |
 
-대비(흰 배경 기준): text-1 약 17:1, text-2 약 5.6:1, accent-text 약 6.1:1 로 AA 통과. text-3(약 3.4:1)은 12px 캡션·placeholder 에만 쓰고 본문에는 쓰지 않아요.
+어두운 테마 값: 배경 ink-900, 사이드바 ink-950, 면 ink-850 / 호버 ink-800 / 선택 ink-700, 테두리 ink-700 / ink-600, 글자 ink-100 / ink-200 / ink-300, 주 버튼 ink-100(글자 gray-900), 강조 글자 ember-400, 강조 면 ember-950, 오류 red-400, 성공 green-400.
+
+대비: `theme.READABLE` 의 모든 글자-배경 짝이 두 테마에서 WCAG AA(4.5:1) 이상이에요(`test_theme`). 가장 낮은 짝은 말풍선 위 `text-3`(밝게 4.7:1, 어둡게 4.8:1). 값은 견본의 대비 표에 있어요.
+
+| 컴포넌트 | 이름 | 상태 | 견본 |
+|---|---|---|---|
+| 라디오 단추 | `QRadioButton::indicator` | 기본(text-3 테두리)·선택(primary 고리) | 설정 창 캡처 |
+| 설정 창 | `settingsbox.SettingsBox`(`#dialogTitle`, `#sectionTitle`, `#muted`) | 화면 테마 세 가지, 고르면 바로 바뀜 | `~/Documents/검토요청/moru/2026-12-13_테마/` |
 
 ## 글자
 

@@ -4,7 +4,7 @@ import threading
 import time
 from pathlib import Path
 from PySide6.QtCore import Qt, Signal, QLockFile, QTimer, QUrl
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QShortcut, QTextCursor
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QPalette, QFont, QIcon, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QWidget, QHBoxLayout, QVBoxLayout, QLabel, QPushButton,
     QComboBox, QTreeWidget, QTreeWidgetItem, QHeaderView, QPlainTextEdit, QFrame, QMessageBox, QScrollArea,
@@ -19,6 +19,7 @@ import version
 from filepanel import FilePanel, RevertBox, opener
 from sharebox import ShareBox
 from connectbox import ConnectBox
+from settingsbox import SettingsBox
 import connections
 import theme
 from store import Prefs, Store
@@ -240,10 +241,15 @@ class Studio(QWidget):
         self.setWindowTitle(APP)
         self.resize(1280, 760)  # 파일 패널까지 펼쳐지는 크기(FILES_AT)
         self.setMinimumSize(890, 570)
-        self.setStyleSheet(theme.stylesheet())
+        self.built = False
+        mode = self.prefs.data.get("theme")
+        self.theme_mode = mode if mode in theme.MODES else "system"
+        self.apply_theme()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self.system_scheme)
         row = box(self, True, gap=0)
         row.addWidget(self._sidebar())
         row.addWidget(self._main(), 1)
+        self.built = True
         self.files = FilePanel()
         self.files_choice = None  # 사용자가 직접 접거나 편 상태. None 이면 창 폭으로 정한다
         self.files.toggled.connect(self.toggle_files)
@@ -310,7 +316,12 @@ class Studio(QWidget):
         button(left, "자동 작업 안내", self.guide, "ghost")
         ver = label(None, f"{APP} {version.VERSION}", "version")
         ver.setToolTip("지금 쓰는 Moru 버전이에요")
-        left.addWidget(ver)
+        bottom = QHBoxLayout()
+        bottom.setContentsMargins(0, 0, 0, 0)
+        bottom.addWidget(ver, 1)
+        self.settings_button = button(bottom, "설정", self.open_settings, "ghost")
+        self.settings_button.setToolTip("화면 테마(밝게·어둡게)를 바꿔요")
+        left.addLayout(bottom)
         self.update_link = QPushButton()
         self.update_link.setObjectName("updateLink")
         self.update_link.setCursor(Qt.PointingHandCursor)
@@ -773,6 +784,42 @@ class Studio(QWidget):
             if not self.busy:
                 self.status("마지막 메시지를 복사했어요.", "공유하기 전에 개인정보가 없는지 확인하세요.")
 
+    # 테마(#50)
+    def apply_theme(self):
+        """지금 모드(컴퓨터 설정·밝게·어둡게)로 색을 바꿔 끼우고 다시 그린다."""
+        if self.theme_mode == "system":
+            dark = QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark
+        else:
+            dark = self.theme_mode == "dark"
+        theme.use(dark)
+        app = QApplication.instance()
+        if app:
+            app.setPalette(palette())  # 스타일시트가 닿지 않는 곳(대화상자 바탕·스크롤 막대 등)
+        self.setStyleSheet(theme.stylesheet())
+        if self.built:
+            muted = QColor(theme.COLOR["text-3"])
+            for i in range(self.chats.topLevelItemCount()):
+                for column in (1, 2):
+                    self.chats.topLevelItem(i).setForeground(column, muted)
+            self.files.update()
+            self.update()
+
+    def system_scheme(self, *_):
+        if self.theme_mode == "system":
+            self.apply_theme()
+
+    def set_theme(self, mode):
+        self.theme_mode = mode
+        self.prefs.data["theme"] = mode
+        self.prefs.save()
+        self.apply_theme()
+
+    def open_settings(self):
+        box = SettingsBox(self, self.theme_mode)
+        box.setAttribute(Qt.WA_DeleteOnClose)
+        box.changed.connect(self.set_theme)
+        box.exec()
+
     def links_note(self):
         """변경 계획 창에 붙일 말: 승인하면 쓸 수 있는 연결(#44)."""
         names = [c.name for c in self.links.enabled() if not c.missing()]
@@ -1200,6 +1247,22 @@ class Studio(QWidget):
         if self.busy:
             event.ignore()
             QMessageBox.information(self,"작업 중","응답이 끝난 뒤 닫아 주세요.")
+
+
+def palette():
+    """테마 색으로 만든 Qt 팔레트."""
+    c = theme.COLOR
+    pal = QPalette()
+    for role, key in ((QPalette.Window, "bg"), (QPalette.WindowText, "text-1"), (QPalette.Base, "surface"),
+                      (QPalette.AlternateBase, "surface-hover"), (QPalette.Text, "text-1"), (QPalette.Button, "surface"),
+                      (QPalette.ButtonText, "text-1"), (QPalette.ToolTipBase, "primary"),
+                      (QPalette.ToolTipText, "text-on-primary"), (QPalette.Highlight, "selection"),
+                      (QPalette.HighlightedText, "text-1"), (QPalette.PlaceholderText, "text-3"),
+                      (QPalette.Mid, "border"), (QPalette.Dark, "border-strong"), (QPalette.Light, "surface")):
+        pal.setColor(role, QColor(c[key]))
+    for role, key in ((QPalette.Text, "text-3"), (QPalette.ButtonText, "text-3"), (QPalette.WindowText, "text-3")):
+        pal.setColor(QPalette.Disabled, role, QColor(c[key]))
+    return pal
 
 
 def setup(app):

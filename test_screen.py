@@ -1069,3 +1069,56 @@ class Links(unittest.TestCase):
         self.assertEqual(w.links_button.text(), "도구 연결  1")
         self.assertIn("승인하면 연결도 쓸 수 있어요: notion.", w.links_note())
         w.close()
+
+
+class ThemeSetting(unittest.TestCase):
+    """설정 창의 화면 테마(#50)."""
+
+    def setUp(self):
+        import theme
+        self.theme = theme
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name)/"t.json"
+
+    def tearDown(self):
+        import studio
+        self.theme.use(False)
+        self.app.setPalette(studio.palette())
+        self.tmp.cleanup()
+
+    def test_dark_applies_now_and_stays(self):
+        """설정에서 어둡게를 고르면 바로 바뀌고, 다시 켜도 어두워요."""
+        from settingsbox import SettingsBox
+        w = Studio(self.db)
+        box = SettingsBox(w, w.theme_mode)
+        box.changed.connect(w.set_theme)
+        self.assertTrue(box.choices["system"].isChecked())
+        box.choices["dark"].setChecked(True)
+        self.assertTrue(self.theme.is_dark())
+        self.assertIn(self.theme.DARK["bg"], w.styleSheet())
+        w.close()
+        self.theme.use(False)
+        again = Studio(self.db)
+        self.assertEqual(again.theme_mode, "dark")
+        self.assertTrue(self.theme.is_dark())
+        again.set_theme("light")
+        self.assertFalse(self.theme.is_dark())
+        again.close()
+
+    def test_follows_computer(self):
+        """'컴퓨터 설정 따라가기'면 컴퓨터가 어두워질 때 함께 어두워지고, '밝게'로 고정하면 따라가지 않아요."""
+        from unittest.mock import MagicMock
+        import studio
+        hints = MagicMock()
+        hints.colorScheme.return_value = studio.Qt.ColorScheme.Light
+        with patch.object(studio.QGuiApplication, "styleHints", return_value=hints):
+            w = Studio(self.db)
+            self.assertFalse(self.theme.is_dark())
+            hints.colorScheme.return_value = studio.Qt.ColorScheme.Dark
+            w.system_scheme()
+            self.assertTrue(self.theme.is_dark())
+            w.set_theme("light")
+            w.system_scheme()
+            self.assertFalse(self.theme.is_dark())
+            w.close()

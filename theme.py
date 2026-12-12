@@ -15,8 +15,8 @@ PALETTE = {
     "gray-150": "#E8E8E4",
     "gray-200": "#E2E2DE",
     "gray-300": "#D3D3CE",
-    "gray-500": "#8C8C86",
-    "gray-600": "#6B6B66",
+    "gray-500": "#6A6A64",  # 2026-12-13 #50: 흰 배경 대비 3.4 → 5.4 (WCAG AA)
+    "gray-600": "#575752",
     "gray-800": "#2F2F2D",
     "gray-900": "#1C1C1B",
     "ember-500": "#F26B3A",
@@ -25,10 +25,24 @@ PALETTE = {
     "ember-50": "#FDF1EC",
     "red-600": "#C2362B",
     "green-600": "#2F7D4F",
+    # 어두운 테마(#50): 따뜻한 먹색 단계 + 밝힌 강조색
+    "ink-950": "#141413",
+    "ink-900": "#1A1A19",
+    "ink-850": "#232322",
+    "ink-800": "#2A2A28",
+    "ink-700": "#3A3A37",
+    "ink-600": "#4A4A46",
+    "ink-300": "#96968F",
+    "ink-200": "#B4B4AE",
+    "ink-100": "#EFEFEC",
+    "ember-400": "#F5895F",
+    "ember-950": "#3A2419",
+    "red-400": "#EE7B70",
+    "green-400": "#67BD8B",
 }
 
-# 의미 토큰: 화면 코드는 이 이름만 쓴다
-COLOR = {
+# 의미 토큰: 화면 코드는 이 이름만 쓴다. 밝게(LIGHT)·어둡게(DARK) 같은 이름, use() 가 COLOR 에 바꿔 끼운다
+LIGHT = {
     "bg": PALETTE["white"],
     "sidebar": PALETTE["gray-50"],
     "surface": PALETTE["white"],
@@ -51,6 +65,63 @@ COLOR = {
     "success": PALETTE["green-600"],
     "selection": PALETTE["ember-50"],
 }
+DARK = {
+    "bg": PALETTE["ink-900"],
+    "sidebar": PALETTE["ink-950"],
+    "surface": PALETTE["ink-850"],
+    "surface-hover": PALETTE["ink-800"],
+    "surface-selected": PALETTE["ink-700"],
+    "bubble": PALETTE["ink-800"],
+    "border": PALETTE["ink-700"],
+    "border-strong": PALETTE["ink-600"],
+    "text-1": PALETTE["ink-100"],
+    "text-2": PALETTE["ink-200"],
+    "text-3": PALETTE["ink-300"],
+    "text-on-primary": PALETTE["gray-900"],
+    "primary": PALETTE["ink-100"],
+    "primary-hover": PALETTE["white"],
+    "primary-disabled": PALETTE["ink-600"],
+    "accent": PALETTE["ember-500"],
+    "accent-text": PALETTE["ember-400"],
+    "accent-soft": PALETTE["ember-950"],
+    "danger": PALETTE["red-400"],
+    "success": PALETTE["green-400"],
+    "selection": PALETTE["ember-950"],
+}
+COLOR = dict(LIGHT)
+MODES = {"system": "컴퓨터 설정 따라가기", "light": "밝게", "dark": "어둡게"}
+# 글자-배경 짝(WCAG AA 4.5:1 이상이어야 함, test_theme): (글자, [배경…])
+READABLE = [
+    ("text-1", ["bg", "sidebar", "surface", "bubble", "surface-hover", "surface-selected", "accent-soft"]),
+    ("text-2", ["bg", "sidebar", "surface", "bubble", "surface-hover"]),
+    ("text-3", ["bg", "sidebar", "surface", "bubble", "surface-hover"]),
+    ("accent-text", ["bg", "sidebar", "surface", "accent-soft"]),
+    ("danger", ["bg", "surface"]),
+    ("success", ["bg", "surface"]),
+    ("text-on-primary", ["primary"]),
+]
+
+
+def use(dark):
+    """지금 테마를 바꾼다. 화면은 stylesheet() 를 다시 걸고 목록을 다시 그려야 새 색이 보인다."""
+    COLOR.clear()
+    COLOR.update(DARK if dark else LIGHT)
+
+
+def is_dark():
+    return COLOR["bg"] == DARK["bg"]
+
+
+def contrast(fg, bg):
+    """WCAG 대비율(1~21)."""
+    def lum(code):
+        def lin(v):
+            v /= 255
+            return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+        r, g, b = (int(code.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    hi, lo = sorted((lum(fg), lum(bg)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
 
 # 글자: (크기 px, 굵기)
 TYPE = {
@@ -131,6 +202,10 @@ QPushButton:focus {{border-color:{c['border-strong']}}}
 #shareList, #revertList, #linkList {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:4px}}
 #shareList::item, #revertList::item, #linkList::item {{padding:4px 2px}}
 #linkCard {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px}}
+#linkCard QLabel, #linkCard QCheckBox {{background:transparent}}
+QRadioButton {{spacing:8px}}
+QRadioButton::indicator {{width:14px;height:14px;border-radius:8px;border:1px solid {c['text-3']};background:{c['surface']}}}
+QRadioButton::indicator:checked {{border:5px solid {c['primary']};background:{c['text-on-primary']};width:6px;height:6px}}
 #pasteBox {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:6px;{_font('body')}}}
 #divider {{color:{c['border']};background:{c['border']};max-height:1px;border:0}}
 

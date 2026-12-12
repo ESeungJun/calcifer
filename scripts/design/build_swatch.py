@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 import theme  # noqa: E402
 
-C, P, T, S, R = theme.COLOR, theme.PALETTE, theme.TYPE, theme.SPACE, theme.RADIUS
+C, P, T, S, R = theme.LIGHT, theme.PALETTE, theme.TYPE, theme.SPACE, theme.RADIUS
 OUT = ROOT/"docs/design/견본.html"
 
 
@@ -23,9 +23,26 @@ def swatches(table, note=None):
     return '<div class="grid">'+"".join(cells)+"</div>"
 
 
-def origin():
+def origin(table=None):
     back = {v: k for k, v in P.items()}
-    return {k: back.get(v, "") for k, v in C.items()}
+    return {k: back.get(v, "") for k, v in (table or C).items()}
+
+
+def variables(c):
+    return (f"--bg:{c['bg']};--side:{c['sidebar']};--hover:{c['surface-hover']};--sel:{c['surface-selected']};"
+            f"--bubble:{c['bubble']};--border:{c['border']};--border2:{c['border-strong']};--t1:{c['text-1']};--t2:{c['text-2']};"
+            f"--t3:{c['text-3']};--primary:{c['primary']};--primary2:{c['primary-hover']};--pdis:{c['primary-disabled']};"
+            f"--accent:{c['accent']};--accentt:{c['accent-text']};--soft:{c['accent-soft']};--danger:{c['danger']};"
+            f"--on:{c['text-on-primary']}")
+
+
+def contrast_rows():
+    rows = []
+    for fg, backs in theme.READABLE:
+        for bg in backs:
+            light, dark = (theme.contrast(t[fg], t[bg]) for t in (theme.LIGHT, theme.DARK))
+            rows.append(f"<tr><td><code>{fg}</code> / <code>{bg}</code></td><td>{light:.1f}:1</td><td>{dark:.1f}:1</td></tr>")
+    return "<table><tr><th>글자 / 배경</th><th>밝게</th><th>어둡게</th></tr>" + "".join(rows) + "</table>"
 
 
 def type_rows():
@@ -46,10 +63,8 @@ def scale(table, unit="px", shape=False):
 
 def page():
     css = f"""
-:root{{--bg:{C['bg']};--side:{C['sidebar']};--hover:{C['surface-hover']};--sel:{C['surface-selected']};
---bubble:{C['bubble']};--border:{C['border']};--border2:{C['border-strong']};--t1:{C['text-1']};--t2:{C['text-2']};
---t3:{C['text-3']};--primary:{C['primary']};--primary2:{C['primary-hover']};--pdis:{C['primary-disabled']};
---accent:{C['accent']};--accentt:{C['accent-text']};--soft:{C['accent-soft']};--danger:{C['danger']};--on:{C['text-on-primary']}}}
+:root{{{variables(theme.LIGHT)}}}
+@media (prefers-color-scheme:dark){{:root{{{variables(theme.DARK)}}}}}
 *{{box-sizing:border-box}} body{{margin:0;font-family:{",".join(repr(f) for f in theme.FONTS)},sans-serif;color:var(--t1);
 background:var(--bg);word-break:keep-all;font-size:{T['body'][0]}px}}
 main{{max-width:1080px;margin:0 auto;padding:40px 28px 80px}} h1{{font-size:26px;letter-spacing:-.5px;margin:0 0 6px}}
@@ -97,7 +112,10 @@ td{{border-bottom:1px solid var(--border);padding:10px 8px;vertical-align:middle
 
 <h2 id="foundations">1. Foundations</h2>
 <h3>원시 팔레트</h3>{swatches(P)}
-<h3>의미 토큰 (화면 코드는 이 이름만 써요)</h3>{swatches(C, origin())}
+<h3>의미 토큰: 밝게 (화면 코드는 이 이름만 써요)</h3>{swatches(theme.LIGHT, origin(theme.LIGHT))}
+<h3>의미 토큰: 어둡게 (설정 → 화면 테마, #50)</h3>{swatches(theme.DARK, origin(theme.DARK))}
+<h3>글자-배경 대비 (WCAG AA 4.5:1 이상, test_theme)</h3>{contrast_rows()}
+<p class="lead">이 페이지는 컴퓨터가 어두운 모드면 어두운 토큰으로 보여요.</p>
 <h3>글자</h3>{type_rows()}
 <h3>간격</h3>{scale(S)}
 <h3>모서리</h3>{scale(R, shape=True)}

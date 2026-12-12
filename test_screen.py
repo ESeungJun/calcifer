@@ -119,3 +119,79 @@ class Undo(unittest.TestCase):
             self.assertNotIn("snapshot", w.sessions[1])
             self.assertTrue(w.last_change())
             w.close()
+
+    def test_diff_off_main_thread(self):
+        """화면 밖 비교: 변경 요약과 되돌리기의 비교(diff)·복사(restore)는 화면 스레드에서 하지 않는다."""
+        import threading
+        import time
+        import engine
+        import snapshot
+        from studio import QMessageBox, QTimer
+        app = QApplication.instance() or QApplication([])
+        on_main = []
+        real_diff, real_restore = snapshot.Snapshot.diff, snapshot.Snapshot.restore
+
+        def spy(real):
+            def wrapped(self_):
+                on_main.append(threading.current_thread() is threading.main_thread())
+                return real(self_)
+            return wrapped
+
+        def fake_request(folder, model, effort, context, n, report, run, stop, confirm):
+            if confirm("index.html 을 만들게요"):
+                (Path(folder)/"index.html").write_text("메뉴", encoding="utf8")
+            return True
+
+        real_exec = QMessageBox.exec
+
+        def click(box, label):
+            QTimer.singleShot(50, lambda: next(b for b in box.buttons() if b.text() == label).click())
+            return real_exec(box)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(snapshot.Snapshot, "diff", spy(real_diff)), \
+             patch.object(snapshot.Snapshot, "restore", spy(real_restore)), \
+             patch.object(engine, "request", fake_request), \
+             patch.object(engine, "readiness", return_value=engine.Readiness("ready", "Claude Code")):
+            folder = Path(tmp)/"가게"
+            folder.mkdir()
+            (Path(tmp)/"data").mkdir()
+            w = Studio(Path(tmp)/"data"/"t.json")
+
+            def wait(cond):
+                end = time.monotonic() + 10
+                while not cond() and time.monotonic() < end:
+                    app.processEvents()
+                    time.sleep(0.02)
+                self.assertTrue(cond())
+
+            with patch.object(QFileDialog, "getExistingDirectory", return_value=str(folder)), \
+                 patch.object(QMessageBox, "exec", lambda box: click(box, "변경 시작")):
+                w.entry.setPlainText("메뉴 만들어 줘")
+                w.submit()
+                wait(lambda: not w.busy and w.active["messages"][-1][0] == "변경 요약")
+            with patch.object(QMessageBox, "exec", lambda box: click(box, "되돌리기")):
+                w.undo.click()
+                wait(lambda: not w.busy and w.active["messages"][-1][0] == "되돌리기")
+            self.assertFalse((folder/"index.html").exists())
+            self.assertTrue(on_main and not any(on_main), on_main)
+            w.close()
+
+    def test_broken_manifest_does_not_hang(self):
+        """사본 목록이 깨져도 변경 요약은 오류 문구로 끝나고 화면이 '진행 중'에 머물지 않는다."""
+        import snapshot
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)/"가게"
+            folder.mkdir()
+            (Path(tmp)/"data").mkdir()
+            w = Studio(Path(tmp)/"data"/"t.json")
+            with patch.object(QFileDialog, "getExistingDirectory", return_value=str(folder)):
+                w.choose()
+            snap = snapshot.take(folder, w.snapshots)
+            w.remember(snap)
+            (snap.place/"manifest.json").write_text("{망가짐", encoding="utf8")
+            body, changed = w.change_report()
+            self.assertTrue(body.startswith("바뀐 파일을 비교하지 못했어요"))
+            self.assertTrue(changed)
+            w.close()

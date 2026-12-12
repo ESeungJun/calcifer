@@ -150,6 +150,7 @@ class Run:
         self.send("가게 메뉴 페이지를 만들어 줘")
         status = self.done("3. 변경 시작")
         self.expect("3. 파일 생김", (place/"index.html").exists(), "index.html 있음", "없음")
+        self.expect("3. 빈 폴더에서도 되돌리기 가능", not w.undo.isHidden(), "변경 되돌리기 보임", w.active["messages"][-1])
         self.expect("3. 진행 줄", status == "응답을 마쳤어요.", "응답을 마쳤어요.", status)
         steps = [s for s in seen if "진행 중" in s]
         self.expect("4. 단계 표시", any("구현 진행 중" in s for s in steps), "구현 진행 중", steps)
@@ -241,7 +242,7 @@ class Run:
         self.expect("3. 질문 뒤에도 되돌리기 버튼", not w.undo.isHidden(), "보임", "숨김")
         self.choice = "되돌리기"
         w.undo.click()
-        self.app.processEvents()
+        self.wait("4. 되돌리기 끝", lambda: w.active["messages"][-1][0] == "되돌리기" and not w.busy)
         self.expect("4. 새 파일 치움", not (place/"index.html").exists(), "index.html 없음", "있음")
         menu = (place/"menu.txt").read_text(encoding="utf8")
         self.expect("4. 고친 파일 복구", menu == "김밥", "김밥", menu)

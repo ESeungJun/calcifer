@@ -22,6 +22,10 @@ class TooBig(Exception):
     """폴더가 한도보다 커서 사본을 만들지 않았다."""
 
 
+class Cancelled(Exception):
+    """사본을 뜨는 중에 중지했다. 만들던 사본은 지웠다."""
+
+
 def files(folder):
     """비교 대상 파일의 상대 경로(정렬). 제외 폴더 안과 링크는 보지 않는다."""
     root = Path(folder)
@@ -71,7 +75,10 @@ class Changes:
 
 
 class Snapshot:
-    """폴더 하나의 변경 전 사본. place 아래에 files/(사본)와 manifest.json(경로 → 해시)을 둔다."""
+    """폴더 하나의 변경 전 사본. place 아래에 files/(사본)와 manifest.json 을 둔다.
+
+    manifest: 경로 → [sha256, 크기, 수정 시각(ns)]. 예전 사본은 경로 → sha256 문자열이라 둘 다 읽는다.
+    """
 
     def __init__(self, folder, place):
         self.folder, self.place = Path(folder), Path(place)
@@ -87,10 +94,20 @@ class Snapshot:
         before = self.manifest
         now = files(self.folder)
         added = [p for p in now if p not in before]
-        modified = [p for p in now if p in before and digest(self.folder/p) != before[p]]
+        modified = [p for p in now if p in before and self._changed(p, before[p])]
         present = set(now)
         removed = [p for p in before if p not in present]
         return Changes(added, modified, removed)
+
+    def _changed(self, rel, entry):
+        """크기·수정 시각이 사본 때와 같으면 해시를 건너뛴다(큰 폴더에서 비교를 빠르게)."""
+        path = self.folder/rel
+        if isinstance(entry, list):
+            stat = path.stat()
+            if [stat.st_size, stat.st_mtime_ns] == entry[1:3]:
+                return False
+            entry = entry[0]
+        return digest(path) != entry
 
     def restore(self):
         """폴더를 사본 시점으로 돌린다. 바꾼 파일 수를 돌려준다.
@@ -160,8 +177,9 @@ def same_place(a, b):
     return a == b or a in b.parents or b in a.parents
 
 
-def take(folder, base):
-    """folder 의 사본을 base/<새 id>/ 에 만든다. 한도를 넘으면 아무것도 남기지 않고 TooBig."""
+def take(folder, base, cancelled=lambda: False):
+    """folder 의 사본을 base/<새 id>/ 에 만든다. 한도를 넘으면 TooBig, 중간에 cancelled() 가 참이면
+    Cancelled. 둘 다 아무것도 남기지 않는다."""
     folder = Path(folder)
     names = files(folder)
     if len(names) > MAX_FILES:
@@ -171,14 +189,18 @@ def take(folder, base):
         raise TooBig(f"폴더가 {size // (1024*1024):,}MB예요")
     snap = Snapshot(folder, Path(base)/uuid.uuid4().hex)
     try:
+        snap.place.mkdir(parents=True)  # 빈 폴더여도 manifest 를 쓸 자리가 있어야 한다
         manifest = {}
         for p in names:
+            if cancelled():
+                raise Cancelled()
             target = snap.place/"files"/p
             target.parent.mkdir(parents=True, exist_ok=True)
+            stat = (folder/p).stat()
             shutil.copy2(folder/p, target)
-            manifest[p] = digest(target)
+            manifest[p] = [digest(target), stat.st_size, stat.st_mtime_ns]
         (snap.place/"manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf8")
-    except OSError:
+    except (OSError, Cancelled):
         snap.discard()
         raise
     return snap

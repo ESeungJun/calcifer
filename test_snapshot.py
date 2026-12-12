@@ -134,6 +134,43 @@ class Snap(unittest.TestCase):
         self.assertTrue(snapshot.same_place(str(self.folder)+"/", self.folder))
         self.assertFalse(snapshot.same_place(self.folder, self.base))
 
+    def test_fast_diff(self):
+        """빠른 비교: 크기·수정 시각이 같은 파일은 해시하지 않고, 바뀐 파일만 해시한다."""
+        snap = snapshot.take(self.folder, self.base)
+        (self.folder/"menu.txt").write_text("김밥, 라면", encoding="utf8")
+        with patch.object(snapshot, "digest", wraps=snapshot.digest) as spy:
+            self.assertEqual(snap.diff().modified, ["menu.txt"])
+        self.assertEqual([c.args[0].name for c in spy.call_args_list], ["menu.txt"])
+
+    def test_old_manifest(self):
+        """옛 형식(경로 → 해시 문자열) 사본도 비교·되돌리기가 된다."""
+        import json
+        snap = snapshot.take(self.folder, self.base)
+        old = {k: v[0] for k, v in snap.manifest.items()}
+        (snap.place/"manifest.json").write_text(json.dumps(old), encoding="utf8")
+        (self.folder/"menu.txt").write_text("바뀜", encoding="utf8")
+        self.assertEqual(snap.diff().modified, ["menu.txt"])
+        snap.restore()
+        self.assertEqual((self.folder/"menu.txt").read_text(encoding="utf8"), "김밥")
+
+    def test_cancel_take(self):
+        """중지: 사본을 뜨는 중 중지하면 Cancelled 이고 만들던 사본은 남지 않는다."""
+        calls = []
+        with self.assertRaises(snapshot.Cancelled):
+            snapshot.take(self.folder, self.base, cancelled=lambda: calls.append(1) or len(calls) > 1)
+        self.assertFalse(any(self.base.iterdir()))
+
+    def test_empty_folder(self):
+        """빈 폴더(기획서가 권하는 시작 상태)도 사본을 만들고, 새 파일을 되돌릴 수 있다."""
+        empty = Path(self.tmp.name)/"빈폴더"
+        empty.mkdir()
+        snap = snapshot.take(empty, self.base)
+        self.assertTrue(snap.exists())
+        (empty/"index.html").write_text("메뉴", encoding="utf8")
+        self.assertEqual(snap.diff().added, ["index.html"])
+        snap.restore()
+        self.assertEqual(list(empty.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,9 @@
 ## 처음 사용하기
 
 1. 사용할 Claude Code 또는 Codex CLI를 설치하고 로그인합니다. 현재 앱에는 AI 계정 가입이나 CLI 설치 기능이 없습니다.
-2. Windows에서는 배포 폴더 안의 Moru.exe를 실행합니다. Mac용 테스트 빌드는 GitHub Actions의 Desktop 실행 결과에서 Moru-macOS를 받은 뒤 안쪽 ZIP도 풉니다. Apple 공증 전이라 macOS가 실행을 차단할 수 있습니다.
+2. [릴리스](../../releases/latest)에서 내 컴퓨터에 맞는 파일을 받습니다.
+   - Mac(Apple 칩: M1·M2·M3·M4)은 `mac-apple-silicon.dmg`, Intel Mac은 `mac-intel.dmg`. 칩 종류는  메뉴 → 이 Mac에 관하여에서 볼 수 있습니다. dmg를 열고 Moru를 응용 프로그램 폴더로 끌어다 놓습니다.
+   - Windows는 `windows.zip`을 풀고 `Moru\Moru.exe`를 실행합니다. 아직 서명 전이라 SmartScreen이 막으면 **추가 정보 → 실행**을 누릅니다.
 3. 새 대화에서 신뢰하는 폴더를 고릅니다. 처음에는 빈 폴더를 권합니다.
 4. “카페 메뉴판을 만들려면 어떤 도구가 좋을까?”처럼 질문하거나 “이 폴더에 메뉴판 웹페이지를 만들어 줘”처럼 요청합니다. 보내기 또는 Ctrl+Enter(Mac에서는 ⌘+Return)를 사용합니다.
 5. 변경 계획과 폴더를 확인하고 변경 시작 또는 그대로 두기를 선택합니다. 개발 요청은 AI를 여러 번 호출하므로 요금이나 사용량이 발생할 수 있습니다.
@@ -27,4 +29,4 @@ python -m PyInstaller --windowed --name "Moru" --icon assets/Moru.ico --add-data
 # macOS 는 --icon assets/Moru.icns
 ```
 
-각 OS에서 별도로 빌드합니다. [협업 규칙](AGENTS.md) · [제품 목표](docs/기획서.md) · [구조](docs/설계서.md) · [작업 기록](docs/HANDOFF.md)
+각 OS에서 별도로 빌드합니다. 서명·공증한 릴리스는 [배포 절차](docs/배포.md)를 따릅니다. [협업 규칙](AGENTS.md) · [제품 목표](docs/기획서.md) · [구조](docs/설계서.md) · [작업 기록](docs/HANDOFF.md)

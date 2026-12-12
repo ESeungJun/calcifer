@@ -30,3 +30,27 @@ class Pipeline(unittest.TestCase):
 
     def test_review_failure(self):
         self.check_sequence(1, [e.DESIGN,e.BUILD,e.CHECK], e.CHECK)
+
+class Request(unittest.TestCase):
+    def simulate(self, answer, approve, interrupt=False):
+        seen = []
+        stop = e.Stop()
+        def run(role, *args, **kwargs):
+            seen.append(role)
+            if interrupt and role == e.BUILD:
+                stop.cancel()
+            return answer
+        e.request(".", "", "자동", "test", 1, lambda *a: None, run, stop, lambda _: approve)
+        return seen
+
+    def test_direct(self):
+        self.assertEqual(self.simulate("hello", True), [e.CHAT])
+
+    def test_decline(self):
+        self.assertEqual(self.simulate("MORU_EDIT\nplan", False), [e.CHAT])
+
+    def test_approve(self):
+        self.assertEqual(self.simulate("MORU_EDIT\nplan", True), [e.CHAT, e.DESIGN, e.BUILD, e.CHECK])
+
+    def test_stop(self):
+        self.assertEqual(self.simulate("MORU_EDIT\nplan", True, True), [e.CHAT, e.DESIGN, e.BUILD, e.CHECK])

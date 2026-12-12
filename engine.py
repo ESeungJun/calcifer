@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import sys
 import subprocess
 import threading
 from pathlib import Path
@@ -10,15 +11,30 @@ DESIGN = "설계"
 BUILD = "구현"
 CARE = "유지보수"
 CHECK = "보안 검토"
-CHAT = "상담"
+CHAT = "답변"
 ROLES = {
-    CHAT: "파일을 변경하지 말고 질문에 답하세요. 기술 선택 시 언어, 엔진, 비용과 유지관리 난이도를 비교하고 하나를 추천하세요.",
+    CHAT: "읽기 전용입니다. 명시적으로 파일 생성이나 변경을 요청했다면 첫 줄에 MORU_EDIT 만 출력한 뒤 변경할 파일과 계획을 짧게 설명하세요. 그 외에는 표식 없이 질문에 바로 답하세요. 모호하면 질문하세요. 기술 선택 시 언어, 엔진, 비용과 유지관리 난이도를 비교하고 하나를 추천하세요.",
     DESIGN: "기존 언어, 플랫폼, 프레임워크와 관례를 확인하고 적합한 구조를 정하세요. 신규라면 후보의 장단점을 쉽게 비교하세요. 모듈 경계, 변경 범위, 유지보수, 테스트와 되돌리기 계획을 간결하게 제시하세요.",
     BUILD: "설계를 참고해 요청 범위만 구현하세요. 단순한 구조와 명확한 이름을 사용하고 테스트와 사용 문서를 함께 관리하세요. 기존 사용자 변경을 보존하고 검증 결과와 변경 파일을 보고하세요.",
     CARE: "이번 작업의 변경 코드에서 중복, 복잡성, 불필요한 연산을 검토하세요. 동작 보존을 테스트로 확인 가능한 작은 개선만 적용하고 근거가 없으면 그대로 두세요. 결과를 보고하세요.",
     CHECK: "방어적 코드 리뷰 담당입니다. 이번 변경과 관련 파일에 대해 최소 권한, 입력 검증, 개인정보와 로그 보호, 의존성 관리 원칙 준수 여부를 읽기 전용으로 검토하세요. 비밀 값은 출력하지 마세요. 각 항목을 확인, 개선 필요, 미확인으로 구분하고 근거와 조치를 설명하세요. 공격 테스트는 하지 마세요. 마지막에 작업 결과와 사용법을 요약하세요."
 }
 EFFORT = {"자동": None, "빠르게": "low", "균형": "medium", "깊게": "high"}
+
+
+def executable(name):
+    if sys.platform == "win32":
+        return shutil.which(name + ".exe")
+    roots = [Path.home()/".local/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"),
+             Path.home()/".npm-global/bin", Path.home()/".volta/bin"]
+    roots.extend(sorted((Path.home()/".nvm/versions/node").glob("*/bin"), reverse=True))
+    return shutil.which(name, path=os.pathsep.join([os.environ.get("PATH", ""), *map(str, roots)]))
+
+
+def environment(exe):
+    env = os.environ.copy()
+    env["PATH"] = os.path.dirname(exe) + os.pathsep + env.get("PATH", "")
+    return env
 
 
 def models():
@@ -29,8 +45,28 @@ def models():
         return []
 
 
-def invoke(role, folder, model, effort, prompt, report):
-    exe = shutil.which("codex.exe")
+class Stop:
+    def __init__(self):
+        self.stopped = threading.Event()
+        self.proc = None
+
+    def cancel(self):
+        self.stopped.set()
+        proc = self.proc
+        if proc and proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+    def track(self, proc):
+        self.proc = proc
+        if self.stopped.is_set():
+            self.cancel()
+
+
+def invoke(role, folder, model, effort, prompt, report, stop=None):
+    exe = executable("codex")
     if not exe:
         raise RuntimeError("Codex 실행 파일을 찾지 못했습니다. Codex CLI 설치와 로그인을 확인하세요.")
     mode = "workspace-write" if role in (BUILD, CARE) else "read-only"
@@ -41,7 +77,9 @@ def invoke(role, folder, model, effort, prompt, report):
         args.extend(["-c", 'model_reasoning_effort="' + EFFORT[effort] + '"'])
     with subprocess.Popen(args + ["-"], cwd=folder, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          creationflags=subprocess.CREATE_NO_WINDOW) as proc:
+                          env=environment(exe), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
+        if stop:
+            stop.track(proc)
         errors = []
         reader = threading.Thread(target=lambda: errors.append(proc.stderr.read()[-1200:]))
         reader.start()
@@ -74,8 +112,14 @@ def invoke(role, folder, model, effort, prompt, report):
         return answer
 
 
+def plan(number):
+    if not number:
+        return [CHAT]
+    return [DESIGN, BUILD] + ([CARE] if number % 3 == 0 else []) + [CHECK]
+
+
 def workflow(folder, model, effort, context, number, report, run=invoke):
-    stages = [CHAT] if not number else [DESIGN, BUILD] + ([CARE] if number % 3 == 0 else []) + [CHECK]
+    stages = plan(number)
     failure = False
     writing_started = False
     for index, role in enumerate(stages, 1):
@@ -96,8 +140,8 @@ def workflow(folder, model, effort, context, number, report, run=invoke):
     return not failure
 
 
-def claude(role, folder, model, effort, prompt, report):
-    exe = shutil.which("claude.exe")
+def claude(role, folder, model, effort, prompt, report, stop=None):
+    exe = executable("claude")
     if not exe:
         raise RuntimeError("Claude Code 설치와 로그인을 확인하세요.")
     write = role in (BUILD, CARE)
@@ -109,13 +153,48 @@ def claude(role, folder, model, effort, prompt, report):
         args.extend(["--model", model])
     if EFFORT[effort]:
         args.extend(["--effort", EFFORT[effort]])
-    proc = subprocess.run(args, cwd=folder, input=prompt.encode(), capture_output=True,
-                          creationflags=subprocess.CREATE_NO_WINDOW)
+    with subprocess.Popen(args, cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, env=environment(exe),
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
+        if stop:
+            stop.track(proc)
+        output, error = proc.communicate(prompt.encode("utf8"))
     if proc.returncode:
-        raise RuntimeError((proc.stderr or proc.stdout).decode("utf8", "replace")[-900:])
-    data = json.loads(proc.stdout)
+        raise RuntimeError((error or output).decode("utf8", "replace")[-900:])
+    data = json.loads(output)
     if data.get("is_error") or not data.get("result"):
         raise RuntimeError(data.get("result") or "Claude Code 응답을 확인하세요.")
     if data.get("permission_denials"):
         report("일부 도구 사용이 거부되었습니다. 실제 변경을 확인하세요.")
     return data["result"]
+
+def request(folder, model, effort, context, number, report, run, stop, confirm):
+    def guarded(role, *args):
+        if role == CHECK:
+            return run(role, *args)
+        if stop.stopped.is_set():
+            raise RuntimeError("사용자가 중지했습니다.")
+        try:
+            result = run(role, *args, stop=stop)
+        finally:
+            if stop.stopped.is_set():
+                raise RuntimeError("사용자가 중지했습니다.")
+        return result
+
+    report("요청 확인 중")
+    try:
+        answer = guarded(CHAT, folder, model, effort, ROLES[CHAT]+"\n"+context, report)
+    except Exception as exc:
+        report("요청 확인 실패", str(exc))
+        return False
+    first, _, proposal = answer.strip().partition("\n")
+    if first.strip() != "MORU_EDIT":
+        report(CHAT, answer)
+        return True
+    proposal = proposal.strip() or "구체적인 계획이 없습니다. 요청을 더 자세히 적어 주세요."
+    report("변경 계획", proposal)
+    if stop.stopped.is_set() or not confirm(proposal):
+        report("안내", "파일을 변경하지 않았습니다.")
+        return False
+    return workflow(folder, model, effort, context+"\n승인된 계획\n"+proposal,
+                    number, report, guarded)

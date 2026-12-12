@@ -1,1 +1,7 @@
 __pycache__/
+.deps/
+build/
+dist/
+*.spec
+.venv/
+.DS_Store

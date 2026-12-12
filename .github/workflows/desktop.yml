@@ -1,0 +1,29 @@
+name: Desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feat/cross-platform-studio]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - run: python -m PyInstaller --windowed --name "Moru Studio" --osx-bundle-identifier io.github.eseungjun.moru moru.pyw
+      - run: |
+          QT_QPA_PLATFORM=offscreen "dist/Moru Studio.app/Contents/MacOS/Moru Studio" --smoke
+          ditto -c -k --keepParent "dist/Moru Studio.app" Moru-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Moru-macOS
+          path: Moru-macOS.zip
+

@@ -583,3 +583,63 @@ class PickRevert(unittest.TestCase):
         self.assertEqual((self.text("a.txt"), self.text("b.txt")), ("1", "1"))
         self.assertTrue(self.w.undo.isHidden())
         self.assertFalse(self.w.files.changed)
+
+
+class Share(unittest.TestCase):
+    """결과 공유 창(#31)."""
+
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.folder = base/"가게"
+        self.folder.mkdir()
+        for name, text in {"index.html": "<p>메뉴</p>", "menu.txt": "김밥", ".env": "KEY=1"}.items():
+            (self.folder/name).write_text(text, encoding="utf8")
+        (base/"data").mkdir()
+        self.w = Studio(base/"data"/"t.json")
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.folder)):
+            self.w.choose()
+
+    def tearDown(self):
+        self.w.close()
+        self.tmp.cleanup()
+
+    def test_share_picked_files(self):
+        """결과 공유: 비밀값은 기본 해제, 체크를 바꿔 저장하면 고른 것만 zip 에 들어가요."""
+        import zipfile
+        from studio import QMessageBox, QTimer
+        from sharebox import ShareBox
+        out = Path(self.tmp.name)/"결과.zip"
+        seen = {}
+        real = ShareBox.exec
+
+        def fake(box):
+            def press():
+                seen["checked"] = sorted(box.picked())
+                seen["page"] = box.page
+                box.check("menu.txt", False)
+                box.save_button.click()
+            QTimer.singleShot(30, press)
+            return real(box)
+        with patch.object(ShareBox, "exec", fake), \
+                patch.object(QFileDialog, "getSaveFileName", return_value=(str(out), "")), \
+                patch.object(QMessageBox, "exec", lambda box: None):
+            self.w.share()
+        self.assertEqual(seen["checked"], ["index.html", "menu.txt"])
+        self.assertEqual(seen["page"], "index.html")
+        with zipfile.ZipFile(out) as zf:
+            self.assertEqual(zf.namelist(), ["index.html"])
+        self.assertIn("1개", self.w.progress.text())
+
+    def test_share_cancel_writes_nothing(self):
+        from studio import QTimer
+        from sharebox import ShareBox
+        real = ShareBox.exec
+
+        def fake(box):
+            QTimer.singleShot(30, box.reject)
+            return real(box)
+        with patch.object(ShareBox, "exec", fake):
+            self.w.share()
+        self.assertEqual(list(Path(self.tmp.name).glob("*.zip")), [])

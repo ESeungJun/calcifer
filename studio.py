@@ -13,7 +13,8 @@ import engine as ai
 import attach
 import attachui
 import snapshot
-from filepanel import FilePanel, RevertBox
+from filepanel import FilePanel, RevertBox, opener
+from sharebox import ShareBox
 import theme
 from store import Store
 
@@ -300,6 +301,8 @@ class Studio(QWidget):
         main.addLayout(top)
         self.folder = button(top, "폴더 선택", self.choose, "chip")
         top.addStretch()
+        self.share_button = button(top, "결과 공유", self.share, "ghost")
+        self.share_button.setToolTip("폴더에서 고른 파일만 zip 으로 묶어요")
         button(top, "답변 복사", self.copy, "ghost")
         button(top, "내보내기", self.export, "ghost")
         self.pages = QStackedWidget()
@@ -706,6 +709,26 @@ class Studio(QWidget):
             if not self.busy:
                 self.status("마지막 메시지를 복사했어요.", "공유하기 전에 개인정보가 없는지 확인하세요.")
 
+    def share(self):
+        """결과 공유(#31): 대화 폴더에서 고른 파일만 zip 으로 묶는다."""
+        if self.busy or not self.active or not Path(self.active["folder"]).is_dir():
+            self.status("공유할 폴더가 없어요.", "먼저 폴더를 고르고 결과물을 만들어 주세요.")
+            return
+        box = ShareBox(self, self.active["folder"])
+        box.exec()
+        if not box.saved:
+            return
+        path, count = box.saved
+        self.status(f"파일 {count}개를 zip 으로 저장했어요.", Path(path).name)
+        done = QMessageBox(QMessageBox.Information, "결과 공유",
+                           f"파일 {count}개를 묶었어요.\n{path}\n\n받는 사람에게 이 zip 파일을 보내 주세요.", parent=self)
+        done.setTextFormat(Qt.PlainText)
+        reveal = done.addButton(opener(), QMessageBox.ActionRole)
+        done.addButton("닫기", QMessageBox.RejectRole)
+        done.exec()
+        if done.clickedButton() == reveal:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
+
     def export(self):
         if not self.active or not self.active["messages"]:
             return
@@ -721,7 +744,7 @@ class Studio(QWidget):
         self.send.setVisible(not busy)
         self.stop_button.setVisible(busy)
         self.stop_button.setEnabled(busy)
-        for w in (self.chats,self.clip,self.new,self.folder,self.provider,self.model,self.effort,self.send,self.search):
+        for w in (self.chats,self.clip,self.new,self.folder,self.share_button,self.provider,self.model,self.effort,self.send,self.search):
             w.setEnabled(not busy)
         self.undo.setVisible(not busy and bool(self.last_change()))
 

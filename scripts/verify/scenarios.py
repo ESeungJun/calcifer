@@ -296,9 +296,48 @@ class Run:
         self.expect("3. 첨부 줄 비움", not w.tray.paths, "비움", w.tray.paths)
         self.shot("2_보낸뒤")
 
+    def sc07(self):
+        """변경을 마친 폴더에서 결과 공유로 고른 파일만 zip 으로 묶는다. 비밀값 파일은 기본으로 빠진다."""
+        import zipfile
+        from sharebox import ShareBox
+        self.login(True)
+        w = self.open(self.base/"SC-07.json")
+        place = self.folder("가게")
+        (place/"menu.txt").write_text("김밥", encoding="utf8")
+        (place/".env").write_text("KEY=비밀", encoding="utf8")
+        self.choice = "변경 시작"
+        self.send("메뉴 페이지를 만들어 줘", place)
+        self.done("1. 변경 시작")
+        self.expect("1. index.html 생김", (place/"index.html").exists(), "있음", "없음")
+        out = self.base/self.sc/"가게-결과.zip"
+        seen = {}
+        real = ShareBox.exec
+
+        def fake(box):
+            def press():
+                seen["picked"] = sorted(box.picked())
+                seen["all"] = [e.rel for e in box.entries]
+                self.shot("2_공유창", box)
+                box.check("menu.txt", False)
+                box.save_button.click()
+            QTimer.singleShot(100, press)
+            return real(box)
+        self.choice = "닫기"
+        with patch.object(ShareBox, "exec", fake), \
+                patch.object(QFileDialog, "getSaveFileName", return_value=(str(out), "")):
+            w.share_button.click()
+        self.expect("2. 목록에 .env 도 보임", ".env" in seen.get("all", []), ".env 있음", seen.get("all"))
+        self.expect("2. .env 는 기본 해제", seen.get("picked") == ["index.html", "menu.txt"],
+                    ["index.html", "menu.txt"], seen.get("picked"))
+        names = zipfile.ZipFile(out).namelist() if out.exists() else None
+        self.expect("3. 고른 파일만 zip 에", names == ["index.html"], ["index.html"], names)
+        status = w.progress.text()
+        self.expect("3. 진행 줄 안내", status == "파일 1개를 zip 으로 저장했어요.", "파일 1개를 zip 으로 저장했어요.", status)
+        self.shot("3_저장뒤")
+
 
 SCENARIOS = {"SC-01": Run.sc01, "SC-02": Run.sc02, "SC-03": Run.sc03, "SC-04": Run.sc04, "SC-05": Run.sc05,
-             "SC-06": Run.sc06}
+             "SC-06": Run.sc06, "SC-07": Run.sc07}
 ORIGINAL_EXEC = QMessageBox.exec
 
 

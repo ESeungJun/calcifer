@@ -123,6 +123,12 @@ QPushButton:focus {{border-color:{c['border-strong']}}}
   min-width:34px;max-width:34px;min-height:34px;max-height:34px;padding:0;font-size:16px;font-weight:700}}
 #send:hover, #stop:hover {{background:{c['primary-hover']}}}
 #send:disabled {{background:{c['primary-disabled']}}}
+#primary {{background:{c['primary']};color:{c['text-on-primary']};border:0}}
+#primary:hover {{background:{c['primary-hover']}}}
+#primary:disabled {{background:{c['primary-disabled']};color:{c['text-on-primary']}}}
+#shareTitle {{{_font('title')}}}
+#shareList, #revertList {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:4px}}
+#shareList::item, #revertList::item {{padding:4px 2px}}
 
 QLineEdit {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:7px 10px;
   selection-background-color:{c['selection']};selection-color:{c['text-1']}}}

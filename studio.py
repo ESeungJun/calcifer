@@ -16,7 +16,7 @@ import snapshot
 from filepanel import FilePanel, RevertBox, opener
 from sharebox import ShareBox
 import theme
-from store import Store
+from store import Prefs, Store
 
 APP = "Moru"
 READY = "파일을 바꾸기 전에 먼저 물어볼게요."
@@ -201,6 +201,7 @@ class Studio(QWidget):
     def __init__(self, db):
         super().__init__()
         self.store = Store(db)
+        self.prefs = Prefs(Path(db).parent/"ui.json")  # 화면 설정(접은 묶음 등). 기록과 따로
         self.snapshots = Path(db).parent/"snapshots"  # 변경 전 사본(사용자 폴더 밖)
         self.attachments = Path(db).parent/"attachments"  # 보낸 첨부의 사본(사용자 폴더 밖)
         self.attaching = {}  # id(대화) 또는 None(대화 전) → 보내기 전 첨부 경로들
@@ -219,7 +220,8 @@ class Studio(QWidget):
             pass
         # 어느 대화도 쓰지 않는 첨부(보내지 않은 붙여넣기 등)를 지운다
         if tidy:
-            attach.prune(self.attachments, [f for s in self.sessions for m in s["messages"] if len(m) > 2 for f in m[2]])
+            attach.prune(self.attachments, [f for s in self.sessions for m in s["messages"] if len(m) > 2 for f in m[2]]
+                         + [f for s in self.sessions for f in self.strings(s.get("attaching"))])
         self.notice = self.store.notice
         self.busy = False
         self.active = None
@@ -233,7 +235,6 @@ class Studio(QWidget):
         row.addWidget(self._main(), 1)
         self.files = FilePanel()
         self.files_choice = None  # 사용자가 직접 접거나 편 상태. None 이면 창 폭으로 정한다
-        self.marks = {}  # id(대화) → (만든 파일, 고친 파일). 앱을 켜 둔 동안만
         self.files.toggled.connect(self.toggle_files)
         self.files.revert_one.connect(lambda rel: self.revert({rel}))
         row.addWidget(self.files)
@@ -281,7 +282,8 @@ class Studio(QWidget):
         head.setSectionResizeMode(0, QHeaderView.Stretch)
         for col in (1, 2):
             head.setSectionResizeMode(col, QHeaderView.ResizeToContents)
-        self.collapsed = set()  # 접은 묶음(폴더 경로). 다시 그려도 유지한다
+        # 접은 묶음(폴더 경로). 다시 그려도, 앱을 다시 켜도 유지한다(#33)
+        self.collapsed = set(self.strings(self.prefs.data.get("collapsed")))
         left.addWidget(self.chats, 1)
         self.search.textChanged.connect(self.filter)
         self.chats.currentItemChanged.connect(self.picked)
@@ -590,7 +592,11 @@ class Studio(QWidget):
         folder = group.data(0, self.FOLDER)
         if folder is not None:
             group.setText(0, self.group_text(folder, open_))
+            before = set(self.collapsed)
             (self.collapsed.discard if open_ else self.collapsed.add)(folder)
+            if self.collapsed != before:
+                self.prefs.data["collapsed"] = sorted(self.collapsed)
+                self.prefs.save()
 
     def picked(self, item, _previous=None):
         if item is not None and item.data(0, self.SESSION) is not None:
@@ -651,6 +657,10 @@ class Studio(QWidget):
         self.pages.setCurrentIndex(int(bool(self.active["messages"])))
         self.undo.setVisible(not self.busy and bool(self.last_change()))
         self.show_files()
+        if id(self.active) not in self.attaching:  # 지난번에 보내지 않은 첨부(없어진 파일은 뺀다)
+            kept = [f for f in self.strings(self.active.get("attaching")) if Path(f).is_file()]
+            if kept:
+                self.attaching[id(self.active)] = kept
         self.tray.show_files(self.attaching.get(id(self.active), []))
         self.describe()
 
@@ -662,6 +672,17 @@ class Studio(QWidget):
     def attach_key(self):
         return id(self.active) if self.active else None
 
+    def keep_pending(self):
+        """보내지 않은 첨부를 그 대화 기록에 남긴다(#33). 대화 전 첨부는 메모리에만."""
+        if not self.active:
+            return
+        current = self.attaching.get(id(self.active), [])
+        if current:
+            self.active["attaching"] = list(current)
+        else:
+            self.active.pop("attaching", None)
+        self.timer.start(500)
+
     def attach_files(self, paths):
         if self.busy:
             return
@@ -669,6 +690,7 @@ class Studio(QWidget):
         ok, notes = attach.check(paths, len(current))
         current.extend(p for p in ok if p not in current)
         self.tray.show_files(current)
+        self.keep_pending()
         if notes:
             self.status(notes[0], " ".join(notes[1:]), "error")
 
@@ -695,6 +717,7 @@ class Studio(QWidget):
         if path in current:
             current.remove(path)
         self.tray.show_files(current)
+        self.keep_pending()
 
     def view_image(self, path):
         attachui.Viewer(path, self).exec()
@@ -797,6 +820,8 @@ class Studio(QWidget):
         self.entry.clear()
         self.attaching.pop(self.attach_key(), None)
         self.attaching.pop(None, None)
+        if self.active.pop("attaching", None) is not None:
+            self.save()
         self.tray.show_files([])
         self.controls(True)
         self.status("요청 확인 중", "", "busy")
@@ -935,7 +960,7 @@ class Studio(QWidget):
         body, changed, files = report
         previews = []
         if files:
-            self.marks[id(self.active)] = files
+            self.set_marks(files)
             self.show_files()
             root = Path(self.active["folder"])
             previews = [str(root/rel) for rel in files[0]+files[1]
@@ -982,7 +1007,7 @@ class Studio(QWidget):
         snap, changes, only = result
         if not changes:  # 사용자가 이미 손으로 되돌렸다
             self.active["snapshot"]["restored"] = True
-            self.marks.pop(id(self.active), None)
+            self.set_marks(None)
             self.save()
             self.show_files()
             self.undo.hide()
@@ -1008,11 +1033,11 @@ class Studio(QWidget):
             if left:
                 body = (f"고른 파일 {count}개를 변경 전으로 되돌렸어요. 나머지 변경은 그대로예요.\n\n"
                         "남아 있는 변경\n" + left.summary())
-                self.marks[id(self.active)] = (left.added, left.modified)
+                self.set_marks((left.added, left.modified))
             else:
                 body = f"변경 전으로 되돌렸어요. 파일 {count}개를 원래대로 돌렸어요."
                 self.active["snapshot"]["restored"] = True
-                self.marks.pop(id(self.active), None)
+                self.set_marks(None)
             self.show_files()
         self.active["messages"].append(["되돌리기", body])
         self.display("되돌리기", body)
@@ -1027,10 +1052,28 @@ class Studio(QWidget):
             return "\n(첨부: "+", ".join(Path(f).name for f in message[2])+")"
         return ""
 
+    @staticmethod
+    def strings(value):
+        """기록에서 읽은 값 중 글자 목록만(손으로 고친 기록에도 버티게)."""
+        return [x for x in value if isinstance(x, str)] if isinstance(value, list) else []
+
+    def set_marks(self, files):
+        """마지막 변경의 (만든 파일, 고친 파일)을 대화 기록에 남긴다. None 이면 지운다(#33: 앱을 꺼도 남게)."""
+        if files and (files[0] or files[1]):
+            self.active["marks"] = [list(files[0]), list(files[1])]
+        else:
+            self.active.pop("marks", None)
+
+    def marks_of(self, session):
+        marks = session.get("marks")
+        if not isinstance(marks, list) or len(marks) != 2:
+            return (), ()
+        return tuple(self.strings(m) for m in marks)
+
     def show_files(self):
         """오른쪽 패널에 지금 대화의 폴더와 마지막 변경을 보인다."""
         if self.active:
-            self.files.show_folder(self.active["folder"], *self.marks.get(id(self.active), ((), ())))
+            self.files.show_folder(self.active["folder"], *self.marks_of(self.active))
         else:
             self.files.show_folder(None)
 

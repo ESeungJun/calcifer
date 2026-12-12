@@ -327,7 +327,7 @@ class Files(unittest.TestCase):
         self.assertEqual(p.marks.kind(index("menu.txt")), "고침")
         self.assertEqual(p.marks.kind(index("images")), "dir")
         self.assertTrue(p.changed)
-        self.w.marks.clear()
+        self.w.set_marks(None)
         self.w.show_files()
         self.assertIsNone(p.marks.kind(index("menu.txt")))
 
@@ -643,3 +643,78 @@ class Share(unittest.TestCase):
         with patch.object(ShareBox, "exec", fake):
             self.w.share()
         self.assertEqual(list(Path(self.tmp.name).glob("*.zip")), [])
+
+
+class KeepState(unittest.TestCase):
+    """앱을 다시 켜도 접은 묶음·변경 표시·보내지 않은 첨부가 남아요(#33)."""
+
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.cafe, self.shop = base/"카페", base/"가게"
+        for f in (self.cafe, self.shop):
+            f.mkdir()
+        (self.shop/"menu.txt").write_text("김밥", encoding="utf8")
+        (self.shop/"index.html").write_text("메뉴", encoding="utf8")
+        (base/"data").mkdir()
+        self.db = base/"data"/"t.json"
+        self.w = Studio(self.db)
+        for f in (self.cafe, self.shop):
+            with patch.object(QFileDialog, "getExistingDirectory", return_value=str(f)):
+                self.w.choose()
+
+    def tearDown(self):
+        self.w.close()
+        self.tmp.cleanup()
+
+    def index(self, w, folder):
+        return next(i for i, s in enumerate(w.sessions) if s["folder"] == str(folder))
+
+    def reopen(self):
+        self.w.save()
+        self.w.close()
+        self.w = Studio(self.db)
+        self.w.focus(self.index(self.w, self.shop))
+        return self.w
+
+    def test_folded_group_stays(self):
+        """다시 켜도 접힘: 접은 묶음은 다시 켜도 접혀 있어요."""
+        group = next(self.w.chats.topLevelItem(i) for i in range(self.w.chats.topLevelItemCount())
+                     if self.w.chats.topLevelItem(i).data(0, self.w.FOLDER) == str(self.cafe))
+        group.setExpanded(False)
+        w = self.reopen()
+        group = next(w.chats.topLevelItem(i) for i in range(w.chats.topLevelItemCount())
+                     if w.chats.topLevelItem(i).data(0, w.FOLDER) == str(self.cafe))
+        self.assertFalse(group.isExpanded())
+        self.assertTrue(group.text(0).startswith("▸"))
+
+    def test_marks_stay(self):
+        """다시 켜도 표시: 변경 뒤 다시 켜면 '새로'·'고침'이 보이고, 되돌린 대화는 지워져 있어요."""
+        self.w.focus(self.index(self.w, self.shop))
+        self.w.summarize(("요약", True, (["index.html"], ["menu.txt"])))
+        w = self.reopen()
+        p = w.files
+        self.assertEqual(p.marks.kind(p.model.index(str(self.shop/"index.html"))), "새로")
+        self.assertEqual(p.marks.kind(p.model.index(str(self.shop/"menu.txt"))), "고침")
+        w.set_marks(None)
+        w = self.reopen()
+        self.assertIsNone(w.files.marks.kind(w.files.model.index(str(self.shop/"menu.txt"))))
+
+    def test_pending_attachment_stays(self):
+        """다시 켜도 첨부: 붙여넣은 사진을 보내지 않고 다시 켜면 첨부 줄에 남고, 정리되지 않아요."""
+        from PySide6.QtGui import QColor, QImage
+        self.w.focus(self.index(self.w, self.shop))
+        image = QImage(40, 30, QImage.Format_RGB32)
+        image.fill(QColor(theme.COLOR["accent"]))
+        self.w.attach_image(image)
+        note = Path(self.tmp.name)/"없어질.txt"
+        note.write_text("x", encoding="utf8")
+        self.w.attach_files([str(note)])
+        pasted = self.w.tray.paths[0]
+        note.unlink()
+        w = self.reopen()
+        self.assertEqual(w.tray.paths, [pasted])  # 없어진 파일은 빠짐
+        self.assertTrue(Path(pasted).is_file())  # 시작할 때 정리(prune)되지 않음
+        w.focus(self.index(w, self.cafe))
+        self.assertEqual(w.tray.paths, [])  # 다른 대화엔 없음

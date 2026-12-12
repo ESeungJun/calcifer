@@ -1,22 +1,27 @@
-# 작업 인수인계 · 2026-12-12
+# 작업 인수인계 · 2026-12-12 (2차)
 
-현재 작업은 feat/cross-platform-studio 브랜치에 있다. main의 3101f49는 Tk 기반 Windows 초기판이다. Qt 앱 작업은 49a7814부터 확인한다. 병합 전 다른 개발 도구가 main만 읽으면 이전 구현을 보게 된다.
+통합 브랜치는 여전히 `feat/cross-platform-studio` 예요. main 의 3101f49 는 Tk 기반 Windows 초기판이라, 다른 도구가 main 만 읽으면 옛 구현을 봐요. 작업 브랜치는 이 브랜치에서 따고 PR 대상도 이 브랜치로 해요.
 
-## 이번 변경
+## 이번에 한 것 (이슈 · PR)
 
-- PySide6 화면, 단일 입력창, 읽기 전용 요청 확인과 변경 전 승인, 진행 단계와 중지
-- Claude Code 및 Codex 경로 탐색, Mac 기록 경로, 대화 검색과 이름 변경, 초안 저장, 텍스트 내보내기
-- Windows 로컬 패키징, GitHub Actions의 macOS 앱 빌드 및 실행 점검
+- #1 · PR #4: 제품 이름을 **Moru** 로 통일. 앱 `Moru.app`/`Moru.exe`, 기록 폴더 `Moru`(옛 `MoruStudio` 는 첫 실행 때 옮김)
+- #5 · PR #7: keel 설치. 문서는 docs/기획서.md·설계서.md(옛 PRODUCT·ARCHITECTURE), RULES.md·기능지도.md·도구.md·결정기록.md, 하네스 검사는 desktop.yml 의 harness job
+- #6 · PR #8: 앱 아이콘(assets/moru.svg → png·icns·ico)과 화면 다듬기. 토큰 원본 theme.py, 디자인 시스템 docs/design/
+- #2 · PR #9: 깨진 sessions.json 이어도 앱이 켜짐. 기록 읽기·쓰기는 store.py
+- #3 · PR #10: 중지 때 하위 프로세스까지 끝냄, 단계마다 20분 제한, 쓰는 단계의 도구 거부는 실패로
+- 기획서에 제품 핵심 원칙: 기능 수보다 비개발자가 하나의 기능을 얼마나 편하게 쓰는가
 
 ## 확인한 내용
 
-- Windows에서 unittest 11개 통과. capture.py로 한글 첫 화면을 확인했다. PyInstaller 패키지의 --smoke 종료 코드는 0이다.
-- [Mac 빌드 48943105466](https://github.com/ESeungJun/moru-studio/actions/runs/48943105466)에서 테스트와 패키지 화면 생성 성공. macos-latest 단일 러너용 빌드다. Apple Developer ID 서명 및 공증과 실제 Finder 실행은 확인하지 않았다.
-- 실제 AI 계정으로 유료 요청을 보내지 않았다. 모델별 승인 표식 준수, 파일 수정 결과, 중지 후 검토 보고서 품질은 미검증이다.
+- macOS(Intel, Python 3.13) 로컬 unittest 27개 통과, 하네스 검사(check-rules·check-tokens·check-map) 통과, PR 마다 CI(mac 빌드·하네스) 통과
+- 이 맥에서 PyInstaller 빌드: 아이콘·자산 포함, `--smoke` 종료 코드 0
+- 화면은 offscreen 캡처(`scripts/design/screens.py`)로 전후 비교. 실제 창의 펼친 목록·네이티브 대화상자, Windows 화면은 보지 않았어요
+- 실제 AI 계정으로 유료 요청을 보내지 않았어요
 
 ## 이어서 할 일
 
-1. 사본 폴더에서 두 CLI의 일반 답변, 변경 거절, 승인, 세 번째 요청, 실패 후 검토를 실계정으로 확인한다. macOS Finder에서 PATH와 로그인 상태를 확인한다.
-2. 중지 요청 중 CLI가 응답하지 않는 경우와 검토 지연의 복구 경로를 설계한다. Claude Code의 도구 거부를 성공으로 오해하지 않게 표시한다.
-3. 파일별 변경 요약과 되돌리기를 설계한다. 다른 편집기에서 수정된 파일을 복구 대상으로 덮어쓰지 않는다.
-4. 대화 저장소를 UI에서 분리하고 손상된 JSON의 복구 테스트를 추가한다. 다음 제품 범위는 기획서.md를 참고한다.
+1. 사본 폴더에서 두 CLI 의 일반 답변, 변경 거절, 승인, 세 번째 요청, 실패 후 검토, 중지·도구 거부를 실계정으로 확인한다. macOS Finder 에서 PATH 와 로그인 상태를 확인한다.
+2. keel D 단계: docs/시나리오.md(핵심 흐름 SC)와 scripts/verify/ 확인 스크립트.
+3. 기획서 "다음 목표"를 핵심 원칙(기능 수보다 쉬움)으로 다시 우선순위 매기기. 확장 관리(MCP·스킬·에이전트)는 뒤로 미룰 후보.
+4. 파일별 변경 요약과 되돌리기 설계(옛 2·3번). 다른 편집기에서 바뀐 파일을 덮어쓰지 않는다.
+5. 알려진 문제: Windows 의 taskkill 경로·화면 미확인, 다크 모드 없음, 린트 없음(docs/도구.md).

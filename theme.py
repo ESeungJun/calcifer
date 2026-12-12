@@ -15,6 +15,7 @@ PALETTE = {
     "gray-150": "#E8E8E4",
     "gray-200": "#E2E2DE",
     "gray-300": "#D3D3CE",
+    "gray-400": "#8E8E88",  # 2026-12-13 #58: 체크 상자·라디오 테두리(흰 바탕 3.29·옆 막대 3.04, 비텍스트 3:1)
     "gray-500": "#6A6A64",  # 2026-12-13 #50: 흰 배경 대비 3.4 → 5.4 (WCAG AA)
     "gray-600": "#575752",
     "gray-800": "#2F2F2D",
@@ -32,6 +33,7 @@ PALETTE = {
     "ink-800": "#2A2A28",
     "ink-700": "#3A3A37",
     "ink-600": "#4A4A46",
+    "ink-500": "#6E6E68",  # #58: 어두운 테마 컨트롤 테두리(ink-850 대비 3.07)
     "ink-300": "#96968F",
     "ink-200": "#B4B4AE",
     "ink-100": "#EFEFEC",
@@ -64,6 +66,10 @@ LIGHT = {
     "danger": PALETTE["red-600"],
     "success": PALETTE["green-600"],
     "selection": PALETTE["ember-50"],
+    "control": PALETTE["gray-400"],
+    "control-on": PALETTE["ember-600"],
+    "text-on-control": PALETTE["white"],
+    "focus": PALETTE["ember-500"],
 }
 DARK = {
     "bg": PALETTE["ink-900"],
@@ -87,6 +93,10 @@ DARK = {
     "danger": PALETTE["red-400"],
     "success": PALETTE["green-400"],
     "selection": PALETTE["ember-950"],
+    "control": PALETTE["ink-500"],
+    "control-on": PALETTE["ember-600"],
+    "text-on-control": PALETTE["white"],
+    "focus": PALETTE["ember-400"],
 }
 COLOR = dict(LIGHT)
 MODES = {"system": "컴퓨터 설정 따라가기", "light": "밝게", "dark": "어둡게"}
@@ -99,6 +109,13 @@ READABLE = [
     ("danger", ["bg", "surface"]),
     ("success", ["bg", "surface"]),
     ("text-on-primary", ["primary"]),
+]
+# 글자가 아닌 UI(컨트롤 테두리·체크·초점) 대비는 3:1 이상(WCAG 1.4.11, test_theme)
+VISIBLE = [
+    ("control", ["bg", "surface", "sidebar"]),
+    ("text-on-control", ["control-on"]),
+    ("control-on", ["bg", "surface"]),
+    ("focus", ["bg", "surface"]),
 ]
 
 
@@ -135,7 +152,7 @@ TYPE = {
 FONTS = ["Pretendard", "Apple SD Gothic Neo", "SF Pro Text", "Segoe UI", "Malgun Gothic"]
 
 SPACE = {"xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 24, "2xl": 32}
-RADIUS = {"sm": 6, "md": 8, "lg": 12, "xl": 16, "pill": 16}  # Qt 는 높이 절반보다 큰 반지름을 무시해서 pill 은 16(칩 높이 32)
+RADIUS = {"xs": 4, "sm": 6, "md": 8, "lg": 12, "xl": 16, "pill": 16}  # Qt 는 높이 절반보다 큰 반지름을 무시해서 pill 은 16(칩 높이 32)
 
 
 def asset(name):
@@ -153,7 +170,7 @@ def stylesheet():
     """앱 전체 Qt 스타일시트. 객체 이름(#name)으로 컴포넌트 변형을 고른다."""
     c, r = COLOR, RADIUS
     chevron = asset("chevron.svg").as_posix()
-    check = asset("check-dark.svg" if is_dark() else "check-light.svg").as_posix()  # 체크 표시는 primary 위 글자색
+    check = asset("check.svg").as_posix()  # 체크 표시 색은 두 테마 모두 text-on-control(test_theme 이 svg 와 맞는지 봄)
     return f"""
 QWidget {{background:{c['bg']};color:{c['text-1']};{_font('body')}}}
 QToolTip {{background:{c['primary']};color:{c['text-on-primary']};border:0;padding:5px 8px;border-radius:{r['sm']}px}}
@@ -184,7 +201,7 @@ QPushButton {{background:{c['surface']};color:{c['text-1']};border:1px solid {c[
 QPushButton:hover {{background:{c['surface-hover']}}}
 QPushButton:pressed {{background:{c['surface-selected']}}}
 QPushButton:disabled {{color:{c['text-3']};background:{c['surface']}}}
-QPushButton:focus {{border-color:{c['border-strong']}}}
+QPushButton:focus {{border-color:{c['focus']}}}
 #ghost {{background:transparent;border:0;color:{c['text-2']};text-align:left;padding:7px 10px}}
 #ghost:hover {{background:{c['surface-hover']};color:{c['text-1']}}}
 #ghost:disabled {{color:{c['text-3']}}}
@@ -202,24 +219,40 @@ QPushButton:focus {{border-color:{c['border-strong']}}}
 #sectionTitle, #cardTitle {{color:{c['text-1']};{_font('label')}}}
 #shareList, #revertList, #linkList {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:4px}}
 #shareList::item, #revertList::item, #linkList::item {{padding:4px 2px}}
+#extList, #memoryList {{padding:4px 0}}
 #extList::item, #memoryList::item {{padding:8px 6px;border-bottom:1px solid {c['border']};color:{c['text-1']}}}
 #extList::item:hover, #memoryList::item:hover {{background:{c['surface-hover']}}}
 #extList::item:selected, #memoryList::item:selected {{background:{c['surface-selected']};color:{c['text-1']}}}
 #memoryList[off="true"]::item {{color:{c['text-3']}}}
 #linkCard {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px}}
 #linkCard QLabel, #linkCard QCheckBox {{background:transparent}}
-QRadioButton {{spacing:8px}}
-QRadioButton::indicator {{width:14px;height:14px;border-radius:8px;border:1px solid {c['text-3']};background:{c['surface']}}}
-QRadioButton::indicator:checked {{border:5px solid {c['primary']};background:{c['text-on-primary']};width:6px;height:6px}}
-QCheckBox::indicator {{width:14px;height:14px;border-radius:4px;border:1px solid {c['text-3']};background:{c['surface']}}}
-QCheckBox::indicator:checked {{border:1px solid {c['primary']};background:{c['primary']};image:url("{check}")}}
-QCheckBox::indicator:disabled {{border-color:{c['border-strong']};background:{c['surface-hover']}}}
-#pasteBox {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:6px;{_font('body')}}}
+QRadioButton, QCheckBox {{spacing:8px}}
+QCheckBox::indicator, QAbstractItemView::indicator {{width:14px;height:14px;border-radius:{r['xs']}px;
+  border:1px solid {c['control']};background:{c['surface']}}}
+QRadioButton::indicator {{width:14px;height:14px;border-radius:8px;border:1px solid {c['control']};background:{c['surface']}}}
+QCheckBox::indicator:hover, QRadioButton::indicator:hover, QAbstractItemView::indicator:hover,
+QCheckBox::indicator:focus, QRadioButton::indicator:focus {{border-color:{c['focus']}}}
+QCheckBox::indicator:checked, QAbstractItemView::indicator:checked {{border:1px solid {c['control-on']};background:{c['control-on']};image:url("{check}")}}
+QRadioButton::indicator:checked {{border:5px solid {c['control-on']};background:{c['text-on-control']};width:6px;height:6px}}
+QCheckBox::indicator:disabled, QRadioButton::indicator:disabled, QAbstractItemView::indicator:disabled {{border-color:{c['border']};background:{c['surface-hover']}}}
+QCheckBox::indicator:checked:disabled, QAbstractItemView::indicator:checked:disabled {{border-color:{c['control']};background:{c['control']}}}
+QRadioButton::indicator:checked:disabled {{border-color:{c['primary-disabled']};background:{c['surface']}}}
+QCheckBox:focus, QRadioButton:focus {{color:{c['accent-text']}}}
+QCheckBox:disabled, QRadioButton:disabled {{color:{c['text-3']}}}
+
+QAbstractItemView {{outline:0}}
+QListWidget, QTreeWidget, QTreeView, QPlainTextEdit, QTextEdit {{background:{c['surface']};border:1px solid {c['border']};
+  border-radius:{r['md']}px;selection-background-color:{c['selection']};selection-color:{c['text-1']}}}
+QListWidget:focus, QTreeWidget:focus, QTreeView:focus {{border-color:{c['border-strong']}}}
+#shareList::item:focus, #revertList::item:focus, #linkList::item:focus {{background:{c['surface-hover']}}}
+QPlainTextEdit:focus, QTextEdit:focus {{border-color:{c['focus']}}}
+QPlainTextEdit, QTextEdit {{padding:6px}}
+#pasteBox {{{_font('body')}}}
 #divider {{color:{c['border']};background:{c['border']};max-height:1px;border:0}}
 
 QLineEdit {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:7px 10px;
   selection-background-color:{c['selection']};selection-color:{c['text-1']}}}
-QLineEdit:focus {{border-color:{c['border-strong']}}}
+QLineEdit:focus {{border-color:{c['focus']}}}
 #side QLineEdit {{background:{c['surface']}}}
 
 QComboBox {{background:transparent;border:0;border-radius:{r['md']}px;padding:5px 22px 5px 9px;
@@ -232,7 +265,7 @@ QComboBox QAbstractItemView {{background:{c['surface']};border:1px solid {c['bor
   padding:4px;outline:0;selection-background-color:{c['surface-hover']};selection-color:{c['text-1']}}}
 
 #composer {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['xl']}px}}
-#composer QPlainTextEdit {{background:transparent;border:0;{_font('body')};
+#composer QPlainTextEdit {{background:transparent;border:0;padding:0;{_font('body')};
   selection-background-color:{c['selection']};selection-color:{c['text-1']}}}
 
 #hero {{{_font('hero')};letter-spacing:-0.6px}}
@@ -255,7 +288,7 @@ QScrollArea {{border:0;background:{c['bg']}}}
 #trayThumb, #thumb {{border:1px solid {c['border']};border-radius:{r['md']}px}}
 #fileChip {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px}}
 #fileChip QLabel {{background:transparent}}
-#fileChip #ext {{background:{c['text-2']};color:{c['surface']};border-radius:4px;padding:1px 4px;font-size:10px;font-weight:700}}
+#fileChip #ext {{background:{c['text-2']};color:{c['surface']};border-radius:{r['xs']}px;padding:1px 4px;font-size:10px;font-weight:700}}
 #chipName {{background:transparent;border:0;padding:0;{_font('label')};text-align:left}}
 #chipName:hover {{color:{c['accent-text']}}}
 #remove {{background:{c['primary']};color:{c['text-on-primary']};border:0;border-radius:10px;padding:0;

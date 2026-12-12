@@ -20,20 +20,23 @@
 | `sidebar` | gray-50 | 왼쪽 사이드바 |
 | `surface` / `surface-hover` / `surface-selected` | white / gray-100 / gray-150 | 버튼·카드 면, 호버, 선택·눌림 |
 | `bubble` | gray-100 | 내 요청 말풍선 |
-| `border` / `border-strong` | gray-200 / gray-300 | 기본 테두리 / 포커스·호버 테두리, 스크롤 막대 |
+| `border` / `border-strong` | gray-200 / gray-300 | 기본 테두리(입력·여러 줄 입력·목록 틀) / 카드 호버 테두리, 스크롤 막대 |
+| `control` | gray-400 | 체크 상자·라디오 테두리, 켠 채 비활성인 체크 상자 채움. 글자색(text-3)을 쓰지 않아 검은 선처럼 보이지 않게(#58) |
+| `control-on` / `text-on-control` | ember-600 / white | 체크·라디오를 켰을 때 채움 / 그 위 체크 표시(`assets/check.svg`) |
+| `focus` | ember-500 | 한 줄·여러 줄 입력과 버튼의 키보드 포커스 테두리, 체크·라디오 호버·포커스 테두리 |
 | `text-1` / `text-2` / `text-3` | gray-900 / gray-600 / gray-500 | 본문 / 보조 / 설명·캡션 (2026-12-13 #50 에 gray-600·500 을 어둡게 조정) |
 | `primary` / `primary-hover` / `primary-disabled` | gray-900 / gray-800 / gray-300 | 보내기·중지 버튼 |
 | `accent` / `accent-text` / `accent-soft` | ember-500 / ember-700 / ember-50 | 변경 계획 카드 테두리 / 진행 중 글자 / 변경 계획 카드 면·선택 영역 |
 | `danger` / `success` | red-600 / green-600 | 오류 카드·글자 / (예약) |
 
-어두운 테마 값: 배경 ink-900, 사이드바 ink-950, 면 ink-850 / 호버 ink-800 / 선택 ink-700, 테두리 ink-700 / ink-600, 글자 ink-100 / ink-200 / ink-300, 주 버튼 ink-100(글자 gray-900), 강조 글자 ember-400, 강조 면 ember-950, 오류 red-400, 성공 green-400.
+어두운 테마 값: 배경 ink-900, 사이드바 ink-950, 면 ink-850 / 호버 ink-800 / 선택 ink-700, 테두리 ink-700 / ink-600, 글자 ink-100 / ink-200 / ink-300, 주 버튼 ink-100(글자 gray-900), 컨트롤 테두리 ink-500, 켠 컨트롤 ember-600, 포커스 ember-400, 강조 글자 ember-400, 강조 면 ember-950, 오류 red-400, 성공 green-400.
 
-대비: `theme.READABLE` 의 모든 글자-배경 짝이 두 테마에서 WCAG AA(4.5:1) 이상이에요(`test_theme`). 가장 낮은 짝은 말풍선 위 `text-3`(밝게 4.7:1, 어둡게 4.8:1). 값은 견본의 대비 표에 있어요.
+대비: `theme.READABLE` 의 모든 글자-배경 짝이 두 테마에서 WCAG AA(4.5:1) 이상이에요(`test_theme`). 가장 낮은 짝은 말풍선 위 `text-3`(밝게 4.7:1, 어둡게 4.8:1). 글자가 아닌 컨트롤(`theme.VISIBLE`: 컨트롤 테두리·체크 표시·켠 채움·포커스)은 배경과 3:1 이상이에요(WCAG 1.4.11). 값은 견본의 대비 표에 있어요.
 
 | 컴포넌트 | 이름 | 상태 | 견본 |
 |---|---|---|---|
-| 라디오 단추 | `QRadioButton::indicator` | 기본(text-3 테두리)·선택(primary 고리) | 설정 창 캡처 |
-| 체크 상자 | `QCheckBox::indicator`(체크 표시 `assets/check-light.svg`·`check-dark.svg`, 색은 각 테마 `text-on-primary`) | 기본(text-3 테두리, surface 바탕)·선택(primary 바탕 + 체크)·비활성(border-strong). 어두운 테마에서도 꺼진 상자가 보이게(#46) | `~/Documents/검토요청/moru/2026-12-13_기억/` |
+| 체크 상자·라디오 | `QCheckBox::indicator`, 목록 안 체크 `QAbstractItemView::indicator`(같은 모양), `QRadioButton::indicator`. 체크 표시 `assets/check.svg`(색은 `text-on-control`, `test_theme` 이 맞는지 봐요) | 기본(`control` 테두리, surface 바탕, 모서리 xs 4)·호버/포커스(`focus` 테두리, 포커스 때는 이름 글자도 `accent-text` 라 켜진 상자에서도 보임)·선택(`control-on` 채움 + 흰 체크)·비활성(border 테두리, surface-hover 바탕)·선택+비활성(`control` 채움 + 흰 체크) | 견본 "체크 상자", "라디오", `~/Documents/검토요청/moru/2026-12-13_톤맞추기/` |
+| 여러 줄 입력·목록 틀 | `QPlainTextEdit`, `QTextEdit`, `QListWidget`, `QTreeWidget`, `QTreeView` 공통 | surface 바탕, `border` 테두리, 모서리 md 8. 여러 줄 입력 포커스는 `focus`. 목록 포커스는 `border-strong` 으로만 살짝 진해지고(창을 열자마자 큰 상자에 진한 선이 생기지 않게), 체크 목록(`#shareList`·`#revertList`·`#linkList`)은 지금 있는 줄에 surface-hover 배경을 깔아요. 목록에서 고른 줄의 점선 포커스 사각형은 없앰(`QAbstractItemView {outline:0}`). 대화 목록 `#chats`·파일 트리 `#fileTree` 는 틀 없음. 주 화면 입력창 `#composer` 는 늘 포커스가 있어서 포커스 테두리를 따로 두지 않고 기본 틀(border, 모서리 xl) 그대로예요 | 견본 "여러 줄 입력" |
 | 설정 창 | `settingsbox.SettingsBox`(`#dialogTitle`, `#sectionTitle`, `#muted`, 구분선 `#divider`, 기억 목록 `#memoryList`(칸 사이 선, 두 번 눌러 고치기)) | 화면 테마 세 가지(고르면 바로 바뀜) · 기억 없음 안내·기억 있음·고치기 거절 안내(`#muted`) | `~/Documents/검토요청/moru/2026-12-13_테마/`, `~/Documents/검토요청/moru/2026-12-13_기억/` |
 
 ## 글자
@@ -53,7 +56,7 @@
 
 ## 간격·모서리
 - 간격: xs 4 · sm 8 · md 12 · lg 16 · xl 24 · 2xl 32 (px)
-- 모서리: sm 6 · md 8(버튼·입력·목록 행) · lg 12(카드·보고) · xl 16(입력창·말풍선) · pill 16(폴더 칩, 높이 32). Qt 는 높이 절반보다 큰 반지름을 무시해요.
+- 모서리: xs 4(체크 상자·파일 확장자 표) · sm 6 · md 8(버튼·입력·목록 행) · lg 12(카드·보고) · xl 16(입력창·말풍선) · pill 16(폴더 칩, 높이 32). Qt 는 높이 절반보다 큰 반지름을 무시해요.
 
 ## 컴포넌트 (견본 2절)
 
@@ -64,7 +67,7 @@
 | 폴더 칩 | `#chip` | 기본·호버 | "폴더 칩" |
 | 보내기·중지 | `#send`, `#stop` | 기본·호버·비활성 | "보내기·중지" |
 | 선택 상자 | `QComboBox` | 기본·호버·비활성, 펼친 목록 | "선택 상자" |
-| 입력 | `QLineEdit`, `#composer QPlainTextEdit` | 기본·포커스 | "입력" |
+| 입력 | `QLineEdit`(기본·포커스 `focus` 테두리), `#composer QPlainTextEdit`(틀 안 글 상자, 포커스 테두리 없음) | 기본·포커스 | "입력" |
 | 추천 카드 | `#card` | 기본·호버, 폭 150~210 로 줄어듦 | "추천 카드" |
 | 첨부 | `#clip`(＋ 30px 원), `#tray`·`#trayThumb`(56px, ✕ `#remove`), `#fileChip`(`#ext` 종류 글자·`#chipName`·크기), `#thumb`(대화 안 148×104), `#viewer`(크게 보기) | 기본·호버, 사진 못 읽으면 칩 | 시안 `시안/3단_화면.html` |
 | 강조 버튼 | `#primary` | 기본·호버·비활성 | 공유 창 '파일 n개 zip 으로 저장' |

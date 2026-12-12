@@ -33,7 +33,8 @@ def variables(c):
             f"--bubble:{c['bubble']};--border:{c['border']};--border2:{c['border-strong']};--t1:{c['text-1']};--t2:{c['text-2']};"
             f"--t3:{c['text-3']};--primary:{c['primary']};--primary2:{c['primary-hover']};--pdis:{c['primary-disabled']};"
             f"--accent:{c['accent']};--accentt:{c['accent-text']};--soft:{c['accent-soft']};--danger:{c['danger']};"
-            f"--on:{c['text-on-primary']}")
+            f"--on:{c['text-on-primary']};--control:{c['control']};--conon:{c['control-on']};--oncon:{c['text-on-control']};"
+            f"--focus:{c['focus']};--surface:{c['surface']}")
 
 
 def contrast_rows():
@@ -42,6 +43,10 @@ def contrast_rows():
         for bg in backs:
             light, dark = (theme.contrast(t[fg], t[bg]) for t in (theme.LIGHT, theme.DARK))
             rows.append(f"<tr><td><code>{fg}</code> / <code>{bg}</code></td><td>{light:.1f}:1</td><td>{dark:.1f}:1</td></tr>")
+    for fg, backs in theme.VISIBLE:  # 글자가 아닌 UI 는 3:1 기준
+        for bg in backs:
+            light, dark = (theme.contrast(t[fg], t[bg]) for t in (theme.LIGHT, theme.DARK))
+            rows.append(f"<tr><td><code>{fg}</code> / <code>{bg}</code> (3:1)</td><td>{light:.1f}:1</td><td>{dark:.1f}:1</td></tr>")
     return "<table><tr><th>글자 / 배경</th><th>밝게</th><th>어둡게</th></tr>" + "".join(rows) + "</table>"
 
 
@@ -87,7 +92,11 @@ td{{border-bottom:1px solid var(--border);padding:10px 8px;vertical-align:middle
 .send.hover{{background:var(--primary2)}} .send.dis{{background:var(--pdis)}}
 .combo{{color:var(--t2);font-size:{T['label'][0]}px;padding:5px 9px;border-radius:{R['md']}px}} .combo.hover{{background:var(--hover);color:var(--t1)}}
 .combo::after{{content:"⌄";margin-left:10px;color:var(--t3)}}
-.input{{border:1px solid var(--border);border-radius:{R['md']}px;padding:7px 10px;color:var(--t3);width:200px}} .input.focus{{border-color:var(--border2);color:var(--t1)}}
+.input{{border:1px solid var(--border);border-radius:{R['md']}px;padding:7px 10px;color:var(--t3);width:200px}} .input.focus{{border-color:var(--focus);color:var(--t1)}}
+.ctl{{display:inline-flex;align-items:center;gap:8px;margin-right:14px}} .box{{width:14px;height:14px;border:1px solid var(--control);border-radius:{R['xs']}px;background:var(--surface);display:inline-flex;align-items:center;justify-content:center;box-sizing:content-box}}
+.box.hover{{border-color:var(--focus)}} .box.on{{background:var(--conon);border-color:var(--conon);color:var(--oncon);font-size:10px;font-weight:700}} .box.dis{{border-color:var(--border);background:var(--hover)}} .box.ondis{{background:var(--control);border-color:var(--control);color:var(--oncon);font-size:10px}} .ctl.focus{{color:var(--accentt)}}
+.radio{{border-radius:50%}} .radio.on{{background:var(--oncon);border:5px solid var(--conon);width:6px;height:6px}} .ctl.dis{{color:var(--t3)}}
+.area{{border:1px solid var(--border);border-radius:{R['md']}px;padding:6px;width:200px;height:40px;background:var(--surface);color:var(--t1)}} .area.focus{{border-color:var(--focus)}}
 .card{{width:204px;height:84px;border:1px solid var(--border);border-radius:{R['lg']}px;padding:12px 16px}} .card b{{display:block;font-size:15px;font-weight:600;margin-bottom:4px}}
 .card small{{color:var(--t3);font-size:12px}} .card.hover{{background:var(--hover);border-color:var(--border2)}}
 .item{{width:208px;padding:8px 10px;border-radius:{R['md']}px;background:var(--side)}} .item.hover{{background:var(--hover)}} .item.sel{{background:var(--sel)}}
@@ -114,7 +123,7 @@ td{{border-bottom:1px solid var(--border);padding:10px 8px;vertical-align:middle
 <h3>원시 팔레트</h3>{swatches(P)}
 <h3>의미 토큰: 밝게 (화면 코드는 이 이름만 써요)</h3>{swatches(theme.LIGHT, origin(theme.LIGHT))}
 <h3>의미 토큰: 어둡게 (설정 → 화면 테마, #50)</h3>{swatches(theme.DARK, origin(theme.DARK))}
-<h3>글자-배경 대비 (WCAG AA 4.5:1 이상, test_theme)</h3>{contrast_rows()}
+<h3>배경 대비 (글자 4.5:1, 컨트롤·초점 3:1 이상, test_theme)</h3>{contrast_rows()}
 <p class="lead">이 페이지는 컴퓨터가 어두운 모드면 어두운 토큰으로 보여요.</p>
 <h3>글자</h3>{type_rows()}
 <h3>간격</h3>{scale(S)}
@@ -127,6 +136,9 @@ td{{border-bottom:1px solid var(--border);padding:10px 8px;vertical-align:middle
 <div class="comp"><em>보내기·중지 (기본 · 호버 · 비활성)</em><button class="send">↑</button><button class="send hover">↑</button><button class="send dis">↑</button><button class="send">■</button></div>
 <div class="comp"><em>선택 상자 (기본 · 호버)</em><span class="combo">Claude Code</span><span class="combo hover">기본 모델</span><span class="combo">자동</span></div>
 <div class="comp"><em>입력 (기본 · 포커스)</em><span class="input">대화 검색</span><span class="input focus">카페</span></div>
+<div class="comp"><em>여러 줄 입력 (기본 · 포커스)</em><div class="area">만들고 싶은 일</div><div class="area focus">매주 엑셀 합치기</div></div>
+<div class="comp"><em>체크 상자 (기본 · 호버 · 선택 · 포커스 · 비활성 · 선택+비활성)</em><span class="ctl"><span class="box"></span>기억</span><span class="ctl"><span class="box hover"></span>기억</span><span class="ctl"><span class="box on">✓</span>기억</span><span class="ctl focus"><span class="box on">✓</span>포커스</span><span class="ctl dis"><span class="box dis"></span>기억</span><span class="ctl dis"><span class="box ondis">✓</span>기억</span></div>
+<div class="comp"><em>라디오 (기본 · 호버 · 선택 · 비활성)</em><span class="ctl"><span class="box radio"></span>밝게</span><span class="ctl"><span class="box radio hover"></span>밝게</span><span class="ctl"><span class="box radio on"></span>어둡게</span><span class="ctl dis"><span class="box radio dis"></span>비활성</span></div>
 <div class="comp"><em>추천 카드 (기본 · 호버)</em><div class="card"><b>웹사이트 만들기</b><small>가게 메뉴와 위치를 보여 주는 페이지</small></div><div class="card hover"><b>반복 업무 줄이기</b><small>매주 하는 정리와 정산을 자동으로</small></div></div>
 <div class="comp"><em>대화 목록 행 (기본 · 호버 · 선택)</em><div class="item">카페 메뉴판 웹페이지</div><div class="item hover">매주 정산 자동화</div><div class="item sel">폴더 설명 듣기</div></div>
 <div class="comp" style="display:block"><em>대화: 내 요청 말풍선 + 설정</em><div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><div class="bubble">동네 카페 메뉴판을 웹페이지로 만들고 싶어.</div><div class="meta">Claude Code, 기본 모델, 자동</div></div></div>

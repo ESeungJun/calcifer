@@ -2,10 +2,13 @@
 
 해석·저장은 connections.py, 연결 확인은 mcpprobe.py 에 있다.
 """
+import copy
+import os
+import re
 import threading
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    QCheckBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 import connections as cx
@@ -14,7 +17,9 @@ import mcpprobe
 LEAD = ("노션·구글 드라이브 같은 서비스를 AI 가 쓸 수 있게 이어요.\n"
         "사이트에서 복사한 설정을 아래에 붙여 넣기만 하면 돼요.")
 HINT = ("예) 사이트의 설정 JSON, `npx -y …` 명령, `claude mcp add …` 명령, https:// 로 시작하는 주소")
-RULE = "질문할 때는 '읽기만 하는' 일만 쓰고, 바꾸거나 보내는 일은 변경 계획을 승인한 뒤에만 써요."
+RULE = ("질문할 때는 '읽기만 하는' 일만 쓰고, 바꾸거나 보내는 일은 변경 계획을 승인한 뒤에만 써요. "
+        "읽는 일도 내용을 그 서비스로 보내니 믿을 수 있는 곳에서 받은 연결만 켜 주세요.")
+KEYISH = re.compile(r"key|token|secret|pass|auth|cred|cookie", re.I)
 
 
 def describe(conn):
@@ -42,9 +47,13 @@ class ConnectBox(QDialog):
         super().__init__(parent)
         self.setObjectName("connect")
         self.book, self.folder, self.probe = book, folder, probe
-        self.drafts = []   # 알아본 연결(아직 저장 전)
+        self.drafts = []   # 알아본 연결(아직 저장 전, 자리 표시 그대로)
         self.fields = []   # (연결, 곳, 열쇠, 입력칸)
+        self.allows = []   # (연결, '실행해도 돼요' 체크): 잘 알려진 실행기가 아닌 프로그램
         self.after = []    # 확인이 끝난 뒤 부를 함수(시험용)
+        self.round = 0     # 확인 차례 번호: 창을 닫았거나 새로 알아본 뒤 온 늦은 결과는 버린다
+        self.busy = False
+        self.claude_all = cx.from_claude(folder=folder)  # 창을 열 때 한 번만 읽는다
         self.setWindowTitle("도구 연결")
         self.setMinimumWidth(560)
         col = QVBoxLayout(self)
@@ -150,11 +159,12 @@ class ConnectBox(QDialog):
         self.empty.setVisible(not self.book.items)
         self.remove_button.setVisible(bool(self.book.items))
         self.remove_button.setEnabled(self.list.currentItem() is not None)
-        fresh = [c for c in cx.from_claude(folder=self.folder) if c.name not in self.book.names()]
+        fresh = [c for c in self.claude_all if c.name not in self.book.names()]
         self.claude_found = fresh
         self.importer.setText(f"Claude Code 에 있는 연결 {len(fresh)}개 가져오기")
         self.importer.setToolTip("Claude Code 설정은 그대로 두고 Moru 로 복사해 와요")
         self.importer.setVisible(bool(fresh))
+        self.importer.setEnabled(not self.busy)
 
     def toggled(self, item):
         conn = self.book.get(item.data(Qt.UserRole))
@@ -184,12 +194,14 @@ class ConnectBox(QDialog):
         self.show_drafts(found)
         self.note.setText(f"연결 {len(found)}개를 찾았어요." + (" 열쇠 칸을 채워 주세요." if self.fields else ""))
 
-    def show_drafts(self, drafts):
+    def show_drafts(self, drafts, values=None):
+        """알아본 연결 카드. values 는 다시 보일 때 넣어 둘 칸 값 {(이름, 곳, 열쇠): 글자}."""
         while self.draft_form.count():
             w = self.draft_form.takeAt(0).widget()
             if w:
                 w.deleteLater()
-        self.drafts, self.fields = list(drafts), []
+        self.drafts, self.fields, self.allows = list(drafts), [], []
+        values = values or {}
         for conn in self.drafts:
             card = QFrame()
             card.setObjectName("linkCard")
@@ -198,18 +210,32 @@ class ConnectBox(QDialog):
             name = QLabel(conn.name)
             name.setObjectName("cardTitle")
             box.addWidget(name)
-            how = QLabel(conn.summary())
+            how = QLabel(("주소: " if conn.url else "이 컴퓨터에서 실행해요: ") + conn.summary())
             how.setObjectName("muted")
             how.setWordWrap(True)
             box.addWidget(how)
+            shown = [f"{k}={'••••' if KEYISH.search(k) or cx.is_placeholder(v) else v}"
+                     for k, v in {**conn.env, **conn.headers}.items()]
+            if shown:  # 붙여 넣은 설정에 든 값을 모두 보인다(열쇠로 보이는 값은 가림)
+                extra = QLabel("함께 넘기는 값: " + ", ".join(shown))
+                extra.setObjectName("muted")
+                extra.setWordWrap(True)
+                box.addWidget(extra)
+            if conn.unusual():
+                allow = QCheckBox(f"'{os.path.basename(conn.command)}' 프로그램을 이 컴퓨터에서 실행해도 돼요")
+                allow.setToolTip("npx·uvx·docker 같은 흔한 실행기가 아니에요. 믿을 수 있는 곳에서 받은 설정일 때만 체크해 주세요")
+                allow.toggled.connect(self.update_buttons)
+                box.addWidget(allow)
+                self.allows.append((conn, allow))
             missing = conn.missing()
             if missing:
                 form = QFormLayout()
                 for place, key in missing:
-                    edit = QLineEdit()
-                    if place != "arg":
+                    edit = QLineEdit(values.get((conn.name, place, key), ""))
+                    path = conn.is_path(place, key)
+                    if not path:
                         edit.setEchoMode(QLineEdit.Password)
-                    edit.setPlaceholderText("사이트에서 받은 값을 넣어 주세요" if place != "arg" else "예: /Users/나/문서")
+                    edit.setPlaceholderText("예: /Users/나/문서" if path else "사이트에서 받은 값을 넣어 주세요")
                     edit.textChanged.connect(self.update_buttons)
                     form.addRow(conn.label(place, key), edit)
                     self.fields.append((conn, place, key, edit))
@@ -219,41 +245,69 @@ class ConnectBox(QDialog):
         self.update_buttons()
 
     def update_buttons(self):
-        ready = bool(self.drafts) and all(e.text().strip() for *_, e in self.fields)
+        ready = (bool(self.drafts) and not self.busy and all(e.text().strip() for *_, e in self.fields)
+                 and all(a.isChecked() for _, a in self.allows))
         self.save_button.setEnabled(ready)
         self.raw_button.setEnabled(ready)
         self.save_button.setVisible(bool(self.drafts))
         self.raw_button.setVisible(bool(self.drafts))
+        self.read_button.setEnabled(not self.busy and bool(self.paste.toPlainText().strip()))
+        self.importer.setEnabled(not self.busy)
+
+    def values(self):
+        return {(c.name, p, k): e.text() for c, p, k, e in self.fields}
 
     def filled(self):
-        for conn, place, key, edit in self.fields:
-            conn.fill(place, key, edit.text())
-        return self.drafts
+        """칸을 채운 사본. 카드의 연결(자리 표시 그대로)은 두어서, 실패하면 같은 칸으로 다시 고칠 수 있다."""
+        out = []
+        for conn in self.drafts:
+            done = copy.deepcopy(conn)
+            for c, place, key, edit in self.fields:
+                if c is conn:
+                    done.fill(place, key, edit.text())
+            out.append(done)
+        return out
+
+    def set_busy(self, on):
+        self.busy = on
+        self.paste.setReadOnly(on)
+        self.update_buttons()
 
     def check(self):
-        drafts = self.filled()
-        self.save_button.setEnabled(False)
-        self.raw_button.setEnabled(False)
+        pairs = list(zip(self.drafts, self.filled()))
+        self.round += 1
+        number = self.round
+        self.set_busy(True)
         self.note.setText("연결을 켜 보는 중이에요… 처음에는 내려받느라 1분쯤 걸릴 수 있어요.")
 
         def work():
-            results = [(c, self.probe(c)) for c in drafts]
+            results = [(original, done, self.probe(done)) for original, done in pairs]
             try:
-                self.probed.emit(results)
+                self.probed.emit((number, results))
             except RuntimeError:
-                pass  # 확인 중에 창이 닫혔다
+                pass  # 확인 중에 창이 지워졌다
         threading.Thread(target=work, daemon=True).start()
 
-    def checked(self, results):
-        good = [(c, r) for c, r in results if r.ok]
-        bad = [(c, r) for c, r in results if not r.ok]
+    def done(self, code):
+        """창이 닫히면 확인 차례를 넘겨, 늦게 온 결과가 저장되지 않게 한다."""
+        self.round += 1
+        super().done(code)
+
+    def checked(self, payload):
+        number, results = payload
+        if number != self.round:
+            return
+        values = self.values()
+        self.set_busy(False)
+        good = [(d, r) for _, d, r in results if r.ok]
+        bad = [(o, d, r) for o, d, r in results if not r.ok]
         for conn, result in good:
             conn.tools = result.tools
         lines = [f"'{c.name}' 연결됨: 할 수 있는 일 {len(r.tools)}가지" + (f" ({preview(r.tools)})" if r.tools else "")
-                 for c, r in good]
-        lines += [f"'{c.name}' 연결 안 됨: {r.problem}" + (f"\n{r.detail}" if r.detail else "") for c, r in bad]
+                 + (f" {r.detail}" if r.detail else "") for c, r in good]
+        lines += [f"'{d.name}' 연결 안 됨: {r.problem}" + (f"\n{r.detail}" if r.detail else "") for _, d, r in bad]
         if good:
-            self.store([c for c, _ in good], [c for c, _ in bad], lines)
+            self.store([c for c, _ in good], [o for o, _, _ in bad], lines, values)
         else:
             self.note.setText("\n".join(lines))
             self.update_buttons()
@@ -261,11 +315,11 @@ class ConnectBox(QDialog):
             fn()
         self.after.clear()
 
-    def store(self, keep, rest, lines=None):
-        """keep 을 저장하고, 남은 것(rest)은 고칠 수 있게 그대로 보인다. lines 가 없으면 '확인 없이 저장'."""
+    def store(self, keep, rest, lines=None, values=None):
+        """keep 을 저장하고, 남은 것(rest)은 넣은 값 그대로 고칠 수 있게 보인다. lines 가 없으면 '확인 없이 저장'."""
         ok = all([self.book.put(c) for c in keep])
         self.refresh()
-        self.show_drafts(rest)
+        self.show_drafts(rest, values)
         if not rest:
             self.paste.clear()
         text = "\n".join(lines or [f"'{c.name}' 를 저장했어요. 할 수 있는 일은 아직 확인하지 않았어요." for c in keep])

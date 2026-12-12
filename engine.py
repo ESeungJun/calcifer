@@ -90,6 +90,13 @@ def executable(name):
     return shutil.which(name, path=os.pathsep.join([os.environ.get("PATH", ""), *map(str, roots)]))
 
 
+def program(name):
+    """연결(MCP)을 켤 실행 파일. Windows 는 npx.cmd 같은 .cmd·.bat 도 찾는다(PATHEXT, #44)."""
+    if sys.platform == "win32":
+        return shutil.which(name)
+    return executable(name)
+
+
 def environment(exe):
     env = os.environ.copy()
     env["PATH"] = os.path.dirname(exe) + os.pathsep + env.get("PATH", "")
@@ -99,7 +106,7 @@ def environment(exe):
 def link_env(exe, links, keys):
     """연결(MCP)을 켤 실행 파일(npx 등)이 있는 폴더를 PATH 에 더하고, 열쇠 환경 변수를 넣는다(#44)."""
     env = environment(exe)
-    dirs = [os.path.dirname(p) for p in map(executable, cx.commands(links)) if p]
+    dirs = [os.path.dirname(p) for p in map(program, cx.commands(links)) if p]
     if dirs:
         env["PATH"] = os.pathsep.join(dict.fromkeys(dirs)) + os.pathsep + env["PATH"]
     env.update(keys)

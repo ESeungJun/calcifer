@@ -1000,6 +1000,64 @@ class Links(unittest.TestCase):
         self.assertEqual([c.name for c in box.drafts], ["linear"])
         self.claude.start()
 
+    def test_busy_and_partial_failure(self):
+        """확인하는 동안에는 다시 알아볼 수 없고, 하나만 실패하면 넣은 열쇠 칸이 그대로 남아요."""
+        import mcpprobe
+        import threading
+        gate = threading.Event()
+        from connectbox import ConnectBox
+
+        def probe(conn):
+            gate.wait(5)
+            return self.ok() if conn.name == "a" else mcpprobe.Result(False, problem="열쇠가 맞지 않아요.")
+        box = ConnectBox(None, self.book, probe=probe)
+        box.paste.setPlainText("A=<k> npx -y a-mcp\nB=<k> npx -y b-mcp")
+        box.read_button.click()
+        for _, _, _, edit in box.fields:
+            edit.setText("값")
+        box.save_button.click()
+        self.assertFalse(box.read_button.isEnabled())
+        self.assertFalse(box.save_button.isEnabled())
+        gate.set()
+        self.wait(box)
+        self.assertEqual([c.name for c in self.cx.Book(self.book.path).items], ["a"])
+        self.assertEqual([(c.name, e.text()) for c, _, _, e in box.fields], [("b", "값")])
+        self.assertTrue(box.save_button.isEnabled())
+
+    def test_unusual_program_needs_ok(self):
+        """흔한 실행기가 아닌 프로그램은 '실행해도 돼요'를 체크해야 저장할 수 있어요. 함께 넘기는 값도 보여요."""
+        box = self.box(self.ok())
+        box.paste.setPlainText('{"mcpServers": {"x": {"command": "bash", "args": ["-c", "run"], "env": {"DEBUG": "1", "API_TOKEN": "t"}}}}')
+        box.read_button.click()
+        self.assertFalse(box.save_button.isEnabled())
+        from studio import QLabel
+        texts = [w.text() for w in box.draft_area.findChildren(QLabel)]
+        self.assertIn("함께 넘기는 값: DEBUG=1, API_TOKEN=••••", texts)
+        box.allows[0][1].setChecked(True)
+        self.assertTrue(box.save_button.isEnabled())
+
+    def test_late_result_after_close_dropped(self):
+        """확인 중에 창을 닫으면 늦게 온 결과는 저장하지 않아요."""
+        import threading
+        gate = threading.Event()
+        from connectbox import ConnectBox
+
+        def probe(conn):
+            gate.wait(5)
+            return self.ok()
+        box = ConnectBox(None, self.book, probe=probe)
+        box.paste.setPlainText("npx -y @playwright/mcp@latest")
+        box.read_button.click()
+        box.save_button.click()
+        box.reject()
+        gate.set()
+        import time
+        end = time.monotonic() + 2
+        while time.monotonic() < end:
+            QApplication.processEvents()
+            time.sleep(0.02)
+        self.assertEqual(self.cx.Book(self.book.path).items, [])
+
     def test_studio_passes_links(self):
         """켜진 연결은 왼쪽 아래 버튼에 수가 보이고, 변경 계획 창 글에 이름이 들어가요."""
         with patch.object(self.cx, "Book", lambda path: self.book):

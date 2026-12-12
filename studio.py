@@ -787,6 +787,7 @@ class Studio(QWidget):
         """도구 연결 창(#44). 닫으면 켜진 연결 수를 다시 보인다."""
         folder = self.active["folder"] if self.active and Path(self.active["folder"]).is_dir() else None
         box = ConnectBox(self, self.links, folder)
+        box.setAttribute(Qt.WA_DeleteOnClose)  # 열 때마다 창이 쌓이지 않게
         box.exec()
         self.show_links()
 

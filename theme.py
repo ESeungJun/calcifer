@@ -87,10 +87,11 @@ QWidget {{background:{c['bg']};color:{c['text-1']};{_font('body')}}}
 QToolTip {{background:{c['primary']};color:{c['text-on-primary']};border:0;padding:5px 8px;border-radius:{r['sm']}px}}
 
 #side, #side QLabel {{background:{c['sidebar']}}}
-#side QListWidget {{background:{c['sidebar']};border:0;outline:0}}
-#side QListWidget::item {{padding:8px 10px;border-radius:{r['md']}px;color:{c['text-1']}}}
-#side QListWidget::item:hover {{background:{c['surface-hover']}}}
-#side QListWidget::item:selected {{background:{c['surface-selected']};color:{c['text-1']}}}
+#chats {{background:{c['sidebar']};border:0;outline:0}}
+#chats::item {{padding:7px 4px;color:{c['text-1']};border:0}}
+#chats::item:hover {{background:{c['surface-hover']}}}
+#chats::item:selected {{background:{c['surface-selected']};color:{c['text-1']}}}
+#chats::branch {{background:{c['sidebar']}}}
 #brand {{{_font('brand')};letter-spacing:-0.3px}}
 #section {{color:{c['text-3']};{_font('caption')};padding-left:10px}}
 

@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,7 +19,7 @@ class Screen(unittest.TestCase):
                 w.choose()
             self.assertFalse(w.entry.toPlainText())
             w.entry.setPlainText("새 대화")
-            w.list.setCurrentRow(1)
+            w.focus(1)
             self.assertEqual(w.entry.toPlainText(), "처음")
             w.close()
             other = Studio(db)
@@ -112,7 +113,7 @@ class Undo(unittest.TestCase):
                 old = snapshot.take(folder, w.snapshots)
                 w.remember(old)
                 w.choose()
-            w.list.setCurrentRow(0)
+            w.focus(0)
             new = snapshot.take(folder, w.snapshots)
             w.remember(new)
             self.assertFalse(old.exists())
@@ -195,3 +196,97 @@ class Undo(unittest.TestCase):
             self.assertTrue(body.startswith("바뀐 파일을 비교하지 못했어요"))
             self.assertTrue(changed)
             w.close()
+
+
+def visible(w):
+    """목록에 보이는 [(묶음 폴더 이름, [대화 제목…])]."""
+    out = []
+    for g in range(w.chats.topLevelItemCount()):
+        group = w.chats.topLevelItem(g)
+        if group.isHidden():
+            continue
+        titles = [group.child(c).text(0).strip() for c in range(group.childCount())
+                  if not group.child(c).isHidden()]
+        out.append((Path(group.data(0, w.FOLDER)).name, titles))
+    return out
+
+
+class Groups(unittest.TestCase):
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.menu, self.memo = str(base/"메뉴"), str(base/"메모")
+        for f in (self.menu, self.memo):
+            Path(f).mkdir()
+        db = base/"t.json"
+        db.write_text(json.dumps([
+            dict(folder=self.menu, title="가격 넣기", messages=[], count=0),
+            dict(folder=self.memo, title="회의 정리", messages=[], count=0),
+            dict(folder=self.menu, title="메뉴 만들기", messages=[], count=0),
+        ], ensure_ascii=False), encoding="utf8")
+        self.w = Studio(db)
+
+    def tearDown(self):
+        self.w.close()
+        self.tmp.cleanup()
+
+    def test_groups_by_folder(self):
+        """같은 폴더의 대화가 한 묶음에 모이고, 최근 대화가 있는 묶음이 위에 와요."""
+        self.assertEqual(visible(self.w), [("메뉴", ["가격 넣기", "메뉴 만들기"]), ("메모", ["회의 정리"])])
+        self.assertEqual(self.w.chats.topLevelItem(0).text(1), "2")
+        self.assertIs(self.w.active, self.w.sessions[0])
+
+    def test_select_and_collapse(self):
+        """대화를 누르면 그 대화가 열리고, 묶음 머리를 누르면 접혀요. 다시 그려도 접힌 채예요."""
+        menu = self.w.chats.topLevelItem(0)
+        self.w.chats.setCurrentItem(menu.child(1))
+        self.assertEqual(self.w.active["title"], "메뉴 만들기")
+        self.w.chats.setCurrentItem(menu)  # 머리는 대화를 바꾸지 않아요
+        self.assertEqual(self.w.active["title"], "메뉴 만들기")
+        memo = self.w.chats.topLevelItem(1)
+        self.w.group_clicked(memo, 0)
+        self.assertFalse(memo.isExpanded())
+        self.w.refresh(2)
+        self.assertFalse(self.w.chats.topLevelItem(1).isExpanded())
+        self.assertTrue(self.w.chats.topLevelItem(1).text(0).startswith("▸"))
+
+    def test_search_keeps_groups(self):
+        """검색하면 묶음은 두고 맞는 대화만 보이고, 맞는 게 없는 묶음은 숨어요."""
+        self.w.search.setText("메뉴 만")
+        self.assertEqual(visible(self.w), [("메뉴", ["메뉴 만들기"])])
+        self.w.search.setText("메모")  # 폴더 이름도 찾아요
+        self.assertEqual(visible(self.w), [("메모", ["회의 정리"])])
+        self.w.search.clear()
+        self.assertEqual(len(visible(self.w)), 2)
+
+    def test_new_chat_from_group(self):
+        """묶음의 ＋를 누르면 그 폴더로 새 대화가 생기고 바로 열려요."""
+        self.w.group_clicked(self.w.chats.topLevelItem(1), 2)
+        self.assertEqual(self.w.active["folder"], self.memo)
+        self.assertEqual(self.w.active["title"], "새 대화")
+        self.assertEqual(visible(self.w)[0], ("메모", ["새 대화", "회의 정리"]))
+
+    def test_busy_blocks_new_chat(self):
+        """작업 중에는 ＋로 새 대화를 만들지 않아요."""
+        self.w.controls(True)
+        self.w.group_clicked(self.w.chats.topLevelItem(1), 2)
+        self.assertEqual(len(self.w.sessions), 3)
+        self.w.controls(False)
+
+    def test_keyboard_fold_and_title(self):
+        """키보드로 접어도 ▸ 표시가 맞고, 머리를 누른 뒤 첫 요청을 보내도 그 대화 제목이 바뀌어요."""
+        memo = self.w.chats.topLevelItem(1)
+        memo.setExpanded(False)  # ← 키와 같은 신호
+        self.assertTrue(memo.text(0).startswith("▸"))
+        self.w.refresh(0)
+        self.assertFalse(self.w.chats.topLevelItem(1).isExpanded())
+        self.w.chats.setCurrentItem(self.w.chats.topLevelItem(0))
+        with patch("engine.request", return_value=True):
+            self.w.entry.setPlainText("새 제목으로")
+            self.w.submit()
+            for _ in range(100):
+                self.app.processEvents()
+                if not self.w.busy:
+                    break
+        self.assertEqual(self.w.row(0).text(0).strip(), "새 제목으로")

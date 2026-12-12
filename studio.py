@@ -221,7 +221,12 @@ class Studio(QWidget):
         # 어느 대화도 쓰지 않는 첨부(보내지 않은 붙여넣기 등)를 지운다
         if tidy:
             attach.prune(self.attachments, [f for s in self.sessions for m in s["messages"] if len(m) > 2 for f in m[2]]
-                         + [f for s in self.sessions for f in self.strings(s.get("attaching"))])
+                         + [f for s in self.sessions for f in self.strings(s.get("attaching"))]
+                         + self.strings(self.prefs.data.get("attaching")))
+        # 대화가 없을 때 붙여 둔 첨부(#35). 없어진 파일은 뺀다
+        loose = [f for f in self.strings(self.prefs.data.get("attaching")) if Path(f).is_file()]
+        if loose:
+            self.attaching[None] = loose
         self.notice = self.store.notice
         self.busy = False
         self.active = None
@@ -247,6 +252,8 @@ class Studio(QWidget):
         self.provider.currentIndexChanged.connect(self.models)
         self.models()
         self.refresh(0)
+        if not self.active:
+            self.tray.show_files(self.attaching.get(None, []))
 
     def _sidebar(self):
         rail = QFrame()
@@ -645,6 +652,7 @@ class Studio(QWidget):
         if i < 0:
             return
         initial = self.entry.toPlainText() if not self.active else ""
+        loose = self.attaching.pop(None, []) if not self.active else []  # 대화 전 첨부도 초안처럼 옮긴다(#35)
         self.active = self.sessions[i]
         self.entry.setPlainText(self.active.get("draft", initial))
         path = self.active["folder"]
@@ -661,6 +669,12 @@ class Studio(QWidget):
             kept = [f for f in self.strings(self.active.get("attaching")) if Path(f).is_file()]
             if kept:
                 self.attaching[id(self.active)] = kept
+        if loose:
+            current = self.attaching.setdefault(id(self.active), [])
+            current.extend(f for f in loose if f not in current)
+            self.keep_pending()
+            self.prefs.data.pop("attaching", None)
+            self.prefs.save()
         self.tray.show_files(self.attaching.get(id(self.active), []))
         self.describe()
 
@@ -673,8 +687,15 @@ class Studio(QWidget):
         return id(self.active) if self.active else None
 
     def keep_pending(self):
-        """보내지 않은 첨부를 그 대화 기록에 남긴다(#33). 대화 전 첨부는 메모리에만."""
+        """보내지 않은 첨부를 그 대화 기록에 남긴다(#33). 대화 전 첨부는 화면 설정(ui.json)에(#35)."""
         if not self.active:
+            loose = self.attaching.get(None, [])
+            if loose or "attaching" in self.prefs.data:
+                if loose:
+                    self.prefs.data["attaching"] = list(loose)
+                else:
+                    self.prefs.data.pop("attaching", None)
+                self.prefs.save()
             return
         current = self.attaching.get(id(self.active), [])
         if current:
@@ -822,6 +843,8 @@ class Studio(QWidget):
         self.attaching.pop(None, None)
         if self.active.pop("attaching", None) is not None:
             self.save()
+        if self.prefs.data.pop("attaching", None) is not None:
+            self.prefs.save()
         self.tray.show_files([])
         self.controls(True)
         self.status("요청 확인 중", "", "busy")

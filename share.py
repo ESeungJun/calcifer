@@ -18,12 +18,50 @@ SECRET_SUFFIXES = {".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".kdbx",
 SECRET_WORDS = re.compile(r"(secret|passw(or)?d|credential|api[_-]?key|access[_-]?token|auth[_-]?token|비밀|비번|암호)", re.I)
 
 
+# 내용 검사(#35): 글 파일만, 앞부분만 읽는다. 사진·압축 파일·큰 파일은 읽지 않는다
+TEXT_SUFFIXES = {
+    "", ".txt", ".md", ".csv", ".tsv", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".env", ".properties",
+    ".xml", ".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".vue", ".svelte", ".py", ".rb", ".php",
+    ".java", ".kt", ".swift", ".go", ".rs", ".c", ".h", ".cpp", ".cs", ".sh", ".bat", ".ps1", ".sql", ".gradle", ".plist",
+}
+SCAN_BYTES = 256*1024     # 파일마다 앞부분만
+SCAN_MAX_SIZE = 2*1024*1024  # 이보다 큰 파일은 읽지 않는다
+SECRET_TEXT = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----"          # 개인 키
+    r"|\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}"      # Anthropic·OpenAI 키
+    r"|\bgh[pousr]_[A-Za-z0-9]{30,}"                # GitHub 토큰
+    r"|\bgithub_pat_[A-Za-z0-9_]{30,}"
+    r"|\bAKIA[0-9A-Z]{16}\b"                        # AWS 접근 키
+    r"|\bAIza[0-9A-Za-z_-]{35}"                     # Google API 키
+    r"|\bxox[abprs]-[A-Za-z0-9-]{10,}"              # Slack 토큰
+    r"|(?i:\b(?:api[_-]?key|secret|passw(?:or)?d|access[_-]?token|auth[_-]?token|client[_-]?secret)\b"
+    r"[\"']?\s*[:=]\s*[\"'][^\"'\s]{8,}[\"'])"        # password = '…' 꼴
+)
+BY_NAME, BY_CONTENT = "name", "content"
+
+
 class Entry:
-    def __init__(self, rel, size, secret):
-        self.rel, self.size, self.secret = rel, size, secret
+    def __init__(self, rel, size, why=None):
+        self.rel, self.size, self.why = rel, size, why  # why: 비밀값으로 본 까닭(BY_NAME·BY_CONTENT) 또는 None
+
+    @property
+    def secret(self):
+        return self.why is not None
 
     def __repr__(self):
-        return f"Entry({self.rel!r}, {self.size}, secret={self.secret})"
+        return f"Entry({self.rel!r}, {self.size}, why={self.why})"
+
+
+def secret_text(path, size):
+    """글 파일 앞부분에 비밀값처럼 보이는 글이 있는지. 읽지 못하면 False."""
+    if Path(path).suffix.lower() not in TEXT_SUFFIXES or size > SCAN_MAX_SIZE:
+        return False
+    try:
+        with open(path, "rb") as f:
+            text = f.read(SCAN_BYTES).decode("utf8", "ignore")
+    except OSError:
+        return False
+    return bool(SECRET_TEXT.search(text))
 
 
 def secret(rel):
@@ -62,7 +100,8 @@ def candidates(folder):
                     size = entry.stat().st_size
                 except OSError:
                     continue
-                found.append(Entry(rel, size, secret(rel)))
+                why = BY_NAME if secret(rel) else BY_CONTENT if secret_text(entry, size) else None
+                found.append(Entry(rel, size, why))
     found.sort(key=lambda e: e.rel)
     return found[:MAX_FILES], len(found) > MAX_FILES
 

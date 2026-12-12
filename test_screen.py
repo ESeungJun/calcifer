@@ -24,3 +24,26 @@ class Screen(unittest.TestCase):
             other = Studio(db)
             self.assertEqual(other.entry.toPlainText(), "새 대화")
             other.close()
+
+
+class Database(unittest.TestCase):
+    def test_migrate_old_folder(self):
+        """옛 기록 옮기기: MoruStudio 폴더만 있으면 Moru 로 옮겨 기록을 잃지 않는다."""
+        from studio import database
+        with tempfile.TemporaryDirectory() as tmp:
+            old = Path(tmp)/"MoruStudio"
+            old.mkdir()
+            (old/"sessions.json").write_text("[]", encoding="utf8")
+            db = database(Path(tmp))
+            self.assertEqual(db, Path(tmp)/"Moru"/"sessions.json")
+            self.assertTrue(db.exists())
+            self.assertFalse(old.exists())
+
+    def test_keep_new_folder(self):
+        """두 폴더가 다 있으면 새 폴더를 쓰고 옛 폴더는 건드리지 않는다."""
+        from studio import database
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp)/"MoruStudio").mkdir()
+            (Path(tmp)/"Moru").mkdir()
+            self.assertEqual(database(Path(tmp)), Path(tmp)/"Moru"/"sessions.json")
+            self.assertTrue((Path(tmp)/"MoruStudio").exists())

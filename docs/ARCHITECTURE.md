@@ -27,6 +27,6 @@ flowchart TD
 
 ## 데이터
 
-Windows는 %LOCALAPPDATA%/MoruStudio/sessions.json, macOS는 ~/Library/Application Support/MoruStudio/sessions.json을 사용한다. JSON 배열의 각 항목은 folder, title, messages(제목과 본문 쌍), count, 선택적 draft로 구성된다. 임시 파일을 쓴 뒤 교체한다. 초안은 폴더 선택 후 500ms 지연 저장한다. 같은 폴더 문자열의 승인 횟수를 합산하며 실패도 포함한다.
+Windows는 %LOCALAPPDATA%/Moru/sessions.json, macOS는 ~/Library/Application Support/Moru/sessions.json을 사용한다. 예전 이름의 MoruStudio 폴더만 있으면 첫 실행 때 Moru로 옮기고, 옮기지 못하면 예전 폴더를 그대로 쓴다. JSON 배열의 각 항목은 folder, title, messages(제목과 본문 쌍), count, 선택적 draft로 구성된다. 임시 파일을 쓴 뒤 교체한다. 초안은 폴더 선택 후 500ms 지연 저장한다. 같은 폴더 문자열의 승인 횟수를 합산하며 실패도 포함한다.
 
 기록은 평문이다. 서비스 전환 시 과거 대화도 새 서비스에 전달될 수 있다. 비밀 정보가 있는 프로젝트는 피한다. 외부 게시 기능은 없다. 테스트는 임시 폴더와 모의 AI 응답을 사용한다.

@@ -14,10 +14,21 @@ from PySide6.QtWidgets import (
 import engine as ai
 
 
-def database():
-    base = (Path.home()/"Library/Application Support" if sys.platform == "darwin"
-            else Path(os.getenv("LOCALAPPDATA", Path.home())))
-    return base/"MoruStudio"/"sessions.json"
+APP = "모루"
+
+
+def database(base=None):
+    """기록 파일 경로. 예전 이름(MoruStudio) 폴더만 있으면 새 폴더(Moru)로 옮긴다."""
+    if base is None:
+        base = (Path.home()/"Library/Application Support" if sys.platform == "darwin"
+                else Path(os.getenv("LOCALAPPDATA", Path.home())))
+    new, old = base/"Moru", base/"MoruStudio"
+    if old.is_dir() and not new.exists():
+        try:
+            old.rename(new)
+        except OSError:
+            return old/"sessions.json"
+    return new/"sessions.json"
 
 
 STYLE = """
@@ -88,7 +99,7 @@ class Studio(QWidget):
         self.sessions = json.loads(db.read_text(encoding="utf8")) if db.exists() else []
         self.busy = False
         self.active = None
-        self.setWindowTitle("Moru Studio")
+        self.setWindowTitle(APP)
         self.resize(1050, 704)
         self.setMinimumSize(890, 570)
         self.setStyleSheet(STYLE)
@@ -98,7 +109,7 @@ class Studio(QWidget):
         rail.setFixedWidth(209)
         row.addWidget(rail)
         left = box(rail, margin=14, gap=12)
-        label(left, "  Moru", "brand")
+        label(left, "  "+APP, "brand")
         self.new = button(left, "＋   새 대화", self.choose)
         self.search = QLineEdit()
         self.search.setPlaceholderText("대화 검색")
@@ -274,7 +285,7 @@ class Studio(QWidget):
     def export(self):
         if not self.active or not self.active["messages"]:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "대화 전체 저장 · 공유 전 개인정보 확인", "Moru.txt", "Text (*.txt)")
+        path, _ = QFileDialog.getSaveFileName(self, "대화 전체 저장 · 공유 전 개인정보 확인", APP+" 대화.txt", "Text (*.txt)")
         if path:
             try:
                 Path(path).write_text("\n\n".join(a+"\n"+b for a,b in self.active["messages"]),encoding="utf8")
@@ -395,7 +406,7 @@ def main():
     db.parent.mkdir(parents=True, exist_ok=True)
     lock = QLockFile(str(db)+".lock")
     if not lock.tryLock():
-        QMessageBox.warning(None,"Moru Studio","이미 실행 중이거나 기록 폴더를 열 수 없습니다.")
+        QMessageBox.warning(None,APP,"이미 실행 중이거나 기록 폴더를 열 수 없습니다.")
         return 1
     window = Studio(db)
     window.show()

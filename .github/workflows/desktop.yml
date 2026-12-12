@@ -19,7 +19,7 @@ jobs:
       - run: python -m unittest
         env:
           QT_QPA_PLATFORM: offscreen
-      - run: python -m PyInstaller --windowed --name "Moru" --osx-bundle-identifier io.github.eseungjun.moru moru.pyw
+      - run: python -m PyInstaller --windowed --name "Moru" --icon assets/Moru.icns --add-data "assets:assets" --osx-bundle-identifier io.github.eseungjun.moru moru.pyw
       - run: |
           QT_QPA_PLATFORM=offscreen "dist/Moru.app/Contents/MacOS/Moru" --smoke
           ditto -c -k --keepParent "dist/Moru.app" Moru-macOS.zip

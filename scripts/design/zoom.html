@@ -1,0 +1,77 @@
+<!-- 크게 보기: class="zm-t" 가 붙은 이미지(또는 이미지를 감싼 상자)를 누르면 화면 가득 연다. 링크 안의 이미지와 숨긴 이미지는 빼고 링크를 따른다.
+     한 번 더 누르면 원래 픽셀 크기(스크롤), ←/→ 로 페이지의 다른 이미지, Esc·바깥 누르기로 닫기.
+     before-after compare.py · report-hub add.py · docs-html build.mjs 가 이 파일을 페이지에 그대로 넣는다. -->
+<style>
+.zm-t{cursor:zoom-in}
+a .zm-t{cursor:pointer}
+.zm-t:focus-visible{outline:3px solid #3b82f6;outline-offset:3px}
+.zm{position:fixed;inset:0;z-index:2147483000;background:rgba(10,10,12,.97);display:flex;flex-direction:column}
+.zm[hidden]{display:none}
+.zm-bar{display:flex;gap:8px;align-items:center;padding:10px 14px;color:#f5f5f5;font:14px/1.4 system-ui,-apple-system,sans-serif}
+.zm-bar b{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zm-bar span{opacity:.7;font-variant-numeric:tabular-nums}
+.zm-bar button{background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:8px;min-height:36px;padding:6px 12px;font:inherit;cursor:pointer}
+.zm-bar button:hover{background:rgba(255,255,255,.24)}
+.zm-bar button:focus-visible{outline:2px solid #fff}
+.zm-bar button[disabled]{opacity:.35;cursor:default}
+.zm-v{flex:1;overflow:auto;display:flex;padding:0 14px 14px}
+.zm-v>.zm-c{margin:auto;flex:none;cursor:zoom-in;position:relative;max-width:100%}
+.zm-v.real>.zm-c{max-width:none!important}
+.zm-v.real>.zm-c{cursor:zoom-out}
+.zm-c img{display:block;width:100%!important;height:auto!important;max-width:none!important;max-height:none!important}
+img.zm-c{display:block;height:auto!important;max-height:none!important;border-radius:0}
+</style>
+<script>
+(function(){
+  var list=[],cur=-1,box,view,title,count,prev,next,mode,back;
+  function img(t){return t.tagName==='IMG'?t:t.querySelector('img')}
+  function label(t){var i=img(t);return t.getAttribute('data-zoom-label')||(i&&i.alt)||'이미지'}
+  function size(){
+    var c=view.firstChild,i=c&&img(c);if(!i)return;
+    var nw=i.naturalWidth||i.width,nh=i.naturalHeight||i.height;if(!nw||!nh)return;
+    if(view.classList.contains('real')){c.style.width=nw+'px';return}
+    var w=view.clientWidth-28,h=view.clientHeight-14;
+    c.style.width=Math.max(1,Math.min(w,h*nw/nh,nw*3))+'px';
+  }
+  function show(k){
+    cur=(k+list.length)%list.length;var t=list[cur],c=t.cloneNode(true);
+    c.classList.remove('zm-t');c.classList.add('zm-c');c.removeAttribute('tabindex');c.removeAttribute('role');c.removeAttribute('title');
+    c.style.cssText='';c.querySelectorAll('img').forEach(function(x){x.removeAttribute('loading')});if(c.tagName==='IMG')c.removeAttribute('loading');view.classList.remove('real');view.replaceChildren(c);
+    title.textContent=label(t);count.textContent=(cur+1)+' / '+list.length;
+    prev.disabled=next.disabled=list.length<2;mode.textContent='원래 크기';
+    var i=img(c);if(i&&!i.complete)i.addEventListener('load',size,{once:true});
+    size();view.scrollTo(0,0);
+  }
+  function open(t){
+    back=t;list=[].slice.call(document.querySelectorAll('.zm-t')).filter(function(x){return x.getClientRects().length&&!x.closest('a')});
+    box.hidden=false;document.documentElement.style.overflow='hidden';show(list.indexOf(t));mode.focus();
+  }
+  function close(){box.hidden=true;view.replaceChildren();document.documentElement.style.overflow='';if(back)back.focus()}
+  function toggle(){var r=view.classList.toggle('real');mode.textContent=r?'화면에 맞추기':'원래 크기';size()}
+  function btn(text,fn){var b=document.createElement('button');b.type='button';b.textContent=text;b.addEventListener('click',fn);return b}
+  function init(){
+    box=document.createElement('div');box.className='zm';box.hidden=true;box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','크게 보기');
+    var bar=document.createElement('div');bar.className='zm-bar';
+    title=document.createElement('b');count=document.createElement('span');
+    prev=btn('← 이전',function(){show(cur-1)});next=btn('다음 →',function(){show(cur+1)});mode=btn('원래 크기',toggle);
+    bar.append(title,count,prev,next,mode,btn('닫기 ✕',close));
+    view=document.createElement('div');view.className='zm-v';
+    view.addEventListener('click',function(e){if(e.target===view)close();else toggle()});
+    box.append(bar,view);document.body.append(box);
+    document.querySelectorAll('.zm-t').forEach(function(t){
+      if(t.closest('a'))return;
+      t.tabIndex=0;t.setAttribute('role','button');t.title='눌러서 크게 보기';
+      t.addEventListener('click',function(e){e.preventDefault();open(t)});
+      t.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();open(t)}});
+    });
+    document.addEventListener('keydown',function(e){
+      if(box.hidden)return;
+      if(e.key==='Escape')close();else if(e.key==='ArrowLeft')show(cur-1);else if(e.key==='ArrowRight')show(cur+1);
+      else if(e.key==='Tab'){var f=[].slice.call(bar.querySelectorAll('button:not([disabled])'));var a=f.indexOf(document.activeElement);
+        if(a<0){e.preventDefault();f[0].focus()}else if(e.shiftKey&&a===0){e.preventDefault();f[f.length-1].focus()}else if(!e.shiftKey&&a===f.length-1){e.preventDefault();f[0].focus()}}
+    });
+    window.addEventListener('resize',function(){if(!box.hidden)size()});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();
+</script>

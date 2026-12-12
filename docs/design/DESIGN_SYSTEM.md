@@ -1,0 +1,67 @@
+# Moru 디자인 시스템
+
+- 토큰 원본: [`theme.py`](../../theme.py) (색·글자·간격·모서리, Qt 스타일시트)
+- 눈으로 보는 견본: [견본.html](견본.html) (theme.py 에서 `python scripts/design/build_swatch.py` 로 생성)
+- 화면 캡처: `QT_QPA_PLATFORM=offscreen python scripts/design/screens.py docs/design/screens 화면`
+- 아이콘 원본: [`assets/moru.svg`](../../assets/moru.svg) → `python scripts/design/make_icons.py` 가 `moru.png`·`Moru.icns`·`Moru.ico` 생성
+
+값을 바꿀 때는 **theme.py → 견본(build_swatch.py) → 이 문서** 순서로 함께 고쳐요. 화면 코드(`studio.py`)에는 색 값을 쓰지 않아요(`scripts/harness/check-tokens.sh`, RULES.md 2번).
+
+## 방향
+- 흰 배경, 따뜻한 옅은 회색, 강조색은 **불꽃(ember)** 하나. 주 버튼은 강조색이 아니라 짙은 먹색(primary)으로 두고, 강조색은 로고 불꽃·변경 계획 카드·진행 중 글자에만 써요.
+- 테두리는 가늘고 옅게, 그림자 없이 면 색 차이로 위계를 나눠요.
+- 라이트 테마 하나(기획서 "흰 배경과 옅은 회색"). 다크는 아직 범위 밖이에요.
+
+## 색 (의미 토큰)
+
+| 토큰 | 원시 | 쓰는 곳 |
+|---|---|---|
+| `bg` | white | 본문 배경 |
+| `sidebar` | gray-50 | 왼쪽 사이드바 |
+| `surface` / `surface-hover` / `surface-selected` | white / gray-100 / gray-150 | 버튼·카드 면, 호버, 선택·눌림 |
+| `bubble` | gray-100 | 내 요청 말풍선 |
+| `border` / `border-strong` | gray-200 / gray-300 | 기본 테두리 / 포커스·호버 테두리, 스크롤 막대 |
+| `text-1` / `text-2` / `text-3` | gray-900 / gray-600 / gray-500 | 본문 / 보조 / 설명·캡션 |
+| `primary` / `primary-hover` / `primary-disabled` | gray-900 / gray-800 / gray-300 | 보내기·중지 버튼 |
+| `accent` / `accent-text` / `accent-soft` | ember-500 / ember-700 / ember-50 | 변경 계획 카드 테두리 / 진행 중 글자 / 변경 계획 카드 면·선택 영역 |
+| `danger` / `success` | red-600 / green-600 | 오류 카드·글자 / (예약) |
+
+대비(흰 배경 기준): text-1 약 17:1, text-2 약 5.6:1, accent-text 약 6.1:1 로 AA 통과. text-3(약 3.4:1)은 12px 캡션·placeholder 에만 쓰고 본문에는 쓰지 않아요.
+
+## 글자
+
+| 토큰 | 크기 / 굵기 | 쓰는 곳 |
+|---|---|---|
+| `hero` | 26 / 700 | 첫 화면 제목 |
+| `brand` | 16 / 700 | 사이드바 Moru |
+| `title` | 15 / 600 | 추천 카드 제목 |
+| `body` | 14 / 400 | 본문, 입력 |
+| `label` | 13 / 500 | 버튼, 선택 상자, 보고 카드 제목 |
+| `caption` | 12 / 400 | 설명, 진행 줄, 설정 표시 |
+
+글꼴: Pretendard(설치돼 있으면) → Apple SD Gothic Neo / SF Pro Text(macOS) → Segoe UI / Malgun Gothic(Windows). 앱이 글꼴 파일을 싣지는 않아요.
+
+**한국어 줄바꿈**: Qt `QLabel.setWordWrap` 은 웹의 `word-break: keep-all` 같은 설정이 없어요. 문구를 짧게 써서 한 줄에 들어가게 하고, 두 줄이 되는 곳(추천 카드 설명)은 띄어쓰기에서 끊기는지 캡처로 확인해요.
+
+## 간격·모서리
+- 간격: xs 4 · sm 8 · md 12 · lg 16 · xl 24 · 2xl 32 (px)
+- 모서리: sm 6 · md 8(버튼·입력·목록 행) · lg 12(카드·보고) · xl 16(입력창·말풍선) · pill 16(폴더 칩, 높이 32). Qt 는 높이 절반보다 큰 반지름을 무시해요.
+
+## 컴포넌트 (견본 2절)
+
+| 컴포넌트 | 객체 이름(QSS) | 상태 | 견본 위치 |
+|---|---|---|---|
+| 버튼 | `QPushButton` | 기본·호버·눌림·비활성·포커스 | 견본 2절 "버튼" |
+| 고스트 버튼 | `#ghost` | 기본·호버·비활성 | "고스트 버튼" |
+| 폴더 칩 | `#chip` | 기본·호버 | "폴더 칩" |
+| 보내기·중지 | `#send`, `#stop` | 기본·호버·비활성 | "보내기·중지" |
+| 선택 상자 | `QComboBox` | 기본·호버·비활성, 펼친 목록 | "선택 상자" |
+| 입력 | `QLineEdit`, `#composer QPlainTextEdit` | 기본·포커스 | "입력" |
+| 추천 카드 | `#card` | 기본·호버, 폭 150~210 로 줄어듦 | "추천 카드" |
+| 대화 목록 행 | `#side QListWidget::item` | 기본·호버·선택 | "대화 목록 행" |
+| 말풍선 | `#bubble` + `#meta` | 하나 | "대화" |
+| 보고 카드 | `#report[kind=""/"plan"/"error"]` | 단계 보고·변경 계획·오류 | "보고 카드" |
+| 진행 줄 | `#progress[state=""/"busy"/"error"]` + 세부 `#muted` | 대기·진행·오류 | "진행 줄" |
+
+## 화면 (견본 3절)
+- 첫 화면, 대화 중, 가장 작은 창(890×570)+긴 폴더 이름. 캡처는 `docs/design/screens/`.

@@ -2,7 +2,7 @@
 
 코딩과 터미널을 처음 접하는 사람을 위한 Windows 및 macOS용 한국어 AI 작업실입니다.
 
-![Windows 첫 화면](preview.png)
+![Moru 첫 화면](preview.png)
 
 ## 처음 사용하기
 
@@ -23,7 +23,8 @@ Python 3.13 가상환경에서 아래 명령을 실행합니다. Windows 로컬 
 python -m pip install -r requirements.txt
 python -m unittest
 python moru.pyw
-python -m PyInstaller --windowed --name "Moru" moru.pyw
+python -m PyInstaller --windowed --name "Moru" --icon assets/Moru.ico --add-data "assets:assets" moru.pyw
+# macOS 는 --icon assets/Moru.icns
 ```
 
 각 OS에서 별도로 빌드합니다. [협업 규칙](AGENTS.md) · [제품 목표](docs/기획서.md) · [구조](docs/설계서.md) · [작업 기록](docs/HANDOFF.md)

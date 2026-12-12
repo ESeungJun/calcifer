@@ -569,8 +569,10 @@ class Studio(QWidget):
                 ask = QMessageBox(self)
                 ask.setWindowTitle("파일 변경 확인")
                 ask.setTextFormat(Qt.PlainText)
-                ask.setText(self.active["folder"]+"\n"+" → ".join(ai.plan(msg[2]))+
-                            "\n\n"+msg[1][:450]+"\n\nAI를 여러 번 호출합니다. 중요한 파일은 먼저 백업하세요.")
+                folder = Path(self.active["folder"])
+                ask.setText(f"'{folder.name or folder}' 폴더의 파일을 바꿀게요.\n"
+                            "단계: "+" → ".join(ai.plan(msg[2]))+"\n\n"+msg[1][:450]+
+                            "\n\nAI를 여러 번 불러요. 중요한 파일은 먼저 백업해 주세요.")
                 yes = ask.addButton("변경 시작", QMessageBox.AcceptRole)
                 no = ask.addButton("그대로 두기", QMessageBox.RejectRole)
                 ask.setDefaultButton(no)

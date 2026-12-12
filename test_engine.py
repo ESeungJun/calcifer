@@ -75,3 +75,11 @@ class Diagnose(unittest.TestCase):
         self.assertTrue(text.startswith("로그인이 필요해요"))
         self.assertIn("Error: Not logged in", text)
         self.assertEqual(e.explain("boom"), "실행 실패. boom")
+
+
+class Stopped(unittest.TestCase):
+    def test_stop_is_not_failure_text(self):
+        """중지는 실패 문구(실행 실패)가 아니라 중지 안내로 보인다."""
+        text = e.explain(e.STOPPED)
+        self.assertTrue(text.startswith("중지했어요"))
+        self.assertNotIn("실행 실패", text)

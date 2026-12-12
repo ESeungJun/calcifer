@@ -160,6 +160,8 @@ class Run:
         status = self.done("5. 중지")
         self.expect("5. 진행 줄", status == "중지했어요.", "중지했어요.", status)
         self.expect("5. 입력창 다시 열림", w.send.isEnabled() and w.entry.isEnabled(), "보내기 가능", "막힘")
+        bodies = [b for _, b in w.active["messages"][-3:]]
+        self.expect("5. 중지 안내", not any("실행 실패" in b for b in bodies), "실패 문구 없음", bodies)
         self.shot("5_중지")
 
     def sc03(self):

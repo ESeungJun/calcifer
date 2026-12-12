@@ -152,6 +152,20 @@ QComboBox QAbstractItemView {{background:{c['surface']};border:1px solid {c['bor
 QScrollArea {{border:0;background:{c['bg']}}}
 #thread {{background:{c['bg']}}}
 #bubble {{background:{c['bubble']};border-radius:{r['xl']}px}}
+#clip {{background:{c['surface']};border:1px solid {c['border']};border-radius:15px;padding:0;
+  min-width:30px;max-width:30px;min-height:30px;max-height:30px;color:{c['text-2']};font-size:16px}}
+#clip:hover {{background:{c['surface-hover']};color:{c['text-1']}}}
+#tray, #tray QLabel {{background:transparent}}
+#trayThumb, #thumb {{border:1px solid {c['border']};border-radius:{r['md']}px}}
+#fileChip {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px}}
+#fileChip QLabel {{background:transparent}}
+#fileChip #ext {{background:{c['text-2']};color:{c['surface']};border-radius:4px;padding:1px 4px;font-size:10px;font-weight:700}}
+#chipName {{background:transparent;border:0;padding:0;{_font('label')};text-align:left}}
+#chipName:hover {{color:{c['accent-text']}}}
+#remove {{background:{c['primary']};color:{c['text-on-primary']};border:0;border-radius:10px;padding:0;
+  min-width:20px;max-width:20px;min-height:20px;max-height:20px;font-size:10px}}
+#remove:hover {{background:{c['text-2']}}}
+#viewer {{background:{c['bg']}}}
 #bubble QLabel {{background:transparent}}
 #meta {{color:{c['text-3']};{_font('caption')}}}
 #role {{color:{c['text-2']};{_font('label')}}}

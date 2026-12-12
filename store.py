@@ -12,7 +12,9 @@ def _valid(item):
     messages = item.get("messages")
     if not isinstance(messages, list):
         return False
-    if not all(isinstance(m, list) and len(m) == 2 and all(isinstance(x, str) for x in m)
+    # [제목, 본문] 또는 [제목, 본문, [파일 경로…]] (첨부·미리보기, #24)
+    if not all(isinstance(m, list) and len(m) in (2, 3) and all(isinstance(x, str) for x in m[:2])
+               and (len(m) == 2 or (isinstance(m[2], list) and all(isinstance(x, str) for x in m[2])))
                for m in messages):
         return False
     if not isinstance(item.get("count", 0), int) or isinstance(item.get("count", 0), bool):
@@ -26,6 +28,7 @@ class Store:
     def __init__(self, path):
         self.path = path
         self.notice = ""
+        self.broken = False  # 읽지 못한 기록이 있었다(보관 파일이 쓰던 사본·첨부를 지우면 안 됨)
         self.sessions = self._load()
 
     def _keep_broken(self):
@@ -47,6 +50,7 @@ class Store:
         else:
             error = None if isinstance(data, list) else "목록 형식이 아님"
         if error is not None:
+            self.broken = True
             kept = self._keep_broken()
             self.notice = ("대화 기록 파일을 읽지 못해 새 기록으로 시작했어요."
                            + (f"\n원래 파일은 {kept.name} 로 보관했어요." if kept else ""))
@@ -54,6 +58,7 @@ class Store:
         sessions = [dict(item, count=item.get("count", 0)) for item in data if _valid(item)]
         dropped = len(data) - len(sessions)
         if dropped:
+            self.broken = True
             kept = self._keep_broken()
             self.notice = (f"대화 기록 {dropped}개를 읽지 못해 건너뛰었어요."
                            + (f"\n원래 파일은 {kept.name} 로 보관했어요." if kept else ""))

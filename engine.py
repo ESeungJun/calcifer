@@ -6,6 +6,7 @@ import sys
 import subprocess
 import threading
 from pathlib import Path
+import attach
 
 HOME = Path(os.environ.get("CODEX_HOME", Path.home()/".codex"))
 DESIGN = "설계"
@@ -204,7 +205,7 @@ class Stop:
             self.cancel()
 
 
-def invoke(role, folder, model, effort, prompt, report, stop=None):
+def invoke(role, folder, model, effort, prompt, report, stop=None, files=()):
     exe = executable("codex")
     if not exe:
         raise RuntimeError("Codex 실행 파일을 찾지 못했습니다. Codex CLI 설치와 로그인을 확인하세요.")
@@ -214,6 +215,9 @@ def invoke(role, folder, model, effort, prompt, report, stop=None):
         args.extend(["-m", model])
     if EFFORT[effort]:
         args.extend(["-c", 'model_reasoning_effort="' + EFFORT[effort] + '"'])
+    for path in files:  # 사진은 프롬프트에 붙이고, 다른 첨부는 프롬프트의 경로로 읽는다
+        if attach.is_image(path):
+            args.extend(["-i", path])
     with subprocess.Popen(args + ["-"], cwd=folder, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           env=environment(exe), **SPAWN) as proc, Watchdog(proc) as watch:
@@ -280,7 +284,7 @@ def workflow(folder, model, effort, context, number, report, run=invoke):
     return not failure
 
 
-def claude(role, folder, model, effort, prompt, report, stop=None):
+def claude(role, folder, model, effort, prompt, report, stop=None, files=()):
     exe = executable("claude")
     if not exe:
         raise RuntimeError("Claude Code 설치와 로그인을 확인하세요.")
@@ -293,6 +297,8 @@ def claude(role, folder, model, effort, prompt, report, stop=None):
         args.extend(["--model", model])
     if EFFORT[effort]:
         args.extend(["--effort", EFFORT[effort]])
+    for place in attach.dirs(files):  # 첨부 사본 폴더를 읽을 수 있게 연다(Read 는 사진도 읽는다)
+        args.extend(["--add-dir", place])
     with subprocess.Popen(args, cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, env=environment(exe), **SPAWN) as proc, Watchdog(proc) as watch:
         if stop:
@@ -314,14 +320,16 @@ def claude(role, folder, model, effort, prompt, report, stop=None):
         report(f"읽기 전용 단계에서 {tools} 사용이 거부됐어요. 파일은 바뀌지 않았어요.")
     return data["result"]
 
-def request(folder, model, effort, context, number, report, run, stop, confirm):
+def request(folder, model, effort, context, number, report, run, stop, confirm, files=()):
+    extra = {"files": list(files)} if files else {}  # 첨부가 없으면 예전 호출 모양 그대로
+
     def guarded(role, *args):
         if role == CHECK:
-            return run(role, *args)
+            return run(role, *args, **extra)
         if stop.stopped.is_set():
             raise RuntimeError(STOPPED)
         try:
-            result = run(role, *args, stop=stop)
+            result = run(role, *args, stop=stop, **extra)
         finally:
             if stop.stopped.is_set():
                 raise RuntimeError(STOPPED)

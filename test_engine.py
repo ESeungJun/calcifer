@@ -83,3 +83,18 @@ class Stopped(unittest.TestCase):
         text = e.explain(e.STOPPED)
         self.assertTrue(text.startswith("중지했어요"))
         self.assertNotIn("실행 실패", text)
+
+
+class Files(unittest.TestCase):
+    def test_request_passes_files_to_every_stage(self):
+        """첨부는 질문 단계부터 확인 단계까지 모든 단계에 넘어가요. 없으면 넘기지 않아요."""
+        seen = []
+
+        def run(role, folder, model, effort, prompt, report, stop=None, **kw):
+            seen.append((role, kw.get("files")))
+            return "MORU_EDIT\n계획" if role == e.CHAT else "완료"
+        e.request("폴더", "", "자동", "만들어", 1, lambda *a: None, run, e.Stop(), lambda p: True, files=["/a.png"])
+        self.assertTrue(seen and all(f == ["/a.png"] for _, f in seen))
+        seen.clear()
+        e.request("폴더", "", "자동", "만들어", 1, lambda *a: None, run, e.Stop(), lambda p: True)
+        self.assertTrue(all(f is None for _, f in seen))

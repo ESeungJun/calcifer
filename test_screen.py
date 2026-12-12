@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from studio import Studio, QApplication, QFileDialog
+import theme
 
 
 class Screen(unittest.TestCase):
@@ -366,10 +367,142 @@ class Files(unittest.TestCase):
         (self.folder/"run.command").write_text("echo hi", encoding="utf8")
         p = self.w.files
         with patch.object(filepanel.QDesktopServices, "openUrl") as opened, \
-             patch.object(filepanel.FilePanel, "confirm_run", return_value=False) as asked:
+             patch.object(filepanel, "confirm_run", return_value=False) as asked:
             p.open_file(p.model.index(str(self.folder/"run.command")))
             self.assertTrue(asked.called)
             self.assertFalse(opened.called)
             p.open_file(p.model.index(str(self.folder/"menu.txt")))
             self.assertEqual(asked.call_count, 1)
             self.assertTrue(opened.called)
+
+
+def png(path, color=None):
+    from PySide6.QtGui import QImage, QColor
+    image = QImage(320, 200, QImage.Format_RGB32)
+    image.fill(QColor(color or theme.COLOR["accent"]))  # 시험용 사진은 토큰 색으로
+    image.save(str(path), "PNG")
+    return str(path)
+
+
+class Attachments(unittest.TestCase):
+    """첨부(#24): 입력창 위 첨부 줄, 보낸 사진이 대화 안에 보임, 다시 열어도 보임."""
+
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.folder = self.base/"가게"
+        self.folder.mkdir()
+        (self.base/"data").mkdir()
+        self.photo = png(self.base/"사진.png")
+        self.doc = self.base/"가격표.xlsx"
+        self.doc.write_bytes(b"x")
+        self.db = self.base/"data"/"t.json"
+        self.w = Studio(self.db)
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.folder)):
+            self.w.choose()
+
+    def tearDown(self):
+        self.w.close()
+        self.tmp.cleanup()
+
+    def send(self, text):
+        seen = {}
+
+        def fake_request(*args, **kw):
+            seen.update(kw)
+            seen["context"] = args[3]
+            return True
+        with patch("engine.request", fake_request):
+            self.w.entry.setPlainText(text)
+            self.w.submit()
+            for _ in range(200):
+                self.app.processEvents()
+                if not self.w.busy:
+                    break
+        return seen
+
+    def thumbs(self, w=None):
+        from PySide6.QtWidgets import QLabel
+        return [t for t in (w or self.w).thread.findChildren(QLabel) if t.objectName() == "thumb"]
+
+    def test_tray_add_and_remove(self):
+        """첨부하면 입력창 위에 보이고 ✕ 로 빼요. 폴더는 빼고 이유를 알려요."""
+        self.w.attach_files([self.photo, str(self.doc), str(self.folder)])
+        self.assertEqual(self.w.tray.paths, [self.photo, str(self.doc)])
+        self.assertTrue(self.w.tray.isVisibleTo(self.w))
+        self.assertIn("폴더", self.w.progress.text())
+        self.w.tray.removed.emit(self.photo)
+        self.assertEqual(self.w.tray.paths, [str(self.doc)])
+
+    def test_send_shows_photo_and_passes_files(self):
+        """보내면 사본 경로가 AI 에 넘어가고, 내 말풍선 위에 사진이 바로 보여요. 첨부 줄은 비워져요."""
+        self.w.attach_files([self.photo, str(self.doc)])
+        seen = self.send("이 사진처럼 만들어 줘")
+        files = seen["files"]
+        self.assertEqual([Path(f).name for f in files], ["사진.png", "가격표.xlsx"])
+        self.assertTrue(all(Path(f).parent.parent == self.base/"data"/"attachments" for f in files))
+        self.assertIn(files[0]+" (사진)", seen["context"])
+        self.assertEqual(self.w.active["messages"][0][2], files)
+        self.assertEqual(len(self.thumbs()), 1)
+        self.assertFalse(self.w.tray.paths)
+
+    def test_reopen_keeps_photo(self):
+        """원본을 지우고 앱을 다시 열어도 보낸 사진이 대화에 보여요."""
+        self.w.attach_files([self.photo])
+        self.send("사진 봐 줘")
+        Path(self.photo).unlink()
+        self.w.close()
+        other = Studio(self.db)
+        try:
+            self.assertEqual(len(self.thumbs(other)), 1)
+        finally:
+            other.close()
+
+    def test_paste_image(self):
+        """붙여넣은 사진(화면 캡처)은 png 로 저장돼 첨부돼요."""
+        from PySide6.QtGui import QImage
+        self.w.attach_image(QImage(self.photo))
+        self.assertEqual(Path(self.w.tray.paths[0]).name, "붙여넣은 사진.png")
+        self.assertTrue(Path(self.w.tray.paths[0]).is_file())
+
+    def test_change_summary_previews(self):
+        """AI 가 만든 사진은 변경 요약 안에 바로 보이고, html 은 브라우저로 여는 버튼이 생겨요."""
+        png(self.folder/"hero.png")
+        (self.folder/"index.html").write_text("<h1>메뉴</h1>", encoding="utf8")
+        self.w.summarize(("파일 2개를 만들었어요.", True, (["hero.png", "index.html"], [])))
+        self.assertEqual(self.w.active["messages"][-1][2], [str(self.folder/"hero.png"), str(self.folder/"index.html")])
+        self.assertEqual(len(self.thumbs()), 1)
+        from PySide6.QtWidgets import QPushButton
+        self.assertTrue(any(b.text() == "index.html 브라우저에서 보기" for b in self.w.thread.findChildren(QPushButton)))
+
+    def test_export_names_attachments(self):
+        """내보낸 대화에 첨부 이름이 남아요."""
+        self.w.attach_files([self.photo])
+        self.send("사진 봐 줘")
+        out = self.base/"내보내기.txt"
+        with patch.object(QFileDialog, "getSaveFileName", return_value=(str(out), "")):
+            self.w.export()
+        self.assertIn("(첨부: 사진.png)", out.read_text(encoding="utf8"))
+
+    def test_broken_record_keeps_attachments(self):
+        """기록 파일이 깨져 새로 시작해도, 보관한 기록이 쓰던 첨부는 지우지 않아요."""
+        self.w.attach_files([self.photo])
+        self.send("사진 봐 줘")
+        kept = self.w.active["messages"][0][2][0]
+        self.w.close()
+        self.db.write_text("{망가짐", encoding="utf8")
+        other = Studio(self.db)
+        try:
+            self.assertTrue(Path(kept).exists())
+        finally:
+            other.close()
+
+    def test_photo_only_asks_for_words(self):
+        """글 없이 첨부만 있으면 보내지 않고 무엇을 할지 적어 달라고 해요."""
+        self.w.attach_files([self.photo])
+        self.w.entry.setPlainText("")
+        self.w.submit()
+        self.assertFalse(self.w.active["messages"])
+        self.assertIn("한 줄 적어", self.w.progress.text())
+        self.assertEqual(self.w.tray.paths, [self.photo])

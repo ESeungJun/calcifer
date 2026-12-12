@@ -116,3 +116,59 @@ class Ready(unittest.TestCase):
         self.assertEqual(self.check(None), "missing")
         self.assertEqual(self.check("#!/bin/sh\nexit 3\n"), "unknown")
         self.assertFalse(e.Readiness("unknown", "x").blocked)
+
+
+ECHO_CLAUDE = """#!/bin/sh
+printf '%s\\n' "$@" > "$(dirname "$0")/args.txt"
+cat > /dev/null
+echo '{"result": "봤어요", "is_error": false}'
+"""
+ECHO_CODEX = """#!/bin/sh
+printf '%s\\n' "$@" > "$(dirname "$0")/args.txt"
+cat > /dev/null
+echo '{"type":"item.completed","item":{"type":"agent_message","text":"봤어요"}}'
+"""
+
+
+@unittest.skipIf(sys.platform == "win32", "POSIX 셸 스크립트로 시험")
+class Attachments(unittest.TestCase):
+    """첨부가 CLI 인자로 넘어가는지(#24). 가짜 CLI 가 받은 인자를 적어 둔다."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.place = Path(self.tmp.name)/"attachments"/"abc"
+        self.place.mkdir(parents=True)
+        self.photo, self.doc = str(self.place/"사진.png"), str(self.place/"메모.pdf")
+        for f in (self.photo, self.doc):
+            Path(f).write_bytes(b"x")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def args(self):
+        return (Path(self.tmp.name)/"args.txt").read_text(encoding="utf8").splitlines()
+
+    def test_claude_add_dir(self):
+        """Claude Code 에는 첨부 폴더를 --add-dir 로 한 번 열어 줘요."""
+        exe = fake(self.tmp.name, ECHO_CLAUDE)
+        with patch.object(e, "executable", return_value=exe):
+            e.claude(e.CHAT, self.tmp.name, "", "자동", "x", lambda *a: None, files=[self.photo, self.doc])
+        args = self.args()
+        self.assertEqual(args.count("--add-dir"), 1)
+        self.assertEqual(args[args.index("--add-dir")+1], str(self.place))
+
+    def test_codex_image(self):
+        """Codex 에는 사진만 -i 로 붙이고, 다른 파일은 프롬프트의 경로로 읽게 해요."""
+        exe = fake(self.tmp.name, ECHO_CODEX)
+        with patch.object(e, "executable", return_value=exe):
+            e.invoke(e.CHAT, self.tmp.name, "", "자동", "x", lambda *a: None, files=[self.photo, self.doc])
+        args = self.args()
+        self.assertEqual(args[args.index("-i")+1], self.photo)
+        self.assertNotIn(self.doc, args)
+
+    def test_no_files_same_args(self):
+        """첨부가 없으면 예전과 같은 인자예요."""
+        exe = fake(self.tmp.name, ECHO_CLAUDE)
+        with patch.object(e, "executable", return_value=exe):
+            e.claude(e.CHAT, self.tmp.name, "", "자동", "x", lambda *a: None)
+        self.assertNotIn("--add-dir", self.args())

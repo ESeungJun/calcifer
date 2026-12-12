@@ -74,3 +74,24 @@ class Store:
         temp = self.path.with_suffix(".tmp")
         temp.write_text(json.dumps(self.sessions, ensure_ascii=False), encoding="utf8")
         temp.replace(self.path)
+
+
+class Prefs:
+    """화면 설정(ui.json): 접은 묶음처럼 대화와 상관없는 작은 값. 못 읽으면 빈 설정, 못 써도 앱은 그대로 쓴다."""
+
+    def __init__(self, path):
+        self.path = path
+        try:
+            data = json.loads(path.read_text(encoding="utf8"))
+        except (OSError, ValueError):
+            data = {}
+        self.data = data if isinstance(data, dict) else {}
+
+    def save(self):
+        temp = self.path.with_suffix(".tmp")
+        try:
+            temp.write_text(json.dumps(self.data, ensure_ascii=False), encoding="utf8")
+            temp.replace(self.path)
+            return True
+        except OSError:
+            return False

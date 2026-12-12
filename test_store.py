@@ -54,3 +54,20 @@ class StoreTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrefsFile(unittest.TestCase):
+    """화면 설정(ui.json, #33)."""
+
+    def test_broken_prefs(self):
+        """깨진 화면 설정: 빈 설정으로 열리고, 다시 저장하면 고쳐져요."""
+        from store import Prefs
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"ui.json"
+            for broken in ("{", "[1, 2]", "null"):
+                path.write_text(broken, encoding="utf8")
+                prefs = Prefs(path)
+                self.assertEqual(prefs.data, {})
+            prefs.data["collapsed"] = ["/a"]
+            self.assertTrue(prefs.save())
+            self.assertEqual(Prefs(path).data, {"collapsed": ["/a"]})

@@ -21,7 +21,7 @@ class Structure(unittest.TestCase):
     def test_engine_has_no_ui(self):
         """S1: 화면이 아닌 모듈(engine 등)은 PySide6 를 가져오지 않는다."""
         for path in SOURCES:
-            if path.name in ("studio.py", "capture.py", "moru.pyw"):
+            if path.name in ("studio.py", "filepanel.py", "capture.py", "moru.pyw"):
                 continue
             self.assertNotIn("PySide6", imports(path), path.name)
 

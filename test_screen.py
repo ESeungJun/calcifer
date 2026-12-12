@@ -192,7 +192,7 @@ class Undo(unittest.TestCase):
             snap = snapshot.take(folder, w.snapshots)
             w.remember(snap)
             (snap.place/"manifest.json").write_text("{망가짐", encoding="utf8")
-            body, changed = w.change_report()
+            body, changed, _files = w.change_report()
             self.assertTrue(body.startswith("바뀐 파일을 비교하지 못했어요"))
             self.assertTrue(changed)
             w.close()
@@ -290,3 +290,86 @@ class Groups(unittest.TestCase):
                 if not self.w.busy:
                     break
         self.assertEqual(self.w.row(0).text(0).strip(), "새 제목으로")
+
+
+class Files(unittest.TestCase):
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.folder = base/"가게"
+        (self.folder/"images").mkdir(parents=True)
+        (self.folder/"menu.txt").write_text("김밥", encoding="utf8")
+        (self.folder/"images"/"hero.png").write_bytes(b"x")
+        (base/"data").mkdir()
+        self.w = Studio(base/"data"/"t.json")
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.folder)):
+            self.w.choose()
+
+    def tearDown(self):
+        self.w.close()
+        self.tmp.cleanup()
+
+    def test_folder_tree(self):
+        """폴더를 고르면 오른쪽 패널이 그 폴더를 보여요."""
+        p = self.w.files
+        self.assertEqual(Path(p.model.filePath(p.view.rootIndex())), self.folder)
+        self.assertTrue(p.view.isVisibleTo(p))
+        self.assertTrue(p.reveal.isEnabled())
+
+    def test_change_marks(self):
+        """요청이 끝나면 새 파일은 '새로', 고친 파일은 '고침', 그 파일이 든 폴더는 점으로 표시돼요. 되돌리면 지워져요."""
+        self.w.summarize(("요약", True, (["images/hero.png"], ["menu.txt"])))
+        p = self.w.files
+        index = lambda rel: p.model.index(str(self.folder/rel))
+        self.assertEqual(p.marks.kind(index("images/hero.png")), "새로")
+        self.assertEqual(p.marks.kind(index("menu.txt")), "고침")
+        self.assertEqual(p.marks.kind(index("images")), "dir")
+        self.assertTrue(p.changed)
+        self.w.marks.clear()
+        self.w.show_files()
+        self.assertIsNone(p.marks.kind(index("menu.txt")))
+
+    def test_marks_follow_session(self):
+        """다른 대화로 가면 그 대화의 변경 표시로 바뀌어요."""
+        self.w.summarize(("요약", True, ([], ["menu.txt"])))
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.folder)):
+            self.w.choose()
+        self.assertFalse(self.w.files.changed)
+        self.w.focus(1)
+        self.assertTrue(self.w.files.changed)
+
+    def test_missing_folder(self):
+        """폴더가 사라졌으면 트리 대신 안내가 보여요."""
+        self.w.files.show_folder(str(self.folder/"없음"))
+        self.assertTrue(self.w.files.missing.isVisibleTo(self.w.files))
+        self.assertFalse(self.w.files.view.isVisibleTo(self.w.files))
+
+    def test_small_window_folds(self):
+        """작은 창(890×570)에서는 막대로 접혀 대화 폭을 지키고, 사용자가 펴면 펴진 채예요."""
+        self.w.resize(890, 570)
+        self.w.show()
+        self.app.processEvents()
+        self.assertFalse(self.w.files.is_open())
+        self.assertGreaterEqual(self.w.files.parentWidget().width() - 236 - self.w.files.width(), 420)
+        self.w.files.rail.click()
+        self.assertTrue(self.w.files.is_open())
+        self.w.resize(1280, 760)
+        self.app.processEvents()
+        self.assertTrue(self.w.files.is_open())
+        self.w.files.toggled.emit(False)
+        self.assertFalse(self.w.files.is_open())
+
+    def test_runnable_asks_first(self):
+        """두 번 눌러 여는 파일이 실행 파일이면 먼저 묻고, 취소하면 열지 않아요. 보통 파일은 바로 열어요."""
+        import filepanel
+        (self.folder/"run.command").write_text("echo hi", encoding="utf8")
+        p = self.w.files
+        with patch.object(filepanel.QDesktopServices, "openUrl") as opened, \
+             patch.object(filepanel.FilePanel, "confirm_run", return_value=False) as asked:
+            p.open_file(p.model.index(str(self.folder/"run.command")))
+            self.assertTrue(asked.called)
+            self.assertFalse(opened.called)
+            p.open_file(p.model.index(str(self.folder/"menu.txt")))
+            self.assertEqual(asked.call_count, 1)
+            self.assertTrue(opened.called)

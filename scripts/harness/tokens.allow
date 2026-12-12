@@ -8,4 +8,6 @@
 # 예:
 # src/styles/tokens.css                 # 토큰 원본
 # src/legacy/*                          # 기준선, 이슈 #12
-studio.py  # 기준선 2026-12-12, 17곳, 이슈 #6 에서 theme 토큰으로 옮김
+theme.py  # 토큰 원본(docs/design/DESIGN_SYSTEM.md)
+docs/design/견본.html  # theme.py 에서 생성(build_swatch.py)
+scripts/design/zoom.html  # keel 공용 이미지 확대 스크립트 사본

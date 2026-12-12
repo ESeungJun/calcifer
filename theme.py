@@ -152,6 +152,8 @@ QComboBox QAbstractItemView {{background:{c['surface']};border:1px solid {c['bor
 #lead {{color:{c['text-2']};{_font('body')}}}
 #muted {{color:{c['text-3']};{_font('caption')}}}
 #version {{color:{c['text-3']};{_font('caption')};padding:2px 10px 0 10px}}
+#updateLink {{color:{c['accent-text']};{_font('caption')};text-align:left;border:none;background:transparent;padding:2px 13px}}
+#updateLink:hover {{text-decoration:underline}}
 #progress {{color:{c['text-2']};{_font('caption')}}}
 #progress[state="busy"] {{color:{c['accent-text']}}}
 #progress[state="error"] {{color:{c['danger']}}}

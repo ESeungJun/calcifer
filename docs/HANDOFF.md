@@ -83,4 +83,4 @@
 
 - `version.py`(1.0.0), 왼쪽 아래 버전 표시, `scripts/release/mac.sh`(서명·공증·dmg), `.github/workflows/release.yml`(v 태그 → 맥 2개·Windows → 초안). 절차는 docs/배포.md.
 - 이 맥(Intel)에서 Apple Development 인증서로 강화 런타임 서명 빌드·실행 확인. 실제 Developer ID 서명·공증은 Secrets 등록 뒤 CI 에서.
-- 남은 것: 자동 업데이트, Windows 서명.
+- 남은 것: 새 버전 알림은 #42 에서 만들었지만 저장소가 비공개라 아직 꺼져 있는 것과 같아요(docs/배포.md). Windows 서명은 인증서가 없어 하지 않기로 했어요(2026-12-13 사용자).

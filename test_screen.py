@@ -834,3 +834,68 @@ class LooseAttachments(unittest.TestCase):
         self.w.close()
         self.w = Studio(self.db)
         self.assertEqual(self.w.tray.paths, [])
+
+
+class UpdateNotice(unittest.TestCase):
+    """새 버전 알림(#42). 진짜 네트워크는 부르지 않는다."""
+
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        self.w = Studio(Path(self.tmp.name)/"t.json")
+
+    def tearDown(self):
+        self.w.close()
+        self.tmp.cleanup()
+
+    def wait(self, seconds=3):
+        import time
+        end = time.monotonic() + seconds
+        while time.monotonic() < end and "update" not in self.w.prefs.data:
+            QApplication.processEvents()
+            time.sleep(0.02)
+        QApplication.processEvents()
+
+    @staticmethod
+    def release(tag):
+        return {"tag_name": tag, "html_url": "https://github.com/ESeungJun/moru/releases/tag/" + tag,
+                "draft": False, "prerelease": False, "assets": []}
+
+    def test_new_version_link(self):
+        """1.0.0 앱이 더 새 릴리스를 받으면 왼쪽 아래에 '새 버전 … 받기'가 보이고 확인 시각이 남아요."""
+        import update
+        tag = "v" + ".".join(str(n + 1) if i == 0 else "0" for i, n in enumerate(update.parse(update.version.VERSION)))
+        self.w.check_update(get=lambda: self.release(tag), now=1000)
+        self.wait()
+        self.assertFalse(self.w.update_link.isHidden())
+        self.assertEqual(self.w.update_link.text(), f"새 버전 {tag[1:]} 받기")
+        self.assertTrue(self.w.update_url.startswith("https://github.com/ESeungJun/moru/"))
+        self.assertEqual(self.w.prefs.data["update"]["checked"], 1000)
+
+    def test_quiet_when_same_or_offline(self):
+        """같은 버전이면 숨어 있고, 연결하지 못하면 기록도 남기지 않아요(다음 실행 때 다시 확인)."""
+        import update
+        self.w.check_update(get=lambda: None, now=1000)
+        self.wait(0.5)
+        self.assertTrue(self.w.update_link.isHidden())
+        self.assertNotIn("update", self.w.prefs.data)
+        self.w.check_update(get=lambda: self.release("v" + update.version.VERSION), now=1000)
+        self.wait()
+        self.assertTrue(self.w.update_link.isHidden())
+        self.assertEqual(self.w.prefs.data["update"], {"checked": 1000})
+
+    def test_cached_within_a_day(self):
+        """하루가 안 지났으면 다시 묻지 않고, 지난번에 찾은 새 버전을 바로 보여요."""
+        self.w.prefs.data["update"] = {"checked": 1000, "version": "99.0.0",
+                                       "url": "https://github.com/ESeungJun/moru/releases/tag/v99.0.0"}
+
+        def never():
+            raise AssertionError("하루 안에는 다시 확인하지 않아요")
+        self.w.check_update(get=never, now=1000 + 3600)
+        self.assertFalse(self.w.update_link.isHidden())
+        self.assertEqual(self.w.update_link.text(), "새 버전 99.0.0 받기")
+        # 다른 곳을 가리키는 기록은 믿지 않는다
+        self.w.update_link.hide()
+        self.w.prefs.data["update"]["url"] = "https://evil.example/x"
+        self.w.check_update(get=never, now=1000 + 3600)
+        self.assertTrue(self.w.update_link.isHidden())

@@ -166,8 +166,13 @@ def diagnose(text):
     return None
 
 
+STOPPED = "사용자가 중지했어요."
+
+
 def explain(text):
     """오류를 화면에 보일 글로. 아는 오류면 쉬운 설명을 먼저, 원문은 아래에 둔다."""
+    if text == STOPPED:
+        return "중지했어요. 이 단계는 끝까지 하지 않았어요."
     found = diagnose(text)
     if not found:
         return "실행 실패. " + text
@@ -314,12 +319,12 @@ def request(folder, model, effort, context, number, report, run, stop, confirm):
         if role == CHECK:
             return run(role, *args)
         if stop.stopped.is_set():
-            raise RuntimeError("사용자가 중지했습니다.")
+            raise RuntimeError(STOPPED)
         try:
             result = run(role, *args, stop=stop)
         finally:
             if stop.stopped.is_set():
-                raise RuntimeError("사용자가 중지했습니다.")
+                raise RuntimeError(STOPPED)
         return result
 
     report("요청 확인 중")

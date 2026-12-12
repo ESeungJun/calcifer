@@ -1128,8 +1128,13 @@ class Extensions(unittest.TestCase):
     """스킬·에이전트 창(#45)."""
 
     def setUp(self):
+        import engine
         self.app = QApplication.instance() or QApplication([])
         self.tmp = tempfile.TemporaryDirectory()
+        # 로그인 확인이 뒤에서 끝나는 때와 상관없게(CI 에는 claude 가 없다)
+        ready = patch.object(engine, "readiness", return_value=engine.Readiness("ready", "Claude Code"))
+        ready.start()
+        self.addCleanup(ready.stop)
         self.home = Path(self.tmp.name)/"home"
         place = self.home/".claude"/"skills"/"menu-page"
         place.mkdir(parents=True)
@@ -1141,6 +1146,15 @@ class Extensions(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def settle(self, w):
+        """보낸 요청의 작업 스레드가 끝날 때까지 기다린다. 작업 중에 창을 닫으면 '작업 중' 창이 떠 시험이 멈춘다."""
+        import time
+        end = time.monotonic() + 10
+        while (w.busy or w.ready is None) and time.monotonic() < end:
+            self.app.processEvents()
+            time.sleep(0.01)
+        self.assertFalse(w.busy)
 
     def box(self, **kw):
         from extbox import ExtBox
@@ -1226,11 +1240,9 @@ class Extensions(unittest.TestCase):
             return True
         with patch("engine.request", fake), \
                 patch.object(QFileDialog, "getExistingDirectory", return_value=str(place)):
+            self.settle(w)
             w.ask_with("만들기 전 추천: 엑셀", "[숨은 안내]")
-            for _ in range(50):
-                self.app.processEvents()
-                if not w.busy:
-                    break
+            self.settle(w)
         self.assertIn("[숨은 안내]", seen["context"])
         self.assertEqual(w.active["messages"][0][1], "만들기 전 추천: 엑셀")
         self.assertEqual(w.hidden, ("", ""))
@@ -1238,28 +1250,23 @@ class Extensions(unittest.TestCase):
 
     def test_hidden_guide_survives_blocked_send(self):
         """로그인 안내로 멈췄다가 같은 글을 다시 보내면 안내가 붙고, 다른 글에는 붙지 않아요."""
+        import engine
         w = Studio(Path(self.tmp.name)/"s.json")
         place = Path(self.tmp.name)/"work"
         place.mkdir()
         seen = []
         with patch("engine.request", lambda *a, **k: seen.append(a[3]) or True), \
                 patch.object(QFileDialog, "getExistingDirectory", return_value=str(place)):
-            w.ready = type("R", (), {"blocked": True})()
-            w.describe = lambda: None
+            self.settle(w)
+            w.ready = engine.Readiness("logged_out", "Claude Code")
             w.ask_with("만들기 전 추천: 엑셀", "[숨은 안내]")
             self.assertEqual(seen, [])
-            w.ready = None
+            w.ready = engine.Readiness("ready", "Claude Code")
             w.send.click()
-            for _ in range(50):
-                self.app.processEvents()
-                if not w.busy:
-                    break
+            self.settle(w)
             w.entry.setPlainText("그냥 질문")
             w.send.click()
-            for _ in range(50):
-                self.app.processEvents()
-                if not w.busy:
-                    break
+            self.settle(w)
         self.assertEqual(len(seen), 2)
         self.assertIn("[숨은 안내]", seen[0])
         self.assertNotIn("[숨은 안내]", seen[1])

@@ -16,7 +16,9 @@ jobs:
         with:
           python-version: '3.13'
       - run: python -m pip install -r requirements.txt
-      - run: python -m unittest
+      - name: 단위 시험(멈추면 4분 뒤 스택을 찍고 실패)
+        run: python -X faulthandler -c "import faulthandler, unittest; faulthandler.dump_traceback_later(240, exit=True); unittest.main(module=None, argv=['x', 'discover'])"
+        timeout-minutes: 6
         env:
           QT_QPA_PLATFORM: offscreen
       - name: 시나리오(docs/시나리오.md, 가짜 CLI)

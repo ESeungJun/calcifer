@@ -18,6 +18,8 @@ import update
 import version
 from filepanel import FilePanel, RevertBox, opener
 from sharebox import ShareBox
+from connectbox import ConnectBox
+import connections
 import theme
 from store import Prefs, Store
 
@@ -207,6 +209,7 @@ class Studio(QWidget):
         self.prefs = Prefs(Path(db).parent/"ui.json")  # 화면 설정(접은 묶음 등). 기록과 따로
         self.snapshots = Path(db).parent/"snapshots"  # 변경 전 사본(사용자 폴더 밖)
         self.attachments = Path(db).parent/"attachments"  # 보낸 첨부의 사본(사용자 폴더 밖)
+        self.links = connections.Book(Path(db).parent/"connections.json")  # 도구 연결(MCP, #44)
         self.attaching = {}  # id(대화) 또는 None(대화 전) → 보내기 전 첨부 경로들
         self.pending = None  # 이번 요청에서 만든 사본. 승인되면 대화에 기억한다
         self.approved = False
@@ -301,6 +304,8 @@ class Studio(QWidget):
         # 마우스든 키보드(←·→)든 접고 펴면 표시와 기억을 맞춘다
         self.chats.itemExpanded.connect(lambda item: self.folded(item, True))
         self.chats.itemCollapsed.connect(lambda item: self.folded(item, False))
+        self.links_button = button(left, "도구 연결", self.open_links, "ghost")
+        self.links_button.setToolTip("노션·구글 드라이브 같은 서비스를 AI 가 쓸 수 있게 이어요")
         button(left, "대화 이름 변경", self.rename, "ghost")
         button(left, "자동 작업 안내", self.guide, "ghost")
         ver = label(None, f"{APP} {version.VERSION}", "version")
@@ -314,6 +319,7 @@ class Studio(QWidget):
         self.update_link.hide()
         self.update_url = ""
         left.addWidget(self.update_link)
+        self.show_links()
         return rail
 
     def _main(self):
@@ -767,6 +773,23 @@ class Studio(QWidget):
             if not self.busy:
                 self.status("마지막 메시지를 복사했어요.", "공유하기 전에 개인정보가 없는지 확인하세요.")
 
+    def links_note(self):
+        """변경 계획 창에 붙일 말: 승인하면 쓸 수 있는 연결(#44)."""
+        names = [c.name for c in self.links.enabled() if not c.missing()]
+        return ("\n\n승인하면 연결도 쓸 수 있어요: " + ", ".join(names)
+                + ". 연결로 하는 일(보내기·만들기 등)은 되돌릴 수 없을 수 있어요.") if names else ""
+
+    def show_links(self):
+        n = len(self.links.enabled())
+        self.links_button.setText(f"도구 연결  {n}" if n else "도구 연결")
+
+    def open_links(self):
+        """도구 연결 창(#44). 닫으면 켜진 연결 수를 다시 보인다."""
+        folder = self.active["folder"] if self.active and Path(self.active["folder"]).is_dir() else None
+        box = ConnectBox(self, self.links, folder)
+        box.exec()
+        self.show_links()
+
     def share(self):
         """결과 공유(#31): 대화 폴더에서 고른 파일만 zip 으로 묶는다."""
         if self.busy or not self.active or not Path(self.active["folder"]).is_dir():
@@ -866,6 +889,7 @@ class Studio(QWidget):
                 self.effort.currentText(), context, n, lambda *m:self.event.emit(m),
                 ai.invoke if self.provider.currentIndex() else ai.claude)
         sent = files
+        links = [c for c in self.links.enabled() if not c.missing()]
 
         def confirm(proposal):
             self.event.emit(("사본 보관 중: 바꾸기 전 폴더를 복사하고 있어요",))
@@ -883,7 +907,8 @@ class Studio(QWidget):
 
         def work():
             try:
-                ok = ai.request(*args,self.stop,confirm,**({"files": sent} if sent else {}))
+                ok = ai.request(*args,self.stop,confirm,**({"files": sent} if sent else {}),
+                                **({"links": links} if links else {}))
             except Exception as exc:
                 self.event.emit(("오류",str(exc)))
                 ok = False
@@ -947,7 +972,8 @@ class Studio(QWidget):
                 folder = Path(self.active["folder"])
                 ask.setText(f"'{folder.name or folder}' 폴더의 파일을 바꿀게요.\n"
                             "단계: "+" → ".join(ai.plan(msg[2]))+"\n\n"+msg[1][:450]+
-                            "\n\nAI를 여러 번 불러요. "+(msg[3] or "변경 전 사본을 보관해 두어서 끝난 뒤 되돌릴 수 있어요."))
+                            "\n\nAI를 여러 번 불러요. "+(msg[3] or "변경 전 사본을 보관해 두어서 끝난 뒤 되돌릴 수 있어요.")
+                            +self.links_note())
                 yes = ask.addButton("변경 시작", QMessageBox.AcceptRole)
                 no = ask.addButton("그대로 두기", QMessageBox.RejectRole)
                 ask.setDefaultButton(no)

@@ -21,14 +21,14 @@ class Structure(unittest.TestCase):
     def test_engine_has_no_ui(self):
         """S1: 화면이 아닌 모듈(engine 등)은 PySide6 를 가져오지 않는다."""
         for path in SOURCES:
-            if path.name in ("studio.py", "filepanel.py", "attachui.py", "sharebox.py", "capture.py", "moru.pyw"):
+            if path.name in ("studio.py", "filepanel.py", "attachui.py", "sharebox.py", "connectbox.py", "capture.py", "moru.pyw"):
                 continue
             self.assertNotIn("PySide6", imports(path), path.name)
 
     def test_cli_only_in_engine(self):
         """S2: AI CLI(subprocess) 호출은 engine.py 한 곳에서만 한다."""
         for path in SOURCES:
-            if path.name == "engine.py":
+            if path.name in ("engine.py", "mcpprobe.py"):  # mcpprobe: 사용자가 붙여 넣은 MCP 서버만 켜 본다(설계서 S2)
                 continue
             self.assertNotIn("subprocess", imports(path), path.name)
 

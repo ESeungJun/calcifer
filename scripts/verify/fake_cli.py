@@ -8,6 +8,8 @@ scenarios.py 가 `claude` 라는 이름의 실행 파일로 감싸 PATH 맨 앞�
   - 요청에 "천천히"가 있으면 질문 단계 뒤 단계마다 오래 걸린다(중지 시험용).
 - `--add-dir` 로 열어 준 폴더의 첨부(프롬프트의 "사용자가 첨부한 파일" 목록)는 실제로 읽을 수 있을 때만
   "첨부한 <이름>을 읽었어요" 라고 답한다(첨부가 인자로 넘어오는지 확인용).
+- `--mcp-config` 로 연결을 받으면(#44) 답에 허용된 연결 도구(--allowedTools)와, 열쇠가 인자에 없이
+  환경 변수(MORU_KEY_n)로만 왔는지를 적는다.
 - FAKE_BREAK=1 이면 변경 요청에도 계획 없이 답만 한다(흐름이 깨졌을 때 스크립트가 실패하는지 보는 용도).
 """
 import json
@@ -32,6 +34,14 @@ def main(args):
     opened = [args[i+1] for i, a in enumerate(args[:-1]) if a == "--add-dir"]
     seen = [Path(line[2:].removesuffix(" (사진)")) for line in prompt.splitlines() if line.startswith("- ")]
     readable = [p.name for p in seen if p.is_file() and any(str(p).startswith(d) for d in opened)]
+    if "--mcp-config" in args and ASK_ROLE in prompt:
+        allowed = args[args.index("--allowedTools")+1] if "--allowedTools" in args else "없음"
+        keys = sorted(k for k in os.environ if k.startswith("MORU_KEY_"))
+        leaked = any("good" in a for a in args)
+        result = (f"연결 도구 {allowed} 를 쓸 수 있어요. 열쇠는 "
+                  + ("인자에 보였어요" if leaked else f"환경 변수 {len(keys)}개로 받았어요") + ".")
+        print(json.dumps({"result": result, "is_error": False}, ensure_ascii=False))
+        return 0
     if ASK_ROLE in prompt and readable and "만들어" not in request:
         result = "첨부한 " + ", ".join(readable) + "을 읽었어요. 따뜻한 색이 잘 어울려요."
         print(json.dumps({"result": result, "is_error": False}, ensure_ascii=False))

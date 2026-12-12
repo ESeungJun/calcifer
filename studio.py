@@ -23,11 +23,13 @@ from settingsbox import SettingsBox
 from extbox import ExtBox
 import extensions
 import connections
+import memory
 import theme
 from store import Prefs, Store
 
 APP = "Moru"
 READY = "파일을 바꾸기 전에 먼저 물어볼게요."
+REMEMBERED = "기억했어요: "  # 기억 안내 줄의 머리. 이 줄은 다음 요청의 이전 기록에 넣지 않는다(#46)
 
 
 def database(base=None):
@@ -215,6 +217,8 @@ class Studio(QWidget):
         self.snapshots = Path(db).parent/"snapshots"  # 변경 전 사본(사용자 폴더 밖)
         self.attachments = Path(db).parent/"attachments"  # 보낸 첨부의 사본(사용자 폴더 밖)
         self.links = connections.Book(Path(db).parent/"connections.json")  # 도구 연결(MCP, #44)
+        self.settings_box = None
+        self.memory = memory.Book(Path(db).parent/"memory.json")  # 쓸수록 맞춰지는 기억(#46), 모든 폴더 공통
         self.attaching = {}  # id(대화) 또는 None(대화 전) → 보내기 전 첨부 경로들
         self.pending = None  # 이번 요청에서 만든 사본. 승인되면 대화에 기억한다
         self.approved = False
@@ -238,7 +242,7 @@ class Studio(QWidget):
         loose = [f for f in self.strings(self.prefs.data.get("attaching")) if Path(f).is_file()]
         if loose:
             self.attaching[None] = loose
-        self.notice = self.store.notice
+        self.notice = "\n".join(n for n in (self.store.notice, self.memory.notice) if n)
         self.busy = False
         self.active = None
         self.ready = None  # 지금 서비스의 engine.Readiness. 확인 전이면 None(보내기 허용)
@@ -326,7 +330,7 @@ class Studio(QWidget):
         bottom.setContentsMargins(0, 0, 0, 0)
         bottom.addWidget(ver, 1)
         self.settings_button = button(bottom, "설정", self.open_settings, "ghost")
-        self.settings_button.setToolTip("화면 테마(밝게·어둡게)를 바꿔요")
+        self.settings_button.setToolTip("화면 테마와 Moru 가 기억하는 것을 보고 바꿔요")
         left.addLayout(bottom)
         self.update_link = QPushButton()
         self.update_link.setObjectName("updateLink")
@@ -821,10 +825,14 @@ class Studio(QWidget):
         self.apply_theme()
 
     def open_settings(self):
-        box = SettingsBox(self, self.theme_mode)
+        box = SettingsBox(self, self.theme_mode, self.memory)
         box.setAttribute(Qt.WA_DeleteOnClose)
         box.changed.connect(self.set_theme)
-        box.exec()
+        self.settings_box = box  # 열어 둔 사이 새 기억이 오면 목록을 다시 그린다
+        try:
+            box.exec()
+        finally:
+            self.settings_box = None
 
     def links_note(self):
         """변경 계획 창에 붙일 말: 승인하면 쓸 수 있는 연결(#44)."""
@@ -956,12 +964,15 @@ class Studio(QWidget):
         except OSError as exc:
             self.status("첨부를 보관하지 못해 보내지 않았어요.", exc.strerror or str(exc), "error")
             return
-        context = ("이전 기록\n"+"\n".join(m[0]+" "+m[1]+self.named(m) for m in messages)[-10000:]
+        told = [m for m in messages if not (m[0] == "안내" and m[1].startswith(REMEMBERED))]  # 지운 기억이 기록으로 남아 가지 않게
+        context = ("이전 기록\n"+"\n".join(m[0]+" "+m[1]+self.named(m) for m in told)[-10000:]
                    +"\n현재 요청\n"+text+attach.describe(files))
         context += "\n" + guide if guide else ""
         advising = guide.startswith(ai.ADVISE)  # 승인 뒤 이번에 만든 스킬만 설치한다
         before = extensions.staged(folder) if advising else frozenset()
         checking = guide.startswith(ai.CHECKUP)  # 점검은 답만 받는다(파일을 바꾸지 않는다)
+        remembering = self.memory.on and not guide  # 추천·점검 요청에서는 취향을 새로 기억하지 않는다
+        taste = self.memory.prompt()  # 답변 단계에만 붙는다(승인 뒤 쓰기 단계로는 가지 않음)
         title = "나   ·   "+"   /   ".join(w.currentText() for w in (self.provider,self.model,self.effort))
         messages.append([title,text]+([files] if files else []))
         self.display(title,text,files)
@@ -1001,7 +1012,8 @@ class Studio(QWidget):
         def work():
             try:
                 ok = ai.request(*args,self.stop,confirm,**({"files": sent} if sent else {}),
-                                **({"links": links} if links else {}), **({"readonly": True} if checking else {}))
+                                **({"links": links} if links else {}), **({"readonly": True} if checking else {}),
+                                **({"remember": True} if remembering else {}), **({"taste": taste} if taste else {}))
             except Exception as exc:
                 self.event.emit(("오류",str(exc)))
                 ok = False
@@ -1055,6 +1067,18 @@ class Studio(QWidget):
             return
         if msg[0] == "revert-done":
             self.revert_done(*msg[1:])
+            return
+        if msg[0] == ai.MEMORY:
+            if self.memory.on and self.active is not None:
+                saved = self.memory.add(msg[1])
+                if self.settings_box is not None:
+                    self.settings_box.fill()
+                if saved or self.memory.why == "저장":
+                    pair = ("안내", f"{REMEMBERED}{saved}\n설정 → 기억에서 고치거나 지울 수 있어요." if saved
+                            else "기억하려 했지만 저장하지 못했어요. 컴퓨터 저장 공간을 확인해 주세요.")
+                    self.active["messages"].append(pair)
+                    self.display(*pair)
+                    self.save()
             return
         if msg[0] == "ready":
             if msg[1] == self.provider.currentIndex():

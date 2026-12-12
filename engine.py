@@ -8,6 +8,7 @@ import threading
 from pathlib import Path
 import attach
 import connections as cx
+import memory
 
 HOME = Path(os.environ.get("CODEX_HOME", Path.home()/".codex"))
 DESIGN = "설계"
@@ -34,6 +35,11 @@ ADVISE = ("[만들기 전 추천] 사용자가 만들고 싶은 일을 적었어
 CHECKUP = ("[스킬·에이전트 점검] 아래 정의마다 잘 쓰이려면 고칠 점을 쉬운 말로 짧게 제안하세요. 설명이 언제 쓰는지 알려 주는지, "
            "이름과 하는 일이 맞는지, 서로 겹치는지, 지시가 너무 길거나 모호한지를 봐요. 파일은 바꾸지 말고 MORU_EDIT 도 쓰지 마세요. "
            "비밀 값처럼 보이는 글은 옮겨 적지 마세요.")
+MEMORY = "기억"  # 답에서 떼어 낸 오래 갈 취향 한 줄을 화면에 넘길 때 쓰는 이름(#46)
+MEMORY_GUIDE = ("사용자가 이번 요청에서 앞으로도 계속 지켜 주길 바라는 취향(말투, 설명 수준, 자주 쓰는 도구·파일 형식)을 "
+                "새로 말했을 때만, 답 맨 끝에 'MORU_MEMORY: <한 문장>' 줄을 두 개까지 적으세요. 어느 폴더에서나 맞는 것만 적고, "
+                "이번 요청에만 해당하는 것, 이미 기억에 있는 것, 이름·연락처·계정·비밀번호·열쇠 같은 개인정보는 적지 마세요. "
+                "그 밖에는 이 줄을 쓰지 마세요.")
 EFFORT = {"자동": None, "빠르게": "low", "균형": "medium", "깊게": "high"}
 LIMIT = 20*60  # 단계 하나의 최대 실행 시간(초). 넘으면 프로세스 묶음을 끝내고 실패로 본다
 WRITE_ROLES = (BUILD, CARE)
@@ -355,8 +361,13 @@ def claude(role, folder, model, effort, prompt, report, stop=None, files=(), lin
         report(f"읽기 전용 단계에서 {tools} 사용이 거부됐어요. 파일은 바뀌지 않았어요.")
     return data["result"]
 
-def request(folder, model, effort, context, number, report, run, stop, confirm, files=(), links=(), readonly=False):
-    """readonly 면 답이 MORU_EDIT 로 시작해도 계획·승인·쓰기로 가지 않고 답으로만 보인다(AI 로 점검, #45)."""
+def request(folder, model, effort, context, number, report, run, stop, confirm, files=(), links=(), readonly=False,
+            remember=False, taste=""):
+    """readonly 면 답이 MORU_EDIT 로 시작해도 계획·승인·쓰기로 가지 않고 답으로만 보인다(AI 로 점검, #45).
+    remember 면 답변 단계에 기억 안내를 붙이고, 답 끝 표식 줄을 report(MEMORY, 줄) 로 넘긴다(#46).
+    taste(기억한 취향, memory.prompt)는 답변 단계에만 붙는다(이 단계는 읽기 전용 연결 도구만 열린다).
+    승인 뒤 쓰기 단계와 쓰기 도구로는 가지 않는다.
+    표식 줄은 기억이 꺼져 있어도 답·계획에서 늘 뺀다."""
     extra = {"files": list(files)} if files else {}  # 첨부·연결이 없으면 예전 호출 모양 그대로
     if links:
         extra["links"] = list(links)
@@ -375,19 +386,29 @@ def request(folder, model, effort, context, number, report, run, stop, confirm, 
 
     report("요청 확인 중")
     try:
-        answer = guarded(CHAT, folder, model, effort, ROLES[CHAT]+"\n"+context, report)
+        answer = guarded(CHAT, folder, model, effort,
+                         ROLES[CHAT]+("\n"+MEMORY_GUIDE if remember else "")+"\n"+taste+context, report)
     except Exception as exc:
         report("요청 확인 실패", explain(str(exc)))
         return False
+    answer, notes = memory.take(answer)
+
+    def remembered():  # 답·계획이 먼저 보이고 그 아래에 '기억했어요'가 오게 보낸 뒤에 넘긴다
+        for note in notes if remember else ():
+            report(MEMORY, note)
     first, _, proposal = answer.strip().partition("\n")
     if first.strip() != "MORU_EDIT":
-        report(CHAT, answer)
+        if answer.strip():  # 답이 표식 줄뿐이면 빈 말풍선을 띄우지 않는다
+            report(CHAT, answer)
+        remembered()
         return True
     if readonly:
         report(CHAT, proposal.strip() or answer)
+        remembered()
         return True
     proposal = proposal.strip() or "구체적인 계획이 없습니다. 요청을 더 자세히 적어 주세요."
     report("변경 계획", proposal)
+    remembered()
     if stop.stopped.is_set() or not confirm(proposal):
         report("안내", "파일을 변경하지 않았습니다.")
         return False

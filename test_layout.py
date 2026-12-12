@@ -226,6 +226,16 @@ class Layout(unittest.TestCase):
                 box = SettingsBox(None, "system")
                 self.check(box, "설정 창")
                 box.close()
+                import memory
+                book = memory.Book(Path(tempfile.mkdtemp(dir=self.tmp.name))/"memory.json")
+                empty = SettingsBox(None, "system", book)
+                self.check(empty, "설정 창(기억 없음)")
+                empty.close()
+                book.add("설명은 비유를 섞어 짧게, 처음 듣는 말은 한 줄로 풀어서 알려 주기")
+                book.add("표는 마크다운 말고 줄글로", by=memory.ME)
+                full = SettingsBox(None, "system", book)
+                self.check(full, "설정 창(기억 있음)")
+                full.close()
 
     def test_share_box(self):
         from sharebox import ShareBox

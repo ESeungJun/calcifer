@@ -29,6 +29,26 @@ def opener():
     return "폴더 열기"
 
 
+def confirm_run(parent, name):
+    box = QMessageBox(QMessageBox.Warning, "실행되는 파일", f"'{name}' 은(는) 열면 프로그램처럼 실행돼요.\n"
+                      "내용을 확인한 파일만 열어 주세요.", parent=parent)
+    run = box.addButton("열기", QMessageBox.AcceptRole)
+    box.addButton("취소", QMessageBox.RejectRole)
+    box.exec()
+    return box.clickedButton() is run
+
+
+def open_path(parent, path):
+    """파일을 기본 앱으로 연다. 실행되는 파일이면 먼저 묻는다. 열었으면 True."""
+    path = Path(path)
+    runnable = path.suffix.lower() in RUNNABLE
+    if not (path.is_file() or (runnable and path.exists())):
+        return False
+    if runnable and not confirm_run(parent, path.name):
+        return False
+    return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
 class Marks(QStyledItemDelegate):
     """파일 줄 오른쪽에 '새로'·'고침' 표시를 그리고, 변경이 든 폴더에는 점을 찍는다."""
 
@@ -207,21 +227,7 @@ class FilePanel(QFrame):
         self.rail.style().polish(self.rail)
 
     def open_file(self, index):
-        path = Path(self.model.filePath(index))
-        if path.suffix.lower() in RUNNABLE and (path.is_file() or path.suffix.lower() in (".app", ".workflow")):
-            if not self.confirm_run(path.name):
-                return
-        elif not path.is_file():
-            return  # 폴더는 두 번 누르면 펼치기만
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
-
-    def confirm_run(self, name):
-        box = QMessageBox(QMessageBox.Warning, "실행되는 파일", f"'{name}' 은(는) 열면 프로그램처럼 실행돼요.\n"
-                          "내용을 확인한 파일만 열어 주세요.", parent=self)
-        run = box.addButton("열기", QMessageBox.AcceptRole)
-        box.addButton("취소", QMessageBox.RejectRole)
-        box.exec()
-        return box.clickedButton() is run
+        open_path(self, self.model.filePath(index))  # 폴더(.app 제외)는 두 번 누르면 펼치기만
 
     def open_folder(self):
         if self.folder and Path(self.folder).is_dir():

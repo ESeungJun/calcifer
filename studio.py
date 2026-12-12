@@ -10,6 +10,8 @@ from PySide6.QtWidgets import (
     QFileDialog, QStackedWidget, QInputDialog, QLineEdit, QSizePolicy
 )
 import engine as ai
+import attach
+import attachui
 import snapshot
 from filepanel import FilePanel
 import theme
@@ -96,8 +98,9 @@ class Thread(QScrollArea):
     REPORTS = {ai.DESIGN, ai.BUILD, ai.CARE, ai.CHECK, "변경 요약", "되돌리기"}
     ERRORS = {"오류", "요청 확인 실패"}
 
-    def __init__(self):
+    def __init__(self, viewer=None):
         super().__init__()
+        self.viewer = viewer or (lambda path: None)  # 사진을 누르면 크게 보기
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         inner = QWidget()
@@ -112,19 +115,37 @@ class Thread(QScrollArea):
             if item.widget():
                 item.widget().deleteLater()
 
-    def add(self, title, body):
+    def add(self, title, body, files=()):
         if title.startswith("나"):
-            widget = self._mine(title, body)
+            widget = self._mine(title, body, files)
         elif title in self.REPORTS or title in self.ERRORS or title == "변경 계획":
-            widget = self._report(title, body)
+            widget = self._report(title, body, files)
         else:
             widget = self._plain(title, body)
         self.column.insertWidget(self.column.count()-1, widget)
         QTimer.singleShot(0, lambda: self.verticalScrollBar().setValue(self.verticalScrollBar().maximum()))
 
-    def _mine(self, title, body):
+    def _attached(self, rows, files, right):
+        """사진은 바로 보이게, 다른 파일은 칩으로. 지워진 파일은 건너뛴다."""
+        files = [f for f in files if Path(f).exists()]
+        pictures = [f for f in files if attach.is_image(f)]
+        others = [f for f in files if not attach.is_image(f)]
+        for group in (pictures, others):
+            if not group:
+                continue
+            line = box(None, True, gap=6)
+            rows.addLayout(line)
+            if right:
+                line.addStretch(1)
+            for path in group:
+                line.addWidget(attachui.thumb(path, self.viewer) if group is pictures else attachui.chip(path))
+            if not right:
+                line.addStretch(1)
+
+    def _mine(self, title, body, files=()):
         holder = QWidget()
         rows = box(holder, gap=4)
+        self._attached(rows, files, right=True)
         line = box(None, True)
         rows.addLayout(line)
         line.addStretch(1)
@@ -136,11 +157,13 @@ class Thread(QScrollArea):
         inside.addWidget(text_block(body))
         line.addWidget(bubble, 3)
         setting = title.split("·", 1)[-1].strip().replace("   /   ", ", ")
+        if files:
+            setting += f" (첨부 {len(files)}개)"
         meta = label(rows, setting, "meta")
         meta.setAlignment(Qt.AlignRight)
         return holder
 
-    def _report(self, title, body):
+    def _report(self, title, body, files=()):
         card = QFrame()
         card.setObjectName("report")
         card.setProperty("kind", "plan" if title == "변경 계획" else "error" if title in self.ERRORS else "")
@@ -148,6 +171,18 @@ class Thread(QScrollArea):
         inside.setContentsMargins(16, 12, 16, 14)
         label(inside, title, "role")
         inside.addWidget(text_block(body))
+        pages = [f for f in files if attach.is_page(f) and Path(f).exists()]
+        self._attached(inside, [f for f in files if attach.is_image(f)], right=False)
+        if pages:
+            line = box(None, True, gap=6)
+            inside.addLayout(line)
+            for page in pages:
+                link = QPushButton(f"{Path(page).name} 브라우저에서 보기")
+                link.setCursor(Qt.PointingHandCursor)
+                link.setToolTip(page)
+                link.clicked.connect(lambda _=False, p=page: QDesktopServices.openUrl(QUrl.fromLocalFile(p)))
+                line.addWidget(link)
+            line.addStretch(1)
         return card
 
     def _plain(self, title, body):
@@ -166,15 +201,24 @@ class Studio(QWidget):
         super().__init__()
         self.store = Store(db)
         self.snapshots = Path(db).parent/"snapshots"  # 변경 전 사본(사용자 폴더 밖)
+        self.attachments = Path(db).parent/"attachments"  # 보낸 첨부의 사본(사용자 폴더 밖)
+        self.attaching = {}  # id(대화) 또는 None(대화 전) → 보내기 전 첨부 경로들
         self.pending = None  # 이번 요청에서 만든 사본. 승인되면 대화에 기억한다
         self.approved = False
         self.sessions = self.store.sessions
+        # 기록을 다 읽었을 때만 정리한다. 깨진 기록을 보관하고 빈 목록으로 시작했다면 그 기록이 쓰던
+        # 사본·첨부를 지우면 나중에 기록을 되살려도 사진이 사라진다
+        tidy = not self.store.broken
         try:  # 지난번에 꺼지면서 남은, 어느 대화도 기억하지 않는 사본을 지운다
-            snapshot.prune(self.snapshots, [s["snapshot"]["place"] for s in self.sessions
+            if tidy:
+                snapshot.prune(self.snapshots, [s["snapshot"]["place"] for s in self.sessions
                                             if isinstance(s.get("snapshot"), dict)
                                             and isinstance(s["snapshot"].get("place"), str)])
         except OSError:
             pass
+        # 어느 대화도 쓰지 않는 첨부(보내지 않은 붙여넣기 등)를 지운다
+        if tidy:
+            attach.prune(self.attachments, [f for s in self.sessions for m in s["messages"] if len(m) > 2 for f in m[2]])
         self.notice = self.store.notice
         self.busy = False
         self.active = None
@@ -260,7 +304,7 @@ class Studio(QWidget):
         self.pages = QStackedWidget()
         main.addWidget(self.pages, 1)
         self.pages.addWidget(self._intro())
-        self.thread = Thread()
+        self.thread = Thread(self.view_image)
         self.pages.addWidget(self.thread)
         main.addWidget(self._notice())
         status = box(None, True, gap=10)
@@ -273,7 +317,7 @@ class Studio(QWidget):
         self.undo = button(status, "변경 되돌리기", self.revert)
         self.undo.hide()
         main.addWidget(self._composer())
-        self.note = label(main, "보낸 내용과 관련 파일은 선택한 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.")
+        self.note = label(main, "보낸 내용과 첨부 파일은 선택한 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.")
         self.note.setAlignment(Qt.AlignCenter)
         return body
 
@@ -351,12 +395,21 @@ class Studio(QWidget):
         frame.setObjectName("composer")
         compose = box(frame, gap=6)
         compose.setContentsMargins(14, 10, 10, 10)
-        self.entry = QPlainTextEdit()
+        self.tray = attachui.Tray()
+        self.tray.removed.connect(self.unattach)
+        compose.addWidget(self.tray)
+        self.entry = attachui.Entry()
         self.entry.setFixedHeight(60)
-        self.entry.setPlaceholderText("하고 싶은 일을 적어 주세요")
+        self.entry.setPlaceholderText("하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.")
+        self.entry.files.connect(self.attach_files)
+        self.entry.image.connect(self.attach_image)
         compose.addWidget(self.entry)
         bar = box(None, True, gap=2)
         compose.addLayout(bar)
+        self.clip = button(bar, "＋", self.pick_files, "clip")
+        self.clip.setToolTip("사진·파일 첨부")
+        self.clip.setAccessibleName("사진·파일 첨부")
+        bar.addSpacing(6)
         self.provider = choice(bar, ["Claude Code", "Codex"], "AI 서비스")
         self.model = choice(bar, [], "AI 모델")
         self.model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -594,11 +647,53 @@ class Studio(QWidget):
         self.pages.setCurrentIndex(int(bool(self.active["messages"])))
         self.undo.setVisible(not self.busy and bool(self.last_change()))
         self.show_files()
+        self.tray.show_files(self.attaching.get(id(self.active), []))
         self.describe()
 
-    def display(self, title, body):
+    def display(self, title, body, files=()):
         self.pages.setCurrentIndex(1)
-        self.thread.add(title, body)
+        self.thread.add(title, body, files)
+
+    # ── 첨부 (#24) ──
+    def attach_key(self):
+        return id(self.active) if self.active else None
+
+    def attach_files(self, paths):
+        if self.busy:
+            return
+        current = self.attaching.setdefault(self.attach_key(), [])
+        ok, notes = attach.check(paths, len(current))
+        current.extend(p for p in ok if p not in current)
+        self.tray.show_files(current)
+        if notes:
+            self.status(notes[0], " ".join(notes[1:]), "error")
+
+    def attach_image(self, image):
+        """붙여넣은 사진(화면 캡처 등)은 보관함에 png 로 저장해 첨부한다."""
+        if self.busy or image.isNull():
+            return
+        try:
+            place = attach.holding(self.attachments)
+        except OSError as exc:
+            self.status("붙여넣은 사진을 저장하지 못했어요.", exc.strerror or str(exc), "error")
+            return
+        path = place/"붙여넣은 사진.png"
+        if image.save(str(path), "PNG"):
+            self.attach_files([str(path)])
+
+    def pick_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(self, "첨부할 사진·파일 선택")
+        if paths:
+            self.attach_files(paths)
+
+    def unattach(self, path):
+        current = self.attaching.get(self.attach_key(), [])
+        if path in current:
+            current.remove(path)
+        self.tray.show_files(current)
+
+    def view_image(self, path):
+        attachui.Viewer(path, self).exec()
 
     def guide(self):
         QMessageBox.information(self, "자동 작업", "같은 폴더에서 개발 요청 3회마다 유지보수가 추가됩니다.\n\n"+
@@ -616,7 +711,7 @@ class Studio(QWidget):
         path, _ = QFileDialog.getSaveFileName(self, "대화 전체 저장 (공유 전 개인정보 확인)", APP+" 대화.txt", "Text (*.txt)")
         if path:
             try:
-                Path(path).write_text("\n\n".join(a+"\n"+b for a,b in self.active["messages"]),encoding="utf8")
+                Path(path).write_text("\n\n".join(m[0]+"\n"+m[1]+self.named(m) for m in self.active["messages"]),encoding="utf8")
             except OSError as exc:
                 QMessageBox.warning(self, "저장 실패", str(exc))
 
@@ -625,12 +720,17 @@ class Studio(QWidget):
         self.send.setVisible(not busy)
         self.stop_button.setVisible(busy)
         self.stop_button.setEnabled(busy)
-        for w in (self.chats,self.new,self.folder,self.provider,self.model,self.effort,self.send,self.search):
+        for w in (self.chats,self.clip,self.new,self.folder,self.provider,self.model,self.effort,self.send,self.search):
             w.setEnabled(not busy)
         self.undo.setVisible(not busy and bool(self.last_change()))
 
     def submit(self):
         text = self.entry.toPlainText().strip()
+        pending = list(self.attaching.get(self.attach_key(), []))  # 폴더를 고르기 전에 붙인 첨부도 가져간다
+        if not text and pending and not self.busy:
+            self.status("첨부로 무엇을 할지 한 줄 적어 주세요.", "예: 이 사진처럼 메뉴 페이지를 만들어 줘", "error")
+            self.entry.setFocus()
+            return
         if not text or self.busy:
             return
         if self.ready and self.ready.blocked:
@@ -658,18 +758,28 @@ class Studio(QWidget):
             if item is not None:
                 item.setText(0, "      "+session["title"])
                 item.setToolTip(0, session["title"])
-        context = "이전 기록\n"+"\n".join(a+" "+b for a,b in messages)[-10000:]+"\n현재 요청\n"+text
+        try:
+            files = attach.keep([p for p in pending if Path(p).is_file()], self.attachments)
+        except OSError as exc:
+            self.status("첨부를 보관하지 못해 보내지 않았어요.", exc.strerror or str(exc), "error")
+            return
+        context = ("이전 기록\n"+"\n".join(m[0]+" "+m[1]+self.named(m) for m in messages)[-10000:]
+                   +"\n현재 요청\n"+text+attach.describe(files))
         title = "나   ·   "+"   /   ".join(w.currentText() for w in (self.provider,self.model,self.effort))
-        messages.append([title,text])
-        self.display(title,text)
+        messages.append([title,text]+([files] if files else []))
+        self.display(title,text,files)
         if not self.save():
             return
         self.entry.clear()
+        self.attaching.pop(self.attach_key(), None)
+        self.attaching.pop(None, None)
+        self.tray.show_files([])
         self.controls(True)
         self.status("요청 확인 중", "", "busy")
         args = (folder, self.model.currentText() if self.model.currentIndex() else "",
                 self.effort.currentText(), context, n, lambda *m:self.event.emit(m),
                 ai.invoke if self.provider.currentIndex() else ai.claude)
+        sent = files
 
         def confirm(proposal):
             self.event.emit(("사본 보관 중: 바꾸기 전 폴더를 복사하고 있어요",))
@@ -687,7 +797,7 @@ class Studio(QWidget):
 
         def work():
             try:
-                ok = ai.request(*args,self.stop,confirm)
+                ok = ai.request(*args,self.stop,confirm,**({"files": sent} if sent else {}))
             except Exception as exc:
                 self.event.emit(("오류",str(exc)))
                 ok = False
@@ -736,7 +846,7 @@ class Studio(QWidget):
         elif msg[0] is None:
             self.controls(False)
             self.summarize(msg[2] if len(msg) > 2 else None)
-            if any(body.startswith("로그인이 필요해요") for _, body in self.active["messages"][-3:]):
+            if any(m[1].startswith("로그인이 필요해요") for m in self.active["messages"][-3:]):
                 self.check_ready()  # 요청 중 로그인이 풀렸으면 안내 띠로 다시 알린다
             if self.stop.stopped.is_set():
                 self.status("중지했어요.", "이미 바뀐 파일은 자동으로 되돌리지 않아요.", "error")
@@ -799,13 +909,17 @@ class Studio(QWidget):
         if not report:
             return  # 질문만 했거나 거절했다. 지난 변경의 되돌리기 버튼은 controls 가 그대로 둔다
         body, changed, files = report
+        previews = []
         if files:
             self.marks[id(self.active)] = files
             self.show_files()
+            root = Path(self.active["folder"])
+            previews = [str(root/rel) for rel in files[0]+files[1]
+                        if attach.is_image(rel) or attach.is_page(rel)][:6]  # 사진은 바로 보기, html 은 브라우저로
         if not changed and self.last_change():
             self.active["snapshot"]["restored"] = True  # 되돌릴 것이 없다
-        self.active["messages"].append(["변경 요약", body])
-        self.display("변경 요약", body)
+        self.active["messages"].append(["변경 요약", body]+([previews] if previews else []))
+        self.display("변경 요약", body, previews)
         self.save()
         self.undo.setVisible(bool(self.last_change()))
 
@@ -870,6 +984,13 @@ class Studio(QWidget):
         self.save()
         self.controls(False)
         self.status(body.split(".")[0] + ".", "", "error" if error else "")
+
+    @staticmethod
+    def named(message):
+        """기록 한 줄의 첨부 이름(내보내기·이전 기록용)."""
+        if len(message) > 2 and message[2]:
+            return "\n(첨부: "+", ".join(Path(f).name for f in message[2])+")"
+        return ""
 
     def show_files(self):
         """오른쪽 패널에 지금 대화의 폴더와 마지막 변경을 보인다."""

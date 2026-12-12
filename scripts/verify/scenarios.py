@@ -163,7 +163,7 @@ class Run:
         status = self.done("5. 중지")
         self.expect("5. 진행 줄", status == "중지했어요.", "중지했어요.", status)
         self.expect("5. 입력창 다시 열림", w.send.isEnabled() and w.entry.isEnabled(), "보내기 가능", "막힘")
-        bodies = [b for _, b in w.active["messages"][-3:]]
+        bodies = [m[1] for m in w.active["messages"][-3:]]
         self.expect("5. 중지 안내", not any("실행 실패" in b for b in bodies), "실패 문구 없음", bodies)
         self.shot("5_중지")
 
@@ -234,7 +234,7 @@ class Run:
         self.choice = "변경 시작"
         self.send("가격을 넣어 메뉴 페이지를 만들어 줘")
         self.done("2. 변경 시작")
-        title, body = w.active["messages"][-1]
+        title, body = w.active["messages"][-1][:2]
         self.expect("2. 변경 요약 카드", title == "변경 요약" and "새 파일  index.html" in body
                     and "고친 파일  menu.txt" in body, "index.html 새 파일, menu.txt 고침", body)
         self.expect("2. 되돌리기 버튼", not w.undo.isHidden(), "보임", "숨김")
@@ -255,7 +255,36 @@ class Run:
         self.shot("4_되돌림")
 
 
-SCENARIOS = {"SC-01": Run.sc01, "SC-02": Run.sc02, "SC-03": Run.sc03, "SC-04": Run.sc04, "SC-05": Run.sc05}
+    def sc06(self):
+        """사진·파일을 첨부해 보내면 대화 안에 사진이 보이고, AI 가 첨부를 읽을 수 있다."""
+        from PySide6.QtGui import QColor, QImage
+        from PySide6.QtWidgets import QLabel
+        self.login(True)
+        w = self.open(self.base/"SC-06.json")
+        place = self.folder("가게")
+        photo = self.base/self.sc/"메뉴판 사진.png"
+        image = QImage(480, 320, QImage.Format_RGB32)
+        image.fill(QColor(242, 107, 58))
+        image.save(str(photo), "PNG")
+        note = self.base/self.sc/"가격표.txt"
+        note.write_text("김밥 3000원", encoding="utf8")
+        w.attach_files([str(photo), str(note)])
+        self.expect("1. 첨부 줄", w.tray.paths == [str(photo), str(note)], "사진·파일 2개", w.tray.paths)
+        self.shot("1_첨부")
+        self.send("이 사진 분위기 어때?", place)
+        status = self.done("2. 보내기")
+        self.expect("2. 진행 줄", status == "응답을 마쳤어요.", "응답을 마쳤어요.", status)
+        thumbs = [t for t in w.thread.findChildren(QLabel) if t.objectName() == "thumb"]
+        self.expect("2. 말풍선에 사진", len(thumbs) == 1, "사진 1장", len(thumbs))
+        answer = w.active["messages"][-1][1]
+        self.expect("3. AI 가 첨부를 읽음", "메뉴판 사진.png" in answer and "가격표.txt" in answer,
+                    "두 첨부 이름이 답에 나옴", answer)
+        self.expect("3. 첨부 줄 비움", not w.tray.paths, "비움", w.tray.paths)
+        self.shot("2_보낸뒤")
+
+
+SCENARIOS = {"SC-01": Run.sc01, "SC-02": Run.sc02, "SC-03": Run.sc03, "SC-04": Run.sc04, "SC-05": Run.sc05,
+             "SC-06": Run.sc06}
 ORIGINAL_EXEC = QMessageBox.exec
 
 

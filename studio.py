@@ -20,6 +20,8 @@ from filepanel import FilePanel, RevertBox, opener
 from sharebox import ShareBox
 from connectbox import ConnectBox
 from settingsbox import SettingsBox
+from extbox import ExtBox
+import extensions
 import connections
 import theme
 from store import Prefs, Store
@@ -207,6 +209,8 @@ class Studio(QWidget):
     def __init__(self, db):
         super().__init__()
         self.store = Store(db)
+        self.ext_home = Path.home()  # 스킬·에이전트를 찾을 홈(시험은 바꿔 끼운다)
+        self.hidden = ("", "")  # (그 글, 붙일 안내): 그 글을 보낼 때만 붙는다(#45)
         self.prefs = Prefs(Path(db).parent/"ui.json")  # 화면 설정(접은 묶음 등). 기록과 따로
         self.snapshots = Path(db).parent/"snapshots"  # 변경 전 사본(사용자 폴더 밖)
         self.attachments = Path(db).parent/"attachments"  # 보낸 첨부의 사본(사용자 폴더 밖)
@@ -312,6 +316,8 @@ class Studio(QWidget):
         self.chats.itemCollapsed.connect(lambda item: self.folded(item, False))
         self.links_button = button(left, "도구 연결", self.open_links, "ghost")
         self.links_button.setToolTip("노션·구글 드라이브 같은 서비스를 AI 가 쓸 수 있게 이어요")
+        self.ext_button = button(left, "스킬·에이전트", self.open_ext, "ghost")
+        self.ext_button.setToolTip("깔아 둔 스킬·에이전트를 점검하고, 새로 만들 때 무엇으로 만들지 추천받아요")
         button(left, "대화 이름 변경", self.rename, "ghost")
         button(left, "자동 작업 안내", self.guide, "ghost")
         ver = label(None, f"{APP} {version.VERSION}", "version")
@@ -838,6 +844,33 @@ class Studio(QWidget):
         box.exec()
         self.show_links()
 
+    def open_ext(self):
+        """스킬·에이전트 창(#45). 점검·추천 요청은 보내기 흐름으로 넘긴다."""
+        folder = self.active["folder"] if self.active and Path(self.active["folder"]).is_dir() else None
+        box = ExtBox(self, self.ext_home, folder, busy=self.busy)
+        box.setAttribute(Qt.WA_DeleteOnClose)
+        box.ask.connect(self.ask_with)
+        box.exec()
+
+    def ask_with(self, text, hidden):
+        """text 를 보낸다. hidden 은 화면·기록에 남기지 않고 이번 요청에만 붙인다(추천·점검 안내)."""
+        if self.busy:
+            return
+        self.entry.setPlainText(text)
+        self.hidden = (text, hidden)  # 로그인 안내 등으로 멈췄다가 같은 글을 다시 보내도 붙는다
+        self.submit()
+
+    @staticmethod
+    def install_made(folder):
+        """만들기 전 추천으로 moru-new 에 만든 스킬·에이전트를 .claude 로 옮긴다(Claude Code 는 .claude 에 직접 못 쓴다)."""
+        try:
+            done, kept = extensions.install(folder)
+        except OSError as exc:
+            return f"만든 스킬·에이전트를 설치하지 못했어요({exc.strerror or exc}). {extensions.STAGE} 폴더에 그대로 있어요."
+        lines = [f"{name} 을(를) 이 폴더에 설치했어요. 왼쪽 아래 '스킬·에이전트'에서 볼 수 있어요." for name in done]
+        lines += [f"{name} 은(는) 같은 이름이 이미 있어서 {extensions.STAGE} 폴더에 남겨 뒀어요." for name in kept]
+        return "\n".join(lines) or "새로 만든 스킬·에이전트가 없어요."
+
     def share(self):
         """결과 공유(#31): 대화 폴더에서 고른 파일만 zip 으로 묶는다."""
         if self.busy or not self.active or not Path(self.active["folder"]).is_dir():
@@ -917,7 +950,9 @@ class Studio(QWidget):
             self.status("첨부를 보관하지 못해 보내지 않았어요.", exc.strerror or str(exc), "error")
             return
         context = ("이전 기록\n"+"\n".join(m[0]+" "+m[1]+self.named(m) for m in messages)[-10000:]
-                   +"\n현재 요청\n"+text+attach.describe(files))
+                   +"\n현재 요청\n"+text+attach.describe(files)+("\n"+self.hidden[1] if self.hidden[0] == text else ""))
+        advising = self.hidden[0] == text and self.hidden[1].startswith(ai.ADVISE)  # 승인 뒤 만든 스킬을 설치한다
+        self.hidden = ("", "")
         title = "나   ·   "+"   /   ".join(w.currentText() for w in (self.provider,self.model,self.effort))
         messages.append([title,text]+([files] if files else []))
         self.display(title,text,files)
@@ -960,6 +995,8 @@ class Studio(QWidget):
             except Exception as exc:
                 self.event.emit(("오류",str(exc)))
                 ok = False
+            if ok and advising and self.approved:
+                self.event.emit(("안내", self.install_made(folder)))
             # 변경 요약의 비교(해시)는 큰 폴더에서 오래 걸려 화면 스레드가 아닌 여기서 한다
             self.event.emit((None, ok, self.change_report() if self.approved else None))
         threading.Thread(target=work,daemon=True).start()

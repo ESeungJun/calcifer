@@ -1122,3 +1122,145 @@ class ThemeSetting(unittest.TestCase):
             w.system_scheme()
             self.assertFalse(self.theme.is_dark())
             w.close()
+
+
+class Extensions(unittest.TestCase):
+    """스킬·에이전트 창(#45)."""
+
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self.tmp.name)/"home"
+        place = self.home/".claude"/"skills"/"menu-page"
+        place.mkdir(parents=True)
+        (place/"SKILL.md").write_text("---\nname: menu-page\ndescription: 가게 메뉴판 웹페이지를 만들 때 써요\n---\n",
+                                      encoding="utf8")
+        bare = self.home/".claude"/"skills"/"memo"
+        bare.mkdir()
+        (bare/"SKILL.md").write_text("메모\n", encoding="utf8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def box(self, **kw):
+        from extbox import ExtBox
+        return ExtBox(None, self.home, **kw)
+
+    def test_list_problem_first_and_toggle(self):
+        from studio import Qt
+        box = self.box()
+        self.assertEqual(box.list.count(), 2)
+        self.assertIn("고칠 점: 머리말", box.list.item(0).text())
+        self.assertIn("고칠 점이 있는 것 1개", box.note.text())
+        row = box.list.item(1)
+        row.setCheckState(Qt.Unchecked)
+        self.assertTrue((self.home/".claude"/"moru-off"/"skills"/"menu-page"/"SKILL.md").is_file())
+        self.assertIn("꺼 둠", box.list.item(1).text())
+        box.list.item(1).setCheckState(Qt.Checked)
+        self.assertTrue((self.home/".claude"/"skills"/"menu-page"/"SKILL.md").is_file())
+
+    def test_trash_asks_first(self):
+        from extbox import QFile, QMessageBox
+        box = self.box()
+        box.list.item(0).setSelected(True)
+        self.assertTrue(box.trash_button.isEnabled())
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.No), \
+                patch.object(QFile, "moveToTrash", return_value=True) as move:
+            box.trash_button.click()
+        move.assert_not_called()
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes), \
+                patch.object(QFile, "moveToTrash", return_value=False) as move:
+            box.trash_button.click()
+        self.assertTrue(move.call_args[0][0].endswith("memo"))  # 스킬은 폴더째
+        self.assertIn("옮기지 못했어요: memo", box.note.text())
+
+    def test_advise_sends_hidden_guide(self):
+        """적은 일만 화면에 보이고, 추천 안내와 이미 있는 목록은 이번 요청에만 붙어요."""
+        import engine
+        box = self.box()
+        got = []
+        box.ask.connect(lambda text, hidden: got.append((text, hidden)))
+        self.assertFalse(box.advise_button.isEnabled())
+        box.wish.setPlainText("엑셀 합치기")
+        box.advise_button.click()
+        (text, hidden), = got
+        self.assertEqual(text, "만들기 전 추천: 엑셀 합치기")
+        self.assertTrue(hidden.startswith(engine.ADVISE))
+        self.assertIn("스킬 menu-page", hidden)
+
+    def test_checkup_bundles_picked(self):
+        import engine
+        box = self.box()
+        got = []
+        box.ask.connect(lambda text, hidden: got.append((text, hidden)))
+        self.assertFalse(box.check_button.isEnabled())
+        box.list.item(1).setSelected(True)
+        box.check_button.click()
+        (text, hidden), = got
+        self.assertEqual(text, "스킬·에이전트 점검: menu-page")
+        self.assertTrue(hidden.startswith(engine.CHECKUP))
+        self.assertIn("### 스킬 menu-page", hidden)
+
+    def test_busy_blocks_ai(self):
+        box = self.box(busy=True)
+        box.wish.setPlainText("엑셀 합치기")
+        box.list.item(0).setSelected(True)
+        self.assertFalse(box.advise_button.isEnabled())
+        self.assertFalse(box.check_button.isEnabled())
+        self.assertTrue(box.trash_button.isEnabled())
+
+    def test_empty_state(self):
+        from extbox import EMPTY, ExtBox
+        box = ExtBox(None, Path(self.tmp.name)/"none")
+        self.assertTrue(box.list.isHidden())
+        self.assertEqual(box.empty.text(), EMPTY)
+
+    def test_hidden_guide_not_in_history(self):
+        w = Studio(Path(self.tmp.name)/"s.json")
+        place = Path(self.tmp.name)/"work"
+        place.mkdir()
+        seen = {}
+
+        def fake(*args, **kw):
+            seen["context"] = args[3]
+            return True
+        with patch("engine.request", fake), \
+                patch.object(QFileDialog, "getExistingDirectory", return_value=str(place)):
+            w.ask_with("만들기 전 추천: 엑셀", "[숨은 안내]")
+            for _ in range(50):
+                self.app.processEvents()
+                if not w.busy:
+                    break
+        self.assertIn("[숨은 안내]", seen["context"])
+        self.assertEqual(w.active["messages"][0][1], "만들기 전 추천: 엑셀")
+        self.assertEqual(w.hidden, ("", ""))
+        w.close()
+
+    def test_hidden_guide_survives_blocked_send(self):
+        """로그인 안내로 멈췄다가 같은 글을 다시 보내면 안내가 붙고, 다른 글에는 붙지 않아요."""
+        w = Studio(Path(self.tmp.name)/"s.json")
+        place = Path(self.tmp.name)/"work"
+        place.mkdir()
+        seen = []
+        with patch("engine.request", lambda *a, **k: seen.append(a[3]) or True), \
+                patch.object(QFileDialog, "getExistingDirectory", return_value=str(place)):
+            w.ready = type("R", (), {"blocked": True})()
+            w.describe = lambda: None
+            w.ask_with("만들기 전 추천: 엑셀", "[숨은 안내]")
+            self.assertEqual(seen, [])
+            w.ready = None
+            w.send.click()
+            for _ in range(50):
+                self.app.processEvents()
+                if not w.busy:
+                    break
+            w.entry.setPlainText("그냥 질문")
+            w.send.click()
+            for _ in range(50):
+                self.app.processEvents()
+                if not w.busy:
+                    break
+        self.assertEqual(len(seen), 2)
+        self.assertIn("[숨은 안내]", seen[0])
+        self.assertNotIn("[숨은 안내]", seen[1])
+        w.close()

@@ -201,6 +201,9 @@ QPushButton:focus {{border-color:{c['border-strong']}}}
 #sectionTitle, #cardTitle {{color:{c['text-1']};{_font('label')}}}
 #shareList, #revertList, #linkList {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:4px}}
 #shareList::item, #revertList::item, #linkList::item {{padding:4px 2px}}
+#extList::item {{padding:8px 6px;border-bottom:1px solid {c['border']};color:{c['text-1']}}}
+#extList::item:hover {{background:{c['surface-hover']}}}
+#extList::item:selected {{background:{c['surface-selected']};color:{c['text-1']}}}
 #linkCard {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px}}
 #linkCard QLabel, #linkCard QCheckBox {{background:transparent}}
 QRadioButton {{spacing:8px}}

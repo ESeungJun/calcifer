@@ -381,8 +381,61 @@ class Run:
         self.shot("3_답")
 
 
+    def sc09(self):
+        """깔아 둔 스킬·에이전트의 고칠 점을 보고, 하고 싶은 일을 적어 형태 추천을 받은 뒤 승인하면 스킬이 만들어진다."""
+        from extbox import ExtBox
+        self.login(True)
+        w = self.open(self.base/"SC-09"/"s.json")
+        home = self.folder("home")
+        place = self.folder("정산")
+        good = home/".claude"/"skills"/"menu-page"
+        good.mkdir(parents=True)
+        (good/"SKILL.md").write_text("---\nname: menu-page\ndescription: 가게 메뉴판 웹페이지를 만들거나 고칠 때 써요\n---\n본문\n",
+                                     encoding="utf8")
+        bare = home/".claude"/"skills"/"memo"
+        bare.mkdir()
+        (bare/"SKILL.md").write_text("메모를 정리해요\n", encoding="utf8")
+        w.ext_home = home
+        seen = {}
+        real = ExtBox.exec
+
+        def fake(box):
+            def step():
+                seen["rows"] = [box.list.item(i).text() for i in range(box.list.count())]
+                box.wish.setPlainText("매주 받은 엑셀을 합쳐서 요약해 주는 일")
+                self.shot("1_목록", box)
+                self.choice = "변경 시작"
+                with patch.object(QFileDialog, "getExistingDirectory", return_value=str(place)):
+                    box.advise_button.click()
+            QTimer.singleShot(50, step)
+            return real(box)
+        with patch.object(ExtBox, "exec", fake):
+            w.ext_button.click()
+        rows = seen.get("rows") or []
+        self.expect("1. 목록 2개", len(rows) == 2, 2, rows)
+        self.expect("1. 머리말 없는 스킬이 위에 이유와 함께", rows and rows[0].startswith("memo") and "고칠 점: 머리말" in rows[0],
+                    "memo + 고칠 점: 머리말…", rows[:1])
+        self.done("2. 추천과 승인 뒤 만들기")
+        texts = [m[1] for m in w.active["messages"]] if w.active else []
+        self.expect("2. 화면에는 적은 일만", texts[:1] == ["만들기 전 추천: 매주 받은 엑셀을 합쳐서 요약해 주는 일"],
+                    "만들기 전 추천: …", texts[:1])
+        self.expect("2. 형태 추천이 계획에", any("추천: 스킬" in t for t in texts), "추천: 스킬", texts)
+        made = place/".claude"/"skills"/"excel-summary"/"SKILL.md"
+        self.expect("3. 승인 뒤 Moru 가 .claude 로 설치", made.is_file() and not (place/"moru-new").exists(), str(made), "없음")
+        self.expect("3. 설치 안내", any("excel-summary 을(를) 이 폴더에 설치했어요" in t for t in texts), "설치했어요", texts[-2:])
+        self.shot("3_만든뒤")
+
+        def again(box):
+            seen["after"] = [box.items[i].name for i in range(len(box.items))]
+            QTimer.singleShot(0, box.reject)
+            return real(box)
+        with patch.object(ExtBox, "exec", again):
+            w.ext_button.click()
+        self.expect("4. 새 스킬이 이 폴더에", "excel-summary" in (seen.get("after") or []), "excel-summary", seen.get("after"))
+
+
 SCENARIOS = {"SC-01": Run.sc01, "SC-02": Run.sc02, "SC-03": Run.sc03, "SC-04": Run.sc04, "SC-05": Run.sc05,
-             "SC-06": Run.sc06, "SC-07": Run.sc07, "SC-08": Run.sc08}
+             "SC-06": Run.sc06, "SC-07": Run.sc07, "SC-08": Run.sc08, "SC-09": Run.sc09}
 ORIGINAL_EXEC = QMessageBox.exec
 
 

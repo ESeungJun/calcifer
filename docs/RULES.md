@@ -23,6 +23,7 @@
 | 5 | 파일을 쓰는 단계는 승인 뒤에만 돈다 | 설계서 S3 | `test_engine.py` | `test_engine.py` | Request.test_decline·test_approve |
 | 2 | 색은 디자인 토큰으로만 쓴다(하드코딩 금지) | 설계서 S4 | `scripts/harness/check-tokens.sh` | `scripts/harness/tests/check-tokens.test.sh` | 토큰 원본·기준선은 `scripts/harness/tokens.allow`(기존 위반은 `check-tokens.sh --baseline` 으로 옮김). 화면이 없는 저장소는 이 줄, CI 단계, `check-tokens.sh`·`tokens.allow`·`tests/check-tokens.test.sh` 를 지운다 |
 | 3 | 기능 지도의 코드·확인 스크립트·시나리오가 실제로 있다 | qa-check | `scripts/harness/check-map.sh` | `scripts/harness/tests/check-map.test.sh` | 지도는 `docs/기능지도.md`, 확인 스크립트는 `scripts/verify/` |
+| 7 | 화면 글자가 잘리거나 위젯이 창 밖으로 나가지 않는다(메인 창 세 크기·대화상자) | 사용자 2026-12-13 #49 | `test_layout.py` | `test_layout.py` | 새 창·대화상자를 만들면 `test_layout.Layout` 에 상태를 더한다. 검사기 자체는 test_detector_catches_squeezed_button 이 지킨다 |
 
 ## 실수 기록
 

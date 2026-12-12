@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main, feat/cross-platform-studio]
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -18,10 +19,10 @@ jobs:
       - run: python -m unittest
         env:
           QT_QPA_PLATFORM: offscreen
-      - run: python -m PyInstaller --windowed --name "Moru Studio" --osx-bundle-identifier io.github.eseungjun.moru moru.pyw
+      - run: python -m PyInstaller --windowed --name "Moru" --osx-bundle-identifier io.github.eseungjun.moru moru.pyw
       - run: |
-          QT_QPA_PLATFORM=offscreen "dist/Moru Studio.app/Contents/MacOS/Moru Studio" --smoke
-          ditto -c -k --keepParent "dist/Moru Studio.app" Moru-macOS.zip
+          QT_QPA_PLATFORM=offscreen "dist/Moru.app/Contents/MacOS/Moru" --smoke
+          ditto -c -k --keepParent "dist/Moru.app" Moru-macOS.zip
       - uses: actions/upload-artifact@v4
         with:
           name: Moru-macOS

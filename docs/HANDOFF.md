@@ -1,6 +1,6 @@
 # 작업 인수인계 · 2026-12-12 (2차)
 
-통합 브랜치는 여전히 `feat/cross-platform-studio` 예요. main 의 3101f49 는 Tk 기반 Windows 초기판이라, 다른 도구가 main 만 읽으면 옛 구현을 봐요. 작업 브랜치는 이 브랜치에서 따고 PR 대상도 이 브랜치로 해요.
+2026-12-12 Qt 판(`feat/cross-platform-studio`)을 main 에 합쳤어요. 작업 브랜치는 main 에서 따고 PR 대상도 main 이에요. 저장소 이름은 `ESeungJun/moru`(옛 moru-studio, 옛 주소는 GitHub 가 넘겨 줘요).
 
 ## 이번에 한 것 (이슈 · PR)
 

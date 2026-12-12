@@ -200,6 +200,24 @@ class Layout(unittest.TestCase):
         self.check(box, "도구 연결 저장 뒤")
         box.close()
 
+    def test_ext_box(self):
+        from extbox import ExtBox
+        home = Path(tempfile.mkdtemp(dir=self.tmp.name))
+        for name, text in (("menu-page", "---\nname: menu-page\ndescription: 가게 메뉴판 웹페이지를 만들거나 고칠 때 써요. 사진을 보고 색을 맞춰요\n---\n"),
+                           ("memo", "메모\n"), ("dup", "---\nname: other\n---\n")):
+            (home/".claude"/"skills"/name).mkdir(parents=True)
+            (home/".claude"/"skills"/name/"SKILL.md").write_text(text, encoding="utf8")
+        for dark in (False, True):
+            with self.subTest(dark=dark):
+                self.dress(dark)
+                box = ExtBox(None, home)
+                box.wish.setPlainText("매주 받은 엑셀을 합쳐서 요약해 주는 일")
+                self.check(box, "스킬·에이전트 창")
+                box.close()
+                empty = ExtBox(None, Path(tempfile.mkdtemp(dir=self.tmp.name)))
+                self.check(empty, "스킬·에이전트 빈 창")
+                empty.close()
+
     def test_settings_box(self):
         from settingsbox import SettingsBox
         for dark in (False, True):

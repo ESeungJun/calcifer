@@ -98,3 +98,18 @@ class Files(unittest.TestCase):
         seen.clear()
         e.request("폴더", "", "자동", "만들어", 1, lambda *a: None, run, e.Stop(), lambda p: True)
         self.assertTrue(all(f is None for _, f in seen))
+
+
+class ReadOnly(unittest.TestCase):
+    def test_readonly_never_asks_or_writes(self):
+        """AI 로 점검(#45)은 답이 MORU_EDIT 로 시작해도 계획 확인·쓰기 단계로 가지 않아요."""
+        seen, asked, shown = [], [], []
+
+        def run(role, *args, **kw):
+            seen.append(role)
+            return "MORU_EDIT\n설명을 다듬어요" if role == e.CHAT else "완료"
+        ok = e.request("폴더", "", "자동", "점검", 1, lambda *m: shown.append(m), run, e.Stop(),
+                       lambda p: asked.append(p) or True, readonly=True)
+        self.assertTrue(ok)
+        self.assertEqual((seen, asked), ([e.CHAT], []))
+        self.assertIn((e.CHAT, "설명을 다듬어요"), shown)

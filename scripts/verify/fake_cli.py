@@ -10,6 +10,8 @@ scenarios.py 가 `claude` 라는 이름의 실행 파일로 감싸 PATH 맨 앞�
   "첨부한 <이름>을 읽었어요" 라고 답한다(첨부가 인자로 넘어오는지 확인용).
 - `--mcp-config` 로 연결을 받으면(#44) 답에 허용된 연결 도구(--allowedTools)와, 열쇠가 인자에 없이
   환경 변수(MORU_KEY_n)로만 왔는지를 적는다.
+- 요청에 스킬·에이전트 창의 안내(#45)가 붙으면: "[만들기 전 추천]" 은 스킬 추천 계획(MORU_EDIT)을 내고
+  쓰는 단계에서 moru-new/skills/excel-summary/SKILL.md 를 만든다(.claude 에는 못 쓰는 진짜 CLI 처럼). "[스킬·에이전트 점검]" 은 받은 정의 수를 답한다.
 - FAKE_BREAK=1 이면 변경 요청에도 계획 없이 답만 한다(흐름이 깨졌을 때 스크립트가 실패하는지 보는 용도).
 """
 import json
@@ -19,6 +21,14 @@ import time
 from pathlib import Path
 
 ASK_ROLE = "명시적으로 파일 생성이나 변경을 요청했다면"  # engine.ROLES[CHAT] 의 일부
+ADVISE = "[만들기 전 추천]"  # engine.ADVISE 의 머리
+CHECKUP = "[스킬·에이전트 점검]"  # engine.CHECKUP 의 머리
+SKILL = """---
+name: excel-summary
+description: 매주 받은 엑셀 파일을 합쳐 한 장으로 요약할 때 써요
+---
+1. 폴더의 엑셀 파일을 모두 읽어요.
+"""
 
 
 def main(args):
@@ -42,6 +52,16 @@ def main(args):
                   + ("인자에 보였어요" if leaked else f"환경 변수 {len(keys)}개로 받았어요") + ".")
         print(json.dumps({"result": result, "is_error": False}, ensure_ascii=False))
         return 0
+    if ASK_ROLE in prompt and CHECKUP in request:
+        count = request.count("\n### ")
+        print(json.dumps({"result": f"정의 {count}개를 읽었어요. 설명에 언제 쓰는지 적어 주세요.", "is_error": False},
+                         ensure_ascii=False))
+        return 0
+    if ASK_ROLE in prompt and ADVISE in request:
+        result = ("MORU_EDIT\n추천: 스킬\n매주 같은 순서로 하는 일이라 방법을 적어 두면 돼요.\n"
+                  "에이전트는 일을 나눌 만큼 크지 않아요.\nmoru-new/skills/excel-summary/SKILL.md 를 만들어요.")
+        print(json.dumps({"result": result, "is_error": False}, ensure_ascii=False))
+        return 0
     if ASK_ROLE in prompt and readable and "만들어" not in request:
         result = "첨부한 " + ", ".join(readable) + "을 읽었어요. 따뜻한 색이 잘 어울려요."
         print(json.dumps({"result": result, "is_error": False}, ensure_ascii=False))
@@ -54,7 +74,12 @@ def main(args):
     else:
         if "천천히" in request:
             time.sleep(60)
-        if "Edit" in tools:
+        if "Edit" in tools and ADVISE in request:
+            place = Path("moru-new/skills/excel-summary")
+            place.mkdir(parents=True, exist_ok=True)
+            (place/"SKILL.md").write_text(SKILL, encoding="utf8")
+            result = "moru-new/skills/excel-summary/SKILL.md 를 만들었어요."
+        elif "Edit" in tools:
             Path("index.html").write_text("<h1>가게 메뉴</h1>\n", encoding="utf8")
             if "가격" in request and Path("menu.txt").exists():
                 Path("menu.txt").write_text(Path("menu.txt").read_text(encoding="utf8") + " 3000원", encoding="utf8")

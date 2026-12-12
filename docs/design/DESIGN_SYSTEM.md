@@ -68,6 +68,7 @@
 | 첨부 | `#clip`(＋ 30px 원), `#tray`·`#trayThumb`(56px, ✕ `#remove`), `#fileChip`(`#ext` 종류 글자·`#chipName`·크기), `#thumb`(대화 안 148×104), `#viewer`(크게 보기) | 기본·호버, 사진 못 읽으면 칩 | 시안 `시안/3단_화면.html` |
 | 강조 버튼 | `#primary` | 기본·호버·비활성 | 공유 창 '파일 n개 zip 으로 저장' |
 | 결과 공유 창 | `sharebox.ShareBox`(`#shareTitle`, 체크 목록 `#shareList`, `#muted` 안내) | 비밀값 파일은 기본 해제·이유 표시, 고른 게 없으면 저장 꺼짐 | SC-07 캡처 |
+| 스킬·에이전트 창 | `extbox.ExtBox`(`#dialogTitle`, 목록 `#extList`(칸 사이 선), `#sectionTitle`, `#primary` 추천 버튼, `#muted` 안내) | 빈 목록·고칠 점 있는 것 위·꺼 둠 표시·응답 중(AI 버튼 꺼짐) | `~/Documents/검토요청/moru/2026-12-13_스킬에이전트/` |
 | 도구 연결 창 | `connectbox.ConnectBox`(`#dialogTitle`, 목록 `#linkList`, `#sectionTitle`, 붙여넣기 `#pasteBox`, 알아본 연결 카드 `#linkCard`·`#cardTitle`, 구분선 `#divider`) | 빈 목록·붙여 넣고 열쇠 채우기(채우기 전 저장 꺼짐)·확인 중·저장 뒤·확인 실패(이유 표시, '확인 없이 저장') | SC-08 캡처, `~/Documents/검토요청/moru/2026-12-13_도구연결/` |
 | 되돌리기 확인 창 | `filepanel.RevertBox`(QMessageBox + 체크 목록 `#revertList`) | 파일마다 체크(처음엔 모두), 하나도 안 고르면 되돌리기 버튼 꺼짐 | SC-05 캡처 |
 | 파일 패널 | `#files`·`#fileTree`·`#filesRail`·`#filesFold`, 표시는 `filepanel.Marks` | 펼침(252px)·접힌 막대(40px, 바뀐 파일 있으면 점·accent-text)·'새로'(accent-soft/accent-text)·'고침'(surface-hover/text-2)·변경 든 폴더 점(accent)·제외 폴더 흐림(text-3) | 시안 `시안/3단_화면.html` |

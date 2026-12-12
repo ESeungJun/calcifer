@@ -30,7 +30,8 @@ class ExtBox(QDialog):
     def __init__(self, parent, home, folder=None, busy=False):
         super().__init__(parent)
         self.setObjectName("extensions")
-        self.home, self.folder, self.busy = home, folder, busy
+        self.home, self.folder = home, folder
+        self._busy = busy if callable(busy) else (lambda: busy)  # 창이 열린 동안에도 지금 상태를 읽는다
         self.items = []
         self.setWindowTitle("스킬·에이전트")
         self.setMinimumWidth(560)
@@ -48,6 +49,7 @@ class ExtBox(QDialog):
         self.list = QListWidget()
         self.list.setObjectName("extList")
         self.list.setWordWrap(True)
+        self.list.setSelectionMode(QListWidget.ExtendedSelection)  # Shift·Cmd 로 여러 개
         self.list.setMinimumHeight(170)
         self.list.itemChanged.connect(self.switched)
         self.list.itemSelectionChanged.connect(self.update_buttons)
@@ -90,8 +92,13 @@ class ExtBox(QDialog):
         col.addLayout(bar)
         self.reload()
 
+    @property
+    def busy(self):
+        return self._busy()
+
     def reload(self):
-        self.items = ex.find(self.home, self.folder)
+        unread = []
+        self.items = ex.find(self.home, self.folder, unread)
         self.list.blockSignals(True)
         self.list.clear()
         for item in self.items:
@@ -104,28 +111,35 @@ class ExtBox(QDialog):
         self.list.setVisible(bool(self.items))
         self.empty.setVisible(not self.items)
         fix = sum(1 for i in self.items if i.problems)
-        self.note.setText(f"고칠 점이 있는 것 {fix}개를 위에 모아 뒀어요." if fix else "")
+        notes = [f"고칠 점이 있는 것 {fix}개를 위에 모아 뒀어요."] if fix else []
+        notes += [f"읽지 못한 폴더가 있어요: {', '.join(unread[:3])}"] if unread else []
+        self.note.setText("\n".join(notes))
         self.update_buttons()
 
     def chosen(self):
         return [self.items[self.list.row(r)] for r in self.list.selectedItems()]
 
     def update_buttons(self):
-        picked = bool(self.list.selectedItems())
-        self.trash_button.setEnabled(picked)
-        self.check_button.setEnabled(picked and not self.busy)
+        picked = [i for i in self.chosen() if not i.linked]
+        self.trash_button.setEnabled(bool(picked) and not self.busy)  # AI 가 폴더에서 일하는 동안에는 옮기지 않는다
+        self.check_button.setEnabled(bool(picked) and not self.busy)
         self.advise_button.setEnabled(bool(self.wish.toPlainText().strip()) and not self.busy)
-        if self.busy:
-            self.advise_button.setToolTip("지금 응답이 끝난 뒤에 추천받을 수 있어요")
+        self.advise_button.setToolTip("지금 응답이 끝난 뒤에 추천받을 수 있어요" if self.busy else "")
 
     def switched(self, row):
         item = self.items[self.list.row(row)]
         want = row.checkState() == Qt.Checked
         if want == item.on:
             return
+        if self.busy or item.linked:
+            self.note.setText("지금 응답이 끝난 뒤에 켜고 끌 수 있어요." if self.busy else ex.LINKED)
+            self.list.blockSignals(True)
+            row.setCheckState(Qt.Checked if item.on else Qt.Unchecked)
+            self.list.blockSignals(False)
+            return
         try:
             ex.toggle(item)
-        except OSError as exc:
+        except OSError as exc:  # PermissionError(링크)도 여기로
             self.note.setText(f"{item.name} 을(를) {'켜지' if want else '끄지'} 못했어요. {exc.strerror or exc}")
             self.list.blockSignals(True)
             row.setCheckState(Qt.Checked if item.on else Qt.Unchecked)
@@ -134,11 +148,11 @@ class ExtBox(QDialog):
         self.reload()
 
     def trash(self):
-        picked = self.chosen()
-        if not picked:
+        picked = [i for i in self.chosen() if not i.linked and ex.clean(i.guard, i.target)]
+        if not picked or self.busy:
             return
-        names = ", ".join(i.name for i in picked)
-        answer = QMessageBox.question(self, "휴지통으로", f"{names} 을(를) 휴지통으로 옮길까요?\n휴지통에서 되살릴 수 있어요.")
+        names = "\n".join(f"{i.name}  ({ex.label(i.target.name)}, {i.scope})" for i in picked)
+        answer = QMessageBox.question(self, "휴지통으로", f"아래를 휴지통으로 옮길까요? 휴지통에서 되살릴 수 있어요.\n\n{names}")
         if answer != QMessageBox.Yes:
             return
         failed = [i.name for i in picked if not QFile.moveToTrash(str(i.target))]
@@ -147,7 +161,7 @@ class ExtBox(QDialog):
             self.note.setText("휴지통으로 옮기지 못했어요: " + ", ".join(failed))
 
     def checkup(self):
-        picked = self.chosen()
+        picked = [i for i in self.chosen() if not i.linked]
         if not picked or self.busy:
             return
         names = ", ".join(i.name for i in picked[:5]) + (f" 외 {len(picked)-5}개" if len(picked) > 5 else "")

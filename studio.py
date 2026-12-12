@@ -210,7 +210,7 @@ class Studio(QWidget):
         super().__init__()
         self.store = Store(db)
         self.ext_home = Path.home()  # 스킬·에이전트를 찾을 홈(시험은 바꿔 끼운다)
-        self.hidden = ("", "")  # (그 글, 붙일 안내): 그 글을 보낼 때만 붙는다(#45)
+        self.ext_box = None  # 열려 있는 스킬·에이전트 창
         self.prefs = Prefs(Path(db).parent/"ui.json")  # 화면 설정(접은 묶음 등). 기록과 따로
         self.snapshots = Path(db).parent/"snapshots"  # 변경 전 사본(사용자 폴더 밖)
         self.attachments = Path(db).parent/"attachments"  # 보낸 첨부의 사본(사용자 폴더 밖)
@@ -847,29 +847,32 @@ class Studio(QWidget):
     def open_ext(self):
         """스킬·에이전트 창(#45). 점검·추천 요청은 보내기 흐름으로 넘긴다."""
         folder = self.active["folder"] if self.active and Path(self.active["folder"]).is_dir() else None
-        box = ExtBox(self, self.ext_home, folder, busy=self.busy)
+        box = ExtBox(self, self.ext_home, folder, busy=lambda: self.busy)
         box.setAttribute(Qt.WA_DeleteOnClose)
         box.ask.connect(self.ask_with)
-        box.exec()
+        self.ext_box = box  # 창이 열린 동안 응답이 끝나면 버튼을 다시 켠다(controls)
+        try:
+            box.exec()
+        finally:
+            self.ext_box = None
 
     def ask_with(self, text, hidden):
         """text 를 보낸다. hidden 은 화면·기록에 남기지 않고 이번 요청에만 붙인다(추천·점검 안내)."""
         if self.busy:
             return
-        self.entry.setPlainText(text)
-        self.hidden = (text, hidden)  # 로그인 안내 등으로 멈췄다가 같은 글을 다시 보내도 붙는다
-        self.submit()
+        self.submit((text, hidden))  # 입력창에 쓰던 글과 올려 둔 첨부는 건드리지 않는다
 
     @staticmethod
-    def install_made(folder):
+    def install_made(folder, before=frozenset()):
         """만들기 전 추천으로 moru-new 에 만든 스킬·에이전트를 .claude 로 옮긴다(Claude Code 는 .claude 에 직접 못 쓴다)."""
         try:
-            done, kept = extensions.install(folder)
+            done, kept = extensions.install(folder, before)
         except OSError as exc:
             return f"만든 스킬·에이전트를 설치하지 못했어요({exc.strerror or exc}). {extensions.STAGE} 폴더에 그대로 있어요."
         lines = [f"{name} 을(를) 이 폴더에 설치했어요. 왼쪽 아래 '스킬·에이전트'에서 볼 수 있어요." for name in done]
-        lines += [f"{name} 은(는) 같은 이름이 이미 있어서 {extensions.STAGE} 폴더에 남겨 뒀어요." for name in kept]
-        return "\n".join(lines) or "새로 만든 스킬·에이전트가 없어요."
+        if kept:
+            lines.append(f"설치하지 않고 {extensions.STAGE} 폴더에 남겨 뒀어요: " + ", ".join(kept))
+        return "\n".join(lines)
 
     def share(self):
         """결과 공유(#31): 대화 폴더에서 고른 파일만 zip 으로 묶는다."""
@@ -903,6 +906,8 @@ class Studio(QWidget):
 
     def controls(self, busy):
         self.busy = busy
+        if self.ext_box is not None:
+            self.ext_box.update_buttons()
         self.send.setVisible(not busy)
         self.stop_button.setVisible(busy)
         self.stop_button.setEnabled(busy)
@@ -910,9 +915,11 @@ class Studio(QWidget):
             w.setEnabled(not busy)
         self.undo.setVisible(not busy and bool(self.last_change()))
 
-    def submit(self):
-        text = self.entry.toPlainText().strip()
-        pending = list(self.attaching.get(self.attach_key(), []))  # 폴더를 고르기 전에 붙인 첨부도 가져간다
+    def submit(self, asked=None):
+        """입력창의 글과 첨부를 보낸다. asked=(글, 숨은 안내)면 그 글만 첨부 없이 보내고 입력창은 그대로 둔다(#45)."""
+        text = asked[0] if asked else self.entry.toPlainText().strip()
+        guide = asked[1] if asked else ""
+        pending = [] if asked else list(self.attaching.get(self.attach_key(), []))  # 폴더를 고르기 전에 붙인 첨부도 가져간다
         if not text and pending and not self.busy:
             self.status("첨부로 무엇을 할지 한 줄 적어 주세요.", "예: 이 사진처럼 메뉴 페이지를 만들어 줘", "error")
             self.entry.setFocus()
@@ -950,22 +957,25 @@ class Studio(QWidget):
             self.status("첨부를 보관하지 못해 보내지 않았어요.", exc.strerror or str(exc), "error")
             return
         context = ("이전 기록\n"+"\n".join(m[0]+" "+m[1]+self.named(m) for m in messages)[-10000:]
-                   +"\n현재 요청\n"+text+attach.describe(files)+("\n"+self.hidden[1] if self.hidden[0] == text else ""))
-        advising = self.hidden[0] == text and self.hidden[1].startswith(ai.ADVISE)  # 승인 뒤 만든 스킬을 설치한다
-        self.hidden = ("", "")
+                   +"\n현재 요청\n"+text+attach.describe(files))
+        context += "\n" + guide if guide else ""
+        advising = guide.startswith(ai.ADVISE)  # 승인 뒤 이번에 만든 스킬만 설치한다
+        before = extensions.staged(folder) if advising else frozenset()
+        checking = guide.startswith(ai.CHECKUP)  # 점검은 답만 받는다(파일을 바꾸지 않는다)
         title = "나   ·   "+"   /   ".join(w.currentText() for w in (self.provider,self.model,self.effort))
         messages.append([title,text]+([files] if files else []))
         self.display(title,text,files)
         if not self.save():
             return
-        self.entry.clear()
-        self.attaching.pop(self.attach_key(), None)
-        self.attaching.pop(None, None)
-        if self.active.pop("attaching", None) is not None:
-            self.save()
-        if self.prefs.data.pop("attaching", None) is not None:
-            self.prefs.save()
-        self.tray.show_files([])
+        if not asked:
+            self.entry.clear()
+            self.attaching.pop(self.attach_key(), None)
+            self.attaching.pop(None, None)
+            if self.active.pop("attaching", None) is not None:
+                self.save()
+            if self.prefs.data.pop("attaching", None) is not None:
+                self.prefs.save()
+            self.tray.show_files([])
         self.controls(True)
         self.status("요청 확인 중", "", "busy")
         args = (folder, self.model.currentText() if self.model.currentIndex() else "",
@@ -991,12 +1001,14 @@ class Studio(QWidget):
         def work():
             try:
                 ok = ai.request(*args,self.stop,confirm,**({"files": sent} if sent else {}),
-                                **({"links": links} if links else {}))
+                                **({"links": links} if links else {}), **({"readonly": True} if checking else {}))
             except Exception as exc:
                 self.event.emit(("오류",str(exc)))
                 ok = False
             if ok and advising and self.approved:
-                self.event.emit(("안내", self.install_made(folder)))
+                note = self.install_made(folder, before)
+                if note:  # 스킬이 아니라 자동 작업(스크립트)을 만들었으면 알릴 것이 없다
+                    self.event.emit(("안내", note))
             # 변경 요약의 비교(해시)는 큰 폴더에서 오래 걸려 화면 스레드가 아닌 여기서 한다
             self.event.emit((None, ok, self.change_report() if self.approved else None))
         threading.Thread(target=work,daemon=True).start()

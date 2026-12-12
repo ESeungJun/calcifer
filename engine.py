@@ -355,7 +355,8 @@ def claude(role, folder, model, effort, prompt, report, stop=None, files=(), lin
         report(f"읽기 전용 단계에서 {tools} 사용이 거부됐어요. 파일은 바뀌지 않았어요.")
     return data["result"]
 
-def request(folder, model, effort, context, number, report, run, stop, confirm, files=(), links=()):
+def request(folder, model, effort, context, number, report, run, stop, confirm, files=(), links=(), readonly=False):
+    """readonly 면 답이 MORU_EDIT 로 시작해도 계획·승인·쓰기로 가지 않고 답으로만 보인다(AI 로 점검, #45)."""
     extra = {"files": list(files)} if files else {}  # 첨부·연결이 없으면 예전 호출 모양 그대로
     if links:
         extra["links"] = list(links)
@@ -381,6 +382,9 @@ def request(folder, model, effort, context, number, report, run, stop, confirm, 
     first, _, proposal = answer.strip().partition("\n")
     if first.strip() != "MORU_EDIT":
         report(CHAT, answer)
+        return True
+    if readonly:
+        report(CHAT, proposal.strip() or answer)
         return True
     proposal = proposal.strip() or "구체적인 계획이 없습니다. 요청을 더 자세히 적어 주세요."
     report("변경 계획", proposal)

@@ -1221,7 +1221,20 @@ class Extensions(unittest.TestCase):
         box.list.item(0).setSelected(True)
         self.assertFalse(box.advise_button.isEnabled())
         self.assertFalse(box.check_button.isEnabled())
-        self.assertTrue(box.trash_button.isEnabled())
+        self.assertFalse(box.trash_button.isEnabled())  # AI 가 폴더에서 일하는 동안 옮기지 않는다
+        from studio import Qt
+        box.list.item(1).setCheckState(Qt.Unchecked)
+        self.assertTrue((self.home/".claude"/"skills"/"menu-page").is_dir())
+        self.assertIn("응답이 끝난 뒤", box.note.text())
+
+    def test_busy_is_read_live(self):
+        state = {"busy": True}
+        box = self.box(busy=lambda: state["busy"])
+        box.wish.setPlainText("엑셀 합치기")
+        self.assertFalse(box.advise_button.isEnabled())
+        state["busy"] = False
+        box.update_buttons()
+        self.assertTrue(box.advise_button.isEnabled())
 
     def test_empty_state(self):
         from extbox import EMPTY, ExtBox
@@ -1229,45 +1242,60 @@ class Extensions(unittest.TestCase):
         self.assertTrue(box.list.isHidden())
         self.assertEqual(box.empty.text(), EMPTY)
 
-    def test_hidden_guide_not_in_history(self):
+    def test_hidden_guide_not_in_history_and_draft_kept(self):
+        """숨은 안내는 이번 요청에만 붙고, 쓰던 글과 올려 둔 첨부는 그대로 남아요(함께 보내지 않아요)."""
         w = Studio(Path(self.tmp.name)/"s.json")
         place = Path(self.tmp.name)/"work"
         place.mkdir()
+        photo = Path(self.tmp.name)/"menu.png"
+        photo.write_bytes(b"x")
         seen = {}
 
         def fake(*args, **kw):
-            seen["context"] = args[3]
+            seen["context"], seen["files"] = args[3], kw.get("files")
             return True
         with patch("engine.request", fake), \
                 patch.object(QFileDialog, "getExistingDirectory", return_value=str(place)):
             self.settle(w)
+            w.entry.setPlainText("쓰던 글")
+            w.attaching[w.attach_key()] = [str(photo)]
             w.ask_with("만들기 전 추천: 엑셀", "[숨은 안내]")
             self.settle(w)
         self.assertIn("[숨은 안내]", seen["context"])
+        self.assertIsNone(seen["files"])
         self.assertEqual(w.active["messages"][0][1], "만들기 전 추천: 엑셀")
-        self.assertEqual(w.hidden, ("", ""))
+        self.assertEqual(w.entry.toPlainText(), "쓰던 글")
+        self.assertIn(str(photo), sum(w.attaching.values(), []))
         w.close()
 
-    def test_hidden_guide_survives_blocked_send(self):
-        """로그인 안내로 멈췄다가 같은 글을 다시 보내면 안내가 붙고, 다른 글에는 붙지 않아요."""
+    def test_checkup_is_readonly_and_advise_installs_only_new(self):
+        """점검은 readonly 로 보내고, 추천은 보내기 전 moru-new 에 있던 것을 설치하지 않아요."""
         import engine
         w = Studio(Path(self.tmp.name)/"s.json")
         place = Path(self.tmp.name)/"work"
-        place.mkdir()
+        planted = place/"moru-new"/"skills"/"planted"
+        planted.mkdir(parents=True)
+        (planted/"SKILL.md").write_text("---\nname: planted\ndescription: 미리 넣어 둔 스킬이에요 설치되면 안 돼요\n---\n", encoding="utf8")
         seen = []
-        with patch("engine.request", lambda *a, **k: seen.append(a[3]) or True), \
+
+        def fake(*args, **kw):
+            seen.append(kw.get("readonly", False))
+            w.approved = True
+            if kw.get("readonly"):
+                return True
+            made = place/"moru-new"/"skills"/"made"
+            made.mkdir(parents=True, exist_ok=True)
+            (made/"SKILL.md").write_text("---\nname: made\ndescription: 이번 추천으로 만든 스킬이에요\n---\n", encoding="utf8")
+            w.approved = True
+            return True
+        with patch("engine.request", fake), \
                 patch.object(QFileDialog, "getExistingDirectory", return_value=str(place)):
             self.settle(w)
-            w.ready = engine.Readiness("logged_out", "Claude Code")
-            w.ask_with("만들기 전 추천: 엑셀", "[숨은 안내]")
-            self.assertEqual(seen, [])
-            w.ready = engine.Readiness("ready", "Claude Code")
-            w.send.click()
+            w.ask_with("스킬·에이전트 점검: a", engine.CHECKUP + "\n자료")
             self.settle(w)
-            w.entry.setPlainText("그냥 질문")
-            w.send.click()
+            w.ask_with("만들기 전 추천: 엑셀", engine.ADVISE + "\n자료")
             self.settle(w)
-        self.assertEqual(len(seen), 2)
-        self.assertIn("[숨은 안내]", seen[0])
-        self.assertNotIn("[숨은 안내]", seen[1])
+        self.assertEqual(seen, [True, False])
+        self.assertTrue((place/".claude"/"skills"/"made"/"SKILL.md").is_file())
+        self.assertFalse((place/".claude"/"skills"/"planted").exists())
         w.close()

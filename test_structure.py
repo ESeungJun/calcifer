@@ -32,6 +32,11 @@ class Structure(unittest.TestCase):
                 continue
             self.assertNotIn("subprocess", imports(path), path.name)
 
+    def test_records_only_in_store(self):
+        """S5: 대화 기록 파일(json) 읽기·쓰기는 store.py 한 곳에서만 한다."""
+        for name in ("studio.py", "moru.pyw"):
+            self.assertNotIn("json", imports(ROOT/name), name)
+
 
 if __name__ == "__main__":
     unittest.main()

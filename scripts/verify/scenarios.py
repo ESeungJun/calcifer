@@ -175,14 +175,16 @@ class Run:
         ], ensure_ascii=False), encoding="utf8")
         w = self.open(db)
         w.search.setText("메뉴")
-        shown = [w.list.item(i).text() for i in range(w.list.count()) if not w.list.isRowHidden(i)]
+        shown = [g.child(c).text(0).strip() for g in map(w.chats.topLevelItem, range(w.chats.topLevelItemCount()))
+                 if not g.isHidden() for c in range(g.childCount()) if not g.child(c).isHidden()]
         self.expect("1. 검색", shown == ["가게 메뉴"], ["가게 메뉴"], shown)
         self.shot("1_검색")
         w.search.clear()
-        w.list.setCurrentRow(0)
+        w.focus(0)
         with patch.object(QInputDialog, "getText", return_value=("점심 메뉴", True)):
             w.rename()
-        self.expect("2. 이름 변경", w.list.item(0).text() == "점심 메뉴", "점심 메뉴", w.list.item(0).text())
+        row = w.chats.currentItem().text(0).strip()
+        self.expect("2. 이름 변경", row == "점심 메뉴", "점심 메뉴", row)
         w.copy()
         clip = QApplication.clipboard().text()
         self.expect("3. 답변 복사", clip == "메뉴를 만들었어요.", "메뉴를 만들었어요.", clip)

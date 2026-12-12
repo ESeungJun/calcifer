@@ -3,10 +3,10 @@ import sys
 import threading
 from pathlib import Path
 from PySide6.QtCore import Qt, Signal, QLockFile, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QFont, QIcon, QKeySequence, QShortcut, QTextCursor
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
     QApplication, QWidget, QHBoxLayout, QVBoxLayout, QLabel, QPushButton,
-    QComboBox, QListWidget, QPlainTextEdit, QFrame, QMessageBox, QScrollArea,
+    QComboBox, QTreeWidget, QTreeWidgetItem, QHeaderView, QPlainTextEdit, QFrame, QMessageBox, QScrollArea,
     QFileDialog, QStackedWidget, QInputDialog, QLineEdit, QSizePolicy
 )
 import engine as ai
@@ -214,13 +214,29 @@ class Studio(QWidget):
         self.search.setClearButtonEnabled(True)
         left.addWidget(self.search)
         left.addSpacing(6)
-        label(left, "최근 대화", "section")
-        self.list = QListWidget()
-        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.list.setTextElideMode(Qt.ElideRight)
-        left.addWidget(self.list, 1)
+        label(left, "폴더별 대화", "section")
+        # 폴더 묶음(머리) 아래 대화. 열: 이름 | 대화 수 | 이 폴더로 새 대화(＋)
+        self.chats = QTreeWidget()
+        self.chats.setObjectName("chats")
+        self.chats.setColumnCount(3)
+        self.chats.setHeaderHidden(True)
+        self.chats.setRootIsDecorated(False)
+        self.chats.setIndentation(0)
+        self.chats.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.chats.setTextElideMode(Qt.ElideRight)
+        head = self.chats.header()
+        head.setStretchLastSection(False)
+        head.setSectionResizeMode(0, QHeaderView.Stretch)
+        for col in (1, 2):
+            head.setSectionResizeMode(col, QHeaderView.ResizeToContents)
+        self.collapsed = set()  # 접은 묶음(폴더 경로). 다시 그려도 유지한다
+        left.addWidget(self.chats, 1)
         self.search.textChanged.connect(self.filter)
-        self.list.currentRowChanged.connect(self.select)
+        self.chats.currentItemChanged.connect(self.picked)
+        self.chats.itemClicked.connect(self.group_clicked)
+        # 마우스든 키보드(←·→)든 접고 펴면 표시와 기억을 맞춘다
+        self.chats.itemExpanded.connect(lambda item: self.folded(item, True))
+        self.chats.itemCollapsed.connect(lambda item: self.folded(item, False))
         button(left, "대화 이름 변경", self.rename, "ghost")
         button(left, "자동 작업 안내", self.guide, "ghost")
         return rail
@@ -432,19 +448,102 @@ class Studio(QWidget):
             self.entry.moveCursor(QTextCursor.End)
         self.entry.setFocus()
 
-    def filter(self, query):
+    SESSION = Qt.UserRole  # 대화 줄: self.sessions 의 번호
+    FOLDER = Qt.UserRole + 1  # 묶음 머리: 폴더 경로
+
+    def groups(self):
+        """[(폴더, [대화 번호…])]. 묶음 순서는 그 폴더의 가장 최근 대화 순서(목록 맨 앞이 최근)."""
+        order = {}
         for i, s in enumerate(self.sessions):
-            self.list.setRowHidden(i, query.casefold() not in (s["title"]+" "+s["folder"]).casefold())
+            order.setdefault(s["folder"], []).append(i)
+        return list(order.items())
+
+    def group_text(self, folder, expanded):
+        name = Path(folder).name or folder
+        return ("▾  " if expanded else "▸  ")+name
+
+    def filter(self, query):
+        """묶음은 두고 맞는 대화만 보인다. 맞는 대화가 없는 묶음은 숨긴다."""
+        query = query.casefold()
+        for g in range(self.chats.topLevelItemCount()):
+            group = self.chats.topLevelItem(g)
+            shown = 0
+            for c in range(group.childCount()):
+                s = self.sessions[group.child(c).data(0, self.SESSION)]
+                hide = bool(query) and query not in (s["title"]+" "+s["folder"]).casefold()
+                group.child(c).setHidden(hide)
+                shown += not hide
+            group.setHidden(shown == 0)
+            folder = group.data(0, self.FOLDER)
+            open_ = bool(query) or folder not in self.collapsed
+            self.chats.blockSignals(True)  # 검색 중 펼침은 접은 기억을 바꾸지 않는다
+            group.setExpanded(open_)
+            self.chats.blockSignals(False)
+            group.setText(0, self.group_text(folder, open_))
 
     def refresh(self, index):
         self.search.clear()
-        self.list.blockSignals(True)
-        self.list.clear()
-        for i,s in enumerate(self.sessions):
-            self.list.addItem(s["title"])
-            self.list.item(i).setToolTip(s["folder"])
-        self.list.blockSignals(False)
-        self.list.setCurrentRow(index)
+        self.chats.blockSignals(True)
+        self.chats.clear()
+        muted = QColor(theme.COLOR["text-3"])  # 목록 글자색은 스타일시트로 칸마다 못 단다
+        for folder, members in self.groups():
+            group = QTreeWidgetItem(self.chats)
+            group.setFlags(Qt.ItemIsEnabled)  # 머리는 고를 수 없고 누르면 접고 편다
+            group.setData(0, self.FOLDER, folder)
+            font = group.font(0)
+            font.setWeight(QFont.DemiBold)
+            group.setFont(0, font)
+            group.setToolTip(0, folder)
+            group.setText(1, str(len(members)))
+            group.setForeground(1, muted)
+            group.setText(2, "＋")
+            group.setForeground(2, muted)
+            group.setToolTip(2, "이 폴더로 새 대화")
+            for i in members:
+                item = QTreeWidgetItem(group, ["      "+self.sessions[i]["title"]])
+                item.setData(0, self.SESSION, i)
+                item.setToolTip(0, self.sessions[i]["title"])
+        self.chats.blockSignals(False)
+        self.filter("")
+        self.focus(index)
+
+    def row(self, index):
+        """대화 번호의 목록 줄. 없으면 None."""
+        for g in range(self.chats.topLevelItemCount()):
+            group = self.chats.topLevelItem(g)
+            for c in range(group.childCount()):
+                if group.child(c).data(0, self.SESSION) == index:
+                    return group.child(c)
+        return None
+
+    def focus(self, index):
+        """대화 번호로 목록의 줄을 고른다(접혀 있으면 펼친다)."""
+        item = self.row(index)
+        if item is not None:
+            item.parent().setExpanded(True)
+            self.chats.setCurrentItem(item)
+
+    def folded(self, group, open_):
+        folder = group.data(0, self.FOLDER)
+        if folder is not None:
+            group.setText(0, self.group_text(folder, open_))
+            (self.collapsed.discard if open_ else self.collapsed.add)(folder)
+
+    def picked(self, item, _previous=None):
+        if item is not None and item.data(0, self.SESSION) is not None:
+            self.select(item.data(0, self.SESSION))
+
+    def group_clicked(self, item, column):
+        folder = item.data(0, self.FOLDER)
+        if folder is None or self.busy:
+            return
+        if column == 2:
+            self.start(folder)
+            return
+        item.setExpanded(not item.isExpanded())
+
+    def current_index(self):
+        return self.sessions.index(self.active) if self.active in self.sessions else 0
 
     def save(self):
         try:
@@ -457,9 +556,13 @@ class Studio(QWidget):
     def choose(self):
         path = QFileDialog.getExistingDirectory(self, "작업할 폴더 선택")
         if path:
-            self.sessions.insert(0, dict(folder=path, title="새 대화", messages=[], count=0))
-            self.save()
-            self.refresh(0)
+            self.start(path)
+
+    def start(self, path):
+        """그 폴더로 새 대화를 만들어 맨 앞(최근)에 둔다."""
+        self.sessions.insert(0, dict(folder=path, title="새 대화", messages=[], count=0))
+        self.save()
+        self.refresh(0)
 
     def rename(self):
         if self.active and not self.busy:
@@ -467,7 +570,7 @@ class Studio(QWidget):
             if ok and name.strip():
                 self.active["title"] = name.strip()
                 self.save()
-                self.refresh(self.list.currentRow())
+                self.refresh(self.current_index())
 
     def select(self, i):
         if i < 0:
@@ -515,7 +618,7 @@ class Studio(QWidget):
         self.send.setVisible(not busy)
         self.stop_button.setVisible(busy)
         self.stop_button.setEnabled(busy)
-        for w in (self.list,self.new,self.folder,self.provider,self.model,self.effort,self.send,self.search):
+        for w in (self.chats,self.new,self.folder,self.provider,self.model,self.effort,self.send,self.search):
             w.setEnabled(not busy)
         self.undo.setVisible(not busy and bool(self.last_change()))
 
@@ -544,7 +647,10 @@ class Studio(QWidget):
         messages = session["messages"]
         if not messages:
             session["title"] = text.splitlines()[0][:32]
-            self.list.currentItem().setText(session["title"])
+            item = self.row(self.current_index())  # 지금 고른 줄이 묶음 머리일 수 있다
+            if item is not None:
+                item.setText(0, "      "+session["title"])
+                item.setToolTip(0, session["title"])
         context = "이전 기록\n"+"\n".join(a+" "+b for a,b in messages)[-10000:]+"\n현재 요청\n"+text
         title = "나   ·   "+"   /   ".join(w.currentText() for w in (self.provider,self.model,self.effort))
         messages.append([title,text])

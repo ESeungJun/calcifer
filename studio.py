@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
 import engine as ai
 
 
-APP = "모루"
+APP = "Moru"
 
 
 def database(base=None):

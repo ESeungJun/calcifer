@@ -1,4 +1,4 @@
-# 모루 (Moru)
+# Moru
 
 코딩과 터미널을 처음 접하는 사람을 위한 Windows 및 macOS용 한국어 AI 작업실입니다.
 

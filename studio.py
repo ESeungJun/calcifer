@@ -1,0 +1,569 @@
+import os
+import sys
+import threading
+from pathlib import Path
+from PySide6.QtCore import Qt, Signal, QLockFile, QTimer
+from PySide6.QtGui import QFont, QIcon, QKeySequence, QShortcut, QTextCursor
+from PySide6.QtWidgets import (
+    QApplication, QWidget, QHBoxLayout, QVBoxLayout, QLabel, QPushButton,
+    QComboBox, QListWidget, QPlainTextEdit, QFrame, QMessageBox, QScrollArea,
+    QFileDialog, QStackedWidget, QInputDialog, QLineEdit, QSizePolicy
+)
+import engine as ai
+import theme
+from store import Store
+
+APP = "Moru"
+READY = "파일을 바꾸기 전에 먼저 물어볼게요."
+
+
+def database(base=None):
+    """기록 파일 경로. 예전 이름(MoruStudio) 폴더만 있으면 새 폴더(Moru)로 옮긴다."""
+    if base is None:
+        base = (Path.home()/"Library/Application Support" if sys.platform == "darwin"
+                else Path(os.getenv("LOCALAPPDATA", Path.home())))
+    new, old = base/"Moru", base/"MoruStudio"
+    if old.is_dir() and not new.exists():
+        try:
+            old.rename(new)
+        except OSError:
+            return old/"sessions.json"
+    return new/"sessions.json"
+
+
+def box(parent, horizontal=False, margin=0, gap=8):
+    layout = (QHBoxLayout if horizontal else QVBoxLayout)(parent)
+    layout.setContentsMargins(*([margin]*4))
+    layout.setSpacing(gap)
+    return layout
+
+
+def label(layout, text, name="muted"):
+    widget = QLabel(text)
+    widget.setTextFormat(Qt.PlainText)
+    widget.setObjectName(name)
+    if layout is not None:
+        layout.addWidget(widget)
+    return widget
+
+
+def button(layout, text, callback, name=""):
+    widget = QPushButton(text)
+    widget.setObjectName(name)
+    widget.setCursor(Qt.PointingHandCursor)
+    widget.clicked.connect(lambda: callback())
+    layout.addWidget(widget)
+    return widget
+
+
+def choice(layout, names, hint):
+    widget = QComboBox()
+    widget.addItems(names)
+    widget.setToolTip(hint)
+    widget.setAccessibleName(hint)
+    widget.setCursor(Qt.PointingHandCursor)
+    layout.addWidget(widget)
+    return widget
+
+
+def logo(size):
+    widget = QLabel()
+    widget.setPixmap(QIcon(str(theme.asset("moru.png"))).pixmap(size, size))
+    widget.setFixedSize(size, size)
+    return widget
+
+
+def restyle(widget, **props):
+    """동적 속성을 바꾼 뒤 스타일시트를 다시 적용한다."""
+    for key, value in props.items():
+        widget.setProperty(key, value)
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+def text_block(text, name="body"):
+    widget = label(None, text, name)
+    widget.setWordWrap(True)
+    widget.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    widget.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+    return widget
+
+
+class Thread(QScrollArea):
+    """대화 한 개의 메시지 목록. 내 요청은 오른쪽 말풍선, AI 단계 보고는 카드로 보인다."""
+    REPORTS = {ai.DESIGN, ai.BUILD, ai.CARE, ai.CHECK}
+    ERRORS = {"오류", "요청 확인 실패"}
+
+    def __init__(self):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        inner = QWidget()
+        inner.setObjectName("thread")
+        self.column = box(inner, margin=4, gap=18)
+        self.column.addStretch()
+        self.setWidget(inner)
+
+    def clear(self):
+        while self.column.count() > 1:
+            item = self.column.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+    def add(self, title, body):
+        if title.startswith("나"):
+            widget = self._mine(title, body)
+        elif title in self.REPORTS or title in self.ERRORS or title == "변경 계획":
+            widget = self._report(title, body)
+        else:
+            widget = self._plain(title, body)
+        self.column.insertWidget(self.column.count()-1, widget)
+        QTimer.singleShot(0, lambda: self.verticalScrollBar().setValue(self.verticalScrollBar().maximum()))
+
+    def _mine(self, title, body):
+        holder = QWidget()
+        rows = box(holder, gap=4)
+        line = box(None, True)
+        rows.addLayout(line)
+        line.addStretch(1)
+        bubble = QFrame()
+        bubble.setObjectName("bubble")
+        bubble.setMaximumWidth(560)
+        inside = box(bubble, margin=0)
+        inside.setContentsMargins(14, 10, 14, 10)
+        inside.addWidget(text_block(body))
+        line.addWidget(bubble, 3)
+        setting = title.split("·", 1)[-1].strip().replace("   /   ", ", ")
+        meta = label(rows, setting, "meta")
+        meta.setAlignment(Qt.AlignRight)
+        return holder
+
+    def _report(self, title, body):
+        card = QFrame()
+        card.setObjectName("report")
+        card.setProperty("kind", "plan" if title == "변경 계획" else "error" if title in self.ERRORS else "")
+        inside = box(card, gap=6)
+        inside.setContentsMargins(16, 12, 16, 14)
+        label(inside, title, "role")
+        inside.addWidget(text_block(body))
+        return card
+
+    def _plain(self, title, body):
+        holder = QWidget()
+        rows = box(holder, gap=6)
+        if title != ai.CHAT:
+            label(rows, title, "role")
+        rows.addWidget(text_block(body))
+        return holder
+
+
+class Studio(QWidget):
+    event = Signal(object)
+
+    def __init__(self, db):
+        super().__init__()
+        self.store = Store(db)
+        self.sessions = self.store.sessions
+        self.notice = self.store.notice
+        self.busy = False
+        self.active = None
+        self.setWindowTitle(APP)
+        self.resize(1080, 720)
+        self.setMinimumSize(890, 570)
+        self.setStyleSheet(theme.stylesheet())
+        row = box(self, True, gap=0)
+        row.addWidget(self._sidebar())
+        row.addWidget(self._main(), 1)
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.save)
+        self.entry.textChanged.connect(self.draft)
+        self.provider.currentIndexChanged.connect(self.models)
+        self.models()
+        self.event.connect(self.receive)
+        self.refresh(0)
+
+    def _sidebar(self):
+        rail = QFrame()
+        rail.setObjectName("side")
+        rail.setFixedWidth(236)
+        left = box(rail, gap=10)
+        left.setContentsMargins(14, 18, 14, 14)
+        brand = box(None, True, gap=8)
+        brand.setContentsMargins(6, 0, 0, 6)
+        left.addLayout(brand)
+        brand.addWidget(logo(24))
+        label(brand, APP, "brand")
+        brand.addStretch()
+        self.new = button(left, "+   새 대화", self.choose)
+        self.new.setToolTip("작업할 폴더를 골라 새 대화를 시작해요")
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("대화 검색")
+        self.search.setClearButtonEnabled(True)
+        left.addWidget(self.search)
+        left.addSpacing(6)
+        label(left, "최근 대화", "section")
+        self.list = QListWidget()
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setTextElideMode(Qt.ElideRight)
+        left.addWidget(self.list, 1)
+        self.search.textChanged.connect(self.filter)
+        self.list.currentRowChanged.connect(self.select)
+        button(left, "대화 이름 변경", self.rename, "ghost")
+        button(left, "자동 작업 안내", self.guide, "ghost")
+        return rail
+
+    def _main(self):
+        body = QWidget()
+        main = box(body, gap=10)
+        main.setContentsMargins(28, 18, 28, 16)
+        top = box(None, True, gap=4)
+        main.addLayout(top)
+        self.folder = button(top, "폴더 선택", self.choose, "chip")
+        top.addStretch()
+        button(top, "답변 복사", self.copy, "ghost")
+        button(top, "내보내기", self.export, "ghost")
+        self.pages = QStackedWidget()
+        main.addWidget(self.pages, 1)
+        self.pages.addWidget(self._intro())
+        self.thread = Thread()
+        self.pages.addWidget(self.thread)
+        status = box(None, True, gap=10)
+        status.setContentsMargins(6, 0, 6, 0)
+        main.addLayout(status)
+        self.progress = label(status, READY, "progress")
+        self.detail = label(status, "", "muted")
+        self.detail.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        status.setStretch(1, 1)
+        main.addWidget(self._composer())
+        self.note = label(main, "보낸 내용과 관련 파일은 선택한 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.")
+        self.note.setAlignment(Qt.AlignCenter)
+        return body
+
+    def _intro(self):
+        intro = QWidget()
+        center = box(intro, gap=12)
+        center.addStretch(3)
+        mark = box(None, True)
+        center.addLayout(mark)
+        mark.addStretch()
+        mark.addWidget(logo(56))
+        mark.addStretch()
+        center.addSpacing(6)
+        label(center, "무엇을 만들어 볼까요?", "hero").setAlignment(Qt.AlignCenter)
+        label(center, "하고 싶은 일을 편하게 적어 주세요. 필요한 도구부터 같이 골라 드릴게요.", "lead").setAlignment(Qt.AlignCenter)
+        center.addSpacing(18)
+        picks = box(None, True, gap=10)
+        center.addLayout(picks)
+        picks.addStretch()
+        for title, desc, text in [
+            ("웹사이트 만들기", "가게 메뉴와 위치를 보여 주는 페이지",
+             "작은 카페의 메뉴와 위치를 보여주는 웹사이트를 만들고 싶어. "),
+            ("반복 업무 줄이기", "매주 하는 정리와 정산을 자동으로",
+             "매주 반복하는 업무를 자동화하고 싶어. 어떤 정보가 필요해?"),
+            ("폴더 이해하기", "지금 폴더에 있는 파일이 하는 일 설명",
+             "이 폴더에 있는 파일들이 어떤 역할을 하는지 쉽게 설명해 줘.")]:
+            picks.addWidget(self._card(title, desc, text))
+        picks.addStretch()
+        center.addStretch(4)
+        return intro
+
+    def _card(self, title, desc, text):
+        card = QPushButton()
+        card.setObjectName("card")
+        card.setCursor(Qt.PointingHandCursor)
+        card.setFixedHeight(84)
+        card.setMinimumWidth(150)
+        card.setMaximumWidth(210)
+        card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        card.setAccessibleName(title)
+        card.clicked.connect(lambda: self.suggest(text))
+        inside = box(card, gap=4)
+        inside.setContentsMargins(16, 12, 16, 12)
+        for words, name in ((title, "title"), (desc, "muted")):
+            part = label(inside, words, name)
+            part.setWordWrap(True)
+            part.setAttribute(Qt.WA_TransparentForMouseEvents)
+            part.setStyleSheet("background:transparent")
+        inside.addStretch()
+        return card
+
+    def _composer(self):
+        frame = QFrame()
+        frame.setObjectName("composer")
+        compose = box(frame, gap=6)
+        compose.setContentsMargins(14, 10, 10, 10)
+        self.entry = QPlainTextEdit()
+        self.entry.setFixedHeight(60)
+        self.entry.setPlaceholderText("하고 싶은 일을 적어 주세요")
+        compose.addWidget(self.entry)
+        bar = box(None, True, gap=2)
+        compose.addLayout(bar)
+        self.provider = choice(bar, ["Claude Code", "Codex"], "AI 서비스")
+        self.model = choice(bar, [], "AI 모델")
+        self.model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.model.setMinimumContentsLength(8)
+        self.effort = choice(bar, list(ai.EFFORT), "생각할 시간")
+        bar.addStretch()
+        shortcut = "⌘+Return" if sys.platform == "darwin" else "Ctrl+Enter"
+        self.send = button(bar, "↑", self.submit, "send")
+        self.send.setToolTip(f"보내기 ({shortcut})")
+        self.send.setAccessibleName("보내기")
+        self.stop_button = button(bar, "■", self.cancel, "stop")
+        self.stop_button.setToolTip("중지")
+        self.stop_button.setAccessibleName("중지")
+        self.stop_button.hide()
+        QShortcut(QKeySequence("Ctrl+Return"), self, activated=self.submit)
+        return frame
+
+    def status(self, text, detail="", state=""):
+        self.progress.setText(text)
+        self.detail.setText(detail)
+        self.detail.setToolTip(detail)
+        restyle(self.progress, state=state)
+
+    def models(self):
+        self.model.clear()
+        self.model.addItems(["기본 모델"] + (ai.models() if self.provider.currentIndex() else ["sonnet","opus","haiku"]))
+        self.describe()
+
+    def describe(self):
+        exe = "codex" if self.provider.currentIndex() else "claude"
+        if ai.executable(exe):
+            self.status(READY)
+        else:
+            self.status(self.provider.currentText()+" 실행 파일을 찾지 못했어요.",
+                        "설치한 뒤 앱을 다시 열거나 다른 AI를 고르세요.", "error")
+
+    def draft(self):
+        if self.active:
+            self.active["draft"] = self.entry.toPlainText()
+            self.timer.start(500)
+
+    def cancel(self):
+        self.stop.cancel()
+        self.stop_button.setEnabled(False)
+        self.status("중지하는 중", "이미 시작한 변경은 검토까지 마치고 멈춰요.", "busy")
+
+    def suggest(self, text):
+        if not self.entry.toPlainText().strip():
+            self.entry.setPlainText(text)
+            self.entry.moveCursor(QTextCursor.End)
+        self.entry.setFocus()
+
+    def filter(self, query):
+        for i, s in enumerate(self.sessions):
+            self.list.setRowHidden(i, query.casefold() not in (s["title"]+" "+s["folder"]).casefold())
+
+    def refresh(self, index):
+        self.search.clear()
+        self.list.blockSignals(True)
+        self.list.clear()
+        for i,s in enumerate(self.sessions):
+            self.list.addItem(s["title"])
+            self.list.item(i).setToolTip(s["folder"])
+        self.list.blockSignals(False)
+        self.list.setCurrentRow(index)
+
+    def save(self):
+        try:
+            self.store.save()
+            return True
+        except OSError as exc:
+            QMessageBox.warning(self, "기록 저장 실패", str(exc))
+            return False
+
+    def choose(self):
+        path = QFileDialog.getExistingDirectory(self, "작업할 폴더 선택")
+        if path:
+            self.sessions.insert(0, dict(folder=path, title="새 대화", messages=[], count=0))
+            self.save()
+            self.refresh(0)
+
+    def rename(self):
+        if self.active and not self.busy:
+            name, ok = QInputDialog.getText(self, "대화 이름", "이름", text=self.active["title"])
+            if ok and name.strip():
+                self.active["title"] = name.strip()
+                self.save()
+                self.refresh(self.list.currentRow())
+
+    def select(self, i):
+        if i < 0:
+            return
+        initial = self.entry.toPlainText() if not self.active else ""
+        self.active = self.sessions[i]
+        self.entry.setPlainText(self.active.get("draft", initial))
+        path = self.active["folder"]
+        name = Path(path).name or path
+        self.folder.setText((name if len(name) <= 28 else name[:27]+"…")+"   ▾")
+        self.folder.setToolTip(path+"\n누르면 다른 폴더로 새 대화를 시작해요")
+        self.thread.clear()
+        for msg in self.active["messages"]:
+            self.display(*msg)
+        self.pages.setCurrentIndex(int(bool(self.active["messages"])))
+        self.describe()
+
+    def display(self, title, body):
+        self.pages.setCurrentIndex(1)
+        self.thread.add(title, body)
+
+    def guide(self):
+        QMessageBox.information(self, "자동 작업", "같은 폴더에서 개발 요청 3회마다 유지보수가 추가됩니다.\n\n"+
+                                "\n\n".join(k+"\n"+v for k,v in ai.ROLES.items()))
+
+    def copy(self):
+        if self.active and self.active["messages"]:
+            QApplication.clipboard().setText(self.active["messages"][-1][1])
+            if not self.busy:
+                self.status("마지막 메시지를 복사했어요.", "공유하기 전에 개인정보가 없는지 확인하세요.")
+
+    def export(self):
+        if not self.active or not self.active["messages"]:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "대화 전체 저장 (공유 전 개인정보 확인)", APP+" 대화.txt", "Text (*.txt)")
+        if path:
+            try:
+                Path(path).write_text("\n\n".join(a+"\n"+b for a,b in self.active["messages"]),encoding="utf8")
+            except OSError as exc:
+                QMessageBox.warning(self, "저장 실패", str(exc))
+
+    def controls(self, busy):
+        self.busy = busy
+        self.send.setVisible(not busy)
+        self.stop_button.setVisible(busy)
+        self.stop_button.setEnabled(busy)
+        for w in (self.list,self.new,self.folder,self.provider,self.model,self.effort,self.send,self.search):
+            w.setEnabled(not busy)
+
+    def submit(self):
+        text = self.entry.toPlainText().strip()
+        if not text or self.busy:
+            return
+        if not self.active:
+            self.choose()
+            if not self.active:
+                return
+        session = self.active
+        folder = session["folder"]
+        if not Path(folder).is_dir():
+            QMessageBox.warning(self,"폴더 없음","새 대화에서 폴더를 다시 선택하세요.")
+            return
+        n = 1 + sum(s["count"] for s in self.sessions if s["folder"] == folder)
+        self.stop = ai.Stop()
+        self.decision = threading.Event()
+        self.approved = False
+        self.declined = False
+        messages = session["messages"]
+        if not messages:
+            session["title"] = text.splitlines()[0][:32]
+            self.list.currentItem().setText(session["title"])
+        context = "이전 기록\n"+"\n".join(a+" "+b for a,b in messages)[-10000:]+"\n현재 요청\n"+text
+        title = "나   ·   "+"   /   ".join(w.currentText() for w in (self.provider,self.model,self.effort))
+        messages.append([title,text])
+        self.display(title,text)
+        if not self.save():
+            return
+        self.entry.clear()
+        self.controls(True)
+        self.status("요청 확인 중", "", "busy")
+        args = (folder, self.model.currentText() if self.model.currentIndex() else "",
+                self.effort.currentText(), context, n, lambda *m:self.event.emit(m),
+                ai.invoke if self.provider.currentIndex() else ai.claude)
+
+        def confirm(proposal):
+            self.event.emit(("confirm",proposal,n))
+            self.decision.wait()
+            return self.approved
+
+        def work():
+            try:
+                ok = ai.request(*args,self.stop,confirm)
+            except Exception as exc:
+                self.event.emit(("오류",str(exc)))
+                ok = False
+            self.event.emit((None,ok))
+        threading.Thread(target=work,daemon=True).start()
+
+    def receive(self, msg):
+        if msg[0] == "confirm":
+            try:
+                ask = QMessageBox(self)
+                ask.setWindowTitle("파일 변경 확인")
+                ask.setTextFormat(Qt.PlainText)
+                ask.setText(self.active["folder"]+"\n"+" → ".join(ai.plan(msg[2]))+
+                            "\n\n"+msg[1][:450]+"\n\nAI를 여러 번 호출합니다. 중요한 파일은 먼저 백업하세요.")
+                yes = ask.addButton("변경 시작", QMessageBox.AcceptRole)
+                no = ask.addButton("그대로 두기", QMessageBox.RejectRole)
+                ask.setDefaultButton(no)
+                if not self.stop.stopped.is_set():
+                    ask.exec()
+                if ask.clickedButton() == yes:
+                    self.active["count"] += 1
+                    self.approved = self.save()
+                self.declined = not self.approved
+            finally:
+                self.decision.set()
+        elif msg[0] is None:
+            self.controls(False)
+            if self.stop.stopped.is_set():
+                self.status("중지했어요.", "이미 바뀐 파일은 자동으로 되돌리지 않아요.", "error")
+            elif self.declined:
+                self.status("파일을 바꾸지 않았어요.")
+            elif msg[1]:
+                self.status("응답을 마쳤어요.", "결과를 확인해 주세요.")
+            else:
+                self.status("일부 단계가 실패했어요.", "바뀐 파일과 보고서를 확인해 주세요.", "error")
+        elif len(msg)==1 and not msg[0].startswith("변경"):
+            if ai.CHECK+" 진행 중" in msg[0]:
+                self.stop_button.setEnabled(False)
+            if "진행 중" in msg[0]:
+                self.status(msg[0], "", "busy")
+            else:
+                self.detail.setText(msg[0][:80])
+                self.detail.setToolTip(msg[0])
+        else:
+            pair = msg if len(msg)==2 else ("파일",msg[0])
+            self.active["messages"].append(pair)
+            self.display(*pair)
+            self.save()
+
+    def closeEvent(self,event):
+        if self.timer.isActive():
+            self.save()
+        if self.busy:
+            event.ignore()
+            QMessageBox.information(self,"작업 중","응답이 끝난 뒤 닫아 주세요.")
+
+
+def setup(app):
+    """앱 전체 모양: 기본 스타일, 글꼴, 창 아이콘."""
+    app.setStyle("Fusion")
+    app.setApplicationName(APP)
+    font = QFont()
+    font.setFamilies(theme.FONTS)
+    font.setPixelSize(theme.TYPE["body"][0])
+    app.setFont(font)
+    app.setWindowIcon(QIcon(str(theme.asset("moru.png"))))
+
+
+def main():
+    app = QApplication(sys.argv)
+    setup(app)
+    if "--smoke" in sys.argv:
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as tmp:
+            window = Studio(Path(tmp)/"test.json")
+            window.grab()
+            return 0
+    db = database()
+    db.parent.mkdir(parents=True, exist_ok=True)
+    lock = QLockFile(str(db)+".lock")
+    if not lock.tryLock():
+        QMessageBox.warning(None,APP,"이미 실행 중이거나 기록 폴더를 열 수 없습니다.")
+        return 1
+    window = Studio(db)
+    window.show()
+    if window.notice:
+        QMessageBox.information(window, "대화 기록", window.notice)
+    return app.exec()

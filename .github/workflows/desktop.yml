@@ -1,0 +1,42 @@
+name: Desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - run: python -m PyInstaller --windowed --name "Moru" --icon assets/Moru.icns --add-data "assets:assets" --osx-bundle-identifier io.github.eseungjun.moru moru.pyw
+      - run: |
+          QT_QPA_PLATFORM=offscreen "dist/Moru.app/Contents/MacOS/Moru" --smoke
+          ditto -c -k --keepParent "dist/Moru.app" Moru-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Moru-macOS
+          path: Moru-macOS.zip
+
+  harness:
+    # keel 구현 하네스(docs/RULES.md): 규칙표 · 토큰 · 기능 지도 검사와 그 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/harness/check-rules.sh
+      - run: bash scripts/harness/check-tokens.sh
+      - run: bash scripts/harness/check-map.sh
+      - run: for t in scripts/harness/tests/*.test.sh; do bash "$t" || exit 1; done

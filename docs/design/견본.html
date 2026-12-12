@@ -1,0 +1,144 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>Moru 디자인 견본</title><style>
+:root{--bg:#FFFFFF;--side:#F6F6F4;--hover:#EFEFEC;--sel:#E8E8E4;
+--bubble:#EFEFEC;--border:#E2E2DE;--border2:#D3D3CE;--t1:#1C1C1B;--t2:#6B6B66;
+--t3:#8C8C86;--primary:#1C1C1B;--primary2:#2F2F2D;--pdis:#D3D3CE;
+--accent:#F26B3A;--accentt:#B4441A;--soft:#FDF1EC;--danger:#C2362B;--on:#FFFFFF}
+*{box-sizing:border-box} body{margin:0;font-family:'Pretendard','Apple SD Gothic Neo','SF Pro Text','Segoe UI','Malgun Gothic',sans-serif;color:var(--t1);
+background:var(--bg);word-break:keep-all;font-size:14px}
+main{max-width:1080px;margin:0 auto;padding:40px 28px 80px} h1{font-size:26px;letter-spacing:-.5px;margin:0 0 6px}
+h2{margin:56px 0 8px;font-size:20px;border-top:1px solid var(--border);padding-top:28px} h3{font-size:15px;margin:28px 0 10px;color:var(--t2)}
+p.lead{color:var(--t2);margin:0} nav a{color:var(--t2);margin-right:16px} code{font-size:12px;color:var(--t2)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+figure{margin:0;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+figure i{display:block;height:56px;border-bottom:1px solid var(--border)} figcaption{padding:8px 10px;display:grid;gap:2px}
+figcaption small{color:var(--t3);font-size:11px} table{border-collapse:collapse;width:100%}
+td{border-bottom:1px solid var(--border);padding:10px 8px;vertical-align:middle} td:first-child{width:110px} td:nth-child(2){width:110px;color:var(--t2)}
+.row{display:flex;align-items:center;gap:14px;margin:8px 0} .row code{width:60px} .row span{width:50px;color:var(--t2)}
+.bar{display:inline-block;background:var(--sel);border:1px solid var(--border2)}
+.comp{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:18px;border:1px solid var(--border);border-radius:12px;margin-bottom:10px}
+.comp>em{width:100%;font-style:normal;color:var(--t3);font-size:12px}
+.btn{font:inherit;font-size:13px;font-weight:500;padding:7px 12px;border-radius:8px;border:1px solid var(--border);background:var(--bg);color:var(--t1)}
+.btn.hover{background:var(--hover)} .btn.press{background:var(--sel)} .btn.dis{color:var(--t3)}
+.ghost{border-color:transparent;background:transparent;color:var(--t2)} .ghost.hover{background:var(--hover);color:var(--t1)}
+.chip{border-radius:16px;padding:6px 14px}
+.send{width:34px;height:34px;border-radius:17px;border:0;background:var(--primary);color:var(--on);font-weight:700;font-size:16px}
+.send.hover{background:var(--primary2)} .send.dis{background:var(--pdis)}
+.combo{color:var(--t2);font-size:13px;padding:5px 9px;border-radius:8px} .combo.hover{background:var(--hover);color:var(--t1)}
+.combo::after{content:"⌄";margin-left:10px;color:var(--t3)}
+.input{border:1px solid var(--border);border-radius:8px;padding:7px 10px;color:var(--t3);width:200px} .input.focus{border-color:var(--border2);color:var(--t1)}
+.card{width:204px;height:84px;border:1px solid var(--border);border-radius:12px;padding:12px 16px} .card b{display:block;font-size:15px;font-weight:600;margin-bottom:4px}
+.card small{color:var(--t3);font-size:12px} .card.hover{background:var(--hover);border-color:var(--border2)}
+.item{width:208px;padding:8px 10px;border-radius:8px;background:var(--side)} .item.hover{background:var(--hover)} .item.sel{background:var(--sel)}
+.bubble{background:var(--bubble);border-radius:16px;padding:10px 14px;max-width:420px}
+.meta{color:var(--t3);font-size:12px;text-align:right;max-width:420px}
+.report{border:1px solid var(--border);border-radius:12px;padding:12px 16px;width:420px} .report b{display:block;color:var(--t2);font-size:13px;font-weight:500;margin-bottom:6px}
+.report.plan{border-color:var(--accent);background:var(--soft)} .report.error{border-color:var(--danger)}
+.status{font-size:12px;color:var(--t2)} .status.busy{color:var(--accentt)} .status.error{color:var(--danger)}
+.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px} .shots img{width:100%;border:1px solid var(--border);border-radius:12px;cursor:zoom-in}
+.shots p{color:var(--t2);font-size:13px;margin:6px 2px 0}
+</style></head><body>
+<main>
+<h1>Moru 디자인 견본</h1>
+<p class="lead">theme.py 토큰을 그대로 읽어 만든 페이지예요. 값을 바꾸려면 theme.py → 이 견본(build_swatch.py) → DESIGN_SYSTEM.md 순서로 함께 고쳐요.</p>
+<nav><a href="#foundations">Foundations</a><a href="#components">Components</a><a href="#screens">Screens</a></nav>
+
+<h2 id="foundations">1. Foundations</h2>
+<h3>원시 팔레트</h3><div class="grid"><figure><i style="background:#FFFFFF"></i><figcaption><b>white</b><code>#FFFFFF</code></figcaption></figure><figure><i style="background:#FAFAF9"></i><figcaption><b>gray-25</b><code>#FAFAF9</code></figcaption></figure><figure><i style="background:#F6F6F4"></i><figcaption><b>gray-50</b><code>#F6F6F4</code></figcaption></figure><figure><i style="background:#EFEFEC"></i><figcaption><b>gray-100</b><code>#EFEFEC</code></figcaption></figure><figure><i style="background:#E8E8E4"></i><figcaption><b>gray-150</b><code>#E8E8E4</code></figcaption></figure><figure><i style="background:#E2E2DE"></i><figcaption><b>gray-200</b><code>#E2E2DE</code></figcaption></figure><figure><i style="background:#D3D3CE"></i><figcaption><b>gray-300</b><code>#D3D3CE</code></figcaption></figure><figure><i style="background:#8C8C86"></i><figcaption><b>gray-500</b><code>#8C8C86</code></figcaption></figure><figure><i style="background:#6B6B66"></i><figcaption><b>gray-600</b><code>#6B6B66</code></figcaption></figure><figure><i style="background:#2F2F2D"></i><figcaption><b>gray-800</b><code>#2F2F2D</code></figcaption></figure><figure><i style="background:#1C1C1B"></i><figcaption><b>gray-900</b><code>#1C1C1B</code></figcaption></figure><figure><i style="background:#F26B3A"></i><figcaption><b>ember-500</b><code>#F26B3A</code></figcaption></figure><figure><i style="background:#D9541F"></i><figcaption><b>ember-600</b><code>#D9541F</code></figcaption></figure><figure><i style="background:#B4441A"></i><figcaption><b>ember-700</b><code>#B4441A</code></figcaption></figure><figure><i style="background:#FDF1EC"></i><figcaption><b>ember-50</b><code>#FDF1EC</code></figcaption></figure><figure><i style="background:#C2362B"></i><figcaption><b>red-600</b><code>#C2362B</code></figcaption></figure><figure><i style="background:#2F7D4F"></i><figcaption><b>green-600</b><code>#2F7D4F</code></figcaption></figure></div>
+<h3>의미 토큰 (화면 코드는 이 이름만 써요)</h3><div class="grid"><figure><i style="background:#FFFFFF"></i><figcaption><b>bg</b><code>#FFFFFF</code><small>white</small></figcaption></figure><figure><i style="background:#F6F6F4"></i><figcaption><b>sidebar</b><code>#F6F6F4</code><small>gray-50</small></figcaption></figure><figure><i style="background:#FFFFFF"></i><figcaption><b>surface</b><code>#FFFFFF</code><small>white</small></figcaption></figure><figure><i style="background:#EFEFEC"></i><figcaption><b>surface-hover</b><code>#EFEFEC</code><small>gray-100</small></figcaption></figure><figure><i style="background:#E8E8E4"></i><figcaption><b>surface-selected</b><code>#E8E8E4</code><small>gray-150</small></figcaption></figure><figure><i style="background:#EFEFEC"></i><figcaption><b>bubble</b><code>#EFEFEC</code><small>gray-100</small></figcaption></figure><figure><i style="background:#E2E2DE"></i><figcaption><b>border</b><code>#E2E2DE</code><small>gray-200</small></figcaption></figure><figure><i style="background:#D3D3CE"></i><figcaption><b>border-strong</b><code>#D3D3CE</code><small>gray-300</small></figcaption></figure><figure><i style="background:#1C1C1B"></i><figcaption><b>text-1</b><code>#1C1C1B</code><small>gray-900</small></figcaption></figure><figure><i style="background:#6B6B66"></i><figcaption><b>text-2</b><code>#6B6B66</code><small>gray-600</small></figcaption></figure><figure><i style="background:#8C8C86"></i><figcaption><b>text-3</b><code>#8C8C86</code><small>gray-500</small></figcaption></figure><figure><i style="background:#FFFFFF"></i><figcaption><b>text-on-primary</b><code>#FFFFFF</code><small>white</small></figcaption></figure><figure><i style="background:#1C1C1B"></i><figcaption><b>primary</b><code>#1C1C1B</code><small>gray-900</small></figcaption></figure><figure><i style="background:#2F2F2D"></i><figcaption><b>primary-hover</b><code>#2F2F2D</code><small>gray-800</small></figcaption></figure><figure><i style="background:#D3D3CE"></i><figcaption><b>primary-disabled</b><code>#D3D3CE</code><small>gray-300</small></figcaption></figure><figure><i style="background:#F26B3A"></i><figcaption><b>accent</b><code>#F26B3A</code><small>ember-500</small></figcaption></figure><figure><i style="background:#B4441A"></i><figcaption><b>accent-text</b><code>#B4441A</code><small>ember-700</small></figcaption></figure><figure><i style="background:#FDF1EC"></i><figcaption><b>accent-soft</b><code>#FDF1EC</code><small>ember-50</small></figcaption></figure><figure><i style="background:#C2362B"></i><figcaption><b>danger</b><code>#C2362B</code><small>red-600</small></figcaption></figure><figure><i style="background:#2F7D4F"></i><figcaption><b>success</b><code>#2F7D4F</code><small>green-600</small></figcaption></figure><figure><i style="background:#FDF1EC"></i><figcaption><b>selection</b><code>#FDF1EC</code><small>ember-50</small></figcaption></figure></div>
+<h3>글자</h3><table><tr><td><code>hero</code></td><td>26px / 700</td><td style="font-size:26px;font-weight:700">무엇을 만들어 볼까요? Moru</td></tr><tr><td><code>title</code></td><td>15px / 600</td><td style="font-size:15px;font-weight:600">무엇을 만들어 볼까요? Moru</td></tr><tr><td><code>brand</code></td><td>16px / 700</td><td style="font-size:16px;font-weight:700">무엇을 만들어 볼까요? Moru</td></tr><tr><td><code>body</code></td><td>14px / 400</td><td style="font-size:14px;font-weight:400">무엇을 만들어 볼까요? Moru</td></tr><tr><td><code>label</code></td><td>13px / 500</td><td style="font-size:13px;font-weight:500">무엇을 만들어 볼까요? Moru</td></tr><tr><td><code>caption</code></td><td>12px / 400</td><td style="font-size:12px;font-weight:400">무엇을 만들어 볼까요? Moru</td></tr></table>
+<h3>간격</h3><div class="row"><code>xs</code><span>4px</span><i class="bar" style="width:16px;height:12px"></i></div><div class="row"><code>sm</code><span>8px</span><i class="bar" style="width:32px;height:12px"></i></div><div class="row"><code>md</code><span>12px</span><i class="bar" style="width:48px;height:12px"></i></div><div class="row"><code>lg</code><span>16px</span><i class="bar" style="width:64px;height:12px"></i></div><div class="row"><code>xl</code><span>24px</span><i class="bar" style="width:96px;height:12px"></i></div><div class="row"><code>2xl</code><span>32px</span><i class="bar" style="width:128px;height:12px"></i></div>
+<h3>모서리</h3><div class="row"><code>sm</code><span>6px</span><i class="bar" style="width:56px;height:32px;border-radius:6px"></i></div><div class="row"><code>md</code><span>8px</span><i class="bar" style="width:56px;height:32px;border-radius:8px"></i></div><div class="row"><code>lg</code><span>12px</span><i class="bar" style="width:56px;height:32px;border-radius:12px"></i></div><div class="row"><code>xl</code><span>16px</span><i class="bar" style="width:56px;height:32px;border-radius:16px"></i></div><div class="row"><code>pill</code><span>16px</span><i class="bar" style="width:56px;height:32px;border-radius:16px"></i></div>
+
+<h2 id="components">2. Components</h2>
+<div class="comp"><em>버튼 (기본 · 호버 · 눌림 · 비활성)</em><button class="btn">+   새 대화</button><button class="btn hover">+   새 대화</button><button class="btn press">+   새 대화</button><button class="btn dis">+   새 대화</button></div>
+<div class="comp"><em>고스트 버튼 (기본 · 호버)</em><button class="btn ghost">답변 복사</button><button class="btn ghost hover">답변 복사</button></div>
+<div class="comp"><em>폴더 칩</em><button class="btn chip">카페-메뉴판   ▾</button><button class="btn chip hover">카페-메뉴판   ▾</button></div>
+<div class="comp"><em>보내기·중지 (기본 · 호버 · 비활성)</em><button class="send">↑</button><button class="send hover">↑</button><button class="send dis">↑</button><button class="send">■</button></div>
+<div class="comp"><em>선택 상자 (기본 · 호버)</em><span class="combo">Claude Code</span><span class="combo hover">기본 모델</span><span class="combo">자동</span></div>
+<div class="comp"><em>입력 (기본 · 포커스)</em><span class="input">대화 검색</span><span class="input focus">카페</span></div>
+<div class="comp"><em>추천 카드 (기본 · 호버)</em><div class="card"><b>웹사이트 만들기</b><small>가게 메뉴와 위치를 보여 주는 페이지</small></div><div class="card hover"><b>반복 업무 줄이기</b><small>매주 하는 정리와 정산을 자동으로</small></div></div>
+<div class="comp"><em>대화 목록 행 (기본 · 호버 · 선택)</em><div class="item">카페 메뉴판 웹페이지</div><div class="item hover">매주 정산 자동화</div><div class="item sel">폴더 설명 듣기</div></div>
+<div class="comp" style="display:block"><em>대화: 내 요청 말풍선 + 설정</em><div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><div class="bubble">동네 카페 메뉴판을 웹페이지로 만들고 싶어.</div><div class="meta">Claude Code, 기본 모델, 자동</div></div></div>
+<div class="comp"><em>보고 카드 (단계 보고 · 변경 계획 · 오류)</em><div class="report"><b>보안 검토</b>입력 검증: 확인. 비밀 값 노출 없음.</div><div class="report plan"><b>변경 계획</b>index.html 과 style.css 두 파일을 새로 만들어요.</div><div class="report error"><b>오류</b>로그인과 모델 설정을 확인하세요.</div></div>
+<div class="comp"><em>진행 줄 (대기 · 진행 · 오류)</em><span class="status">파일을 바꾸기 전에 먼저 물어볼게요.</span><span class="status busy">2/3  구현 진행 중</span><span class="status error">일부 단계가 실패했어요.</span></div>
+
+<h2 id="screens">3. Screens</h2>
+<div class="shots"><div><img class="zm-t" src="screens/화면_1_첫화면.png" alt="첫 화면(1080×720, 대화 없음)"><p>첫 화면(1080×720, 대화 없음)</p></div><div><img class="zm-t" src="screens/화면_2_대화중.png" alt="대화 중: 내 요청 말풍선, 답변, 변경 계획 카드, 진행 줄"><p>대화 중: 내 요청 말풍선, 답변, 변경 계획 카드, 진행 줄</p></div><div><img class="zm-t" src="screens/화면_3_작은창.png" alt="가장 작은 창(890×570), 긴 폴더 이름, 초안 입력"><p>가장 작은 창(890×570), 긴 폴더 이름, 초안 입력</p></div></div>
+</main><!-- 크게 보기: class="zm-t" 가 붙은 이미지(또는 이미지를 감싼 상자)를 누르면 화면 가득 연다. 링크 안의 이미지와 숨긴 이미지는 빼고 링크를 따른다.
+     한 번 더 누르면 원래 픽셀 크기(스크롤), ←/→ 로 페이지의 다른 이미지, Esc·바깥 누르기로 닫기.
+     before-after compare.py · report-hub add.py · docs-html build.mjs 가 이 파일을 페이지에 그대로 넣는다. -->
+<style>
+.zm-t{cursor:zoom-in}
+a .zm-t{cursor:pointer}
+.zm-t:focus-visible{outline:3px solid #3b82f6;outline-offset:3px}
+.zm{position:fixed;inset:0;z-index:2147483000;background:rgba(10,10,12,.97);display:flex;flex-direction:column}
+.zm[hidden]{display:none}
+.zm-bar{display:flex;gap:8px;align-items:center;padding:10px 14px;color:#f5f5f5;font:14px/1.4 system-ui,-apple-system,sans-serif}
+.zm-bar b{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zm-bar span{opacity:.7;font-variant-numeric:tabular-nums}
+.zm-bar button{background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:8px;min-height:36px;padding:6px 12px;font:inherit;cursor:pointer}
+.zm-bar button:hover{background:rgba(255,255,255,.24)}
+.zm-bar button:focus-visible{outline:2px solid #fff}
+.zm-bar button[disabled]{opacity:.35;cursor:default}
+.zm-v{flex:1;overflow:auto;display:flex;padding:0 14px 14px}
+.zm-v>.zm-c{margin:auto;flex:none;cursor:zoom-in;position:relative;max-width:100%}
+.zm-v.real>.zm-c{max-width:none!important}
+.zm-v.real>.zm-c{cursor:zoom-out}
+.zm-c img{display:block;width:100%!important;height:auto!important;max-width:none!important;max-height:none!important}
+img.zm-c{display:block;height:auto!important;max-height:none!important;border-radius:0}
+</style>
+<script>
+(function(){
+  var list=[],cur=-1,box,view,title,count,prev,next,mode,back;
+  function img(t){return t.tagName==='IMG'?t:t.querySelector('img')}
+  function label(t){var i=img(t);return t.getAttribute('data-zoom-label')||(i&&i.alt)||'이미지'}
+  function size(){
+    var c=view.firstChild,i=c&&img(c);if(!i)return;
+    var nw=i.naturalWidth||i.width,nh=i.naturalHeight||i.height;if(!nw||!nh)return;
+    if(view.classList.contains('real')){c.style.width=nw+'px';return}
+    var w=view.clientWidth-28,h=view.clientHeight-14;
+    c.style.width=Math.max(1,Math.min(w,h*nw/nh,nw*3))+'px';
+  }
+  function show(k){
+    cur=(k+list.length)%list.length;var t=list[cur],c=t.cloneNode(true);
+    c.classList.remove('zm-t');c.classList.add('zm-c');c.removeAttribute('tabindex');c.removeAttribute('role');c.removeAttribute('title');
+    c.style.cssText='';c.querySelectorAll('img').forEach(function(x){x.removeAttribute('loading')});if(c.tagName==='IMG')c.removeAttribute('loading');view.classList.remove('real');view.replaceChildren(c);
+    title.textContent=label(t);count.textContent=(cur+1)+' / '+list.length;
+    prev.disabled=next.disabled=list.length<2;mode.textContent='원래 크기';
+    var i=img(c);if(i&&!i.complete)i.addEventListener('load',size,{once:true});
+    size();view.scrollTo(0,0);
+  }
+  function open(t){
+    back=t;list=[].slice.call(document.querySelectorAll('.zm-t')).filter(function(x){return x.getClientRects().length&&!x.closest('a')});
+    box.hidden=false;document.documentElement.style.overflow='hidden';show(list.indexOf(t));mode.focus();
+  }
+  function close(){box.hidden=true;view.replaceChildren();document.documentElement.style.overflow='';if(back)back.focus()}
+  function toggle(){var r=view.classList.toggle('real');mode.textContent=r?'화면에 맞추기':'원래 크기';size()}
+  function btn(text,fn){var b=document.createElement('button');b.type='button';b.textContent=text;b.addEventListener('click',fn);return b}
+  function init(){
+    box=document.createElement('div');box.className='zm';box.hidden=true;box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','크게 보기');
+    var bar=document.createElement('div');bar.className='zm-bar';
+    title=document.createElement('b');count=document.createElement('span');
+    prev=btn('← 이전',function(){show(cur-1)});next=btn('다음 →',function(){show(cur+1)});mode=btn('원래 크기',toggle);
+    bar.append(title,count,prev,next,mode,btn('닫기 ✕',close));
+    view=document.createElement('div');view.className='zm-v';
+    view.addEventListener('click',function(e){if(e.target===view)close();else toggle()});
+    box.append(bar,view);document.body.append(box);
+    document.querySelectorAll('.zm-t').forEach(function(t){
+      if(t.closest('a'))return;
+      t.tabIndex=0;t.setAttribute('role','button');t.title='눌러서 크게 보기';
+      t.addEventListener('click',function(e){e.preventDefault();open(t)});
+      t.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();open(t)}});
+    });
+    document.addEventListener('keydown',function(e){
+      if(box.hidden)return;
+      if(e.key==='Escape')close();else if(e.key==='ArrowLeft')show(cur-1);else if(e.key==='ArrowRight')show(cur+1);
+      else if(e.key==='Tab'){var f=[].slice.call(bar.querySelectorAll('button:not([disabled])'));var a=f.indexOf(document.activeElement);
+        if(a<0){e.preventDefault();f[0].focus()}else if(e.shiftKey&&a===0){e.preventDefault();f[f.length-1].focus()}else if(!e.shiftKey&&a===f.length-1){e.preventDefault();f[0].focus()}}
+    });
+    window.addEventListener('resize',function(){if(!box.hidden)size()});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();
+</script>
+</body></html>

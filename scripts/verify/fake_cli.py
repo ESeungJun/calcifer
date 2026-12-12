@@ -1,0 +1,48 @@
+"""시나리오 확인용 가짜 `claude` 명령. 진짜 AI 를 부르지 않는다(유료 호출 없음).
+
+scenarios.py 가 `claude` 라는 이름의 실행 파일로 감싸 PATH 맨 앞에 둔다. 흉내 내는 것:
+- `claude auth status`: FAKE_STATE 폴더에 logged_in 파일이 있으면 0, 없으면 1 로 끝난다.
+- `claude -p ... --output-format json`: 표준 입력의 프롬프트를 보고 engine.claude 가 읽는 JSON 을 낸다.
+  - 질문 단계(답변 역할): 요청에 "만들어"가 있으면 MORU_EDIT 계획, 아니면 바로 답.
+  - 쓰는 단계(--tools 에 Edit): 작업 폴더에 index.html 을 만든다.
+  - 요청에 "천천히"가 있으면 질문 단계 뒤 단계마다 오래 걸린다(중지 시험용).
+- FAKE_BREAK=1 이면 변경 요청에도 계획 없이 답만 한다(흐름이 깨졌을 때 스크립트가 실패하는지 보는 용도).
+"""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+ASK_ROLE = "명시적으로 파일 생성이나 변경을 요청했다면"  # engine.ROLES[CHAT] 의 일부
+
+
+def main(args):
+    state = Path(os.environ["FAKE_STATE"])
+    if args[:2] == ["auth", "status"]:
+        return 0 if (state/"logged_in").exists() else 1
+    if "-p" not in args:
+        print("가짜 claude: 지원하지 않는 명령", args, file=sys.stderr)
+        return 2
+    prompt = sys.stdin.read()
+    request = prompt.rpartition("현재 요청\n")[2]
+    tools = args[args.index("--tools")+1] if "--tools" in args else ""
+    if ASK_ROLE in prompt:
+        if "만들어" in request and os.environ.get("FAKE_BREAK") != "1":
+            result = "MORU_EDIT\nindex.html 하나를 만들어 가게 메뉴를 보여 줄게요."
+        else:
+            result = "지금 폴더에는 아직 파일이 없어요. 만들고 싶은 것을 알려 주세요."
+    else:
+        if "천천히" in request:
+            time.sleep(60)
+        if "Edit" in tools:
+            Path("index.html").write_text("<h1>가게 메뉴</h1>\n", encoding="utf8")
+            result = "index.html 을 만들었어요."
+        else:
+            result = "확인했어요. 바꿀 것은 없어요."
+    print(json.dumps({"result": result, "is_error": False}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

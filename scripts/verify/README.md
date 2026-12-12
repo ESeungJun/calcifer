@@ -13,7 +13,13 @@
 - 이 저장소 `docs/도구.md` 의 화면 확인 칸에 정한 것을 쓴다.
 - 정한 것이 없을 때의 기본: 웹은 브라우저 자동화(예: Playwright), 모바일 기기·에뮬레이터는 `adb`(설치·실행·`uiautomator dump`·`screencap`), 데스크톱은 OS 스크린샷
 
-돌리기: `bash scripts/verify/F1-search.sh <캡처 폴더>` · 전부:
+이 저장소(Moru, 데스크톱 앱)
+- 기능 하나씩이 아니라 시나리오 단위로 둬요. `scenarios.py` 하나가 `docs/시나리오.md` 의 SC 를 실제 창으로 돌리고, 기능지도의 확인 칸은 그 기능이 나오는 시나리오의 이 스크립트를 가리켜요.
+- 실행: `python scripts/verify/scenarios.py [캡처 폴더] [--only SC-02]`. 가짜 `claude`(`fake_cli.py`)를 써서 유료 호출이 없고 CI(mac)에서도 돌아요.
+- 시나리오를 더하면 `docs/시나리오.md` 표 → `scenarios.py` 의 `SCENARIOS` → 기능지도 칸 순서로 같이 고쳐요.
+- 흐름이 깨졌을 때 실패하는지 보려면 `FAKE_BREAK=1` 로 돌려요(SC-02 가 실패해야 정상).
+
+다른 저장소 기본 꼴: `bash scripts/verify/F1-search.sh <캡처 폴더>` · 전부:
 
 ```bash
 out=.work/verify; mkdir -p "$out"

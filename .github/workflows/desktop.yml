@@ -19,6 +19,10 @@ jobs:
       - run: python -m unittest
         env:
           QT_QPA_PLATFORM: offscreen
+      - name: 시나리오(docs/시나리오.md, 가짜 CLI)
+        run: python scripts/verify/scenarios.py
+        env:
+          QT_QPA_PLATFORM: offscreen
       - run: python -m PyInstaller --windowed --name "Moru" --icon assets/Moru.icns --add-data "assets:assets" --osx-bundle-identifier io.github.eseungjun.moru moru.pyw
       - run: |
           QT_QPA_PLATFORM=offscreen "dist/Moru.app/Contents/MacOS/Moru" --smoke

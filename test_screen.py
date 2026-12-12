@@ -67,3 +67,30 @@ class Thread(unittest.TestCase):
         view.clear()
         app.processEvents()
         self.assertEqual(view.column.count(), 1)
+
+
+class Notice(unittest.TestCase):
+    def test_notice_blocks_send(self):
+        """안내 띠: 로그인이 필요하면 띠가 보이고 보내기를 눌러도 요청이 시작되지 않는다."""
+        import engine
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(engine, "readiness", return_value=engine.Readiness("logged_out", "Claude Code")):
+            w = Studio(Path(tmp)/"t.json")
+            for _ in range(50):
+                app.processEvents()
+                if w.ready:
+                    break
+                import time; time.sleep(0.02)
+            self.assertEqual(w.ready.state, "logged_out")
+            self.assertFalse(w.notice_box.isHidden())
+            self.assertEqual(w.notice_code.text(), "claude auth login")
+            w.entry.setPlainText("안녕")
+            with patch.object(QFileDialog, "getExistingDirectory", return_value=tmp) as pick:
+                w.submit()
+                pick.assert_not_called()
+            self.assertFalse(w.busy)
+            w.ready = engine.Readiness("ready", "Claude Code")
+            w.describe()
+            self.assertTrue(w.notice_box.isHidden())
+            w.close()

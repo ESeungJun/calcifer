@@ -81,6 +81,8 @@ td{{border-bottom:1px solid var(--border);padding:10px 8px;vertical-align:middle
 .report{{border:1px solid var(--border);border-radius:{R['lg']}px;padding:12px 16px;width:420px}} .report b{{display:block;color:var(--t2);font-size:13px;font-weight:500;margin-bottom:6px}}
 .report.plan{{border-color:var(--accent);background:var(--soft)}} .report.error{{border-color:var(--danger)}}
 .status{{font-size:12px;color:var(--t2)}} .status.busy{{color:var(--accentt)}} .status.error{{color:var(--danger)}}
+.notice{{background:var(--soft);border:1px solid var(--accent);border-radius:{R['lg']}px;padding:12px 16px;display:grid;gap:6px;max-width:640px}}
+.notice b{{font-size:15px;font-weight:600}} .notice span{{color:var(--t2)}} .cmd{{font-family:Menlo,Consolas,monospace;font-size:13px;color:var(--t1);background:var(--bg);border:1px solid var(--border);border-radius:{R['sm']}px;padding:6px 10px}}
 .shots{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}} .shots img{{width:100%;border:1px solid var(--border);border-radius:{R['lg']}px;cursor:zoom-in}}
 .shots p{{color:var(--t2);font-size:13px;margin:6px 2px 0}}
 """
@@ -111,6 +113,7 @@ td{{border-bottom:1px solid var(--border);padding:10px 8px;vertical-align:middle
 <div class="comp"><em>대화 목록 행 (기본 · 호버 · 선택)</em><div class="item">카페 메뉴판 웹페이지</div><div class="item hover">매주 정산 자동화</div><div class="item sel">폴더 설명 듣기</div></div>
 <div class="comp" style="display:block"><em>대화: 내 요청 말풍선 + 설정</em><div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><div class="bubble">동네 카페 메뉴판을 웹페이지로 만들고 싶어.</div><div class="meta">Claude Code, 기본 모델, 자동</div></div></div>
 <div class="comp"><em>보고 카드 (단계 보고 · 변경 계획 · 오류)</em><div class="report"><b>보안 검토</b>입력 검증: 확인. 비밀 값 노출 없음.</div><div class="report plan"><b>변경 계획</b>index.html 과 style.css 두 파일을 새로 만들어요.</div><div class="report error"><b>오류</b>로그인과 모델 설정을 확인하세요.</div></div>
+<div class="comp" style="display:block"><em>안내 띠 (로그인 필요)</em><div class="notice"><b>Claude Code에 로그인이 필요해요</b><span>터미널을 열어 아래 명령을 붙여 넣고 Enter를 눌러 주세요.<br>브라우저에서 로그인을 마치면 '다시 확인'을 눌러 주세요.</span><code class="cmd">claude auth login</code><div><button class="btn">명령 복사</button> <button class="btn">터미널 여는 법</button> <button class="btn">다시 확인</button></div></div></div>
 <div class="comp"><em>진행 줄 (대기 · 진행 · 오류)</em><span class="status">파일을 바꾸기 전에 먼저 물어볼게요.</span><span class="status busy">2/3  구현 진행 중</span><span class="status error">일부 단계가 실패했어요.</span></div>
 
 <h2 id="screens">3. Screens</h2>

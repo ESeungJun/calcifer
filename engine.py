@@ -77,9 +77,14 @@ class Watchdog:
 def executable(name):
     if sys.platform == "win32":
         return shutil.which(name + ".exe")
-    roots = [Path.home()/".local/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"),
-             Path.home()/".npm-global/bin", Path.home()/".volta/bin"]
-    roots.extend(sorted((Path.home()/".nvm/versions/node").glob("*/bin"), reverse=True))
+    # Finder 로 연 앱은 셸 설정의 PATH 를 받지 못한다. 흔한 설치 위치를 직접 더 본다
+    home = Path.home()
+    roots = [home/".local/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"),
+             home/".npm-global/bin", home/".volta/bin",
+             home/".local/share/fnm/aliases/default/bin",
+             home/"Library/Application Support/fnm/aliases/default/bin",
+             home/".local/share/mise/shims", home/".asdf/shims", home/".nodenv/shims"]
+    roots.extend(sorted((home/".nvm/versions/node").glob("*/bin"), reverse=True))
     return shutil.which(name, path=os.pathsep.join([os.environ.get("PATH", ""), *map(str, roots)]))
 
 
@@ -87,6 +92,87 @@ def environment(exe):
     env = os.environ.copy()
     env["PATH"] = os.path.dirname(exe) + os.pathsep + env.get("PATH", "")
     return env
+
+
+class Service:
+    """화면에 고를 수 있는 AI 서비스 하나. 안내 글은 비개발자가 그대로 따라 할 수 있게 쓴다."""
+
+    def __init__(self, name, exe, status_args, login, guide):
+        self.name, self.exe, self.status_args, self.login, self.guide = name, exe, status_args, login, guide
+
+
+SERVICES = [
+    # 설치·로그인 방법: code.claude.com/docs/en/terminal-guide, github.com/openai/codex README (2026-12-12 확인)
+    Service("Claude Code", "claude", ["auth", "status"], "claude auth login",
+            "https://code.claude.com/docs/en/terminal-guide"),
+    Service("Codex", "codex", ["login", "status"], "codex login",
+            "https://github.com/openai/codex#quickstart"),
+]
+
+
+class Readiness:
+    """서비스 준비 상태. state: ready · missing(설치 안 됨) · logged_out · unknown(확인 못 함, 보내기는 허용)"""
+
+    def __init__(self, state, service):
+        self.state, self.service = state, service
+
+    @property
+    def blocked(self):
+        return self.state in ("missing", "logged_out")
+
+
+def readiness(service):
+    """설치와 로그인을 확인한다. 로그인 상태 명령은 둘 다 로그인돼 있으면 0, 아니면 1 로 끝난다."""
+    exe = executable(service.exe)
+    if not exe:
+        return Readiness("missing", service.name)
+    try:
+        done = subprocess.run([exe, *service.status_args], capture_output=True, timeout=20,
+                              env=environment(exe), stdin=subprocess.DEVNULL, **SPAWN)
+    except (OSError, subprocess.SubprocessError):
+        return Readiness("unknown", service.name)
+    return Readiness({0: "ready", 1: "logged_out"}.get(done.returncode, "unknown"), service.name)
+
+
+LOGIN_WORDS = ("not logged in", "please log in", "please run /login", "login required", "unauthorized",
+               "401", "invalid api key", "authentication", "oauth token")
+MODEL_WORDS = ("not found", "not supported", "unsupported", "invalid", "does not exist", "unknown",
+               "not available")
+LIMIT_WORDS = ("rate limit", "usage limit", "quota", "429", "too many requests", "credit balance",
+               "overloaded")
+NETWORK_WORDS = ("enotfound", "econnrefused", "econnreset", "network", "getaddrinfo", "connection",
+                 "timed out", "certificate")
+
+# 오류 원문(소문자) → (제목, 할 일). 위에서부터 처음 맞는 것을 쓴다
+DIAGNOSES = [
+    (lambda low: any(w in low for w in LOGIN_WORDS),
+     "로그인이 필요해요", "입력창 위 안내대로 로그인한 뒤 다시 보내 주세요."),
+    (lambda low: "model" in low and any(w in low for w in MODEL_WORDS),
+     "이 계정에서 쓸 수 없는 모델이에요",
+     "입력창 아래에서 모델을 '기본 모델', 생각할 시간을 '자동'으로 바꿔 다시 보내 주세요."),
+    (lambda low: any(w in low for w in LIMIT_WORDS),
+     "사용량 한도에 걸렸어요", "잠시 뒤 다시 보내거나 다른 AI 서비스를 골라 주세요."),
+    (lambda low: any(w in low for w in NETWORK_WORDS),
+     "인터넷 연결을 확인해 주세요", "연결이 돌아오면 다시 보내 주세요."),
+]
+
+
+def diagnose(text):
+    """CLI 오류 원문을 쉬운 제목과 할 일로 바꾼다. 모르는 오류면 None."""
+    low = text.casefold()
+    for match, title, action in DIAGNOSES:
+        if match(low):
+            return title, action
+    return None
+
+
+def explain(text):
+    """오류를 화면에 보일 글로. 아는 오류면 쉬운 설명을 먼저, 원문은 아래에 둔다."""
+    found = diagnose(text)
+    if not found:
+        return "실행 실패. " + text
+    title, action = found
+    return f"{title}. {action}\n\n자세한 내용\n{text}"
 
 
 def models():
@@ -183,7 +269,7 @@ def workflow(folder, model, effort, context, number, report, run=invoke):
             result = run(role, folder, model, effort, prompt, report)
         except Exception as exc:
             failure = True
-            result = "실행 실패. " + str(exc)
+            result = explain(str(exc))
         report(role, result)
         context += "\n" + role + " 보고서\n" + result[-5000:]
     return not failure
@@ -240,7 +326,7 @@ def request(folder, model, effort, context, number, report, run, stop, confirm):
     try:
         answer = guarded(CHAT, folder, model, effort, ROLES[CHAT]+"\n"+context, report)
     except Exception as exc:
-        report("요청 확인 실패", str(exc))
+        report("요청 확인 실패", explain(str(exc)))
         return False
     first, _, proposal = answer.strip().partition("\n")
     if first.strip() != "MORU_EDIT":

@@ -13,6 +13,7 @@ import engine as ai
 import attach
 import attachui
 import snapshot
+import version
 from filepanel import FilePanel, RevertBox, opener
 from sharebox import ShareBox
 import theme
@@ -300,6 +301,9 @@ class Studio(QWidget):
         self.chats.itemCollapsed.connect(lambda item: self.folded(item, False))
         button(left, "대화 이름 변경", self.rename, "ghost")
         button(left, "자동 작업 안내", self.guide, "ghost")
+        ver = label(None, f"{APP} {version.VERSION}", "version")
+        ver.setToolTip("지금 쓰는 Moru 버전이에요")
+        left.addWidget(ver)
         return rail
 
     def _main(self):

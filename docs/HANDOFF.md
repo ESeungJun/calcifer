@@ -78,3 +78,9 @@
 
 - 대화가 없을 때 붙인 첨부는 ui.json 에 남고, 폴더를 고르면 새 대화로 옮겨 가요(전에는 첨부 줄에서 사라져 보였음).
 - 결과 공유가 글 파일 내용으로도 비밀값(개인 키, sk-·ghp_·AKIA 등, `password = '…'`)을 찾아 기본으로 빼요.
+
+## 2026-12-12 배포 (#39)
+
+- `version.py`(1.0.0), 왼쪽 아래 버전 표시, `scripts/release/mac.sh`(서명·공증·dmg), `.github/workflows/release.yml`(v 태그 → 맥 2개·Windows → 초안). 절차는 docs/배포.md.
+- 이 맥(Intel)에서 Apple Development 인증서로 강화 런타임 서명 빌드·실행 확인. 실제 Developer ID 서명·공증은 Secrets 등록 뒤 CI 에서.
+- 남은 것: 자동 업데이트, Windows 서명.

@@ -26,4 +26,4 @@ python moru.pyw
 python -m PyInstaller --windowed --name "Moru" moru.pyw
 ```
 
-각 OS에서 별도로 빌드합니다. [협업 규칙](AGENTS.md) · [제품 목표](docs/PRODUCT.md) · [구조](docs/ARCHITECTURE.md) · [작업 기록](docs/HANDOFF.md)
+각 OS에서 별도로 빌드합니다. [협업 규칙](AGENTS.md) · [제품 목표](docs/기획서.md) · [구조](docs/설계서.md) · [작업 기록](docs/HANDOFF.md)

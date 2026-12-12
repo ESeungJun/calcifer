@@ -32,11 +32,11 @@
 
 | 토큰 | 크기 / 굵기 | 쓰는 곳 |
 |---|---|---|
-| `hero` | 26 / 700 | 첫 화면 제목 |
+| `hero` | 22 / 700 | 첫 화면 제목 |
 | `brand` | 16 / 700 | 사이드바 Moru |
 | `title` | 15 / 600 | 추천 카드 제목 |
-| `body` | 14 / 400 | 본문, 입력 |
-| `label` | 13 / 500 | 버튼, 선택 상자, 보고 카드 제목 |
+| `body` | 13 / 400 | 본문, 입력 |
+| `label` | 12 / 500 | 버튼, 선택 상자, 보고 카드 제목 |
 | `caption` | 12 / 400 | 설명, 진행 줄, 설정 표시 |
 
 글꼴: Pretendard(설치돼 있으면) → Apple SD Gothic Neo / SF Pro Text(macOS) → Segoe UI / Malgun Gothic(Windows). 앱이 글꼴 파일을 싣지는 않아요.

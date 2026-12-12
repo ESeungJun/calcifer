@@ -54,11 +54,11 @@ COLOR = {
 
 # 글자: (크기 px, 굵기)
 TYPE = {
-    "hero": (26, 700),
+    "hero": (22, 700),
     "title": (15, 600),
     "brand": (16, 700),
-    "body": (14, 400),
-    "label": (13, 500),
+    "body": (13, 400),
+    "label": (12, 500),
     "caption": (12, 400),
 }
 FONTS = ["Pretendard", "Apple SD Gothic Neo", "SF Pro Text", "Segoe UI", "Malgun Gothic"]
@@ -99,7 +99,7 @@ QToolTip {{background:{c['primary']};color:{c['text-on-primary']};border:0;paddi
 #fileTree::item {{padding:2px 0;color:{c['text-1']}}}
 #fileTree::item:hover {{background:{c['surface-hover']}}}
 #fileTree::item:selected {{background:{c['surface-selected']};color:{c['text-1']}}}
-#filesRail {{background:{c['sidebar']};border:0;border-radius:0;color:{c['text-2']};{_font('caption')};padding-top:18px;text-align:top}}
+#filesRail {{background:{c['sidebar']};border:0;border-radius:0;color:{c['text-2']};{_font('caption')};padding:18px 2px 0 2px;text-align:top}}
 #filesFold {{background:transparent;border:0;color:{c['text-3']};{_font('caption')};padding:2px 4px}}
 #filesFold:hover {{color:{c['text-1']}}}
 #filesRail:hover {{background:{c['surface-hover']}}}

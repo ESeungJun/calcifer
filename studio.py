@@ -13,7 +13,7 @@ import engine as ai
 import attach
 import attachui
 import snapshot
-from filepanel import FilePanel
+from filepanel import FilePanel, RevertBox
 import theme
 from store import Store
 
@@ -234,6 +234,7 @@ class Studio(QWidget):
         self.files_choice = None  # 사용자가 직접 접거나 편 상태. None 이면 창 폭으로 정한다
         self.marks = {}  # id(대화) → (만든 파일, 고친 파일). 앱을 켜 둔 동안만
         self.files.toggled.connect(self.toggle_files)
+        self.files.revert_one.connect(lambda rel: self.revert({rel}))
         row.addWidget(self.files)
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
@@ -940,12 +941,13 @@ class Studio(QWidget):
             self.event.emit((tag, result, None))
         threading.Thread(target=run, daemon=True).start()
 
-    def revert(self):
+    def revert(self, only=None):
+        """only(상대 경로 모음)를 주면 확인 창에 그 파일만 체크해 둔다(파일 패널의 '이 파일만 되돌리기')."""
         snap = self.last_change()
         if self.busy or not snap:
             return
         self.working("되돌릴 파일을 확인하는 중이에요")
-        self.in_background("revert-check", lambda: (snap, snap.diff()))
+        self.in_background("revert-check", lambda: (snap, snap.diff(), only))
 
     def revert_ask(self, result, error):
         """(화면 스레드) 비교 결과를 보여 주고, 되돌리기로 하면 복사는 다시 작업 스레드에서 한다."""
@@ -954,30 +956,40 @@ class Studio(QWidget):
             QMessageBox.warning(self, "되돌리기", f"바뀐 파일을 비교하지 못했어요.\n{error}")
             self.status(READY)
             return
-        snap, changes = result
+        snap, changes, only = result
+        if not changes:  # 사용자가 이미 손으로 되돌렸다
+            self.active["snapshot"]["restored"] = True
+            self.marks.pop(id(self.active), None)
+            self.save()
+            self.show_files()
+            self.undo.hide()
+            self.status("되돌릴 변경이 없어요.")
+            return
         name = Path(self.active["folder"]).name or self.active["folder"]
-        ask = QMessageBox(self)
-        ask.setWindowTitle("변경 되돌리기")
-        ask.setTextFormat(Qt.PlainText)
-        ask.setText(f"'{name}' 폴더를 이번 변경 전으로 되돌릴까요?\n\n{changes.summary()}\n\n"
-                    "새로 만든 파일은 지우지 않고 Moru 보관 폴더로 옮겨요.")
-        yes = ask.addButton("되돌리기", QMessageBox.AcceptRole)
-        ask.setDefaultButton(ask.addButton("취소", QMessageBox.RejectRole))
+        ask = RevertBox(self, name, changes, only)
         ask.exec()
-        if ask.clickedButton() != yes:
+        picked = ask.picked()
+        if ask.clickedButton() != ask.yes or not picked:
             self.status(READY)
             return
         self.working("변경 전으로 되돌리는 중이에요")
-        self.in_background("revert-done", snap.restore)
+        # 되돌린 뒤 남은 변경도 함께 본다(일부만 되돌렸으면 버튼·표시를 남긴다)
+        self.in_background("revert-done", lambda: (snap.restore(picked), snap.diff()))
 
-    def revert_done(self, count, error):
+    def revert_done(self, result, error):
+        count, left = result if result else (0, None)
         if error:
             body = (f"되돌리다가 멈췄어요. 일부 파일만 돌아갔을 수 있어요. ({error})\n"
                     "파일을 닫은 뒤 '변경 되돌리기'를 다시 눌러 주세요.")
         else:
-            body = f"변경 전으로 되돌렸어요. 파일 {count}개를 원래대로 돌렸어요."
-            self.active["snapshot"]["restored"] = True
-            self.marks.pop(id(self.active), None)
+            if left:
+                body = (f"고른 파일 {count}개를 변경 전으로 되돌렸어요. 나머지 변경은 그대로예요.\n\n"
+                        "남아 있는 변경\n" + left.summary())
+                self.marks[id(self.active)] = (left.added, left.modified)
+            else:
+                body = f"변경 전으로 되돌렸어요. 파일 {count}개를 원래대로 돌렸어요."
+                self.active["snapshot"]["restored"] = True
+                self.marks.pop(id(self.active), None)
             self.show_files()
         self.active["messages"].append(["되돌리기", body])
         self.display("되돌리기", body)

@@ -134,9 +134,9 @@ class Undo(unittest.TestCase):
         real_diff, real_restore = snapshot.Snapshot.diff, snapshot.Snapshot.restore
 
         def spy(real):
-            def wrapped(self_):
+            def wrapped(self_, *args):
                 on_main.append(threading.current_thread() is threading.main_thread())
-                return real(self_)
+                return real(self_, *args)
             return wrapped
 
         def fake_request(folder, model, effort, context, n, report, run, stop, confirm):
@@ -506,3 +506,80 @@ class Attachments(unittest.TestCase):
         self.assertFalse(self.w.active["messages"])
         self.assertIn("한 줄 적어", self.w.progress.text())
         self.assertEqual(self.w.tray.paths, [self.photo])
+
+
+class PickRevert(unittest.TestCase):
+    """파일별 되돌리기(#29)."""
+
+    def setUp(self):
+        import snapshot
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.folder = base/"가게"
+        self.folder.mkdir()
+        for name in ("a.txt", "b.txt"):
+            (self.folder/name).write_text("1", encoding="utf8")
+        (base/"data").mkdir()
+        self.w = Studio(base/"data"/"t.json")
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.folder)):
+            self.w.choose()
+        self.w.remember(snapshot.take(self.folder, self.w.snapshots))
+        for name in ("a.txt", "b.txt"):
+            (self.folder/name).write_text("2", encoding="utf8")
+        self.w.summarize(("요약", True, ([], ["a.txt", "b.txt"])))
+
+    def tearDown(self):
+        self.w.close()
+        self.tmp.cleanup()
+
+    def run_revert(self, start, decide):
+        from studio import QMessageBox, QTimer
+        real = QMessageBox.exec
+        seen = {}
+
+        def fake(box):
+            def press():
+                seen["checked"] = box.picked()
+                decide(box)
+                box.yes.click()
+            QTimer.singleShot(30, press)
+            return real(box)
+        with patch.object(QMessageBox, "exec", fake):
+            start()
+            for _ in range(300):
+                self.app.processEvents()
+                if not self.w.busy and self.w.active["messages"][-1][0] == "되돌리기":
+                    break
+        return seen
+
+    def text(self, name):
+        return (self.folder/name).read_text(encoding="utf8")
+
+    def test_uncheck_keeps_file(self):
+        """확인 창에서 체크를 끈 파일은 그대로 두고, 버튼과 남은 표시는 남아요."""
+        seen = self.run_revert(self.w.revert, lambda box: box.check("b.txt", False))
+        self.assertEqual(seen["checked"], {"a.txt", "b.txt"})
+        self.assertEqual((self.text("a.txt"), self.text("b.txt")), ("1", "2"))
+        self.assertIn("나머지 변경은 그대로", self.w.active["messages"][-1][1])
+        self.assertFalse(self.w.undo.isHidden())
+        p = self.w.files
+        self.assertIsNone(p.marks.kind(p.model.index(str(self.folder/"a.txt"))))
+        self.assertEqual(p.marks.kind(p.model.index(str(self.folder/"b.txt"))), "고침")
+
+    def test_panel_revert_one(self):
+        """파일 패널 오른쪽 클릭 '이 파일만 되돌리기'는 그 파일만 체크해 둔 확인 창을 띄워요."""
+        p = self.w.files
+        index = p.model.index(str(self.folder/"b.txt"))
+        acts = dict(p.actions(index))
+        self.assertIn("이 파일만 되돌리기", acts)
+        seen = self.run_revert(acts["이 파일만 되돌리기"], lambda box: None)
+        self.assertEqual(seen["checked"], {"b.txt"})
+        self.assertEqual((self.text("a.txt"), self.text("b.txt")), ("2", "1"))
+
+    def test_revert_all_hides_button(self):
+        """모두 체크한 채 되돌리면 예전처럼 전부 돌아가고 버튼이 사라져요."""
+        self.run_revert(self.w.revert, lambda box: None)
+        self.assertEqual((self.text("a.txt"), self.text("b.txt")), ("1", "1"))
+        self.assertTrue(self.w.undo.isHidden())
+        self.assertFalse(self.w.files.changed)

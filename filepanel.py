@@ -7,7 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QDir, QRect, QSize, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics
 from PySide6.QtWidgets import (
-    QFileSystemModel, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QStyledItemDelegate,
+    QFileSystemModel, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QStyledItemDelegate,
     QTreeView, QVBoxLayout,
 )
 import snapshot
@@ -47,6 +47,49 @@ def open_path(parent, path):
     if runnable and not confirm_run(parent, path.name):
         return False
     return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+
+class RevertBox(QMessageBox):
+    """되돌리기 확인 창. 바뀐 파일을 체크 목록으로 보이고 고른 것만 되돌린다(#29).
+
+    picked(): 고른 상대 경로 모음. 처음엔 only(없으면 전부)가 체크돼 있다.
+    """
+    KINDS = (("added", "만든 파일", "보관 폴더로 옮겨요"), ("modified", "고친 파일", "원래 내용으로"),
+             ("removed", "지운 파일", "되살려요"))
+
+    def __init__(self, parent, name, changes, only=None):
+        super().__init__(parent)
+        self.setWindowTitle("변경 되돌리기")
+        self.setTextFormat(Qt.PlainText)
+        self.setText(f"'{name}' 폴더에서 고른 파일을 이번 변경 전으로 되돌릴까요?\n"
+                     "새로 만든 파일은 지우지 않고 Moru 보관 폴더로 옮겨요.")
+        self.list = QListWidget()
+        self.list.setObjectName("revertList")
+        for attr, kind, what in self.KINDS:
+            for rel in getattr(changes, attr):
+                item = QListWidgetItem(f"{rel}   ({kind}, {what})")
+                item.setData(Qt.UserRole, rel)
+                item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+                item.setCheckState(Qt.Checked if only is None or rel in only else Qt.Unchecked)
+                self.list.addItem(item)
+        rows = self.list.count()
+        self.list.setMinimumWidth(420)
+        self.list.setFixedHeight(min(rows, 8) * 30 + 6)
+        grid = self.layout()
+        grid.addWidget(self.list, 1, 1, 1, max(1, grid.columnCount()-1))
+        self.yes = self.addButton("되돌리기", QMessageBox.AcceptRole)
+        self.setDefaultButton(self.addButton("취소", QMessageBox.RejectRole))
+        self.list.itemChanged.connect(lambda _: self.yes.setEnabled(bool(self.picked())))
+        self.yes.setEnabled(bool(self.picked()))
+
+    def picked(self):
+        return {self.list.item(i).data(Qt.UserRole) for i in range(self.list.count())
+                if self.list.item(i).checkState() == Qt.Checked}
+
+    def check(self, rel, on):
+        for i in range(self.list.count()):
+            if self.list.item(i).data(Qt.UserRole) == rel:
+                self.list.item(i).setCheckState(Qt.Checked if on else Qt.Unchecked)
 
 
 class Marks(QStyledItemDelegate):
@@ -122,6 +165,7 @@ class Marks(QStyledItemDelegate):
 class FilePanel(QFrame):
     """펼친 패널과 접힌 막대 두 모양. toggled(펼침 여부)는 사용자가 직접 접고 편 것만 알린다."""
     toggled = Signal(bool)
+    revert_one = Signal(str)  # 이 파일만 되돌리기(폴더 기준 상대 경로)
 
     def __init__(self):
         super().__init__()
@@ -178,6 +222,8 @@ class FilePanel(QFrame):
         self.marks = Marks(self.model, self.view)
         self.view.setItemDelegate(self.marks)
         self.view.doubleClicked.connect(self.open_file)
+        self.view.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.view.customContextMenuRequested.connect(self.menu)
         col.addWidget(self.view, 1)
         self.missing = QLabel("폴더를 찾을 수 없어요.\n옮겼거나 지웠다면 새 대화에서 다시 골라 주세요.")
         self.missing.setObjectName("muted")
@@ -225,6 +271,24 @@ class FilePanel(QFrame):
         self.rail.setProperty("changed", self.changed)
         self.rail.style().unpolish(self.rail)
         self.rail.style().polish(self.rail)
+
+    def actions(self, index):
+        """그 줄의 오른쪽 클릭 메뉴 항목 [(글자, 할 일)]."""
+        items = [("열기", lambda: self.open_file(index))]
+        kind = self.marks.kind(index)
+        if kind in (NEW, MODIFIED):
+            rel = Path(self.model.filePath(index)).relative_to(self.marks.root).as_posix()
+            items.append(("이 파일만 되돌리기", lambda: self.revert_one.emit(rel)))
+        return items
+
+    def menu(self, point):
+        index = self.view.indexAt(point)
+        if not index.isValid():
+            return
+        menu = QMenu(self)
+        for text, act in self.actions(index):
+            menu.addAction(text, act)
+        menu.exec(self.view.viewport().mapToGlobal(point))
 
     def open_file(self, index):
         open_path(self, self.model.filePath(index))  # 폴더(.app 제외)는 두 번 누르면 펼치기만

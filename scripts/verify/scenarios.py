@@ -80,6 +80,7 @@ class Run:
 
     def shot(self, name, widget=None):
         if self.shots:
+            self.app.processEvents()  # 글자가 바뀐 뒤 배치가 다시 잡힌 화면을 찍는다
             (widget or self.window).grab().save(str(self.shots/f"{self.sc}_{name}.png"))
 
     def send(self, text, folder=None):
@@ -96,6 +97,9 @@ class Run:
     def answer_dialog(self, box):
         """변경 확인 창이 뜨면 캡처한 뒤 self.choice 글자의 버튼을 실제로 누른다."""
         def press():
+            for rel in getattr(self, "uncheck", ()):  # 되돌리기 확인 창: 이 파일은 체크를 끈다
+                box.check(rel, False)
+            self.uncheck = ()
             self.dialogs += 1
             self.shot(f"계획창{self.dialogs}_{self.choice.replace(' ', '')}", box)
             for b in box.buttons():
@@ -245,14 +249,24 @@ class Run:
         self.done("3. 질문 뒤에도")
         self.expect("3. 질문 뒤에도 되돌리기 버튼", not w.undo.isHidden(), "보임", "숨김")
         self.choice = "되돌리기"
+        self.uncheck = ("menu.txt",)  # 4: index.html 만 되돌린다
         w.undo.click()
-        self.wait("4. 되돌리기 끝", lambda: w.active["messages"][-1][0] == "되돌리기" and not w.busy)
+        self.wait("4. 골라 되돌리기 끝", lambda: w.active["messages"][-1][0] == "되돌리기" and not w.busy)
         self.expect("4. 새 파일 치움", not (place/"index.html").exists(), "index.html 없음", "있음")
         menu = (place/"menu.txt").read_text(encoding="utf8")
-        self.expect("4. 고친 파일 복구", menu == "김밥", "김밥", menu)
-        self.expect("4. 되돌리기 안내", w.active["messages"][-1][0] == "되돌리기", "되돌리기 카드", w.active["messages"][-1])
-        self.expect("4. 버튼 숨김", w.undo.isHidden(), "숨김", "보임")
-        self.shot("4_되돌림")
+        self.expect("4. 고르지 않은 파일은 그대로", menu != "김밥", "바뀐 내용 유지", menu)
+        self.expect("4. 버튼 남음", not w.undo.isHidden(), "보임", "숨김")
+        mark = w.files.marks.kind(w.files.model.index(str(place/"menu.txt")))
+        self.expect("4. 남은 변경 표시", mark == "고침", "고침", mark)
+        self.shot("4_골라되돌림")
+        count = len(w.active["messages"])
+        w.undo.click()
+        self.wait("5. 되돌리기 끝", lambda: len(w.active["messages"]) > count and not w.busy)
+        menu = (place/"menu.txt").read_text(encoding="utf8")
+        self.expect("5. 고친 파일 복구", menu == "김밥", "김밥", menu)
+        self.expect("5. 되돌리기 안내", w.active["messages"][-1][0] == "되돌리기", "되돌리기 카드", w.active["messages"][-1])
+        self.expect("5. 버튼 숨김", w.undo.isHidden(), "숨김", "보임")
+        self.shot("5_되돌림")
 
 
     def sc06(self):

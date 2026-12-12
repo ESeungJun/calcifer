@@ -16,7 +16,7 @@ from unittest.mock import patch
 from studio import QApplication, Studio
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QAbstractButton, QAbstractScrollArea, QLabel, QWidget
+from PySide6.QtWidgets import QAbstractButton, QAbstractScrollArea, QLabel, QLineEdit, QWidget
 
 SIZES = [(890, 570), (1050, 704), (1440, 900)]  # 가장 작은 창·기본·넓은 창
 SLACK = 2  # 반올림·안티에일리어싱 여유(px)
@@ -84,6 +84,10 @@ def problems(root):
                     out.append(f"글자 옆 잘림: {name(w)} 필요 {wide}px / 폭 {room.width()}px")
                 if fm.height() * len(lines) > room.height() + SLACK + len(lines):
                     out.append(f"글자 위아래 잘림: {name(w)} 필요 {fm.height() * len(lines)}px / 높이 {room.height()}px")
+        elif isinstance(w, QLineEdit):
+            need = w.sizeHint().height()
+            if need > w.height() + SLACK:
+                out.append(f"입력 칸 글자 위아래 잘림: {name(w)} 필요 {need}px / 높이 {w.height()}px")
         elif isinstance(w, QAbstractButton) and w.text():
             hint = w.sizeHint()
             if hint.width() > w.width() + SLACK:
@@ -128,8 +132,21 @@ class Layout(unittest.TestCase):
         self.claude.start()
 
     def tearDown(self):
+        import studio
+        import theme
         self.claude.stop()
+        theme.use(False)
+        self.app.setStyleSheet("")
+        self.app.setPalette(studio.palette())
         self.tmp.cleanup()
+
+    def dress(self, dark):
+        """대화상자도 실제 앱처럼 테마 스타일을 입힌다(부모 창 없이 띄우므로)."""
+        import studio
+        import theme
+        theme.use(dark)
+        self.app.setPalette(studio.palette())
+        self.app.setStyleSheet(theme.stylesheet())
 
     def check(self, widget, label):
         widget.show()
@@ -138,25 +155,36 @@ class Layout(unittest.TestCase):
         self.assertEqual(found, [], f"{label}\n" + "\n".join(found))
 
     def test_main_window(self):
-        """빈 첫 화면·대화 중·파일 패널을 연 창을 세 크기로 띄워 잘림이 없어요."""
-        for db in (self.fx.empty, self.fx.db):
-            for size in SIZES:
-                with self.subTest(db=db.name, size=size):
-                    w = Studio(db)
-                    w.resize(*size)
-                    if db is self.fx.db:
-                        w.focus(0)
-                        w.entry.setPlainText("매주 월요일마다 엑셀 정산표를 합쳐서 요약해 주는 걸 만들고 싶어")
-                        w.progress.setText("2/3  구현 진행 중")
-                    self.check(w, f"메인 창 {db.name} {size}")
-                    w.close()
+        """빈 첫 화면·대화 중 창을 세 크기·두 테마로 띄워 잘림이 없어요."""
+        for mode in ("light", "dark"):
+            for db in (self.fx.empty, self.fx.db):
+                for size in SIZES:
+                    with self.subTest(mode=mode, db=db.name, size=size):
+                        self.main_window(mode, db, size)
+
+    def main_window(self, mode, db, size):
+        w = Studio(db)
+        w.set_theme(mode)
+        w.resize(*size)
+        if db is self.fx.db:
+            w.focus(0)
+            w.entry.setPlainText("매주 월요일마다 엑셀 정산표를 합쳐서 요약해 주는 걸 만들고 싶어")
+            w.progress.setText("2/3  구현 진행 중")
+        self.check(w, f"메인 창 {mode} {db.name} {size}")
+        w.close()
 
     def test_connect_box(self):
-        """도구 연결 창: 빈 상태, 붙여 넣은 뒤(열쇠 칸·낯선 프로그램), 저장한 뒤."""
+        """도구 연결 창: 빈 상태, 붙여 넣은 뒤(열쇠 칸·낯선 프로그램), 저장한 뒤. 두 테마."""
+        for dark in (False, True):
+            with self.subTest(dark=dark):
+                self.dress(dark)
+                self.connect_box()
+
+    def connect_box(self):
         import connections as cx
         import mcpprobe
         from connectbox import ConnectBox
-        book = cx.Book(Path(self.tmp.name)/"c.json")
+        book = cx.Book(Path(tempfile.mkdtemp(dir=self.tmp.name))/"c.json")
         box = ConnectBox(None, book, probe=lambda c: mcpprobe.Result(True, [cx.Tool("search", "찾기", True)]))
         self.check(box, "도구 연결 빈 창")
         box.paste.setPlainText('{"mcpServers": {"notion": {"command": "npx", "args": ["-y", "@notionhq/notion-mcp-server"],'
@@ -172,8 +200,18 @@ class Layout(unittest.TestCase):
         self.check(box, "도구 연결 저장 뒤")
         box.close()
 
+    def test_settings_box(self):
+        from settingsbox import SettingsBox
+        for dark in (False, True):
+            with self.subTest(dark=dark):
+                self.dress(dark)
+                box = SettingsBox(None, "system")
+                self.check(box, "설정 창")
+                box.close()
+
     def test_share_box(self):
         from sharebox import ShareBox
+        self.dress(True)
         box = ShareBox(None, self.fx.folder)
         box.show()
         end = time.monotonic() + 5
@@ -189,6 +227,9 @@ class Layout(unittest.TestCase):
         root.resize(300, 120)
         button = QPushButton("연결 확인하고 저장", root)
         button.setGeometry(10, 10, 40, 30)
+        field = QLineEdit(root)
+        field.setPlaceholderText("사이트에서 받은 값을 넣어 주세요")
+        field.setGeometry(100, 10, 150, 8)
         label = QLabel("아주 긴 안내 문장이 한 줄에 다 들어가지 않아요", root)
         label.setGeometry(10, 50, 60, 20)
         out = QLabel("밖", root)
@@ -199,6 +240,7 @@ class Layout(unittest.TestCase):
         self.assertIn("버튼 글자 잘림", found)
         self.assertIn("글자 옆 잘림", found)
         self.assertIn("창 밖으로 나감", found)
+        self.assertIn("입력 칸 글자 위아래 잘림", found)
         root.close()
 
 

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 import share
 
@@ -56,6 +57,35 @@ class Share(unittest.TestCase):
         self.assertEqual(share.make_zip(self.folder, ["menu.txt", "결과.zip"], out), 1)
         with zipfile.ZipFile(out) as zf:
             self.assertEqual(zf.namelist(), ["menu.txt"])
+
+    def test_secret_in_content(self):
+        """내용 비밀값: 글 파일 안에 키·비밀번호 줄이 있으면 기본 해제되고, 이름으로 걸린 것과 까닭이 달라요."""
+        (self.folder/"config.js").write_text("const API_KEY = 'sk-ant-api03-" + "x"*40 + "';\n", encoding="utf8")
+        (self.folder/"settings.json").write_text('{"password": "hunter2hunter"}', encoding="utf8")
+        (self.folder/"app.js").write_text("const token = getToken();\npassword = input()\n", encoding="utf8")
+        found = {e.rel: e.why for e in share.candidates(self.folder)[0]}
+        self.assertEqual(found["config.js"], share.BY_CONTENT)
+        self.assertEqual(found["settings.json"], share.BY_CONTENT)
+        self.assertIsNone(found["app.js"])
+        self.assertEqual(found[".env"], share.BY_NAME)
+        self.assertIsNone(found["index.html"])
+
+    def test_scan_limits(self):
+        """내용 검사 한도: 사진·모르는 종류·큰 파일은 읽지 않아요."""
+        key = "-----BEGIN RSA PRIVATE KEY-----\n"
+        (self.folder/"photo.png").write_text(key, encoding="utf8")
+        (self.folder/"data.bin").write_text(key, encoding="utf8")
+        big = self.folder/"big.txt"
+        big.write_text(key + "x"*(share.SCAN_MAX_SIZE+1), encoding="utf8")
+        (self.folder/"small.txt").write_text(key, encoding="utf8")
+        opened = []
+        real = open
+        with patch("builtins.open", lambda f, *a, **k: opened.append(Path(f).name) or real(f, *a, **k)):
+            found = {e.rel: e.why for e in share.candidates(self.folder)[0]}
+        self.assertEqual(found["small.txt"], share.BY_CONTENT)
+        for name in ("photo.png", "data.bin", "big.txt"):
+            self.assertIsNone(found[name], name)
+            self.assertNotIn(name, opened)
 
 
 if __name__ == "__main__":

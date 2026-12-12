@@ -718,3 +718,45 @@ class KeepState(unittest.TestCase):
         self.assertTrue(Path(pasted).is_file())  # 시작할 때 정리(prune)되지 않음
         w.focus(self.index(w, self.cafe))
         self.assertEqual(w.tray.paths, [])  # 다른 대화엔 없음
+
+
+class LooseAttachments(unittest.TestCase):
+    """대화가 없을 때 붙인 첨부(#35)."""
+
+    def setUp(self):
+        from PySide6.QtGui import QColor, QImage
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.folder = base/"가게"
+        self.folder.mkdir()
+        (base/"data").mkdir()
+        self.db = base/"data"/"t.json"
+        self.w = Studio(self.db)
+        image = QImage(40, 30, QImage.Format_RGB32)
+        image.fill(QColor(theme.COLOR["accent"]))
+        self.w.attach_image(image)
+        self.pasted = self.w.tray.paths[0]
+
+    def tearDown(self):
+        self.w.close()
+        self.tmp.cleanup()
+
+    def test_moves_to_new_chat(self):
+        """폴더 고르면 첨부 옮김: 새 대화의 첨부 줄에 보이고 그 대화 기록에 남아요."""
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.folder)):
+            self.w.choose()
+        self.assertEqual(self.w.tray.paths, [self.pasted])
+        self.assertEqual(self.w.active.get("attaching"), [self.pasted])
+        self.assertNotIn("attaching", self.w.prefs.data)
+
+    def test_survives_restart(self):
+        """대화 전 첨부 다시 켜기: 대화가 없는 채로 다시 켜도 첨부 줄에 있고, 정리되지 않아요."""
+        self.w.close()
+        self.w = Studio(self.db)
+        self.assertEqual(self.w.tray.paths, [self.pasted])
+        self.assertTrue(Path(self.pasted).is_file())
+        self.w.unattach(self.pasted)
+        self.w.close()
+        self.w = Studio(self.db)
+        self.assertEqual(self.w.tray.paths, [])

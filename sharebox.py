@@ -37,7 +37,9 @@ class ShareBox(QDialog):
         self.list.setObjectName("shareList")
         for entry in self.entries:
             text = f"{entry.rel}   {share.size_text(entry.size)}"
-            if entry.secret:
+            if entry.why == share.BY_CONTENT:
+                text += "   안에 비밀값처럼 보이는 글이 있어요"
+            elif entry.secret:
                 text += "   비밀값이 들었을 수 있어요"
             item = QListWidgetItem(text)
             item.setData(Qt.UserRole, entry.rel)

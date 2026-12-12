@@ -1,4 +1,3 @@
-import json
 import os
 import sys
 import threading
@@ -12,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 import engine as ai
 import theme
+from store import Store
 
 APP = "Moru"
 READY = "파일을 바꾸기 전에 먼저 물어볼게요."
@@ -162,8 +162,9 @@ class Studio(QWidget):
 
     def __init__(self, db):
         super().__init__()
-        self.db = db
-        self.sessions = json.loads(db.read_text(encoding="utf8")) if db.exists() else []
+        self.store = Store(db)
+        self.sessions = self.store.sessions
+        self.notice = self.store.notice
         self.busy = False
         self.active = None
         self.setWindowTitle(APP)
@@ -365,10 +366,8 @@ class Studio(QWidget):
         self.list.setCurrentRow(index)
 
     def save(self):
-        temp = self.db.with_suffix(".tmp")
         try:
-            temp.write_text(json.dumps(self.sessions, ensure_ascii=False), encoding="utf8")
-            temp.replace(self.db)
+            self.store.save()
             return True
         except OSError as exc:
             QMessageBox.warning(self, "기록 저장 실패", str(exc))
@@ -565,4 +564,6 @@ def main():
         return 1
     window = Studio(db)
     window.show()
+    if window.notice:
+        QMessageBox.information(window, "대화 기록", window.notice)
     return app.exec()

@@ -19,6 +19,7 @@
 |---|---|---|---|---|---|
 | 1 | 화면이 아닌 모듈은 PySide6 를 가져오지 않는다 | 설계서 S1 | `test_structure.py` | `test_structure.py` | 시험이 곧 장치(unittest) |
 | 4 | AI CLI 호출은 engine.py 한 곳에서만 | 설계서 S2 | `test_structure.py` | `test_structure.py` | |
+| 6 | 대화 기록 읽기·쓰기는 store.py 한 곳에서만 | 설계서 S5 | `test_structure.py` | `test_structure.py` | 화면 모듈은 json 을 가져오지 않음 |
 | 5 | 파일을 쓰는 단계는 승인 뒤에만 돈다 | 설계서 S3 | `test_engine.py` | `test_engine.py` | Request.test_decline·test_approve |
 | 2 | 색은 디자인 토큰으로만 쓴다(하드코딩 금지) | 설계서 S4 | `scripts/harness/check-tokens.sh` | `scripts/harness/tests/check-tokens.test.sh` | 토큰 원본·기준선은 `scripts/harness/tokens.allow`(기존 위반은 `check-tokens.sh --baseline` 으로 옮김). 화면이 없는 저장소는 이 줄, CI 단계, `check-tokens.sh`·`tokens.allow`·`tests/check-tokens.test.sh` 를 지운다 |
 | 3 | 기능 지도의 코드·확인 스크립트·시나리오가 실제로 있다 | qa-check | `scripts/harness/check-map.sh` | `scripts/harness/tests/check-map.test.sh` | 지도는 `docs/기능지도.md`, 확인 스크립트는 `scripts/verify/` |

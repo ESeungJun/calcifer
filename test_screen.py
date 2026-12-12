@@ -620,7 +620,7 @@ class Share(unittest.TestCase):
                 seen["page"] = box.page
                 box.check("menu.txt", False)
                 box.save_button.click()
-            QTimer.singleShot(30, press)
+            box.when_loaded(press)
             return real(box)
         with patch.object(ShareBox, "exec", fake), \
                 patch.object(QFileDialog, "getSaveFileName", return_value=(str(out), "")), \
@@ -642,6 +642,80 @@ class Share(unittest.TestCase):
             return real(box)
         with patch.object(ShareBox, "exec", fake):
             self.w.share()
+        self.assertEqual(list(Path(self.tmp.name).glob("*.zip")), [])
+
+    def slow(self, seconds):
+        """share.candidates 가 seconds 초 걸리게 한다(#41)."""
+        import time
+        import share
+        real = share.candidates
+
+        def late(folder):
+            time.sleep(seconds)
+            return real(folder)
+        return patch.object(share, "candidates", late)
+
+    def test_share_opens_before_list(self):
+        """목록이 2초 걸려도 창은 바로 뜨고 '살펴보는 중'이 보이며, 그동안 저장 버튼은 꺼져 있어요(#41)."""
+        import time
+        from studio import QTimer
+        from sharebox import ShareBox
+        seen = {}
+        real = ShareBox.exec
+
+        def fake(box):
+            seen["opened"] = time.monotonic() - start
+
+            def early():
+                seen["early"] = (box.notes.text(), box.save_button.isEnabled(), box.list.count())
+            QTimer.singleShot(0, early)
+            box.when_loaded(lambda: (seen.__setitem__("late", (box.list.count(), box.save_button.isEnabled())),
+                                     box.reject()))
+            return real(box)
+        with self.slow(2), patch.object(ShareBox, "exec", fake):
+            start = time.monotonic()
+            self.w.share()
+        self.assertLess(seen["opened"], 1)
+        self.assertEqual(seen["early"], ("파일을 살펴보는 중이에요…", False, 0))
+        self.assertEqual(seen["late"], (3, True))
+
+    def test_list_error_shows_note(self):
+        """목록을 만들다 실패해도 '살펴보는 중'에 머물지 않고 안내가 보여요(#41)."""
+        import share
+        from studio import QTimer
+        from sharebox import ShareBox
+        seen = {}
+        real = ShareBox.exec
+
+        def fake(box):
+            box.when_loaded(lambda: (seen.update(note=box.notes.text(), on=box.save_button.isEnabled()),
+                                     QTimer.singleShot(0, box.reject)))
+            return real(box)
+
+        def broken(folder):
+            raise PermissionError("막힘")
+        with patch.object(share, "candidates", broken), patch.object(ShareBox, "exec", fake):
+            self.w.share()
+        self.assertIn("폴더를 읽지 못했어요", seen["note"])
+        self.assertFalse(seen["on"])
+
+    def test_close_while_loading(self):
+        """목록을 채우는 중에 창을 닫아도 오류 없이 넘어가요(#41)."""
+        import time
+        from studio import QTimer, QApplication
+        from sharebox import ShareBox
+        real = ShareBox.exec
+
+        def fake(box):
+            QTimer.singleShot(0, box.reject)
+            return real(box)
+        with self.slow(0.5), patch.object(ShareBox, "exec", fake):
+            self.w.share()
+            end = time.monotonic() + 1.2
+            while time.monotonic() < end:  # 늦게 도착한 목록 신호를 처리해 본다
+                QApplication.processEvents()
+                time.sleep(0.02)
+        self.assertFalse(self.w.busy)
         self.assertEqual(list(Path(self.tmp.name).glob("*.zip")), [])
 
 

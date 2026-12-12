@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import signal
 import sys
 import subprocess
 import threading
@@ -20,6 +21,57 @@ ROLES = {
     CHECK: "방어적 코드 리뷰 담당입니다. 이번 변경과 관련 파일에 대해 최소 권한, 입력 검증, 개인정보와 로그 보호, 의존성 관리 원칙 준수 여부를 읽기 전용으로 검토하세요. 비밀 값은 출력하지 마세요. 각 항목을 확인, 개선 필요, 미확인으로 구분하고 근거와 조치를 설명하세요. 공격 테스트는 하지 마세요. 마지막에 작업 결과와 사용법을 요약하세요."
 }
 EFFORT = {"자동": None, "빠르게": "low", "균형": "medium", "깊게": "high"}
+LIMIT = 20*60  # 단계 하나의 최대 실행 시간(초). 넘으면 프로세스 묶음을 끝내고 실패로 본다
+WRITE_ROLES = (BUILD, CARE)
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# POSIX 는 새 세션(프로세스 그룹)으로 띄워 중지할 때 하위 프로세스까지 끝낸다
+SPAWN = (dict(creationflags=NO_WINDOW) if sys.platform == "win32" else dict(start_new_session=True))
+
+
+def kill_tree(proc):
+    """CLI 와 그 하위 프로세스를 함께 끝낸다. 하위 프로세스가 출력 파이프를 쥐고 남으면 읽기가 끝나지 않는다."""
+    if proc.returncode is not None:
+        # 이미 wait 로 정리된 프로세스다. 그 번호를 다른 프로세스가 다시 받았을 수 있어 건드리지 않는다
+        return
+    try:
+        if sys.platform == "win32":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                           capture_output=True, creationflags=NO_WINDOW, timeout=10)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+class Watchdog:
+    """LIMIT 초가 지나면 프로세스 묶음을 끝낸다. with 블록을 나오면 타이머를 멈춘다."""
+
+    def __init__(self, proc):
+        self.limit = LIMIT
+        self.expired = threading.Event()
+        self.timer = threading.Timer(self.limit, self._fire, args=(proc,))
+        self.timer.daemon = True
+
+    def _fire(self, proc):
+        self.expired.set()
+        kill_tree(proc)
+
+    def __enter__(self):
+        self.timer.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.timer.cancel()
+        return False
+
+    def check(self):
+        if self.expired.is_set():
+            minutes = max(1, round(self.limit/60))
+            raise RuntimeError(f"{minutes}분 안에 끝나지 않아 멈췄어요. 요청을 작게 나눠 다시 시도해 주세요.")
 
 
 def executable(name):
@@ -52,12 +104,8 @@ class Stop:
 
     def cancel(self):
         self.stopped.set()
-        proc = self.proc
-        if proc and proc.poll() is None:
-            try:
-                proc.kill()
-            except OSError:
-                pass
+        if self.proc:
+            kill_tree(self.proc)
 
     def track(self, proc):
         self.proc = proc
@@ -69,7 +117,7 @@ def invoke(role, folder, model, effort, prompt, report, stop=None):
     exe = executable("codex")
     if not exe:
         raise RuntimeError("Codex 실행 파일을 찾지 못했습니다. Codex CLI 설치와 로그인을 확인하세요.")
-    mode = "workspace-write" if role in (BUILD, CARE) else "read-only"
+    mode = "workspace-write" if role in WRITE_ROLES else "read-only"
     args = [exe, "exec", "--ephemeral", "--skip-git-repo-check", "--json", "-s", mode]
     if model:
         args.extend(["-m", model])
@@ -77,7 +125,7 @@ def invoke(role, folder, model, effort, prompt, report, stop=None):
         args.extend(["-c", 'model_reasoning_effort="' + EFFORT[effort] + '"'])
     with subprocess.Popen(args + ["-"], cwd=folder, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          env=environment(exe), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
+                          env=environment(exe), **SPAWN) as proc, Watchdog(proc) as watch:
         if stop:
             stop.track(proc)
         errors = []
@@ -107,6 +155,7 @@ def invoke(role, folder, model, effort, prompt, report, stop=None):
                 answer = ""
                 report(str(event.get("error", {}).get("message", "")))
         reader.join()
+        watch.check()
         if proc.wait() or not answer:
             raise RuntimeError("로그인과 모델 설정을 확인하세요. " + errors[0].decode("utf8", "replace"))
         return answer
@@ -144,7 +193,7 @@ def claude(role, folder, model, effort, prompt, report, stop=None):
     exe = executable("claude")
     if not exe:
         raise RuntimeError("Claude Code 설치와 로그인을 확인하세요.")
-    write = role in (BUILD, CARE)
+    write = role in WRITE_ROLES
     tools = "Read,Glob,Grep" + (",Edit,Write" if write else "")
     args = [exe, "-p", "--restricted", "--strict-mcp-config", "--no-session-persistence",
             "--tools", tools, "--permission-mode", "acceptEdits" if write else "dontAsk",
@@ -154,18 +203,24 @@ def claude(role, folder, model, effort, prompt, report, stop=None):
     if EFFORT[effort]:
         args.extend(["--effort", EFFORT[effort]])
     with subprocess.Popen(args, cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, env=environment(exe),
-                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as proc:
+                          stderr=subprocess.PIPE, env=environment(exe), **SPAWN) as proc, Watchdog(proc) as watch:
         if stop:
             stop.track(proc)
         output, error = proc.communicate(prompt.encode("utf8"))
+    watch.check()
     if proc.returncode:
         raise RuntimeError((error or output).decode("utf8", "replace")[-900:])
     data = json.loads(output)
     if data.get("is_error") or not data.get("result"):
         raise RuntimeError(data.get("result") or "Claude Code 응답을 확인하세요.")
     if data.get("permission_denials"):
-        report("일부 도구 사용이 거부되었습니다. 실제 변경을 확인하세요.")
+        tools = ", ".join(sorted({d.get("tool_name", "?") for d in data["permission_denials"]
+                                   if isinstance(d, dict)})) or "도구"
+        if write:
+            # 쓰는 단계에서 거부되면 요청한 변경이 다 되지 않았을 수 있다. 성공으로 보이지 않게 실패로 올린다
+            raise RuntimeError(f"일부 변경이 거부됐어요({tools}). 실제로 바뀐 파일을 확인해 주세요.\n\n"
+                               + data["result"])
+        report(f"읽기 전용 단계에서 {tools} 사용이 거부됐어요. 파일은 바뀌지 않았어요.")
     return data["result"]
 
 def request(folder, model, effort, context, number, report, run, stop, confirm):

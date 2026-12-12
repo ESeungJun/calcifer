@@ -28,3 +28,15 @@ jobs:
           name: Moru-macOS
           path: Moru-macOS.zip
 
+  harness:
+    # keel 구현 하네스(docs/RULES.md): 규칙표 · 토큰 · 기능 지도 검사와 그 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/harness/check-rules.sh
+      - run: bash scripts/harness/check-tokens.sh
+      - run: bash scripts/harness/check-map.sh
+      - run: for t in scripts/harness/tests/*.test.sh; do bash "$t" || exit 1; done

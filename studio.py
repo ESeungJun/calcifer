@@ -561,7 +561,9 @@ class Studio(QWidget):
         def confirm(proposal):
             self.event.emit(("사본 보관 중: 바꾸기 전 폴더를 복사하고 있어요",))
             try:
-                self.pending, note = snapshot.take(folder, self.snapshots), ""
+                self.pending, note = snapshot.take(folder, self.snapshots, self.stop.stopped.is_set), ""
+            except snapshot.Cancelled:
+                self.pending, note = None, ""  # 중지했다. 확인 창은 뜨지 않는다
             except snapshot.TooBig as exc:
                 self.pending, note = None, f"{exc}. 너무 커서 이번 변경은 되돌릴 수 없어요."
             except OSError as exc:
@@ -576,10 +578,17 @@ class Studio(QWidget):
             except Exception as exc:
                 self.event.emit(("오류",str(exc)))
                 ok = False
-            self.event.emit((None,ok))
+            # 변경 요약의 비교(해시)는 큰 폴더에서 오래 걸려 화면 스레드가 아닌 여기서 한다
+            self.event.emit((None, ok, self.change_report() if self.approved else None))
         threading.Thread(target=work,daemon=True).start()
 
     def receive(self, msg):
+        if msg[0] == "revert-check":
+            self.revert_ask(*msg[1:])
+            return
+        if msg[0] == "revert-done":
+            self.revert_done(*msg[1:])
+            return
         if msg[0] == "ready":
             if msg[1] == self.provider.currentIndex():
                 self.ready = msg[2]
@@ -613,7 +622,7 @@ class Studio(QWidget):
                 self.decision.set()
         elif msg[0] is None:
             self.controls(False)
-            self.summarize()
+            self.summarize(msg[2] if len(msg) > 2 else None)
             if any(body.startswith("로그인이 필요해요") for _, body in self.active["messages"][-3:]):
                 self.check_ready()  # 요청 중 로그인이 풀렸으면 안내 띠로 다시 알린다
             if self.stop.stopped.is_set():
@@ -660,36 +669,61 @@ class Studio(QWidget):
         snap = snapshot.Snapshot(self.active["folder"], info["place"])
         return snap if snap.exists() else None
 
-    def summarize(self):
-        """변경을 승인한 요청이 끝나면(완료·실패·중지) 무엇이 바뀌었는지 대화에 남긴다."""
-        if not self.approved:
-            return  # 질문만 했거나 거절했다. 지난 변경의 되돌리기 버튼은 controls 가 그대로 둔다
+    def change_report(self):
+        """(작업 스레드) 지금 대화의 사본과 폴더를 비교해 (요약 글, 바뀐 것이 있는지)를 돌려준다."""
         snap = self.last_change()
-        if snap:
-            try:
-                changes = snap.diff()
-            except OSError as exc:
-                changes, body = None, f"바뀐 파일을 비교하지 못했어요. ({exc.strerror or exc})"
-            if changes is not None:
-                body = changes.summary() + ("\n\n'변경 되돌리기'로 변경 전으로 돌릴 수 있어요." if changes else "")
-                if not changes:
-                    self.active["snapshot"]["restored"] = True  # 되돌릴 것이 없다
-        else:
-            body = "변경 전 사본이 없어서 바뀐 파일 목록을 보여 드릴 수 없어요."
+        if not snap:
+            return "변경 전 사본이 없어서 바뀐 파일 목록을 보여 드릴 수 없어요.", False
+        try:
+            changes = snap.diff()
+        except (OSError, ValueError) as exc:  # ValueError: 사본 목록(manifest)이 깨짐. 여기서 막아야 끝 신호가 간다
+            return f"바뀐 파일을 비교하지 못했어요. ({getattr(exc, 'strerror', None) or exc})", True
+        return (changes.summary() + ("\n\n'변경 되돌리기'로 변경 전으로 돌릴 수 있어요." if changes else "")), bool(changes)
+
+    def summarize(self, report):
+        """변경을 승인한 요청이 끝나면(완료·실패·중지) 무엇이 바뀌었는지 대화에 남긴다."""
+        if not report:
+            return  # 질문만 했거나 거절했다. 지난 변경의 되돌리기 버튼은 controls 가 그대로 둔다
+        body, changed = report
+        if not changed and self.last_change():
+            self.active["snapshot"]["restored"] = True  # 되돌릴 것이 없다
         self.active["messages"].append(["변경 요약", body])
         self.display("변경 요약", body)
         self.save()
         self.undo.setVisible(bool(self.last_change()))
 
+    def working(self, text):
+        """요청이 아닌 긴 일(되돌리기)을 하는 동안: 입력을 막고 진행 줄에 안내한다. 중지 버튼은 없다."""
+        self.controls(True)
+        self.stop_button.hide()
+        self.status(text, "", "busy")
+
+    def in_background(self, tag, job):
+        """job 을 작업 스레드에서 돌리고 결과를 (tag, 결과, 오류) 로 receive 에 보낸다."""
+        def run():
+            try:
+                result = job()
+            except Exception as exc:  # 어떤 오류든 결과를 보내야 화면이 '진행 중'에 머물지 않는다
+                self.event.emit((tag, None, getattr(exc, "strerror", None) or str(exc)))
+                return
+            self.event.emit((tag, result, None))
+        threading.Thread(target=run, daemon=True).start()
+
     def revert(self):
         snap = self.last_change()
         if self.busy or not snap:
             return
-        try:
-            changes = snap.diff()
-        except OSError as exc:
-            QMessageBox.warning(self, "되돌리기", f"바뀐 파일을 비교하지 못했어요.\n{exc}")
+        self.working("되돌릴 파일을 확인하는 중이에요")
+        self.in_background("revert-check", lambda: (snap, snap.diff()))
+
+    def revert_ask(self, result, error):
+        """(화면 스레드) 비교 결과를 보여 주고, 되돌리기로 하면 복사는 다시 작업 스레드에서 한다."""
+        self.controls(False)
+        if error:
+            QMessageBox.warning(self, "되돌리기", f"바뀐 파일을 비교하지 못했어요.\n{error}")
+            self.status(READY)
             return
+        snap, changes = result
         name = Path(self.active["folder"]).name or self.active["folder"]
         ask = QMessageBox(self)
         ask.setWindowTitle("변경 되돌리기")
@@ -700,22 +734,27 @@ class Studio(QWidget):
         ask.setDefaultButton(ask.addButton("취소", QMessageBox.RejectRole))
         ask.exec()
         if ask.clickedButton() != yes:
+            self.status(READY)
             return
-        try:
-            count = snap.restore()
+        self.working("변경 전으로 되돌리는 중이에요")
+        self.in_background("revert-done", snap.restore)
+
+    def revert_done(self, count, error):
+        if error:
+            body = (f"되돌리다가 멈췄어요. 일부 파일만 돌아갔을 수 있어요. ({error})\n"
+                    "파일을 닫은 뒤 '변경 되돌리기'를 다시 눌러 주세요.")
+        else:
             body = f"변경 전으로 되돌렸어요. 파일 {count}개를 원래대로 돌렸어요."
             self.active["snapshot"]["restored"] = True
-        except OSError as exc:
-            body = (f"되돌리다가 멈췄어요. 일부 파일만 돌아갔을 수 있어요. ({exc.strerror or exc})\n"
-                    "파일을 닫은 뒤 '변경 되돌리기'를 다시 눌러 주세요.")
         self.active["messages"].append(["되돌리기", body])
         self.display("되돌리기", body)
         self.save()
-        self.undo.setVisible(bool(self.last_change()))
-        self.status(body.split(".")[0] + ".")
+        self.controls(False)
+        self.status(body.split(".")[0] + ".", "", "error" if error else "")
 
     def closeEvent(self,event):
         if self.timer.isActive():
+            self.timer.stop()  # 닫은 뒤 타이머가 다시 저장하지 않게
             self.save()
         if self.busy:
             event.ignore()

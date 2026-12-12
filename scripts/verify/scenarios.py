@@ -434,8 +434,48 @@ class Run:
         self.expect("4. 새 스킬이 이 폴더에", "excel-summary" in (seen.get("after") or []), "excel-summary", seen.get("after"))
 
 
+    def sc10(self):
+        """취향을 말하면 기억하고, 다음 요청에 붙고, 설정에서 지우면 더는 붙지 않는다."""
+        from settingsbox import SettingsBox
+        self.login(True)
+        w = self.open(self.base/"SC-10"/"s.json")
+        place = self.folder("서랍")
+        self.send("앞으로 설명은 비유를 섞어서 짧게 해 줘. 이 폴더는 뭐야?", place)
+        self.done("1. 취향 말하기")
+        texts = [m[1] for m in w.active["messages"]]
+        self.expect("1. 표식 줄은 대화에 안 보임", not any("MORU_MEMORY" in t for t in texts), "표식 없음", texts)
+        self.expect("1. '기억했어요' 안내", any(t.startswith("기억했어요: 설명은 비유를 섞어 짧게") for t in texts),
+                    "기억했어요: 설명은 비유를 섞어 짧게", texts[-2:])
+        self.shot("1_기억했어요")
+        self.send("다른 폴더 이야기도 해 줘")
+        self.done("2. 다음 요청")
+        last = w.active["messages"][-1][1]
+        self.expect("2. 기억이 다음 요청에 붙음", last.startswith("기억한 대로"), "기억한 대로 …", last)
+        seen = {}
+        real = SettingsBox.exec
+
+        def fake(box):
+            def step():
+                seen["rows"] = [box.list.item(i).text() for i in range(box.list.count())]
+                self.shot("3_설정_기억", box)
+                box.list.item(0).setSelected(True)
+                box.remove()
+                seen["after"] = box.list.count()
+                box.accept()
+            QTimer.singleShot(50, step)
+            return real(box)
+        with patch.object(SettingsBox, "exec", fake):
+            w.settings_button.click()
+        self.expect("3. 설정 창에 기억 한 줄", seen.get("rows") == ["설명은 비유를 섞어 짧게"], "설명은 비유를 섞어 짧게", seen.get("rows"))
+        self.expect("3. 지우기", seen.get("after") == 0, 0, seen.get("after"))
+        self.send("하나 더 알려 줘")
+        self.done("4. 지운 뒤 요청")
+        last = w.active["messages"][-1][1]
+        self.expect("4. 지운 기억은 붙지 않음", "기억한 대로" not in last and "섞였어요" not in last, "기억 없이 답", last)
+
+
 SCENARIOS = {"SC-01": Run.sc01, "SC-02": Run.sc02, "SC-03": Run.sc03, "SC-04": Run.sc04, "SC-05": Run.sc05,
-             "SC-06": Run.sc06, "SC-07": Run.sc07, "SC-08": Run.sc08, "SC-09": Run.sc09}
+             "SC-06": Run.sc06, "SC-07": Run.sc07, "SC-08": Run.sc08, "SC-09": Run.sc09, "SC-10": Run.sc10}
 ORIGINAL_EXEC = QMessageBox.exec
 
 

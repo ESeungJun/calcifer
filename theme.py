@@ -153,6 +153,7 @@ def stylesheet():
     """앱 전체 Qt 스타일시트. 객체 이름(#name)으로 컴포넌트 변형을 고른다."""
     c, r = COLOR, RADIUS
     chevron = asset("chevron.svg").as_posix()
+    check = asset("check-dark.svg" if is_dark() else "check-light.svg").as_posix()  # 체크 표시는 primary 위 글자색
     return f"""
 QWidget {{background:{c['bg']};color:{c['text-1']};{_font('body')}}}
 QToolTip {{background:{c['primary']};color:{c['text-on-primary']};border:0;padding:5px 8px;border-radius:{r['sm']}px}}
@@ -201,14 +202,18 @@ QPushButton:focus {{border-color:{c['border-strong']}}}
 #sectionTitle, #cardTitle {{color:{c['text-1']};{_font('label')}}}
 #shareList, #revertList, #linkList {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:4px}}
 #shareList::item, #revertList::item, #linkList::item {{padding:4px 2px}}
-#extList::item {{padding:8px 6px;border-bottom:1px solid {c['border']};color:{c['text-1']}}}
-#extList::item:hover {{background:{c['surface-hover']}}}
-#extList::item:selected {{background:{c['surface-selected']};color:{c['text-1']}}}
+#extList::item, #memoryList::item {{padding:8px 6px;border-bottom:1px solid {c['border']};color:{c['text-1']}}}
+#extList::item:hover, #memoryList::item:hover {{background:{c['surface-hover']}}}
+#extList::item:selected, #memoryList::item:selected {{background:{c['surface-selected']};color:{c['text-1']}}}
+#memoryList[off="true"]::item {{color:{c['text-3']}}}
 #linkCard {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px}}
 #linkCard QLabel, #linkCard QCheckBox {{background:transparent}}
 QRadioButton {{spacing:8px}}
 QRadioButton::indicator {{width:14px;height:14px;border-radius:8px;border:1px solid {c['text-3']};background:{c['surface']}}}
 QRadioButton::indicator:checked {{border:5px solid {c['primary']};background:{c['text-on-primary']};width:6px;height:6px}}
+QCheckBox::indicator {{width:14px;height:14px;border-radius:4px;border:1px solid {c['text-3']};background:{c['surface']}}}
+QCheckBox::indicator:checked {{border:1px solid {c['primary']};background:{c['primary']};image:url("{check}")}}
+QCheckBox::indicator:disabled {{border-color:{c['border-strong']};background:{c['surface-hover']}}}
 #pasteBox {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;padding:6px;{_font('body')}}}
 #divider {{color:{c['border']};background:{c['border']};max-height:1px;border:0}}
 

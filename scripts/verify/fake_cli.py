@@ -12,6 +12,9 @@ scenarios.py 가 `claude` 라는 이름의 실행 파일로 감싸 PATH 맨 앞�
   환경 변수(MORU_KEY_n)로만 왔는지를 적는다.
 - 요청에 스킬·에이전트 창의 안내(#45)가 붙으면: "[만들기 전 추천]" 은 스킬 추천 계획(MORU_EDIT)을 내고
   쓰는 단계에서 moru-new/skills/excel-summary/SKILL.md 를 만든다(.claude 에는 못 쓰는 진짜 CLI 처럼). "[스킬·에이전트 점검]" 은 받은 정의 수를 답한다.
+- 기억(#46): 질문 단계 안내에 MORU_MEMORY 가 있고 요청에 "앞으로"가 있으면 답 끝에 표식 줄을 붙인다.
+  프롬프트에 기억 머리(Moru 가 기억하는 사용자 취향)가 있으면 답에 "기억한 대로" 를 넣고,
+  '기억했어요' 안내 줄이 이전 기록으로 섞여 오면 답 맨 앞에 그렇다고 적는다(지운 기억이 남아 가는지 보는 용도).
 - FAKE_BREAK=1 이면 변경 요청에도 계획 없이 답만 한다(흐름이 깨졌을 때 스크립트가 실패하는지 보는 용도).
 """
 import json
@@ -23,6 +26,7 @@ from pathlib import Path
 ASK_ROLE = "명시적으로 파일 생성이나 변경을 요청했다면"  # engine.ROLES[CHAT] 의 일부
 ADVISE = "[만들기 전 추천]"  # engine.ADVISE 의 머리
 CHECKUP = "[스킬·에이전트 점검]"  # engine.CHECKUP 의 머리
+MEMORY_HEAD = "Moru 가 기억하는 사용자 취향"  # memory.HEAD 의 앞
 SKILL = """---
 name: excel-summary
 description: 매주 받은 엑셀 파일을 합쳐 한 장으로 요약할 때 써요
@@ -64,6 +68,13 @@ def main(args):
         return 0
     if ASK_ROLE in prompt and readable and "만들어" not in request:
         result = "첨부한 " + ", ".join(readable) + "을 읽었어요. 따뜻한 색이 잘 어울려요."
+        print(json.dumps({"result": result, "is_error": False}, ensure_ascii=False))
+        return 0
+    if ASK_ROLE in prompt and "만들어" not in request and (MEMORY_HEAD in prompt or "앞으로" in request):
+        result = (("기억 안내 줄이 이전 기록에 섞였어요. " if "기억했어요" in prompt else "")
+                  + ("기억한 대로 짧게, 비유로 답해요. " if MEMORY_HEAD in prompt else "") + "이 폴더는 빈 서랍장 같아요.")
+        if "앞으로" in request and "MORU_MEMORY" in prompt:
+            result += "\nMORU_MEMORY: 설명은 비유를 섞어 짧게"
         print(json.dumps({"result": result, "is_error": False}, ensure_ascii=False))
         return 0
     if ASK_ROLE in prompt:

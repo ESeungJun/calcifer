@@ -33,7 +33,8 @@
 | 컴포넌트 | 이름 | 상태 | 견본 |
 |---|---|---|---|
 | 라디오 단추 | `QRadioButton::indicator` | 기본(text-3 테두리)·선택(primary 고리) | 설정 창 캡처 |
-| 설정 창 | `settingsbox.SettingsBox`(`#dialogTitle`, `#sectionTitle`, `#muted`) | 화면 테마 세 가지, 고르면 바로 바뀜 | `~/Documents/검토요청/moru/2026-12-13_테마/` |
+| 체크 상자 | `QCheckBox::indicator`(체크 표시 `assets/check-light.svg`·`check-dark.svg`, 색은 각 테마 `text-on-primary`) | 기본(text-3 테두리, surface 바탕)·선택(primary 바탕 + 체크)·비활성(border-strong). 어두운 테마에서도 꺼진 상자가 보이게(#46) | `~/Documents/검토요청/moru/2026-12-13_기억/` |
+| 설정 창 | `settingsbox.SettingsBox`(`#dialogTitle`, `#sectionTitle`, `#muted`, 구분선 `#divider`, 기억 목록 `#memoryList`(칸 사이 선, 두 번 눌러 고치기)) | 화면 테마 세 가지(고르면 바로 바뀜) · 기억 없음 안내·기억 있음·고치기 거절 안내(`#muted`) | `~/Documents/검토요청/moru/2026-12-13_테마/`, `~/Documents/검토요청/moru/2026-12-13_기억/` |
 
 ## 글자
 

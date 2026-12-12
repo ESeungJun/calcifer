@@ -1,9 +1,11 @@
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from studio import Studio, QApplication, QFileDialog
+from studio import Studio, QApplication, QFileDialog, QMessageBox
+import memory
 import theme
 
 
@@ -139,7 +141,7 @@ class Undo(unittest.TestCase):
                 return real(self_, *args)
             return wrapped
 
-        def fake_request(folder, model, effort, context, n, report, run, stop, confirm):
+        def fake_request(folder, model, effort, context, n, report, run, stop, confirm, **kw):
             if confirm("index.html 을 만들게요"):
                 (Path(folder)/"index.html").write_text("메뉴", encoding="utf8")
             return True
@@ -1122,6 +1124,152 @@ class ThemeSetting(unittest.TestCase):
             w.system_scheme()
             self.assertFalse(self.theme.is_dark())
             w.close()
+
+
+class Memory(unittest.TestCase):
+    """쓸수록 맞춰지는 기억(#46): 답 끝 표식이 기억에 쌓이고, 다음 요청에 붙고, 설정에서 고치고 지우고 끌 수 있어요."""
+
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        self.place = Path(self.tmp.name)/"work"
+        self.place.mkdir()
+        self.ready = patch("engine.readiness", return_value=__import__("engine").Readiness("ready", "Claude Code"))
+        self.ready.start()
+
+    def tearDown(self):
+        self.ready.stop()
+        self.tmp.cleanup()
+
+    def settle(self, w):
+        end = time.monotonic() + 10
+        while (w.busy or w.ready is None) and time.monotonic() < end:
+            self.app.processEvents()
+            time.sleep(0.01)
+        self.app.processEvents()
+
+    def send(self, w, text, answer):
+        seen = {}
+
+        def fake(*args, report=None, **kw):
+            seen["context"], seen["remember"], seen["taste"] = args[3], kw.get("remember", False), kw.get("taste", "")
+            args[5](__import__("engine").CHAT, "답이에요")
+            if kw.get("remember"):
+                args[5](__import__("engine").MEMORY, answer)
+            return True
+        with patch("engine.request", fake), \
+                patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.place)):
+            self.settle(w)
+            w.entry.setPlainText(text)
+            w.submit()
+            self.settle(w)
+        return seen
+
+    def test_remember_then_used_then_removed(self):
+        w = Studio(Path(self.tmp.name)/"s.json")
+        first = self.send(w, "앞으로 설명은 짧게 해 줘", "설명은 짧게")
+        self.assertTrue(first["remember"])
+        self.assertEqual(first["taste"], "")
+        texts = [m[1] for m in w.active["messages"]]
+        self.assertTrue(any(t.startswith("기억했어요: 설명은 짧게") for t in texts))
+        self.assertEqual(texts.index("답이에요") + 1, [i for i, t in enumerate(texts) if t.startswith("기억했어요")][0])
+        second = self.send(w, "폴더 알려 줘", "설명은 짧게")
+        self.assertIn("- 설명은 짧게", second["taste"])  # 기억은 답변 단계용으로 따로 간다
+        self.assertNotIn(memory.HEAD, second["context"])  # 쓰기 단계까지 가는 맥락에는 없다
+        self.assertNotIn("기억했어요", second["context"])  # 안내 줄도 이전 기록에 넣지 않는다
+        self.assertEqual(sum(m[1].startswith("기억했어요") for m in w.active["messages"]), 1)  # 같은 기억은 다시 알리지 않음
+        from settingsbox import SettingsBox
+        box = SettingsBox(w, w.theme_mode, w.memory)
+        box.list.item(0).setSelected(True)
+        box.remove()
+        third = self.send(w, "또 알려 줘", "")
+        self.assertEqual(third["taste"], "")
+        self.assertNotIn("기억했어요", third["context"])  # 지운 기억이 같은 대화 기록으로 남아 가지 않는다
+        box.close()
+        w.close()
+
+    def test_off_not_sent_not_saved(self):
+        w = Studio(Path(self.tmp.name)/"s.json")
+        w.memory.add("설명은 짧게", by=memory.ME)
+        from settingsbox import SettingsBox
+        box = SettingsBox(w, w.theme_mode, w.memory)
+        box.remember.setChecked(False)
+        seen = self.send(w, "알려 줘", "표는 줄글로")
+        self.assertFalse(seen["remember"])
+        self.assertEqual(seen["taste"], "")
+        self.assertIn("보내지 않아요", box.where.text())  # 꺼진 상태에 맞는 안내
+        self.assertEqual([i["text"] for i in w.memory.items], ["설명은 짧게"])
+        self.assertFalse(memory.Book(Path(self.tmp.name)/"memory.json").on)
+        box.close()
+        w.close()
+
+    def test_settings_edit_add_refuse(self):
+        w = Studio(Path(self.tmp.name)/"s.json")
+        from settingsbox import SettingsBox
+        box = SettingsBox(w, w.theme_mode, w.memory)
+        self.assertTrue(box.empty.isVisibleTo(box))
+        box.entry.setText("답은 존댓말로")
+        box.add()
+        self.assertEqual(w.memory.items[0]["by"], memory.ME)
+        self.assertFalse(box.empty.isVisibleTo(box))
+        box.list.item(0).setText("답은 존댓말로 짧게")
+        self.assertEqual(w.memory.items[0]["text"], "답은 존댓말로 짧게")
+        box.list.item(0).setText("me@example.com")
+        self.assertEqual(w.memory.items[0]["text"], "답은 존댓말로 짧게")
+        self.assertIn("기억하지 않아요", box.memory_note.text())
+        box.entry.setText("내 메일 me@example.com")
+        box.add()
+        self.assertEqual(box.memory_note.text(), __import__("settingsbox").WHY["거름"])
+        box.entry.setText("답은 존댓말로 짧게")
+        box.add()
+        self.assertEqual(box.memory_note.text(), "이미 기억하고 있어요.")
+        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            box.clear()
+        self.assertEqual(w.memory.items, [])
+        box.close()
+        w.close()
+
+
+    def test_enter_never_deletes(self):
+        """줄을 고른 채 빈 입력칸·체크 상자에서 Enter 를 눌러도 지워지지 않아요(디자인 리뷰)."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        w = Studio(Path(self.tmp.name)/"s.json")
+        for text in ("가 취향", "나 취향"):
+            w.memory.add(text)
+        from settingsbox import SettingsBox
+        box = SettingsBox(w, w.theme_mode, w.memory)
+        box.show()
+        box.list.item(0).setSelected(True)
+        for target in (box.entry, box.remember):
+            target.setFocus()
+            box.accept = lambda: None  # 닫기(기본 단추)가 눌려도 창을 닫지 않고 계속 본다
+            QTest.keyClick(target, Qt.Key_Return)
+        self.assertEqual(len(w.memory.items), 2)
+        box.close()
+        w.close()
+
+    def test_new_memory_while_open_keeps_right_row(self):
+        """설정 창을 열어 둔 사이 새 기억이 와도, 고른 줄을 지우고 목록도 새로 그려요(코드 리뷰)."""
+        w = Studio(Path(self.tmp.name)/"s.json")
+        w.memory.add("가 취향", now="1")
+        w.memory.add("나 취향", now="2")
+        from settingsbox import SettingsBox
+        box = SettingsBox(w, w.theme_mode, w.memory)
+        w.settings_box = box
+        box.list.item(0).setSelected(True)  # '나 취향'
+        picked = box.list.item(0)
+        w.memory.add("다 취향", now="3")  # 화면 갱신 전에 들어온 기억
+        box.list.setCurrentItem(picked)
+        picked.setSelected(True)
+        box.remove()
+        self.assertEqual([i["text"] for i in w.memory.items], ["다 취향", "가 취향"])
+        w.active = dict(folder=str(self.place), title="t", messages=[])
+        w.receive((__import__("engine").MEMORY, "라 취향"))
+        self.assertEqual(box.list.item(0).text(), "라 취향")  # 열린 창도 다시 그린다
+        w.settings_box = None
+        box.close()
+        w.close()
 
 
 class Extensions(unittest.TestCase):

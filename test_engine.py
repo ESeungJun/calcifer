@@ -113,3 +113,56 @@ class ReadOnly(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual((seen, asked), ([e.CHAT], []))
         self.assertIn((e.CHAT, "설명을 다듬어요"), shown)
+
+
+class Memory(unittest.TestCase):
+    def ask(self, answer, remember, confirm=lambda p: False):
+        prompts, shown = [], []
+
+        def run(role, folder, model, effort, prompt, report, stop=None, **kw):
+            prompts.append(prompt)
+            return answer
+        ok = e.request("폴더", "", "자동", "맥락", 0, lambda *m: shown.append(m), run, e.Stop(), confirm,
+                       remember=remember)
+        return ok, prompts, shown
+
+    def test_guide_and_marks_when_on(self):
+        ok, prompts, shown = self.ask("짧게 답해요\nMORU_MEMORY: 설명은 짧게", True)
+        self.assertTrue(ok)
+        self.assertIn(e.MEMORY_GUIDE, prompts[0])
+        self.assertIn((e.CHAT, "짧게 답해요"), shown)
+        self.assertIn((e.MEMORY, "설명은 짧게"), shown)
+        self.assertLess(shown.index((e.CHAT, "짧게 답해요")), shown.index((e.MEMORY, "설명은 짧게")))
+
+    def test_off_no_guide_and_marks_still_hidden(self):
+        ok, prompts, shown = self.ask("짧게 답해요\nMORU_MEMORY: 설명은 짧게", False)
+        self.assertNotIn(e.MEMORY_GUIDE, prompts[0])
+        self.assertIn((e.CHAT, "짧게 답해요"), shown)
+        self.assertFalse([m for m in shown if m[0] == e.MEMORY])
+
+    def test_mark_removed_from_plan(self):
+        seen = []
+        ok, prompts, shown = self.ask("MORU_EDIT\nindex.html 을 만들어요\nMORU_MEMORY: 파일 이름은 한국어로", True,
+                                      confirm=lambda p: seen.append(p) or False)
+        self.assertEqual(seen, ["index.html 을 만들어요"])
+        self.assertIn((e.MEMORY, "파일 이름은 한국어로"), shown)
+
+    def test_taste_only_in_chat_stage(self):
+        """기억한 취향은 답변 단계에만 붙고, 승인 뒤 쓰기 단계로는 가지 않아요(#46 보안 리뷰)."""
+        prompts = []
+
+        def run(role, folder, model, effort, prompt, report, stop=None, **kw):
+            prompts.append((role, prompt))
+            return "MORU_EDIT\nindex.html 을 만들어요" if role == e.CHAT else "끝났어요"
+        e.request("폴더", "", "자동", "맥락", 1, lambda *m: None, run, e.Stop(), lambda p: True,
+                  taste="<기억>\n- 설명은 짧게\n</기억>\n")
+        chat, rest = prompts[0][1], [p for r, p in prompts[1:]]  # 첫 호출이 답변 단계, 나머지가 승인 뒤 단계
+        chat = [chat]
+        self.assertIn("설명은 짧게", chat[0])
+        self.assertTrue(rest)
+        self.assertFalse([p for p in rest if "설명은 짧게" in p])
+
+    def test_only_mark_no_empty_bubble(self):
+        ok, prompts, shown = self.ask("MORU_MEMORY: 설명은 짧게", True)
+        self.assertFalse([m for m in shown if m[0] == e.CHAT])
+        self.assertIn((e.MEMORY, "설명은 짧게"), shown)

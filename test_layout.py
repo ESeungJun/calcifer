@@ -16,7 +16,7 @@ from unittest.mock import patch
 from studio import QApplication, Studio
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QAbstractButton, QAbstractScrollArea, QLabel, QLineEdit, QWidget
+from PySide6.QtWidgets import QAbstractButton, QAbstractScrollArea, QDialog, QLabel, QLineEdit, QWidget
 
 SIZES = [(890, 570), (1050, 704), (1440, 900)]  # 가장 작은 창·기본·넓은 창
 SLACK = 2  # 반올림·안티에일리어싱 여유(px)
@@ -61,6 +61,12 @@ def name(w):
 def problems(root):
     """root 안에서 잘리거나 넘친 위젯 목록(사람이 읽는 한 줄씩)."""
     out = []
+    layout = root.layout()
+    if isinstance(root, QDialog) and layout is not None and layout.hasHeightForWidth():
+        # 창 최소 높이는 줄바꿈 글자의 실제 폭 높이를 셈하지 않아 칸끼리 겹칠 수 있다(#62·#73)
+        need = layout.totalHeightForWidth(root.width())
+        if need > root.height() + SLACK:
+            out.append(f"창 높이 모자람(칸이 겹침): 필요 {need}px / 높이 {root.height()}px")
     bounds = root.rect().adjusted(-SLACK, -SLACK, SLACK, SLACK)
     for w in root.findChildren(QWidget):
         if not visible(w, root):
@@ -153,6 +159,14 @@ class Layout(unittest.TestCase):
         settle(self.app)
         found = problems(widget)
         self.assertEqual(found, [], f"{label}\n" + "\n".join(found))
+        from fitbox import FitDialog
+        if isinstance(widget, FitDialog):
+            # 사용자가 창을 낮게 줄여도 최소 높이에서 멈추고(되튀지 않음) 칸이 겹치지 않아요(#71·#73)
+            widget.resize(widget.width(), 200)
+            settle(self.app)
+            self.assertEqual(widget.height(), widget.minimumHeight(), f"{label}: 줄인 창이 최소 높이와 달라요")
+            found = problems(widget)
+            self.assertEqual(found, [], f"{label}(낮게 줄임)\n" + "\n".join(found))
 
     def test_main_window(self):
         """빈 첫 화면·대화 중 창을 세 크기·두 테마로 띄워 잘림이 없어요."""
@@ -265,6 +279,20 @@ class Layout(unittest.TestCase):
         while not box.filled and time.monotonic() < end:
             settle(self.app, 0.05)
         self.check(box, "결과 공유 창")
+        box.close()
+
+    def test_fit_dialog_follows_content(self):
+        """창이 뜬 뒤 내용만 늘어도(줄바꿈 긴 글) 창 최소 높이가 따라가 칸이 겹치지 않아요(#73)."""
+        from extbox import ExtBox
+        box = ExtBox(None, Path(tempfile.mkdtemp(dir=self.tmp.name)))
+        box.show()
+        settle(self.app)
+        first = box.minimumHeight()
+        label = next(w for w in box.findChildren(QLabel) if w.wordWrap() and w.isVisible())
+        label.setText(label.text() + " " + "긴 설명을 여러 줄 더해요. " * 30)
+        settle(self.app)
+        self.assertGreater(box.minimumHeight(), first)
+        self.assertEqual(problems(box), [])
         box.close()
 
     def test_detector_catches_squeezed_button(self):

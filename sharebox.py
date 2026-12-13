@@ -7,12 +7,13 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout,
+    QFileDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout,
 )
+from fitbox import FitDialog
 import share
 
 
-class ShareBox(QDialog):
+class ShareBox(FitDialog):
     """파일 체크 목록 + 비밀값 경고 + html 미리보기 + zip 저장.
 
     목록은 작업 스레드에서 만들고(#41) loaded 로 받아 채운다. 그동안 저장 버튼은 꺼져 있다.

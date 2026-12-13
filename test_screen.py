@@ -7,26 +7,7 @@ from unittest.mock import patch
 from studio import Studio, QApplication, QFileDialog, QMessageBox
 import memory
 import theme
-
-
-def idle(cond, seconds=15):
-    """뒤에서 도는 작업을 시간으로 기다린다. 횟수로만 기다리면 느린 CI 에서 작업 중에 창을 닫아
-    '작업 중' 안내 창(모달)이 떠 시험이 멈췄다(#67)."""
-    app = QApplication.instance()
-    end = time.monotonic() + seconds
-    while not cond() and time.monotonic() < end:
-        app.processEvents()
-        time.sleep(0.01)
-    app.processEvents()
-    return cond()
-
-
-def close(w, seconds=15):
-    """작업이 끝난 뒤 닫는다. 닫을 때 작업 중이면 '작업 중' 모달이 떠서 시험이 멈추니(#54·#67),
-    시간이 다 돼도 끝나지 않으면 닫지 않고 바로 실패한다."""
-    if not idle(lambda: not w.busy, seconds):
-        raise AssertionError("15초가 지나도 작업이 끝나지 않았어요. 지금 닫으면 '작업 중' 창이 떠 시험이 멈춰요(#67)")
-    w.close()
+from test_kit import close, idle, settle
 
 
 class Helpers(unittest.TestCase):
@@ -144,11 +125,7 @@ class Notice(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
              patch.object(engine, "readiness", return_value=engine.Readiness("logged_out", "Claude Code")):
             w = Studio(Path(tmp)/"t.json")
-            for _ in range(50):
-                app.processEvents()
-                if w.ready:
-                    break
-                import time; time.sleep(0.02)
+            idle(lambda: w.ready, 5)
             self.assertEqual(w.ready.state, "logged_out")
             self.assertFalse(w.notice_box.isHidden())
             self.assertEqual(w.notice_code.text(), "claude auth login")
@@ -226,11 +203,7 @@ class Undo(unittest.TestCase):
             w = Studio(Path(tmp)/"data"/"t.json")
 
             def wait(cond):
-                end = time.monotonic() + 10
-                while not cond() and time.monotonic() < end:
-                    app.processEvents()
-                    time.sleep(0.02)
-                self.assertTrue(cond())
+                self.assertTrue(idle(cond, 10))
 
             with patch.object(QFileDialog, "getExistingDirectory", return_value=str(folder)), \
                  patch.object(QMessageBox, "exec", lambda box: click(box, "변경 시작")):
@@ -767,10 +740,7 @@ class Share(unittest.TestCase):
             return real(box)
         with self.slow(0.5), patch.object(ShareBox, "exec", fake):
             self.w.share()
-            end = time.monotonic() + 1.2
-            while time.monotonic() < end:  # 늦게 도착한 목록 신호를 처리해 본다
-                QApplication.processEvents()
-                time.sleep(0.02)
+            settle(1.2)  # 늦게 도착한 목록 신호를 처리해 본다
         self.assertFalse(self.w.busy)
         self.assertEqual(list(Path(self.tmp.name).glob("*.zip")), [])
 
@@ -905,12 +875,7 @@ class UpdateNotice(unittest.TestCase):
         self.tmp.cleanup()
 
     def wait(self, seconds=3):
-        import time
-        end = time.monotonic() + seconds
-        while time.monotonic() < end and "update" not in self.w.prefs.data:
-            QApplication.processEvents()
-            time.sleep(0.02)
-        QApplication.processEvents()
+        idle(lambda: "update" in self.w.prefs.data, seconds)
 
     @staticmethod
     def release(tag):
@@ -984,11 +949,7 @@ class Links(unittest.TestCase):
         return ConnectBox(None, self.book, probe=probe)
 
     def wait(self, box):
-        import time
-        end = time.monotonic() + 5
-        while time.monotonic() < end and "켜 보는 중" in box.note.text():
-            QApplication.processEvents()
-            time.sleep(0.02)
+        idle(lambda: "켜 보는 중" not in box.note.text(), 5)
 
     def ok(self):
         import mcpprobe
@@ -1107,11 +1068,7 @@ class Links(unittest.TestCase):
         box.save_button.click()
         box.reject()
         gate.set()
-        import time
-        end = time.monotonic() + 2
-        while time.monotonic() < end:
-            QApplication.processEvents()
-            time.sleep(0.02)
+        settle(2)
         self.assertEqual(self.cx.Book(self.book.path).items, [])
 
     def test_studio_passes_links(self):
@@ -1196,11 +1153,7 @@ class Memory(unittest.TestCase):
         self.tmp.cleanup()
 
     def settle(self, w):
-        end = time.monotonic() + 10
-        while (w.busy or w.ready is None) and time.monotonic() < end:
-            self.app.processEvents()
-            time.sleep(0.01)
-        self.app.processEvents()
+        idle(lambda: not w.busy and w.ready is not None, 10)
 
     def send(self, w, text, answer):
         seen = {}
@@ -1358,11 +1311,7 @@ class Extensions(unittest.TestCase):
 
     def settle(self, w):
         """보낸 요청의 작업 스레드가 끝날 때까지 기다린다. 작업 중에 창을 닫으면 '작업 중' 창이 떠 시험이 멈춘다."""
-        import time
-        end = time.monotonic() + 10
-        while (w.busy or w.ready is None) and time.monotonic() < end:
-            self.app.processEvents()
-            time.sleep(0.01)
+        idle(lambda: not w.busy and w.ready is not None, 10)
         self.assertFalse(w.busy)
 
     def box(self, **kw):

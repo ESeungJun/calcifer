@@ -8,12 +8,12 @@
 """
 import json
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from studio import QApplication, Studio
+from test_kit import idle, settle
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractButton, QAbstractScrollArea, QDialog, QLabel, QLineEdit, QWidget
@@ -22,11 +22,6 @@ SIZES = [(890, 570), (1050, 704), (1440, 900)]  # 가장 작은 창·기본·넓
 SLACK = 2  # 반올림·안티에일리어싱 여유(px)
 
 
-def settle(app, seconds=0.3):
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        app.processEvents()
-        time.sleep(0.02)
 
 
 def scrolled(w, root):
@@ -156,14 +151,14 @@ class Layout(unittest.TestCase):
 
     def check(self, widget, label):
         widget.show()
-        settle(self.app)
+        settle()
         found = problems(widget)
         self.assertEqual(found, [], f"{label}\n" + "\n".join(found))
         from fitbox import FitDialog
         if isinstance(widget, FitDialog):
             # 사용자가 창을 낮게 줄여도 최소 높이에서 멈추고(되튀지 않음) 칸이 겹치지 않아요(#71·#73)
             widget.resize(widget.width(), 200)
-            settle(self.app)
+            settle()
             self.assertEqual(widget.height(), widget.minimumHeight(), f"{label}: 줄인 창이 최소 높이와 달라요")
             found = problems(widget)
             self.assertEqual(found, [], f"{label}(낮게 줄임)\n" + "\n".join(found))
@@ -215,7 +210,7 @@ class Layout(unittest.TestCase):
         box.read_button.click()
         box.adjustSize()
         box.show()
-        settle(self.app)
+        settle()
         scroll, note = box.draft_scroll, box.note
         self.assertLessEqual(scroll.geometry().bottom(), note.geometry().top(), "알아본 연결 카드가 아래 안내와 겹쳐 잘렸어요")
         area = box.draft_area
@@ -223,7 +218,7 @@ class Layout(unittest.TestCase):
         # 사용자가 창을 줄이면 최소 높이에서 멈추고, 그보다 크게 되튀지 않아요(#71)
         floor = box.minimumHeight()
         box.resize(box.width(), 300)
-        settle(self.app)
+        settle()
         self.assertEqual(box.height(), floor, "창을 줄였더니 최소 높이보다 크게 되튀었어요")
         self.assertLessEqual(scroll.geometry().bottom(), note.geometry().top(), "줄인 창에서 연결 카드가 안내와 겹쳤어요")
         book.put(cx.Connection("notion", command="npx", args=["n"], tools=[cx.Tool("search", read_only=True)]))
@@ -275,9 +270,7 @@ class Layout(unittest.TestCase):
         self.dress(True)
         box = ShareBox(None, self.fx.folder)
         box.show()
-        end = time.monotonic() + 5
-        while not box.filled and time.monotonic() < end:
-            settle(self.app, 0.05)
+        idle(lambda: box.filled, 5)
         self.check(box, "결과 공유 창")
         box.close()
 
@@ -286,11 +279,11 @@ class Layout(unittest.TestCase):
         from extbox import ExtBox
         box = ExtBox(None, Path(tempfile.mkdtemp(dir=self.tmp.name)))
         box.show()
-        settle(self.app)
+        settle()
         first = box.minimumHeight()
         label = next(w for w in box.findChildren(QLabel) if w.wordWrap() and w.isVisible())
         label.setText(label.text() + " " + "긴 설명을 여러 줄 더해요. " * 30)
-        settle(self.app)
+        settle()
         self.assertGreater(box.minimumHeight(), first)
         self.assertEqual(problems(box), [])
         box.close()
@@ -310,7 +303,7 @@ class Layout(unittest.TestCase):
         out = QLabel("밖", root)
         out.setGeometry(280, 100, 60, 40)
         root.show()
-        settle(self.app, 0.1)
+        settle(0.1)
         found = "\n".join(problems(root))
         self.assertIn("버튼 글자 잘림", found)
         self.assertIn("글자 옆 잘림", found)

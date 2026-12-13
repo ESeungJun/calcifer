@@ -46,7 +46,7 @@ The app speaks Korean, because that is who it is for first.
 
 <p align="center"><img src="docs/images/connect.png" width="560" alt="Tool connection window: a pasted Notion setup is recognised and only the key field is left to fill in"></p>
 
-**Check skills and agents** — See the skills and agents Claude Code already has, with plain-language notes on what might stop the AI from using them. Describe something you want to make, and Moru suggests whether it should be a skill, an agent, a tool connection or a scheduled job.
+**Check skills and agents** — See the skills and agents Claude Code already has, with plain-language notes on what might stop the AI from using them. Describe something you want to make, and Moru suggests whether it should be a skill, an agent, a tool connection or an automation script.
 
 <p align="center"><img src="docs/images/skills.png" width="560" alt="Skills and agents window: two skills with a note on the one missing a description, and a box to describe what to make next"></p>
 

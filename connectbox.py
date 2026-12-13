@@ -273,7 +273,8 @@ class ConnectBox(QDialog):
 
     def fit_window(self):
         """창 최소 높이는 줄바꿈 글자를 셈하지 않아 실제 폭에서 모자랄 수 있다. 모자라면 칸이 겹쳐 카드가 잘리니(#62)
-        지금 폭에서 필요한 높이까지 창을 키운다. 화면이 모자라면 카드 영역 최소 높이를 줄여 스크롤로 넘긴다."""
+        지금 폭에서 필요한 높이를 창 최소 높이로 둔다(작으면 Qt 가 창을 키운다). 화면이 모자라면 카드 영역 최소 높이를
+        줄여 스크롤로 넘긴다. resize 로 직접 늘리면 사용자가 창을 줄일 때마다 되튀어서 최소 높이로만 막는다(#71)."""
         need = tall(self.layout(), self.width())
         if not need:
             return
@@ -282,8 +283,9 @@ class ConnectBox(QDialog):
         if over > 0:
             self.draft_scroll.setMinimumHeight(max(self.draft_scroll.minimumHeight() - over, 80))
             need = tall(self.layout(), self.width()) or need
-        if self.isVisible() and self.height() < need:
-            self.resize(self.width(), min(need, room))
+        floor = min(need, room)
+        if self.minimumHeight() != floor:
+            self.setMinimumHeight(floor)
 
     def showEvent(self, event):
         super().showEvent(event)

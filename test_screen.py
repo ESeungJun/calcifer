@@ -21,10 +21,26 @@ def idle(cond, seconds=15):
     return cond()
 
 
-def close(w):
-    """작업이 끝난 뒤 닫는다(닫을 때 작업 중이면 모달이 떠서 멈춘다, #67)."""
-    idle(lambda: not w.busy)
+def close(w, seconds=15):
+    """작업이 끝난 뒤 닫는다. 닫을 때 작업 중이면 '작업 중' 모달이 떠서 시험이 멈추니(#54·#67),
+    시간이 다 돼도 끝나지 않으면 닫지 않고 바로 실패한다."""
+    if not idle(lambda: not w.busy, seconds):
+        raise AssertionError("15초가 지나도 작업이 끝나지 않았어요. 지금 닫으면 '작업 중' 창이 떠 시험이 멈춰요(#67)")
     w.close()
+
+
+class Helpers(unittest.TestCase):
+    def test_close_refuses_busy(self):
+        """규칙 8: 작업이 안 끝난 창은 닫지 않고 바로 실패해요(닫으면 '작업 중' 모달로 CI 가 멈췄다, #54·#67)."""
+        QApplication.instance() or QApplication([])
+        closed = []
+        busy = type("Busy", (), {"busy": True, "close": lambda self: closed.append(1)})()
+        with self.assertRaises(AssertionError):
+            close(busy, 0.1)
+        self.assertEqual(closed, [])
+        busy.busy = False
+        close(busy, 0.1)
+        self.assertEqual(closed, [1])
 
 
 class Screen(unittest.TestCase):
@@ -54,10 +70,7 @@ class Screen(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             w = Studio(Path(tmp)/"test.json")
             w.show()
-            end = time.monotonic() + 0.3
-            while time.monotonic() < end:
-                app.processEvents()
-                time.sleep(0.02)
+            idle(lambda: False, 0.3)
             self.assertIs(app.focusWidget(), w.entry)
             w.close()
 
@@ -71,13 +84,12 @@ class Screen(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             box = SettingsBox(None, "light", memory.Book(Path(tmp)/"m.json"))
             box.show()
-            end = time.monotonic() + 0.3
-            while time.monotonic() < end:
-                app.processEvents()
-                time.sleep(0.02)
+            idle(lambda: False, 0.3)
             self.assertIs(app.focusWidget(), box)
-            QTest.keyClick(box, Qt.Key_Tab)
-            self.assertIsNot(app.focusWidget(), box)
+            # Tab 을 한 바퀴 넘게 눌러도 보이지 않는 창 자체에는 다시 서지 않아요(#71)
+            for _ in range(20):
+                QTest.keyClick(app.focusWidget(), Qt.Key_Tab)
+                self.assertIsNot(app.focusWidget(), box)
             box.close()
 
 

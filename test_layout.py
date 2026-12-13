@@ -206,6 +206,12 @@ class Layout(unittest.TestCase):
         self.assertLessEqual(scroll.geometry().bottom(), note.geometry().top(), "알아본 연결 카드가 아래 안내와 겹쳐 잘렸어요")
         area = box.draft_area
         self.assertGreaterEqual(area.height(), area.heightForWidth(area.width()) if area.hasHeightForWidth() else area.sizeHint().height())
+        # 사용자가 창을 줄이면 최소 높이에서 멈추고, 그보다 크게 되튀지 않아요(#71)
+        floor = box.minimumHeight()
+        box.resize(box.width(), 300)
+        settle(self.app)
+        self.assertEqual(box.height(), floor, "창을 줄였더니 최소 높이보다 크게 되튀었어요")
+        self.assertLessEqual(scroll.geometry().bottom(), note.geometry().top(), "줄인 창에서 연결 카드가 안내와 겹쳤어요")
         book.put(cx.Connection("notion", command="npx", args=["n"], tools=[cx.Tool("search", read_only=True)]))
         box.refresh()
         box.show_drafts([])

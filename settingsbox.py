@@ -182,8 +182,9 @@ class SettingsBox(QDialog):
 
     def showEvent(self, event):
         # 열자마자 첫 라디오가 포커스를 받아 주황 글자로 보이지 않게, 창 자체에 포커스를 둔다(#58).
-        # Tab 을 누르면 첫 칸으로 가고, Enter 는 그대로 기본 단추('닫기')가 받는다
-        self.setFocusPolicy(Qt.StrongFocus)
+        # Tab 을 누르면 첫 칸으로 가고, Enter 는 그대로 기본 단추('닫기')가 받는다.
+        # ClickFocus: Tab 순환에는 끼지 않는다(StrongFocus 면 '닫기' 다음 Tab 이 보이지 않는 칸에 멈췄다, #71)
+        self.setFocusPolicy(Qt.ClickFocus)
         QTimer.singleShot(0, self.setFocus)
         super().showEvent(event)
         if self.book is not None:

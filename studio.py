@@ -479,6 +479,7 @@ class Studio(QWidget):
         self.model = choice(bar, [], "AI 모델")
         self.model.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.model.setMinimumContentsLength(8)
+        self.model.setMaxVisibleItems(24)  # 계열별 최신·버전을 스크롤 없이 한 번에(#87)
         self.effort = choice(bar, list(ai.EFFORT), "생각할 시간")
         bar.addStretch()
         shortcut = "⌘+Return" if sys.platform == "darwin" else "Ctrl+Enter"
@@ -500,7 +501,15 @@ class Studio(QWidget):
 
     def models(self):
         self.model.clear()
-        self.model.addItems(["기본 모델"] + (ai.models() if self.provider.currentIndex() else ["sonnet","opus","haiku"]))
+        self.model.addItem("기본 모델", "")
+        if self.provider.currentIndex():  # Codex: 설치된 Codex 가 알려 준 모델 이름 그대로
+            for slug in ai.models():
+                self.model.addItem(slug, slug)
+        else:  # Claude Code: 계열별 최신, 그 아래 버전들(#87). 화면엔 이름, 보낼 땐 ID
+            for group in ai.CLAUDE_MODELS:
+                self.model.insertSeparator(self.model.count())
+                for name, model_id in group:
+                    self.model.addItem(name, model_id)
         self.ready = None  # 서비스가 바뀌었으니 이전 확인 결과는 버린다
         self.check_ready()
 
@@ -1000,7 +1009,7 @@ class Studio(QWidget):
             self.tray.show_files([])
         self.controls(True)
         self.status("요청 확인 중", "", "busy")
-        args = (folder, self.model.currentText() if self.model.currentIndex() else "",
+        args = (folder, self.model.currentData() or "",
                 self.effort.currentText(), context, n, lambda *m:self.event.emit(m),
                 ai.invoke if self.provider.currentIndex() else ai.claude)
         sent = files

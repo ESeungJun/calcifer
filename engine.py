@@ -217,6 +217,18 @@ def explain(text):
     return f"{title}. {action}\n\n자세한 내용\n{text}"
 
 
+# Claude Code 에 넘길 모델(#87): 묶음마다 (화면 이름, --model 값). 별칭은 그 계열의 최신을 따라가고,
+# 버전 이름은 그 버전에 고정한다. 새 모델이 나오면 이 표만 고친다. Mythos 는 승인된 조직만 써서 넣지 않는다.
+CLAUDE_MODELS = (
+    (("Fable (최신)", "fable"), ("Opus (최신)", "opus"), ("Sonnet (최신)", "sonnet"), ("Haiku (최신)", "haiku")),
+    (("Fable 5.2", "claude-fable-5-2"), ("Fable 5.1", "claude-fable-5-1"), ("Fable 5", "claude-fable-5")),
+    (("Opus 5.5", "claude-opus-5-5"), ("Opus 5", "claude-opus-5"), ("Opus 4.8", "claude-opus-4-8"),
+     ("Opus 4.7", "claude-opus-4-7"), ("Opus 4.6", "claude-opus-4-6")),
+    (("Sonnet 5.5", "claude-sonnet-5-5"), ("Sonnet 5", "claude-sonnet-5"), ("Sonnet 4.6", "claude-sonnet-4-6")),
+    (("Haiku 5.5", "claude-haiku-5-5"), ("Haiku 4.5", "claude-haiku-4-5")),
+)
+
+
 def models():
     try:
         data = json.loads((HOME/"models_cache.json").read_text(encoding="utf8"))

@@ -470,6 +470,63 @@ def png(path, color=None):
     return str(path)
 
 
+class Models(unittest.TestCase):
+    """모델 고르기(#87): 계열별 최신과 버전이 읽기 쉬운 이름으로 보이고, 보낼 때는 ID 가 넘어가요."""
+
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        (base/"가게").mkdir()
+        (base/"data").mkdir()
+        self.w = Studio(base/"data"/"t.json")
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(base/"가게")):
+            self.w.choose()
+
+    def tearDown(self):
+        close(self.w)
+        self.tmp.cleanup()
+
+    def names(self):
+        return [self.w.model.itemText(i) for i in range(self.w.model.count()) if self.w.model.itemText(i)]
+
+    def test_claude_lists_latest_and_versions(self):
+        names = self.names()
+        for name in ("기본 모델", "Fable (최신)", "Opus (최신)", "Sonnet (최신)", "Haiku (최신)", "Fable 5.2", "Opus 5.5", "Opus 4.8", "Sonnet 5.5", "Haiku 5.5"):
+            self.assertIn(name, names)
+        self.assertNotIn("sonnet", names)  # 영문 소문자 별칭을 그대로 보이지 않아요
+
+    def test_sends_model_id(self):
+        seen = {}
+
+        def fake(*args, **kw):
+            seen["model"] = args[1]
+            return True
+        for name, want in (("Opus 4.8", "claude-opus-4-8"), ("Fable (최신)", "fable"), ("기본 모델", "")):
+            with self.subTest(name=name), patch("engine.request", fake):
+                self.w.model.setCurrentIndex(self.w.model.findText(name))
+                self.w.entry.setPlainText("메뉴판 설명해 줘")
+                self.w.submit()
+                idle(lambda: not self.w.busy)
+                self.assertEqual(seen.pop("model"), want)
+
+    def test_codex_keeps_its_list(self):
+        with patch("engine.models", return_value=["gpt-x", "gpt-y"]):
+            self.w.provider.setCurrentIndex(1)
+        self.assertEqual(self.names(), ["기본 모델", "gpt-x", "gpt-y"])
+        self.assertEqual(self.w.model.itemData(self.w.model.findText("gpt-y")), "gpt-y")
+
+    def test_popup_shows_whole_names(self):
+        """펼친 목록이 가장 긴 이름을 자르지 않아요."""
+        self.w.show()
+        self.w.model.showPopup()
+        settle(0.2)
+        view = self.w.model.view()
+        self.assertGreaterEqual(view.viewport().width(), view.sizeHintForColumn(0))
+        self.assertFalse(view.verticalScrollBar().isVisible())  # 스크롤 없이 다 보여요
+        self.w.model.hidePopup()
+
+
 class Attachments(unittest.TestCase):
     """첨부(#24): 입력창 위 첨부 줄, 보낸 사진이 대화 안에 보임, 다시 열어도 보임."""
 

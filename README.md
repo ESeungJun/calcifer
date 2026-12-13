@@ -1,35 +1,92 @@
-# Moru
+<p align="center"><img src="assets/moru.png" width="120" alt="Moru"></p>
 
-코딩과 터미널을 처음 접하는 사람을 위한 Windows 및 macOS용 한국어 AI 작업실입니다.
+<h1 align="center">Moru · 모루</h1>
 
-![Moru 첫 화면](preview.png)
+<p align="center">A calm desktop workspace for people who have never opened a terminal, built on Claude Code and Codex.<br>
+Pick a folder, say what you want in plain words, check the plan, and decide whether anything changes.</p>
 
-## 처음 사용하기
+<p align="center"><b>English</b> · <a href="README.ko.md">한국어</a></p>
 
-1. 사용할 Claude Code 또는 Codex CLI를 설치하고 로그인합니다. 현재 앱에는 AI 계정 가입이나 CLI 설치 기능이 없습니다.
-2. [릴리스](../../releases/latest)에서 내 컴퓨터에 맞는 파일을 받습니다.
-   - Mac(Apple 칩: M1·M2·M3·M4)은 `mac-apple-silicon.dmg`, Intel Mac은 `mac-intel.dmg`. 칩 종류는  메뉴 → 이 Mac에 관하여에서 볼 수 있습니다. dmg를 열고 Moru를 응용 프로그램 폴더로 끌어다 놓습니다.
-   - Windows는 `windows.zip`을 풀고 `Moru\Moru.exe`를 실행합니다. 아직 서명 전이라 SmartScreen이 막으면 **추가 정보 → 실행**을 누릅니다.
-3. 새 대화에서 신뢰하는 폴더를 고릅니다. 처음에는 빈 폴더를 권합니다.
-4. “카페 메뉴판을 만들려면 어떤 도구가 좋을까?”처럼 질문하거나 “이 폴더에 메뉴판 웹페이지를 만들어 줘”처럼 요청합니다. 보내기 또는 Ctrl+Enter(Mac에서는 ⌘+Return)를 사용합니다.
-5. 변경 계획과 폴더를 확인하고 변경 시작 또는 그대로 두기를 선택합니다. 개발 요청은 AI를 여러 번 호출하므로 요금이나 사용량이 발생할 수 있습니다.
-6. 입력창 아래에서 서비스, 모델, 생각할 시간을 바꿉니다. 지원하지 않는 조합이면 기본 모델과 자동을 선택하세요.
-7. 노션·구글 드라이브 같은 서비스를 AI 가 쓰게 하려면 왼쪽 아래 **도구 연결**에서 사이트가 알려 준 설정(JSON, `npx …` 명령, 주소)을 그대로 붙여 넣고 열쇠 칸만 채웁니다. 질문할 때는 읽기만 하고, 바꾸거나 보내는 일은 변경 계획을 승인한 뒤에만 합니다.
-8. 왼쪽 아래 **스킬·에이전트**에서 깔아 둔 스킬·에이전트가 잘 쓰일지 점검하고, 새로 만들고 싶은 일을 적으면 스킬·에이전트·도구 연결·자동 작업 중 무엇으로 만들지 추천받아 승인하면 그대로 만듭니다.
-9. "앞으로 설명은 짧게 해 줘"처럼 취향을 말하면 Moru 가 기억해 다음 요청부터 반영합니다. 기억한 것은 왼쪽 맨 아래 **설정 → 기억**에서 보고, 고치고, 지우거나 기억을 끌 수 있습니다. 기억은 이 컴퓨터에만 저장되고 요청할 때 고른 AI 서비스에 함께 보내집니다.
+<p align="center">
+  <a href="https://github.com/ESeungJun/moru/releases/latest/download/Moru-mac-apple-silicon.dmg"><b>⬇ Download for Mac (Apple silicon)</b></a> ·
+  <a href="https://github.com/ESeungJun/moru/releases/latest/download/Moru-mac-intel.dmg"><b>⬇ Download for Mac (Intel)</b></a><br>
+  <a href="https://github.com/ESeungJun/moru/releases/latest/download/Moru-windows.zip"><b>⬇ Download for Windows</b></a><br>
+  <sub>Mac: signed and notarized · Windows: not code-signed yet · <a href="https://github.com/ESeungJun/moru/releases">All releases</a></sub>
+</p>
 
-작업 전에 중요한 자료를 백업하세요. 중지해도 이미 수정된 파일은 남습니다. 답변 복사는 마지막 메시지, 내보내기는 전체 대화 텍스트를 저장합니다. 공유 전 개인정보를 확인하세요.
+<p align="center"><img src="docs/images/hero.png" width="100%" alt="Moru: a conversation about a café menu web page, a change plan, a change summary, and the changed files on the right"></p>
 
-## 개발자용
+---
 
-Python 3.13 가상환경에서 아래 명령을 실행합니다. Windows 로컬 빌드에는 Python 3.14도 사용했습니다.
+AI coding tools can already build a small web page or automate a weekly spreadsheet chore.
+The hard part for most people is everything around the request: the terminal, the model names,
+not knowing which folder will be touched, and setup steps like "add this MCP server to your config".
+
+Moru keeps the familiar layout of AI coding workspaces (conversations on the left, the work in the middle,
+the input and model picker at the bottom) and spends its effort on one thing: making each step easy for someone who is not a developer.
+The app speaks Korean, because that is who it is for first.
+
+## How it works
+
+1. Install and sign in to Claude Code or Codex CLI once. Moru uses the account you already have.
+2. Start a new conversation and pick a folder you trust. An empty folder is a good first choice.
+3. Ask a question ("Which tool should I use for a café menu page?") or a request ("Make a menu web page in this folder").
+4. Moru shows the change plan and the folder first. Nothing in your files changes until you press **Start changes**.
+5. When it is done, see which files were created or changed, open them, and undo the ones you don't want.
+
+## Features
+
+**One input box** — No modes to choose. Vague requests come back as questions, and technical choices come with one recommendation and a reason.
+
+**Approve before changes** — Questions only read. Writing files, and any connected service that changes or sends things, waits for your approval of the plan.
+
+**Undo what you pick** — After each change you get a summary and the changed files. Revert all of them or only some, and your own edits stay.
+
+**Connect tools by pasting** — Copy the setup a site gives you (JSON, an `npx …` command or an address), paste it, and fill in only the key. Moru tries the connection before saving and shows what it can do.
+
+<p align="center"><img src="docs/images/connect.png" width="560" alt="Tool connection window: a pasted Notion setup is recognised and only the key field is left to fill in"></p>
+
+**Check skills and agents** — See the skills and agents Claude Code already has, with plain-language notes on what might stop the AI from using them. Describe something you want to make, and Moru suggests whether it should be a skill, an agent, a tool connection or a scheduled job.
+
+<p align="center"><img src="docs/images/skills.png" width="560" alt="Skills and agents window: two skills with a note on the one missing a description, and a box to describe what to make next"></p>
+
+**Gets to know you** — Say "keep explanations short from now on" and Moru remembers it for the next requests. See, edit, delete or turn off memories in Settings. They stay on this computer and go only to the AI service you chose.
+
+<p align="center"><img src="docs/images/memory.png" width="440" alt="Settings window: theme, the memory switch and two remembered preferences"></p>
+
+**Share only the result** — Zip just the files you choose. Conversations and personal settings are left out by default.
+
+## Install
+
+| | |
+|---|---|
+| Mac | Open the dmg and drag Moru into Applications. Apple silicon (M1–M4) or Intel: check  menu → About This Mac. |
+| Windows | Unzip and run `Moru\Moru.exe`. It is not signed yet, so if SmartScreen stops it, click **More info → Run anyway**. |
+
+You need Claude Code or Codex CLI installed and signed in. Moru does not create AI accounts or install the CLI for you.
+Development requests call the AI several times, so they use your plan's quota or cost money.
+Back up important files before you start: stopping a run does not undo files that were already changed.
+
+## Built with
+
+Python and PySide6 (Qt), packaged with PyInstaller. Mac builds are signed and notarized in GitHub Actions.
+
+Built together with Claude Code.
+
+## Development
+
+Use a Python 3.13 virtual environment.
 
 ```sh
 python -m pip install -r requirements.txt
 python -m unittest
 python moru.pyw
-python -m PyInstaller --windowed --name "Moru" --icon assets/Moru.ico --add-data "assets:assets" moru.pyw
-# macOS 는 --icon assets/Moru.icns
 ```
 
-각 OS에서 별도로 빌드합니다. 서명·공증한 릴리스는 [배포 절차](docs/배포.md)를 따릅니다. [협업 규칙](AGENTS.md) · [제품 목표](docs/기획서.md) · [구조](docs/설계서.md) · [작업 기록](docs/HANDOFF.md)
+Build on each OS separately. Signed releases follow [docs/배포.md](docs/배포.md).
+Project docs (Korean): [contributing](AGENTS.md) · [product goals](docs/기획서.md) · [structure](docs/설계서.md) · [handoff notes](docs/HANDOFF.md).
+README screenshots come from `scripts/design/readme_shots.py` with fake data.
+
+## Branches
+
+`main` is the integration branch. Work happens on short `feat/` `fix/` `docs/` `chore/` branches and is squash-merged through pull requests. Releases are tagged `vX.Y.Z`.

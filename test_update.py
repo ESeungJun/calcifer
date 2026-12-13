@@ -24,6 +24,15 @@ class Update(unittest.TestCase):
         self.assertEqual(got.version, "1.1.0")
         self.assertTrue(got.url.endswith("Moru-1.1.0-mac-apple-silicon.dmg"))
 
+    def test_fixed_names(self):
+        """1.1.0 부터 파일 이름에 버전이 없어도(#56) 지금 앱이 내 기종 파일을 골라요."""
+        base = "https://github.com/ESeungJun/moru/releases/download/v1.1.0/"
+        names = ["Moru-mac-apple-silicon.dmg", "Moru-mac-intel.dmg", "Moru-windows.zip", "SHA256SUMS"]
+        data = release(assets=[{"name": n, "browser_download_url": base + n} for n in names])
+        for (system, machine), name in {("darwin", "arm64"): names[0], ("darwin", "x86_64"): names[1],
+                                        ("win32", "AMD64"): names[2]}.items():
+            self.assertEqual(update.pick(data, "1.0.0", system, machine).url, base + name)
+
     def test_pick_per_platform(self):
         """맥 Apple 칩·Intel·Windows 에서 맞는 파일을 고르고, 모르는 OS 는 릴리스 페이지예요."""
         cases = {("darwin", "arm64"): "-mac-apple-silicon.dmg", ("darwin", "x86_64"): "-mac-intel.dmg",

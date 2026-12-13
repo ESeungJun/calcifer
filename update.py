@@ -9,6 +9,7 @@ import platform
 import sys
 import urllib.request
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
 import version
 
@@ -17,12 +18,29 @@ LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 INTERVAL = 24*3600  # 확인 간격(초)
 TIMEOUT = 8
 MAX_BYTES = 1 << 20  # 응답은 이만큼만 읽는다
-SAFE = "https://github.com/" + REPO + "/"  # 브라우저로 열 주소는 이 저장소 안으로만
+RELEASES = "/" + REPO + "/releases/"  # 브라우저로 열 주소는 이 저장소의 릴리스 아래로만(safe)
 
 
 class Update(NamedTuple):
     version: str  # 새 버전 "1.1.0"
     url: str      # 내 컴퓨터에 맞는 설치 파일, 없으면 릴리스 페이지
+
+
+def safe(url):
+    """브라우저로 열어도 되는 이 저장소의 릴리스 주소인지(https://github.com/ESeungJun/moru/releases/…).
+    앞부분 문자열만 비교하면 '…/moru/../../다른곳' 도 통과해 브라우저가 '..' 를 정리한 다른 곳을 연다(#75).
+    그래서 주소를 나눠 scheme·host 를 보고, 경로에 '..'·'.'·인코딩(%)·역슬래시·제어 문자·쿼리·조각이 있으면 거른다."""
+    if not isinstance(url, str) or "\\" in url or "%" in url or any(ord(c) <= 32 or ord(c) == 127 for c in url):
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    if parts.scheme != "https" or parts.netloc != "github.com" or parts.query or parts.fragment:
+        return False  # netloc 이 정확히 github.com 이면 사용자 정보(@)·포트(:)도 없다
+    if any(seg in (".", "..") for seg in parts.path.split("/")):
+        return False
+    return parts.path.startswith(RELEASES)
 
 
 def parse(text):
@@ -58,7 +76,7 @@ def pick(data, current=version.VERSION, system=sys.platform, machine=None):
     if not newer(tag, current):
         return None
     page = data.get("html_url")
-    if not isinstance(page, str) or not page.startswith(SAFE):
+    if not safe(page):
         return None
     end = wanted(system, machine)
     assets = data.get("assets")
@@ -66,7 +84,7 @@ def pick(data, current=version.VERSION, system=sys.platform, machine=None):
         if not isinstance(asset, dict):
             continue
         url, name = asset.get("browser_download_url"), asset.get("name")
-        if end and isinstance(name, str) and name.endswith(end) and isinstance(url, str) and url.startswith(SAFE):
+        if end and isinstance(name, str) and name.endswith(end) and safe(url):
             return Update(".".join(map(str, parse(tag))), url)
     return Update(".".join(map(str, parse(tag))), page)
 

@@ -1031,7 +1031,7 @@ class Studio(QWidget):
         saved = self.prefs.data.get("update")
         saved = saved if isinstance(saved, dict) else {}
         found = saved.get("version"), saved.get("url")
-        if (all(isinstance(v, str) for v in found) and found[1].startswith(update.SAFE)
+        if (all(isinstance(v, str) for v in found) and update.safe(found[1])
                 and update.newer(found[0])):
             self.show_update(update.Update(*found))
         now = time.time() if now is None else now

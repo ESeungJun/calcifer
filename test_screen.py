@@ -10,6 +10,31 @@ import theme
 from test_kit import close, idle, settle
 
 
+class Start(unittest.TestCase):
+    """앱을 켤 때 지나는 길(#82): 설치한 앱이 tryLock() 인자 오류로 켜자마자 꺼졌다."""
+
+    def test_hold_locks_once(self):
+        import studio
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp)/"data"/"t.json"
+            first = studio.hold(db)
+            self.assertIsNotNone(first)
+            self.assertTrue(db.parent.is_dir())
+            self.assertIsNone(studio.hold(db))  # 이미 켜진 기록 폴더면 두 번째는 못 잡아요
+            first.unlock()
+
+    def test_smoke_goes_through_hold(self):
+        """빌드한 앱 점검(--smoke)도 잠금 길을 지나야 같은 오류를 잡아요."""
+        import studio
+        seen = []
+        real = studio.hold
+        with patch.object(studio, "hold", side_effect=lambda db: seen.append(db) or real(db)), \
+             patch.object(studio.sys, "argv", ["moru", "--smoke"]), \
+             patch.object(studio, "QApplication", side_effect=lambda argv: QApplication.instance() or QApplication(argv)):
+            self.assertEqual(studio.main(), 0)
+        self.assertEqual(len(seen), 1)
+
+
 class Helpers(unittest.TestCase):
     def test_close_refuses_busy(self):
         """규칙 8: 작업이 안 끝난 창은 닫지 않고 바로 실패해요(닫으면 '작업 중' 모달로 CI 가 멈췄다, #54·#67)."""

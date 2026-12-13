@@ -1350,19 +1350,31 @@ def setup(app):
     app.setWindowIcon(QIcon(str(theme.asset("moru.png"))))
 
 
+def hold(db):
+    """기록 폴더를 이 앱 하나만 쓰게 잠근다. 이미 다른 Moru 가 잡고 있으면 None.
+    tryLock 은 기다릴 시간(밀리초)을 꼭 넘긴다: PySide6 6.12 는 인자 없이 부르면 TypeError 로 앱이 바로 꺼졌다(#82)."""
+    db.parent.mkdir(parents=True, exist_ok=True)
+    lock = QLockFile(str(db)+".lock")
+    return lock if lock.tryLock(0) else None
+
+
 def main():
     app = QApplication(sys.argv)
     setup(app)
-    if "--smoke" in sys.argv:
+    if "--smoke" in sys.argv:  # 빌드한 앱 점검: 실제로 켤 때와 같은 잠금 길을 임시 폴더에서 지난다(#82)
         from tempfile import TemporaryDirectory
         with TemporaryDirectory() as tmp:
-            window = Studio(Path(tmp)/"test.json")
+            db = Path(tmp)/"test.json"
+            lock = hold(db)
+            if lock is None:
+                return 1
+            window = Studio(db)
             window.grab()
+            lock.unlock()
             return 0
     db = database()
-    db.parent.mkdir(parents=True, exist_ok=True)
-    lock = QLockFile(str(db)+".lock")
-    if not lock.tryLock():
+    lock = hold(db)
+    if lock is None:
         QMessageBox.warning(None,APP,"이미 실행 중이거나 기록 폴더를 열 수 없습니다.")
         return 1
     window = Studio(db)

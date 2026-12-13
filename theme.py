@@ -255,14 +255,17 @@ QLineEdit {{background:{c['surface']};border:1px solid {c['border']};border-radi
 QLineEdit:focus {{border-color:{c['focus']}}}
 #side QLineEdit {{background:{c['surface']}}}
 
-QComboBox {{background:transparent;border:0;border-radius:{r['md']}px;padding:5px 22px 5px 9px;
+QComboBox {{combobox-popup:0;background:transparent;border:0;border-radius:{r['md']}px;padding:5px 22px 5px 9px;
   color:{c['text-2']};{_font('label')}}}
 QComboBox:hover {{background:{c['surface-hover']};color:{c['text-1']}}}
 QComboBox:disabled {{color:{c['text-3']}}}
 QComboBox::drop-down {{border:0;width:18px;subcontrol-origin:padding;subcontrol-position:center right;right:4px}}
 QComboBox::down-arrow {{image:url("{chevron}");width:12px;height:12px}}
+QFrame#popup {{background:transparent;border:0}}
 QComboBox QAbstractItemView {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['md']}px;
   padding:4px;outline:0;selection-background-color:{c['surface-hover']};selection-color:{c['text-1']}}}
+QComboBox QAbstractItemView::item {{padding:3px 8px;border-radius:{r['sm']}px;color:{c['text-2']}}}
+QComboBox QAbstractItemView::item:selected {{background:{c['surface-hover']};color:{c['text-1']}}}
 
 #composer {{background:{c['surface']};border:1px solid {c['border']};border-radius:{r['xl']}px}}
 #composer QPlainTextEdit {{background:transparent;border:0;padding:0;{_font('body')};

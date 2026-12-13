@@ -77,8 +77,18 @@ def choice(layout, names, hint):
     widget.setToolTip(hint)
     widget.setAccessibleName(hint)
     widget.setCursor(Qt.PointingHandCursor)
+    rounded_popup(widget)
     layout.addWidget(widget)
     return widget
+
+
+def rounded_popup(combo):
+    """펼침 목록 창은 네모인데 테마는 안쪽 목록만 둥글게 그린다. 창 바탕을 투명·테두리 없음으로 두어
+    모서리 밖 네모와 창 테두리가 비치지 않게 한다(#86)."""
+    pop = combo.view().window()
+    pop.setWindowFlags(pop.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+    pop.setAttribute(Qt.WA_TranslucentBackground)
+    pop.setObjectName("popup")
 
 
 def logo(size):

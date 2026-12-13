@@ -29,6 +29,17 @@ class Release(unittest.TestCase):
         plist = (ROOT/"packaging/entitlements.plist").read_text(encoding="utf8")
         self.assertNotIn("<!--", plist)  # 애플 파서가 주석을 받지 않아 서명이 실패했다(2026-12-12)
 
+    def test_fixed_download_names(self):
+        """설치 파일 이름에 버전이 없어 README 의 latest/download 링크가 늘 맞아요(#56)."""
+        flow = (ROOT/".github/workflows/release.yml").read_text(encoding="utf8")
+        script = (ROOT/"scripts/release/mac.sh").read_text(encoding="utf8")
+        self.assertIn('"Moru-windows.zip"', flow)
+        self.assertIn('DMG="dist/Moru-mac-$ARCH_NAME.dmg"', script)
+        for readme in ("README.md", "README.ko.md"):
+            text = (ROOT/readme).read_text(encoding="utf8")
+            for name in ("Moru-mac-apple-silicon.dmg", "Moru-mac-intel.dmg", "Moru-windows.zip"):
+                self.assertIn("releases/latest/download/" + name, text, readme)
+
     def test_version_on_screen(self):
         self.assertTrue(re.search(r"version\.VERSION", (ROOT/"studio.py").read_text(encoding="utf8")))
 

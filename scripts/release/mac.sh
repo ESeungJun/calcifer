@@ -9,7 +9,8 @@
 #     NOTARY_ISSUER   발급자 ID
 #   ARCH_NAME       dmg 이름에 붙일 이름(apple-silicon / intel). 없으면 이 맥의 칩으로 정한다
 #
-# 결과: dist/Moru.app, dist/Moru-<버전>-mac-<ARCH_NAME>.dmg
+# 결과: dist/Moru.app, dist/Moru-mac-<ARCH_NAME>.dmg
+# 파일 이름에 버전을 넣지 않는다: README 의 releases/latest/download/<파일> 링크가 늘 최신을 가리키게(#56)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 PY=${PYTHON:-python}
@@ -20,7 +21,7 @@ if [ -z "${ARCH_NAME:-}" ]; then
 fi
 ENT=packaging/entitlements.plist
 APP=dist/Moru.app
-DMG="dist/Moru-$VERSION-mac-$ARCH_NAME.dmg"
+DMG="dist/Moru-mac-$ARCH_NAME.dmg"
 
 echo "== 빌드 Moru $VERSION ($ARCH_NAME)"
 rm -rf build dist

@@ -479,9 +479,14 @@ class Models(unittest.TestCase):
         base = Path(self.tmp.name)
         (base/"가게").mkdir()
         (base/"data").mkdir()
+        import engine
+        ready = patch("engine.readiness", side_effect=lambda service: engine.Readiness("ready", service.name))
+        ready.start()  # CI 에는 Claude Code 가 없어 '설치 필요'로 막히지 않게
+        self.addCleanup(ready.stop)
         self.w = Studio(base/"data"/"t.json")
         with patch.object(QFileDialog, "getExistingDirectory", return_value=str(base/"가게")):
             self.w.choose()
+        idle(lambda: self.w.ready is not None, 5)
 
     def tearDown(self):
         close(self.w)

@@ -9,6 +9,24 @@ import memory
 import theme
 
 
+def idle(cond, seconds=15):
+    """뒤에서 도는 작업을 시간으로 기다린다. 횟수로만 기다리면 느린 CI 에서 작업 중에 창을 닫아
+    '작업 중' 안내 창(모달)이 떠 시험이 멈췄다(#67)."""
+    app = QApplication.instance()
+    end = time.monotonic() + seconds
+    while not cond() and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
+    return cond()
+
+
+def close(w):
+    """작업이 끝난 뒤 닫는다(닫을 때 작업 중이면 모달이 떠서 멈춘다, #67)."""
+    idle(lambda: not w.busy)
+    w.close()
+
+
 class Screen(unittest.TestCase):
     def test_draft(self):
         app = QApplication.instance() or QApplication([])
@@ -264,7 +282,7 @@ class Groups(unittest.TestCase):
         self.w = Studio(db)
 
     def tearDown(self):
-        self.w.close()
+        close(self.w)
         self.tmp.cleanup()
 
     def test_groups_by_folder(self):
@@ -321,10 +339,7 @@ class Groups(unittest.TestCase):
         with patch("engine.request", return_value=True):
             self.w.entry.setPlainText("새 제목으로")
             self.w.submit()
-            for _ in range(100):
-                self.app.processEvents()
-                if not self.w.busy:
-                    break
+            idle(lambda: not self.w.busy)
         self.assertEqual(self.w.row(0).text(0).strip(), "새 제목으로")
 
 
@@ -343,7 +358,7 @@ class Files(unittest.TestCase):
             self.w.choose()
 
     def tearDown(self):
-        self.w.close()
+        close(self.w)
         self.tmp.cleanup()
 
     def test_folder_tree(self):
@@ -438,7 +453,7 @@ class Attachments(unittest.TestCase):
             self.w.choose()
 
     def tearDown(self):
-        self.w.close()
+        close(self.w)
         self.tmp.cleanup()
 
     def send(self, text):
@@ -451,10 +466,7 @@ class Attachments(unittest.TestCase):
         with patch("engine.request", fake_request):
             self.w.entry.setPlainText(text)
             self.w.submit()
-            for _ in range(200):
-                self.app.processEvents()
-                if not self.w.busy:
-                    break
+            idle(lambda: not self.w.busy)
         return seen
 
     def thumbs(self, w=None):
@@ -565,7 +577,7 @@ class PickRevert(unittest.TestCase):
         self.w.summarize(("요약", True, ([], ["a.txt", "b.txt"])))
 
     def tearDown(self):
-        self.w.close()
+        close(self.w)
         self.tmp.cleanup()
 
     def run_revert(self, start, decide):
@@ -582,10 +594,7 @@ class PickRevert(unittest.TestCase):
             return real(box)
         with patch.object(QMessageBox, "exec", fake):
             start()
-            for _ in range(300):
-                self.app.processEvents()
-                if not self.w.busy and self.w.active["messages"][-1][0] == "되돌리기":
-                    break
+            idle(lambda: not self.w.busy and self.w.active["messages"][-1][0] == "되돌리기")
         return seen
 
     def text(self, name):
@@ -637,7 +646,7 @@ class Share(unittest.TestCase):
             self.w.choose()
 
     def tearDown(self):
-        self.w.close()
+        close(self.w)
         self.tmp.cleanup()
 
     def test_share_picked_files(self):
@@ -774,7 +783,7 @@ class KeepState(unittest.TestCase):
                 self.w.choose()
 
     def tearDown(self):
-        self.w.close()
+        close(self.w)
         self.tmp.cleanup()
 
     def index(self, w, folder):
@@ -848,7 +857,7 @@ class LooseAttachments(unittest.TestCase):
         self.pasted = self.w.tray.paths[0]
 
     def tearDown(self):
-        self.w.close()
+        close(self.w)
         self.tmp.cleanup()
 
     def test_moves_to_new_chat(self):
@@ -880,7 +889,7 @@ class UpdateNotice(unittest.TestCase):
         self.w = Studio(Path(self.tmp.name)/"t.json")
 
     def tearDown(self):
-        self.w.close()
+        close(self.w)
         self.tmp.cleanup()
 
     def wait(self, seconds=3):

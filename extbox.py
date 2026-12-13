@@ -3,9 +3,10 @@
 AI 요청은 이 창이 직접 보내지 않고 ask 신호로 Studio 의 보내기 흐름(질문 → 변경 계획 → 승인)에 넘긴다."""
 from PySide6.QtCore import QFile, Qt, Signal
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
+    QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton,
     QVBoxLayout,
 )
+from fitbox import FitDialog
 import engine
 import extensions as ex
 
@@ -24,7 +25,7 @@ def describe(item):
     return "\n".join(lines)
 
 
-class ExtBox(QDialog):
+class ExtBox(FitDialog):
     ask = Signal(str, str)  # 화면에 보일 요청, 이번 요청에만 붙일 안내(engine.ADVISE·CHECKUP + 목록)
 
     def __init__(self, parent, home, folder=None, busy=False):

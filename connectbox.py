@@ -8,9 +8,10 @@ import re
 import threading
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    QCheckBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
+from fitbox import FitDialog, tall
 import connections as cx
 import mcpprobe
 
@@ -20,13 +21,6 @@ HINT = ("예) 사이트의 설정 JSON, `npx -y …` 명령, `claude mcp add …
 RULE = ("질문할 때는 '읽기만 하는' 일만 쓰고, 바꾸거나 보내는 일은 변경 계획을 승인한 뒤에만 써요. "
         "읽는 일도 내용을 그 서비스로 보내니 믿을 수 있는 곳에서 받은 연결만 켜 주세요.")
 KEYISH = re.compile(r"key|token|secret|pass|auth|cred|cookie", re.I)
-
-
-def tall(layout, width):
-    """줄바꿈 글자가 든 레이아웃이 그 폭에서 필요한 높이. 폭을 모르거나 셈할 수 없으면 0."""
-    if width <= 0 or not layout.hasHeightForWidth():
-        return 0
-    return max(layout.totalHeightForWidth(width), 0)
 
 
 def describe(conn):
@@ -46,7 +40,7 @@ def preview(tools, limit=6):
     return ", ".join(names) + (f" 외 {len(tools) - limit}가지" if len(tools) > limit else "")
 
 
-class ConnectBox(QDialog):
+class ConnectBox(FitDialog):
     """연결 목록 + 붙여넣기 → 알아보기 → 열쇠 채우기 → 확인하고 저장."""
     probed = Signal(object)  # [(Connection, mcpprobe.Result)]
 
@@ -255,46 +249,24 @@ class ConnectBox(QDialog):
                 box.addLayout(form)
             self.draft_form.addWidget(card)
         self.draft_scroll.setVisible(bool(self.drafts))
-        self.fit_drafts()
-        QTimer.singleShot(0, self.fit_drafts)  # 글꼴·스타일이 입혀진 뒤 다시 잰다
+        self.fit_height()
+        QTimer.singleShot(0, self.fit_height)  # 글꼴·스타일이 입혀진 뒤 다시 잰다
         self.update_buttons()
 
-    def fit_drafts(self):
-        """카드 영역 높이: 카드가 다 보이게, 단 240px 를 넘으면 스크롤한다.
+    def measure(self):
+        """카드 영역 높이: 카드가 다 보이게, 단 240px 를 넘으면 스크롤한다(창 높이는 FitDialog 가 맞춘다).
         안쪽 위젯은 자기 높이보다 줄지 않게 둔다. 그래야 창이 낮을 때 카드가 눌려 잘리지 않고 스크롤 막대가 생긴다(#62)."""
-        try:
-            # 줄바꿈 글자는 폭에 따라 키가 바뀐다: 기본 크기가 아니라 지금 폭으로 잰다
-            need = tall(self.draft_form, self.draft_scroll.viewport().width()) or self.draft_area.sizeHint().height()
-            self.draft_area.setMinimumHeight(need)
-            self.draft_scroll.setMinimumHeight(min(need, 240))
-            self.fit_window()
-        except RuntimeError:
-            pass  # 창이 이미 지워졌다
-
-    def fit_window(self):
-        """창 최소 높이는 줄바꿈 글자를 셈하지 않아 실제 폭에서 모자랄 수 있다. 모자라면 칸이 겹쳐 카드가 잘리니(#62)
-        지금 폭에서 필요한 높이를 창 최소 높이로 둔다(작으면 Qt 가 창을 키운다). 화면이 모자라면 카드 영역 최소 높이를
-        줄여 스크롤로 넘긴다. resize 로 직접 늘리면 사용자가 창을 줄일 때마다 되튀어서 최소 높이로만 막는다(#71)."""
-        need = tall(self.layout(), self.width())
-        if not need:
+        if not hasattr(self, "draft_scroll"):  # 칸을 다 만들기 전에도 크기 이벤트가 온다
             return
-        room = self.screen().availableGeometry().height() if self.screen() else need
-        over = need - room
-        if over > 0:
-            self.draft_scroll.setMinimumHeight(max(self.draft_scroll.minimumHeight() - over, 80))
-            need = tall(self.layout(), self.width()) or need
-        floor = min(need, room)
-        if self.minimumHeight() != floor:
-            self.setMinimumHeight(floor)
+        # 줄바꿈 글자는 폭에 따라 키가 바뀐다: 기본 크기가 아니라 지금 폭으로 잰다
+        need = tall(self.draft_form, self.draft_scroll.viewport().width()) or self.draft_area.sizeHint().height()
+        self.draft_area.setMinimumHeight(need)
+        self.draft_scroll.setMinimumHeight(min(need, 240))
 
-    def showEvent(self, event):
-        super().showEvent(event)
-        self.fit_drafts()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if hasattr(self, "draft_scroll"):  # 칸을 다 만들기 전에도 불릴 수 있다
-            self.fit_drafts()  # 폭이 바뀌면 줄바꿈 글자 높이도 바뀐다
+    def squeeze(self, over):
+        """화면이 모자라면 카드 영역을 줄여(최소 80px) 스크롤로 넘긴다."""
+        self.draft_scroll.setMinimumHeight(max(self.draft_scroll.minimumHeight() - over, 80))
+        return True
 
     def update_buttons(self):
         ready = (bool(self.drafts) and not self.busy and all(e.text().strip() for *_, e in self.fields)

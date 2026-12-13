@@ -181,6 +181,10 @@ class SettingsBox(QDialog):
         self.list.setFixedHeight(min(self.list.frameWidth() * 2 + rows, MOST_HEIGHT))
 
     def showEvent(self, event):
+        # 열자마자 첫 라디오가 포커스를 받아 주황 글자로 보이지 않게, 창 자체에 포커스를 둔다(#58).
+        # Tab 을 누르면 첫 칸으로 가고, Enter 는 그대로 기본 단추('닫기')가 받는다
+        self.setFocusPolicy(Qt.StrongFocus)
+        QTimer.singleShot(0, self.setFocus)
         super().showEvent(event)
         if self.book is not None:
             QTimer.singleShot(0, self.fit)  # 처음 뜬 뒤 목록 폭이 정해지면 다시 잰다

@@ -30,6 +30,39 @@ class Screen(unittest.TestCase):
             other.close()
 
 
+    def test_starts_in_entry(self):
+        """앱을 켜면 바로 입력할 수 있게 포커스가 입력창에 있어요. 단추에 주황 포커스 테두리가 뜨지 않게(#58)."""
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            w = Studio(Path(tmp)/"test.json")
+            w.show()
+            end = time.monotonic() + 0.3
+            while time.monotonic() < end:
+                app.processEvents()
+                time.sleep(0.02)
+            self.assertIs(app.focusWidget(), w.entry)
+            w.close()
+
+
+    def test_settings_opens_without_highlight(self):
+        """설정 창을 열면 어떤 칸도 포커스 강조(주황)로 보이지 않고, Tab 으로 첫 칸에 가요(#58)."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from settingsbox import SettingsBox
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            box = SettingsBox(None, "light", memory.Book(Path(tmp)/"m.json"))
+            box.show()
+            end = time.monotonic() + 0.3
+            while time.monotonic() < end:
+                app.processEvents()
+                time.sleep(0.02)
+            self.assertIs(app.focusWidget(), box)
+            QTest.keyClick(box, Qt.Key_Tab)
+            self.assertIsNot(app.focusWidget(), box)
+            box.close()
+
+
 class Database(unittest.TestCase):
     def test_migrate_old_folder(self):
         """옛 기록 옮기기: MoruStudio 폴더만 있으면 Moru 로 옮겨 기록을 잃지 않는다."""

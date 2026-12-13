@@ -35,6 +35,32 @@ class Start(unittest.TestCase):
         self.assertEqual(len(seen), 1)
 
 
+class Popup(unittest.TestCase):
+    """펼침 목록 뒤로 네모난 창 테두리가 비치지 않아요(#86): 둥근 목록 밖 모서리는 투명해야 해요."""
+
+    def test_combo_popup_corners_clear(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QImage
+        app = QApplication.instance() or QApplication([])
+        for mode in ("light", "dark"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                w = Studio(Path(tmp)/"t.json")
+                w.set_theme(mode)
+                w.show()
+                for combo in (w.provider, w.model, w.effort):
+                    combo.showPopup()
+                    settle(0.2)
+                    pop = combo.view().window()
+                    img = QImage(pop.size(), QImage.Format_ARGB32)
+                    img.fill(Qt.transparent)
+                    pop.render(img)
+                    self.assertEqual(img.pixelColor(0, 0).alpha(), 0, combo.accessibleName())
+                    self.assertEqual(img.pixelColor(img.width()-1, img.height()-1).alpha(), 0, combo.accessibleName())
+                    combo.hidePopup()
+                close(w)
+        app.processEvents()
+
+
 class Helpers(unittest.TestCase):
     def test_close_refuses_busy(self):
         """규칙 8: 작업이 안 끝난 창은 닫지 않고 바로 실패해요(닫으면 '작업 중' 모달로 CI 가 멈췄다, #54·#67)."""

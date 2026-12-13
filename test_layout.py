@@ -193,6 +193,19 @@ class Layout(unittest.TestCase):
         box.read_button.click()
         box.adjustSize()
         self.check(box, "도구 연결 붙여 넣은 뒤")
+        box.close()
+        # 캡처와 같은 흐름: 붙여 넣고 알아본 뒤 창이 스스로 크기를 정해요. 카드 영역이 아래 안내와 겹치면 안 돼요(#62)
+        box = ConnectBox(None, book, probe=lambda c: mcpprobe.Result(True, []))
+        box.paste.setPlainText('{"mcpServers": {"notion": {"command": "npx", "args": ["-y", "@notionhq/notion-mcp-server"],'
+                               ' "env": {"NOTION_TOKEN": "ntn_****"}}, "x": {"command": "/usr/local/bin/my-server", "args": []}}}')
+        box.read_button.click()
+        box.adjustSize()
+        box.show()
+        settle(self.app)
+        scroll, note = box.draft_scroll, box.note
+        self.assertLessEqual(scroll.geometry().bottom(), note.geometry().top(), "알아본 연결 카드가 아래 안내와 겹쳐 잘렸어요")
+        area = box.draft_area
+        self.assertGreaterEqual(area.height(), area.heightForWidth(area.width()) if area.hasHeightForWidth() else area.sizeHint().height())
         book.put(cx.Connection("notion", command="npx", args=["n"], tools=[cx.Tool("search", read_only=True)]))
         box.refresh()
         box.show_drafts([])

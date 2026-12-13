@@ -22,6 +22,13 @@ RULE = ("질문할 때는 '읽기만 하는' 일만 쓰고, 바꾸거나 보내�
 KEYISH = re.compile(r"key|token|secret|pass|auth|cred|cookie", re.I)
 
 
+def tall(layout, width):
+    """줄바꿈 글자가 든 레이아웃이 그 폭에서 필요한 높이. 폭을 모르거나 셈할 수 없으면 0."""
+    if width <= 0 or not layout.hasHeightForWidth():
+        return 0
+    return max(layout.totalHeightForWidth(width), 0)
+
+
 def describe(conn):
     """목록 한 줄: 이름과 할 수 있는 일 수."""
     if not conn.tools:
@@ -253,16 +260,39 @@ class ConnectBox(QDialog):
         self.update_buttons()
 
     def fit_drafts(self):
-        """카드 영역 높이: 카드가 다 보이게, 단 240px 를 넘으면 스크롤한다."""
+        """카드 영역 높이: 카드가 다 보이게, 단 240px 를 넘으면 스크롤한다.
+        안쪽 위젯은 자기 높이보다 줄지 않게 둔다. 그래야 창이 낮을 때 카드가 눌려 잘리지 않고 스크롤 막대가 생긴다(#62)."""
         try:
-            self.draft_area.adjustSize()
-            self.draft_scroll.setMinimumHeight(min(self.draft_area.sizeHint().height(), 240))
+            # 줄바꿈 글자는 폭에 따라 키가 바뀐다: 기본 크기가 아니라 지금 폭으로 잰다
+            need = tall(self.draft_form, self.draft_scroll.viewport().width()) or self.draft_area.sizeHint().height()
+            self.draft_area.setMinimumHeight(need)
+            self.draft_scroll.setMinimumHeight(min(need, 240))
+            self.fit_window()
         except RuntimeError:
             pass  # 창이 이미 지워졌다
+
+    def fit_window(self):
+        """창 최소 높이는 줄바꿈 글자를 셈하지 않아 실제 폭에서 모자랄 수 있다. 모자라면 칸이 겹쳐 카드가 잘리니(#62)
+        지금 폭에서 필요한 높이까지 창을 키운다. 화면이 모자라면 카드 영역 최소 높이를 줄여 스크롤로 넘긴다."""
+        need = tall(self.layout(), self.width())
+        if not need:
+            return
+        room = self.screen().availableGeometry().height() if self.screen() else need
+        over = need - room
+        if over > 0:
+            self.draft_scroll.setMinimumHeight(max(self.draft_scroll.minimumHeight() - over, 80))
+            need = tall(self.layout(), self.width()) or need
+        if self.isVisible() and self.height() < need:
+            self.resize(self.width(), min(need, room))
 
     def showEvent(self, event):
         super().showEvent(event)
         self.fit_drafts()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "draft_scroll"):  # 칸을 다 만들기 전에도 불릴 수 있다
+            self.fit_drafts()  # 폭이 바뀌면 줄바꿈 글자 높이도 바뀐다
 
     def update_buttons(self):
         ready = (bool(self.drafts) and not self.busy and all(e.text().strip() for *_, e in self.fields)

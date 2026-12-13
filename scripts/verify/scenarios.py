@@ -86,7 +86,8 @@ class Run:
     def send(self, text, folder=None):
         w = self.window
         w.entry.setPlainText(text)
-        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(folder or "")):
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(folder or "")), \
+                patch.object(Studio, "where", return_value="pick"):  # 폴더 안내 창(#88)에서 [폴더 고르기]
             w.send.click()
 
     def done(self, step):
@@ -405,7 +406,8 @@ class Run:
                 box.wish.setPlainText("매주 받은 엑셀을 합쳐서 요약해 주는 일")
                 self.shot("1_목록", box)
                 self.choice = "변경 시작"
-                with patch.object(QFileDialog, "getExistingDirectory", return_value=str(place)):
+                with patch.object(QFileDialog, "getExistingDirectory", return_value=str(place)), \
+                        patch.object(Studio, "where", return_value="pick"):
                     box.advise_button.click()
             QTimer.singleShot(50, step)
             return real(box)

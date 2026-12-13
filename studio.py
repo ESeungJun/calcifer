@@ -1,3 +1,4 @@
+import html
 import os
 import sys
 import threading
@@ -89,6 +90,70 @@ def rounded_popup(combo):
     pop.setWindowFlags(pop.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
     pop.setAttribute(Qt.WA_TranslucentBackground)
     pop.setObjectName("popup")
+
+
+# "일하는 순서" 창(#88): AI 에게 주는 지시문(engine.ROLES)이 아니라 사람이 알아야 할 순서만 쉬운 말로
+WORKFLOW = (
+    "1. 먼저 읽고 답해요\n"
+    "질문이면 폴더를 읽기만 하고 답해요. 파일은 바꾸지 않아요.\n\n"
+    "2. 바꿀 일이 있으면 먼저 물어봐요\n"
+    "무엇을 어떻게 바꿀지 먼저 보여 드려요.\n[변경 시작]을 누르셔야 바꾸기 시작해요.\n\n"
+    "3. 바꾸기 전에 사본을 남겨요\n"
+    "마음에 안 들면 [변경 되돌리기]로 원래대로 돌릴 수 있어요.\n\n"
+    "4. 설계하고, 만들고, 안전한지 살펴봐요\n"
+    "같은 폴더에서 세 번 바꿀 때마다 한 번은 코드도 정리해요."
+)
+# 폴더를 고르지 않고 보냈을 때 먼저 보이는 안내(#88): 설명 없이 폴더 선택 창만 뜨면 파일 첨부로 보였다
+WHERE_TITLE = "어느 폴더에서 일할까요?"
+WHERE_TEXT = ("Moru 는 고른 폴더 안의 파일을 읽어요.\n허락하시면 그 폴더 안에서만 파일을 만들거나 고쳐요.\n"
+              "작업할 폴더를 고르거나, 새 폴더를 만들어 바로 시작하세요.")
+
+
+def work_home():
+    """[새 폴더 만들기]로 만든 폴더가 모이는 곳."""
+    return Path.home()/"Documents"/"Moru"
+
+
+def folder_name(text):
+    """보낸 글의 첫 줄로 새 폴더 이름을 짓는다. 폴더 이름에 못 쓰는 글자는 뺀다."""
+    first = (text.strip().splitlines() or [""])[0]
+    name = "".join(c for c in first if c.isprintable() and c not in '/\\:*?"<>|')[:24].strip(" .")
+    return name or "새 작업"
+
+
+def fresh_folder(root, text):
+    """root 아래에 겹치지 않는 새 폴더를 만들어 돌려준다(같은 이름이 있으면 뒤에 2, 3 …)."""
+    base = folder_name(text)
+    for n in range(1, 1000):
+        path = root/(base if n == 1 else f"{base} {n}")
+        try:
+            path.mkdir(parents=True)
+            return path
+        except FileExistsError:
+            continue
+    raise FileExistsError(str(root/base))
+
+
+def plain_box(parent, title, paragraphs, icon=QMessageBox.Information):
+    """쉬운 안내 창: 단락마다 첫 줄을 굵게, 한 줄에 읽을 만한 폭으로(#88)."""
+    box = QMessageBox(icon, title, "", QMessageBox.NoButton, parent)
+    box.setTextFormat(Qt.RichText)
+    box.setText("<br><br>".join("<b>"+html.escape(p.split("\n", 1)[0])+"</b>"
+                                +("<br>"+html.escape(p.split("\n", 1)[1]).replace("\n", "<br>") if "\n" in p else "")
+                                for p in paragraphs))
+    box.setStyleSheet("QLabel#qt_msgbox_label {min-width: 380px}")
+    return box
+
+
+def where_box(parent):
+    """폴더 안내 창과 버튼(고르기·새 폴더·취소)을 만든다. 시험이 열지 않고도 글과 버튼을 볼 수 있게 따로 둔다."""
+    box = plain_box(parent, WHERE_TITLE, [WHERE_TITLE+"\n"+WHERE_TEXT], QMessageBox.Question)
+    buttons = {"pick": box.addButton("폴더 고르기", QMessageBox.AcceptRole),
+               "new": box.addButton("새 폴더 만들기", QMessageBox.ActionRole),
+               None: box.addButton("취소", QMessageBox.RejectRole)}
+    box.setDefaultButton(buttons["pick"])
+    box.setEscapeButton(buttons[None])
+    return box, buttons
 
 
 def logo(size):
@@ -334,7 +399,7 @@ class Studio(QWidget):
         self.ext_button = button(left, "스킬·에이전트", self.open_ext, "ghost")
         self.ext_button.setToolTip("깔아 둔 스킬·에이전트를 점검하고, 새로 만들 때 무엇으로 만들지 추천받아요")
         button(left, "대화 이름 변경", self.rename, "ghost")
-        button(left, "자동 작업 안내", self.guide, "ghost")
+        button(left, "일하는 순서", self.guide, "ghost")
         ver = label(None, f"{APP} {version.VERSION}", "version")
         ver.setToolTip("지금 쓰는 Moru 버전이에요")
         bottom = QHBoxLayout()
@@ -691,7 +756,7 @@ class Studio(QWidget):
             return False
 
     def choose(self):
-        path = QFileDialog.getExistingDirectory(self, "작업할 폴더 선택")
+        path = QFileDialog.getExistingDirectory(self, "Moru 가 일할 폴더를 골라 주세요")
         if path:
             self.start(path)
 
@@ -805,8 +870,28 @@ class Studio(QWidget):
         attachui.Viewer(path, self).exec()
 
     def guide(self):
-        QMessageBox.information(self, "자동 작업", "같은 폴더에서 개발 요청 3회마다 유지보수가 추가됩니다.\n\n"+
-                                "\n\n".join(k+"\n"+v for k,v in ai.ROLES.items()))
+        box = plain_box(self, "Moru 가 일하는 순서", WORKFLOW.split("\n\n"))
+        box.addButton("확인", QMessageBox.AcceptRole)
+        box.exec()
+
+    def where(self):
+        """폴더 없이 보낼 때 무엇을 고르는지 먼저 알린다. "pick"·"new"·None(취소)."""
+        box, buttons = where_box(self)
+        box.exec()
+        return next((k for k, b in buttons.items() if b is box.clickedButton()), None)
+
+    def start_somewhere(self, text):
+        """안내 창에서 고른 대로 폴더를 정한다. 취소하면 아무것도 만들지 않는다."""
+        choice = self.where()
+        if choice == "pick":
+            self.choose()
+        elif choice == "new":
+            try:
+                path = fresh_folder(work_home(), text)
+            except OSError as exc:
+                self.status("새 폴더를 만들지 못했어요.", exc.strerror or str(exc), "error")
+                return
+            self.start(str(path))
 
     def copy(self):
         if self.active and self.active["messages"]:
@@ -959,8 +1044,8 @@ class Studio(QWidget):
             self.notice_box.setFocus()
             return
         if not self.active:
-            self.choose()
-            if not self.active:
+            self.start_somewhere(text)
+            if not self.active:  # 취소: 쓴 글은 입력창에 그대로 남는다
                 return
         session = self.active
         folder = session["folder"]

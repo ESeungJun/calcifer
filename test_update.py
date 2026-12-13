@@ -56,6 +56,28 @@ class Update(unittest.TestCase):
             a["browser_download_url"] = "https://evil.example/" + a["name"]
         self.assertEqual(update.pick(bad, "1.0.0", "darwin", "arm64").url, PAGE)
 
+    def test_tricky_urls(self):
+        """앞부분만 이 저장소처럼 보이는 주소는 열지 않아요(#75): '..'·인코딩한 점·역슬래시·사용자 정보·포트·http·다른 호스트."""
+        base = "https://github.com/ESeungJun/moru/"
+        tricky = [base + "../../evil/r/Moru-mac-intel.dmg",
+                  base + "releases/download/v1.1.0/../../../../evil/Moru-mac-intel.dmg",
+                  base + "releases/%2e%2e/%2E%2E/evil/Moru-mac-intel.dmg",
+                  base + "releases\\..\\evil/Moru-mac-intel.dmg",
+                  "https://github.com@evil.example/ESeungJun/moru/releases/Moru-mac-intel.dmg",
+                  "https://github.com:8443/ESeungJun/moru/releases/download/v1.1.0/Moru-mac-intel.dmg",
+                  "http://github.com/ESeungJun/moru/releases/download/v1.1.0/Moru-mac-intel.dmg",
+                  "https://github.com.evil.example/ESeungJun/moru/releases/download/v1.1.0/Moru-mac-intel.dmg",
+                  "https://github.com/ESeungJun/moru-evil/releases/download/v1.1.0/Moru-mac-intel.dmg",
+                  "https://github.com/ESeungJun/moru/issues/../releases/download/v1.1.0/Moru-mac-intel.dmg",
+                  "https://github.com/ESeungJun/moru/releases/download/v1.1.0/Moru-mac-intel.dmg#x\n"]
+        for url in tricky:
+            data = release(assets=[{"name": "Moru-mac-intel.dmg", "browser_download_url": url}])
+            self.assertEqual(update.pick(data, "1.0.0", "darwin", "x86_64").url, PAGE, url)
+            self.assertIsNone(update.pick(release(html_url=url), "1.0.0", "darwin", "x86_64"), url)
+        ok = "https://github.com/ESeungJun/moru/releases/download/v1.1.0/Moru-mac-intel.dmg"
+        data = release(assets=[{"name": "Moru-mac-intel.dmg", "browser_download_url": ok}])
+        self.assertEqual(update.pick(data, "1.0.0", "darwin", "x86_64").url, ok)
+
     def test_odd_assets(self):
         """assets 가 목록이 아니어도 예외 없이 릴리스 페이지로 가요(작업 스레드가 조용히 죽지 않게)."""
         for odd in (5, "x", {"a": 1}, [5, None]):

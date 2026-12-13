@@ -257,7 +257,8 @@ class Undo(unittest.TestCase):
                 self.assertTrue(idle(cond, 10))
 
             with patch.object(QFileDialog, "getExistingDirectory", return_value=str(folder)), \
-                 patch.object(QMessageBox, "exec", lambda box: click(box, "변경 시작")):
+                 patch.object(QMessageBox, "exec", lambda box: click(box, "변경 시작")), \
+                 patch.object(Studio, "where", return_value="pick"):
                 w.entry.setPlainText("메뉴 만들어 줘")
                 w.submit()
                 wait(lambda: not w.busy and w.active["messages"][-1][0] == "변경 요약")
@@ -468,6 +469,81 @@ def png(path, color=None):
     image.fill(QColor(color or theme.COLOR["accent"]))  # 시험용 사진은 토큰 색으로
     image.save(str(path), "PNG")
     return str(path)
+
+
+class Plain(unittest.TestCase):
+    """처음 쓰는 사람이 헷갈리던 두 곳(#88): 일하는 순서 안내, 폴더 없이 보낼 때의 안내."""
+
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        (self.base/"data").mkdir()
+        import engine
+        ready = patch("engine.readiness", side_effect=lambda service: engine.Readiness("ready", service.name))
+        ready.start()
+        self.addCleanup(ready.stop)
+        self.w = Studio(self.base/"data"/"t.json")
+        idle(lambda: self.w.ready is not None, 5)
+
+    def tearDown(self):
+        close(self.w)
+        self.tmp.cleanup()
+
+    def test_workflow_guide_is_plain(self):
+        from PySide6.QtWidgets import QPushButton
+        import studio
+        import engine
+        self.assertIn("일하는 순서", [b.text() for b in self.w.findChildren(QPushButton)])
+        self.assertNotIn("MORU_EDIT", studio.WORKFLOW)
+        for prompt in engine.ROLES.values():
+            self.assertNotIn(prompt[:20], studio.WORKFLOW)  # AI 지시문을 그대로 보이지 않아요
+        self.assertIn("변경 되돌리기", self.w.undo.text())  # 안내에 적은 버튼 이름이 실제 버튼과 같아요
+        self.assertIn('"변경 시작"', Path(studio.__file__).read_text(encoding="utf8"))
+
+    def test_where_box_explains(self):
+        import studio
+        box, buttons = studio.where_box(self.w)
+        self.assertIn("그 폴더 안에서만", box.text())
+        self.assertEqual([buttons[k].text() for k in ("pick", "new", None)], ["폴더 고르기", "새 폴더 만들기", "취소"])
+        box.deleteLater()
+
+    def send(self, choice):
+        seen = {}
+
+        def fake(*args, **kw):
+            seen["folder"] = args[0]
+            return True
+        with patch("engine.request", fake), patch.object(Studio, "where", return_value=choice), \
+                patch("studio.work_home", return_value=self.base/"문서"/"Moru"):
+            self.w.entry.setPlainText("메뉴판: 가격표 만들어 줘")
+            self.w.submit()
+            idle(lambda: not self.w.busy)
+        return seen
+
+    def test_new_folder_starts_there(self):
+        seen = self.send("new")
+        made = self.base/"문서"/"Moru"/"메뉴판 가격표 만들어 줘"
+        self.assertTrue(made.is_dir())  # 폴더 이름에 못 쓰는 ':' 는 빠져요
+        self.assertEqual(seen["folder"], str(made))
+        self.assertEqual(self.w.active["folder"], str(made))
+        import studio
+        again = studio.fresh_folder(self.base/"문서"/"Moru", "메뉴판: 가격표 만들어 줘")  # 같은 글이면 겹치지 않는 이름
+        self.assertEqual(again.name, "메뉴판 가격표 만들어 줘 2")
+
+    def test_cancel_keeps_text(self):
+        seen = self.send(None)
+        self.assertEqual(seen, {})
+        self.assertIsNone(self.w.active)
+        self.assertEqual(self.w.entry.toPlainText(), "메뉴판: 가격표 만들어 줘")
+        self.assertFalse((self.base/"문서").exists())
+
+    def test_folder_name(self):
+        import studio
+        self.assertEqual(studio.folder_name("  \n"), "새 작업")
+        self.assertEqual(studio.folder_name('a/b\\c:*?"<>|d'), "abcd")
+        self.assertEqual(studio.folder_name("..숨김"), "숨김")
+        self.assertLessEqual(len(studio.folder_name("가"*80)), 24)
 
 
 class Models(unittest.TestCase):
@@ -1278,7 +1354,8 @@ class Memory(unittest.TestCase):
                 args[5](__import__("engine").MEMORY, answer)
             return True
         with patch("engine.request", fake), \
-                patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.place)):
+                patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.place)), \
+                patch.object(Studio, "where", return_value="pick"):
             self.settle(w)
             w.entry.setPlainText(text)
             w.submit()
@@ -1526,7 +1603,8 @@ class Extensions(unittest.TestCase):
             seen["context"], seen["files"] = args[3], kw.get("files")
             return True
         with patch("engine.request", fake), \
-                patch.object(QFileDialog, "getExistingDirectory", return_value=str(place)):
+                patch.object(QFileDialog, "getExistingDirectory", return_value=str(place)), \
+                patch.object(Studio, "where", return_value="pick"):
             self.settle(w)
             w.entry.setPlainText("쓰던 글")
             w.attaching[w.attach_key()] = [str(photo)]
@@ -1560,7 +1638,8 @@ class Extensions(unittest.TestCase):
             w.approved = True
             return True
         with patch("engine.request", fake), \
-                patch.object(QFileDialog, "getExistingDirectory", return_value=str(place)):
+                patch.object(QFileDialog, "getExistingDirectory", return_value=str(place)), \
+                patch.object(Studio, "where", return_value="pick"):
             self.settle(w)
             w.ask_with("스킬·에이전트 점검: a", engine.CHECKUP + "\n자료")
             self.settle(w)

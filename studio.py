@@ -274,6 +274,7 @@ class Studio(QWidget):
         self.refresh(0)
         if not self.active:
             self.tray.show_files(self.attaching.get(None, []))
+        self.entry.setFocus()  # 켜자마자 입력할 수 있게. 첫 단추에 포커스 테두리가 뜨지 않게(#58)
 
     def _sidebar(self):
         rail = QFrame()

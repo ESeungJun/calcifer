@@ -78,7 +78,7 @@ export type Tool = { name: string; description: string; read_only: boolean };
 export type Slot = { place: string; key: string; label: string; path: boolean };
 export type LinkView = {
   name: string; kind: string; summary: string; enabled: boolean; source: string; transport: string;
-  tools: Tool[]; read_tools: string[]; missing: Slot[]; values: string[]; unusual: boolean; program: string;
+  tools: Tool[]; read_tools: string[]; missing: Slot[]; values: string[]; unusual: boolean; needs_ok: boolean; program: string;
 };
 export type Outcome = { ok: boolean; tools: Tool[]; problem: string; detail: string };
 export type ExtItem = {
@@ -145,7 +145,7 @@ export const api = {
   linkEnable: (name: string, on: boolean) => invoke<void>("link_enable", { name, on }),
   linkFill: (name: string, place: string, key: string, value: string) =>
     invoke<void>("link_fill", { name, place, key, value }),
-  linkProbe: (name: string) => invoke<Outcome>("link_probe", { name }),
+  linkProbe: (name: string, sure = false) => invoke<Outcome>("link_probe", { name, sure }),
   extList: (folder: string | null) => invoke<{ items: ExtItem[]; unread: string[] }>("ext_list", { folder }),
   extToggle: (folder: string | null, path: string) => invoke<void>("ext_toggle", { folder, path }),
   extTrash: (folder: string | null, path: string) => invoke<void>("ext_trash", { folder, path }),

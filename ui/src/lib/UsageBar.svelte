@@ -77,8 +77,9 @@
         <div class="list">
           {#each lim?.windows ?? [] as w (w.name)}
             <div class="win">
-              <div class="wrow"><span><b>{w.name}</b>{#if w.resets_at} · {leftShort(w.resets_at, ui.now)} 후 초기화{/if}</span><b>{Math.round(w.used)}%</b></div>
+              <div class="wrow"><b>{w.name}</b><b>{Math.round(w.used)}%</b></div>
               <div class="meter"><i class={tone(w.used)} style="width:{Math.min(100, w.used)}%"></i></div>
+              {#if w.resets_at}<div class="reset">{leftShort(w.resets_at, ui.now)} 후 초기화</div>{/if}
             </div>
           {:else}
             <p class="empty">아직 받은 값이 없어요. ↻ 를 누르면 가장 작은 모델로 짧은 요청을 한 번 보내 받아요.</p>
@@ -157,6 +158,7 @@
   .win { padding: 10px; display: flex; flex-direction: column; gap: 7px; }
   .wrow { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-small); color: var(--text-2); }
   .wrow b { color: var(--text-1); }
+  .reset { color: var(--text-3); font-size: var(--fs-tiny); }
   .meter { height: 6px; border-radius: 3px; background: var(--surface-hover); overflow: hidden; }
   .empty { margin: 4px 10px 10px; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; word-break: keep-all; }
   .foot {

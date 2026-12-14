@@ -146,10 +146,10 @@
   }
 
   async function probe(l: LinkView) {
-    if (l.unusual && !(await ui.ask(`'${l.program}' 프로그램을 이 컴퓨터에서 실행해 연결을 확인해요. 믿을 수 있는 설정일 때만 진행해 주세요.`, "실행해서 확인", "그만두기"))) return;
+    if (l.needs_ok && !(await ui.ask(`'${l.program}' 프로그램을 이 컴퓨터에서 실행해 연결을 확인해요. 믿을 수 있는 설정일 때만 진행해 주세요. 확인한 뒤에는 AI 도 이 연결을 써요.`, "실행해서 확인", "그만두기"))) return;
     probing = l.name;
     try {
-      const out = await api.linkProbe(l.name);
+      const out = await api.linkProbe(l.name, l.needs_ok);
       if (out.ok) ui.say(`연결됐어요. 도구 ${out.tools.length}개를 쓸 수 있어요.`);
       else ui.say(out.problem || "연결하지 못했어요.", true);
       await loadLinks();
@@ -384,6 +384,7 @@
               <div class="name">
                 {l.name}
                 {#if l.missing.length}<span class="pill bad">채울 칸 있음</span>
+                {:else if l.needs_ok}<span class="pill bad">연결 확인 전에는 쓰지 않아요</span>
                 {:else if l.tools.length}<span class="pill ok"><Icon name="check" size={12} />도구 {l.tools.length}개</span>
                 {:else}<span class="pill plain">확인 전</span>{/if}
               </div>

@@ -225,6 +225,29 @@ export const scenes = [
     name: "설정-일반",
     prefs: { theme: "light", tabs: ["settings"] },
   },
+  // 확인 방식(이슈 149): 믿고 맡기기를 고르면 무엇이 되는지 설명이 바뀐다
+  {
+    name: "설정-확인방식",
+    prefs: { theme: "light", tabs: ["settings"], confirm: "trust" },
+    act: async (page) => {
+      await page.evaluate(() => document.querySelector("#confirm-mode")?.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(200);
+    },
+  },
+  // 검토 결과 카드(이슈 149): 보안 검토가 꼽은 고칠 것과 '모두 고쳐 달라고 하기'
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "검토결과" : "검토결과-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    conversations: thread(
+      view("log", "작업 내역", "", { log: { stage: "구현", seconds: 20, tokens: 0, cost: 0, denied: [], failed: false, items: [{ kind: "읽기", detail: "index.html" }] } }),
+      view("report", "구현", "가게 소개 페이지 index.html 을 만들었어요.", { html: "<p>가게 소개 페이지 index.html 을 만들었어요.</p>" }),
+      view("log", "작업 내역", "", { log: { stage: "보안 검토", seconds: 20, tokens: 0, cost: 0, denied: [], failed: false, items: [{ kind: "읽기", detail: "index.html" }] } }),
+      view("report", "보안 검토", "확인: 입력 검증, 개인정보\n개선 필요: 두 가지", {
+        html: "<p>확인: 입력 검증, 개인정보<br>개선 필요: 두 가지</p>",
+        fixes: ["문의 양식이 받은 전화번호를 화면 아래에 그대로 보여 줘요", "외부 지도 스크립트를 주소 확인 없이 불러와요"],
+      }),
+    ),
+  })),
   // 웹 검색 켜기·끄기(#127): 설정 › 일반 아래쪽
   {
     name: "설정-웹검색",

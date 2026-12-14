@@ -23,8 +23,9 @@ test("시스템 기록은 작업 내역으로 접고 사람이 볼 것만 밖에
   const ai = turns[0].ai;
   expect(ai.stages.map((s) => s.log?.stage)).toEqual(["요청 확인", "구현", "보안 검토"]);
   expect(ai.stages[1].report?.title).toBe("구현");
-  // 밖: 계획, 구현 결과 보고, 변경 요약 — 보안 검토 보고서는 접힌 쪽에만
-  expect(ai.shown.map((s) => s.title)).toEqual(["변경 계획", "결과 보고", "변경 요약"]);
+  // 밖: 계획, 구현 결과 보고, 검토 결과 카드(이슈 149), 변경 요약
+  expect(ai.shown.map((s) => s.title)).toEqual(["변경 계획", "결과 보고", "보안 검토", "변경 요약"]);
+  expect(ai.shown[2].kind).toBe("review");
 });
 
 test("실패한 단계 보고서는 오류 카드로 밖에 보인다", () => {
@@ -45,4 +46,14 @@ test("AI 아바타는 그 차례에 쓴 서비스 아이콘을 고른다", () =>
   // 내 요청 줄이 없으면(답만 있는 옛 기록) 고른 서비스를 따른다
   expect(serviceOf(undefined, "Codex")).toBe("codex");
   expect(serviceOf("", "Claude Code")).toBe("claude");
+});
+
+test("중지로 돌지 않은 보안 검토는 검토 결과 카드가 아니라 오류로 보인다(이슈 149)", () => {
+  const turns = group([v("mine", "요청"), log("구현", true), v("report", "구현"), v("report", "보안 검토")]);
+  expect(turns[0].ai.shown.map((s) => s.kind)).toEqual(["error", "error"]);
+});
+
+test("작업 내역이 없는 1.x 기록의 보안 검토는 예전처럼 접어 둔다", () => {
+  const turns = group([v("mine", "요청"), v("report", "구현"), v("report", "보안 검토")]);
+  expect(turns[0].ai.shown.map((s) => s.title)).toEqual(["결과 보고"]);
 });

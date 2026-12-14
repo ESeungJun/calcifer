@@ -103,6 +103,7 @@ fn ask(id: &str, text: &str) -> Ask {
         web: false,
         folder_note: String::new(),
         locked: false,
+        trust: false,
         rewind: None,
     }
 }
@@ -383,5 +384,44 @@ async fn locked_folder_never_asks_to_change() {
         .clone();
     assert_eq!(last, moru_core::run::LOCKED_NOTE);
     untouched(folder);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 믿고 맡기기면 확인을 묻지 않고 바로 바꾸고, 지울 파일이 있으면 그때는 묻는다(이슈 149)
+#[tokio::test(flavor = "multi_thread")]
+async fn trust_mode_skips_the_question_unless_deleting() {
+    let (moru, root, dirs) = setup("trust", &["가게"]);
+    let folder = &dirs[0];
+    let id = moru.create(folder).unwrap();
+    let mut a = ask(&id, "메뉴를 고쳐 줘");
+    a.trust = true;
+    moru.submit(a, None, None).unwrap();
+    assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
+    assert!(folder.join("바뀜.txt").exists(), "묻지 않고 바꿨어요");
+    let notes: Vec<String> = moru
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .iter()
+        .map(|m| m.body.clone())
+        .collect();
+    assert!(notes.iter().any(|n| n == moru_core::run::TRUST_NOTE));
+
+    std::fs::write(folder.join("옛.txt"), "옛").unwrap();
+    let mut a = ask(&id, "옛 파일을 정리해 줘");
+    a.trust = true;
+    moru.submit(a, None, None).unwrap();
+    assert!(
+        until(Duration::from_secs(20), || moru
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await,
+        "지울 파일이 있으면 물어요"
+    );
+    assert!(moru.confirm(&id, false, false));
+    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
     std::fs::remove_dir_all(&root).ok();
 }

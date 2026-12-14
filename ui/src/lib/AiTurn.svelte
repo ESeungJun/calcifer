@@ -77,6 +77,12 @@
   let answering = $state<boolean | null>(null);
   /** 계획에 적힌 지울 파일까지 허락하는지(이슈 140). 기본은 허락하지 않음 */
   let allowDelete = $state(false);
+  /** 검토 결과 카드에서 펼친 보고서(이슈 149) */
+  let openReview = $state<number | null>(null);
+  /** 검토가 꼽은 고칠 것을 그대로 고쳐 달라는 요청 글 */
+  function fixRequest(fixes: string[]): string {
+    return `검토에서 나온 고칠 것을 고쳐 줘.\n${fixes.map((f) => `- ${f}`).join("\n")}`;
+  }
   // 계획이 바뀌면(다시 보내기로 같은 자리에 새 계획) 체크를 다시 끈다
   const planKey = $derived.by(() => {
     const p = lastPlan >= 0 ? turn.shown[lastPlan] : null;
@@ -196,6 +202,7 @@
               {#if asking && live?.note}
                 <div class="hint">변경 전 사본이 없어서 이번에는 파일을 지우지 않아요. 필요하면 끝난 뒤 직접 지워 주세요.</div>
               {:else if asking}
+                {#if ui.prefs.confirm === "trust"}<div class="hint">믿고 맡기기여도 파일을 지울 때는 꼭 여쭤봐요.</div>{/if}
                 <label class="allow"><input type="checkbox" bind:checked={allowDelete} /> 이 파일들을 지워도 돼요</label>
                 <div class="hint">체크하면 바꾸기가 끝난 뒤 Moru 가 지워요(되돌리기로 살릴 수 있어요). 체크하지 않으면 남겨요.</div>
               {/if}
@@ -209,6 +216,30 @@
                 <button class="btn primary" type="button" disabled={answering !== null} onclick={() => answer(true)}>{answering === true ? "시작하는 중" : v.deletes?.length && !allowDelete ? "지우지 않고 시작" : "변경 시작"}</button>
                 <button class="btn" type="button" disabled={answering !== null} onclick={() => answer(false)}>그대로 두기</button>
               </div>
+            {/if}
+          </div>
+        {:else if v.kind === "review"}
+          <!-- 검토 결과(이슈 149): 고칠 것을 목록으로, 마지막 차례면 한 번에 고쳐 달라고 보낼 수 있다 -->
+          <div class="card review">
+            <div class="role" class:has-fix={v.fixes?.length}>검토 결과{v.fixes?.length ? `: 고칠 것 ${v.fixes.length + (v.fixes_left ?? 0)}건` : ""}</div>
+            {#if v.fixes?.length}
+              <ul class="fixes">{#each v.fixes as f}<li>{f}</li>{/each}</ul>
+              {#if v.fixes_left}<div class="hint">그 밖에 {v.fixes_left}건은 보고서에 있어요.</div>{/if}
+              {#if last}
+                <div class="acts">
+                  <button class="btn" type="button" disabled={!onpick} title={onpick ? undefined : "지금 일이 끝나면 누를 수 있어요"}
+                    onclick={() => onpick?.(fixRequest(v.fixes ?? []))}>모두 고쳐 달라고 하기</button>
+                </div>
+                <div class="hint">
+                  목록을 새 요청으로 보내요({ui.prefs.confirm === "trust" ? "바로 고쳐요" : "계획을 먼저 보여 드려요"}). 고치고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.
+                </div>
+              {/if}
+            {:else}
+              <div>목록으로 정리된 고칠 것은 없어요. 자세한 내용은 '보고서 보기'에서 확인해 주세요.</div>
+            {/if}
+            {#if v.html}
+              <button class="link" type="button" aria-expanded={openReview === i} onclick={() => (openReview = openReview === i ? null : i)}>{openReview === i ? "보고서 접기" : "보고서 보기"}</button>
+              {#if openReview === i}<div class="report"><Markdown html={v.html} /></div>{/if}
             {/if}
           </div>
         {:else if v.kind === "summary"}
@@ -367,6 +398,9 @@
   .when { margin: 0; font-weight: 500; word-break: keep-all; }
   .lead { margin-bottom: 6px; }
   .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }
+  .card.review .fixes { margin: 6px 0 0; padding-left: 20px; }
+  .card.review .fixes li { margin: 2px 0; }
+  .card.review > .link { margin-top: 8px; }
   .dels { margin-top: 10px; border-left: 3px solid var(--danger); border-radius: var(--r-xs); padding: 6px 10px; background: var(--danger-soft); }
   .dels.done { border-left-color: var(--border); background: var(--surface); }
   .dels .dh { font-weight: 600; color: var(--danger-text); }
@@ -408,4 +442,5 @@
   .agents b { font-weight: 600; }
   .agents ul { margin: 2px 0 0; padding-left: 18px; }
   .next { margin: 8px 0 0; color: var(--text-2); font-size: var(--fs-small); }
+  .review .role.has-fix::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: middle; }
 </style>

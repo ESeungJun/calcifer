@@ -248,10 +248,12 @@ pub fn send(
         return Err("보낼 글을 적어 주세요.".into());
     }
     // 켜고 끄는 설정(기본 켬): 스킬·에이전트, 질문 단계 웹 검색(#127)
-    let (extensions, web) = {
+    // 확인 방식(이슈 149): 기본은 꼼꼼히(계획을 확인받음)
+    let (extensions, web, trust) = {
         let p = core.prefs.lock().unwrap();
         let on = |k: &str| p.data.get(k).and_then(Value::as_bool).unwrap_or(true);
-        (on("extensions"), on("web"))
+        let trust = p.data.get("confirm").and_then(Value::as_str) == Some("trust");
+        (on("extensions"), on("web"), trust)
     };
     let kept = crate::extras::keep_files(&core, &input.files)?;
     let ask = Ask {
@@ -269,6 +271,7 @@ pub fn send(
         taste: String::new(),
         folder_note: String::new(),
         locked: false,
+        trust,
         remember: false,
         read_links: Default::default(),
         write_links: Default::default(),
@@ -383,22 +386,45 @@ pub fn efforts() -> Vec<&'static str> {
     engine::EFFORTS.iter().map(|(n, _)| *n).collect()
 }
 
+/// 화면이 읽고 쓰는 설정 칸. 쓰기는 이 목록에 있는 칸만 받아서, 저장한 칸은 늘 다시 읽힌다(코드 리뷰: 읽기 목록 빠짐)
+const PREF_KEYS: &[&str] = &[
+    "theme",
+    "service",
+    "model",
+    "effort",
+    "tabs",
+    "extensions",
+    "files_open",
+    "usage_auto",
+    "web",
+    "confirm",
+];
+
+/// 설정 한 칸의 값이 맞는 꼴인지
+fn pref_ok(key: &str, value: &Value) -> bool {
+    match key {
+        "theme" => value
+            .as_str()
+            .is_some_and(|v| matches!(v, "system" | "light" | "dark")),
+        "service" | "model" | "effort" => value.is_string() || value.is_null(),
+        "tabs" => value
+            .as_array()
+            .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
+        "extensions" | "files_open" | "usage_auto" | "web" => value.is_boolean(),
+        "confirm" => value
+            .as_str()
+            .is_some_and(|v| matches!(v, "careful" | "trust")),
+        _ => false,
+    }
+}
+
 /// 화면 설정 읽기(테마·고른 서비스·열린 탭 등 작은 값).
 #[tauri::command]
 pub fn prefs(core: State<Core>) -> Value {
     let p = core.prefs.lock().unwrap();
     let mut out = json!({});
-    for k in [
-        "theme",
-        "service",
-        "model",
-        "effort",
-        "tabs",
-        "extensions",
-        "files_open",
-        "web",
-    ] {
-        if let Some(v) = p.data.get(k) {
+    for k in PREF_KEYS {
+        if let Some(v) = p.data.get(*k) {
             out[k] = v.clone();
         }
     }
@@ -408,17 +434,7 @@ pub fn prefs(core: State<Core>) -> Value {
 /// 화면 설정 한 칸 쓰기. 정해진 칸만 받는다.
 #[tauri::command]
 pub fn set_pref(core: State<Core>, key: String, value: Value) -> Result<(), String> {
-    let ok = match key.as_str() {
-        "theme" => value
-            .as_str()
-            .is_some_and(|v| matches!(v, "system" | "light" | "dark")),
-        "service" | "model" | "effort" => value.is_string() || value.is_null(),
-        "tabs" => value
-            .as_array()
-            .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
-        "extensions" | "files_open" | "usage_auto" | "web" => value.is_boolean(),
-        _ => false,
-    };
+    let ok = PREF_KEYS.contains(&key.as_str()) && pref_ok(&key, &value);
     if !ok {
         return Err("저장할 수 없는 설정이에요.".into());
     }
@@ -628,4 +644,29 @@ pub fn set_attaching(core: State<Core>, id: String, files: Vec<String>) {
         s.set_attaching(&files);
     }
     let _ = st.save();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_saved_pref_is_read_back() {
+        // 쓰기가 받는 칸은 모두 읽기 목록에 있어야 다시 켜도 화면과 실제가 같다
+        let samples = [
+            json!("dark"),
+            json!(true),
+            json!("trust"),
+            json!(["a"]),
+            json!(null),
+        ];
+        for k in PREF_KEYS {
+            assert!(
+                samples.iter().any(|v| pref_ok(k, v)),
+                "{k} 에 맞는 값이 없어요"
+            );
+        }
+        assert!(PREF_KEYS.contains(&"confirm") && PREF_KEYS.contains(&"usage_auto"));
+        assert!(!pref_ok("confirm", &json!("yolo")));
+    }
 }

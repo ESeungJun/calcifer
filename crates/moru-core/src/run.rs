@@ -154,6 +154,8 @@ pub struct Ask {
     pub folder_note: String,
     /// 폴더 설정에서 '읽기만'으로 둔 폴더(이슈 140). readonly 와 함께 켜지고, 바꾸자는 답에 까닭을 알린다
     pub locked: bool,
+    /// 확인 방식 '믿고 맡기기'(이슈 149): 계획 확인 없이 바로 바꾼다. 지울 파일이 있거나 되돌릴 사본이 없으면 그때만 묻는다
+    pub trust: bool,
     /// 답에서 새 취향을 받을지
     pub remember: bool,
     pub read_links: LinkSet,
@@ -241,6 +243,9 @@ pub struct Moru {
     /// 폴더를 바꾼 기록(번호, 폴더). 확인 전에 뜬 사본이 그사이 다른 대화의 변경으로 낡았는지 본다(코드 리뷰)
     writes: Mutex<(u64, Vec<(u64, PathBuf)>)>,
 }
+
+/// 믿고 맡기기로 확인 없이 시작했을 때 남기는 안내(이슈 149)
+pub const TRUST_NOTE: &str = "확인 방식이 '믿고 맡기기'라서 바로 바꿔요. 끝난 뒤 '변경 되돌리기'로 돌릴 수 있어요. 설정 › 일반 › 확인 방식에서 바꿀 수 있어요.";
 
 /// 단계 계획: 0 이면 답만, 아니면 설계·구현(+세 번째마다 유지보수)·보안 검토(1.x plan).
 pub fn plan(number: i64) -> Vec<Role> {
@@ -870,25 +875,45 @@ impl Moru {
         };
         let stages = plan(number);
         let names: Vec<String> = stages.iter().map(|r| r.name().to_string()).collect();
-        let (tx, rx) = oneshot::channel();
-        if let Some(r) = self.runs.lock().unwrap().get_mut(&ask.id) {
-            r.confirm = Some(tx);
-            r.live.status = Status::Waiting;
-            r.live.stage = "확인 기다림".into();
-            r.live.note = note;
-            r.live.plan = names.clone();
-        }
+        // 믿고 맡기기(이슈 149): 지울 파일이 없고 되돌릴 사본이 있을 때만 묻지 않고 시작한다
+        let (plan_text, listed) = view::take_deletes(&proposal);
+        let auto = ask.trust && listed.is_empty() && pending.is_some();
         self.push(&ask.id, Message::new(PLAN, proposal.clone()));
         remembered(self);
-        self.emit(&ask.id, "live");
-        self.emit(&ask.id, "list");
-        let answer = rx.await.unwrap_or_default();
+        let answer = if stop.is_stopped() {
+            // 사본을 뜨는 중에 중지했으면 확인 카드를 띄우지 않고 끝낸다(코드 리뷰)
+            Answer::default()
+        } else if auto {
+            self.push(&ask.id, Message::new(NOTE, TRUST_NOTE));
+            self.update_live(&ask.id, |l| l.plan = names.clone());
+            Answer {
+                yes: true,
+                delete: false,
+            }
+        } else {
+            let (tx, rx) = oneshot::channel();
+            if let Some(r) = self.runs.lock().unwrap().get_mut(&ask.id) {
+                r.confirm = Some(tx);
+                r.live.status = Status::Waiting;
+                r.live.stage = "확인 기다림".into();
+                r.live.note = note;
+                r.live.plan = names.clone();
+            }
+            self.emit(&ask.id, "live");
+            self.emit(&ask.id, "list");
+            rx.await.unwrap_or_default()
+        };
         let approved = !stop.is_stopped() && answer.yes;
         if !approved {
             if let Some(s) = pending {
                 s.discard();
             }
-            self.push(&ask.id, Message::new(NOTE, "파일을 바꾸지 않았어요."));
+            let said = if stop.is_stopped() {
+                "중지했어요. 파일은 바꾸지 않았어요."
+            } else {
+                "파일을 바꾸지 않았어요."
+            };
+            self.push(&ask.id, Message::new(NOTE, said));
             return true;
         }
         // 진행 시간은 '변경 시작'을 누른 때부터 센다. 확인을 기다린 시간까지 세면 몇십 분으로 보인다(#108)
@@ -939,6 +964,26 @@ impl Moru {
             .await
             .ok()
             .and_then(Result::ok);
+            if pending.is_none() {
+                if auto {
+                    // 믿고 맡기기는 되돌릴 수 있을 때만 묻지 않고 바꾼다. 사본을 다시 못 뜨면 바꾸지 않는다(코드 리뷰)
+                    self.push(
+                        &ask.id,
+                        Message::new(
+                            NOTE,
+                            "그사이 다른 대화가 이 폴더를 바꿔 사본을 다시 만들려 했는데 실패했어요. 되돌릴 수 없어서 파일을 바꾸지 않았어요. 다시 보내 주세요.",
+                        ),
+                    );
+                    return true;
+                }
+                self.push(
+                    &ask.id,
+                    Message::new(
+                        NOTE,
+                        "변경 전 사본을 다시 만들지 못해 이번 변경은 되돌릴 수 없어요.",
+                    ),
+                );
+            }
         }
         // 같은 폴더의 다른 대화 사본은 이번 변경 전 상태가 아니게 되므로 지운다(1.x remember)
         {
@@ -959,8 +1004,7 @@ impl Moru {
             }
             let _ = st.save();
         }
-        // 지워도 되는 파일: 계획 끝 목록 중 사용자가 따로 허락한 것만(이슈 140)
-        let (plan_text, listed) = view::take_deletes(&proposal);
+        // 지워도 되는 파일: 계획 끝 목록 중 사용자가 따로 허락한 것만(이슈 140, 목록은 위에서 뗌)
         // 고른 결과를 기록에 남긴다(나중에 대화를 다시 봐도 지웠는지 남겼는지 알게)
         if !listed.is_empty() {
             let said = if answer.delete {
@@ -1463,6 +1507,7 @@ mod tests {
             taste: String::new(),
             folder_note: String::new(),
             locked: false,
+            trust: false,
             remember: false,
             read_links: Default::default(),
             write_links: Default::default(),

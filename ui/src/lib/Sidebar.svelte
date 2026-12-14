@@ -6,6 +6,8 @@
   import StatusIcon from "./StatusIcon.svelte";
   import Icon from "./Icon.svelte";
   import UsageBar from "./UsageBar.svelte";
+  import ServiceIcon, { serviceOf } from "./ServiceIcon.svelte";
+  import { rowLine } from "./rowline";
   import { SETTINGS, SETTINGS_PAGES, ui } from "./store.svelte";
 
   let query = $state("");
@@ -13,6 +15,13 @@
   let menu = $state<string | null>(null);
   let editing = $state<string | null>(null);
   let editText = $state("");
+  // 둘째 줄의 지난 시간(#118). 도는 대화가 있으면 1초, 없으면 30초마다 다시 센다
+  let now = $state(Math.floor(Date.now() / 1000));
+  const ticking = $derived(ui.rows.some((r) => r.live));
+  $effect(() => {
+    const t = setInterval(() => (now = Math.floor(Date.now() / 1000)), ticking ? 1000 : 30000);
+    return () => clearInterval(t);
+  });
 
   // 묶음 머리에는 안에서 가장 급한 상태(확인 > 진행 > 실패 > 새 답)를 보인다
   const ORDER: Status[] = ["waiting", "running", "queued", "failed", "unread"];
@@ -120,9 +129,22 @@
             {#if editing === r.id}
               <input class="edit" bind:value={editText} use:focus onblur={() => finishRename(r)} onkeydown={(e) => keyRename(e, r)} aria-label="대화 이름" />
             {:else}
-              <button class="open" type="button" onclick={() => ui.open(r.id)} ondblclick={() => startRename(r)} title={r.title}>
+              {@const line = rowLine(r, now)}
+              <button class="open" type="button" onclick={() => ui.open(r.id)} ondblclick={() => startRename(r)} title={r.title}
+                aria-label={r.title} aria-describedby={line ? `sub-${r.id}` : undefined}>
                 <StatusIcon status={r.status === "idle" ? "none" : r.status} />
-                <span class="t">{r.title}</span>
+                <span class="lines">
+                  <span class="t">{r.title}</span>
+                  {#if line}
+                    <span class="sub" id="sub-{r.id}" class:live={!!r.live}>
+                      <span class="state">{line.state}</span>
+                      {#if line.model}
+                        <span class="model"><ServiceIcon kind={serviceOf(r.meta, "Claude Code")} size={12} />{line.model}</span>
+                      {/if}
+                      {#if line.time}<span class="time">{line.time}</span>{/if}
+                    </span>
+                  {/if}
+                </span>
               </button>
               <button class="more" type="button" aria-label="{r.title} 메뉴" onclick={(e) => { e.stopPropagation(); menu = menu === r.id ? null : r.id; }}>⋯</button>
               {#if menu === r.id}
@@ -193,10 +215,16 @@
   .row.sel { background: var(--surface-selected); color: var(--text-1); }
   .row.bold .t { color: var(--text-1); font-weight: 600; }
   .open {
-    flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 4px 7px 10px;
+    flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; padding: 7px 4px 7px 10px;
     border: 0; background: none; color: inherit; cursor: pointer; text-align: left;
   }
-  .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-tiny); color: var(--text-3); }
+  .sub.live .state { color: var(--primary); }
+  .state { flex: 1 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .time { flex: none; font-variant-numeric: tabular-nums; }
   .more { width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); cursor: pointer; opacity: 0; border-radius: var(--r-sm); }
   .row:hover .more, .row.sel .more, .more:focus-visible { opacity: 1; }
   .menu {

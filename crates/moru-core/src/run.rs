@@ -467,7 +467,10 @@ impl Moru {
             } else {
                 None
             };
-            me.with_session(&ask.id, |s| s.set_status(status));
+            me.with_session(&ask.id, |s| {
+                s.set_status(status);
+                s.set_updated(now_secs());
+            });
             me.emit(&ask.id, "live");
             me.emit(&ask.id, "messages");
             me.emit(&ask.id, "list");
@@ -526,6 +529,7 @@ impl Moru {
             s.draft.clear();
             s.set_attaching(&[]);
             s.set_status(None);
+            s.set_updated(now_secs());
             st.save()
                 .map_err(|e| format!("대화 기록을 저장하지 못했어요: {e}"))?;
             (folder, number, ctx)

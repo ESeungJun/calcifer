@@ -30,6 +30,31 @@ pub struct Row {
     folder_name: String,
     title: String,
     status: Status,
+    /// 마지막 내 요청의 서비스·모델·수준("Claude Code, 기본 모델, 자동"). 요청이 없으면 빈 글자
+    meta: String,
+    /// 마지막으로 요청을 보내거나 답이 끝난 시각(유닉스 초, 모르면 0)
+    updated: u64,
+    /// 도는 중이면 지금 단계(#118 목록 줄 둘째 줄)
+    live: Option<RowLive>,
+}
+
+#[derive(Serialize)]
+pub struct RowLive {
+    stage: String,
+    step: usize,
+    steps: usize,
+    started: u64,
+}
+
+/// 마지막 내 말풍선의 서비스·모델·수준.
+fn last_meta(s: &moru_core::store::Session) -> String {
+    s.messages
+        .iter()
+        .rev()
+        .map(view::view)
+        .find(|v| v.kind == "mine")
+        .map(|v| v.meta)
+        .unwrap_or_default()
 }
 
 fn folder_name(f: &str) -> String {
@@ -51,6 +76,14 @@ pub fn list(core: State<Core>) -> Vec<Row> {
             folder_name: folder_name(&s.folder),
             title: s.title.clone(),
             status: core.status_of(s),
+            meta: last_meta(s),
+            updated: s.updated(),
+            live: core.live(&s.id).map(|l| RowLive {
+                stage: l.stage,
+                step: l.step,
+                steps: l.steps,
+                started: l.started,
+            }),
         })
         .collect()
 }

@@ -104,7 +104,6 @@
               {#if t.mine.files.length}
                 <div class="thumbs">{#each t.mine.files as f}<Thumb {id} file={f} size={88} />{/each}</div>
               {/if}
-              <div class="meta">{t.mine.meta}</div>
             </div>
           {/if}
           <AiTurn {id} turn={t.ai} live={i === turns.length - 1 ? conv.live : null} last={i === turns.length - 1}
@@ -137,6 +136,5 @@
     white-space: pre-wrap; overflow-wrap: anywhere;
   }
   .thumbs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-  .meta { font-size: var(--fs-tiny); color: var(--text-3); }
   .gone { margin: auto; color: var(--text-2); }
 </style>

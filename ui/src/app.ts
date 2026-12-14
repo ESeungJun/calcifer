@@ -6,7 +6,19 @@ export type Status = "idle" | "running" | "waiting" | "queued" | "unread" | "fai
 export type ServiceId = "Claude Code" | "Codex";
 export type Readiness = "ready" | "missing" | "logged_out" | "unknown";
 
-export type Row = { id: string; folder: string; folder_name: string; title: string; status: Status };
+export type RowLive = { stage: string; step: number; steps: number; started: number };
+export type Row = {
+  id: string;
+  folder: string;
+  folder_name: string;
+  title: string;
+  status: Status;
+  /** 마지막 내 요청의 "서비스, 모델, 수준". 요청이 없으면 빈 글자 */
+  meta: string;
+  /** 마지막으로 보내거나 끝난 시각(유닉스 초, 모르면 0) */
+  updated: number;
+  live: RowLive | null;
+};
 export type Activity = { kind: string; detail: string };
 export type StageLog = {
   stage: string;

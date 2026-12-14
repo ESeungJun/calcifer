@@ -131,6 +131,17 @@ impl Session {
         };
     }
 
+    /// 마지막으로 요청을 보내거나 답이 끝난 시각(유닉스 초). 1.x 기록처럼 없으면 0.
+    pub fn updated(&self) -> u64 {
+        self.extra
+            .get("updated")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    }
+    pub fn set_updated(&mut self, at: u64) {
+        self.extra.insert("updated".into(), Value::from(at));
+    }
+
     /// 마지막 변경 전 사본 `(자리, 되돌렸는지)`.
     pub fn snapshot(&self) -> Option<(String, bool)> {
         let info = self.extra.get("snapshot")?.as_object()?;
@@ -558,6 +569,19 @@ mod tests {
         assert!(Path::new(&format!("{}.lock", db.display())).exists());
         drop(lock);
         assert!(!Path::new(&format!("{}.lock", db.display())).exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn updated_is_zero_for_1x_and_survives_save() {
+        let dir = temp("updated");
+        let db = dir.join("sessions.json");
+        fs::write(&db, r#"[{"folder":"/a","title":"t","messages":[]}]"#).unwrap();
+        let mut store = Store::open(&db);
+        assert_eq!(store.sessions[0].updated(), 0, "1.x 기록은 시각이 없어요");
+        store.sessions[0].set_updated(1_700_000_000);
+        store.save().unwrap();
+        assert_eq!(Store::open(&db).sessions[0].updated(), 1_700_000_000);
         fs::remove_dir_all(dir).unwrap();
     }
 }

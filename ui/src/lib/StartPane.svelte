@@ -42,7 +42,7 @@
   <img class="logo" src={logo} alt="" />
   <h1>어느 폴더에서 일할까요?</h1>
   <p>폴더를 고르면 AI 가 그 폴더 안에서만 읽고 써요. {trust ? "파일을 바꿔야 하면 바로 바꾸고, 끝난 뒤 되돌릴 수 있어요." : "파일을 바꾸기 전에는 계획을 먼저 보여 드려요."}</p>
-  {#if !ui.rows.length}
+  {#if ui.loaded && !ui.rows.length}
     <!-- 첫 실행 안내(이슈 172): 대화가 하나도 없을 때만 -->
     <ol class="steps" aria-label="처음 쓰는 방법">
       <li><b>폴더 고르기</b><span>일할 폴더를 고르거나 새로 만들어요.</span></li>

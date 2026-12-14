@@ -23,6 +23,8 @@ type RunEvent = { id: string; kind: "live" | "messages" | "list" | "usage" };
 
 class Ui {
   rows = $state<Row[]>([]);
+  /** 첫 목록을 받았는지. 받기 전 빈 목록을 '처음 쓰는 사람'으로 보지 않게(이슈 172) */
+  loaded = $state(false);
   tabs = $state<string[]>([]);
   active = $state<string | null>(null);
   prefs = $state<Prefs>({});
@@ -90,6 +92,7 @@ class Ui {
     }
     this.applyTheme();
     await this.refresh();
+    this.loaded = true;
     const ids = new Set(this.rows.map((r) => r.id));
     this.tabs = (this.prefs.tabs ?? []).filter((t) => ids.has(t) || t === SETTINGS);
     if (this.tabs.length) this.select(this.tabs[0]);

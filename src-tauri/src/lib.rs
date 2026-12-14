@@ -1,5 +1,10 @@
 //! Tauri 앱 진입점. 화면이 부르는 명령과 창만 둔다. 일은 moru-core 가 한다(설계서 S1).
 
+mod commands;
+mod extras;
+mod settings;
+
+use std::sync::Arc;
 use tauri::webview::NewWindowResponse;
 use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
@@ -10,6 +15,9 @@ struct AppInfo {
     version: String,
     data_dir: Option<String>,
 }
+
+/// 기록 잠금. 앱이 끝날 때 놓는다.
+struct LockGuard(#[allow(dead_code)] moru_core::store::Lock);
 
 /// 버전은 앱 묶음과 같은 값(tauri.conf.json → package.json 한 곳)을 쓴다.
 #[tauri::command]
@@ -39,6 +47,23 @@ fn open_outside<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &Url) {
     }
 }
 
+/// 개발 버전은 앱 묶음이 아니라 Dock 에 기본 그림이 보인다. 켤 때 Moru 로고를 넣는다.
+#[cfg(all(target_os = "macos", debug_assertions))]
+fn dev_dock_icon() {
+    use objc2::{AllocAnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let data = NSData::with_bytes(include_bytes!("../icons/icon.png"));
+    let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) else {
+        return;
+    };
+    // 안전: 메인 스레드(setup)에서 부르고, 이미지는 None 이 아니다
+    unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image)) };
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -52,11 +77,40 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            #[cfg(all(target_os = "macos", debug_assertions))]
+            dev_dock_icon();
             // 예전 기록 폴더(MoruStudio) 옮기기는 켤 때 한 번만 한다.
-            if let Some(base) = moru_core::paths::default_base() {
-                moru_core::paths::migrate(&base);
+            let base = moru_core::paths::default_base().ok_or("홈 폴더를 찾지 못했어요")?;
+            moru_core::paths::migrate(&base);
+            let data = moru_core::paths::current(&base);
+            std::fs::create_dir_all(&data)?;
+            // 1.x 와 같은 잠금 파일. 1.x(또는 다른 Moru)가 기록을 쓰고 있으면 알리고 끝낸다
+            match moru_core::store::Lock::acquire(&data.join("sessions.json")) {
+                Ok(lock) => {
+                    app.manage(LockGuard(lock));
+                }
+                Err(moru_core::store::LockError::Held(_)) => {
+                    use tauri_plugin_dialog::DialogExt;
+                    app.dialog()
+                        .message("다른 Moru 가 대화 기록을 쓰고 있어요. 그 Moru 를 닫은 뒤 다시 켜 주세요.")
+                        .title("Moru 를 켤 수 없어요")
+                        .blocking_show();
+                    std::process::exit(0);
+                }
+                Err(moru_core::store::LockError::Io(e)) => return Err(e.into()),
             }
+            let book = moru_core::memory::Book::open(data.join(moru_core::memory::FILE));
+            app.manage(Arc::new(std::sync::Mutex::new(book)) as extras::Memory);
+            let mut moru = moru_core::run::Moru::new(
+                data,
+                Box::new(commands::AppSink(app.handle().clone())),
+            );
+            moru.take_notes = extras::take_notes;
+            let core = Arc::new(moru);
+            core.prune();
+            app.manage(core);
             let dev = cfg!(debug_assertions);
             let nav = app.handle().clone();
             let popup = app.handle().clone();
@@ -78,7 +132,59 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_info])
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            commands::list,
+            commands::conversation,
+            commands::set_open,
+            commands::pick_folder,
+            commands::make_folder,
+            commands::create,
+            commands::rename,
+            commands::remove,
+            commands::save_draft,
+            commands::send,
+            commands::stop,
+            commands::confirm,
+            commands::revert_preview,
+            commands::revert,
+            commands::readiness,
+            commands::models,
+            commands::services,
+            commands::efforts,
+            commands::prefs,
+            commands::set_pref,
+            commands::tree,
+            commands::image,
+            commands::open_file,
+            commands::reveal,
+            commands::open_url,
+            commands::export,
+            commands::pick_files,
+            commands::set_attaching,
+            settings::memory_get,
+            settings::memory_add,
+            settings::memory_edit,
+            settings::memory_remove,
+            settings::memory_clear,
+            settings::memory_turn,
+            settings::usage_get,
+            settings::usage_refresh,
+            settings::links_get,
+            settings::link_add,
+            settings::link_import,
+            settings::link_remove,
+            settings::link_enable,
+            settings::link_fill,
+            settings::link_probe,
+            settings::ext_list,
+            settings::ext_toggle,
+            settings::ext_trash,
+            settings::ext_checkup,
+            settings::share_list,
+            settings::share_zip,
+            settings::update_check,
+        ])
         .run(tauri::generate_context!())
         .expect("Moru 창을 띄우지 못했어요");
 }

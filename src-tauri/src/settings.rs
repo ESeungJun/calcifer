@@ -1,0 +1,385 @@
+//! 설정 페이지가 부르는 명령: 기억·사용량·도구 연결·스킬과 에이전트·결과 공유·새 버전.
+//! 엔진(moru-core)을 부르기만 한다(설계서 S1). 열쇠 값은 화면으로 보내지 않는다(LinkView 만).
+
+use crate::commands::Core;
+use crate::extras::Memory;
+use moru_core::connections::{self, Book as Links, LinkView};
+use moru_core::extensions::{self, Item};
+use moru_core::memory::{By, Item as Note, Why};
+use moru_core::{mcpprobe, share, update, usage};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
+
+fn links_book(core: &Core) -> Links {
+    Links::open(core.base.join("connections.json"))
+}
+
+// ── 기억 ──────────────────────────────────────────────
+
+#[derive(Serialize)]
+pub struct MemoryView {
+    on: bool,
+    items: Vec<Note>,
+    notice: String,
+}
+
+#[tauri::command]
+pub fn memory_get(memory: State<Memory>) -> MemoryView {
+    let b = memory.lock().unwrap();
+    MemoryView {
+        on: b.on,
+        items: b.items.clone(),
+        notice: b.notice.clone(),
+    }
+}
+
+fn why_text(why: Option<&Why>) -> String {
+    match why {
+        Some(Why::Empty) => "기억할 글을 적어 주세요.".into(),
+        Some(Why::Risky) => "개인정보나 비밀값처럼 보여서 기억하지 않았어요.".into(),
+        Some(Why::Exists) => "이미 기억하고 있어요.".into(),
+        Some(Why::Full) => {
+            "더 기억할 자리가 없어요. 쓰지 않는 기억을 지운 뒤 다시 더해 주세요.".into()
+        }
+        _ => "기억을 저장하지 못했어요. 잠시 뒤 다시 해 주세요.".into(),
+    }
+}
+
+#[tauri::command]
+pub fn memory_add(memory: State<Memory>, text: String) -> Result<(), String> {
+    let mut b = memory.lock().unwrap();
+    b.add(&text, By::Me, None)
+        .map(|_| ())
+        .ok_or_else(|| why_text(b.why.as_ref()))
+}
+
+#[tauri::command]
+pub fn memory_edit(memory: State<Memory>, index: usize, text: String) -> Result<(), String> {
+    let mut b = memory.lock().unwrap();
+    if b.edit(index, &text) {
+        Ok(())
+    } else {
+        Err(why_text(b.why.as_ref()))
+    }
+}
+
+#[tauri::command]
+pub fn memory_remove(memory: State<Memory>, index: usize) {
+    memory.lock().unwrap().remove(index);
+}
+
+#[tauri::command]
+pub fn memory_clear(memory: State<Memory>) {
+    memory.lock().unwrap().clear();
+}
+
+#[tauri::command]
+pub fn memory_turn(memory: State<Memory>, on: bool) {
+    memory.lock().unwrap().turn(on);
+}
+
+// ── 사용량 ────────────────────────────────────────────
+
+#[derive(Serialize)]
+pub struct UsageView {
+    today: u64,
+    week: u64,
+    week_cost: f64,
+    limits: Vec<usage::Limits>,
+}
+
+#[tauri::command]
+pub fn usage_get(core: State<Core>) -> UsageView {
+    let s = usage::summary(&core.base);
+    UsageView {
+        today: s.today,
+        week: s.week,
+        week_cost: s.week_cost,
+        limits: usage::limits(&core.base),
+    }
+}
+
+/// 한 서비스의 요금제 한도를 지금 새로 받는다(짧은 요청 한 번).
+#[tauri::command]
+pub async fn usage_refresh(
+    core: State<'_, Core>,
+    service: moru_core::engine::ServiceId,
+) -> Result<Vec<usage::Limits>, String> {
+    let windows = moru_core::engine::probe_limits(service, &core.base).await?;
+    usage::save_limits(&core.base, service, &windows);
+    Ok(usage::limits(&core.base))
+}
+
+// ── 도구 연결 ─────────────────────────────────────────
+
+#[tauri::command]
+pub fn links_get(core: State<Core>) -> Vec<LinkView> {
+    links_book(&core).views()
+}
+
+/// 붙여 넣은 설정(JSON·명령 줄)에서 연결을 더한다. 더한 이름들.
+#[tauri::command]
+pub fn link_add(core: State<Core>, text: String) -> Result<Vec<String>, String> {
+    let mut book = links_book(&core);
+    let found = connections::parse(&text, &book.names())?;
+    if found.is_empty() {
+        return Err("연결 설정을 찾지 못했어요. 서비스 안내의 설정 JSON 이나 명령 줄을 그대로 붙여 넣어 주세요.".into());
+    }
+    let names: Vec<String> = found.iter().map(|c| c.name.clone()).collect();
+    for c in found {
+        book.put(c);
+    }
+    if !book.save() {
+        return Err("연결을 저장하지 못했어요.".into());
+    }
+    Ok(names)
+}
+
+/// Claude Code 에 이미 있는 연결 중 아직 없는 것을 가져온다.
+#[tauri::command]
+pub fn link_import(core: State<Core>) -> Result<Vec<String>, String> {
+    let mut book = links_book(&core);
+    let found = book.not_yet(connections::from_claude(None, None));
+    let names: Vec<String> = found.iter().map(|c| c.name.clone()).collect();
+    for c in found {
+        book.put(c);
+    }
+    if !names.is_empty() && !book.save() {
+        return Err("연결을 저장하지 못했어요.".into());
+    }
+    Ok(names)
+}
+
+#[tauri::command]
+pub fn link_remove(core: State<Core>, name: String) -> Result<(), String> {
+    let mut book = links_book(&core);
+    book.remove(&name);
+    if book.save() {
+        Ok(())
+    } else {
+        Err("연결을 저장하지 못했어요.".into())
+    }
+}
+
+#[tauri::command]
+pub fn link_enable(core: State<Core>, name: String, on: bool) -> Result<(), String> {
+    let mut book = links_book(&core);
+    if !book.set_enabled(&name, on) {
+        return Err("연결을 찾지 못했어요.".into());
+    }
+    if book.save() {
+        Ok(())
+    } else {
+        Err("연결을 저장하지 못했어요.".into())
+    }
+}
+
+/// 비어 있는 칸(열쇠·폴더)을 채운다. 값은 파일(600)에만 남고 화면으로 돌아가지 않는다.
+#[tauri::command]
+pub fn link_fill(
+    core: State<Core>,
+    name: String,
+    place: String,
+    key: String,
+    value: String,
+) -> Result<(), String> {
+    let mut book = links_book(&core);
+    let Some(mut conn) = book.get(&name).cloned() else {
+        return Err("연결을 찾지 못했어요.".into());
+    };
+    if !conn.fill(&place, &key, value.trim()) {
+        return Err("채울 칸을 찾지 못했어요.".into());
+    }
+    book.put(conn);
+    if book.save() {
+        Ok(())
+    } else {
+        Err("연결을 저장하지 못했어요.".into())
+    }
+}
+
+/// 연결을 실제로 켜 보고 도구 목록을 받는다. 받은 도구는 저장해 읽기·쓰기 단계를 나누는 데 쓴다.
+#[tauri::command]
+pub async fn link_probe(core: State<'_, Core>, name: String) -> Result<mcpprobe::Outcome, String> {
+    let conn = links_book(&core)
+        .get(&name)
+        .cloned()
+        .ok_or("연결을 찾지 못했어요.")?;
+    let out =
+        tauri::async_runtime::spawn_blocking(move || mcpprobe::probe(&conn, mcpprobe::TIMEOUT))
+            .await
+            .map_err(|e| e.to_string())?;
+    if out.ok {
+        let mut book = links_book(&core);
+        if let Some(mut c) = book.get(&name).cloned() {
+            c.tools = out.tools.clone();
+            book.put(c);
+            book.save();
+        }
+    }
+    Ok(out)
+}
+
+// ── 스킬·에이전트 ─────────────────────────────────────
+
+#[derive(Serialize)]
+pub struct ExtView {
+    items: Vec<Item>,
+    unread: Vec<String>,
+}
+
+fn ext_items(folder: Option<&Path>) -> (Vec<Item>, Vec<String>) {
+    let Some(home) = std::env::home_dir() else {
+        return (vec![], vec![]);
+    };
+    let mut unread = vec![];
+    let items = extensions::find(&home, folder, &mut unread);
+    (items, unread)
+}
+
+#[tauri::command]
+pub fn ext_list(folder: Option<String>) -> ExtView {
+    let (items, unread) = ext_items(folder.as_deref().map(Path::new));
+    ExtView { items, unread }
+}
+
+/// 찾은 목록 안의 것만 바꾼다(화면이 보낸 경로를 그대로 믿지 않는다).
+fn ext_pick(folder: Option<&str>, path: &str) -> Result<Item, String> {
+    let (items, _) = ext_items(folder.map(Path::new));
+    items
+        .into_iter()
+        .find(|i| i.path == Path::new(path))
+        .ok_or_else(|| "목록에 없는 항목이에요.".into())
+}
+
+#[tauri::command]
+pub fn ext_toggle(folder: Option<String>, path: String) -> Result<(), String> {
+    let it = ext_pick(folder.as_deref(), &path)?;
+    extensions::toggle(&it)
+        .map(|_| ())
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => {
+                "같은 이름이 이미 켜져 있어요. 하나를 지운 뒤 다시 해 주세요.".into()
+            }
+            std::io::ErrorKind::PermissionDenied => {
+                "다른 곳을 가리키는 링크라 바꾸지 않았어요.".into()
+            }
+            _ => format!("바꾸지 못했어요: {}", extensions::reason(&e)),
+        })
+}
+
+#[tauri::command]
+pub fn ext_trash(folder: Option<String>, path: String) -> Result<(), String> {
+    let it = ext_pick(folder.as_deref(), &path)?;
+    extensions::trash(&it)
+        .map_err(|e| format!("휴지통으로 옮기지 못했어요: {}", extensions::reason(&e)))
+}
+
+/// 점검 요청에 붙일 정의 묶음(읽기 전용 답변으로 보낸다).
+#[tauri::command]
+pub fn ext_checkup(folder: Option<String>) -> String {
+    let (items, _) = ext_items(folder.as_deref().map(Path::new));
+    format!(
+        "{}\n\n{}",
+        moru_core::engine::CHECKUP,
+        extensions::bundle(&items)
+    )
+}
+
+// ── 결과 공유 ─────────────────────────────────────────
+
+#[tauri::command]
+pub async fn share_list(core: State<'_, Core>, id: String) -> Result<share::Candidates, String> {
+    let folder = core
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .map(|s| PathBuf::from(&s.folder))
+        .ok_or("대화를 찾지 못했어요.")?;
+    tauri::async_runtime::spawn_blocking(move || share::candidates(&folder))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// 고른 파일을 zip 으로 묶어 저장한다. 저장한 경로(취소하면 None).
+#[tauri::command]
+pub async fn share_zip(
+    app: AppHandle,
+    core: State<'_, Core>,
+    id: String,
+    rels: Vec<String>,
+) -> Result<Option<String>, String> {
+    let folder = core
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .map(|s| PathBuf::from(&s.folder))
+        .ok_or("대화를 찾지 못했어요.")?;
+    let name = format!(
+        "{}.zip",
+        folder
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or("결과".into())
+    );
+    let target = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("결과 공유 파일 저장")
+            .set_file_name(name)
+            .add_filter("zip", &["zip"])
+            .blocking_save_file()
+    })
+    .await
+    .ok()
+    .flatten()
+    .and_then(|p| p.into_path().ok());
+    let Some(t) = target else { return Ok(None) };
+    let out = t.clone();
+    tauri::async_runtime::spawn_blocking(move || share::make_zip(&folder, &rels, &t))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(Some(out.display().to_string()))
+}
+
+// ── 새 버전 ───────────────────────────────────────────
+
+/// 하루에 한 번만 확인한다. 찾아 둔 것이 있으면 그것을 돌려준다.
+#[tauri::command]
+pub async fn update_check(
+    app: AppHandle,
+    core: State<'_, Core>,
+) -> Result<Option<update::Update>, String> {
+    let current = app.package_info().version.to_string();
+    let now = chrono_now();
+    let saved = update::saved(core.prefs.lock().unwrap().data.get("update"), &current);
+    if !update::due(saved.checked, now) {
+        return Ok(saved.found);
+    }
+    let cur = current.clone();
+    let checked = tauri::async_runtime::spawn_blocking(move || update::check(&cur))
+        .await
+        .map_err(|e| e.to_string())?;
+    let found = match checked {
+        update::Checked::Unreached => return Ok(saved.found),
+        update::Checked::UpToDate => None,
+        update::Checked::Found(u) => Some(u),
+    };
+    let mut prefs = core.prefs.lock().unwrap();
+    prefs
+        .data
+        .insert("update".into(), update::record(now, found.as_ref()));
+    let _ = prefs.save();
+    Ok(found)
+}
+
+fn chrono_now() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}

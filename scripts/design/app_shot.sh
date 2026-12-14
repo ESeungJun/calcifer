@@ -20,7 +20,7 @@ HOME="$fake" "$app" >/dev/null 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null' EXIT
 for _ in $(seq 1 30); do
-  id=$(swift "$here/winid.swift" "$pid" 2>/dev/null | awk '$2 >= 400 && $3 >= 300 {print $1; exit}')
+  id=$(swift "$here/winid.swift" "$pid" 2>/dev/null | awk '$4 == "1" && $2 >= 400 && $3 >= 300 {print $1; exit}')
   [ -n "$id" ] && break
   sleep 0.5
 done

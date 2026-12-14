@@ -90,6 +90,17 @@ export const scenes = [
     list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
     conversations: planThread(),
   })),
+  // 첫 실행(이슈 172): 대화가 하나도 없는 시작 화면과, 폴더를 고른 뒤 빈 대화
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "시작-처음" : "시작-처음-다크",
+    prefs: { theme, tabs: [] },
+    list: [],
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "빈대화" : "빈대화-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    conversations: { [ids[0]]: { ...conv0, messages: [], live: null, can_revert: false, draft: "" } },
+  })),
   {
     name: "목록-상태",
     prefs: { theme: "light", tabs: [ids[0]] },

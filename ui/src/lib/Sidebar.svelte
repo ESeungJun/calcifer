@@ -241,7 +241,7 @@
   }
   .section { font-size: var(--fs-small); color: var(--text-3); padding: 0 6px 6px; }
   .chats { flex: 1; overflow-y: auto; min-height: 0; margin: 0 -4px; padding: 0 4px; }
-  .empty { color: var(--text-3); font-size: var(--fs-small); padding: 4px 6px; margin: 0; text-wrap: pretty; }
+  .empty { color: var(--text-3); font-size: var(--fs-small); padding: 4px 6px; margin: 0; text-wrap: pretty; word-break: keep-all; }
   .group { display: flex; align-items: center; }
   .fold {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 6px; border: 0; background: none;

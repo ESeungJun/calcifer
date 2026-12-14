@@ -8,6 +8,7 @@
   let name = $state("");
   let busy = $state(false);
 
+  const trust = $derived(ui.prefs.confirm === "trust");
   const recent = $derived([...new Map(ui.rows.map((r) => [r.folder, r.folder_name])).entries()].slice(0, 5));
 
   async function choose() {
@@ -40,7 +41,15 @@
 <section class="start">
   <img class="logo" src={logo} alt="" />
   <h1>어느 폴더에서 일할까요?</h1>
-  <p>폴더를 고르면 AI 가 그 폴더 안에서만 읽고 써요. 파일을 바꾸기 전에는 계획을 먼저 보여 드려요.</p>
+  <p>폴더를 고르면 AI 가 그 폴더 안에서만 읽고 써요. {trust ? "파일을 바꿔야 하면 바로 바꾸고, 끝난 뒤 되돌릴 수 있어요." : "파일을 바꾸기 전에는 계획을 먼저 보여 드려요."}</p>
+  {#if !ui.rows.length}
+    <!-- 첫 실행 안내(이슈 172): 대화가 하나도 없을 때만 -->
+    <ol class="steps" aria-label="처음 쓰는 방법">
+      <li><b>폴더 고르기</b><span>일할 폴더를 고르거나 새로 만들어요.</span></li>
+      <li><b>하고 싶은 일 쓰기</b><span>질문도 되고, 파일을 만들거나 고쳐 달라고 해도 돼요.</span></li>
+      <li><b>{trust ? "결과 보고 되돌리기" : "계획 보고 시작"}</b><span>{trust ? "바로 바꾸고, 마음에 안 들면 '변경 되돌리기'로 돌려요." : "바꾸기 전에 계획을 보여 드려요. '변경 시작'을 눌러야 바꿔요."}</span></li>
+    </ol>
+  {/if}
   <div class="acts">
     <button class="btn primary" type="button" disabled={busy} onclick={choose}>폴더 고르기</button>
     <button class="btn" type="button" disabled={busy} onclick={() => (naming = !naming)}>새 폴더 만들기</button>
@@ -84,4 +93,9 @@
   .row { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: var(--r-md); border: 0; background: none; text-align: left; cursor: pointer; min-width: 0; }
   .row:hover { background: var(--surface-hover); }
   .row span { font-size: var(--fs-tiny); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .steps { list-style: none; counter-reset: step; margin: 8px 0 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+  .steps li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr; column-gap: 10px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); word-break: keep-all; }
+  .steps li::before { content: counter(step); grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); font-weight: 600; display: grid; place-items: center; }
+  .steps b { font-weight: 600; }
+  .steps span { color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
 </style>

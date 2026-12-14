@@ -45,6 +45,7 @@ function fakeTauri({ data, defaults }) {
       if (cmd === "list") return data.list;
       if (cmd === "conversation") return data.conversations[args.id] ?? Promise.reject("대화를 찾지 못했어요.");
       if (cmd === "prefs") return data.prefs;
+      if (cmd === "search") return data.search;
       if (cmd in defaults) return defaults[cmd];
       if (!/^(set_|save_|memory_|link_|ext_)/.test(cmd)) unknown.push(cmd);
       return null;

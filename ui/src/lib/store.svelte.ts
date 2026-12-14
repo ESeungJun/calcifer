@@ -32,6 +32,8 @@ class Ui {
   toast = $state<{ text: string; error: boolean } | null>(null);
   /** 대화마다 바뀐 횟수. Chat 이 보고 다시 읽는다 */
   ticks = $state<Record<string, number>>({});
+  /** 검색에서 눌러 연 대화의 그 자리(대화 화면이 그 요청으로 스크롤하고 지운다, #120 P1-7) */
+  focus = $state<{ id: string; index: number } | null>(null);
   /** 대화 내용이 바뀐 때(차례가 끝나거나 확인을 받은 때)만 오르는 수. 진행 중 활동마다 오르는 ticks 와 달리 무거운 읽기(저장 기록)에 쓴다 */
   msgTicks = $state<Record<string, number>>({});
   /** 검토 요청을 받아 둔 것(대화별, 받은 시각). 패널이 대화마다 새로 만들어져도 1분 안에는 다시 받지 않는다 */

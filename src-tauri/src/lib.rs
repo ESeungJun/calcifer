@@ -181,6 +181,7 @@ pub fn run() {
             settings::ext_toggle,
             settings::ext_trash,
             settings::ext_checkup,
+            settings::ext_advise,
             settings::share_list,
             settings::share_zip,
             settings::update_check,

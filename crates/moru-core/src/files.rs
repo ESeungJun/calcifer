@@ -7,10 +7,12 @@ use base64::Engine;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-/// 열기 전에 묻는 파일(실행되는 것). 1.x RUNNABLE.
-const RUNNABLE: &[&str] = &[
-    "app", "command", "sh", "bash", "zsh", "py", "pyw", "rb", "pl", "js", "mjs", "cjs", "jar",
-    "exe", "bat", "cmd", "ps1", "vbs", "msi", "scpt", "workflow", "pkg", "dmg", "tool",
+/// 묻지 않고 바로 여는 문서·사진·영상. 이 밖의 것(확장자 없음·실행 권한·모르는 형식·앱 묶음)은 열기 전에 묻는다.
+const SAFE_OPEN: &[&str] = &[
+    "txt", "md", "markdown", "rtf", "pdf", "csv", "tsv", "json", "yaml", "yml", "xml", "log",
+    "html", "htm", "png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "svg", "mp3", "wav", "m4a",
+    "mp4", "mov", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "hwp", "hwpx", "pages", "numbers",
+    "key", "odt", "ods", "odp",
 ];
 const IMAGE: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 const MAX_PREVIEW: u64 = 8 * 1024 * 1024;
@@ -35,8 +37,26 @@ pub fn is_image(p: &Path) -> bool {
     IMAGE.contains(&ext(p).as_str())
 }
 
+/// 열면 실행될 수 있어 먼저 물어야 하는지. 링크면 가리키는 실제 파일도 본다.
 pub fn runnable(p: &Path) -> bool {
-    RUNNABLE.contains(&ext(p).as_str())
+    fn risky(q: &Path) -> bool {
+        if q.is_dir() {
+            // 폴더는 Finder 로 열리지만 .app 같은 묶음은 실행된다
+            return !ext(q).is_empty();
+        }
+        if !SAFE_OPEN.contains(&ext(q).as_str()) {
+            return true;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if std::fs::metadata(q).is_ok_and(|m| m.permissions().mode() & 0o111 != 0) {
+                return true;
+            }
+        }
+        false
+    }
+    risky(p) || std::fs::canonicalize(p).map(|r| risky(&r)).unwrap_or(false)
 }
 
 /// 폴더 구조(폴더 먼저, 이름순). 숨김·제외 폴더는 빼고 MAX_NODES 개까지.
@@ -165,6 +185,38 @@ mod tests {
         assert!(data_url(&d.join("b.png"), &roots).is_none());
         assert!(data_url(&d.join("ok/../b.png"), &roots).is_none());
         assert!(runnable(Path::new("x.command")) && !runnable(Path::new("x.txt")));
+        assert!(runnable(Path::new("Makefile")), "확장자 없음은 묻는다");
+        assert!(runnable(Path::new("x.unknownext")), "모르는 형식은 묻는다");
         std::fs::remove_dir_all(d).unwrap();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod open_tests {
+    use super::runnable;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn exec_bit_and_links_are_runnable() {
+        let dir = std::env::temp_dir().join(format!("moru-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("run.sh");
+        std::fs::write(&script, "echo hi").unwrap();
+        let doc = dir.join("메모.txt");
+        std::fs::write(&doc, "hi").unwrap();
+        assert!(!runnable(&doc));
+        std::fs::set_permissions(&doc, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(runnable(&doc), "실행 권한이 있으면 묻는다");
+        let link = dir.join("보기.txt");
+        symlink(&script, &link).unwrap();
+        assert!(
+            runnable(&link),
+            "안전해 보이는 이름의 링크라도 실제 파일을 본다"
+        );
+        std::fs::create_dir_all(dir.join("Evil.app")).unwrap();
+        assert!(runnable(&dir.join("Evil.app")));
+        assert!(!runnable(&dir), "보통 폴더는 묻지 않는다");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

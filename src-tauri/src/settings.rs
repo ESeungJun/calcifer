@@ -277,6 +277,12 @@ pub fn ext_trash(folder: Option<String>, path: String) -> Result<(), String> {
         .map_err(|e| format!("휴지통으로 옮기지 못했어요: {}", extensions::reason(&e)))
 }
 
+/// '새로 만들기' 요청에 붙일 안내. 이 안내가 붙은 요청만 moru-new 의 결과를 .claude/ 로 설치한다.
+#[tauri::command]
+pub fn ext_advise() -> String {
+    moru_core::engine::ADVISE.to_string()
+}
+
 /// 점검 요청에 붙일 정의 묶음(읽기 전용 답변으로 보낸다).
 #[tauri::command]
 pub fn ext_checkup(folder: Option<String>) -> String {

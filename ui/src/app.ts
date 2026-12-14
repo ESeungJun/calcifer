@@ -148,6 +148,7 @@ export const api = {
   extToggle: (folder: string | null, path: string) => invoke<void>("ext_toggle", { folder, path }),
   extTrash: (folder: string | null, path: string) => invoke<void>("ext_trash", { folder, path }),
   extCheckup: (folder: string | null) => invoke<string>("ext_checkup", { folder }),
+  extAdvise: () => invoke<string>("ext_advise"),
   shareList: (id: string) => invoke<Candidates>("share_list", { id }),
   shareZip: (id: string, rels: string[]) => invoke<string | null>("share_zip", { id, rels }),
   updateCheck: () => invoke<Update | null>("update_check"),

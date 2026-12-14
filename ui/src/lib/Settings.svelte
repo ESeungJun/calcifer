@@ -188,6 +188,20 @@
     }, "저장했어요.");
   }
 
+  let wish = $state("");
+  async function advise() {
+    const id = ui.lastChat;
+    const text = wish.trim();
+    if (!text) return;
+    if (!id) return ui.say("결과를 받을 대화를 먼저 열어 주세요.", true);
+    await act(async () => {
+      const guide = await api.extAdvise();
+      await api.send({ id, text, service: ui.prefs.service ?? "Claude Code", model: ui.prefs.model ?? null, model_label: "기본 모델", effort: ui.prefs.effort ?? "자동", files: [], guide, readonly: false });
+      wish = "";
+      ui.select(id);
+    });
+  }
+
   async function checkup() {
     const id = ui.lastChat;
     if (!id) return ui.say("점검 결과를 받을 대화를 먼저 열어 주세요.", true);
@@ -407,6 +421,11 @@
       {#if !(ui.prefs.extensions ?? true)}
         <div class="notice">지금은 꺼져 있어요. '일반'에서 '스킬·에이전트 쓰기'를 켜야 AI 가 써요.</div>
       {/if}
+      <div class="sec"><div class="st"><h3>새로 만들기</h3><p>자주 하는 일을 적으면 AI 가 스킬·에이전트·도구 연결 중 맞는 것을 추천하고, 계획을 확인받은 뒤 지금 보는 대화의 폴더에 만들어요.</p></div></div>
+      <div class="card pad">
+        <textarea bind:value={wish} rows="2" placeholder="예: 매주 매출 엑셀을 정리해서 요약 보고서를 만들어요" aria-label="자주 하는 일"></textarea>
+        <div class="end"><button class="btn primary" type="button" disabled={!wish.trim() || !ui.lastChat} onclick={advise}><Icon name="extensions" />추천받기</button></div>
+      </div>
       {#if ext?.unread.length}<div class="notice">읽지 못한 폴더가 있어요: {ext.unread.join(", ")}</div>{/if}
       <div class="sec">
         <div class="st"><h3>찾은 스킬·에이전트 <span class="count">{ext?.items.length ?? 0}</span></h3><p>컴퓨터 전체와 지금 보는 대화의 폴더에서 찾았어요.</p></div>

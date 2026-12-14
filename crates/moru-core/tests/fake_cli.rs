@@ -15,6 +15,16 @@ impl Sink for Quiet {
     fn send(&self, _: Event) {}
 }
 
+/// 받은 "list" 알림 수를 센다(앱이 잠자기 막기·메뉴 막대를 맞추는 신호).
+struct Lists(Arc<std::sync::atomic::AtomicUsize>);
+impl Sink for Lists {
+    fn send(&self, event: Event) {
+        if event.kind == "list" {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
 const FAKE: &str = r#"#!/bin/sh
 prompt=$(cat)
 write=no
@@ -25,6 +35,13 @@ if [ "$write" = yes ]; then
   text="바꿨어요"
 else
   case "$prompt" in
+    *버텨*)
+      # SIGTERM 을 무시하는 자식(같은 묶음). 출력은 닫아 엔진이 끝을 기다리지 않게 한다
+      (trap '' TERM; exec sleep 30) </dev/null >/dev/null 2>&1 &
+      echo $! > "버팀.pid"
+      # 우두머리는 계속 일하는 중(앱을 끝낼 때 SIGTERM 에 바로 끝남)
+      sleep 5
+      text='답이에요' ;;
     *고쳐*) text='MORU_EDIT\n바뀜.txt 를 새로 만들어요' ;;
     *) text='답이에요' ;;
   esac
@@ -57,6 +74,14 @@ fn fake_path() {
 }
 
 fn setup(name: &str, folders: &[&str]) -> (Arc<Moru>, PathBuf, Vec<PathBuf>) {
+    setup_with(name, folders, Box::new(Quiet))
+}
+
+fn setup_with(
+    name: &str,
+    folders: &[&str],
+    sink: Box<dyn Sink>,
+) -> (Arc<Moru>, PathBuf, Vec<PathBuf>) {
     fake_path();
     let root = std::env::temp_dir().join(format!("moru-fake-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -71,11 +96,7 @@ fn setup(name: &str, folders: &[&str]) -> (Arc<Moru>, PathBuf, Vec<PathBuf>) {
             d
         })
         .collect();
-    let moru = Arc::new(Moru::new(
-        base,
-        Box::new(Quiet),
-        tokio::runtime::Handle::current(),
-    ));
+    let moru = Arc::new(Moru::new(base, sink, tokio::runtime::Handle::current()));
     (moru, root, dirs)
 }
 
@@ -160,7 +181,8 @@ async fn approval_declined_keeps_files() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn approval_accepted_writes_files() {
-    let (moru, root, dirs) = setup("accept", &["가게"]);
+    let lists = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (moru, root, dirs) = setup_with("accept", &["가게"], Box::new(Lists(lists.clone())));
     let folder = &dirs[0];
     let id = moru.create(folder).unwrap();
     moru.submit(ask(&id, "메뉴를 고쳐 줘"), None, None).unwrap();
@@ -173,6 +195,7 @@ async fn approval_accepted_writes_files() {
     // 확인을 오래 기다려도 진행 시간은 '변경 시작'을 누른 때부터 센다(#108 시나리오에서 22분으로 보임)
     let asked = moru.live(&id).unwrap().started;
     tokio::time::sleep(Duration::from_millis(1100)).await;
+    let before = lists.load(std::sync::atomic::Ordering::SeqCst);
     assert!(moru.confirm(&id, true));
     assert!(
         until(Duration::from_secs(10), || moru.live(&id).is_some_and(
@@ -180,6 +203,14 @@ async fn approval_accepted_writes_files() {
         ))
         .await,
         "승인하면 진행 시간이 처음부터 다시 세져야 해요"
+    );
+    // 승인 뒤 변경이 도는 동안 목록 알림이 와야 앱이 잠자기 막기를 다시 잡는다(코드 리뷰 2회차 #155)
+    assert!(
+        until(Duration::from_secs(5), || moru.waiting() == 0
+            && moru.is_running(&id)
+            && lists.load(std::sync::atomic::Ordering::SeqCst) > before)
+        .await,
+        "승인하면 변경이 끝나기 전에 목록을 다시 알려야 해요"
     );
     assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
     assert!(
@@ -248,6 +279,34 @@ async fn shutdown_stops_running_conversations() {
     assert!(
         !msgs.iter().any(|m| m.body == "답이에요"),
         "멈춘 대화에는 답이 남지 않아요"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shutdown_kills_children_that_ignore_sigterm() {
+    // 우두머리(가짜 CLI)는 SIGTERM 에 바로 끝나고 자식은 무시할 때도 묶음이 남지 않아야 한다(보안 리뷰 2회차 #155)
+    let (moru, root, dirs) = setup("shutdown-child", &["가게"]);
+    let a = moru.create(&dirs[0]).unwrap();
+    moru.submit(ask(&a, "버텨 줘"), None, None).unwrap();
+    let pid_file = dirs[0].join("버팀.pid");
+    assert!(until(Duration::from_secs(5), || pid_file.exists()).await);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let child: i32 = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    // 안전: 신호 0 은 살아 있는지만 본다
+    let alive = || unsafe { libc::kill(child, 0) } == 0;
+    assert!(alive(), "자식이 떠 있어야 해요");
+    let m = Arc::clone(&moru);
+    tokio::task::spawn_blocking(move || m.shutdown(Duration::from_secs(2)))
+        .await
+        .unwrap();
+    assert!(
+        until(Duration::from_secs(2), || !alive()).await,
+        "SIGTERM 을 무시하는 자식도 끝나야 해요"
     );
     std::fs::remove_dir_all(&root).ok();
 }

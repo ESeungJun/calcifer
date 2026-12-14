@@ -11,7 +11,7 @@ put() { mkdir -p "$work/$(dirname "$1")"; printf '%b' "$2" > "$work/$1"; }
 reset() {
   rm -rf "$work"; mkdir -p "$work"
   put src-tauri/tauri.conf.json '{"app":{"security":{"csp":"default-src '"'"'self'"'"'; object-src '"'"'none'"'"'"}}}\n'
-  put src-tauri/capabilities/default.json '{"permissions":["core:event:default","core:window:default"]}\n'
+  put src-tauri/capabilities/default.json '{"permissions":["core:event:default"]}\n'
   put ui/src/App.svelte '<p>{text}</p>\n'
 }
 

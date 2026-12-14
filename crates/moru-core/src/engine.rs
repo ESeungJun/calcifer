@@ -413,19 +413,21 @@ impl Stop {
             n.await;
         }
     }
+    /// 지금 도는 프로세스 묶음 번호(없으면 0). 앱을 끝낼 때 우두머리가 먼저 끝나도 묶음을 끝내려고 모아 둔다.
+    pub fn group(&self) -> u32 {
+        self.pid.load(Ordering::SeqCst)
+    }
     /// 기다리지 않고 바로 끝낸다(앱을 끝낼 때 cancel 로도 안 끝난 묶음, #155 보안 리뷰).
+    /// 유닉스는 묶음에 SIGKILL, 윈도는 cancel 이 이미 taskkill /F 라 그것만 한다(2회차: 두 번 돌리지 않음).
     pub fn force(&self) {
-        self.cancel();
-        let pid = self.pid.load(Ordering::SeqCst);
-        if pid != 0 {
-            #[cfg(unix)]
-            // 안전: process_group(0) 로 띄운 묶음 번호에 신호만 보낸다
-            unsafe {
-                libc::killpg(pid as libc::pid_t, libc::SIGKILL);
-            }
-            #[cfg(windows)]
-            kill_tree(pid);
+        #[cfg(unix)]
+        {
+            self.stopped.store(true, Ordering::SeqCst);
+            self.notify.notify_waiters();
+            kill_group_now(self.group());
         }
+        #[cfg(windows)]
+        self.cancel();
     }
     fn track(&self, pid: u32) {
         self.pid.store(pid, Ordering::SeqCst);
@@ -435,6 +437,18 @@ impl Stop {
     }
     fn untrack(&self) {
         self.pid.store(0, Ordering::SeqCst);
+    }
+}
+
+/// 프로세스 묶음에 바로 SIGKILL. 묶음이 이미 비었으면 아무 일도 없다(ESRCH).
+/// 멤버가 하나라도 남아 있는 동안 묶음 번호는 다시 쓰이지 않아 엉뚱한 묶음에 가지 않는다.
+#[cfg(unix)]
+pub fn kill_group_now(pgid: u32) {
+    if pgid != 0 {
+        // 안전: process_group(0) 로 띄운 묶음 번호에 신호만 보낸다
+        unsafe {
+            libc::killpg(pgid as libc::pid_t, libc::SIGKILL);
+        }
     }
 }
 

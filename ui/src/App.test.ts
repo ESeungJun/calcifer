@@ -564,7 +564,7 @@ test("다시 보내기로 같은 자리에 새 계획이 오면 '지워도 돼�
   expect((screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }) as HTMLInputElement).checked).toBe(false);
 });
 
-test("검토 결과 카드의 '고칠 것 고치기'는 고칠 것을 그대로 요청으로 보낸다(이슈 149)", async () => {
+test("검토 결과 카드의 '모두 고쳐 달라고 하기'는 고칠 것을 그대로 요청으로 보낸다(이슈 149)", async () => {
   const picked: string[] = [];
   const review = { ...view("review", "확인: 입력 검증", "<p>확인: 입력 검증</p>"), title: "보안 검토", fixes: ["비밀번호를 글자로 저장해요", "오류 문구에 경로가 보여요"] };
   mockIPC(() => undefined);

@@ -234,7 +234,7 @@ export const scenes = [
       await page.waitForTimeout(200);
     },
   },
-  // 검토 결과 카드(이슈 149): 보안 검토가 꼽은 고칠 것과 '고칠 것 고치기'
+  // 검토 결과 카드(이슈 149): 보안 검토가 꼽은 고칠 것과 '모두 고쳐 달라고 하기'
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "검토결과" : "검토결과-다크",
     prefs: { theme, tabs: [ids[0]] },

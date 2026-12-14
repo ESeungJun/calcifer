@@ -94,3 +94,17 @@ test("설정을 열면 칠해진 탭도 '설정' 하나뿐이다(새 대화 탭�
   expect(on).toEqual(["설정"]);
   expect(screen.getByRole("tab", { selected: true }).textContent).toContain("설정");
 });
+
+test("목록 줄에 진행·확인 대기·새 답·실패 아이콘이 상태마다 뜻과 함께 나온다(#105)", async () => {
+  const rows = [
+    { id: "r", folder: "/x/a", folder_name: "a", title: "도는 중", status: "running" },
+    { id: "w", folder: "/x/a", folder_name: "a", title: "기다림", status: "waiting" },
+    { id: "u", folder: "/x/a", folder_name: "a", title: "새 답", status: "unread" },
+    { id: "f", folder: "/x/a", folder_name: "a", title: "실패", status: "failed" },
+  ];
+  mockIPC((cmd) => (cmd === "list" ? rows : undefined));
+  render(App);
+  for (const name of ["요청을 처리하는 중이에요", "변경을 시작할지 확인해 주세요", "새 답이 왔어요. 열면 사라져요", "끝나지 못했어요. 열어서 이유를 봐 주세요"]) {
+    expect((await screen.findAllByRole("img", { name })).length).toBeGreaterThan(0);
+  }
+});

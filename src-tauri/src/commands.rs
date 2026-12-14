@@ -2,7 +2,7 @@
 //! 경로를 받는 명령은 그 대화 폴더·첨부 보관 폴더 안인지 엔진 함수로 확인한다(신뢰 경계).
 
 use moru_core::engine::{self, Readiness, ServiceId};
-use moru_core::run::{Ask, Event, Live, Moru, Sink, Status};
+use moru_core::run::{Ask, Event, Live, MINE, Moru, Sink, Status};
 use moru_core::{files, gitview, view};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -46,14 +46,14 @@ pub struct RowLive {
     started: u64,
 }
 
-/// 마지막 내 말풍선의 서비스·모델·수준.
+/// 마지막 내 말풍선의 서비스·모델·수준. 목록은 진행 알림마다 다시 읽으므로
+/// 답을 그리지(view::view) 않고 말풍선 제목만 본다.
 fn last_meta(s: &moru_core::store::Session) -> String {
     s.messages
         .iter()
         .rev()
-        .map(view::view)
-        .find(|v| v.kind == "mine")
-        .map(|v| v.meta)
+        .find(|m| m.title.starts_with(MINE) && m.title.contains('·'))
+        .map(|m| view::mine_meta(&m.title))
         .unwrap_or_default()
 }
 

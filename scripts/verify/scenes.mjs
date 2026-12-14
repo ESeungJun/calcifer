@@ -104,6 +104,19 @@ export const scenes = [
     name: "설정-일반",
     prefs: { theme: "light", tabs: ["settings"] },
   },
+  // 대화 내용 검색(#120 P1-7): '가격' 은 첫 대화 제목에, 셋째 대화 답 안에 있다
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "dark" ? "목록-검색-다크" : "목록-검색",
+    prefs: { theme, tabs: [ids[0]] },
+    search: [
+      { id: ids[0], index: 0, snippet: "가격표 페이지 만들어 줘", count: 2 },
+      { id: ids[2], index: 4, snippet: "메뉴 가격표예요. 이름 가격 설명 아메리카노 4,500원…", count: 1 },
+    ],
+    act: async (page) => {
+      await page.fill('input[aria-label="대화 검색"]', "가격");
+      await page.waitForTimeout(500);
+    },
+  })),
 ];
 
 export function dataFor(scene) {
@@ -111,5 +124,6 @@ export function dataFor(scene) {
     list: scene.list ?? base.list,
     conversations: { ...base.conversations, ...(scene.conversations ?? {}) },
     prefs: scene.prefs ?? {},
+    search: scene.search ?? [],
   };
 }

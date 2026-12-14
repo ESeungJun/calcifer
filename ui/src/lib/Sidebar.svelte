@@ -2,7 +2,7 @@
   // 왼쪽: 새 대화, 대화 검색, 폴더별 대화 묶음(상태 아이콘, #96), 아래쪽 설정.
   // 설정 탭을 보면 이 패널 자체가 설정 메뉴로 바뀐다(#103 작업 중 요청).
   import logo from "../assets/moru.svg";
-  import { api, errText, type Row, type Status } from "../app";
+  import { api, errText, type Hit, type Row, type Status } from "../app";
   import StatusIcon from "./StatusIcon.svelte";
   import Icon from "./Icon.svelte";
   import UsageBar from "./UsageBar.svelte";
@@ -11,6 +11,45 @@
   import { SETTINGS, SETTINGS_PAGES, ui } from "./store.svelte";
 
   let query = $state("");
+  // 내용 검색(#120 P1-7): 입력이 멈추면(0.2초) 엔진에 묻는다. 제목·폴더 이름은 화면에서 바로 거른다
+  // 답이 어느 검색어 것인지 함께 둔다: 검색어를 바꾼 직후 앞 검색어 결과로 거르지 않게
+  let found = $state<{ q: string; by: Record<string, Hit> }>({ q: "", by: {} });
+  const hits = $derived(found.q === query.trim() ? found.by : {});
+  $effect(() => {
+    const q = query.trim();
+    if (!q) return;
+    let gone = false;
+    const t = setTimeout(() => {
+      api
+        .search(q)
+        .then((list) => !gone && (found = { q, by: Object.fromEntries(list.map((h) => [h.id, h])) }))
+        .catch(() => {});
+    }, 200);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  });
+  /** 미리보기에서 검색어 자리를 나눈다(굵게 보이려고). 대소문자는 가리지 않는다 */
+  function parts(text: string, q: string): { t: string; on: boolean }[] {
+    const low = text.toLowerCase();
+    const k = q.trim().toLowerCase();
+    if (!k) return [{ t: text, on: false }];
+    const out: { t: string; on: boolean }[] = [];
+    let i = 0;
+    for (let at = low.indexOf(k); at >= 0; at = low.indexOf(k, i)) {
+      if (at > i) out.push({ t: text.slice(i, at), on: false });
+      out.push({ t: text.slice(at, at + k.length), on: true });
+      i = at + k.length;
+    }
+    if (i < text.length) out.push({ t: text.slice(i), on: false });
+    return out;
+  }
+  function openHit(r: Row) {
+    const h = hits[r.id];
+    if (h) ui.focus = { id: r.id, index: h.index };
+    ui.open(r.id);
+  }
   let folded = $state<Record<string, boolean>>({});
   let menu = $state<string | null>(null);
   let editing = $state<string | null>(null);
@@ -33,7 +72,7 @@
     const q = query.trim().toLowerCase();
     const map = new Map<string, Row[]>();
     for (const r of ui.rows) {
-      if (q && !r.title.toLowerCase().includes(q) && !r.folder_name.toLowerCase().includes(q)) continue;
+      if (q && !r.title.toLowerCase().includes(q) && !r.folder_name.toLowerCase().includes(q) && !hits[r.id]) continue;
       if (!map.has(r.folder)) map.set(r.folder, []);
       map.get(r.folder)!.push(r);
     }
@@ -130,12 +169,15 @@
               <input class="edit" bind:value={editText} use:focus onblur={() => finishRename(r)} onkeydown={(e) => keyRename(e, r)} aria-label="대화 이름" />
             {:else}
               {@const line = rowLine(r, now, ui.resume[r.id])}
-              <button class="open" type="button" onclick={() => ui.open(r.id)} ondblclick={() => startRename(r)} title={r.title}
-                aria-label={r.title} aria-describedby={line ? `sub-${r.id}` : undefined}>
+              {@const hit = query.trim() ? hits[r.id] : undefined}
+              <button class="open" type="button" onclick={() => openHit(r)} ondblclick={() => startRename(r)} title={r.title}
+                aria-label={r.title} aria-describedby={hit ? `hit-${r.id}` : line ? `sub-${r.id}` : undefined}>
                 <StatusIcon status={r.status === "idle" ? "none" : r.status} />
                 <span class="lines">
                   <span class="t">{r.title}</span>
-                  {#if line}
+                  {#if hit}
+                    <span class="hit" id="hit-{r.id}">{#each parts(hit.snippet, query) as p}{#if p.on}<b>{p.t}</b>{:else}{p.t}{/if}{/each}{#if hit.count > 1}<span class="more-hits"> (외 {hit.count - 1}곳)</span>{/if}</span>
+                  {:else if line}
                     <span class="sub" id="sub-{r.id}" class:live={!!r.live}>
                       <span class="state">{line.state}</span>
                       {#if line.model}
@@ -220,6 +262,9 @@
   }
   .lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hit { font-size: var(--fs-tiny); color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; }
+  .hit b { color: var(--text-1); font-weight: 600; }
+  .more-hits { color: var(--text-3); margin-left: 4px; }
   .sub { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-tiny); color: var(--text-3); }
   .sub.live .state { color: var(--primary); }
   /* 폭이 모자라면 상태(몇 단계인지)는 끝까지 보이고, 모델 이름은 다 들어갈 때만 보인다.

@@ -369,3 +369,32 @@ test("더 앞 요청을 다시 보내면 뒤 대화가 숨겨진다고 먼저 �
   await fireEvent.click(within(dlg).getByRole("button", { name: "보내기" }));
   await waitFor(() => expect(sent(calls)).toEqual([expect.objectContaining({ text: "첫 요청", rewind: 0 })]));
 });
+
+test("검색어가 답 안에만 있어도 대화를 찾고, 누르면 그 자리로 연다(이슈 120 P1-7)", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "list")
+      return [
+        { id: "a", folder: "/x/카페", folder_name: "카페", title: "소개글", status: "idle" },
+        { id: "b", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" },
+      ];
+    if (cmd === "search") return [{ id: "a", index: 1, snippet: "메뉴 가격표예요. 라테 5,000원", count: 3 }];
+    if (cmd === "conversation") return chat("a", "소개글", [view("mine", "소개글 써 줘"), { ...view("answer", "메뉴 가격표예요."), index: 1 }]);
+    if (cmd === "readiness") return "ready";
+    if (cmd === "models") return [{ label: "기본 모델", value: null }];
+    return undefined;
+  });
+  render(App);
+  await screen.findByRole("button", { name: "메뉴판" });
+  await fireEvent.input(screen.getByLabelText("대화 검색"), { target: { value: "가격" } });
+  const row = await screen.findByRole("button", { name: "소개글" });
+  await waitFor(() => expect(row.textContent).toContain("메뉴 가격표예요."));
+  expect(row.querySelector("b")?.textContent, "검색어는 굵게").toBe("가격");
+  expect(row.textContent).toContain("(외 2곳)");
+  expect(screen.queryByRole("button", { name: "메뉴판" }), "맞지 않는 대화는 숨겨요").toBeNull();
+  expect(calls.find((c) => c.cmd === "search")?.args).toEqual({ query: "가격" });
+  await fireEvent.click(row);
+  await waitFor(() => expect(calls.some((c) => c.cmd === "conversation")).toBe(true));
+  await waitFor(() => expect(ui.focus).toBeNull());
+});

@@ -9,6 +9,8 @@
   import { SETTINGS_PAGES, ui } from "./store.svelte";
   import { ago } from "./time";
 
+  /** 확인 방식(이슈 149), 기본은 꼼꼼히 */
+  const mode = $derived(ui.prefs.confirm ?? "careful");
   const title = $derived(SETTINGS_PAGES.find(([k]) => k === ui.settingsPage)?.[1] ?? "설정");
   const LEAD: Record<string, string> = {
     general: "AI 서비스 연결 상태와 새 요청의 기본값을 정해요.",
@@ -260,12 +262,31 @@
         </div>
       </div>
 
+      <div class="sec"><div class="st"><h3>확인 방식</h3></div></div>
+      <div class="card" id="confirm-mode">
+        <div class="r">
+          <div class="txt">
+            <div class="name">파일을 바꾸기 전에</div>
+            <!-- 고르기 전에 무엇이 되는지 보여 준다(이슈 149) -->
+            <div class="sub">{mode === "trust"
+              ? "계획을 묻지 않고 바로 바꿔요. 지울 파일이 있거나 되돌릴 사본을 못 만들면 그때만 물어요. 끝난 뒤 되돌릴 수 있어요."
+              : "AI 가 세운 계획을 보여 주고 '변경 시작'을 누르면 바꿔요."}</div>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="확인 방식">
+            {#each [["careful", "꼼꼼히"], ["trust", "믿고 맡기기"]] as [v, l]}
+              <button type="button" role="radio" aria-checked={mode === v} class:on={mode === v}
+                onclick={() => ui.setPref("confirm", v as "careful" | "trust")}>{l}</button>
+            {/each}
+          </div>
+        </div>
+      </div>
+
       <div class="sec"><div class="st"><h3>스킬·에이전트</h3></div></div>
       <div class="card">
         <div class="r">
           <div class="txt">
             <div class="name">스킬·에이전트 쓰기</div>
-            <div class="sub">컴퓨터와 이 폴더에 깔린 스킬·에이전트를 AI 가 골라 써요. 파일은 '변경 시작'을 누른 뒤에만 바꿔요.</div>
+            <div class="sub">컴퓨터와 이 폴더에 깔린 스킬·에이전트를 AI 가 골라 써요.</div>
           </div>
           <Switch label="스킬·에이전트 쓰기" checked={ui.prefs.extensions ?? true} onchange={(v) => ui.setPref("extensions", v)} />
         </div>

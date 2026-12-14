@@ -154,6 +154,8 @@ pub struct Ask {
     pub folder_note: String,
     /// 폴더 설정에서 '읽기만'으로 둔 폴더(이슈 140). readonly 와 함께 켜지고, 바꾸자는 답에 까닭을 알린다
     pub locked: bool,
+    /// 확인 방식 '믿고 맡기기'(이슈 149): 계획 확인 없이 바로 바꾼다. 지울 파일이 있거나 되돌릴 사본이 없으면 그때만 묻는다
+    pub trust: bool,
     /// 답에서 새 취향을 받을지
     pub remember: bool,
     pub read_links: LinkSet,
@@ -243,6 +245,10 @@ pub struct Moru {
 }
 
 /// 단계 계획: 0 이면 답만, 아니면 설계·구현(+세 번째마다 유지보수)·보안 검토(1.x plan).
+/// 믿고 맡기기로 확인 없이 시작했을 때 남기는 안내(이슈 149)
+pub const TRUST_NOTE: &str =
+    "확인 방식이 '믿고 맡기기'라서 묻지 않고 바로 바꿔요. 끝난 뒤 되돌릴 수 있어요.";
+
 pub fn plan(number: i64) -> Vec<Role> {
     if number == 0 {
         return vec![Role::Chat];
@@ -870,19 +876,31 @@ impl Moru {
         };
         let stages = plan(number);
         let names: Vec<String> = stages.iter().map(|r| r.name().to_string()).collect();
-        let (tx, rx) = oneshot::channel();
-        if let Some(r) = self.runs.lock().unwrap().get_mut(&ask.id) {
-            r.confirm = Some(tx);
-            r.live.status = Status::Waiting;
-            r.live.stage = "확인 기다림".into();
-            r.live.note = note;
-            r.live.plan = names.clone();
-        }
+        // 믿고 맡기기(이슈 149): 지울 파일이 없고 되돌릴 사본이 있을 때만 묻지 않고 시작한다
+        let (_, listed) = view::take_deletes(&proposal);
+        let auto = ask.trust && listed.is_empty() && pending.is_some();
         self.push(&ask.id, Message::new(PLAN, proposal.clone()));
         remembered(self);
-        self.emit(&ask.id, "live");
-        self.emit(&ask.id, "list");
-        let answer = rx.await.unwrap_or_default();
+        let answer = if auto {
+            self.push(&ask.id, Message::new(NOTE, TRUST_NOTE));
+            self.update_live(&ask.id, |l| l.plan = names.clone());
+            Answer {
+                yes: true,
+                delete: false,
+            }
+        } else {
+            let (tx, rx) = oneshot::channel();
+            if let Some(r) = self.runs.lock().unwrap().get_mut(&ask.id) {
+                r.confirm = Some(tx);
+                r.live.status = Status::Waiting;
+                r.live.stage = "확인 기다림".into();
+                r.live.note = note;
+                r.live.plan = names.clone();
+            }
+            self.emit(&ask.id, "live");
+            self.emit(&ask.id, "list");
+            rx.await.unwrap_or_default()
+        };
         let approved = !stop.is_stopped() && answer.yes;
         if !approved {
             if let Some(s) = pending {
@@ -1463,6 +1481,7 @@ mod tests {
             taste: String::new(),
             folder_note: String::new(),
             locked: false,
+            trust: false,
             remember: false,
             read_links: Default::default(),
             write_links: Default::default(),

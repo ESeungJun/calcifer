@@ -35,7 +35,7 @@ export type StageLog = {
 export type FileRef = { path: string; name: string; image: boolean; page: boolean };
 export type Change = { tag: "new" | "mod" | "del"; path: string };
 export type View = {
-  kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert" | "limit";
+  kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert" | "limit" | "review";
   title: string;
   body: string;
   html: string | null;
@@ -54,6 +54,8 @@ export type View = {
   choices?: string[];
   /** 변경 계획이 지우겠다고 한 파일(이슈 140) */
   deletes?: string[];
+  /** 보안 검토가 꼽은 고칠 것(이슈 149) */
+  fixes?: string[];
 };
 export type Live = {
   status: Status;
@@ -109,6 +111,8 @@ export type Prefs = {
   /** 질문 단계 웹 검색(#127), 기본 켬 */
   web?: boolean;
   files_open?: boolean;
+  /** 확인 방식(이슈 149): 꼼꼼히(계획을 확인받음, 기본) · 믿고 맡기기(바로 바꿈) */
+  confirm?: "careful" | "trust";
 };
 /** 기억 하나. folder 가 있으면 그 폴더에서만 쓰는 기억(이슈 137) */
 export type Note = { text: string; at: string; by: "ai" | "me"; folder?: string };

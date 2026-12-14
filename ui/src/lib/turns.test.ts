@@ -23,8 +23,9 @@ test("시스템 기록은 작업 내역으로 접고 사람이 볼 것만 밖에
   const ai = turns[0].ai;
   expect(ai.stages.map((s) => s.log?.stage)).toEqual(["요청 확인", "구현", "보안 검토"]);
   expect(ai.stages[1].report?.title).toBe("구현");
-  // 밖: 계획, 구현 결과 보고, 변경 요약 — 보안 검토 보고서는 접힌 쪽에만
-  expect(ai.shown.map((s) => s.title)).toEqual(["변경 계획", "결과 보고", "변경 요약"]);
+  // 밖: 계획, 구현 결과 보고, 검토 결과 카드(이슈 149), 변경 요약
+  expect(ai.shown.map((s) => s.title)).toEqual(["변경 계획", "결과 보고", "보안 검토", "변경 요약"]);
+  expect(ai.shown[2].kind).toBe("review");
 });
 
 test("실패한 단계 보고서는 오류 카드로 밖에 보인다", () => {

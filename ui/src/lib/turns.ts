@@ -38,6 +38,8 @@ export function group(views: View[]): Turn[] {
       const failed = last?.log?.failed && last.log.stage === v.title;
       if (failed) ai.shown.push({ ...v, kind: "error" });
       else if (v.title === "구현") ai.shown.push({ ...v, kind: "answer", title: "결과 보고" });
+      // 보안 검토는 결과 카드로 밖에 둔다(이슈 149)
+      else if (v.title === "보안 검토") ai.shown.push({ ...v, kind: "review" });
     } else {
       ai.shown.push(v);
     }

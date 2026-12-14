@@ -48,6 +48,8 @@ pub struct View {
     pub choices: Vec<String>,
     /// 변경 계획이 지우겠다고 한 파일(계획 끝 `MORU_DELETE` 목록, 이슈 140). 화면이 따로 확인받는다
     pub deletes: Vec<String>,
+    /// 보안 검토가 꼽은 고칠 것(보고서 끝 `MORU_FIX` 목록, 이슈 149). 화면이 검토 결과 카드로 보인다
+    pub fixes: Vec<String>,
 }
 
 /// 답 끝 보기 목록의 표식(engine::CHOICE_GUIDE 가 쓰게 한다)
@@ -189,6 +191,30 @@ pub fn take_deletes(body: &str) -> (String, Vec<String>) {
     (rest.join("\n").trim_end().to_string(), files)
 }
 
+/// 보안 검토 보고서 끝 '고칠 것' 목록의 표식(engine Role::Check 가 쓰게 한다, 이슈 149)
+pub const FIX_MARK: &str = "MORU_FIX";
+const MAX_FIXES: usize = 5;
+const FIX_CHARS: usize = 200;
+
+/// 검토 보고서에서 고칠 것 목록을 떼어 낸다. 표식이 없으면 그대로.
+pub fn take_fixes(body: &str) -> (String, Vec<String>) {
+    let lines: Vec<&str> = body.lines().collect();
+    let Some((at, last, picked)) = marked_list(&lines, FIX_MARK) else {
+        return (body.to_string(), vec![]);
+    };
+    let fixes: Vec<String> = picked
+        .into_iter()
+        .filter(|f| f.chars().count() <= FIX_CHARS)
+        .take(MAX_FIXES)
+        .collect();
+    let rest: Vec<&str> = lines[..at]
+        .iter()
+        .chain(&lines[last + 1..])
+        .copied()
+        .collect();
+    (rest.join("\n").trim_end().to_string(), fixes)
+}
+
 fn file_ref(p: &str) -> FileRef {
     let path = Path::new(p);
     let low = p.to_lowercase();
@@ -220,6 +246,7 @@ fn base(kind: &'static str, m: &Message) -> View {
         at: 0,
         choices: vec![],
         deletes: vec![],
+        fixes: vec![],
     }
 }
 
@@ -304,7 +331,14 @@ pub fn view(m: &Message) -> View {
         }
         _ if Role::from_name(t).is_some() => {
             let mut v = base("report", m);
-            v.html = Some(markdown::render(&m.body));
+            if Role::from_name(t) == Some(Role::Check) {
+                let (body, fixes) = take_fixes(&m.body);
+                v.html = Some(markdown::render(&body));
+                v.body = body;
+                v.fixes = fixes;
+            } else {
+                v.html = Some(markdown::render(&m.body));
+            }
             v
         }
         _ => base("note", m),
@@ -418,5 +452,19 @@ mod tests {
         let long = "가".repeat(CHOICE_CHARS + 1);
         let (_, c) = take_choices(&format!("MORU_CHOICES\n- 짧은 것\n- {long}\n- 또 짧은 것"));
         assert_eq!(c, ["짧은 것", "또 짧은 것"]);
+    }
+
+    #[test]
+    fn fixes_are_taken_off_the_check_report() {
+        let body = "확인: 입력 검증\n\nMORU_FIX\n- 비밀번호를 글자로 저장해요\n- 오류 문구에 경로가 보여요";
+        let v = view(&Message::new(Role::Check.name(), body));
+        assert_eq!(
+            v.fixes,
+            ["비밀번호를 글자로 저장해요", "오류 문구에 경로가 보여요"]
+        );
+        assert!(!v.body.contains("MORU_FIX") && v.body.contains("입력 검증"));
+        // 다른 단계 보고서는 그대로 둔다
+        let v = view(&Message::new(Role::Build.name(), body));
+        assert!(v.fixes.is_empty() && v.body.contains("MORU_FIX"));
     }
 }

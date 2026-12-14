@@ -248,10 +248,12 @@ pub fn send(
         return Err("보낼 글을 적어 주세요.".into());
     }
     // 켜고 끄는 설정(기본 켬): 스킬·에이전트, 질문 단계 웹 검색(#127)
-    let (extensions, web) = {
+    // 확인 방식(이슈 149): 기본은 꼼꼼히(계획을 확인받음)
+    let (extensions, web, trust) = {
         let p = core.prefs.lock().unwrap();
         let on = |k: &str| p.data.get(k).and_then(Value::as_bool).unwrap_or(true);
-        (on("extensions"), on("web"))
+        let trust = p.data.get("confirm").and_then(Value::as_str) == Some("trust");
+        (on("extensions"), on("web"), trust)
     };
     let kept = crate::extras::keep_files(&core, &input.files)?;
     let ask = Ask {
@@ -269,6 +271,7 @@ pub fn send(
         taste: String::new(),
         folder_note: String::new(),
         locked: false,
+        trust,
         remember: false,
         read_links: Default::default(),
         write_links: Default::default(),
@@ -417,6 +420,9 @@ pub fn set_pref(core: State<Core>, key: String, value: Value) -> Result<(), Stri
             .as_array()
             .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
         "extensions" | "files_open" | "usage_auto" | "web" => value.is_boolean(),
+        "confirm" => value
+            .as_str()
+            .is_some_and(|v| matches!(v, "careful" | "trust")),
         _ => false,
     };
     if !ok {

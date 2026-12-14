@@ -77,6 +77,12 @@
   let answering = $state<boolean | null>(null);
   /** 계획에 적힌 지울 파일까지 허락하는지(이슈 140). 기본은 허락하지 않음 */
   let allowDelete = $state(false);
+  /** 검토 결과 카드에서 펼친 보고서(이슈 149) */
+  let openReview = $state<number | null>(null);
+  /** 검토가 꼽은 고칠 것을 그대로 고쳐 달라는 요청 글 */
+  function fixRequest(fixes: string[]): string {
+    return `검토에서 나온 고칠 것을 고쳐 줘.\n${fixes.map((f) => `- ${f}`).join("\n")}`;
+  }
   // 계획이 바뀌면(다시 보내기로 같은 자리에 새 계획) 체크를 다시 끈다
   const planKey = $derived.by(() => {
     const p = lastPlan >= 0 ? turn.shown[lastPlan] : null;
@@ -209,6 +215,26 @@
                 <button class="btn primary" type="button" disabled={answering !== null} onclick={() => answer(true)}>{answering === true ? "시작하는 중" : v.deletes?.length && !allowDelete ? "지우지 않고 시작" : "변경 시작"}</button>
                 <button class="btn" type="button" disabled={answering !== null} onclick={() => answer(false)}>그대로 두기</button>
               </div>
+            {/if}
+          </div>
+        {:else if v.kind === "review"}
+          <!-- 검토 결과(이슈 149): 고칠 것을 목록으로, 마지막 차례면 한 번에 고쳐 달라고 보낼 수 있다 -->
+          <div class="card review">
+            <div class="role">검토 결과</div>
+            {#if v.fixes?.length}
+              <div>고칠 것 {v.fixes.length}건을 찾았어요.</div>
+              <ul class="fixes">{#each v.fixes as f}<li>{f}</li>{/each}</ul>
+              {#if last}
+                <div class="acts">
+                  <button class="btn primary" type="button" disabled={!onpick} onclick={() => onpick?.(fixRequest(v.fixes ?? []))}>고칠 것 고치기</button>
+                </div>
+              {/if}
+            {:else}
+              <div>검토에서 고칠 것으로 꼽은 항목이 없어요.</div>
+            {/if}
+            {#if v.html}
+              <button class="link" type="button" onclick={() => (openReview = openReview === i ? null : i)}>{openReview === i ? "보고서 접기" : "보고서 보기"}</button>
+              {#if openReview === i}<div class="report"><Markdown html={v.html} /></div>{/if}
             {/if}
           </div>
         {:else if v.kind === "summary"}
@@ -367,6 +393,9 @@
   .when { margin: 0; font-weight: 500; word-break: keep-all; }
   .lead { margin-bottom: 6px; }
   .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }
+  .card.review .fixes { margin: 6px 0 0; padding-left: 20px; }
+  .card.review .fixes li { margin: 2px 0; }
+  .card.review > .link { margin-top: 8px; }
   .dels { margin-top: 10px; border-left: 3px solid var(--danger); border-radius: var(--r-xs); padding: 6px 10px; background: var(--danger-soft); }
   .dels.done { border-left-color: var(--border); background: var(--surface); }
   .dels .dh { font-weight: 600; color: var(--danger-text); }

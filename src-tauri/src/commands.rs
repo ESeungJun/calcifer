@@ -247,14 +247,12 @@ pub fn send(
     if text.is_empty() {
         return Err("보낼 글을 적어 주세요.".into());
     }
-    let extensions = core
-        .prefs
-        .lock()
-        .unwrap()
-        .data
-        .get("extensions")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    // 켜고 끄는 설정(기본 켬): 스킬·에이전트, 질문 단계 웹 검색(#127)
+    let (extensions, web) = {
+        let p = core.prefs.lock().unwrap();
+        let on = |k: &str| p.data.get(k).and_then(Value::as_bool).unwrap_or(true);
+        (on("extensions"), on("web"))
+    };
     let kept = crate::extras::keep_files(&core, &input.files)?;
     let ask = Ask {
         id: input.id,
@@ -273,6 +271,7 @@ pub fn send(
         read_links: Default::default(),
         write_links: Default::default(),
         extensions,
+        web,
         rewind: input.rewind.map(|index| moru_core::run::Rewind {
             index,
             body: input.rewind_body.clone(),
@@ -395,6 +394,7 @@ pub fn prefs(core: State<Core>) -> Value {
         "tabs",
         "extensions",
         "files_open",
+        "web",
     ] {
         if let Some(v) = p.data.get(k) {
             out[k] = v.clone();
@@ -414,7 +414,7 @@ pub fn set_pref(core: State<Core>, key: String, value: Value) -> Result<(), Stri
         "tabs" => value
             .as_array()
             .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
-        "extensions" | "files_open" | "usage_auto" => value.is_boolean(),
+        "extensions" | "files_open" | "usage_auto" | "web" => value.is_boolean(),
         _ => false,
     };
     if !ok {

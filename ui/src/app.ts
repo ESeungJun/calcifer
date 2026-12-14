@@ -101,6 +101,8 @@ export type Prefs = {
   effort?: string;
   tabs?: string[];
   extensions?: boolean;
+  /** 질문 단계 웹 검색(#127), 기본 켬 */
+  web?: boolean;
   files_open?: boolean;
 };
 export type Note = { text: string; at: string; by: "ai" | "me" };

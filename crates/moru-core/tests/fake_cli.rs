@@ -97,6 +97,7 @@ fn ask(id: &str, text: &str) -> Ask {
         read_links: Default::default(),
         write_links: Default::default(),
         extensions: false,
+        web: false,
         rewind: None,
     }
 }

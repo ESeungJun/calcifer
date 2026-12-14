@@ -104,6 +104,15 @@ export const scenes = [
     name: "설정-일반",
     prefs: { theme: "light", tabs: ["settings"] },
   },
+  // 웹 검색 켜기·끄기(#127): 설정 › 일반 아래쪽
+  {
+    name: "설정-웹검색",
+    prefs: { theme: "light", tabs: ["settings"] },
+    act: async (page) => {
+      await page.evaluate(() => document.querySelector("#web-search, .card:last-of-type")?.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(200);
+    },
+  },
   // 대화 내용 검색(#120 P1-7): '가격' 은 첫 대화 제목에, 셋째 대화 답 안에 있다
   ...["light", "dark"].map((theme) => ({
     name: theme === "dark" ? "목록-검색-다크" : "목록-검색",

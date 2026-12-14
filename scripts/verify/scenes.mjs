@@ -239,7 +239,9 @@ export const scenes = [
     name: theme === "light" ? "검토결과" : "검토결과-다크",
     prefs: { theme, tabs: [ids[0]] },
     conversations: thread(
+      view("log", "작업 내역", "", { log: { stage: "구현", seconds: 20, tokens: 0, cost: 0, denied: [], failed: false, items: [{ kind: "읽기", detail: "index.html" }] } }),
       view("report", "구현", "가게 소개 페이지 index.html 을 만들었어요.", { html: "<p>가게 소개 페이지 index.html 을 만들었어요.</p>" }),
+      view("log", "작업 내역", "", { log: { stage: "보안 검토", seconds: 20, tokens: 0, cost: 0, denied: [], failed: false, items: [{ kind: "읽기", detail: "index.html" }] } }),
       view("report", "보안 검토", "확인: 입력 검증, 개인정보\n개선 필요: 두 가지", {
         html: "<p>확인: 입력 검증, 개인정보<br>개선 필요: 두 가지</p>",
         fixes: ["문의 양식이 받은 전화번호를 화면 아래에 그대로 보여 줘요", "외부 지도 스크립트를 주소 확인 없이 불러와요"],

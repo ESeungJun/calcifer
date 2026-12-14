@@ -56,6 +56,8 @@ export type View = {
   deletes?: string[];
   /** 보안 검토가 꼽은 고칠 것(이슈 149) */
   fixes?: string[];
+  /** 목록이 길어 카드에 못 실은 고칠 것 수 */
+  fixes_left?: number;
 };
 export type Live = {
   status: Status;

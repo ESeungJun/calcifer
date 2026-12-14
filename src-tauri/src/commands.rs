@@ -386,32 +386,23 @@ pub fn efforts() -> Vec<&'static str> {
     engine::EFFORTS.iter().map(|(n, _)| *n).collect()
 }
 
-/// 화면 설정 읽기(테마·고른 서비스·열린 탭 등 작은 값).
-#[tauri::command]
-pub fn prefs(core: State<Core>) -> Value {
-    let p = core.prefs.lock().unwrap();
-    let mut out = json!({});
-    for k in [
-        "theme",
-        "service",
-        "model",
-        "effort",
-        "tabs",
-        "extensions",
-        "files_open",
-        "web",
-    ] {
-        if let Some(v) = p.data.get(k) {
-            out[k] = v.clone();
-        }
-    }
-    out
-}
+/// 화면이 읽고 쓰는 설정 칸. 쓰기는 이 목록에 있는 칸만 받아서, 저장한 칸은 늘 다시 읽힌다(코드 리뷰: 읽기 목록 빠짐)
+const PREF_KEYS: &[&str] = &[
+    "theme",
+    "service",
+    "model",
+    "effort",
+    "tabs",
+    "extensions",
+    "files_open",
+    "usage_auto",
+    "web",
+    "confirm",
+];
 
-/// 화면 설정 한 칸 쓰기. 정해진 칸만 받는다.
-#[tauri::command]
-pub fn set_pref(core: State<Core>, key: String, value: Value) -> Result<(), String> {
-    let ok = match key.as_str() {
+/// 설정 한 칸의 값이 맞는 꼴인지
+fn pref_ok(key: &str, value: &Value) -> bool {
+    match key {
         "theme" => value
             .as_str()
             .is_some_and(|v| matches!(v, "system" | "light" | "dark")),
@@ -424,7 +415,26 @@ pub fn set_pref(core: State<Core>, key: String, value: Value) -> Result<(), Stri
             .as_str()
             .is_some_and(|v| matches!(v, "careful" | "trust")),
         _ => false,
-    };
+    }
+}
+
+/// 화면 설정 읽기(테마·고른 서비스·열린 탭 등 작은 값).
+#[tauri::command]
+pub fn prefs(core: State<Core>) -> Value {
+    let p = core.prefs.lock().unwrap();
+    let mut out = json!({});
+    for k in PREF_KEYS {
+        if let Some(v) = p.data.get(*k) {
+            out[k] = v.clone();
+        }
+    }
+    out
+}
+
+/// 화면 설정 한 칸 쓰기. 정해진 칸만 받는다.
+#[tauri::command]
+pub fn set_pref(core: State<Core>, key: String, value: Value) -> Result<(), String> {
+    let ok = PREF_KEYS.contains(&key.as_str()) && pref_ok(&key, &value);
     if !ok {
         return Err("저장할 수 없는 설정이에요.".into());
     }
@@ -634,4 +644,29 @@ pub fn set_attaching(core: State<Core>, id: String, files: Vec<String>) {
         s.set_attaching(&files);
     }
     let _ = st.save();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_saved_pref_is_read_back() {
+        // 쓰기가 받는 칸은 모두 읽기 목록에 있어야 다시 켜도 화면과 실제가 같다
+        let samples = [
+            json!("dark"),
+            json!(true),
+            json!("trust"),
+            json!(["a"]),
+            json!(null),
+        ];
+        for k in PREF_KEYS {
+            assert!(
+                samples.iter().any(|v| pref_ok(k, v)),
+                "{k} 에 맞는 값이 없어요"
+            );
+        }
+        assert!(PREF_KEYS.contains(&"confirm") && PREF_KEYS.contains(&"usage_auto"));
+        assert!(!pref_ok("confirm", &json!("yolo")));
+    }
 }

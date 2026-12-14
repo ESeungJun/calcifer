@@ -570,7 +570,7 @@ test("검토 결과 카드의 '고칠 것 고치기'는 고칠 것을 그대로 
   mockIPC(() => undefined);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   render(AiTurn, { id: "a", turn: { stages: [], shown: [review] }, live: null, last: true, folderName: "카페", onrevert: () => {}, onpick: (t: string) => picked.push(t) } as any);
-  expect(screen.getByText("고칠 것 2건을 찾았어요.")).toBeTruthy();
-  await fireEvent.click(screen.getByRole("button", { name: "고칠 것 고치기" }));
+  expect(screen.getByText(/검토 결과: 고칠 것 2건/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "모두 고쳐 달라고 하기" }));
   expect(picked[0]).toBe("검토에서 나온 고칠 것을 고쳐 줘.\n- 비밀번호를 글자로 저장해요\n- 오류 문구에 경로가 보여요");
 });

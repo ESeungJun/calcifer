@@ -202,6 +202,7 @@
               {#if asking && live?.note}
                 <div class="hint">변경 전 사본이 없어서 이번에는 파일을 지우지 않아요. 필요하면 끝난 뒤 직접 지워 주세요.</div>
               {:else if asking}
+                {#if ui.prefs.confirm === "trust"}<div class="hint">믿고 맡기기여도 파일을 지울 때는 꼭 여쭤봐요.</div>{/if}
                 <label class="allow"><input type="checkbox" bind:checked={allowDelete} /> 이 파일들을 지워도 돼요</label>
                 <div class="hint">체크하면 바꾸기가 끝난 뒤 Moru 가 지워요(되돌리기로 살릴 수 있어요). 체크하지 않으면 남겨요.</div>
               {/if}
@@ -220,20 +221,24 @@
         {:else if v.kind === "review"}
           <!-- 검토 결과(이슈 149): 고칠 것을 목록으로, 마지막 차례면 한 번에 고쳐 달라고 보낼 수 있다 -->
           <div class="card review">
-            <div class="role">검토 결과</div>
+            <div class="role" class:has-fix={v.fixes?.length}>검토 결과{v.fixes?.length ? `: 고칠 것 ${v.fixes.length + (v.fixes_left ?? 0)}건` : ""}</div>
             {#if v.fixes?.length}
-              <div>고칠 것 {v.fixes.length}건을 찾았어요.</div>
               <ul class="fixes">{#each v.fixes as f}<li>{f}</li>{/each}</ul>
+              {#if v.fixes_left}<div class="hint">그 밖에 {v.fixes_left}건은 보고서에 있어요.</div>{/if}
               {#if last}
                 <div class="acts">
-                  <button class="btn primary" type="button" disabled={!onpick} onclick={() => onpick?.(fixRequest(v.fixes ?? []))}>고칠 것 고치기</button>
+                  <button class="btn" type="button" disabled={!onpick} title={onpick ? undefined : "지금 일이 끝나면 누를 수 있어요"}
+                    onclick={() => onpick?.(fixRequest(v.fixes ?? []))}>모두 고쳐 달라고 하기</button>
+                </div>
+                <div class="hint">
+                  목록을 새 요청으로 보내요({ui.prefs.confirm === "trust" ? "바로 고쳐요" : "계획을 먼저 보여 드려요"}). 고치고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.
                 </div>
               {/if}
             {:else}
-              <div>검토에서 고칠 것으로 꼽은 항목이 없어요.</div>
+              <div>목록으로 정리된 고칠 것은 없어요. 자세한 내용은 '보고서 보기'에서 확인해 주세요.</div>
             {/if}
             {#if v.html}
-              <button class="link" type="button" onclick={() => (openReview = openReview === i ? null : i)}>{openReview === i ? "보고서 접기" : "보고서 보기"}</button>
+              <button class="link" type="button" aria-expanded={openReview === i} onclick={() => (openReview = openReview === i ? null : i)}>{openReview === i ? "보고서 접기" : "보고서 보기"}</button>
               {#if openReview === i}<div class="report"><Markdown html={v.html} /></div>{/if}
             {/if}
           </div>
@@ -437,4 +442,5 @@
   .agents b { font-weight: 600; }
   .agents ul { margin: 2px 0 0; padding-left: 18px; }
   .next { margin: 8px 0 0; color: var(--text-2); font-size: var(--fs-small); }
+  .review .role.has-fix::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: middle; }
 </style>

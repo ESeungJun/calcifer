@@ -168,7 +168,7 @@
   // 사람이 알아야 할 순서만 쉬운 말로(1.x 「일하는 순서」 창, F11). AI 지시문과는 따로 둔다
   const WORKFLOW = [
     ["먼저 읽고 답해요", "질문이면 폴더를 읽기만 하고 답해요. 파일은 바꾸지 않아요."],
-    ["바꿀 일이 있으면 먼저 물어봐요", "무엇을 어떻게 바꿀지 대화 안 카드로 보여 드려요. '변경 시작'을 누르셔야 바꿔요."],
+    ["바꿀 일이 있으면 먼저 물어봐요", "무엇을 어떻게 바꿀지 대화 안 카드로 보여 드리고 '변경 시작'을 누르셔야 바꿔요. 설정 › 일반 › 확인 방식에서 '믿고 맡기기'로 바꾸면 바로 바꿔요."],
     ["바꾸기 전에 사본을 남겨요", "마음에 안 들면 변경 요약 카드의 '변경 되돌리기'로 원래대로 돌릴 수 있어요."],
     ["설계하고, 만들고, 안전한지 살펴봐요", "같은 폴더에서 세 번 바꿀 때마다 한 번은 코드도 정리해요."],
   ] as const;
@@ -268,11 +268,12 @@
           <div class="txt">
             <div class="name">파일을 바꾸기 전에</div>
             <!-- 고르기 전에 무엇이 되는지 보여 준다(이슈 149) -->
-            <div class="sub">{mode === "trust"
-              ? "계획을 묻지 않고 바로 바꿔요. 지울 파일이 있거나 되돌릴 사본을 못 만들면 그때만 물어요. 끝난 뒤 되돌릴 수 있어요."
-              : "AI 가 세운 계획을 보여 주고 '변경 시작'을 누르면 바꿔요."}</div>
+            <div class="sub" id="confirm-desc">
+              <div class:picked={mode === "careful"}><b>꼼꼼히</b>: 바꾸기 전에 계획을 보여 드리고, '변경 시작'을 누르면 바꿔요.</div>
+              <div class:picked={mode === "trust"}><b>믿고 맡기기</b>: 계획 확인 없이 바로 바꿔요. 잘못 바뀌면 끝난 뒤 '변경 되돌리기'로 돌려요(마지막 변경만). 지울 파일이 있거나 되돌릴 수 없을 때는 물어요.</div>
+            </div>
           </div>
-          <div class="seg" role="radiogroup" aria-label="확인 방식">
+          <div class="seg" role="radiogroup" aria-label="확인 방식" aria-describedby="confirm-desc">
             {#each [["careful", "꼼꼼히"], ["trust", "믿고 맡기기"]] as [v, l]}
               <button type="button" role="radio" aria-checked={mode === v} class:on={mode === v}
                 onclick={() => ui.setPref("confirm", v as "careful" | "trust")}>{l}</button>
@@ -593,6 +594,10 @@
   .fill input { flex: 1 1 auto; }
   .end { display: flex; justify-content: flex-end; }
 
+  #confirm-desc { display: block; }
+  #confirm-desc > div { color: var(--text-3); }
+  #confirm-desc > div.picked { color: var(--text-2); }
+  #confirm-desc > div + div { margin-top: 4px; }
   .seg { flex: none; display: flex; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
   .seg button { border: 0; background: none; padding: 7px 12px; cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
   .seg button + button { border-left: 1px solid var(--border); }

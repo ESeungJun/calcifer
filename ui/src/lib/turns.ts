@@ -35,11 +35,16 @@ export function group(views: View[]): Turn[] {
       if (last && !last.report && last.log?.stage === v.title) last.report = v;
       else ai.stages.push({ log: null, report: v });
       // 실패한 단계와 구현 결과는 사람이 볼 수 있게 밖에도 둔다
-      const failed = last?.log?.failed && last.log.stage === v.title;
+      const ran = last?.log?.stage === v.title;
+      const failed = ran && last?.log?.failed;
       if (failed) ai.shown.push({ ...v, kind: "error" });
       else if (v.title === "구현") ai.shown.push({ ...v, kind: "answer", title: "결과 보고" });
-      // 보안 검토는 결과 카드로 밖에 둔다(이슈 149)
-      else if (v.title === "보안 검토") ai.shown.push({ ...v, kind: "review" });
+      // 보안 검토는 결과 카드로 밖에 둔다(이슈 149). 돌지 않은 검토(중지)는 '고칠 것 없음'으로 보이지 않게 오류로.
+      // 작업 내역이 아예 없는 1.x 기록은 예전처럼 접어 둔다
+      else if (v.title === "보안 검토") {
+        if (ran) ai.shown.push({ ...v, kind: "review" });
+        else if (ai.stages.some((s) => s.log)) ai.shown.push({ ...v, kind: "error" });
+      }
     } else {
       ai.shown.push(v);
     }

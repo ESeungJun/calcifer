@@ -47,3 +47,13 @@ test("AI 아바타는 그 차례에 쓴 서비스 아이콘을 고른다", () =>
   expect(serviceOf(undefined, "Codex")).toBe("codex");
   expect(serviceOf("", "Claude Code")).toBe("claude");
 });
+
+test("중지로 돌지 않은 보안 검토는 검토 결과 카드가 아니라 오류로 보인다(이슈 149)", () => {
+  const turns = group([v("mine", "요청"), log("구현", true), v("report", "구현"), v("report", "보안 검토")]);
+  expect(turns[0].ai.shown.map((s) => s.kind)).toEqual(["error", "error"]);
+});
+
+test("작업 내역이 없는 1.x 기록의 보안 검토는 예전처럼 접어 둔다", () => {
+  const turns = group([v("mine", "요청"), v("report", "구현"), v("report", "보안 검토")]);
+  expect(turns[0].ai.shown.map((s) => s.title)).toEqual(["결과 보고"]);
+});

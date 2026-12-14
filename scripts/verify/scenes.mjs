@@ -104,6 +104,15 @@ export const scenes = [
     name: "설정-일반",
     prefs: { theme: "light", tabs: ["settings"] },
   },
+  // 웹 검색 켜기·끄기(#127): 설정 › 일반 아래쪽
+  {
+    name: "설정-웹검색",
+    prefs: { theme: "light", tabs: ["settings"] },
+    act: async (page) => {
+      await page.evaluate(() => document.querySelector("#web-search, .card:last-of-type")?.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(200);
+    },
+  },
 ];
 
 export function dataFor(scene) {

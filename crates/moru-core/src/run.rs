@@ -144,6 +144,8 @@ pub struct Ask {
     pub read_links: LinkSet,
     pub write_links: LinkSet,
     pub extensions: bool,
+    /// 질문 단계에서 웹 검색(설정 › 일반, #127)
+    pub web: bool,
     /// 이 자리의 내 요청부터 새 판으로 다시 보낸다. 그 뒤 기록은 이전 판으로 남는다(#129)
     pub rewind: Option<Rewind>,
 }
@@ -656,6 +658,12 @@ impl Moru {
         } else {
             &ask.read_links
         };
+        // 웹 검색을 켠 질문 단계면 출처를 적으라는 안내를 붙인다(#127)
+        let prompt = if ask.web && role == Role::Chat {
+            format!("{prompt}\n\n{}", engine::WEB_NOTE)
+        } else {
+            prompt
+        };
         let req = StageRequest {
             service: ask.service,
             role,
@@ -669,6 +677,7 @@ impl Moru {
             link_env: links.env.clone(),
             link_paths: links.paths.clone(),
             extensions: ask.extensions,
+            web: ask.web,
         };
         let started = Instant::now();
         let mut items: Vec<Activity> = vec![];
@@ -1190,6 +1199,7 @@ mod tests {
             read_links: Default::default(),
             write_links: Default::default(),
             extensions: false,
+            web: false,
             rewind: None,
         }
     }

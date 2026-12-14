@@ -369,3 +369,20 @@ test("더 앞 요청을 다시 보내면 뒤 대화가 숨겨진다고 먼저 �
   await fireEvent.click(within(dlg).getByRole("button", { name: "보내기" }));
   await waitFor(() => expect(sent(calls)).toEqual([expect.objectContaining({ text: "첫 요청", rewind: 0 })]));
 });
+
+test("설정 › 일반에서 웹 검색을 끄면 설정에 저장한다(이슈 127)", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    return cmd === "list" ? [] : undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start"));
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  const sw = await screen.findByRole("switch", { name: "질문에 답할 때 웹에서 찾아보기" });
+  expect(sw.getAttribute("aria-checked"), "기본은 켬").toBe("true");
+  await fireEvent.click(sw);
+  await waitFor(() =>
+    expect(calls.find((c) => c.cmd === "set_pref" && (c.args as { key: string }).key === "web")?.args).toEqual({ key: "web", value: false }),
+  );
+});

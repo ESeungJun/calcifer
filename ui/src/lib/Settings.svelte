@@ -271,6 +271,17 @@
         </div>
       </div>
 
+      <div class="sec"><div class="st"><h3>웹 검색</h3></div></div>
+      <div class="card" id="web-search">
+        <div class="r">
+          <div class="txt">
+            <div class="name">질문에 답할 때 웹에서 찾아보기</div>
+            <div class="sub">최신 정보가 필요하면 AI 가 웹을 검색하고 답 끝에 출처 링크를 달아요. 검색어는 검색 서비스로 보내지고 작업 내역에 보여요. 파일을 바꾸는 단계에서는 찾지 않아요.</div>
+          </div>
+          <Switch label="질문에 답할 때 웹에서 찾아보기" checked={ui.prefs.web ?? true} onchange={(v) => ui.setPref("web", v)} />
+        </div>
+      </div>
+
     {:else if ui.settingsPage === "screen"}
       <div class="card">
         <div class="r">

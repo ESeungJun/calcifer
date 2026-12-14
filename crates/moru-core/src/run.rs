@@ -883,10 +883,11 @@ impl Moru {
         };
         let stages = plan(number);
         let names: Vec<String> = stages.iter().map(|r| r.name().to_string()).collect();
-        // 믿고 맡기기(이슈 149): 지울 파일이 없고 되돌릴 사본이 있을 때만 묻지 않고 시작한다
+        // 믿고 맡기기(이슈 149): 지울 파일·돌릴 명령이 없고 되돌릴 사본이 있을 때만 묻지 않고 시작한다
+        // 명령은 지우기처럼 늘 따로 묻는다(이슈 150, 보안 검토: 명령 실행 동의가 이 기능의 핵심)
         let (plan_text, listed) = view::take_deletes(&proposal);
         let (plan_text, runs) = view::take_runs(&plan_text);
-        let auto = ask.trust && listed.is_empty() && pending.is_some();
+        let auto = ask.trust && listed.is_empty() && runs.is_empty() && pending.is_some();
         self.push(&ask.id, Message::new(PLAN, proposal.clone()));
         remembered(self);
         let answer = if stop.is_stopped() {
@@ -895,11 +896,10 @@ impl Moru {
         } else if auto {
             self.push(&ask.id, Message::new(NOTE, TRUST_NOTE));
             self.update_live(&ask.id, |l| l.plan = names.clone());
-            // 명령은 샌드박스 안(이 폴더 밖 쓰기·인터넷 없음)이고 사본으로 되돌릴 수 있어 믿고 맡기기면 함께 허락한다
             Answer {
                 yes: true,
                 delete: false,
-                run: true,
+                run: false,
             }
         } else {
             let (tx, rx) = oneshot::channel();

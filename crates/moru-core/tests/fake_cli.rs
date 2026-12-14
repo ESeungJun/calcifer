@@ -37,7 +37,7 @@ if [ "$write" = yes ]; then
   case "$prompt" in *정리해*) rm -f "남길.txt" ;; esac
   text="바꿨어요"
   # 명령 시험(이슈 150): 받은 인자를 남기고, 허락 밖 명령 하나가 막혔다고 알린다
-  case "$prompt" in *띄워*)
+  case "$prompt" in *명령시험*)
     printf '%s\n' "$@" > "인자.txt"
     printf '{"type":"result","is_error":false,"result":"%s","usage":{"input_tokens":1,"output_tokens":1},"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"curl x"}}]}\n' "$text"
     exit 0 ;;
@@ -45,7 +45,7 @@ if [ "$write" = yes ]; then
 else
   case "$prompt" in
     *정리해*) text='MORU_EDIT\n옛 파일을 지울게요\nMORU_DELETE\n- 옛.txt' ;;
-    *띄워*) text='MORU_EDIT\n페이지를 만들어요\nMORU_RUN\n- `npm test` — 잘 되는지 확인해요' ;;
+    *명령시험*) text='MORU_EDIT\n페이지를 만들어요\nMORU_RUN\n- `npm test` — 잘 되는지 확인해요' ;;
     *고쳐*) text='MORU_EDIT\n바뀜.txt 를 새로 만들어요' ;;
     *) text='답이에요' ;;
   esac
@@ -504,7 +504,8 @@ async fn commands_need_their_own_approval() {
         let (moru, root, dirs) = setup(if allow { "run-yes" } else { "run-no" }, &["가게"]);
         let folder = dirs[0].clone();
         let id = moru.create(&folder).unwrap();
-        moru.submit(ask(&id, "페이지 띄워 줘"), None, None).unwrap();
+        moru.submit(ask(&id, "명령시험 페이지 만들어 줘"), None, None)
+            .unwrap();
         assert!(
             until(Duration::from_secs(20), || moru
                 .live(&id)

@@ -221,6 +221,7 @@
                 </ul>
               </div>
               {#if asking}
+                {#if ui.prefs.confirm === "trust"}<div class="hint">믿고 맡기기여도 명령을 실행할 때는 꼭 여쭤봐요.</div>{/if}
                 <label class="allow"><input type="checkbox" bind:checked={allowRun} /> 이 명령을 실행해도 돼요</label>
                 <div class="hint">명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓰지 않아요. 목록에 없는 명령은 막아요. 체크하지 않으면 명령 없이 파일만 바꿔요.</div>
               {/if}

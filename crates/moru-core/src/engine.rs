@@ -632,6 +632,19 @@ pub struct StageRequest {
     pub commands: Vec<String>,
 }
 
+/// 명령이 읽지 못하게 막는 곳(이슈 150, 보안 검토)
+const SECRET_DIRS: &[&str] = &[
+    "~/.ssh",
+    "~/.aws",
+    "~/.gnupg",
+    "~/.kube",
+    "~/.docker",
+    "~/.netrc",
+    "~/.npmrc",
+    "~/.config/gh",
+    "~/Library/Keychains",
+];
+
 /// 쓰는 단계에서 열 명령. 쓰지 않는 단계나 단순하지 않은 명령은 열지 않는다(이슈 150)
 pub fn commands_on(req: &StageRequest) -> Vec<&str> {
     if !req.role.writes() {
@@ -740,7 +753,14 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
     if !commands.is_empty() {
         settings.insert(
             "sandbox".into(),
-            serde_json::json!({"enabled": true, "allowUnsandboxedCommands": false}),
+            // autoAllowBashIfSandboxed 를 끄지 않으면 샌드박스 안 명령은 허락 목록과 상관없이 모두 허락된다(보안 검토)
+            // 비밀이 흔히 있는 곳은 명령이 읽지 못하게 한다(읽은 내용이 AI 답으로 나가지 않게)
+            serde_json::json!({
+                "enabled": true,
+                "allowUnsandboxedCommands": false,
+                "autoAllowBashIfSandboxed": false,
+                "filesystem": {"denyRead": SECRET_DIRS}
+            }),
         );
     }
     let mut a: Vec<String> = vec!["-p".into()];
@@ -1445,6 +1465,17 @@ mod tests {
         let s: serde_json::Value = serde_json::from_str(after(&a, "--settings")).unwrap();
         assert_eq!(s["sandbox"]["enabled"], true);
         assert_eq!(s["sandbox"]["allowUnsandboxedCommands"], false);
+        assert_eq!(
+            s["sandbox"]["autoAllowBashIfSandboxed"], false,
+            "샌드박스가 허락 목록을 건너뛰지 않게"
+        );
+        assert!(
+            s["sandbox"]["filesystem"]["denyRead"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "~/.ssh")
+        );
         assert!(a.iter().any(|x| x == "--restricted"));
         let mut r = req(Role::Chat, false);
         r.commands = vec!["npm test".into()];

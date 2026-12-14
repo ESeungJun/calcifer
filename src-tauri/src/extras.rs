@@ -88,18 +88,19 @@ pub fn prepare(
         .map(|s| s.folder.clone());
     let fg = folder
         .as_deref()
-        .map(|f| folders::Guides::open(folders::path(&core.base)).get(f))
+        .map(|f| folders::Guides::open(core.base.join(folders::FILE)).get(f))
         .unwrap_or_default();
     if let Some(f) = folder.as_deref() {
         ask.folder_note = folders::prompt(Path::new(f), &fg);
     }
-    // '이 폴더 기억만 따로'면 그 폴더 기억만 쓰고, 새로 배운 것도 그 폴더에만 둔다
-    let scope = folder.filter(|_| fg.own_memory);
+    // 고르기에는 늘 그 폴더를 넘긴다(전에 '따로'로 배운 기억도 그 폴더에서는 쓰게).
+    // '이 폴더 기억만 따로'면 새로 배운 것도 그 폴더에만 둔다
+    let scope = folder.clone().filter(|_| fg.own_memory);
     {
         let book = memory.lock().unwrap();
         // 스킬 추천·점검 요청에서는 취향을 새로 기억하지 않는다(1.x 와 같음)
         ask.remember = book.on && ask.guide.is_empty();
-        ask.taste = book.prompt_for(scope.as_deref(), fg.own_memory);
+        ask.taste = book.prompt_for(folder.as_deref(), fg.own_memory);
     }
     let (read, write) = links(core, ask.service);
     ask.read_links = read;

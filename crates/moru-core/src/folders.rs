@@ -17,11 +17,6 @@ pub const KEEP_CHARS: usize = 120;
 /// 늘 참고할 파일 수
 pub const REFS_MAX: usize = 10;
 pub const OPEN: &str = "<이 폴더 지침>";
-
-/// 이 컴퓨터의 folders.json 경로(memory.json 옆, `base` 는 `paths::default_base()`).
-pub fn path(base: &Path) -> PathBuf {
-    crate::paths::current(base).join(FILE)
-}
 pub const CLOSE: &str = "</이 폴더 지침>";
 
 /// 폴더 하나의 설정. 모두 비면 저장하지 않는다.
@@ -63,7 +58,28 @@ fn inside(rel: &str) -> bool {
             .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
-/// 저장 전에 다듬고 검사한다. 비밀 값처럼 보이는 글, 폴더 밖·없는 파일은 거절한다.
+/// 폴더 안 실제 파일인지(바로 가기를 따라가도 폴더 안)
+fn real_inside(folder: &Path, rel: &str) -> bool {
+    let full = folder.join(rel);
+    full.is_file()
+        && matches!((full.canonicalize(), folder.canonicalize()), (Ok(f), Ok(b)) if f.starts_with(&b))
+}
+
+/// 저장 없이 다듬어 실제로 붙을 글을 만든다(화면 미리 보기, 오류도 저장 때와 같다)
+pub fn preview(folder: &Path, g: FolderGuide) -> Result<String, String> {
+    Ok(prompt(folder, &clean(folder, g)?))
+}
+
+/// 지금 폴더에 없는 참고 파일(화면이 '지금 없어요'로 보인다)
+pub fn missing(folder: &Path, g: &FolderGuide) -> Vec<String> {
+    g.refs
+        .iter()
+        .filter(|r| !folder.join(r).is_file())
+        .cloned()
+        .collect()
+}
+
+/// 저장 전에 다듬고 검사한다. 비밀 값처럼 보이는 글, 폴더 밖을 가리키는 파일은 거절하고, 지금 없는 파일은 뺀다.
 pub fn clean(folder: &Path, g: FolderGuide) -> Result<FolderGuide, String> {
     let guide = g.guide.trim().to_string();
     if guide.chars().count() > GUIDE_MAX {
@@ -74,8 +90,12 @@ pub fn clean(folder: &Path, g: FolderGuide) -> Result<FolderGuide, String> {
         .iter()
         .flat_map(|k| k.lines())
         .map(|k| {
-            k.trim()
-                .trim_start_matches(['-', '*', '•'])
+            // 목록 기호는 뒤에 빈칸이 있을 때만 뗀다('-5도 이하로 보관' 은 그대로)
+            let k = k.trim();
+            ["- ", "* ", "• "]
+                .iter()
+                .find_map(|m| k.strip_prefix(m))
+                .unwrap_or(k)
                 .trim()
                 .to_string()
         })
@@ -99,8 +119,22 @@ pub fn clean(folder: &Path, g: FolderGuide) -> Result<FolderGuide, String> {
         if refs.contains(&r) {
             continue;
         }
-        if !inside(&r) || !folder.join(&r).is_file() {
-            return Err(format!("'{r}' 은 이 폴더 안의 파일이 아니에요."));
+        if !inside(&r) {
+            return Err(format!("'{r}' 파일은 이 폴더 밖이라 고를 수 없어요."));
+        }
+        if crate::share::secret(&r) {
+            return Err(format!(
+                "'{r}' 파일은 비밀값이 들어 있을 수 있어서 고를 수 없어요."
+            ));
+        }
+        if !folder.join(&r).is_file() {
+            continue; // 지운 뒤 남은 이름은 빼고 저장한다(그것 때문에 저장이 막히지 않게)
+        }
+        // 폴더 안 바로 가기(링크)가 폴더 밖 파일을 가리키면 거절한다
+        if !real_inside(folder, &r) {
+            return Err(format!(
+                "'{r}' 파일은 이 폴더 밖을 가리켜서 고를 수 없어요."
+            ));
         }
         refs.push(r);
     }
@@ -117,7 +151,8 @@ pub fn clean(folder: &Path, g: FolderGuide) -> Result<FolderGuide, String> {
 
 /// 요청에 붙일 글. 지침·지킬 것·참고 파일이 모두 없으면 빈 글. 지금 없는 참고 파일은 빼고 전한다.
 pub fn prompt(folder: &Path, g: &FolderGuide) -> String {
-    let refs: Vec<&String> = g.refs.iter().filter(|r| folder.join(r).is_file()).collect();
+    // 저장 뒤 바로 가기로 바뀌어 폴더 밖을 가리키게 된 파일도 빼고 전한다
+    let refs: Vec<&String> = g.refs.iter().filter(|r| real_inside(folder, r)).collect();
     if g.guide.is_empty() && g.keep.is_empty() && refs.is_empty() {
         return String::new();
     }
@@ -143,7 +178,7 @@ pub fn prompt(folder: &Path, g: &FolderGuide) -> String {
     out.join("\n") + "\n"
 }
 
-/// folders.json: `{"<폴더 경로>": FolderGuide}`. 못 읽으면 빈 것으로 연다.
+/// folders.json: `{"<폴더 경로>": FolderGuide}`. 깨져서 못 읽으면 옆에 보관하고 빈 것으로 연다(다음 저장이 덮어써 잃지 않게).
 #[derive(Debug, Default)]
 pub struct Guides {
     pub path: PathBuf,
@@ -153,10 +188,13 @@ pub struct Guides {
 impl Guides {
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let map = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
+        let map = match std::fs::read_to_string(&path) {
+            Ok(t) => serde_json::from_str(&t).unwrap_or_else(|_| {
+                crate::store::keep_broken(&path);
+                BTreeMap::new()
+            }),
+            Err(_) => BTreeMap::new(),
+        };
         Guides { path, map }
     }
 
@@ -173,8 +211,10 @@ impl Guides {
             self.map.insert(folder.to_string(), g.clone());
         }
         let text = serde_json::to_string_pretty(&self.map).map_err(|e| e.to_string())?;
-        crate::store::write_atomic(&self.path, &text, true)
-            .map_err(|_| "폴더 설정을 저장하지 못했어요.".to_string())?;
+        crate::store::write_atomic(&self.path, &text, true).map_err(|_| {
+            "폴더 지침을 저장하지 못했어요. 다시 눌러 보고, 계속 안 되면 Moru 를 다시 켜 주세요."
+                .to_string()
+        })?;
         Ok(g)
     }
 }
@@ -237,9 +277,13 @@ mod tests {
             )
             .is_err()
         };
-        assert!(
-            bad(&["../밖.md"]) && bad(&["/etc/hosts"]) && bad(&["docs/없음.md"]) && bad(&["docs"])
-        );
+        assert!(bad(&["../밖.md"]) && bad(&["/etc/hosts"]) && bad(&[".env"]));
+        // 없는 파일·폴더는 거절하지 않고 빼고 저장해요(지운 뒤 다른 칸을 못 고치는 일이 없게)
+        let dropped = FolderGuide {
+            refs: vec!["docs/없음.md".into(), "docs".into()],
+            ..Default::default()
+        };
+        assert!(clean(&d, dropped).unwrap().refs.is_empty());
         let secret = FolderGuide {
             guide: "-----BEGIN RSA PRIVATE KEY-----".into(),
             ..Default::default()
@@ -267,5 +311,37 @@ mod tests {
         std::fs::remove_file(d.join("docs/가격표.md")).unwrap();
         assert_eq!(prompt(&d, &g), "");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn missing_refs_are_dropped_and_links_out_refused() {
+        let root = std::env::temp_dir().join(format!("moru-folders-miss-{}", std::process::id()));
+        let folder = root.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("있음.md"), "a").unwrap();
+        std::fs::write(root.join("밖.md"), "b").unwrap();
+        let g = FolderGuide {
+            refs: vec!["있음.md".into(), "없음.md".into()],
+            ..Default::default()
+        };
+        assert_eq!(missing(&folder, &g), ["없음.md"]);
+        assert_eq!(
+            clean(&folder, g).unwrap().refs,
+            ["있음.md"],
+            "없는 파일은 빼고 저장해요"
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("밖.md"), folder.join("링크.md")).unwrap();
+            let g = FolderGuide {
+                refs: vec!["링크.md".into()],
+                ..Default::default()
+            };
+            assert!(
+                clean(&folder, g).is_err(),
+                "폴더 밖을 가리키는 링크는 거절해요"
+            );
+        }
+        std::fs::remove_dir_all(&root).ok();
     }
 }

@@ -129,7 +129,7 @@ export type Candidate = { rel: string; size: number; secret: boolean; why: "name
 export type Candidates = { files: Candidate[]; cut: boolean; partial: boolean };
 /** 이 폴더 지침(이슈 137) */
 export type FolderGuide = { guide: string; keep: string[]; refs: string[]; own_memory: boolean };
-export type FolderView = { folder: string; folder_name: string; guide: FolderGuide; preview: string };
+export type FolderView = { folder: string; folder_name: string; guide: FolderGuide; preview: string; missing: string[] };
 export type Update = { version: string; url: string };
 export type SendInput = {
   id: string;
@@ -206,6 +206,7 @@ export const api = {
   shareList: (id: string) => invoke<Candidates>("share_list", { id }),
   folderGuide: (id: string) => invoke<FolderView>("folder_guide_get", { id }),
   setFolderGuide: (id: string, guide: FolderGuide) => invoke<FolderView>("folder_guide_set", { id, guide }),
+  folderGuidePreview: (id: string, guide: FolderGuide) => invoke<string>("folder_guide_preview", { id, guide }),
   shareZip: (id: string, rels: string[]) => invoke<string | null>("share_zip", { id, rels }),
   updateCheck: () => invoke<Update | null>("update_check"),
 };

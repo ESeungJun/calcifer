@@ -49,7 +49,10 @@ export const defaults = {
       refs: ["자료/가격표.md", "자료/브랜드 안내서 2026 최종본.pdf"],
       own_memory: false,
     },
+    missing: ["자료/브랜드 안내서 2026 최종본.pdf"],
   },
+  folder_guide_preview:
+    "<이 폴더 지침>\n사용자가 이 폴더에 정해 둔 지침이에요. 지금 요청과 부딪히면 지금 요청을 따르세요.\n동네 카페 홍보 자료를 만드는 폴더예요. 손님에게 보내는 글은 존댓말로 써 주세요.\n항상 지킬 것:\n- 가격은 원 단위로\n- 이모지는 쓰지 않기\n늘 참고할 파일(일과 관련 있으면 먼저 읽으세요): 자료/가격표.md\n</이 폴더 지침>",
   share_list: { files: [], cut: false, partial: false },
   links_get: [],
   ext_list: { items: [], unread: [] },
@@ -179,7 +182,7 @@ export const scenes = [
     name: theme === "light" ? "폴더지침" : "폴더지침-다크",
     prefs: { theme, tabs: [ids[0]] },
     act: async (page) => {
-      const btn = page.getByRole("button", { name: "폴더 지침" });
+      const btn = page.getByRole("button", { name: /^폴더 지침/ });
       if (await btn.count()) {
         await btn.first().click();
       } else {

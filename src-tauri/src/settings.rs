@@ -26,6 +26,8 @@ pub struct FolderView {
     guide: FolderGuide,
     /// AI 에게 실제로 붙는 글(미리 보기). 비었으면 아무것도 붙지 않는다
     preview: String,
+    /// 지금 폴더에 없는 참고 파일(저장하면 빠진다)
+    missing: Vec<String>,
 }
 
 fn folder_view(folder: &str, guide: FolderGuide) -> FolderView {
@@ -36,6 +38,7 @@ fn folder_view(folder: &str, guide: FolderGuide) -> FolderView {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| folder.to_string()),
         preview: folders::prompt(Path::new(folder), &guide),
+        missing: folders::missing(Path::new(folder), &guide),
         guide,
     }
 }
@@ -53,7 +56,7 @@ fn conv_folder(core: &Core, id: &str) -> Result<String, String> {
 #[tauri::command]
 pub fn folder_guide_get(core: State<Core>, id: String) -> Result<FolderView, String> {
     let folder = conv_folder(&core, &id)?;
-    let g = Guides::open(folders::path(&core.base)).get(&folder);
+    let g = Guides::open(core.base.join(folders::FILE)).get(&folder);
     Ok(folder_view(&folder, g))
 }
 
@@ -65,8 +68,19 @@ pub fn folder_guide_set(
     guide: FolderGuide,
 ) -> Result<FolderView, String> {
     let folder = conv_folder(&core, &id)?;
-    let saved = Guides::open(folders::path(&core.base)).set(&folder, guide)?;
+    let saved = Guides::open(core.base.join(folders::FILE)).set(&folder, guide)?;
     Ok(folder_view(&folder, saved))
+}
+
+/// 저장하지 않고 실제로 붙을 글만 만든다(창의 미리 보기). 저장 때와 같은 오류를 돌려준다.
+#[tauri::command]
+pub fn folder_guide_preview(
+    core: State<Core>,
+    id: String,
+    guide: FolderGuide,
+) -> Result<String, String> {
+    let folder = conv_folder(&core, &id)?;
+    folders::preview(Path::new(&folder), guide)
 }
 
 // ── 기억 ──────────────────────────────────────────────

@@ -193,6 +193,7 @@ pub fn run() {
             settings::share_list,
             settings::folder_guide_get,
             settings::folder_guide_set,
+            settings::folder_guide_preview,
             settings::share_zip,
             settings::update_check,
         ])

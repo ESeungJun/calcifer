@@ -429,7 +429,7 @@ fn stamp() -> String {
 }
 
 /// 깨진 파일을 옆에 보관한다. 보관한 이름을 돌려준다.
-fn keep_broken(path: &Path) -> Option<String> {
+pub(crate) fn keep_broken(path: &Path) -> Option<String> {
     let stem = path.file_stem()?.to_string_lossy().to_string();
     let ext = path
         .extension()

@@ -153,17 +153,20 @@ pub fn safe_rel(p: &str) -> bool {
         })
 }
 
-/// 경로 비교 키: NFC 로 모으고(맥 Finder 이름은 NFD), `//`·`./` 를 정리하고, 소문자로 맞춘다(맥 기본 볼륨은 대소문자를 가리지 않음)
+/// 경로 비교 키: `//`·`./` 를 정리한다. 맥(APFS 는 NFC/NFD 를 같은 이름으로 봄)에서만 NFC 로 모은다.
+/// 대소문자는 구분한다(대소문자를 가리는 볼륨에서 다른 파일을 허락한 것으로 보지 않게, 보안 검토)
 pub fn rel_key(p: &str) -> String {
-    use unicode_normalization::UnicodeNormalization;
-    clean_path(p)
-        .nfc()
-        .collect::<String>()
+    let cleaned = clean_path(p);
+    #[cfg(target_os = "macos")]
+    let cleaned: String = {
+        use unicode_normalization::UnicodeNormalization;
+        cleaned.nfc().collect()
+    };
+    cleaned
         .split('/')
         .filter(|s| !s.is_empty() && *s != ".")
         .collect::<Vec<_>>()
         .join("/")
-        .to_lowercase()
 }
 
 /// 변경 계획에서 지울 파일 목록을 떼어 낸다. 표식이 없으면 그대로. 폴더 밖을 가리키는 경로는 뺀다.

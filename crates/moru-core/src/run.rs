@@ -1018,9 +1018,26 @@ impl Moru {
             if !allowed.is_empty() {
                 let f2 = folder.to_path_buf();
                 let keep = allowed.clone();
-                let done = tokio::task::spawn_blocking(move || delete_allowed(&f2, &keep))
-                    .await
-                    .unwrap_or_default();
+                let s3 = Snapshot::new(snap.folder.clone(), snap.place.clone());
+                let done = tokio::task::spawn_blocking(move || {
+                    s3.known()
+                        .map(|known| delete_allowed(&f2, &keep, &known))
+                        .unwrap_or_default()
+                })
+                .await
+                .unwrap_or_default();
+                if done.len() < allowed.len() {
+                    self.push(
+                        &ask.id,
+                        Message::new(
+                            NOTE,
+                            format!(
+                                "지울 파일 {}개는 되돌리기로 살릴 수 없거나 이미 없어서 지우지 않았어요.",
+                                allowed.len() - done.len()
+                            ),
+                        ),
+                    );
+                }
                 if !done.is_empty() {
                     self.push(
                         &ask.id,
@@ -1329,9 +1346,15 @@ pub fn unapproved(removed: &[String], allowed: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// 허락받은 지울 파일을 Moru 가 지운다(이슈 140). AI 는 지우지 않게 하고, 사본이 있을 때만 부른다(되돌리기로 살릴 수 있게).
-/// 폴더 밖을 가리키는 경로(.. · 절대 경로 · 바깥으로 가는 링크)는 건너뛴다. 돌려주는 값: 지운 경로
-pub fn delete_allowed(folder: &Path, allowed: &[String]) -> Vec<String> {
+/// 허락받은 지울 파일을 Moru 가 지운다(이슈 140). AI 는 지우지 않게 하고, 사본이 있을 때만 부른다.
+/// `known` 은 사본에 든 파일이다. 그 안에 든 일반 파일로만 이루어진 경로만 지워서 되돌리기로 반드시 살릴 수 있게 한다
+/// (링크·사본에서 빠지는 폴더(.git 등)·UTF-8 이 아닌 이름이 섞이면 건너뜀, 보안 검토).
+/// 폴더 밖을 가리키는 경로(.. · 절대 경로 · 바깥으로 가는 링크)도 건너뛴다. 돌려주는 값: 지운 경로
+pub fn delete_allowed(
+    folder: &Path,
+    allowed: &[String],
+    known: &std::collections::HashSet<String>,
+) -> Vec<String> {
     let Ok(root) = folder.canonicalize() else {
         return vec![];
     };
@@ -1348,7 +1371,7 @@ pub fn delete_allowed(folder: &Path, allowed: &[String]) -> Vec<String> {
             .parent()
             .and_then(|p| p.canonicalize().ok())
             .is_some_and(|p| p.starts_with(&root));
-        if !inside {
+        if !inside || !covered(&path, &view::rel_key(rel), &meta, known) {
             continue;
         }
         let ok = if meta.is_dir() {
@@ -1361,6 +1384,45 @@ pub fn delete_allowed(folder: &Path, allowed: &[String]) -> Vec<String> {
         }
     }
     done
+}
+
+/// 이 경로(파일이나 폴더)가 사본에 든 일반 파일로만 이루어졌는지. 빈 폴더는 지워도 잃는 것이 없어 참이다
+fn covered(
+    path: &Path,
+    rel: &str,
+    meta: &std::fs::Metadata,
+    known: &std::collections::HashSet<String>,
+) -> bool {
+    let known_key = |r: &str| known.iter().any(|k| view::rel_key(k) == r);
+    if meta.file_type().is_symlink() {
+        return false;
+    }
+    if meta.is_file() {
+        return known_key(rel);
+    }
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return false;
+    };
+    for e in entries {
+        let Ok(e) = e else { return false };
+        let Some(name) = e.file_name().to_str().map(str::to_owned) else {
+            return false;
+        };
+        if snapshot::SKIP_DIRS.contains(&name.as_str()) {
+            return false;
+        }
+        let Ok(m) = std::fs::symlink_metadata(e.path()) else {
+            return false;
+        };
+        // .DS_Store 같은 시스템 파일은 사본에 없지만 잃어도 되는 것이라 넘긴다
+        if m.is_file() && snapshot::SKIP_FILES.contains(&name.as_str()) {
+            continue;
+        }
+        if !covered(&e.path(), &format!("{rel}/{name}"), &m, known) {
+            return false;
+        }
+    }
+    true
 }
 
 /// 변경 요약에서 바로 볼 수 있는 파일(사진·html).
@@ -1544,7 +1606,11 @@ mod tests {
     fn unapproved_ignores_spelling_differences() {
         let nfd = "\u{110B}\u{1168}\u{11BA}.txt"; // '옛.txt' 를 자모로 나눈 꼴(맥 Finder)
         assert!(unapproved(&[nfd.into()], &["옛.txt".into()]).is_empty());
-        assert!(unapproved(&["Menu.txt".into()], &["menu.txt".into()]).is_empty());
+        // 대소문자는 구분한다(다른 파일일 수 있어서 되살린다)
+        assert_eq!(
+            unapproved(&["Menu.txt".into()], &["menu.txt".into()]),
+            ["Menu.txt"]
+        );
         assert!(unapproved(&["사진/a.png".into()], &["./사진/".into()]).is_empty());
         assert_eq!(
             unapproved(&["사진2/a.png".into()], &["사진".into()]),
@@ -1560,6 +1626,14 @@ mod tests {
         std::fs::write(folder.join("옛.txt"), "x").unwrap();
         std::fs::write(folder.join("사진/a.png"), "x").unwrap();
         std::fs::write(root.join("밖.txt"), "x").unwrap();
+        std::fs::create_dir_all(folder.join("앱/.git")).unwrap();
+        std::fs::write(folder.join("앱/.git/HEAD"), "x").unwrap();
+        std::fs::write(folder.join("앱/a.txt"), "x").unwrap();
+        std::fs::write(folder.join("새.txt"), "x").unwrap();
+        let known: std::collections::HashSet<String> = ["옛.txt", "사진/a.png", "앱/a.txt"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         let done = delete_allowed(
             &folder,
             &[
@@ -1567,9 +1641,17 @@ mod tests {
                 "사진".into(),
                 "../밖.txt".into(),
                 "없음.txt".into(),
+                "앱".into(),
+                "새.txt".into(),
             ],
+            &known,
         );
-        assert_eq!(done, ["옛.txt", "사진"]);
+        assert_eq!(
+            done,
+            ["옛.txt", "사진"],
+            "사본에 없는 것(.git 이 든 폴더, 새 파일)은 지우지 않아요"
+        );
+        assert!(folder.join("앱/.git/HEAD").exists() && folder.join("새.txt").exists());
         assert!(root.join("밖.txt").exists(), "폴더 밖은 지우지 않아요");
         std::fs::remove_dir_all(&root).ok();
     }

@@ -80,3 +80,17 @@ test("왼쪽 목록 ⋯ 메뉴의 '결과 공유'가 대화 목록을 보는 중
   await fireEvent.click(screen.getByRole("menuitem", { name: "결과 공유" }));
   expect(await screen.findByRole("dialog", { name: "결과 공유" })).toBeTruthy();
 });
+
+test("설정을 열면 칠해진 탭도 '설정' 하나뿐이다(새 대화 탭이 함께 있어도)", async () => {
+  const row = { id: "a", folder: "/x/카페", folder_name: "카페", title: "새 대화", status: "idle" };
+  mockIPC((cmd) => (cmd === "list" ? [row] : undefined));
+  render(App);
+  await screen.findByRole("button", { name: "새 대화 메뉴" });
+  await fireEvent.click(screen.getByTitle("새 대화 (⌘N)"));
+  await tick();
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await tick();
+  const on = [...document.querySelectorAll(".tab.on")].map((t) => t.textContent?.trim());
+  expect(on).toEqual(["설정"]);
+  expect(screen.getByRole("tab", { selected: true }).textContent).toContain("설정");
+});

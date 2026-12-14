@@ -1,6 +1,6 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
 import { listen } from "@tauri-apps/api/event";
-import { api, errText, type Prefs, type Row, type ServiceInfo } from "../app";
+import { api, errText, type Limits, type Prefs, type Row, type ServiceId, type ServiceInfo } from "../app";
 
 export const SETTINGS = "settings";
 export const START = "start";
@@ -16,7 +16,10 @@ export const SETTINGS_PAGES = [
   ["about", "정보"],
 ] as const;
 
-type RunEvent = { id: string; kind: "live" | "messages" | "list" };
+/** 이 시간(초)보다 오래된 사용량 값은 저절로 새로 받는다 */
+const USAGE_STALE = 15 * 60;
+
+type RunEvent = { id: string; kind: "live" | "messages" | "list" | "usage" };
 
 class Ui {
   rows = $state<Row[]>([]);
@@ -39,6 +42,11 @@ class Ui {
   asking = $state<{ text: string; yes: string; no: string; resolve: (v: boolean) => void } | null>(null);
   /** 마지막으로 본 대화(설정에서 점검 결과를 받을 곳) */
   lastChat = $state<string | null>(null);
+  /** 서비스별 요금제 한도(왼쪽 아래 사용량 줄·설정 › 사용량이 함께 쓴다) */
+  limits = $state<Limits[]>([]);
+  /** 초기화까지 남은 시간을 줄이려고 30초마다 바뀌는 지금 시각(초) */
+  now = $state(Math.floor(Date.now() / 1000));
+  refreshingUsage = $state<string | null>(null);
   ready = false;
 
   row(id: string): Row | undefined {
@@ -67,12 +75,55 @@ class Ui {
       // 시험(mockIPC)에서는 이벤트가 없다
     }
     this.ready = true;
+    this.loadLimits();
+    setInterval(() => {
+      this.now = Math.floor(Date.now() / 1000);
+      this.autoUsage();
+    }, 30_000);
+    setTimeout(() => this.autoUsage(), 5_000);
     api.updateCheck().then((u) => (this.update = u ?? null)).catch(() => {});
   }
 
   onEvent(e: RunEvent) {
+    if (e.kind === "usage") return void this.loadLimits();
     if (e.kind === "list" || e.kind === "live") this.refresh();
     if (e.kind !== "list") this.ticks[e.id] = (this.ticks[e.id] ?? 0) + 1;
+  }
+
+  async loadLimits() {
+    try {
+      this.limits = (await api.usage())?.limits ?? [];
+    } catch {
+      // 못 읽으면 지난 값을 그대로 둔다
+    }
+  }
+
+  /** 한 서비스의 한도를 지금 새로 받는다(가장 작은 모델로 짧은 요청 한 번) */
+  async refreshUsage(id: ServiceId, quiet = false) {
+    if (this.refreshingUsage) return;
+    this.refreshingUsage = id;
+    try {
+      this.limits = (await api.usageRefresh(id)) ?? this.limits;
+    } catch (e) {
+      if (!quiet) this.say(errText(e), true);
+    } finally {
+      this.refreshingUsage = null;
+    }
+  }
+
+  /** 켜져 있으면 15분보다 오래된(또는 없는) 값을 저절로 새로 받는다. 일하는 대화가 있으면 그 요청이 값을 주므로 건너뛴다. */
+  async autoUsage() {
+    if (this.prefs.usage_auto === false || this.refreshingUsage) return;
+    if (this.rows.some((r) => r.status === "running" || r.status === "waiting")) return;
+    for (const sv of this.services) {
+      const key = sv.id === "Codex" ? "codex" : "claude";
+      const at = this.limits.find((l) => l.service === key)?.at ?? 0;
+      if (this.now - at < USAGE_STALE) continue;
+      const ready = await api.readiness(sv.id).catch(() => "unknown");
+      if (ready !== "ready") continue;
+      await this.refreshUsage(sv.id, true);
+      return; // 한 번에 하나씩
+    }
   }
 
   async refresh() {

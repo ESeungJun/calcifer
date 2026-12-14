@@ -89,7 +89,7 @@ struct Run {
     live: Live,
 }
 
-/// 화면으로 보내는 알림. kind: "live"(진행 상태), "messages"(대화 내용), "list"(목록).
+/// 화면으로 보내는 알림. kind: "live"(진행 상태), "messages"(대화 내용), "list"(목록), "usage"(요금제 한도 새 값).
 #[derive(Clone, Debug, Serialize)]
 pub struct Event {
     pub id: String,
@@ -546,6 +546,8 @@ impl Moru {
                 crate::usage::record(&self.base, ask.service, &r.usage);
                 if !r.limits.is_empty() {
                     crate::usage::save_limits(&self.base, ask.service, &r.limits);
+                    // 화면 아래 사용량 줄이 바로 바뀌게 알린다
+                    self.emit(&ask.id, "usage");
                 }
             }
             Err(_) => log.failed = true,

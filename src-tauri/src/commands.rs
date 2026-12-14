@@ -340,7 +340,7 @@ pub fn set_pref(core: State<Core>, key: String, value: Value) -> Result<(), Stri
         "tabs" => value
             .as_array()
             .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
-        "extensions" | "files_open" => value.is_boolean(),
+        "extensions" | "files_open" | "usage_auto" => value.is_boolean(),
         _ => false,
     };
     if !ok {

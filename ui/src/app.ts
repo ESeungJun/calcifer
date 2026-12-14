@@ -59,6 +59,8 @@ export type ServiceInfo = { id: ServiceId; name: string; login: string; guide: s
 export type Node = { name: string; rel: string; dir: boolean; depth: number };
 export type Changes = { added: string[]; modified: string[]; removed: string[] };
 export type Prefs = {
+  /** 사용량을 15분마다 저절로 새로 받기(기본 켬) */
+  usage_auto?: boolean;
   theme?: "system" | "light" | "dark";
   service?: ServiceId;
   model?: string | null;

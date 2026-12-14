@@ -37,8 +37,14 @@ fn fake_path() {
     static ONCE: OnceLock<()> = OnceLock::new();
     ONCE.get_or_init(|| {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("moru-fake-cli-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        // 남이 미리 만들 수 없는 곳(빌드 폴더의 시험용 칸)에, 이미 있으면 실패하는 새 이름으로 만든다(보안 리뷰 2회차)
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("fake-cli-{}-{nanos}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
         let exe = dir.join("claude");
         std::fs::write(&exe, FAKE).unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();

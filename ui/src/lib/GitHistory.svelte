@@ -151,7 +151,7 @@
               {:else if f}{@render changeList(f)}{/if}
               <div class="acts">
                 <code class="hash" title={c.hash}>{c.short}</code>
-                {#if summary.web}
+                {#if summary.web && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(c.hash)}
                   <button class="link" type="button" onclick={() => api.openUrl(`${summary.web}/commit/${c.hash}`).catch((e) => ui.say(errText(e), true))}>
                     GitHub 에서 보기<Icon name="external" size={12} />
                   </button>

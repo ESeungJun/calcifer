@@ -113,7 +113,8 @@ const RISKY_KEYS: &[&str] = &[
     "core.sshcommand",
     "core.askpass",
     "core.editor",
-    "core.hookspath",
+    // 폴더 밖을 작업 트리로 삼게 한다(보안 리뷰 2회차). core.hooksPath 는 읽기 명령에서 훅이 돌지 않아 막지 않는다(husky 저장소가 모두 막히던 오탐)
+    "core.worktree",
     "core.attributesfile",
     "core.gitproxy",
     "credential.",
@@ -125,7 +126,38 @@ const RISKY_KEYS: &[&str] = &[
     "remote.",
     "protocol.",
     "url.",
-    "extensions.worktreeconfig",
+    // extensions 는 저장소 형식만 뜻하는 두 개만 넘긴다. partialClone 은 읽기 중에 원격에서 받아 오게 한다(보안 리뷰 2회차)
+    "extensions.",
+];
+
+/// extensions 중 저장소 형식만 뜻해 아무것도 실행하거나 받아 오지 않는 것
+const SAFE_EXTENSIONS: &[&str] = &["extensions.objectformat", "extensions.refstorage"];
+
+/// remote.<이름>.<칸> 중 읽기 명령이 실행하거나 받아 오지 않는 칸. promisor 는 GIT_NO_LAZY_FETCH 로 받기를 막아서 넘긴다
+const SAFE_REMOTE_FIELDS: &[&str] = &[
+    ".url",
+    ".fetch",
+    ".pushurl",
+    ".gh-resolved",
+    ".tagopt",
+    ".prune",
+    ".mirror",
+    ".promisor",
+];
+
+/// 이 앱 밖(사용자 환경)에서 물려받으면 엉뚱한 저장소·설정을 읽게 하는 변수. git·gh 를 부를 때 지운다
+const INHERITED_GIT_ENV: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_SSH_COMMAND",
+    "GIT_SSH",
+    "GIT_EXTERNAL_DIFF",
+    "GIT_ATTR_SOURCE",
 ];
 
 /// 저장소 폴더가 넣을 수 있는 설정(local·worktree 범위. system·global·unknown(개발 도구 기본값)·command(이 앱의 -c)는 사용자 기기 것)에 명령을 실행할 수 있는 항목이 있는지.
@@ -158,7 +190,10 @@ fn risky_listing(list: &str) -> bool {
 
 fn risky_key(k: &str) -> bool {
     if k.starts_with("remote.") {
-        return !(k.ends_with(".url") || k.ends_with(".fetch") || k.ends_with(".pushurl"));
+        return !SAFE_REMOTE_FIELDS.iter().any(|f| k.ends_with(f));
+    }
+    if SAFE_EXTENSIONS.contains(&k) {
+        return false;
     }
     RISKY_KEYS.iter().any(|r| k.starts_with(r))
 }
@@ -167,7 +202,11 @@ fn risky_key(k: &str) -> bool {
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn git(exe: &Path, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let mut out = Command::new(exe)
+    let mut cmd = Command::new(exe);
+    for k in INHERITED_GIT_ENV {
+        cmd.env_remove(k);
+    }
+    let mut out = cmd
         .args([
             "--no-pager",
             "-c",
@@ -188,6 +227,8 @@ fn git(exe: &Path, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_PAGER", "cat")
+        // 부분 복제 저장소에서 읽는 중에 원격으로 받아 오지 않게(git 2.44+, 보안 리뷰 2회차)
+        .env("GIT_NO_LAZY_FETCH", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -352,7 +393,15 @@ fn parse_log(text: &str, has_upstream: bool, unpushed: &[String]) -> Vec<Commit>
             let mut lines = rec.lines();
             let head = lines.next()?;
             let f: Vec<&str> = head.split('\x1f').collect();
-            if f.len() < 6 {
+            // 커밋 제목·작성자에 구분 문자를 넣어 가짜 기록을 끼우지 못하게 칸 수와 모양을 본다(보안 리뷰 2회차)
+            if f.len() != 6
+                || !full_hash(f[0])
+                || !f[0].starts_with(f[1])
+                || f[4].parse::<i64>().is_err()
+            {
+                return None;
+            }
+            if !f[5].split_whitespace().all(full_hash) {
                 return None;
             }
             let stat = lines
@@ -401,7 +450,12 @@ const UNSAFE: &str = "이 폴더의 git 설정에 명령을 실행하는 항목�
 
 /// 커밋 번호인지(7~40자리 16진수). 밖에서 받는 값은 이것만 git 인자로 쓴다.
 pub fn valid_hash(h: &str) -> bool {
-    (7..=40).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_hexdigit())
+    (7..=64).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// 줄이지 않은 커밋 번호(SHA-1 40자리, SHA-256 64자리)
+fn full_hash(h: &str) -> bool {
+    matches!(h.len(), 40 | 64) && h.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// 저장 기록 하나에서 바뀐 파일. 합친 기록은 첫 갈래와 비교한다.
@@ -570,6 +624,10 @@ pub async fn prs(folder: &Path) -> Prs {
     let Some(exe) = executable("gh") else {
         return fail(PrState::NoGh, None);
     };
+    // git 이 없으면 설정 검사를 할 수 없으니 gh 도 부르지 않는다(보안 리뷰 2회차)
+    if git_exe().is_none() {
+        return fail(PrState::NoGh, None);
+    }
     // gh 도 안에서 git 을 부르니 같은 기준으로 막는다
     let dir = folder.to_path_buf();
     let risky =
@@ -596,8 +654,12 @@ pub async fn prs(folder: &Path) -> Prs {
     .env("NO_COLOR", "1")
     .env("GIT_TERMINAL_PROMPT", "0")
     .env("GIT_OPTIONAL_LOCKS", "0")
+    .env("GIT_NO_LAZY_FETCH", "1")
     .stdin(Stdio::null())
     .kill_on_drop(true);
+    for k in INHERITED_GIT_ENV {
+        cmd.env_remove(k);
+    }
     if let Some(g) = git_exe().and_then(|g| g.parent().map(Path::to_path_buf)) {
         // Finder 로 연 앱에서도 gh 가 git 을 찾게
         let mut dirs = vec![g];
@@ -763,6 +825,30 @@ mod tests {
         assert!(!risky_key("remote.origin.fetch"));
         assert!(!risky_key("branch.main.remote"));
         assert!(!risky_key("core.bare"));
+        // 보안 리뷰 2회차: 빠져 있던 것과 오탐
+        assert!(risky_key("extensions.partialclone"));
+        assert!(risky_key("core.worktree"));
+        assert!(!risky_key("extensions.objectformat"));
+        assert!(!risky_key("core.hookspath"));
+        assert!(!risky_key("remote.origin.gh-resolved"));
+        assert!(!risky_key("remote.origin.promisor"));
+    }
+
+    #[test]
+    fn log_rejects_injected_records() {
+        let h = "a".repeat(40);
+        let good = format!(
+            "\x1e{h}\x1faaaaaaa\x1f제목\x1f나\x1f100\x1f{p}\n 1 file changed, 2 insertions(+)\n",
+            p = "b".repeat(40)
+        );
+        assert_eq!(parse_log(&good, false, &[]).len(), 1);
+        // 제목에 구분 문자를 넣어 경로 같은 번호를 가진 가짜 기록을 끼우려는 경우
+        let evil = format!(
+            "\x1e{h}\x1faaaaaaa\x1freal\x1e../../../evil\x1fshort\x1fFAKE\x1fauth\x1f0\x1fp\x1f나\x1f100\x1f\n"
+        );
+        let got = parse_log(&evil, false, &[]);
+        assert!(got.iter().all(|c| full_hash(&c.hash)), "{got:?}");
+        assert!(got.is_empty());
     }
 
     #[test]

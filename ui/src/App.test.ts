@@ -3,6 +3,7 @@ import { render, screen, cleanup, fireEvent } from "@testing-library/svelte";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import App from "./App.svelte";
 import Composer from "./lib/Composer.svelte";
+import GitReviews from "./lib/GitReviews.svelte";
 
 afterEach(() => {
   cleanup();
@@ -107,4 +108,13 @@ test("목록 줄에 진행·확인 대기·새 답·실패 아이콘이 상태�
   for (const name of ["요청을 처리하는 중이에요", "변경을 시작할지 확인해 주세요", "새 답이 왔어요. 열면 사라져요", "끝나지 못했어요. 열어서 이유를 봐 주세요"]) {
     expect((await screen.findAllByRole("img", { name })).length).toBeGreaterThan(0);
   }
+});
+
+test("검토 요청 칸은 gh 가 없거나 로그인 안 됐을 때 이유와 할 일을 보여 준다(이슈 111)", () => {
+  const { unmount } = render(GitReviews, { props: { prs: { state: "no_gh", items: [], detail: null }, branch: "main" } });
+  expect(screen.getByText("GitHub 연결 프로그램(gh)이 필요해요")).toBeTruthy();
+  unmount();
+  render(GitReviews, { props: { prs: { state: "logged_out", items: [], detail: null }, branch: "main" } });
+  expect(screen.getByText("GitHub 에 로그인해 주세요")).toBeTruthy();
+  expect(screen.getByText(/gh auth login/)).toBeTruthy();
 });

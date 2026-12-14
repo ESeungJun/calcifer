@@ -106,6 +106,7 @@ pub fn run() {
             let mut moru = moru_core::run::Moru::new(
                 data,
                 Box::new(commands::AppSink(app.handle().clone())),
+                tauri::async_runtime::handle().inner().clone(),
             );
             moru.take_notes = extras::take_notes;
             let core = Arc::new(moru);

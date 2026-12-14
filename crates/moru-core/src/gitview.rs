@@ -1,0 +1,657 @@
+//! 저장 기록(git)·검토 요청(PR) 읽기(이슈 111). 화면 오른쪽 패널이 비개발자도 보기 쉽게 보여 준다.
+//!
+//! 읽기만 한다. 명령과 인자는 이 파일에 고정돼 있고, 밖에서 받는 값은 검사한 커밋 번호 하나뿐이다.
+//! 남의 저장소 설정이 명령을 실행하지 못하게 core.fsmonitor 를 끄고 외부 diff·변환을 쓰지 않는다.
+//! AI 가 같은 폴더에서 일하는 중이어도 잠금 파일을 만들지 않게 GIT_OPTIONAL_LOCKS=0 으로 돈다.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::engine::executable;
+
+/// 저장 기록을 읽을 수 있는지.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GitState {
+    /// 읽었다
+    Ok,
+    /// git 이 없다
+    NoGit,
+    /// 이 폴더는 git 저장소가 아니다
+    NotRepo,
+    /// 저장소지만 아직 저장 기록이 하나도 없다
+    Empty,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Commit {
+    pub hash: String,
+    pub short: String,
+    pub subject: String,
+    pub author: String,
+    /// 유닉스 초
+    pub at: i64,
+    pub files: u32,
+    pub insertions: u32,
+    pub deletions: u32,
+    /// 두 갈래를 합친 기록
+    pub merge: bool,
+    /// 원격(GitHub 등)에 올라갔는지. 원격 갈래가 없으면 false
+    pub pushed: bool,
+}
+
+/// 바뀐 파일 하나. kind: added · modified · deleted · renamed · untracked
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Change {
+    pub kind: &'static str,
+    pub path: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Summary {
+    pub state: GitState,
+    /// 지금 갈래 이름. 갈래 밖(특정 기록을 꺼내 본 상태)이면 None
+    pub branch: Option<String>,
+    /// 연결된 원격 갈래(예: origin/main)
+    pub upstream: Option<String>,
+    /// 아직 올리지 않은 기록 수
+    pub ahead: u32,
+    /// 원격에만 있고 아직 받지 않은 기록 수
+    pub behind: u32,
+    /// 아직 저장하지 않은 변경
+    pub changed: Vec<Change>,
+    pub commits: Vec<Commit>,
+    /// GitHub 저장소 웹 주소(https://github.com/주인/이름). 다른 곳이면 None
+    pub web: Option<String>,
+}
+
+impl Summary {
+    fn empty(state: GitState) -> Self {
+        Summary {
+            state,
+            branch: None,
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            changed: vec![],
+            commits: vec![],
+            web: None,
+        }
+    }
+}
+
+const LOG_LIMIT: usize = 30;
+const CHANGED_LIMIT: usize = 200;
+
+/// git 실행 파일. macOS 의 /usr/bin/git 은 개발 도구가 없으면 설치 창을 띄우는 껍데기라, 도구가 있을 때만 쓴다.
+fn git_exe() -> Option<PathBuf> {
+    let exe = executable("git")?;
+    if cfg!(target_os = "macos") && exe == Path::new("/usr/bin/git") {
+        let tools = Path::new("/Library/Developer/CommandLineTools/usr/bin/git").exists()
+            || Path::new("/Applications/Xcode.app").exists();
+        if !tools {
+            return None;
+        }
+    }
+    Some(exe)
+}
+
+/// 고정 인자로 git 을 돌려 표준 출력을 돌려준다. 실패하면 None.
+fn git(exe: &Path, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    let out = Command::new(exe)
+        .args([
+            "--no-pager",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.quotepath=false",
+        ])
+        .args(args)
+        .current_dir(folder)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_PAGER", "cat")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    out.status.success().then_some(out.stdout)
+}
+
+fn git_text(exe: &Path, folder: &Path, args: &[&str]) -> Option<String> {
+    git(exe, folder, args).map(|b| String::from_utf8_lossy(&b).trim().to_string())
+}
+
+/// 폴더의 저장 기록 요약.
+pub fn summary(folder: &Path) -> Summary {
+    let Some(exe) = git_exe() else {
+        return Summary::empty(GitState::NoGit);
+    };
+    if git_text(&exe, folder, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true") {
+        return Summary::empty(GitState::NotRepo);
+    }
+    let mut s = Summary::empty(GitState::Ok);
+    s.branch = git_text(&exe, folder, &["symbolic-ref", "--short", "-q", "HEAD"])
+        .filter(|b| !b.is_empty());
+    s.changed = git(
+        &exe,
+        folder,
+        &["status", "--porcelain=v1", "-z", "--untracked-files=normal"],
+    )
+    .map(|b| parse_status(&b))
+    .unwrap_or_default();
+    s.web = git_text(&exe, folder, &["remote", "get-url", "origin"]).and_then(|u| github_web(&u));
+    if git_text(&exe, folder, &["rev-parse", "-q", "--verify", "HEAD"]).is_none() {
+        s.state = GitState::Empty;
+        return s;
+    }
+    s.upstream = git_text(
+        &exe,
+        folder,
+        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    )
+    .filter(|u| !u.is_empty());
+    let mut unpushed: Vec<String> = vec![];
+    if s.upstream.is_some() {
+        if let Some(c) = git_text(
+            &exe,
+            folder,
+            &["rev-list", "--left-right", "--count", "HEAD...@{u}"],
+        ) {
+            let mut it = c.split_whitespace().map(|n| n.parse().unwrap_or(0));
+            s.ahead = it.next().unwrap_or(0);
+            s.behind = it.next().unwrap_or(0);
+        }
+        if s.ahead > 0 {
+            unpushed = git_text(&exe, folder, &["rev-list", "@{u}..HEAD"])
+                .map(|t| t.lines().map(str::to_string).collect())
+                .unwrap_or_default();
+        }
+    }
+    let limit = format!("-n{LOG_LIMIT}");
+    let fmt = "--format=%x1e%H%x1f%h%x1f%s%x1f%an%x1f%at%x1f%P";
+    if let Some(b) = git(
+        &exe,
+        folder,
+        &["log", &limit, fmt, "--shortstat", "--no-ext-diff"],
+    ) {
+        s.commits = parse_log(
+            &String::from_utf8_lossy(&b),
+            s.upstream.is_some(),
+            &unpushed,
+        );
+    }
+    s
+}
+
+/// `git status --porcelain=v1 -z` 를 바꾼 파일 목록으로.
+fn parse_status(raw: &[u8]) -> Vec<Change> {
+    let text = String::from_utf8_lossy(raw);
+    let mut parts = text.split('\0').filter(|p| !p.is_empty());
+    let mut out = vec![];
+    while let Some(entry) = parts.next() {
+        if entry.len() < 4 {
+            continue;
+        }
+        let (xy, path) = entry.split_at(3);
+        let xy = xy.as_bytes();
+        let (x, y) = (xy[0], xy[1]);
+        let kind = match (x, y) {
+            (b'?', _) => "untracked",
+            (b'R', _) | (_, b'R') | (b'C', _) => "renamed",
+            (b'A', _) => "added",
+            (b'D', _) | (_, b'D') => "deleted",
+            _ => "modified",
+        };
+        if x == b'R' || x == b'C' {
+            parts.next(); // 원래 이름
+        }
+        if out.len() < CHANGED_LIMIT {
+            out.push(Change {
+                kind,
+                path: path.to_string(),
+            });
+        }
+    }
+    out
+}
+
+fn parse_log(text: &str, has_upstream: bool, unpushed: &[String]) -> Vec<Commit> {
+    let num = |s: &str, word: &str| -> u32 {
+        s.split(',')
+            .find(|p| p.contains(word))
+            .and_then(|p| p.split_whitespace().next())
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(0)
+    };
+    text.split('\x1e')
+        .filter(|r| !r.trim().is_empty())
+        .filter_map(|rec| {
+            let mut lines = rec.lines();
+            let head = lines.next()?;
+            let f: Vec<&str> = head.split('\x1f').collect();
+            if f.len() < 6 {
+                return None;
+            }
+            let stat = lines
+                .map(str::trim)
+                .find(|l| l.contains("changed"))
+                .unwrap_or("");
+            let hash = f[0].to_string();
+            Some(Commit {
+                pushed: has_upstream && !unpushed.contains(&hash),
+                short: f[1].to_string(),
+                subject: f[2].to_string(),
+                author: f[3].to_string(),
+                at: f[4].parse().unwrap_or(0),
+                merge: f[5].split_whitespace().count() > 1,
+                files: num(stat, "file"),
+                insertions: num(stat, "insertion"),
+                deletions: num(stat, "deletion"),
+                hash,
+            })
+        })
+        .collect()
+}
+
+/// 원격 주소가 GitHub 이면 웹 주소로. 주소에 든 아이디·토큰은 버린다.
+fn github_web(url: &str) -> Option<String> {
+    let rest = url
+        .strip_prefix("git@github.com:")
+        .or_else(|| url.strip_prefix("ssh://git@github.com/"))
+        .or_else(|| {
+            let u = url.strip_prefix("https://")?;
+            let u = u.rsplit_once('@').map(|(_, h)| h).unwrap_or(u);
+            u.strip_prefix("github.com/")
+        })?;
+    let rest = rest.trim_end_matches('/').trim_end_matches(".git");
+    let (owner, name) = rest.split_once('/')?;
+    let ok = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
+    (ok(owner) && ok(name) && !name.contains('/'))
+        .then(|| format!("https://github.com/{owner}/{name}"))
+}
+
+/// 커밋 번호인지(7~40자리 16진수). 밖에서 받는 값은 이것만 git 인자로 쓴다.
+pub fn valid_hash(h: &str) -> bool {
+    (7..=40).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// 저장 기록 하나에서 바뀐 파일. 합친 기록은 첫 갈래와 비교한다.
+pub fn commit_files(folder: &Path, hash: &str) -> Result<Vec<Change>, String> {
+    if !valid_hash(hash) {
+        return Err("저장 기록 번호가 올바르지 않아요.".into());
+    }
+    let exe = git_exe().ok_or("git 이 없어요.")?;
+    let raw = git(
+        &exe,
+        folder,
+        &[
+            "show",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--format=",
+            "--name-status",
+            "-M",
+            "--diff-merges=first-parent",
+            "-z",
+            hash,
+            "--",
+        ],
+    )
+    .ok_or("이 저장 기록을 읽지 못했어요.")?;
+    Ok(parse_name_status(&raw))
+}
+
+fn parse_name_status(raw: &[u8]) -> Vec<Change> {
+    let text = String::from_utf8_lossy(raw);
+    let mut parts = text.split('\0').filter(|p| !p.is_empty());
+    let mut out = vec![];
+    while let Some(code) = parts.next() {
+        let kind = match code.as_bytes().first() {
+            Some(b'A') => "added",
+            Some(b'D') => "deleted",
+            Some(b'R') | Some(b'C') => {
+                parts.next(); // 원래 이름
+                "renamed"
+            }
+            _ => "modified",
+        };
+        let Some(path) = parts.next() else { break };
+        out.push(Change {
+            kind,
+            path: path.to_string(),
+        });
+    }
+    out
+}
+
+/// 검토 요청(PR)을 읽을 수 있는지.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrState {
+    Ok,
+    /// GitHub 명령줄 도구(gh)가 없다
+    NoGh,
+    /// gh 에 로그인하지 않았다
+    LoggedOut,
+    /// GitHub 에 연결된 저장소가 아니다
+    NoRemote,
+    Error,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Pr {
+    pub number: u64,
+    pub title: String,
+    /// OPEN · MERGED · CLOSED
+    pub state: String,
+    #[serde(rename(deserialize = "isDraft"))]
+    pub draft: bool,
+    pub author: String,
+    #[serde(rename(deserialize = "updatedAt"))]
+    pub updated_at: String,
+    pub url: String,
+    #[serde(rename(deserialize = "headRefName"))]
+    pub head: String,
+    #[serde(rename(deserialize = "baseRefName"))]
+    pub base: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Prs {
+    pub state: PrState,
+    pub items: Vec<Pr>,
+    /// Error 일 때 이유 한 줄
+    pub detail: Option<String>,
+}
+
+/// gh 가 주는 author 는 {"login": ..} 꼴이라 먼저 이 모양으로 받는다.
+#[derive(Deserialize)]
+struct RawPr {
+    number: u64,
+    title: String,
+    state: String,
+    #[serde(rename = "isDraft", default)]
+    draft: bool,
+    author: Option<RawAuthor>,
+    #[serde(rename = "updatedAt", default)]
+    updated_at: String,
+    url: String,
+    #[serde(rename = "headRefName", default)]
+    head: String,
+    #[serde(rename = "baseRefName", default)]
+    base: String,
+}
+
+#[derive(Deserialize)]
+struct RawAuthor {
+    login: String,
+}
+
+fn parse_prs(json: &str) -> Result<Vec<Pr>, String> {
+    let raw: Vec<RawPr> = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    Ok(raw
+        .into_iter()
+        // 브라우저로 여는 주소라 https 만 받는다
+        .filter(|p| p.url.starts_with("https://"))
+        .map(|p| Pr {
+            number: p.number,
+            title: p.title,
+            state: p.state,
+            draft: p.draft,
+            author: p.author.map(|a| a.login).unwrap_or_default(),
+            updated_at: p.updated_at,
+            url: p.url,
+            head: p.head,
+            base: p.base,
+        })
+        .collect())
+}
+
+/// gh 오류 글을 상태로.
+fn classify_gh_error(stderr: &str) -> (PrState, Option<String>) {
+    let low = stderr.to_lowercase();
+    if low.contains("auth login") || low.contains("not logged") {
+        (PrState::LoggedOut, None)
+    } else if low.contains("remote") || low.contains("not a git repository") {
+        (PrState::NoRemote, None)
+    } else {
+        let line = stderr
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or("")
+            .trim();
+        (PrState::Error, Some(line.chars().take(160).collect()))
+    }
+}
+
+/// 최근 검토 요청 20개(열림·합쳐짐·닫힘). 네트워크를 쓰므로 15초에서 끊는다.
+pub async fn prs(folder: &Path) -> Prs {
+    let fail = |state, detail| Prs {
+        state,
+        items: vec![],
+        detail,
+    };
+    let Some(exe) = executable("gh") else {
+        return fail(PrState::NoGh, None);
+    };
+    let mut cmd = tokio::process::Command::new(&exe);
+    cmd.args([
+        "pr",
+        "list",
+        "--state",
+        "all",
+        "--limit",
+        "20",
+        "--json",
+        "number,title,state,isDraft,author,updatedAt,url,headRefName,baseRefName",
+    ])
+    .current_dir(folder)
+    .env("GH_PROMPT_DISABLED", "1")
+    .env("GH_NO_UPDATE_NOTIFIER", "1")
+    .env("NO_COLOR", "1")
+    .env("GIT_TERMINAL_PROMPT", "0")
+    .env("GIT_OPTIONAL_LOCKS", "0")
+    .stdin(Stdio::null())
+    .kill_on_drop(true);
+    if let Some(g) = git_exe().and_then(|g| g.parent().map(Path::to_path_buf)) {
+        // Finder 로 연 앱에서도 gh 가 git 을 찾게
+        let mut dirs = vec![g];
+        if let Some(p) = std::env::var_os("PATH") {
+            dirs.extend(std::env::split_paths(&p));
+        }
+        cmd.env("PATH", std::env::join_paths(dirs).unwrap_or_default());
+    }
+    let out = match tokio::time::timeout(Duration::from_secs(15), cmd.output()).await {
+        Err(_) => {
+            return fail(
+                PrState::Error,
+                Some("GitHub 응답이 늦어요. 잠시 뒤 다시 시도해 주세요.".into()),
+            );
+        }
+        Ok(Err(e)) => return fail(PrState::Error, Some(e.to_string())),
+        Ok(Ok(o)) => o,
+    };
+    if !out.status.success() {
+        let (state, detail) = classify_gh_error(&String::from_utf8_lossy(&out.stderr));
+        return fail(state, detail);
+    }
+    match parse_prs(&String::from_utf8_lossy(&out.stdout)) {
+        Ok(items) => Prs {
+            state: PrState::Ok,
+            items,
+            detail: None,
+        },
+        Err(e) => fail(PrState::Error, Some(e)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sh(dir: &Path, args: &[&str]) {
+        let ok = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_AUTHOR_NAME", "가나")
+            .env("GIT_AUTHOR_EMAIL", "a@example.com")
+            .env("GIT_COMMITTER_NAME", "가나")
+            .env("GIT_COMMITTER_EMAIL", "a@example.com")
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("gitview-test")
+            .join(format!("{name}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn not_a_repo_says_so() {
+        if git_exe().is_none() {
+            return;
+        }
+        // 저장소 안에서 시험이 돌면 상위 저장소를 찾으므로, 저장소 밖 폴더를 만든다
+        let d = std::env::temp_dir().join(format!("moru-gitview-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        let s = summary(&d);
+        std::fs::remove_dir_all(&d).ok();
+        assert_eq!(s.state, GitState::NotRepo);
+    }
+
+    #[test]
+    fn reads_commits_changes_and_files() {
+        if git_exe().is_none() {
+            return;
+        }
+        let d = temp("repo");
+        sh(&d, &["init", "-q", "-b", "main"]);
+        let s = summary(&d);
+        assert_eq!(s.state, GitState::Empty);
+        assert_eq!(s.branch.as_deref(), Some("main"));
+
+        std::fs::write(d.join("메뉴.txt"), "라테\n").unwrap();
+        sh(&d, &["add", "."]);
+        sh(&d, &["commit", "-q", "-m", "처음 저장"]);
+        std::fs::write(d.join("메뉴.txt"), "라테\n모카\n").unwrap();
+        std::fs::write(d.join("새.txt"), "x").unwrap();
+        sh(&d, &["add", "메뉴.txt", "새.txt"]);
+        sh(&d, &["commit", "-q", "-m", "메뉴 더하기"]);
+        std::fs::write(d.join("안올림.txt"), "y").unwrap();
+
+        let s = summary(&d);
+        assert_eq!(s.state, GitState::Ok);
+        assert_eq!(s.commits.len(), 2);
+        let top = &s.commits[0];
+        assert_eq!(top.subject, "메뉴 더하기");
+        assert_eq!(top.author, "가나");
+        assert_eq!(top.files, 2);
+        assert_eq!(top.insertions, 2);
+        assert!(!top.pushed, "원격 갈래가 없으면 올라가지 않은 것으로 본다");
+        assert_eq!(
+            s.changed,
+            vec![Change {
+                kind: "untracked",
+                path: "안올림.txt".into()
+            }]
+        );
+
+        let files = commit_files(&d, &top.hash).unwrap();
+        assert_eq!(files.len(), 2);
+        assert!(files.contains(&Change {
+            kind: "added",
+            path: "새.txt".into()
+        }));
+        assert!(files.contains(&Change {
+            kind: "modified",
+            path: "메뉴.txt".into()
+        }));
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn rejects_non_hash_input() {
+        assert!(!valid_hash("--output=/x"));
+        assert!(!valid_hash("HEAD"));
+        assert!(!valid_hash("abc"));
+        assert!(valid_hash("0d0ce1b"));
+        assert!(commit_files(Path::new("."), "--all").is_err());
+    }
+
+    #[test]
+    fn status_and_name_status_parse() {
+        let st =
+            parse_status(b" M a.txt\0R  new.txt\0old.txt\0?? n.txt\0D  gone.txt\0A  add.txt\0");
+        let kinds: Vec<_> = st.iter().map(|c| (c.kind, c.path.as_str())).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                ("modified", "a.txt"),
+                ("renamed", "new.txt"),
+                ("untracked", "n.txt"),
+                ("deleted", "gone.txt"),
+                ("added", "add.txt")
+            ]
+        );
+        let ns = parse_name_status(b"M\0a.txt\0R100\0old.txt\0new.txt\0D\0x.txt\0");
+        let kinds: Vec<_> = ns.iter().map(|c| (c.kind, c.path.as_str())).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                ("modified", "a.txt"),
+                ("renamed", "new.txt"),
+                ("deleted", "x.txt")
+            ]
+        );
+    }
+
+    #[test]
+    fn github_web_strips_credentials() {
+        assert_eq!(
+            github_web("git@github.com:a/b.git").as_deref(),
+            Some("https://github.com/a/b")
+        );
+        assert_eq!(
+            github_web("https://user:tok@github.com/a/b.git").as_deref(),
+            Some("https://github.com/a/b")
+        );
+        assert_eq!(github_web("https://gitlab.com/a/b"), None);
+        assert_eq!(github_web("https://github.com/a/b/c"), None);
+        assert_eq!(github_web("https://github.com/a/<x>"), None);
+    }
+
+    #[test]
+    fn gh_output_and_errors() {
+        let json = r#"[{"number":7,"title":"기능","state":"MERGED","isDraft":false,"author":{"login":"me"},
+            "updatedAt":"2026-12-14T01:00:00Z","url":"https://github.com/a/b/pull/7","headRefName":"feat/x","baseRefName":"main"},
+            {"number":8,"title":"나쁜 주소","state":"OPEN","isDraft":true,"author":null,"updatedAt":"","url":"file:///etc","headRefName":"","baseRefName":""}]"#;
+        let prs = parse_prs(json).unwrap();
+        assert_eq!(prs.len(), 1, "https 가 아닌 주소는 버린다");
+        assert_eq!(prs[0].author, "me");
+        assert_eq!(
+            classify_gh_error("To get started with GitHub CLI, please run:  gh auth login").0,
+            PrState::LoggedOut
+        );
+        assert_eq!(
+            classify_gh_error("none of the git remotes configured for this repository point to a known GitHub host").0,
+            PrState::NoRemote
+        );
+        assert_eq!(classify_gh_error("HTTP 502").0, PrState::Error);
+    }
+}

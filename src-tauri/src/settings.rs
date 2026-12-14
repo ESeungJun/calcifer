@@ -107,7 +107,10 @@ pub async fn usage_refresh(
     core: State<'_, Core>,
     service: moru_core::engine::ServiceId,
 ) -> Result<Vec<usage::Limits>, String> {
-    let windows = moru_core::engine::probe_limits(service, &core.base).await?;
+    // 열쇠 파일(connections.json)이 있는 기록 폴더 말고 빈 폴더에서 띄운다(보안 리뷰)
+    let place = core.base.join("probe");
+    std::fs::create_dir_all(&place).map_err(|e| format!("폴더를 만들지 못했어요: {e}"))?;
+    let windows = moru_core::engine::probe_limits(service, &place).await?;
     usage::save_limits(&core.base, service, &windows);
     Ok(usage::limits(&core.base))
 }
@@ -143,7 +146,9 @@ pub fn link_import(core: State<Core>) -> Result<Vec<String>, String> {
     let mut book = links_book(&core);
     let found = book.not_yet(connections::from_claude(None, None));
     let names: Vec<String> = found.iter().map(|c| c.name.clone()).collect();
-    for c in found {
+    for mut c in found {
+        // 사용자가 Claude Code 에 직접 넣어 둔 연결이라 이미 믿은 것으로 본다
+        c.approved = true;
         book.put(c);
     }
     if !names.is_empty() && !book.save() {
@@ -201,12 +206,28 @@ pub fn link_fill(
 }
 
 /// 연결을 실제로 켜 보고 도구 목록을 받는다. 받은 도구는 저장해 읽기·쓰기 단계를 나누는 데 쓴다.
+/// 흔한 실행기가 아닌 프로그램은 사용자가 확인(`sure`)해야 켜고, 그때 승인을 남긴다(보안 리뷰: 확인은 엔진이 지킨다).
 #[tauri::command]
-pub async fn link_probe(core: State<'_, Core>, name: String) -> Result<mcpprobe::Outcome, String> {
-    let conn = links_book(&core)
+pub async fn link_probe(
+    core: State<'_, Core>,
+    name: String,
+    sure: Option<bool>,
+) -> Result<mcpprobe::Outcome, String> {
+    let mut conn = links_book(&core)
         .get(&name)
         .cloned()
         .ok_or("연결을 찾지 못했어요.")?;
+    if conn.unusual() && !conn.approved {
+        if sure != Some(true) {
+            return Err("unusual".into());
+        }
+        conn.approved = true;
+        let mut book = links_book(&core);
+        book.put(conn.clone());
+        if !book.save() {
+            return Err("연결을 저장하지 못했어요.".into());
+        }
+    }
     let out =
         tauri::async_runtime::spawn_blocking(move || mcpprobe::probe(&conn, mcpprobe::TIMEOUT))
             .await

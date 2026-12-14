@@ -144,6 +144,8 @@ pub struct Connection {
     pub transport: String,
     /// 열쇠로 채운 칸(`"arg:3"`, `"url"`): 화면에서 가린다.
     pub secret: Vec<String>,
+    /// 흔한 실행기가 아닌 프로그램을 켜도 된다고 사용자가 확인했는지. 확인 전에는 AI 에게 넘기지 않는다(보안 리뷰)
+    pub approved: bool,
 }
 
 impl Default for Connection {
@@ -160,6 +162,7 @@ impl Default for Connection {
             source: "붙여넣기".into(),
             transport: String::new(),
             secret: vec![],
+            approved: false,
         }
     }
 }
@@ -192,6 +195,8 @@ pub struct LinkView {
     pub values: Vec<String>,
     /// 잘 알려진 실행기가 아닌 프로그램을 켜면 참(화면이 "실행해도 돼요" 확인을 받는다).
     pub unusual: bool,
+    /// unusual 인데 아직 실행 확인을 받지 않았으면 참. 그동안 AI 에게 넘기지 않는다
+    pub needs_ok: bool,
     /// 켜는 프로그램 이름(경로 없이).
     pub program: String,
 }
@@ -473,13 +478,14 @@ impl Connection {
             missing,
             values: self.shown_values(),
             unusual: self.unusual(),
+            needs_ok: self.unusual() && !self.approved,
             program: base_name(&self.command).to_string(),
         }
     }
 
     /// `connections.json` 한 줄(1.x `dataclasses.asdict` 와 같은 칸·순서).
     fn record(&self) -> Value {
-        json!({
+        let mut v = json!({
             "name": self.name,
             "command": self.command,
             "args": self.args,
@@ -491,7 +497,12 @@ impl Connection {
             "source": self.source,
             "transport": self.transport,
             "secret": self.secret,
-        })
+        });
+        // 1.x 파일과 같은 모양을 지키려고 승인했을 때만 적는다
+        if self.approved {
+            v["approved"] = Value::Bool(true);
+        }
+        v
     }
 }
 
@@ -1021,6 +1032,10 @@ impl Book {
             source: text("source").unwrap_or(base.source),
             transport: text("transport").unwrap_or_default(),
             secret: texts("secret"),
+            approved: item
+                .get("approved")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         })
     }
 
@@ -1110,6 +1125,7 @@ pub fn usable(links: &[Connection], write: bool) -> Vec<&Connection> {
         .iter()
         .filter(|c| {
             c.enabled
+                && (!c.unusual() || c.approved)
                 && c.missing().is_empty()
                 && c.risky().is_empty()
                 && tool_name_ok(&c.name)
@@ -1276,6 +1292,33 @@ pub fn commands(links: &[Connection]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 흔한 실행기가 아닌 프로그램은 실행 확인(approved) 전에는 AI 에게 넘기지 않는다(보안 리뷰).
+    #[test]
+    fn unusual_program_needs_approval_before_use() {
+        let mut c = Connection {
+            name: "helper".into(),
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), "echo".into()],
+            ..Connection::default()
+        };
+        assert!(c.unusual());
+        assert!(usable(std::slice::from_ref(&c), true).is_empty());
+        c.approved = true;
+        assert_eq!(usable(std::slice::from_ref(&c), true).len(), 1);
+        assert_eq!(c.record()["approved"], Value::Bool(true));
+        let npx = Connection {
+            name: "n".into(),
+            command: "npx".into(),
+            ..Connection::default()
+        };
+        assert_eq!(
+            usable(std::slice::from_ref(&npx), true).len(),
+            1,
+            "흔한 실행기는 확인 없이 쓴다"
+        );
+        assert!(npx.record().get("approved").is_none(), "1.x 모양 그대로");
+    }
 
     const NOTION_JSON: &str = r#"
 {

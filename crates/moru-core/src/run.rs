@@ -208,6 +208,10 @@ pub struct Moru {
     open: Mutex<Option<String>>,
     sink: Box<dyn Sink>,
     pub take_notes: TakeNotes,
+    /// 실행을 띄울 런타임. 부르는 쪽 스레드의 맥락에 기대지 않게 들고 있다(Tauri 의 동기 명령은 런타임 밖에서 돈다, 코드 리뷰)
+    rt: tokio::runtime::Handle,
+    /// 폴더를 바꾼 기록(번호, 폴더). 확인 전에 뜬 사본이 그사이 다른 대화의 변경으로 낡았는지 본다(코드 리뷰)
+    writes: Mutex<(u64, Vec<(u64, PathBuf)>)>,
 }
 
 /// 단계 계획: 0 이면 답만, 아니면 설계·구현(+세 번째마다 유지보수)·보안 검토(1.x plan).
@@ -272,7 +276,7 @@ pub struct StageLog {
 }
 
 impl Moru {
-    pub fn new(base: PathBuf, sink: Box<dyn Sink>) -> Moru {
+    pub fn new(base: PathBuf, sink: Box<dyn Sink>, rt: tokio::runtime::Handle) -> Moru {
         let store = Store::open(base.join("sessions.json"));
         let prefs = Prefs::open(base.join("ui.json"));
         Moru {
@@ -284,6 +288,8 @@ impl Moru {
             open: Mutex::new(None),
             sink,
             take_notes: |a| (a.to_string(), vec![]),
+            rt,
+            writes: Mutex::new((0, vec![])),
         }
     }
 
@@ -328,6 +334,33 @@ impl Moru {
             Some("failed") => Status::Failed,
             _ => Status::Idle,
         }
+    }
+
+    /// 지금까지 폴더를 바꾼 횟수(사본을 뜰 때 적어 둔다).
+    fn write_mark(&self) -> u64 {
+        self.writes.lock().unwrap().0
+    }
+
+    /// 이 폴더를 바꿨다고 적는다(쓰는 단계·되돌리기가 끝날 때).
+    fn wrote(&self, folder: &Path) {
+        let mut w = self.writes.lock().unwrap();
+        w.0 += 1;
+        let n = w.0;
+        w.1.push((n, folder.to_path_buf()));
+        if w.1.len() > 200 {
+            w.1.remove(0);
+        }
+    }
+
+    /// mark 뒤에 같은 폴더(안팎 포함)를 바꾼 적이 있는지.
+    fn wrote_since(&self, folder: &Path, mark: u64) -> bool {
+        let w = self.writes.lock().unwrap();
+        // 기록이 잘려 나갔으면 바뀐 것으로 본다
+        if w.1.first().is_some_and(|(n, _)| *n > mark + 1) && w.0 > mark {
+            return true;
+        }
+        w.1.iter()
+            .any(|(n, p)| *n > mark && snapshot::same_place(p, folder))
     }
 
     pub fn is_running(&self, id: &str) -> bool {
@@ -387,6 +420,64 @@ impl Moru {
         after: Option<AfterChange>,
     ) -> Result<(), String> {
         let id = ask.id.clone();
+        // 자리부터 잡는다. 도는 중인 대화에 보내면 말풍선·초안·첨부를 건드리기 전에 막는다(코드 리뷰)
+        {
+            let mut runs = self.runs.lock().unwrap();
+            if runs.contains_key(&id) {
+                return Err("이 대화는 아직 일하는 중이에요.".into());
+            }
+            runs.insert(
+                id.clone(),
+                Run {
+                    stop: Stop::new(),
+                    confirm: None,
+                    live: Live::new(),
+                },
+            );
+        }
+        let recorded = self.record_ask(&ask);
+        let (folder, number, ctx) = match recorded {
+            Ok(v) => v,
+            Err(e) => {
+                self.runs.lock().unwrap().remove(&id);
+                return Err(e);
+            }
+        };
+        self.emit(&id, "messages");
+        self.emit(&id, "list");
+        let me = Arc::clone(self);
+        self.rt.spawn(async move {
+            let ok = me
+                .request(&ask, &folder, number, ctx, remember, after)
+                .await;
+            me.locks.release(&ask.id);
+            let stopped = me
+                .runs
+                .lock()
+                .unwrap()
+                .get(&ask.id)
+                .map(|r| r.stop.is_stopped())
+                .unwrap_or(false);
+            me.runs.lock().unwrap().remove(&ask.id);
+            let open = me.open.lock().unwrap().clone();
+            let status = if !ok && !stopped {
+                Some("failed")
+            } else if open.as_deref() != Some(ask.id.as_str()) {
+                Some("unread")
+            } else {
+                None
+            };
+            me.with_session(&ask.id, |s| s.set_status(status));
+            me.emit(&ask.id, "live");
+            me.emit(&ask.id, "messages");
+            me.emit(&ask.id, "list");
+        });
+        Ok(())
+    }
+
+    /// 내 말풍선을 기록하고 초안·첨부를 비운다. (폴더, 단계 번호, 맥락)
+    fn record_ask(&self, ask: &Ask) -> Result<(PathBuf, i64, String), String> {
+        let id = ask.id.clone();
         let (folder, number, ctx) = {
             let mut st = self.store.lock().unwrap();
             let Some(s) = st.get(&id) else {
@@ -439,50 +530,7 @@ impl Moru {
                 .map_err(|e| format!("대화 기록을 저장하지 못했어요: {e}"))?;
             (folder, number, ctx)
         };
-        {
-            let mut runs = self.runs.lock().unwrap();
-            if runs.contains_key(&id) {
-                return Err("이 대화는 아직 일하는 중이에요.".into());
-            }
-            runs.insert(
-                id.clone(),
-                Run {
-                    stop: Stop::new(),
-                    confirm: None,
-                    live: Live::new(),
-                },
-            );
-        }
-        self.emit(&id, "messages");
-        self.emit(&id, "list");
-        let me = Arc::clone(self);
-        tokio::spawn(async move {
-            let ok = me
-                .request(&ask, &folder, number, ctx, remember, after)
-                .await;
-            me.locks.release(&ask.id);
-            let stopped = me
-                .runs
-                .lock()
-                .unwrap()
-                .get(&ask.id)
-                .map(|r| r.stop.is_stopped())
-                .unwrap_or(false);
-            me.runs.lock().unwrap().remove(&ask.id);
-            let open = me.open.lock().unwrap().clone();
-            let status = if !ok && !stopped {
-                Some("failed")
-            } else if open.as_deref() != Some(ask.id.as_str()) {
-                Some("unread")
-            } else {
-                None
-            };
-            me.with_session(&ask.id, |s| s.set_status(status));
-            me.emit(&ask.id, "live");
-            me.emit(&ask.id, "messages");
-            me.emit(&ask.id, "list");
-        });
-        Ok(())
+        Ok((folder, number, ctx))
     }
 
     fn stop_of(&self, id: &str) -> Stop {
@@ -636,6 +684,7 @@ impl Moru {
         // 사본은 확인을 묻기 전에 떠 둔다(1.x 와 같음). 사용자 폴더 밖 앱 데이터 폴더에 둔다
         let stop = self.stop_of(&ask.id);
         self.update_live(&ask.id, |l| l.stage = "사본 보관 중".into());
+        let mark = self.write_mark();
         let base = self.snapshots();
         let f2 = folder.to_path_buf();
         let s2 = stop.clone();
@@ -677,28 +726,8 @@ impl Moru {
             self.push(&ask.id, Message::new(NOTE, "파일을 바꾸지 않았어요."));
             return true;
         }
-        // 같은 폴더의 다른 대화 사본은 이번 변경 전 상태가 아니게 되므로 지운다(1.x remember)
-        {
-            let mut st = self.store.lock().unwrap();
-            let fstr = folder.display().to_string();
-            for s in st.sessions.iter_mut() {
-                if let Some((place, _)) = s.snapshot()
-                    && snapshot::same_place(Path::new(&s.folder), folder)
-                {
-                    Snapshot::new(PathBuf::from(&s.folder), PathBuf::from(place)).discard();
-                    s.set_snapshot(None);
-                }
-            }
-            if let Some(s) = st.get_mut(&ask.id) {
-                s.count += 1;
-                if let Some(snap) = &pending {
-                    s.set_snapshot(Some((snap.place.display().to_string(), false)));
-                }
-            }
-            let _ = fstr;
-            let _ = st.save();
-        }
-        // 폴더 잠금: 다른 대화가 같은 폴더를 바꾸는 중이면 기다린다
+        // 폴더 잠금부터: 다른 대화가 같은 폴더를 바꾸는 중이면 기다린다.
+        // 사본 정리·횟수·등록은 잠금을 얻은 뒤에 해서, 기다리다 중지하거나 다른 대화가 도는 동안 그 대화 사본을 지우지 않는다(코드 리뷰)
         let id = ask.id.clone();
         let got = self
             .locks
@@ -715,11 +744,53 @@ impl Moru {
             )
             .await;
         if !got {
+            if let Some(s) = pending {
+                s.discard();
+            }
             self.push(
                 &ask.id,
                 Message::new(NOTE, "중지했어요. 파일은 바꾸지 않았어요."),
             );
             return true;
+        }
+        // 확인을 기다리는 사이 다른 대화가 이 폴더를 바꿨으면 그 사본은 낡았으니 지금 상태로 다시 뜬다
+        let mut pending = pending;
+        if pending.is_some() && self.wrote_since(folder, mark) {
+            if let Some(old) = pending.take() {
+                old.discard();
+            }
+            self.update_live(&ask.id, |l| {
+                l.status = Status::Running;
+                l.stage = "사본 보관 중".into();
+            });
+            let base = self.snapshots();
+            let f2 = folder.to_path_buf();
+            let s2 = stop.clone();
+            pending = tokio::task::spawn_blocking(move || {
+                snapshot::take(&f2, &base, &|| s2.is_stopped())
+            })
+            .await
+            .ok()
+            .and_then(Result::ok);
+        }
+        // 같은 폴더의 다른 대화 사본은 이번 변경 전 상태가 아니게 되므로 지운다(1.x remember)
+        {
+            let mut st = self.store.lock().unwrap();
+            for s in st.sessions.iter_mut() {
+                if let Some((place, _)) = s.snapshot()
+                    && snapshot::same_place(Path::new(&s.folder), folder)
+                {
+                    Snapshot::new(PathBuf::from(&s.folder), PathBuf::from(place)).discard();
+                    s.set_snapshot(None);
+                }
+            }
+            if let Some(s) = st.get_mut(&ask.id) {
+                s.count += 1;
+                if let Some(snap) = &pending {
+                    s.set_snapshot(Some((snap.place.display().to_string(), false)));
+                }
+            }
+            let _ = st.save();
         }
         let ok = self
             .workflow(
@@ -729,6 +800,7 @@ impl Moru {
                 format!("{ctx}\n승인된 계획\n{proposal}"),
             )
             .await;
+        self.wrote(folder);
         if let Some(f) = &after
             && let Some(n) = f(folder)
         {
@@ -866,9 +938,11 @@ impl Moru {
             return Err("이 대화가 일하는 중이라 되돌릴 수 없어요.".into());
         }
         let snap = self.last_change(id).ok_or("되돌릴 변경이 없어요.")?;
-        let stop = Stop::new();
-        let key = format!("revert:{id}");
-        self.locks.take(&snap.folder, &key, || {}, &stop).await;
+        // 다른 대화가 이 폴더를 바꾸는 중이면 기다리지 않고 알려 준다. 열쇠는 부를 때마다 달라 같은 되돌리기 두 번도 막는다(코드 리뷰)
+        let key = format!("revert:{id}:{}", uuid::Uuid::new_v4());
+        if !self.locks.try_take(&snap.folder, &key) {
+            return Err("다른 대화가 이 폴더를 바꾸는 중이에요. 끝난 뒤 다시 눌러 주세요.".into());
+        }
         let s2 = Snapshot::new(snap.folder.clone(), snap.place.clone());
         let o2 = only.clone();
         let result = tokio::task::spawn_blocking(move || {
@@ -879,6 +953,7 @@ impl Moru {
         .await
         .map_err(|e| e.to_string())
         .and_then(|r| r.map_err(|e| e.to_string()));
+        self.wrote(&snap.folder);
         self.locks.release(&key);
         let (count, left) = result.map_err(|e| format!("되돌리지 못했어요. ({e})"))?;
         let partial = only.is_some() && !left.is_empty();
@@ -983,6 +1058,98 @@ pub fn usage_total(u: &Usage) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Quiet;
+    impl Sink for Quiet {
+        fn send(&self, _: Event) {}
+    }
+
+    fn ask(id: &str) -> Ask {
+        Ask {
+            id: id.into(),
+            text: "안녕".into(),
+            service: crate::engine::ServiceId::Claude,
+            model: None,
+            model_label: "기본 모델".into(),
+            effort: "자동".into(),
+            files: vec![],
+            dirs: vec![],
+            files_note: String::new(),
+            guide: String::new(),
+            readonly: true,
+            taste: String::new(),
+            remember: false,
+            read_links: Default::default(),
+            write_links: Default::default(),
+            extensions: false,
+        }
+    }
+
+    /// 확인을 기다리는 사이 같은 폴더(안팎 포함)를 바꿨는지 가린다.
+    #[test]
+    fn writes_since_mark_cover_nested_folders() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let a = base.join("가게");
+        let b = base.join("다른");
+        std::fs::create_dir_all(a.join("안")).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let moru = Moru::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let mark = moru.write_mark();
+        assert!(!moru.wrote_since(&a, mark));
+        moru.wrote(&b);
+        assert!(!moru.wrote_since(&a, mark), "다른 폴더 변경은 상관없다");
+        moru.wrote(&a.join("안"));
+        assert!(
+            moru.wrote_since(&a, mark),
+            "안쪽 폴더 변경도 낡은 사본으로 본다"
+        );
+        assert!(!moru.wrote_since(&a, moru.write_mark()));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 일하는 중인 대화에 또 보내면 말풍선·초안을 건드리지 않고 거절한다.
+    /// 런타임 밖 스레드(Tauri 동기 명령)에서 불러도 패닉 없이 돌아온다.
+    #[test]
+    fn busy_send_is_refused_before_recording_outside_runtime() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let moru = Arc::new(Moru::new(
+            base.clone(),
+            Box::new(Quiet),
+            rt.handle().clone(),
+        ));
+        let id = moru.create(&folder).unwrap();
+        moru.with_session(&id, |s| s.draft = "쓰던 글".into());
+        moru.runs.lock().unwrap().insert(
+            id.clone(),
+            Run {
+                stop: Stop::new(),
+                confirm: None,
+                live: Live::new(),
+            },
+        );
+        assert!(moru.submit(ask(&id), None, None).is_err());
+        let st = moru.store.lock().unwrap();
+        let s = st.get(&id).unwrap();
+        assert!(s.messages.is_empty(), "말풍선을 남기지 않는다");
+        assert_eq!(s.draft, "쓰던 글", "초안을 지우지 않는다");
+        drop(st);
+        // 없는 대화는 자리를 잡았다가 풀어 준다
+        assert!(moru.submit(ask("없음"), None, None).is_err());
+        assert!(!moru.is_running("없음"));
+        std::fs::remove_dir_all(&base).ok();
+    }
 
     #[test]
     fn plan_like_1x() {

@@ -24,7 +24,11 @@ async fn claude_answers_a_question_end_to_end() {
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("메뉴.txt"), "아메리카노 3000원\n라테 3500원\n").unwrap();
     let events = Arc::new(Mutex::new(vec![]));
-    let moru = Arc::new(Moru::new(base.clone(), Box::new(Log(events.clone()))));
+    let moru = Arc::new(Moru::new(
+        base.clone(),
+        Box::new(Log(events.clone())),
+        tokio::runtime::Handle::current(),
+    ));
     let id = moru.create(&folder).unwrap();
     let ask = Ask {
         id: id.clone(),
@@ -94,6 +98,7 @@ async fn claude_changes_files_after_confirm_and_reverts() {
     let moru = Arc::new(Moru::new(
         base.clone(),
         Box::new(Log(Arc::new(Mutex::new(vec![])))),
+        tokio::runtime::Handle::current(),
     ));
     let id = moru.create(&folder).unwrap();
     let ask = Ask {

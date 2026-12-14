@@ -6,6 +6,7 @@ name: Release
 # 빌드 잡은 읽기 권한만 가지고, 서명 인증서·공증 키는 맥 서명 단계에만 넘긴다.
 # 출시 빌드는 캐시를 쓰지 않는다(설계서 P6: 남이 바꿀 수 있는 캐시가 서명 파일에 섞이지 않게).
 # 초안을 확인한 뒤 공개한다(gh release edit v<version> --draft=false).
+# 손으로 돌리면(workflow_dispatch) 시험·빌드·서명·공증까지만 하고 초안은 만들지 않는다.
 on:
   push:
     tags: ['v*']
@@ -25,11 +26,11 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -51,7 +52,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm test
-      - run: cargo test --workspace
+      - run: cargo test --workspace --locked
       - run: |
           for s in scripts/harness/check-*.sh; do bash "$s" || exit 1; done
 
@@ -68,16 +69,21 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - run: pnpm install --frozen-lockfile
-      - name: 빌드·서명·공증(scripts/release/mac.sh)
+      # 빌드는 서명 비밀값 없이 한다(의존성 코드가 도는 단계). 비밀값은 다음 단계에만 넘긴다
+      - name: 빌드(서명 없음)
+        env:
+          ARCH_NAME: ${{ matrix.arch }}
+        run: bash scripts/release/mac.sh build
+      - name: 서명·공증·dmg
         env:
           MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
           MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
@@ -89,6 +95,7 @@ jobs:
           if [ -z "$MAC_CERT_P12" ] || [ -z "$APPLE_API_KEY_P8" ]; then
             echo "맥 서명용 Secrets 가 없어요(docs/배포.md 「처음 한 번」)"; exit 1
           fi
+          umask 077
           keychain="$RUNNER_TEMP/signing.keychain-db"
           kc_pass=$(openssl rand -hex 24)
           export NOTARY_KEY="$RUNNER_TEMP/AuthKey.p8"
@@ -104,8 +111,8 @@ jobs:
           rm -f "$RUNNER_TEMP/cert.p12"
           export SIGN_IDENTITY=$(security find-identity -v -p codesigning "$keychain" | grep -o '"Developer ID Application[^"]*"' | head -1 | tr -d '"')
           [ -n "$SIGN_IDENTITY" ] || { echo "Developer ID Application 인증서를 찾지 못했어요"; exit 1; }
-          bash scripts/release/mac.sh
-      - uses: actions/upload-artifact@v4
+          bash scripts/release/mac.sh sign
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mac-${{ matrix.arch }}
           path: dist/*.dmg
@@ -117,11 +124,11 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -130,11 +137,11 @@ jobs:
         shell: bash
         # 1.x 의 새 버전 알림은 이름이 -windows.zip 으로 끝나는 파일을 찾는다(#56). 설치본을 zip 에 넣어 같은 이름을 지킨다
         run: |
-          pnpm tauri build --bundles nsis --ci
+          pnpm tauri build --bundles nsis --ci -- --locked
           mkdir -p dist
           cp target/release/bundle/nsis/*-setup.exe dist/Moru-setup.exe
           cd dist && 7z a -tzip "Moru-windows.zip" Moru-setup.exe >/dev/null && rm Moru-setup.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows
           path: dist/*.zip
@@ -142,12 +149,14 @@ jobs:
           retention-days: 1
 
   publish:
+    # 손으로 돌린 시험 실행(workflow_dispatch)은 빌드까지만. 릴리스 초안은 v 태그에서만 만든다
+    if: github.ref_type == 'tag'
     needs: [test, mac, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
           merge-multiple: true

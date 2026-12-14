@@ -72,6 +72,11 @@ fn legacy_records_keep_1x_fields_after_save() {
         serde_json::from_str(&fs::read_to_string(fixture("sessions.json")).unwrap()).unwrap();
     let after: Value = serde_json::from_str(&fs::read_to_string(&db).unwrap()).unwrap();
     // 2.0 이 더하는 칸(id)만 빼면 1.x 가 쓴 칸은 모두 같은 값으로 남아야 1.x 가 다시 읽어도 깨지지 않는다
+    assert_eq!(
+        before.as_array().unwrap().len(),
+        after.as_array().unwrap().len(),
+        "다시 저장해도 대화 수가 같아야 해요(빈 대화 포함)"
+    );
     for (old, new) in before
         .as_array()
         .unwrap()
@@ -95,11 +100,13 @@ fn legacy_prefs_keep_theme_and_update_record() {
     assert_eq!(saved.checked, Some(1797000000.5));
     assert_eq!(saved.found.map(|u| u.version).as_deref(), Some("9.9.9"));
     assert!(prefs.save());
+    let before: Value =
+        serde_json::from_str(&fs::read_to_string(fixture("ui.json")).unwrap()).unwrap();
     let back: Value =
         serde_json::from_str(&fs::read_to_string(dir.join("ui.json")).unwrap()).unwrap();
-    assert_eq!(
-        back["collapsed"][0], "/Users/someone/Desktop/보고서",
-        "2.0 이 안 쓰는 칸도 남겨요"
-    );
+    // 테마·새 버전 알림 기록·2.0 이 안 쓰는 칸(collapsed 등) 모두 같은 값으로 남아야 해요
+    for (key, value) in before.as_object().unwrap() {
+        assert_eq!(&back[key], value, "칸 {key} 이 바뀌었어요");
+    }
     fs::remove_dir_all(dir).unwrap();
 }

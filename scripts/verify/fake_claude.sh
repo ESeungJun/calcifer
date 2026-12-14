@@ -21,6 +21,7 @@ for a in "$@"; do [ "$a" = acceptEdits ] && write=yes; done
 case "$prompt" in *천천히*) sleep 60 ;; *) sleep 1 ;; esac
 
 line() { printf '%s\n' "$1"; }
+here=$(printf '%s' "$PWD" | sed 's/\\/\\\\/g; s/"/\\"/g')  # JSON 문자열 안에 넣을 수 있게
 tool() {  # $1: 도구 이름, $2: 파일 경로
   line "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"$1\",\"input\":{\"file_path\":\"$2\"}}]}}"
 }
@@ -30,15 +31,15 @@ result() {  # $1: 답(JSON 문자열 안쪽, \n 은 줄바꿈)
 
 if [ "$write" = yes ]; then
   printf '<!doctype html>\n<title>가게</title>\n<h1>작은 카페</h1>\n' > index.html
-  tool Write "$PWD/index.html"
+  tool Write "$here/index.html"
   case "$prompt" in
-    *가격*) [ -f menu.txt ] && printf '아메리카노 4500\n' > menu.txt && tool Edit "$PWD/menu.txt" ;;
+    *가격*) [ -f menu.txt ] && printf '아메리카노 4500\n' > menu.txt && tool Edit "$here/menu.txt" ;;
   esac
   result "index.html 을 만들었어요."
   exit 0
 fi
 
-tool Read "$PWD"
+tool Read "$here"
 # 첫 답변 단계만 계획을 낸다(engine.rs 답변 역할 문구로 가린다). 설계·보안 검토 같은 다른 읽기 단계는 짧은 보고만
 case "$prompt" in *"명시적으로 파일 생성이나 변경을 요청했다면"*) ;; *) result "검토했어요. 문제 없어요."; exit 0 ;; esac
 case "$prompt" in

@@ -1,6 +1,12 @@
 #!/bin/bash
 # 맥 릴리스 빌드(#39, 2.0 #108): Tauri 빌드 → Developer ID 서명(강화 런타임·타임스탬프) → 앱 공증·staple → dmg 서명·공증·staple.
 #
+# 쓰는 법: mac.sh [build|sign]  (없으면 둘 다)
+#   build  서명 없이 dist/Moru.app 까지. 서명 비밀값이 필요 없다
+#   sign   dist/Moru.app 을 서명·공증하고 dmg 를 만든다
+#   CI 는 두 단계로 나눠 부른다: 빌드 중에는 npm·cargo 의존성 코드(build.rs 등)가 돌므로
+#   서명 인증서·공증 키를 그 환경에 두지 않는다(#108 보안 리뷰).
+#
 # 필요한 환경 변수
 #   SIGN_IDENTITY   서명 인증서 이름(예: "Developer ID Application: … (TEAMID)")
 #   공증(셋 다 있으면 공증한다. 없으면 SKIP_NOTARIZE=1 로 서명까지만)
@@ -15,8 +21,9 @@
 # 서명은 Tauri 에 맡기지 않고 여기서 한다: 1.x 와 같은 순서로 dmg 까지 공증하고, 로컬과 CI 가 같은 길을 쓴다.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+MODE=${1:-all}
+case "$MODE" in build|sign|all) ;; *) echo "쓰는 법: mac.sh [build|sign]"; exit 2 ;; esac
 VERSION=$(node -p 'require("./package.json").version')
-: "${SIGN_IDENTITY:?SIGN_IDENTITY 가 없어요}"
 if [ -z "${ARCH_NAME:-}" ]; then
   [ "$(uname -m)" = arm64 ] && ARCH_NAME=apple-silicon || ARCH_NAME=intel
 fi
@@ -24,10 +31,16 @@ ENT=packaging/entitlements.plist
 APP=dist/Moru.app
 DMG="dist/Moru-mac-$ARCH_NAME.dmg"
 
-echo "== 빌드 Moru $VERSION ($ARCH_NAME)"
-rm -rf dist && mkdir -p dist
-pnpm tauri build --bundles app --no-sign --ci
-cp -R target/release/bundle/macos/Moru.app "$APP"
+if [ "$MODE" != sign ]; then
+  echo "== 빌드 Moru $VERSION ($ARCH_NAME)"
+  rm -rf dist && mkdir -p dist
+  pnpm tauri build --bundles app --no-sign --ci -- --locked
+  cp -R target/release/bundle/macos/Moru.app "$APP"
+fi
+[ "$MODE" = build ] && { echo "빌드 끝: $APP"; exit 0; }
+
+[ -d "$APP" ] || { echo "$APP 이 없어요. 먼저 mac.sh build"; exit 1; }
+: "${SIGN_IDENTITY:?SIGN_IDENTITY 가 없어요}"
 got=$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")
 [ "$got" = "$VERSION" ] || { echo "앱 버전($got)이 package.json($VERSION)과 달라요"; exit 1; }
 

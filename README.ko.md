@@ -60,7 +60,7 @@ Moru 는 AI 코딩 작업 도구의 익숙한 틀(왼쪽 대화 목록, 가운�
 | | |
 |---|---|
 | Mac | dmg 를 열고 Moru 를 응용 프로그램 폴더로 끌어다 놓습니다. Apple 칩(M1~M4)인지 Intel 인지는  메뉴 → 이 Mac에 관하여에서 볼 수 있습니다. |
-| Windows | 압축을 풀고 `Moru\Moru.exe` 를 실행합니다. 아직 서명 전이라 SmartScreen 이 막으면 **추가 정보 → 실행**을 누릅니다. |
+| Windows | 압축을 풀고 `Moru-setup.exe` 로 설치합니다. 아직 서명 전이라 SmartScreen 이 막으면 **추가 정보 → 실행**을 누릅니다. |
 
 Claude Code 또는 Codex CLI 를 설치하고 로그인해 두어야 합니다. Moru 는 AI 계정을 만들거나 CLI 를 설치해 주지 않습니다.
 개발 요청은 AI 를 여러 번 부르므로 요금이나 사용량이 듭니다.
@@ -68,23 +68,23 @@ Claude Code 또는 Codex CLI 를 설치하고 로그인해 두어야 합니다. 
 
 ## 만든 재료
 
-Python 과 PySide6(Qt)로 만들고 PyInstaller 로 묶습니다. Mac 판은 GitHub Actions 에서 서명·공증합니다.
+엔진은 Rust, 창은 Tauri 2, 화면은 Svelte 5 + TypeScript 로 만듭니다. Mac 판은 GitHub Actions 에서 서명·공증합니다. 1.x(Python) 에서 쓰던 대화 기록은 2.0 에서 그대로 열립니다.
 
 Claude Code 와 함께 만들었습니다.
 
 ## 개발
 
-Python 3.13 가상환경에서 실행합니다.
+Rust(stable)·Node 24·pnpm 이 필요합니다.
 
 ```sh
-python -m pip install -r requirements.txt
-python -m unittest
-python moru.pyw
+pnpm install
+pnpm tauri dev          # 개발 버전 창
+cargo test --workspace  # 엔진 시험
+pnpm test && pnpm check # 화면 시험·타입 검사
 ```
 
 OS 마다 따로 빌드합니다. 서명한 릴리스는 [배포 절차](docs/배포.md)를 따릅니다.
 [협업 규칙](AGENTS.md) · [제품 목표](docs/기획서.md) · [구조](docs/설계서.md) · [작업 기록](docs/HANDOFF.md)
-README 화면은 `scripts/design/readme_shots.py` 가 가짜 데이터로 찍습니다.
 
 ## 브랜치
 

@@ -1,10 +1,11 @@
 name: Release
 
-# 릴리스(#39, docs/배포.md)
-#   version.py 의 VERSION 을 올려 main 에 합친 뒤 v<VERSION> 태그를 push 하면 돈다.
-#   시험 → 맥 dmg 2개(Apple 칩·Intel, Developer ID 서명·공증) + Windows zip → 릴리스 초안.
+# 릴리스(#39, 2.0 #108, docs/배포.md)
+#   Cargo.toml·package.json 의 version 을 올려 main 에 합친 뒤 v<version> 태그를 push 하면 돈다.
+#   시험 → 맥 dmg 2개(Apple 칩·Intel, Developer ID 서명·공증) + Windows 설치본 zip → 릴리스 초안.
 # 빌드 잡은 읽기 권한만 가지고, 서명 인증서·공증 키는 맥 서명 단계에만 넘긴다.
-# 초안을 확인한 뒤 공개한다(gh release edit v<VERSION> --draft=false).
+# 출시 빌드는 캐시를 쓰지 않는다(설계서 P6: 남이 바꿀 수 있는 캐시가 서명 파일에 섞이지 않게).
+# 초안을 확인한 뒤 공개한다(gh release edit v<version> --draft=false).
 on:
   push:
     tags: ['v*']
@@ -20,34 +21,39 @@ concurrency:
 jobs:
   test:
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@v4
         with:
-          python-version: '3.13'
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - id: v
-        name: 태그와 version.py 가 같은지
+        name: 태그와 버전이 같은지(Cargo.toml·package.json)
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
         run: |
-          version=$(python -c 'import version; print(version.VERSION)')
+          version=$(node -p 'require("./package.json").version')
+          cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$version" != "$cargo_version" ]; then
+            echo "package.json($version)과 Cargo.toml($cargo_version)의 버전이 달라요"; exit 1
+          fi
           if [ "$REF_TYPE" = tag ] && [ "$REF_NAME" != "v$version" ]; then
-            echo "태그 $REF_NAME 와 version.py($version)가 달라요"; exit 1
+            echo "태그 $REF_NAME 와 버전($version)이 달라요"; exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - run: python -m pip install -r requirements.txt
-      - run: python -m unittest
-        env:
-          QT_QPA_PLATFORM: offscreen
-      - run: python scripts/verify/scenarios.py
-        env:
-          QT_QPA_PLATFORM: offscreen
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - run: cargo test --workspace
+      - run: |
+          for s in scripts/harness/check-*.sh; do bash "$s" || exit 1; done
 
   mac:
     needs: test
@@ -60,15 +66,17 @@ jobs:
           - os: macos-15-intel
             arch: intel
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@v4
         with:
-          python-version: '3.13'
-      - run: python -m pip install -r requirements.txt
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - run: pnpm install --frozen-lockfile
       - name: 빌드·서명·공증(scripts/release/mac.sh)
         env:
           MAC_CERT_P12: ${{ secrets.MAC_CERT_P12 }}
@@ -102,30 +110,36 @@ jobs:
           name: mac-${{ matrix.arch }}
           path: dist/*.dmg
           if-no-files-found: error
+          retention-days: 1
 
   windows:
     needs: test
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@v4
         with:
-          python-version: '3.13'
-      - run: python -m pip install -r requirements.txt
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - run: pnpm install --frozen-lockfile
       - name: 빌드(서명 없음)
         shell: bash
+        # 1.x 의 새 버전 알림은 이름이 -windows.zip 으로 끝나는 파일을 찾는다(#56). 설치본을 zip 에 넣어 같은 이름을 지킨다
         run: |
-          python -m PyInstaller --noconfirm --windowed --name Moru --icon assets/Moru.ico --add-data "assets:assets" moru.pyw
-          QT_QPA_PLATFORM=offscreen dist/Moru/Moru.exe --smoke
-          cd dist && 7z a -tzip "Moru-windows.zip" Moru >/dev/null
+          pnpm tauri build --bundles nsis --ci
+          mkdir -p dist
+          cp target/release/bundle/nsis/*-setup.exe dist/Moru-setup.exe
+          cd dist && 7z a -tzip "Moru-windows.zip" Moru-setup.exe >/dev/null && rm Moru-setup.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows
           path: dist/*.zip
           if-no-files-found: error
+          retention-days: 1
 
   publish:
     needs: [test, mac, windows]
@@ -147,19 +161,20 @@ jobs:
         run: |
           state=$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null || echo none)
           if [ "$state" = "false" ]; then
-            echo "v$VERSION 은 이미 공개됐어요. version.py 를 올려 주세요."; exit 1
+            echo "v$VERSION 은 이미 공개됐어요. 버전을 올려 주세요."; exit 1
           fi
           if [ "$state" = "true" ]; then gh release delete "v$VERSION" --yes; fi
           cat > notes.md <<'NOTES'
           ### 어떤 파일을 받나요
           - Mac(Apple 칩: M1·M2·M3·M4): `Moru-mac-apple-silicon.dmg`
           - Mac(Intel): `Moru-mac-intel.dmg`
-          - Windows: `Moru-windows.zip` 을 풀고 `Moru\Moru.exe` 실행
+          - Windows: `Moru-windows.zip` 을 풀고 `Moru-setup.exe` 실행
 
           Mac 은 dmg 를 열어 Moru 를 응용 프로그램 폴더로 끌어다 놓으면 돼요(공증된 앱).
           Windows 는 아직 서명 전이라 SmartScreen 이 막으면 **추가 정보 → 실행**을 눌러 주세요.
 
           Moru 를 쓰려면 Claude Code 또는 Codex CLI 를 먼저 설치하고 로그인해 주세요.
+          1.x 에서 쓰던 대화 기록은 그대로 이어서 열려요.
 
           NOTES
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Moru $VERSION" --notes-file notes.md --generate-notes dist/*

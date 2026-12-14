@@ -56,6 +56,17 @@
     saveTimer = setTimeout(() => api.saveDraft(at, v).catch(() => {}), 500);
   }
 
+  /** 입력창에 글을 넣고 끝에 커서를 둔다(예시 요청, 이슈 172). 보내지는 않는다 */
+  export function fill(t: string) {
+    // 쓰던 글이 있으면 덮지 않고 아래에 붙인다(사용자 리뷰)
+    text = text.trim() ? `${text.trimEnd()}\n${t}` : t;
+    changed();
+    queueMicrotask(() => {
+      box?.focus();
+      box?.setSelectionRange(text.length, text.length);
+    });
+  }
+
   /** 지금 고른 AI·모델·생각할 시간(다시 보내기에 씀). 설치·로그인이 안 됐으면 알리고 null */
   export function current(): { service: ServiceId; model: string | null; label: string; effort: string } | null {
     if (ready === "missing" || ready === "logged_out") {

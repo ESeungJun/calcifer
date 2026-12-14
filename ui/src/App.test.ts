@@ -36,6 +36,63 @@ test("대화가 없으면 폴더를 고르는 시작 화면이 뜬다(명령이 
   expect(screen.getByRole("button", { name: "폴더 고르기" })).toBeTruthy();
 });
 
+test("처음에는 시작 화면에 세 단계 안내가 보인다(이슈 172)", async () => {
+  mockIPC((cmd) => (cmd === "list" ? [] : undefined));
+  render(App);
+  const steps = await screen.findByRole("list", { name: "처음 쓰는 방법" });
+  expect(within(steps).getAllByRole("listitem")).toHaveLength(3);
+  expect(steps.textContent).toContain("바꿀 땐 계획 확인");
+});
+
+test("로그인 전이면 세 단계 앞에 로그인 단계를 둔다(이슈 172)", async () => {
+  mockIPC((cmd) => (cmd === "list" ? [] : cmd === "readiness" ? "logged_out" : undefined));
+  render(App);
+  const steps = await screen.findByRole("list", { name: "처음 쓰는 방법" });
+  await waitFor(() => expect(within(steps).getAllByRole("listitem")).toHaveLength(4));
+  expect(within(steps).getAllByRole("listitem")[0].textContent).toContain("AI 서비스 로그인");
+});
+
+test("목록을 못 읽으면 첫 실행 안내를 띄우지 않는다(이슈 172)", async () => {
+  ui.loaded = false;
+  mockIPC((cmd) => {
+    if (cmd === "list") throw new Error("못 읽음");
+    return undefined;
+  });
+  render(App);
+  expect(await screen.findByText("어느 폴더에서 일할까요?")).toBeTruthy();
+  await tick();
+  expect(screen.queryByRole("list", { name: "처음 쓰는 방법" })).toBeNull();
+});
+
+test("대화가 있으면 시작 화면에 세 단계 안내를 두지 않는다(이슈 172)", async () => {
+  mockIPC((cmd) => (cmd === "list" ? [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개글", status: "idle" }] : undefined));
+  render(App);
+  expect(await screen.findByRole("button", { name: "소개글" })).toBeTruthy();
+  expect(screen.getByText("어느 폴더에서 일할까요?")).toBeTruthy();
+  expect(screen.queryByRole("list", { name: "처음 쓰는 방법" })).toBeNull();
+});
+
+test("빈 대화의 예시 요청을 누르면 입력창에 들어가고 보내지는 않는다(이슈 172)", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "새 대화", status: "idle" }];
+    if (cmd === "conversation") return chat("a", "새 대화", []);
+    if (cmd === "readiness") return "ready";
+    if (cmd === "models") return [{ label: "기본 모델", value: null }];
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "새 대화" }));
+  const group = await screen.findByRole("group", { name: "예시 요청" });
+  await fireEvent.click(within(group).getAllByRole("button")[1]);
+  const box = screen.getByLabelText("요청 입력") as HTMLTextAreaElement;
+  await waitFor(() => expect(box.value).toContain("가게 소개 페이지를 만들어 줘"));
+  await fireEvent.click(within(group).getAllByRole("button")[0]);
+  await waitFor(() => expect(box.value.split("\n"), "쓰던 글은 덮지 않고 아래에 붙여요").toHaveLength(2));
+  expect(calls.some((c) => c.cmd === "send"), "누르기만 해서는 보내지 않아요").toBe(false);
+});
+
 function composer(sent: string[]) {
   mockIPC((cmd) => {
     if (cmd === "readiness") return "ready";

@@ -185,6 +185,14 @@
     }
   }
 
+  // 빈 대화의 예시 요청(이슈 172): 누르면 입력창에 들어가고, 고쳐서 보낸다
+  const EXAMPLES = [
+    // 빈 폴더에서도 말이 되는 것만(사용자 리뷰): 다듬기는 글을 붙여 넣게 끝에 줄을 비운다
+    { kind: "묻기", text: "이 폴더로 무엇을 할 수 있는지 알려 줘" },
+    { kind: "만들기", text: "가게 소개 페이지를 만들어 줘. 영업시간과 대표 메뉴를 넣어 줘" },
+    { kind: "다듬기", text: "아래 글을 읽기 쉬운 말로 다듬어 줘:\n" },
+  ];
+
   async function chooseFolder() {
     const f = await api.pickFolder().catch(() => null);
     if (f) ui.startIn(f);
@@ -209,8 +217,14 @@
           <div class="hello">
             <h2>'{conv.folder_name}' 폴더에서 무엇을 할까요?</h2>
             <p>{ui.prefs.confirm === "trust"
-              ? "질문에는 바로 답하고, 파일을 바꿔야 하면 바로 바꿔요. 끝난 뒤 '변경 되돌리기'로 돌릴 수 있어요."
-              : "질문에는 바로 답하고, 파일을 바꿔야 하면 계획을 먼저 보여 드려요. 확인하기 전에는 아무것도 바꾸지 않아요."}</p>
+              ? "질문엔 바로 답하고, 파일도 바로 바꿔요. '변경 되돌리기'로 돌릴 수 있어요."
+              : "질문엔 바로 답하고, 파일을 바꿀 땐 계획을 먼저 보여 드려요."}</p>
+            <p class="exhint" id="ex-hint">예시를 누르면 입력창에 들어가요. 고쳐서 보내도, 그대로 보내도 돼요.</p>
+            <div class="examples" role="group" aria-label="예시 요청">
+              {#each EXAMPLES as ex}
+                <button class="ex" type="button" aria-describedby="ex-hint" onclick={() => composer?.fill(ex.text)}><b>{ex.kind}</b><span>{ex.text.trim()}</span></button>
+              {/each}
+            </div>
           </div>
         {/if}
         {#each turns as t, i}
@@ -320,4 +334,10 @@
   .btn:disabled { opacity: .5; cursor: default; }
   .gone { margin: auto; color: var(--text-2); }
   .mine.flash .b { outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color .3s; }
+  .examples { display: flex; flex-direction: column; gap: 6px; width: min(520px, 100%); margin: 8px auto 0; }
+  .ex { display: flex; gap: 10px; align-items: baseline; text-align: left; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); font: inherit; cursor: pointer; word-break: keep-all; }
+  .ex:hover { background: var(--surface-hover); }
+  .ex b { flex: none; min-width: 3.5em; font-size: var(--fs-small); font-weight: 600; color: var(--accent-text); }
+  .ex span { text-wrap: pretty; }
+  .hello .exhint { margin-top: 16px; font-size: var(--fs-small); color: var(--text-3); }
 </style>

@@ -149,6 +149,12 @@ async fn approval_declined_keeps_files() {
             .any(|m| m.body.contains("파일을 바꾸지 않았어요")),
         "거절 안내가 남아야 해요"
     );
+    // 목록 줄의 지난 시각(#118): 끝난 대화에는 마지막 활동 시각이 남아요
+    let updated = moru.store.lock().unwrap().get(&id).unwrap().updated();
+    assert!(
+        updated > 1_700_000_000,
+        "끝난 시각이 기록돼야 해요: {updated}"
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 

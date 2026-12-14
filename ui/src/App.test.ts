@@ -200,3 +200,51 @@ test("설정은 새 창 없이 대화 자리에 페이지로 열리고 왼쪽 �
   expect(screen.queryByRole("navigation", { name: "대화 목록" })).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+// #118: 내 말풍선 아래 설정 줄 빼기, 보내기 아이콘, 목록 줄 진행 정보
+test("내 말풍선 아래 설정 줄 없음: 서비스·모델·수준은 입력창에만 보여요(이슈 118)", async () => {
+  const mine = { ...view("mine", "표로 정리해 줘"), meta: "Claude Code, 기본 모델, 자동" };
+  mockIPC((cmd) => {
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle", meta: mine.meta, updated: 0, live: null }];
+    if (cmd === "conversation") return chat("a", "메뉴판", [mine, view("answer", "네", "<p>네</p>")]);
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "메뉴판" }));
+  const bubble = (await screen.findByText("표로 정리해 줘")).closest(".mine")!;
+  expect(bubble.textContent).not.toContain("기본 모델");
+  expect(bubble.textContent).not.toContain("Claude Code");
+});
+
+test("보내기 아이콘: 보내기·중지 단추가 그린 아이콘이고 글자 화살표가 없어요(이슈 118)", async () => {
+  mockIPC(() => undefined);
+  const idle = render(Composer, { props: { id: "a", busy: false, onsend: async () => true, onstop: () => {} } });
+  const send = screen.getByRole("button", { name: "보내기" });
+  expect(send.querySelector("svg")).toBeTruthy();
+  expect(send.textContent?.trim()).toBe("");
+  idle.unmount();
+  render(Composer, { props: { id: "a", busy: true, onsend: async () => true, onstop: () => {} } });
+  const stop = screen.getByRole("button", { name: "중지" });
+  expect(stop.querySelector("svg")).toBeTruthy();
+  expect(stop.textContent).not.toContain("■");
+});
+
+test("목록 줄 진행 정보: 도는 대화는 단계·모델·지난 시간, 끝난 대화는 끝난 상태(이슈 118)", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const rows = [
+    { id: "r", folder: "/x/a", folder_name: "a", title: "가격표", status: "running", meta: "Claude Code, Opus 5.5, 균형", updated: now, live: { stage: "구현", step: 2, steps: 4, started: now - 5 } },
+    { id: "d", folder: "/x/a", folder_name: "a", title: "소개글", status: "idle", meta: "Codex, 기본 모델, 자동", updated: now - 7200, live: null },
+    { id: "n", folder: "/x/a", folder_name: "a", title: "빈 대화", status: "idle", meta: "", updated: 0, live: null },
+  ];
+  mockIPC((cmd) => (cmd === "list" ? rows : undefined));
+  render(App);
+  const run = await screen.findByRole("button", { name: "가격표" });
+  expect(run.textContent).toContain("구현 중 (2/4단계)");
+  expect(run.textContent).toContain("Opus 5.5");
+  expect(run.textContent).toMatch(/\d+초/);
+  const done = screen.getByRole("button", { name: "소개글" });
+  expect(done.textContent).toContain("끝났어요");
+  expect(done.textContent).toContain("Codex");
+  expect(done.textContent).toContain("2시간 전");
+  expect(screen.getByRole("button", { name: "빈 대화" }).querySelector(".sub"), "보낸 것이 없으면 둘째 줄이 없어요").toBeNull();
+});

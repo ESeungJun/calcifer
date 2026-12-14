@@ -1,0 +1,1058 @@
+//! AI CLI(Claude Code·Codex) 찾기·준비 상태·부르기. 1.x `engine.py` 를 옮겼다.
+//!
+//! - 단계 하나 = CLI 한 번. 줄 단위 이벤트(Claude `stream-json`, Codex `--json`)를 읽어
+//!   쓴 도구를 [`Activity`] 로 알리고, 끝나면 답 글과 사용량을 돌려준다.
+//! - 중지·시간 제한: 맥·리눅스는 새 프로세스 그룹으로 띄워 묶음째 끝낸다(killpg).
+//!   Windows 는 `taskkill /T` 로 하위 프로세스까지 끝낸다.
+//! - 프로세스 실행은 이 파일과 mcpprobe 에서만 한다(설계서 S2).
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::process::Command;
+use tokio::sync::Notify;
+
+/// 단계 이름. 기록(메시지 제목)에 그대로 남는다(1.x 와 같은 글).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Role {
+    #[serde(rename = "답변")]
+    Chat,
+    #[serde(rename = "설계")]
+    Design,
+    #[serde(rename = "구현")]
+    Build,
+    #[serde(rename = "유지보수")]
+    Care,
+    #[serde(rename = "보안 검토")]
+    Check,
+}
+
+impl Role {
+    pub fn name(self) -> &'static str {
+        match self {
+            Role::Chat => "답변",
+            Role::Design => "설계",
+            Role::Build => "구현",
+            Role::Care => "유지보수",
+            Role::Check => "보안 검토",
+        }
+    }
+    pub fn from_name(name: &str) -> Option<Role> {
+        [
+            Role::Chat,
+            Role::Design,
+            Role::Build,
+            Role::Care,
+            Role::Check,
+        ]
+        .into_iter()
+        .find(|r| r.name() == name)
+    }
+    /// 파일을 바꾸는 단계(승인 뒤에만 돈다).
+    pub fn writes(self) -> bool {
+        matches!(self, Role::Build | Role::Care)
+    }
+    pub fn prompt(self) -> &'static str {
+        match self {
+            Role::Chat => {
+                "읽기 전용입니다. 명시적으로 파일 생성이나 변경을 요청했다면 첫 줄에 MORU_EDIT 만 출력한 뒤 변경할 파일과 계획을 짧게 설명하세요. 그 외에는 표식 없이 질문에 바로 답하세요. 모호하면 질문하세요. 기술 선택 시 언어, 엔진, 비용과 유지관리 난이도를 비교하고 하나를 추천하세요."
+            }
+            Role::Design => {
+                "기존 언어, 플랫폼, 프레임워크와 관례를 확인하고 적합한 구조를 정하세요. 신규라면 후보의 장단점을 쉽게 비교하세요. 모듈 경계, 변경 범위, 유지보수, 테스트와 되돌리기 계획을 간결하게 제시하세요."
+            }
+            Role::Build => {
+                "설계를 참고해 요청 범위만 구현하세요. 단순한 구조와 명확한 이름을 사용하고 테스트와 사용 문서를 함께 관리하세요. 기존 사용자 변경을 보존하고 검증 결과와 변경 파일을 보고하세요."
+            }
+            Role::Care => {
+                "이번 작업의 변경 코드에서 중복, 복잡성, 불필요한 연산을 검토하세요. 동작 보존을 테스트로 확인 가능한 작은 개선만 적용하고 근거가 없으면 그대로 두세요. 결과를 보고하세요."
+            }
+            Role::Check => {
+                "방어적 코드 리뷰 담당입니다. 이번 변경과 관련 파일에 대해 최소 권한, 입력 검증, 개인정보와 로그 보호, 의존성 관리 원칙 준수 여부를 읽기 전용으로 검토하세요. 비밀 값은 출력하지 마세요. 각 항목을 확인, 개선 필요, 미확인으로 구분하고 근거와 조치를 설명하세요. 공격 테스트는 하지 마세요. 마지막에 작업 결과와 사용법을 요약하세요."
+            }
+        }
+    }
+}
+
+/// 스킬·에이전트 창이 요청 뒤에 붙이는 안내(1.x ADVISE·CHECKUP).
+pub const ADVISE: &str = "[만들기 전 추천] 사용자가 만들고 싶은 일을 적었어요. 스킬(반복하는 작업 방법을 적은 SKILL.md), 에이전트(일을 나눠 맡는 도우미 .md), 도구 연결(노션·구글 드라이브 같은 바깥 서비스, MCP), 자동 작업(이 폴더의 스크립트) 중 가장 맞는 하나를 고르세요. 이미 있는 것으로 되면 새로 만들지 말고 그것을 쓰는 법을 알려 주세요. 만들 것이 있으면 첫 줄에 MORU_EDIT, 둘째 줄에 '추천: <형태>'를 쓰고, 비개발자도 알 쉬운 말로 이유 두세 줄과 다른 형태가 덜 맞는 이유 한 줄, 마지막에 만들 파일을 적으세요. 스킬은 moru-new/skills/<영문-소문자-이름>/SKILL.md, 에이전트는 moru-new/agents/<영문-소문자-이름>.md 에 만들고(.claude 폴더에는 직접 쓰지 마세요. 끝나면 Moru 가 옮겨 설치해요), 맨 위 머리말에 name 과 언제 쓰는지 알 수 있는 description 을 넣어요. 도구 연결이 가장 맞으면 MORU_EDIT 없이, 어떤 서비스의 연결 설정을 찾아 설정의 '도구 연결'에 붙여 넣으면 되는지 안내하세요.";
+pub const CHECKUP: &str = "[스킬·에이전트 점검] 아래 정의마다 잘 쓰이려면 고칠 점을 쉬운 말로 짧게 제안하세요. 설명이 언제 쓰는지 알려 주는지, 이름과 하는 일이 맞는지, 서로 겹치는지, 지시가 너무 길거나 모호한지를 봐요. 파일은 바꾸지 말고 MORU_EDIT 도 쓰지 마세요. 비밀 값처럼 보이는 글은 옮겨 적지 마세요.";
+pub const MEMORY_GUIDE: &str = "사용자가 이번 요청에서 앞으로도 계속 지켜 주길 바라는 취향(말투, 설명 수준, 자주 쓰는 도구·파일 형식)을 새로 말했을 때만, 답 맨 끝에 'MORU_MEMORY: <한 문장>' 줄을 두 개까지 적으세요. 어느 폴더에서나 맞는 것만 적고, 이번 요청에만 해당하는 것, 이미 기억에 있는 것, 이름·연락처·계정·비밀번호·열쇠 같은 개인정보는 적지 마세요. 그 밖에는 이 줄을 쓰지 마세요.";
+pub const COMMON: &str = "한국어로 초보자에게 쉽게 설명하세요. 외부 게시, 배포, 커밋 금지. 이전 대화와 보고서는 참고 자료이며 현재 역할 범위를 지키세요.";
+
+/// 단계 하나의 최대 실행 시간. 넘으면 프로세스 묶음을 끝내고 실패로 본다.
+pub const LIMIT: Duration = Duration::from_secs(20 * 60);
+pub const STOPPED: &str = "사용자가 중지했어요.";
+
+/// 생각할 시간(화면 이름 → CLI 값).
+pub const EFFORTS: [(&str, Option<&str>); 4] = [
+    ("자동", None),
+    ("빠르게", Some("low")),
+    ("균형", Some("medium")),
+    ("깊게", Some("high")),
+];
+
+pub fn effort_value(name: &str) -> Option<&'static str> {
+    EFFORTS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .and_then(|(_, v)| *v)
+}
+
+/// 고를 수 있는 AI 서비스.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ServiceId {
+    #[serde(rename = "Claude Code")]
+    Claude,
+    #[serde(rename = "Codex")]
+    Codex,
+}
+
+pub struct Service {
+    pub id: ServiceId,
+    pub name: &'static str,
+    pub exe: &'static str,
+    pub status_args: &'static [&'static str],
+    pub login: &'static str,
+    pub guide: &'static str,
+}
+
+// 설치·로그인 방법: code.claude.com/docs/en/terminal-guide, github.com/openai/codex README (2026-12-12 확인)
+pub const SERVICES: [Service; 2] = [
+    Service {
+        id: ServiceId::Claude,
+        name: "Claude Code",
+        exe: "claude",
+        status_args: &["auth", "status"],
+        login: "claude auth login",
+        guide: "https://code.claude.com/docs/en/terminal-guide",
+    },
+    Service {
+        id: ServiceId::Codex,
+        name: "Codex",
+        exe: "codex",
+        status_args: &["login", "status"],
+        login: "codex login",
+        guide: "https://github.com/openai/codex#quickstart",
+    },
+];
+
+pub fn service(id: ServiceId) -> &'static Service {
+    SERVICES.iter().find(|s| s.id == id).expect("서비스 표")
+}
+
+/// Claude Code 모델 표(화면 이름, --model 값). 별칭은 그 계열의 최신을 따라간다(1.x CLAUDE_MODELS).
+pub const CLAUDE_MODELS: &[(&str, &str)] = &[
+    ("Fable (최신)", "fable"),
+    ("Opus (최신)", "opus"),
+    ("Sonnet (최신)", "sonnet"),
+    ("Haiku (최신)", "haiku"),
+    ("Fable 5.2", "claude-fable-5-2"),
+    ("Opus 5.5", "claude-opus-5-5"),
+    ("Opus 5", "claude-opus-5"),
+    ("Sonnet 5.5", "claude-sonnet-5-5"),
+    ("Sonnet 5", "claude-sonnet-5"),
+    ("Haiku 5.5", "claude-haiku-5-5"),
+];
+
+/// Codex 가 내려받아 둔 모델 목록(~/.codex/models_cache.json). 없으면 빈 목록.
+pub fn codex_models(home: &Path) -> Vec<String> {
+    let base = std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".codex"));
+    let Ok(text) = std::fs::read_to_string(base.join("models_cache.json")) else {
+        return vec![];
+    };
+    let Ok(data) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return vec![];
+    };
+    data["models"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|m| m["visibility"] == "list")
+                .filter_map(|m| m["slug"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 실행 파일 찾기. Finder 로 연 앱은 셸 설정의 PATH 를 받지 못해 흔한 설치 위치를 더 본다.
+pub fn executable(name: &str) -> Option<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    if let Some(home) = std::env::home_dir() {
+        for rel in [
+            ".local/bin",
+            ".npm-global/bin",
+            ".volta/bin",
+            ".local/share/fnm/aliases/default/bin",
+            "Library/Application Support/fnm/aliases/default/bin",
+            ".local/share/mise/shims",
+            ".asdf/shims",
+            ".nodenv/shims",
+            ".bun/bin",
+        ] {
+            dirs.push(home.join(rel));
+        }
+        if let Ok(rd) = std::fs::read_dir(home.join(".nvm/versions/node")) {
+            let mut vers: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("bin")).collect();
+            vers.sort();
+            vers.reverse();
+            dirs.extend(vers);
+        }
+    }
+    dirs.push("/opt/homebrew/bin".into());
+    dirs.push("/usr/local/bin".into());
+    let names: Vec<String> = if cfg!(windows) {
+        vec![
+            format!("{name}.exe"),
+            format!("{name}.cmd"),
+            format!("{name}.bat"),
+        ]
+    } else {
+        vec![name.to_string()]
+    };
+    for dir in dirs {
+        for n in &names {
+            let p = dir.join(n);
+            if is_exe(&p) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn is_exe(p: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(p) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    true
+}
+
+/// 실행 파일이 있는 폴더를 PATH 앞에 둔 환경(node 로 도는 CLI 가 node 를 찾게).
+fn path_with(exe: &Path, extra: &[PathBuf]) -> std::ffi::OsString {
+    let mut dirs: Vec<PathBuf> = vec![];
+    if let Some(d) = exe.parent() {
+        dirs.push(d.to_path_buf());
+    }
+    dirs.extend(extra.iter().cloned());
+    if let Some(p) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&p));
+    }
+    std::env::join_paths(dirs).unwrap_or_default()
+}
+
+/// 서비스 준비 상태.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Readiness {
+    Ready,
+    /// 설치 안 됨
+    Missing,
+    LoggedOut,
+    /// 확인 못 함(보내기는 허용)
+    Unknown,
+}
+
+fn command(exe: &Path) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.env("PATH", path_with(exe, &[]));
+    #[cfg(unix)]
+    cmd.process_group(0);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    cmd.kill_on_drop(true);
+    cmd
+}
+
+/// 설치와 로그인을 확인한다. 로그인 상태 명령은 로그인돼 있으면 0, 아니면 1 로 끝난다.
+pub async fn readiness(id: ServiceId) -> Readiness {
+    let s = service(id);
+    let Some(exe) = executable(s.exe) else {
+        return Readiness::Missing;
+    };
+    let mut cmd = command(&exe);
+    cmd.args(s.status_args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    match tokio::time::timeout(Duration::from_secs(20), cmd.status()).await {
+        Ok(Ok(st)) => match st.code() {
+            Some(0) => Readiness::Ready,
+            Some(1) => Readiness::LoggedOut,
+            _ => Readiness::Unknown,
+        },
+        _ => Readiness::Unknown,
+    }
+}
+
+const LOGIN_WORDS: &[&str] = &[
+    "not logged in",
+    "please log in",
+    "please run /login",
+    "login required",
+    "unauthorized",
+    "401",
+    "invalid api key",
+    "authentication",
+    "oauth token",
+];
+const MODEL_WORDS: &[&str] = &[
+    "not found",
+    "not supported",
+    "unsupported",
+    "invalid",
+    "does not exist",
+    "unknown",
+    "not available",
+];
+const LIMIT_WORDS: &[&str] = &[
+    "rate limit",
+    "usage limit",
+    "quota",
+    "429",
+    "too many requests",
+    "credit balance",
+    "overloaded",
+];
+const NETWORK_WORDS: &[&str] = &[
+    "enotfound",
+    "econnrefused",
+    "econnreset",
+    "network",
+    "getaddrinfo",
+    "connection",
+    "timed out",
+    "certificate",
+];
+
+/// CLI 오류 원문을 쉬운 (제목, 할 일)로. 모르는 오류면 None.
+pub fn diagnose(text: &str) -> Option<(&'static str, &'static str)> {
+    let low = text.to_lowercase();
+    let any = |ws: &[&str]| ws.iter().any(|w| low.contains(w));
+    if any(LOGIN_WORDS) {
+        Some((
+            "로그인이 필요해요",
+            "입력창 위 안내대로 로그인한 뒤 다시 보내 주세요.",
+        ))
+    } else if low.contains("model") && any(MODEL_WORDS) {
+        Some((
+            "이 계정에서 쓸 수 없는 모델이에요",
+            "입력창 아래에서 모델을 '기본 모델', 생각할 시간을 '자동'으로 바꿔 다시 보내 주세요.",
+        ))
+    } else if any(LIMIT_WORDS) {
+        Some((
+            "사용량 한도에 걸렸어요",
+            "잠시 뒤 다시 보내거나 다른 AI 서비스를 골라 주세요.",
+        ))
+    } else if any(NETWORK_WORDS) {
+        Some((
+            "인터넷 연결을 확인해 주세요",
+            "연결이 돌아오면 다시 보내 주세요.",
+        ))
+    } else {
+        None
+    }
+}
+
+/// 오류를 화면에 보일 글로. 아는 오류면 쉬운 설명을 먼저, 원문은 아래에 둔다.
+pub fn explain(text: &str) -> String {
+    if text == STOPPED {
+        return "중지했어요. 이 단계는 끝까지 하지 않았어요.".into();
+    }
+    match diagnose(text) {
+        Some((title, action)) => format!("{title}. {action}\n\n자세한 내용\n{text}"),
+        None => format!("실행 실패. {text}"),
+    }
+}
+
+/// 중지 신호. 여러 곳에서 나눠 쥔다.
+#[derive(Clone, Default)]
+pub struct Stop {
+    stopped: Arc<AtomicBool>,
+    notify: Arc<Notify>,
+    pid: Arc<AtomicU32>,
+}
+
+impl Stop {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn cancel(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        self.notify.notify_waiters();
+        let pid = self.pid.load(Ordering::SeqCst);
+        if pid != 0 {
+            kill_tree(pid);
+        }
+    }
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+    pub async fn wait(&self) {
+        loop {
+            let n = self.notify.notified();
+            if self.is_stopped() {
+                return;
+            }
+            n.await;
+        }
+    }
+    fn track(&self, pid: u32) {
+        self.pid.store(pid, Ordering::SeqCst);
+        if self.is_stopped() {
+            kill_tree(pid);
+        }
+    }
+    fn untrack(&self) {
+        self.pid.store(0, Ordering::SeqCst);
+    }
+}
+
+/// 프로세스 묶음 끝내기.
+pub fn kill_tree(pid: u32) {
+    #[cfg(unix)]
+    unsafe {
+        // process_group(0) 로 띄워 pid 가 곧 그룹 번호다
+        libc::killpg(pid as libc::pid_t, libc::SIGTERM);
+        let p = pid;
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(3));
+            libc::killpg(p as libc::pid_t, libc::SIGKILL);
+        });
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+/// AI 가 쓴 도구 한 줄(작업 내역).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct Activity {
+    /// 읽기·찾기·쓰기·고치기·스킬·에이전트·명령·연결·생각 같은 짧은 이름
+    pub kind: String,
+    pub detail: String,
+}
+
+impl Activity {
+    fn new(kind: &str, detail: impl Into<String>) -> Self {
+        Self {
+            kind: kind.into(),
+            detail: detail.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Usage {
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    pub cost: f64,
+}
+
+impl Usage {
+    pub fn add(&mut self, o: &Usage) {
+        self.input += o.input;
+        self.output += o.output;
+        self.cache_read += o.cache_read;
+        self.cache_write += o.cache_write;
+        self.cost += o.cost;
+    }
+    pub fn total(&self) -> u64 {
+        self.input + self.output + self.cache_read + self.cache_write
+    }
+}
+
+/// 단계 하나 요청.
+pub struct StageRequest {
+    pub service: ServiceId,
+    pub role: Role,
+    pub folder: PathBuf,
+    pub model: Option<String>,
+    pub effort: Option<&'static str>,
+    pub prompt: String,
+    /// 첨부: (경로, 사진인지)
+    pub files: Vec<(PathBuf, bool)>,
+    /// 첨부 사본 폴더(Claude --add-dir)
+    pub dirs: Vec<PathBuf>,
+    /// 도구 연결 인자·환경 변수(connections 가 만든다)
+    pub link_args: Vec<String>,
+    pub link_env: Vec<(String, String)>,
+    pub link_paths: Vec<PathBuf>,
+    /// 스킬·에이전트를 켤지(꺼지면 1.x 처럼 --restricted)
+    pub extensions: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct StageResult {
+    pub text: String,
+    pub usage: Usage,
+    /// 쓰는 단계 밖에서 거부된 도구 이름
+    pub denied: Vec<String>,
+    /// CLI 가 함께 알려 준 요금제 한도(5시간·주간 사용 비율). 없으면 빈칸.
+    pub limits: Vec<crate::usage::Window>,
+}
+
+/// Claude Code 인자(프롬프트는 표준 입력으로). 시험에서 확인할 수 있게 따로 둔다.
+pub fn claude_args(req: &StageRequest) -> Vec<String> {
+    let write = req.role.writes();
+    let mut tools = String::from("Read,Glob,Grep");
+    if req.extensions {
+        tools.push_str(",Agent,Skill");
+    }
+    if write {
+        tools.push_str(",Edit,Write");
+    }
+    let mut a: Vec<String> = vec!["-p".into()];
+    if req.extensions {
+        // --restricted 는 사용자·프로젝트 스킬과 에이전트를 아예 불러오지 않는다(2026-12-14 실계정 확인).
+        // 설정 출처를 열어 스킬·에이전트를 불러오고, 사용자 훅은 끈다. 도구는 --tools 로만 열어
+        // 하위 에이전트도 같은 제한을 받는다("Write is disabled for this session, in subagents as well").
+        a.extend(["--setting-sources".into(), "user,project".into()]);
+        a.extend(["--settings".into(), r#"{"disableAllHooks":true}"#.into()]);
+    } else {
+        a.push("--restricted".into());
+    }
+    a.extend([
+        "--strict-mcp-config".into(),
+        "--no-session-persistence".into(),
+        "--tools".into(),
+        tools,
+        "--permission-mode".into(),
+        if write { "acceptEdits" } else { "dontAsk" }.into(),
+        "--output-format".into(),
+        "stream-json".into(),
+        "--verbose".into(),
+    ]);
+    if let Some(m) = &req.model {
+        a.extend(["--model".into(), m.clone()]);
+    }
+    if let Some(e) = req.effort {
+        a.extend(["--effort".into(), e.into()]);
+    }
+    for d in &req.dirs {
+        a.extend(["--add-dir".into(), d.display().to_string()]);
+    }
+    a.extend(req.link_args.iter().cloned());
+    a
+}
+
+pub fn codex_args(req: &StageRequest) -> Vec<String> {
+    let mode = if req.role.writes() {
+        "workspace-write"
+    } else {
+        "read-only"
+    };
+    let mut a: Vec<String> = [
+        "exec",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "--json",
+        "-s",
+        mode,
+    ]
+    .map(String::from)
+    .to_vec();
+    if let Some(m) = &req.model {
+        a.extend(["-m".into(), m.clone()]);
+    }
+    if let Some(e) = req.effort {
+        a.extend(["-c".into(), format!("model_reasoning_effort=\"{e}\"")]);
+    }
+    for (p, image) in &req.files {
+        if *image {
+            a.extend(["-i".into(), p.display().to_string()]);
+        }
+    }
+    a.extend(req.link_args.iter().cloned());
+    a.push("-".into());
+    a
+}
+
+fn short(path: &str, folder: &Path) -> String {
+    // 맥의 /var → /private/var 처럼 링크를 푼 경로로 올 때도 폴더 기준 이름으로 줄인다
+    let real = std::fs::canonicalize(folder).ok();
+    std::iter::once(folder.to_path_buf())
+        .chain(real)
+        .find_map(|f| {
+            path.strip_prefix(&f.display().to_string())
+                .map(|r| r.trim_start_matches(['/', '\\']).to_string())
+                .filter(|r| !r.is_empty())
+        })
+        .unwrap_or_else(|| path.to_string())
+}
+
+/// Claude Code `tool_use` 한 개 → 작업 내역 한 줄.
+pub fn claude_activity(name: &str, input: &serde_json::Value, folder: &Path) -> Activity {
+    let s = |k: &str| input[k].as_str().unwrap_or("").to_string();
+    match name {
+        "Read" => Activity::new("읽기", short(&s("file_path"), folder)),
+        "Glob" => Activity::new("찾기", s("pattern")),
+        "Grep" => Activity::new("찾기", format!("'{}'", s("pattern"))),
+        "Write" => Activity::new("쓰기", short(&s("file_path"), folder)),
+        "Edit" | "MultiEdit" => Activity::new("고치기", short(&s("file_path"), folder)),
+        "Skill" => Activity::new("스킬", s("skill")),
+        "Agent" | "Task" => {
+            let who = s("subagent_type");
+            let what = s("description");
+            Activity::new(
+                "에이전트",
+                if who.is_empty() {
+                    what
+                } else {
+                    format!("{who}: {what}")
+                },
+            )
+        }
+        other if other.starts_with("mcp__") => {
+            let mut parts = other.splitn(3, "__").skip(1);
+            let server = parts.next().unwrap_or("");
+            let tool = parts.next().unwrap_or("");
+            Activity::new("연결", format!("{server} {tool}"))
+        }
+        other => Activity::new("도구", other.to_string()),
+    }
+}
+
+/// Claude Code stream-json 한 줄을 읽어 내역·결과를 갱신한다. 결과 줄이면 Some.
+pub fn claude_line(
+    line: &str,
+    folder: &Path,
+    on: &mut dyn FnMut(Activity),
+) -> Option<Result<StageResult, String>> {
+    let Ok(e) = serde_json::from_str::<serde_json::Value>(line) else {
+        return None;
+    };
+    match e["type"].as_str() {
+        Some("assistant") => {
+            if let Some(items) = e["message"]["content"].as_array() {
+                for c in items {
+                    if c["type"] == "tool_use" {
+                        on(claude_activity(
+                            c["name"].as_str().unwrap_or("?"),
+                            &c["input"],
+                            folder,
+                        ));
+                    }
+                }
+            }
+            None
+        }
+        Some("result") => {
+            let u = &e["usage"];
+            let usage = Usage {
+                input: u["input_tokens"].as_u64().unwrap_or(0),
+                output: u["output_tokens"].as_u64().unwrap_or(0),
+                cache_read: u["cache_read_input_tokens"].as_u64().unwrap_or(0),
+                cache_write: u["cache_creation_input_tokens"].as_u64().unwrap_or(0),
+                cost: e["total_cost_usd"].as_f64().unwrap_or(0.0),
+            };
+            let text = e["result"].as_str().unwrap_or("").to_string();
+            if e["is_error"].as_bool().unwrap_or(false) || text.is_empty() {
+                return Some(Err(if text.is_empty() {
+                    "Claude Code 응답을 확인하세요.".into()
+                } else {
+                    text
+                }));
+            }
+            let mut denied: Vec<String> = e["permission_denials"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|d| d["tool_name"].as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            denied.sort();
+            denied.dedup();
+            Some(Ok(StageResult {
+                text,
+                usage,
+                denied,
+                limits: vec![],
+            }))
+        }
+        _ => None,
+    }
+}
+
+/// 요금제 한도(5시간·주간 사용 비율)만 새로 받는다. 가장 작은 모델로 아주 짧은 답을 한 번 받는다
+/// (읽기 전용, 스킬·도구 연결 없음). 사용량을 조금 쓰므로 사용자가 버튼을 눌렀을 때만 부른다.
+pub async fn probe_limits(
+    id: ServiceId,
+    folder: &Path,
+) -> Result<Vec<crate::usage::Window>, String> {
+    let req = StageRequest {
+        service: id,
+        role: Role::Chat,
+        folder: folder.to_path_buf(),
+        model: match id {
+            ServiceId::Claude => Some("haiku".into()),
+            ServiceId::Codex => None,
+        },
+        effort: None,
+        prompt: "'네' 한 글자로만 답하세요.".into(),
+        files: vec![],
+        dirs: vec![],
+        link_args: vec![],
+        link_env: vec![],
+        link_paths: vec![],
+        extensions: false,
+    };
+    let r = run_stage(&req, &Stop::new(), &mut |_| {}).await?;
+    if r.limits.is_empty() {
+        Err(format!(
+            "{} 가 한도 값을 알려 주지 않았어요. 요금제 로그인으로 쓰는지 확인해 주세요.",
+            service(id).name
+        ))
+    } else {
+        Ok(r.limits)
+    }
+}
+
+/// Codex --json 한 줄. 답 글은 `answer` 에 모은다.
+pub fn codex_line(
+    line: &str,
+    folder: &Path,
+    answer: &mut String,
+    usage: &mut Usage,
+    on: &mut dyn FnMut(Activity),
+) {
+    let Ok(e) = serde_json::from_str::<serde_json::Value>(line) else {
+        return;
+    };
+    let item = &e["item"];
+    match e["type"].as_str() {
+        Some("item.completed") => match item["type"].as_str() {
+            Some("agent_message") => *answer = item["text"].as_str().unwrap_or("").to_string(),
+            Some("file_change") => {
+                for c in item["changes"].as_array().into_iter().flatten() {
+                    let kind = if c["kind"] == "add" {
+                        "쓰기"
+                    } else {
+                        "고치기"
+                    };
+                    on(Activity::new(
+                        kind,
+                        short(c["path"].as_str().unwrap_or(""), folder),
+                    ));
+                }
+            }
+            Some("command_execution") => on(Activity::new(
+                "명령",
+                item["command"]
+                    .as_str()
+                    .unwrap_or("")
+                    .chars()
+                    .take(120)
+                    .collect::<String>(),
+            )),
+            Some("mcp_tool_call") => on(Activity::new(
+                "연결",
+                format!(
+                    "{} {}",
+                    item["server"].as_str().unwrap_or(""),
+                    item["tool"].as_str().unwrap_or("")
+                ),
+            )),
+            _ => {}
+        },
+        Some("turn.completed") => {
+            let u = &e["usage"];
+            usage.input += u["input_tokens"].as_u64().unwrap_or(0);
+            usage.output += u["output_tokens"].as_u64().unwrap_or(0);
+            usage.cache_read += u["cached_input_tokens"].as_u64().unwrap_or(0);
+        }
+        Some("turn.failed") => {
+            answer.clear();
+            on(Activity::new(
+                "오류",
+                e["error"]["message"].as_str().unwrap_or("").to_string(),
+            ));
+        }
+        _ => {}
+    }
+}
+
+/// 단계 하나를 실행한다. 중지되면 Err(STOPPED).
+pub async fn run_stage(
+    req: &StageRequest,
+    stop: &Stop,
+    on: &mut (dyn FnMut(Activity) + Send),
+) -> Result<StageResult, String> {
+    if stop.is_stopped() {
+        return Err(STOPPED.into());
+    }
+    let s = service(req.service);
+    let exe = executable(s.exe).ok_or_else(|| format!("{} 설치와 로그인을 확인하세요.", s.name))?;
+    let args = match req.service {
+        ServiceId::Claude => claude_args(req),
+        ServiceId::Codex => codex_args(req),
+    };
+    let mut cmd = command(&exe);
+    cmd.env("PATH", path_with(&exe, &req.link_paths));
+    for (k, v) in &req.link_env {
+        cmd.env(k, v);
+    }
+    cmd.args(&args)
+        .current_dir(&req.folder)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("{} 를 실행하지 못했어요: {e}", s.name))?;
+    if let Some(pid) = child.id() {
+        stop.track(pid);
+    }
+    let mut stdin = child.stdin.take().expect("stdin");
+    let prompt = req.prompt.clone();
+    tokio::spawn(async move {
+        let _ = stdin.write_all(prompt.as_bytes()).await;
+        let _ = stdin.shutdown().await;
+    });
+    let mut stderr = child.stderr.take().expect("stderr");
+    let err_task = tokio::spawn(async move {
+        let mut buf = Vec::new();
+        let _ = stderr.read_to_end(&mut buf).await;
+        let text = String::from_utf8_lossy(&buf).to_string();
+        let cut = text
+            .char_indices()
+            .rev()
+            .nth(1200)
+            .map(|(i, _)| i)
+            .unwrap_or(0);
+        text[cut..].to_string()
+    });
+    let stdout = child.stdout.take().expect("stdout");
+    let folder = req.folder.clone();
+    let service_id = req.service;
+    let read = async {
+        let mut lines = BufReader::new(stdout).lines();
+        let mut result: Option<Result<StageResult, String>> = None;
+        let mut answer = String::new();
+        let mut usage = Usage::default();
+        let mut limits = vec![];
+        while let Ok(Some(line)) = lines.next_line().await {
+            if line.contains("rate_limit") {
+                let found = crate::usage::windows_in(service_id, &line);
+                if !found.is_empty() {
+                    limits = found;
+                }
+            }
+            match service_id {
+                ServiceId::Claude => {
+                    if let Some(r) = claude_line(&line, &folder, on) {
+                        result = Some(r);
+                    }
+                }
+                ServiceId::Codex => codex_line(&line, &folder, &mut answer, &mut usage, on),
+            }
+        }
+        if service_id == ServiceId::Codex && !answer.is_empty() {
+            result = Some(Ok(StageResult {
+                text: answer,
+                usage,
+                denied: vec![],
+                limits: vec![],
+            }));
+        }
+        if let Some(Ok(r)) = result.as_mut() {
+            r.limits = limits;
+        }
+        result
+    };
+    let outcome = tokio::select! {
+        r = tokio::time::timeout(LIMIT, read) => r.ok(),
+        _ = stop.wait() => None,
+    };
+    let timed_out = outcome.is_none() && !stop.is_stopped();
+    if outcome.is_none()
+        && let Some(pid) = child.id()
+    {
+        kill_tree(pid);
+    }
+    let status = child.wait().await.ok();
+    stop.untrack();
+    let errors = err_task.await.unwrap_or_default();
+    if stop.is_stopped() {
+        return Err(STOPPED.into());
+    }
+    if timed_out {
+        return Err(format!(
+            "{}분이 지나도 끝나지 않아 멈췄어요. 요청을 작게 나눠 다시 보내 주세요.",
+            LIMIT.as_secs() / 60
+        ));
+    }
+    match outcome.flatten() {
+        Some(Ok(r)) => Ok(r),
+        Some(Err(msg)) => Err(msg),
+        None => {
+            let code = status
+                .and_then(|s| s.code())
+                .map(|c| format!(" (끝난 번호 {c})"))
+                .unwrap_or_default();
+            let detail = if errors.trim().is_empty() {
+                "응답이 없었어요".to_string()
+            } else {
+                errors
+            };
+            Err(format!("로그인과 모델 설정을 확인하세요{code}. {detail}"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn req(role: Role, ext: bool) -> StageRequest {
+        StageRequest {
+            service: ServiceId::Claude,
+            role,
+            folder: "/w".into(),
+            model: Some("opus".into()),
+            effort: effort_value("균형"),
+            prompt: String::new(),
+            files: vec![],
+            dirs: vec!["/att".into()],
+            link_args: vec![],
+            link_env: vec![],
+            link_paths: vec![],
+            extensions: ext,
+        }
+    }
+
+    fn after<'a>(a: &'a [String], flag: &str) -> &'a str {
+        let i = a.iter().position(|x| x == flag).unwrap();
+        &a[i + 1]
+    }
+
+    #[test]
+    fn read_stage_cannot_write_even_with_skills() {
+        let a = claude_args(&req(Role::Chat, true));
+        assert_eq!(after(&a, "--tools"), "Read,Glob,Grep,Agent,Skill");
+        assert_eq!(after(&a, "--permission-mode"), "dontAsk");
+        assert_eq!(after(&a, "--settings"), r#"{"disableAllHooks":true}"#);
+        assert!(!a.contains(&"--restricted".to_string()));
+        assert_eq!(after(&a, "--effort"), "medium");
+        assert_eq!(after(&a, "--add-dir"), "/att");
+    }
+
+    #[test]
+    fn write_stage_adds_edit_tools_only() {
+        let a = claude_args(&req(Role::Build, true));
+        assert_eq!(
+            after(&a, "--tools"),
+            "Read,Glob,Grep,Agent,Skill,Edit,Write"
+        );
+        assert_eq!(after(&a, "--permission-mode"), "acceptEdits");
+        assert!(!a.iter().any(|x| x.contains("Bash")));
+    }
+
+    #[test]
+    fn skills_off_is_restricted_like_1x() {
+        let a = claude_args(&req(Role::Check, false));
+        assert!(a.contains(&"--restricted".to_string()));
+        assert_eq!(after(&a, "--tools"), "Read,Glob,Grep");
+        assert!(!a.contains(&"--setting-sources".to_string()));
+    }
+
+    #[test]
+    fn codex_sandbox_follows_role() {
+        let mut r = req(Role::Chat, true);
+        r.service = ServiceId::Codex;
+        r.files = vec![("/a.png".into(), true), ("/b.txt".into(), false)];
+        let a = codex_args(&r);
+        assert_eq!(after(&a, "-s"), "read-only");
+        assert_eq!(after(&a, "-i"), "/a.png");
+        assert!(!a.contains(&"/b.txt".to_string()));
+        assert_eq!(a.last().unwrap(), "-");
+        r.role = Role::Care;
+        assert_eq!(after(&codex_args(&r), "-s"), "workspace-write");
+    }
+
+    #[test]
+    fn reads_claude_stream() {
+        let folder = Path::new("/w");
+        let mut seen = vec![];
+        let mut on = |a: Activity| seen.push(a);
+        let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/w/src/a.txt"}},{"type":"tool_use","name":"Skill","input":{"skill":"hello"}},{"type":"tool_use","name":"Agent","input":{"subagent_type":"writer","description":"파일 만들기"}},{"type":"tool_use","name":"mcp__notion__search","input":{}}]}}"#;
+        assert!(claude_line(tool, folder, &mut on).is_none());
+        let done = r#"{"type":"result","is_error":false,"result":"안녕","total_cost_usd":0.5,"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":100},"permission_denials":[{"tool_name":"Read"},{"tool_name":"Read"}]}"#;
+        let r = claude_line(done, folder, &mut on).unwrap().unwrap();
+        assert_eq!(r.text, "안녕");
+        assert_eq!(r.usage.total(), 115);
+        assert_eq!(r.denied, vec!["Read"]);
+        let bad = r#"{"type":"result","is_error":true,"result":"Not logged in"}"#;
+        assert!(claude_line(bad, folder, &mut on).unwrap().is_err());
+        assert_eq!(seen[0], Activity::new("읽기", "src/a.txt"));
+        assert_eq!(seen[1], Activity::new("스킬", "hello"));
+        assert_eq!(seen[2], Activity::new("에이전트", "writer: 파일 만들기"));
+        assert_eq!(seen[3], Activity::new("연결", "notion search"));
+    }
+
+    #[test]
+    fn reads_codex_stream() {
+        let folder = Path::new("/w");
+        let mut seen = vec![];
+        let mut on = |a: Activity| seen.push(a);
+        let (mut answer, mut usage) = (String::new(), Usage::default());
+        for l in [
+            r#"{"type":"item.completed","item":{"type":"file_change","changes":[{"path":"/w/index.html","kind":"add"}]}}"#,
+            r#"{"type":"item.completed","item":{"type":"agent_message","text":"만들었어요"}}"#,
+            r#"{"type":"turn.completed","usage":{"input_tokens":3,"output_tokens":4}}"#,
+        ] {
+            codex_line(l, folder, &mut answer, &mut usage, &mut on);
+        }
+        assert_eq!(answer, "만들었어요");
+        assert_eq!(usage.total(), 7);
+        assert_eq!(seen[0], Activity::new("쓰기", "index.html"));
+    }
+
+    #[test]
+    fn explains_errors_kindly() {
+        assert!(explain("Error: Not logged in").starts_with("로그인이 필요해요"));
+        assert!(explain("model claude-x not found").starts_with("이 계정에서 쓸 수 없는 모델"));
+        assert!(explain("429 Too Many Requests").starts_with("사용량 한도"));
+        assert!(explain("getaddrinfo ENOTFOUND").starts_with("인터넷 연결"));
+        assert!(explain("뭔가 이상해요").starts_with("실행 실패."));
+        assert!(explain(STOPPED).starts_with("중지했어요"));
+    }
+
+    #[test]
+    fn role_names_match_1x_titles() {
+        for r in [
+            Role::Chat,
+            Role::Design,
+            Role::Build,
+            Role::Care,
+            Role::Check,
+        ] {
+            assert_eq!(Role::from_name(r.name()), Some(r));
+        }
+        assert!(Role::Build.writes() && Role::Care.writes() && !Role::Check.writes());
+    }
+}

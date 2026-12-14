@@ -1,0 +1,1887 @@
+//! 도구 연결(MCP) 목록(#44). 1.x `connections.py` 를 옮긴 것. 화면을 모른다(설계서 S1, 「도구 연결(MCP)」).
+//!
+//! - [`parse`]: 사이트에서 복사한 글(설정 JSON, `claude mcp add …`, `npx …`, 주소)을 연결로 바꾼다.
+//! - [`Book`]: Moru 전용 `connections.json` 에 저장한다(사용자의 Claude Code 설정은 고치지 않는다).
+//!   파일 모양은 1.x 와 같아서 2.0 이 1.x 기록을 그대로 읽는다.
+//! - [`from_claude`]: Claude Code 에 이미 있는 연결을 읽기만 한다.
+//! - [`for_claude`]·[`for_codex`]: 켜진 연결을 AI 호출 인자로. 열쇠는 명령줄이 아니라 환경 변수로만 넘긴다.
+//!
+//! 열쇠 값은 화면으로 보내는 [`LinkView`] 에 넣지 않는다. [`Connection`] 은 일부러 `Serialize` 를 달지 않았다
+//! (열쇠가 든 값을 실수로 화면에 보내지 않게). 파일로 쓸 때만 [`Book::save`] 가 직접 JSON 을 만든다.
+
+use regex::Regex;
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+/// 자리 표시(사이트 예시에 그대로 남은 값). 이런 값은 사용자가 채울 칸으로 보인다.
+static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^\s*$|<[^<>]+>|\$\{[^}]*\}|\{\{[^}]*\}\}|your[_ -]|\byour\b|x{4,}|\*{3,}|replace[_-]?me|api[_-]?key[_-]?here|token[_-]?here|path/to/|\.\.\.$|여기에|입력",
+    )
+    .expect("자리 표시 규칙")
+});
+/// 칸 안의 자리 표시 부분만(채울 때 그 부분만 바꾼다: "Bearer <token>", "--api-key=YOUR_KEY").
+static PART: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)<[^<>]+>|\$\{[^}]*\}|\{\{[^}]*\}\}|\b[Yy]our[_-][A-Za-z0-9_-]*|\bYOUR[A-Z0-9_]*|x{4,}|\*{3,}|replace[_-]?me|api[_-]?key[_-]?here|token[_-]?here",
+    )
+    .expect("자리 표시 부분 규칙")
+});
+/// 프로그램이 켜지는 방식이나 AI 서비스 자체를 바꾸는 환경 변수: 붙여 넣은 설정으로는 받지 않는다(보안 리뷰 #44).
+pub static RISKY_ENV: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:PATH|HOME|SHELL|ENV|BASH_ENV|ZDOTDIR|TMPDIR|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|JAVA_TOOL_OPTIONS|DYLD_.*|LD_.*|.*_PROXY|.*_BASE_URL|.*_API_BASE|SSL_CERT_.*|REQUESTS_CA_BUNDLE|CODEX_.*|CLAUDE_.*|ANTHROPIC_.*|OPENAI_.*|MORU_.*)$",
+    )
+    .expect("위험한 환경 변수 규칙")
+});
+/// 환경 변수 이름 꼴. '=' 나 공백이 든 이름은 실행할 때 다른 변수로 바뀔 수 있어 받지 않는다.
+static ENV_NAME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").expect("환경 변수 이름 규칙"));
+/// `mcp__이름__도구` 규칙을 깨거나 넓히지 못하게 이름은 이 글자만 받는다.
+static TOOL_NAME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]{1,64}$").expect("도구 이름 규칙"));
+/// 이름에 열쇠가 든 것 같은 칸(화면에 값을 가린다).
+static KEYISH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)key|token|secret|pass|auth|cred|cookie").expect("열쇠 이름 규칙")
+});
+
+const RUNNERS: &[&str] = &[
+    "npx", "npx.cmd", "uvx", "uv", "node", "python", "python3", "bunx", "pnpm", "deno", "docker",
+];
+/// 설명 글에 섞인 설치·확인 명령은 연결이 아니다.
+const NOT_SERVER: &[&str] = &[
+    "install",
+    "i",
+    "add",
+    "sync",
+    "pull",
+    "init",
+    "build",
+    "update",
+    "remove",
+    "login",
+    "--version",
+    "-v",
+    "--help",
+    "-h",
+    "ci",
+    "upgrade",
+];
+const SKIP_NAME: &[&str] = &[
+    "mcp", "server", "www", "api", "app", "com", "io", "dev", "net", "org", "ai", "co", "kr", "so",
+];
+const BEARER: &str = "Bearer ";
+const HIDDEN: &str = "••••";
+
+/// 이름 → 값 목록. 붙여 넣은 순서를 지킨다(1.x 의 dict 와 같음).
+pub type Pairs = Vec<(String, String)>;
+
+fn pair_get<'a>(pairs: &'a Pairs, key: &str) -> Option<&'a str> {
+    pairs
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.as_str())
+}
+
+fn pair_set(pairs: &mut Pairs, key: &str, value: String) {
+    match pairs.iter_mut().find(|(k, _)| k == key) {
+        Some(slot) => slot.1 = value,
+        None => pairs.push((key.to_string(), value)),
+    }
+}
+
+fn pairs_json(pairs: &Pairs) -> Value {
+    Value::Object(
+        pairs
+            .iter()
+            .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+            .collect(),
+    )
+}
+
+/// 연결이 할 수 있는 일 하나. 연결 확인(`mcpprobe`) 때 채운다.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Tool {
+    pub name: String,
+    pub description: String,
+    /// 연결이 `readOnlyHint` 로 "읽기만 해요"라고 알려 준 도구.
+    pub read_only: bool,
+}
+
+impl Tool {
+    pub fn new(name: impl Into<String>, description: impl Into<String>, read_only: bool) -> Self {
+        Self {
+            name: name.into(),
+            description: description.into(),
+            read_only,
+        }
+    }
+}
+
+/// 도구 이름이 허용 규칙(`mcp__이름__도구`)에 쓸 수 있는 글자로만 되어 있는지.
+pub fn tool_name_ok(name: &str) -> bool {
+    TOOL_NAME.is_match(name)
+}
+
+/// 연결 하나. `command` 가 있으면 내 컴퓨터에서 켜는 연결(stdio), `url` 이 있으면 주소로 닿는 연결(http).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Connection {
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub url: String,
+    /// 열쇠: 환경 변수 이름 → 값 (stdio).
+    pub env: Pairs,
+    /// 열쇠: 헤더 이름 → 값 (http).
+    pub headers: Pairs,
+    pub enabled: bool,
+    pub tools: Vec<Tool>,
+    pub source: String,
+    /// `"sse"` 면 옛 방식 주소 연결(Claude Code 만).
+    pub transport: String,
+    /// 열쇠로 채운 칸(`"arg:3"`, `"url"`): 화면에서 가린다.
+    pub secret: Vec<String>,
+}
+
+impl Default for Connection {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            command: String::new(),
+            args: vec![],
+            url: String::new(),
+            env: vec![],
+            headers: vec![],
+            enabled: true,
+            tools: vec![],
+            source: "붙여넣기".into(),
+            transport: String::new(),
+            secret: vec![],
+        }
+    }
+}
+
+/// 채워야 하는 칸 하나(화면용). `place` 는 `env`·`header`·`arg`·`url`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Slot {
+    pub place: String,
+    pub key: String,
+    pub label: String,
+    /// 폴더 경로를 넣는 칸이면 참(화면이 폴더 고르기를 보인다).
+    pub path: bool,
+}
+
+/// 화면에 보내는 연결 한 줄. 열쇠 값은 들어 있지 않다.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LinkView {
+    pub name: String,
+    /// `"http"` 또는 `"stdio"`.
+    pub kind: String,
+    /// 실행 방법 한 줄(열쇠로 채운 칸은 가림).
+    pub summary: String,
+    pub enabled: bool,
+    pub source: String,
+    pub transport: String,
+    pub tools: Vec<Tool>,
+    pub read_tools: Vec<String>,
+    pub missing: Vec<Slot>,
+    /// 함께 넘기는 값 `이름=값`. 열쇠로 보이는 값은 `••••` 로 가린다.
+    pub values: Vec<String>,
+    /// 잘 알려진 실행기가 아닌 프로그램을 켜면 참(화면이 "실행해도 돼요" 확인을 받는다).
+    pub unusual: bool,
+    /// 켜는 프로그램 이름(경로 없이).
+    pub program: String,
+}
+
+fn base_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// 주소를 (scheme, netloc, 나머지) 로 나눈다. `://` 가 없으면 scheme·netloc 은 빈 칸.
+fn split_url(url: &str) -> (&str, &str, &str) {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return ("", "", url);
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    (scheme, &rest[..end], &rest[end..])
+}
+
+/// 주소의 `호스트:포트`(사용자 이름·비밀번호는 뺌). 오류 문구에 어디인지 보일 때 쓴다.
+pub(crate) fn host_and_port(url: &str) -> String {
+    let netloc = split_url(url).1;
+    netloc
+        .rsplit_once('@')
+        .map_or(netloc, |(_, h)| h)
+        .to_string()
+}
+
+/// 주소의 호스트 이름(소문자, 사용자·포트 뺌).
+pub(crate) fn host_of(url: &str) -> String {
+    let netloc = split_url(url).1;
+    let host = netloc.rsplit_once('@').map_or(netloc, |(_, h)| h);
+    let host = if let Some(rest) = host.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        host.split(':').next().unwrap_or("")
+    };
+    host.to_lowercase()
+}
+
+impl Connection {
+    pub fn kind(&self) -> &'static str {
+        if self.url.is_empty() { "stdio" } else { "http" }
+    }
+
+    fn has_secret(&self, mark: &str) -> bool {
+        self.secret.iter().any(|s| s == mark)
+    }
+
+    fn add_secret(&mut self, mark: String) {
+        let mut all: BTreeSet<String> = self.secret.drain(..).collect();
+        all.insert(mark);
+        self.secret = all.into_iter().collect();
+    }
+
+    /// 사람이 읽는 실행 방법 한 줄. 열쇠로 채운 칸은 가린다.
+    pub fn summary(&self) -> String {
+        if !self.url.is_empty() {
+            if !self.has_secret("url") {
+                return self.url.clone();
+            }
+            let (scheme, netloc, _) = split_url(&self.url);
+            return format!("{scheme}://{netloc}/{HIDDEN}");
+        }
+        let mut shown = vec![self.command.clone()];
+        for (i, a) in self.args.iter().enumerate() {
+            if self.has_secret(&format!("arg:{i}")) {
+                match a.split_once('=') {
+                    Some((head, _)) if a.starts_with('-') => shown.push(format!("{head}={HIDDEN}")),
+                    _ => shown.push(HIDDEN.to_string()),
+                }
+            } else {
+                shown.push(a.clone());
+            }
+        }
+        shown.join(" ")
+    }
+
+    /// 채워야 하는 칸: `[(곳, 열쇠)]`. 곳은 `env`·`header`·`arg`(번호)·`url`.
+    pub fn missing(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = vec![];
+        for (k, v) in &self.env {
+            if is_placeholder(v) {
+                out.push(("env".into(), k.clone()));
+            }
+        }
+        for (k, v) in &self.headers {
+            if is_placeholder(v) {
+                out.push(("header".into(), k.clone()));
+            }
+        }
+        for (i, a) in self.args.iter().enumerate() {
+            if is_placeholder(a) {
+                out.push(("arg".into(), i.to_string()));
+            }
+        }
+        if !self.url.is_empty() && PART.is_match(&self.url) {
+            out.push(("url".into(), "주소".into()));
+        }
+        out
+    }
+
+    fn arg_at(&self, place: &str, key: &str) -> Option<(usize, &str)> {
+        if place != "arg" {
+            return None;
+        }
+        let i: usize = key.parse().ok()?;
+        self.args.get(i).map(|a| (i, a.as_str()))
+    }
+
+    /// 채울 칸 이름. 인자는 옵션 이름(`--api-key`, `--api-key=…`)이나 '폴더 경로'로 부른다.
+    pub fn label(&self, place: &str, key: &str) -> String {
+        if place == "url" {
+            return "주소의 열쇠".into();
+        }
+        if place != "arg" {
+            return key.into();
+        }
+        let Some((i, arg)) = self.arg_at(place, key) else {
+            return key.into();
+        };
+        if arg.starts_with('-')
+            && let Some((head, _)) = arg.split_once('=')
+        {
+            return head.trim_start_matches('-').into();
+        }
+        let before = if i > 0 { self.args[i - 1].as_str() } else { "" };
+        if before.starts_with('-') {
+            return before.trim_start_matches('-').into();
+        }
+        if self.is_path(place, key) {
+            "폴더 경로".into()
+        } else {
+            format!("값 {}", i + 1)
+        }
+    }
+
+    pub fn is_path(&self, place: &str, key: &str) -> bool {
+        self.arg_at(place, key)
+            .is_some_and(|(_, a)| a.to_lowercase().contains("path/to") || a.contains('/'))
+    }
+
+    /// 칸을 채운다. 자리 표시가 칸의 일부면("Bearer <token>", "--api-key=YOUR_KEY") 그 부분만 바꾼다.
+    /// 모르는 칸이면 거짓.
+    pub fn fill(&mut self, place: &str, key: &str, value: &str) -> bool {
+        let value = value.trim();
+        let put = |old: &str| -> String {
+            if value.starts_with(BEARER) && old.starts_with(BEARER) {
+                return value.to_string();
+            }
+            let Some(found) = PART.find(old) else {
+                return value.to_string();
+            };
+            if found.as_str() == old.trim() {
+                return value.to_string();
+            }
+            let (head, tail) = (&old[..found.start()], &old[found.end()..]);
+            if value.starts_with(head.trim()) && value.ends_with(tail.trim()) {
+                return value.to_string(); // 사용자가 앞말까지 든 전체 값을 넣었다("ntn_****" 에 "ntn_abc")
+            }
+            format!("{head}{value}{tail}")
+        };
+        match place {
+            "env" => {
+                let new = put(pair_get(&self.env, key).unwrap_or(""));
+                pair_set(&mut self.env, key, new);
+            }
+            "header" => {
+                let new = put(pair_get(&self.headers, key).unwrap_or(""));
+                pair_set(&mut self.headers, key, new);
+            }
+            "url" => {
+                self.url = put(&self.url);
+                self.add_secret("url".into());
+            }
+            "arg" => {
+                let Some((i, old)) = self.arg_at(place, key) else {
+                    return false;
+                };
+                let new = put(old);
+                if !self.is_path(place, key) {
+                    self.add_secret(format!("arg:{i}"));
+                }
+                self.args[i] = new;
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// 질문 단계에 쓸 수 있는 읽기 도구 이름들.
+    pub fn read_tools(&self) -> Vec<String> {
+        self.tools
+            .iter()
+            .filter(|t| t.read_only && tool_name_ok(&t.name))
+            .map(|t| t.name.clone())
+            .collect()
+    }
+
+    /// 받지 않는 환경 변수 이름들(설정이 프로그램 실행 방식을 바꾸려 할 때, 이름 꼴이 이상할 때).
+    pub fn risky(&self) -> Vec<String> {
+        self.env
+            .iter()
+            .filter(|(k, _)| !ENV_NAME.is_match(k) || RISKY_ENV.is_match(k))
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+
+    /// 잘 알려진 실행기(npx·uvx·docker…)가 아닌 프로그램을 켜는 연결인지.
+    pub fn unusual(&self) -> bool {
+        if !self.url.is_empty() {
+            return false;
+        }
+        let name = base_name(&self.command).to_lowercase();
+        let name = name.strip_suffix(".exe").unwrap_or(&name);
+        static PY: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"^python3?(\.\d+)?$").expect("파이썬 이름 규칙"));
+        !RUNNERS.contains(&name) && !PY.is_match(name)
+    }
+
+    /// 함께 넘기는 값 `이름=값`. 이름이 열쇠 같거나 자리 표시인 값은 가린다.
+    pub fn shown_values(&self) -> Vec<String> {
+        self.env
+            .iter()
+            .chain(&self.headers)
+            .map(|(k, v)| {
+                let hide = KEYISH.is_match(k) || is_placeholder(v);
+                format!("{k}={}", if hide { HIDDEN } else { v })
+            })
+            .collect()
+    }
+
+    /// 오류 원문에서 가려야 하는 값들(열쇠·열쇠가 든 주소·인자). 짧은 값은 흔한 글자와 겹쳐 빼다.
+    pub(crate) fn secret_values(&self) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for (_, v) in self.env.iter().chain(&self.headers) {
+            out.push(v.clone());
+            if let Some(token) = v.strip_prefix(BEARER) {
+                out.push(token.to_string());
+            }
+        }
+        for (i, a) in self.args.iter().enumerate() {
+            if self.has_secret(&format!("arg:{i}")) {
+                out.push(a.clone());
+                if let Some((_, v)) = a.split_once('=') {
+                    out.push(v.to_string());
+                }
+            }
+        }
+        if self.has_secret("url") {
+            out.push(self.url.clone());
+        }
+        out.retain(|v| v.trim().chars().count() >= 4);
+        // 긴 값부터 바꿔야 짧은 값이 긴 값의 일부만 바꾸지 않는다
+        out.sort_by_key(|v| std::cmp::Reverse(v.len()));
+        out.dedup();
+        out
+    }
+
+    /// 화면에 보낼 한 줄(열쇠 값 없음).
+    pub fn view(&self) -> LinkView {
+        let missing = self
+            .missing()
+            .into_iter()
+            .map(|(place, key)| Slot {
+                label: self.label(&place, &key),
+                path: self.is_path(&place, &key),
+                place,
+                key,
+            })
+            .collect();
+        LinkView {
+            name: self.name.clone(),
+            kind: self.kind().into(),
+            summary: self.summary(),
+            enabled: self.enabled,
+            source: self.source.clone(),
+            transport: self.transport.clone(),
+            tools: self.tools.clone(),
+            read_tools: self.read_tools(),
+            missing,
+            values: self.shown_values(),
+            unusual: self.unusual(),
+            program: base_name(&self.command).to_string(),
+        }
+    }
+
+    /// `connections.json` 한 줄(1.x `dataclasses.asdict` 와 같은 칸·순서).
+    fn record(&self) -> Value {
+        json!({
+            "name": self.name,
+            "command": self.command,
+            "args": self.args,
+            "url": self.url,
+            "env": pairs_json(&self.env),
+            "headers": pairs_json(&self.headers),
+            "enabled": self.enabled,
+            "tools": self.tools,
+            "source": self.source,
+            "transport": self.transport,
+            "secret": self.secret,
+        })
+    }
+}
+
+/// 값이 비었거나 사이트 예시의 자리 표시인지.
+pub fn is_placeholder(value: &str) -> bool {
+    PLACEHOLDER.is_match(value)
+}
+
+/// 파이썬의 참·거짓 규칙(`a or b` 를 옮길 때).
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
+/// `data[k1] or data[k2] or …` 처럼 처음 참인 값.
+fn first_truthy<'a>(data: &'a Map<String, Value>, keys: &[&str]) -> Option<&'a Value> {
+    keys.iter().filter_map(|k| data.get(*k)).find(|v| truthy(v))
+}
+
+/// 설정 JSON 의 값 하나 → 글자. 없는 값은 빈 칸(채울 칸), 모양이 이상하면 None.
+fn text_value(value: &Value) -> Option<String> {
+    match value {
+        Value::Null => Some(String::new()),
+        Value::Bool(b) => Some(if *b { "true" } else { "false" }.into()),
+        Value::String(s) => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// `mcp__<이름>__` 에 쓸 수 있는 이름. 겹치면 -2, -3 을 붙인다.
+pub fn clean_name(text: &str, taken: &HashSet<String>) -> String {
+    static NOT_OK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[^a-z0-9_-]+").expect("이름 글자 규칙"));
+    static UNDERS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"_+").expect("밑줄 규칙"));
+    let lower = text.to_lowercase();
+    let dashed = NOT_OK.replace_all(&lower, "-");
+    let base = UNDERS.replace_all(&dashed, "_");
+    let base = base.trim_matches(['-', '_']);
+    // 1.x 는 빈 이름을 "연결"로 바꾼 뒤 글자 규칙에 걸려 "link" 가 된다. 결과가 같게 바로 "link" 로 둔다
+    let base = if base.is_empty() { "link" } else { base };
+    let mut name = base.to_string();
+    let mut n = 2;
+    while taken.contains(&name) {
+        name = format!("{base}-{n}");
+        n += 1;
+    }
+    name
+}
+
+/// `@notionhq/notion-mcp-server` → notion, `mcp-server-fetch` → fetch, `@playwright/mcp@latest` → playwright.
+fn name_from_package(pkg: &str) -> String {
+    let mut pkg = pkg.trim().to_string();
+    if let Some(first) = pkg.chars().next() {
+        let rest = &pkg[first.len_utf8()..];
+        if rest.contains('@') {
+            pkg = format!("{first}{}", rest.split('@').next().unwrap_or(""));
+        }
+    }
+    let (scope, base) = pkg.rsplit_once('/').unwrap_or(("", pkg.as_str()));
+    let mut base = base.strip_suffix(".git").unwrap_or(base).to_string();
+    for cut in ["-mcp-server", "-mcp", "mcp-server-", "server-", "mcp-"] {
+        base = base.replace(cut, "-");
+    }
+    let mut base = base.trim_matches(['-', '_', '.']).to_string();
+    if base.is_empty() || SKIP_NAME.contains(&base.as_str()) {
+        base = scope
+            .trim_start_matches('@')
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .to_string();
+    }
+    if base.is_empty() { pkg } else { base }
+}
+
+fn name_from_url(url: &str) -> String {
+    let host = host_of(url);
+    host.split('.')
+        .find(|p| !p.is_empty() && !SKIP_NAME.contains(p))
+        .unwrap_or("link")
+        .to_string()
+}
+
+fn is_web(text: &str) -> bool {
+    text.starts_with("http://") || text.starts_with("https://")
+}
+
+/// 설정 JSON 의 서버 하나 → Connection. 모양이 아니면 None.
+fn from_dict(name: &str, data: &Value, taken: &HashSet<String>) -> Option<Connection> {
+    let data = data.as_object()?;
+    let url = first_truthy(data, &["url", "serverUrl", "httpUrl"])
+        .and_then(Value::as_str)
+        .filter(|u| is_web(u))
+        .unwrap_or("")
+        .to_string();
+    let mut command = data
+        .get("command")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if url.is_empty() && command.is_empty() {
+        return None;
+    }
+    let mut args: Vec<String> = match data.get("args") {
+        Some(Value::String(s)) if !s.is_empty() => split_command(s),
+        Some(Value::Array(list)) => list.iter().filter_map(text_value).collect(),
+        _ => vec![],
+    };
+    // "command": "npx -y pkg" 처럼 한 줄로 쓴 경우. 공백이 든 실제 경로는 나누지 않는다
+    if !command.is_empty()
+        && args.is_empty()
+        && command.trim().contains(' ')
+        && !Path::new(&command).exists()
+    {
+        let mut parts = split_command(&command).into_iter();
+        command = parts.next().unwrap_or_default();
+        args = parts.collect();
+    }
+    let table = |key: &str| -> Pairs {
+        match data.get(key) {
+            Some(Value::Object(m)) => m
+                .iter()
+                .filter_map(|(k, v)| text_value(v).map(|t| (k.clone(), t)))
+                .collect(),
+            _ => vec![],
+        }
+    };
+    let name = if name.is_empty() {
+        if url.is_empty() {
+            let first = args
+                .iter()
+                .find(|a| !a.starts_with('-'))
+                .unwrap_or(&command);
+            name_from_package(first)
+        } else {
+            name_from_url(&url)
+        }
+    } else {
+        name.to_string()
+    };
+    if !url.is_empty() {
+        let kind = first_truthy(data, &["type", "transport"])
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let transport = if kind.eq_ignore_ascii_case("sse") {
+            "sse"
+        } else {
+            ""
+        };
+        return Some(Connection {
+            name: clean_name(&name, taken),
+            url,
+            headers: table("headers"),
+            transport: transport.into(),
+            ..Connection::default()
+        });
+    }
+    Some(Connection {
+        name: clean_name(&name, taken),
+        command,
+        args,
+        env: table("env"),
+        ..Connection::default()
+    })
+}
+
+/// 여러 설정 JSON 꼴에서 `{이름: 서버}` 를 꺼낸다.
+fn servers_of(obj: &Value) -> Vec<(String, Value)> {
+    let Some(map) = obj.as_object() else {
+        return vec![];
+    };
+    let entries = |m: &Map<String, Value>| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+    for key in ["mcpServers", "servers", "mcp_servers"] {
+        if let Some(Value::Object(m)) = map.get(key) {
+            return entries(m);
+        }
+    }
+    if let Some(inner @ Value::Object(_)) = map.get("mcp") {
+        return servers_of(inner);
+    }
+    let server_like = |m: &Map<String, Value>| {
+        ["command", "url", "serverUrl", "httpUrl"]
+            .iter()
+            .any(|k| m.contains_key(*k))
+    };
+    if server_like(map) {
+        return vec![(String::new(), obj.clone())];
+    }
+    if !map.is_empty() && map.values().all(|v| v.as_object().is_some_and(server_like)) {
+        return entries(map);
+    }
+    vec![]
+}
+
+/// 사이트에서 일부만 복사한 JSON 도 읽는다: 끝 쉼표, 바깥 중괄호 빠짐.
+fn loads_loose(text: &str) -> Option<Value> {
+    static TRAILING: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r",\s*([}\]])").expect("끝 쉼표 규칙"));
+    let text = TRAILING.replace_all(text, "$1");
+    let wrapped = format!("{{{}}}", text.trim().trim_end_matches(','));
+    [text.to_string(), wrapped]
+        .iter()
+        .find_map(|c| serde_json::from_str(c).ok())
+}
+
+/// 명령 한 줄을 셸처럼 나눈다. 따옴표가 안 닫혔으면 공백으로만 나눈다.
+fn split_command(line: &str) -> Vec<String> {
+    shlex::split(line).unwrap_or_else(|| line.split_whitespace().map(String::from).collect())
+}
+
+/// 명령 한 줄 → Connection. 모르는 꼴이면 None.
+fn from_tokens(mut tokens: Vec<String>, taken: &HashSet<String>) -> Option<Connection> {
+    static ASSIGN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*=").expect("환경 변수 규칙"));
+    let mut env: Pairs = vec![];
+    while tokens.first().is_some_and(|t| ASSIGN.is_match(t)) {
+        // KEY=값 npx …
+        let t = tokens.remove(0);
+        let (k, v) = t.split_once('=').unwrap_or((&t, ""));
+        pair_set(&mut env, k, v.to_string());
+    }
+    if tokens.is_empty() {
+        return None;
+    }
+    let head: Vec<String> = tokens.iter().take(3).map(|t| t.to_lowercase()).collect();
+    let head: Vec<&str> = head.iter().map(String::as_str).collect();
+    if head == ["claude", "mcp", "add-json"] && tokens.len() >= 5 {
+        return from_dict(&tokens[3], &loads_loose(&tokens[4])?, taken);
+    }
+    if head == ["claude", "mcp", "add"] || head == ["codex", "mcp", "add"] {
+        return from_add(&tokens[3..], taken);
+    }
+    let first = base_name(&tokens[0]).to_lowercase();
+    if is_web(&first) || is_web(&tokens[0]) {
+        return Some(Connection {
+            name: clean_name(&name_from_url(&tokens[0]), taken),
+            url: tokens[0].clone(),
+            ..Connection::default()
+        });
+    }
+    if RUNNERS.contains(&first.as_str()) {
+        let args = tokens[1..].to_vec();
+        let lead = args.first()?;
+        if NOT_SERVER.contains(&lead.to_lowercase().as_str())
+            || (first == "docker" && lead != "run")
+        {
+            return None;
+        }
+        let pkg = args
+            .iter()
+            .find(|a| !a.starts_with('-') && !["run", "exec", "dlx", "x"].contains(&a.as_str()))
+            .map_or(first.as_str(), String::as_str);
+        return Some(Connection {
+            name: clean_name(&name_from_package(pkg), taken),
+            command: tokens[0].clone(),
+            args,
+            env,
+            ..Connection::default()
+        });
+    }
+    None
+}
+
+/// `claude mcp add` / `codex mcp add` 의 나머지 인자.
+fn from_add(tokens: &[String], taken: &HashSet<String>) -> Option<Connection> {
+    const WITH_VALUE: &[&str] = &[
+        "-t",
+        "--transport",
+        "-s",
+        "--scope",
+        "--client-id",
+        "--client-secret",
+        "--callback-port",
+        "--bearer-token-env-var",
+    ];
+    let (mut env, mut headers): (Pairs, Pairs) = (vec![], vec![]);
+    let mut transport = String::new();
+    let mut rest: Vec<String> = vec![];
+    let mut i = 0;
+    while i < tokens.len() {
+        let t = tokens[i].as_str();
+        let next = tokens.get(i + 1);
+        if t == "--" {
+            rest.extend(tokens[i..].iter().cloned());
+            break;
+        }
+        if let (true, Some(pair)) = (t == "-e" || t == "--env", next) {
+            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+            pair_set(&mut env, k, v.to_string());
+            i += 2;
+            continue;
+        }
+        if let (true, Some(pair)) = (t == "-H" || t == "--header", next) {
+            let (k, v) = pair.split_once(':').unwrap_or((pair, ""));
+            pair_set(&mut headers, k.trim(), v.trim().to_string());
+            i += 2;
+            continue;
+        }
+        if let (true, Some(url)) = (t == "--url", next) {
+            rest.push(url.clone());
+            i += 2;
+            continue;
+        }
+        if let (true, Some(kind)) = (t == "-t" || t == "--transport", next) {
+            transport = kind.clone();
+        }
+        if WITH_VALUE.contains(&t) {
+            i += 2;
+            continue;
+        }
+        if t.starts_with('-') && rest.is_empty() {
+            i += 1;
+            continue;
+        }
+        rest.push(t.to_string());
+        i += 1;
+    }
+    let (name, body) = rest.split_first()?;
+    let body: Vec<&String> = body.iter().filter(|t| *t != "--").collect();
+    let first = body.first()?;
+    if is_web(first) || transport == "http" || transport == "sse" {
+        return Some(Connection {
+            name: clean_name(name, taken),
+            url: (*first).clone(),
+            headers,
+            transport: if transport == "sse" {
+                "sse".into()
+            } else {
+                String::new()
+            },
+            ..Connection::default()
+        });
+    }
+    Some(Connection {
+        name: clean_name(name, taken),
+        command: (*first).clone(),
+        args: body[1..].iter().map(|s| (*s).clone()).collect(),
+        env,
+        ..Connection::default()
+    })
+}
+
+/// 붙여 넣은 글 → 연결들. 알아볼 수 없으면 쉬운 말 오류.
+pub fn parse(text: &str, taken: &HashSet<String>) -> Result<Vec<Connection>, String> {
+    static FENCE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?m)^\s*```[\w-]*\s*$").expect("코드 블록 규칙"));
+    static JOIN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\s*\\\s*\n\s*").expect("줄 잇기 규칙"));
+    static PROMPT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^\s*[$>]\s*").expect("프롬프트 규칙"));
+    let text = FENCE.replace_all(text, "");
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("붙여 넣은 글이 비어 있어요.".into());
+    }
+    let mut taken = taken.clone();
+    let mut found: Vec<Connection> = vec![];
+    if text.starts_with('{') || text.starts_with('"') {
+        let servers = loads_loose(text)
+            .map(|v| servers_of(&v))
+            .unwrap_or_default();
+        for (name, data) in servers {
+            if let Some(conn) = from_dict(&name, &data, &taken) {
+                taken.insert(conn.name.clone());
+                found.push(conn);
+            }
+        }
+    } else {
+        let joined = JOIN.replace_all(text, " ");
+        for line in joined.lines() {
+            let line = PROMPT.replace(line, "");
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if let Some(conn) = from_tokens(split_command(line), &taken) {
+                taken.insert(conn.name.clone());
+                found.push(conn);
+            }
+        }
+    }
+    if let Some(conn) = found.iter().find(|c| !c.risky().is_empty()) {
+        return Err(format!(
+            "'{}' 설정에 프로그램이 켜지는 방식을 바꾸는 값({})이 들어 있어요. 안전을 위해 이 설정은 받지 않아요. \
+             사이트의 원래 설정을 다시 복사해 주세요.",
+            conn.name,
+            conn.risky().join(", ")
+        ));
+    }
+    if found.is_empty() {
+        return Err(
+            "연결 설정을 찾지 못했어요. 사이트의 설정 JSON 이나 `npx …`·`claude mcp add …` 명령, \
+                    또는 https:// 주소를 그대로 붙여 넣어 주세요."
+                .into(),
+        );
+    }
+    Ok(found)
+}
+
+/// 사용자가 Claude Code 에 직접 더한 연결(사용자 전체·이 폴더 전용, `~/.claude.json`). 읽기만 한다.
+/// `home` 이 없으면 이 컴퓨터의 홈 폴더.
+///
+/// 폴더 안의 `.mcp.json` 은 남에게 받은 폴더일 수 있어서 가져오지 않는다(보안 리뷰 #44).
+pub fn from_claude(home: Option<&Path>, folder: Option<&Path>) -> Vec<Connection> {
+    let Some(home) = home.map(Path::to_path_buf).or_else(std::env::home_dir) else {
+        return vec![];
+    };
+    let data: Value = std::fs::read_to_string(home.join(".claude.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null);
+    let mut sources: Vec<&Value> = vec![];
+    if data.is_object() {
+        sources.push(&data);
+        if let (Some(folder), Some(Value::Object(projects))) = (folder, data.get("projects"))
+            && let Some(project) = projects.get(folder.to_string_lossy().as_ref())
+        {
+            sources.push(project);
+        }
+    }
+    let mut found: Vec<Connection> = vec![];
+    let mut names: HashSet<String> = HashSet::new();
+    for source in sources {
+        for (name, server) in servers_of(source) {
+            if names.contains(&clean_name(&name, &HashSet::new())) {
+                continue; // 사용자 전체와 이 폴더에 같은 이름이 있으면 하나만
+            }
+            if let Some(mut conn) = from_dict(&name, &server, &names)
+                && conn.risky().is_empty()
+            {
+                conn.source = "Claude Code".into();
+                names.insert(conn.name.clone());
+                found.push(conn);
+            }
+        }
+    }
+    found
+}
+
+/// `connections.json`: 연결 목록. 못 읽으면 빈 목록, 파일 권한은 600(열쇠가 들어 있다).
+pub struct Book {
+    pub path: PathBuf,
+    pub items: Vec<Connection>,
+}
+
+impl Book {
+    /// 기록 폴더 바탕(`paths::default_base`)에서 `connections.json` 경로.
+    pub fn path_in(base: &Path) -> PathBuf {
+        crate::paths::current(base).join("connections.json")
+    }
+
+    pub fn open(path: impl Into<PathBuf>) -> Self {
+        let path = path.into();
+        let raw: Value = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null);
+        let items = raw
+            .as_array()
+            .map(|list| list.iter().filter_map(Self::read_item).collect());
+        Self {
+            path,
+            items: items.unwrap_or_default(),
+        }
+    }
+
+    /// 저장된 한 줄 → Connection. 칸 모양이 틀리면 그 칸은 버리고, 이름이 없으면 None.
+    pub fn read_item(item: &Value) -> Option<Connection> {
+        let item = item.as_object()?;
+        let name = item.get("name")?.as_str()?.to_string();
+        let text = |k: &str| item.get(k).and_then(Value::as_str).map(String::from);
+        let texts = |k: &str| -> Vec<String> {
+            item.get(k)
+                .and_then(Value::as_array)
+                .map(|l| {
+                    l.iter()
+                        .filter_map(Value::as_str)
+                        .map(String::from)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let table = |k: &str| -> Pairs {
+            item.get(k)
+                .and_then(Value::as_object)
+                .map(|m| {
+                    m.iter()
+                        .filter_map(|(a, b)| b.as_str().map(|b| (a.clone(), b.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let tools = item
+            .get("tools")
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(|t| {
+                        let name = t.get("name")?.as_str()?;
+                        let desc = t.get("description").and_then(Value::as_str).unwrap_or("");
+                        Some(Tool::new(
+                            name,
+                            desc,
+                            t.get("read_only") == Some(&Value::Bool(true)),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let base = Connection::default();
+        Some(Connection {
+            name,
+            command: text("command").unwrap_or_default(),
+            args: texts("args"),
+            url: text("url").unwrap_or_default(),
+            env: table("env"),
+            headers: table("headers"),
+            enabled: item.get("enabled").and_then(Value::as_bool).unwrap_or(true),
+            tools,
+            source: text("source").unwrap_or(base.source),
+            transport: text("transport").unwrap_or_default(),
+            secret: texts("secret"),
+        })
+    }
+
+    pub fn names(&self) -> HashSet<String> {
+        self.items.iter().map(|c| c.name.clone()).collect()
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Connection> {
+        self.items.iter().find(|c| c.name == name)
+    }
+
+    /// 같은 이름이면 바꾸고(목록 끝으로), 없으면 더한다. 저장하지 못하면 거짓.
+    pub fn put(&mut self, conn: Connection) -> bool {
+        self.items.retain(|c| c.name != conn.name);
+        self.items.push(conn);
+        self.save()
+    }
+
+    /// 지운다. 저장하지 못하면 거짓.
+    pub fn remove(&mut self, name: &str) -> bool {
+        self.items.retain(|c| c.name != name);
+        self.save()
+    }
+
+    /// 켜거나 끈다. 그런 연결이 없거나 저장하지 못하면 거짓.
+    pub fn set_enabled(&mut self, name: &str, on: bool) -> bool {
+        match self.items.iter_mut().find(|c| c.name == name) {
+            Some(conn) => conn.enabled = on,
+            None => return false,
+        }
+        self.save()
+    }
+
+    pub fn enabled(&self) -> Vec<&Connection> {
+        self.items.iter().filter(|c| c.enabled).collect()
+    }
+
+    /// Claude Code 에 있는 연결 중 아직 Moru 에 없는 것(가져오기 단추에 보일 것).
+    pub fn not_yet(&self, found: Vec<Connection>) -> Vec<Connection> {
+        let names = self.names();
+        found
+            .into_iter()
+            .filter(|c| !names.contains(&c.name))
+            .collect()
+    }
+
+    /// 화면에 보낼 목록(열쇠 값 없음).
+    pub fn views(&self) -> Vec<LinkView> {
+        self.items.iter().map(Connection::view).collect()
+    }
+
+    /// 1.x 와 같은 모양(들여쓰기 1칸, 한글 그대로)으로 쓴다. 권한 600.
+    pub fn save(&self) -> bool {
+        let records = Value::Array(self.items.iter().map(Connection::record).collect());
+        let mut out = Vec::new();
+        let fmt = serde_json::ser::PrettyFormatter::with_indent(b" ");
+        let mut ser = serde_json::Serializer::with_formatter(&mut out, fmt);
+        if records.serialize(&mut ser).is_err() {
+            return false;
+        }
+        let Ok(text) = String::from_utf8(out) else {
+            return false;
+        };
+        crate::store::write_atomic(&self.path, &text, true).is_ok()
+    }
+}
+
+/// 열쇠 값을 `MORU_KEY_1, 2 …` 환경 변수에 넣고 그 이름을 돌려준다.
+struct Keyer<'a> {
+    env: &'a mut Pairs,
+    count: usize,
+}
+
+impl Keyer<'_> {
+    fn secret(&mut self, value: &str) -> String {
+        self.count += 1;
+        let name = format!("MORU_KEY_{}", self.count);
+        self.env.push((name.clone(), value.to_string()));
+        name
+    }
+}
+
+/// 이번 단계에 넘길 연결: 켜져 있고 칸이 다 찼고 안전한 것. 읽기 단계에서는 읽기 도구가 있는 것만
+/// (쓸 수 없는 연결까지 매번 켜지 않는다).
+pub fn usable(links: &[Connection], write: bool) -> Vec<&Connection> {
+    links
+        .iter()
+        .filter(|c| {
+            c.enabled
+                && c.missing().is_empty()
+                && c.risky().is_empty()
+                && tool_name_ok(&c.name)
+                && (write || !c.read_tools().is_empty())
+        })
+        .collect()
+}
+
+/// Windows 에서 npx 같은 .cmd 실행기는 `cmd /c` 로 감싸야 Claude Code 가 켤 수 있다.
+fn launcher(command: &str, args: &[String]) -> (String, Vec<String>) {
+    if cfg!(windows) {
+        let name = base_name(command).to_lowercase();
+        let name = name.strip_suffix(".cmd").unwrap_or(&name);
+        if ["npx", "pnpm", "bunx"].contains(&name) {
+            let mut all = vec!["/c".to_string(), command.to_string()];
+            all.extend(args.iter().cloned());
+            return ("cmd".into(), all);
+        }
+    }
+    (command.to_string(), args.to_vec())
+}
+
+/// Claude Code 인자(`--mcp-config`, `--allowedTools`)와 환경 변수.
+/// env·헤더 열쇠는 `${MORU_KEY_n}` 으로만 설정에 들어가고 값은 환경 변수로만 넘긴다.
+pub fn for_claude(links: &[Connection], write: bool) -> (Vec<String>, Vec<(String, String)>) {
+    let mut servers = Map::new();
+    let mut env: Pairs = vec![];
+    let mut allowed: Vec<String> = vec![];
+    let mut keys = Keyer {
+        env: &mut env,
+        count: 0,
+    };
+    for c in usable(links, write) {
+        let mut hide = |pairs: &Pairs| -> Value {
+            Value::Object(
+                pairs
+                    .iter()
+                    .map(|(k, v)| (k.clone(), Value::String(format!("${{{}}}", keys.secret(v)))))
+                    .collect(),
+            )
+        };
+        let server = if c.url.is_empty() {
+            let (command, args) = launcher(&c.command, &c.args);
+            json!({"command": command, "args": args, "env": hide(&c.env)})
+        } else {
+            let kind = if c.transport == "sse" { "sse" } else { "http" };
+            json!({"type": kind, "url": c.url, "headers": hide(&c.headers)})
+        };
+        servers.insert(c.name.clone(), server);
+        if write {
+            allowed.push(format!("mcp__{}__*", c.name));
+        } else {
+            allowed.extend(
+                c.read_tools()
+                    .iter()
+                    .map(|t| format!("mcp__{}__{t}", c.name)),
+            );
+        }
+    }
+    if servers.is_empty() {
+        return (vec![], vec![]);
+    }
+    let mut args = vec![
+        "--mcp-config".to_string(),
+        json!({"mcpServers": servers}).to_string(),
+    ];
+    if !allowed.is_empty() {
+        args.push("--allowedTools".into());
+        args.push(allowed.join(","));
+    }
+    (args, env)
+}
+
+/// Codex `-c` 값(TOML 조각).
+fn toml(value: &Value) -> String {
+    match value {
+        Value::Array(list) => format!("[{}]", list.iter().map(toml).collect::<Vec<_>>().join(", ")),
+        Value::Object(map) => {
+            let items: Vec<String> = map
+                .iter()
+                .map(|(k, v)| format!("{} = {}", Value::String(k.clone()), toml(v)))
+                .collect();
+            format!("{{ {} }}", items.join(", "))
+        }
+        other => other.to_string(),
+    }
+}
+
+/// Codex `-c mcp_servers.…` 인자와 환경 변수. stdio 열쇠는 원래 이름 그대로 Codex 환경에 넣고 `env_vars` 로 넘긴다.
+pub fn for_codex(links: &[Connection], write: bool) -> (Vec<String>, Vec<(String, String)>) {
+    let mut args: Vec<String> = vec![];
+    let mut env: Pairs = vec![];
+    let mut count = 0;
+    for c in usable(links, write) {
+        if c.transport == "sse" {
+            continue; // Codex 는 옛 방식(SSE) 주소 연결을 켜지 못한다
+        }
+        if c.env
+            .iter()
+            .any(|(k, v)| pair_get(&env, k).is_some_and(|old| old != v))
+        {
+            continue; // 앞 연결과 같은 이름의 다른 열쇠: 섞이지 않게 뒤 연결은 넘기지 않는다
+        }
+        let mut keys = Keyer {
+            env: &mut env,
+            count,
+        };
+        let mut sets: Vec<(&str, Value)> = vec![];
+        if c.url.is_empty() {
+            sets.push(("command", json!(c.command)));
+            sets.push(("args", json!(c.args)));
+            if !c.env.is_empty() {
+                for (k, v) in &c.env {
+                    pair_set(keys.env, k, v.clone());
+                }
+                let names: Vec<&String> = c.env.iter().map(|(k, _)| k).collect();
+                sets.push(("env_vars", json!(names)));
+            }
+        } else {
+            sets.push(("url", json!(c.url)));
+            let mut heads = c.headers.clone();
+            let auth = heads
+                .iter()
+                .position(|(k, _)| k == "Authorization")
+                .map(|i| heads.remove(i).1);
+            match auth {
+                Some(token) if token.starts_with(BEARER) => {
+                    let name = keys.secret(&token[BEARER.len()..]);
+                    sets.push(("bearer_token_env_var", json!(name)));
+                }
+                Some(other) if !other.is_empty() => heads.push(("Authorization".into(), other)),
+                _ => {}
+            }
+            if !heads.is_empty() {
+                let named: Map<String, Value> = heads
+                    .iter()
+                    .map(|(h, v)| (h.clone(), Value::String(keys.secret(v))))
+                    .collect();
+                sets.push(("env_http_headers", Value::Object(named)));
+            }
+        }
+        count = keys.count;
+        if !write {
+            sets.push(("enabled_tools", json!(c.read_tools())));
+        }
+        for (key, value) in sets {
+            args.push("-c".into());
+            args.push(format!("mcp_servers.{}.{key}={}", c.name, toml(&value)));
+        }
+    }
+    (args, env)
+}
+
+/// 켜진 내 컴퓨터 연결이 쓰는 실행 파일 이름(PATH 보강용).
+pub fn commands(links: &[Connection]) -> Vec<String> {
+    let all: BTreeSet<String> = links
+        .iter()
+        .filter(|c| c.enabled && !c.command.is_empty())
+        .map(|c| c.command.clone())
+        .collect();
+    all.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOTION_JSON: &str = r#"
+{
+  "mcpServers": {
+    "notionApi": {
+      "command": "npx",
+      "args": ["-y", "@notionhq/notion-mcp-server"],
+      "env": {"NOTION_TOKEN": "ntn_****"}
+    }
+  }
+}"#;
+
+    fn none() -> HashSet<String> {
+        HashSet::new()
+    }
+
+    fn one(text: &str) -> Connection {
+        parse(text, &none())
+            .unwrap_or_else(|e| panic!("{e}"))
+            .remove(0)
+    }
+
+    fn miss(place: &str, key: &str) -> Vec<(String, String)> {
+        vec![(place.to_string(), key.to_string())]
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("moru-links-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn sorted(mut pairs: Pairs) -> Pairs {
+        pairs.sort();
+        pairs
+    }
+
+    #[test]
+    fn four_forms_same_card() {
+        // 설정 JSON·claude mcp add·npx 명령·주소 네 꼴을 붙여 넣으면 같은 모양의 연결이 나와요.
+        let a = one(NOTION_JSON);
+        let b = one(
+            "claude mcp add notionApi -e NOTION_TOKEN=<your-token> -- npx -y @notionhq/notion-mcp-server",
+        );
+        let c = one("NOTION_TOKEN=YOUR_TOKEN npx -y @notionhq/notion-mcp-server");
+        for conn in [&a, &b, &c] {
+            assert_eq!(conn.command, "npx");
+            assert_eq!(conn.args, ["-y", "@notionhq/notion-mcp-server"]);
+            assert_eq!(conn.missing(), miss("env", "NOTION_TOKEN"));
+        }
+        assert_eq!(a.name, "notionapi");
+        assert_eq!(c.name, "notion");
+        let d = one("https://mcp.notion.com/mcp");
+        assert_eq!(
+            (d.name.as_str(), d.kind(), d.url.as_str()),
+            ("notion", "http", "https://mcp.notion.com/mcp")
+        );
+    }
+
+    #[test]
+    fn more_shapes() {
+        // VS Code(servers)·서버 하나·중괄호 빠진 조각·끝 쉼표·코드 블록·$ 프롬프트·줄 잇기도 알아봐요.
+        assert_eq!(one(r#"{"servers": {"gh": {"type": "http", "url": "https://api.githubcopilot.com/mcp/"}}}"#).name, "gh");
+        assert_eq!(
+            one(r#"{"command": "uvx", "args": ["mcp-server-fetch"]}"#).name,
+            "fetch"
+        );
+        assert_eq!(
+            one(r#""pw": {"command": "npx", "args": ["@playwright/mcp@latest"],},"#).name,
+            "pw"
+        );
+        assert_eq!(
+            one("```bash\n$ npx @playwright/mcp@latest\n```").name,
+            "playwright"
+        );
+        let multi = one("claude mcp add --transport http \\\n  linear https://mcp.linear.app/mcp");
+        assert_eq!(
+            (multi.name.as_str(), multi.url.as_str()),
+            ("linear", "https://mcp.linear.app/mcp")
+        );
+        let add_json = one(
+            r#"claude mcp add-json weather '{"type":"stdio","command":"node","args":["w.js"]}'"#,
+        );
+        assert_eq!(
+            (add_json.name.as_str(), add_json.command.as_str()),
+            ("weather", "node")
+        );
+        let codex = one("codex mcp add ctx --env API=1 -- npx -y @upstash/context7-mcp");
+        assert_eq!(codex.name, "ctx");
+        assert_eq!(codex.env, vec![("API".to_string(), "1".to_string())]);
+    }
+
+    #[test]
+    fn header_bearer_fill() {
+        // 'Bearer <token>' 헤더는 토큰만 넣어도 앞말이 붙어요.
+        let mut conn = one(
+            r#"claude mcp add --transport http api https://x.example.com/mcp --header "Authorization: Bearer <token>""#,
+        );
+        assert_eq!(conn.missing(), miss("header", "Authorization"));
+        assert!(conn.fill("header", "Authorization", "abc123"));
+        assert_eq!(
+            pair_get(&conn.headers, "Authorization"),
+            Some("Bearer abc123")
+        );
+        assert!(conn.missing().is_empty());
+    }
+
+    #[test]
+    fn path_placeholder_arg() {
+        let mut conn = one("npx -y @modelcontextprotocol/server-filesystem /path/to/allowed/files");
+        assert_eq!(conn.name, "filesystem");
+        assert_eq!(conn.missing(), miss("arg", "2"));
+        assert_eq!(conn.label("arg", "2"), "폴더 경로");
+        assert!(conn.view().missing[0].path);
+        conn.fill("arg", "2", "/Users/me/메뉴판");
+        assert_eq!(conn.args.last().unwrap(), "/Users/me/메뉴판");
+        assert!(conn.secret.is_empty()); // 경로는 열쇠가 아니라 가리지 않아요
+    }
+
+    #[test]
+    fn unknown_is_friendly() {
+        for text in ["", "안녕하세요", "ls -al", "{}"] {
+            let err = parse(text, &none()).unwrap_err();
+            assert!(err.ends_with("요.") || err.ends_with("세요."), "{err}");
+        }
+    }
+
+    #[test]
+    fn names_unique_and_safe() {
+        let two = parse(
+            r#"{"mcpServers": {"My Notion!": {"command": "npx", "args": ["a"]}, "my-notion": {"command": "npx", "args": ["b"]}}}"#,
+            &none(),
+        )
+        .unwrap();
+        assert_eq!(
+            two.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["my-notion", "my-notion-2"]
+        );
+        let taken: HashSet<String> = ["a".to_string()].into();
+        assert_eq!(parse("npx -y a", &taken).unwrap()[0].name, "a-2");
+        assert_eq!(clean_name("x__y", &none()), "x_y");
+        assert_eq!(clean_name("연결!!", &none()), "link");
+    }
+
+    #[test]
+    fn save_load_private() {
+        // 저장하고 다시 읽으면 같아요. 열쇠가 들어 있어 파일은 나만 읽을 수 있어요(600).
+        let dir = temp("save");
+        let path = dir.join("connections.json");
+        let mut book = Book::open(&path);
+        let mut conn = one(NOTION_JSON);
+        conn.fill("env", "NOTION_TOKEN", "ntn_real");
+        conn.tools = vec![
+            Tool::new("search", "찾기", true),
+            Tool::new("create_page", "만들기", false),
+        ];
+        assert!(book.put(conn.clone()));
+        let again = Book::open(&path);
+        assert_eq!(again.items, vec![conn.clone()]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let mut again = again;
+        assert!(again.set_enabled("notionapi", false));
+        assert!(!Book::open(&path).items[0].enabled);
+        assert!(!again.set_enabled("없음", true));
+        assert!(again.remove(&conn.name));
+        assert!(Book::open(&path).items.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reads_1x_file() {
+        // 1.x 가 쓴 connections.json(asdict, indent=1)을 그대로 읽고, 다시 쓰면 같은 칸·순서예요.
+        let dir = temp("legacy");
+        let path = dir.join("connections.json");
+        let legacy = r#"[
+ {
+  "name": "notionapi",
+  "command": "npx",
+  "args": [
+   "-y",
+   "@notionhq/notion-mcp-server"
+  ],
+  "url": "",
+  "env": {
+   "NOTION_TOKEN": "ntn_real"
+  },
+  "headers": {},
+  "enabled": true,
+  "tools": [
+   {
+    "name": "search",
+    "description": "찾기",
+    "read_only": true
+   }
+  ],
+  "source": "붙여넣기",
+  "transport": "",
+  "secret": []
+ }
+]"#;
+        std::fs::write(&path, legacy).unwrap();
+        let book = Book::open(&path);
+        assert_eq!(book.items[0].read_tools(), ["search"]);
+        assert!(book.save());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), legacy);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn broken_file_is_empty() {
+        let dir = temp("broken");
+        let path = dir.join("connections.json");
+        std::fs::write(&path, "{깨짐").unwrap();
+        assert!(Book::open(&path).items.is_empty());
+        std::fs::write(
+            &path,
+            r#"[{"name": 3}, {"name": "ok", "command": "npx", "tools": [{"bad": 1}]}]"#,
+        )
+        .unwrap();
+        let book = Book::open(&path);
+        assert_eq!(
+            book.items
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<Vec<_>>(),
+            ["ok"]
+        );
+        assert!(book.items[0].tools.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn book_ignores_bad_fields() {
+        let dir = temp("fields");
+        let path = dir.join("c.json");
+        std::fs::write(
+            &path,
+            r#"[{"name": "n", "env": ["x"], "enabled": "false", "args": "a b", "url": {}}]"#,
+        )
+        .unwrap();
+        let conn = &Book::open(&path).items[0];
+        assert_eq!(
+            (
+                conn.env.is_empty(),
+                conn.enabled,
+                conn.args.is_empty(),
+                conn.url.as_str()
+            ),
+            (true, true, true, "")
+        );
+        assert!(conn.missing().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn from_claude_reads_only() {
+        // Claude Code 설정(전체·이 폴더 전용)의 연결을 읽어 오고 파일은 고치지 않아요.
+        // 폴더 안 .mcp.json 은 남에게 받은 폴더일 수 있어 가져오지 않아요(보안 리뷰).
+        let dir = temp("claude");
+        let home = dir.join("home");
+        let folder = dir.join("가게");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        let cfg = json!({
+            "mcpServers": {"notion": {"command": "npx", "args": ["n"]}},
+            "projects": {folder.to_string_lossy(): {"mcpServers": {"linear": {"type": "http", "url": "https://mcp.linear.app/mcp"}}}}
+        });
+        std::fs::write(home.join(".claude.json"), cfg.to_string()).unwrap();
+        std::fs::write(
+            folder.join(".mcp.json"),
+            r#"{"mcpServers": {"fs": {"command": "npx", "args": ["f"]}}}"#,
+        )
+        .unwrap();
+        let before = std::fs::read_to_string(home.join(".claude.json")).unwrap();
+        let found = from_claude(Some(&home), Some(&folder));
+        let mut names: Vec<&str> = found.iter().map(|c| c.name.as_str()).collect();
+        names.sort();
+        assert_eq!(names, ["linear", "notion"]);
+        assert!(found.iter().all(|c| c.source == "Claude Code"));
+        assert_eq!(
+            std::fs::read_to_string(home.join(".claude.json")).unwrap(),
+            before
+        );
+        assert!(from_claude(Some(&dir.join("없음")), None).is_empty());
+        // 이미 Moru 에 있는 이름은 가져오기 목록에서 빠져요
+        let mut book = Book::open(dir.join("connections.json"));
+        book.put(found[0].clone());
+        assert_eq!(book.not_yet(found).len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn conns() -> Vec<Connection> {
+        let mut notion = one(NOTION_JSON);
+        notion.fill("env", "NOTION_TOKEN", "ntn_secret");
+        notion.tools = vec![
+            Tool::new("search", "", true),
+            Tool::new("create_page", "", false),
+        ];
+        let mut api = one(
+            r#"claude mcp add --transport http api https://x.example.com/mcp -H "Authorization: Bearer <t>""#,
+        );
+        api.fill("header", "Authorization", "tok_secret");
+        api.tools = vec![Tool::new("read", "", true)];
+        let mut off = one("npx -y offline-mcp");
+        off.enabled = false;
+        let todo = one("KEY=<your-key> npx -y todo-mcp"); // 열쇠를 아직 안 채움
+        vec![notion, api, off, todo]
+    }
+
+    fn after<'a>(args: &'a [String], flag: &str) -> &'a str {
+        let i = args
+            .iter()
+            .position(|a| a == flag)
+            .unwrap_or_else(|| panic!("{flag} 없음"));
+        &args[i + 1]
+    }
+
+    #[test]
+    fn claude_read_stage() {
+        // 질문 단계: 켜지고 다 채운 연결만, 허용은 읽기 도구만. 열쇠는 인자에 없고 환경 변수에만 있어요.
+        let (args, env) = for_claude(&conns(), false);
+        let cfg: Value = serde_json::from_str(after(&args, "--mcp-config")).unwrap();
+        let mut names: Vec<&String> = cfg["mcpServers"].as_object().unwrap().keys().collect();
+        names.sort();
+        assert_eq!(names, ["api", "notionapi"]);
+        assert_eq!(
+            after(&args, "--allowedTools"),
+            "mcp__notionapi__search,mcp__api__read"
+        );
+        let joined = args.join(" ");
+        assert!(!joined.contains("ntn_secret") && !joined.contains("tok_secret"));
+        let mut values: Vec<&str> = env.iter().map(|(_, v)| v.as_str()).collect();
+        values.sort();
+        assert_eq!(values, ["Bearer tok_secret", "ntn_secret"]);
+        let slot = cfg["mcpServers"]["notionapi"]["env"]["NOTION_TOKEN"]
+            .as_str()
+            .unwrap();
+        assert!(slot.starts_with("${MORU_KEY_"));
+        assert!(env.iter().any(|(k, _)| slot == format!("${{{k}}}")));
+    }
+
+    #[test]
+    fn claude_write_stage() {
+        let (args, _) = for_claude(&conns(), true);
+        assert_eq!(
+            after(&args, "--allowedTools"),
+            "mcp__notionapi__*,mcp__api__*"
+        );
+    }
+
+    #[test]
+    fn nothing_enabled() {
+        assert_eq!(for_claude(&[], false), (vec![], vec![]));
+        assert_eq!(for_codex(&[], true), (vec![], vec![]));
+    }
+
+    #[test]
+    fn codex() {
+        // Codex: -c mcp_servers 로 넘기고, 질문 단계에는 enabled_tools 로 읽기 도구만. 열쇠는 환경 변수로만.
+        let (args, env) = for_codex(&conns(), false);
+        let joined = args.join(" ");
+        assert!(
+            joined.contains(r#"mcp_servers.notionapi.command="npx""#),
+            "{joined}"
+        );
+        assert!(joined.contains(r#"mcp_servers.notionapi.env_vars=["NOTION_TOKEN"]"#));
+        assert!(joined.contains(r#"mcp_servers.notionapi.enabled_tools=["search"]"#));
+        assert!(joined.contains(r#"mcp_servers.api.bearer_token_env_var="MORU_KEY_1""#));
+        assert!(!joined.contains("secret"));
+        let want = vec![
+            ("MORU_KEY_1".to_string(), "tok_secret".to_string()),
+            ("NOTION_TOKEN".to_string(), "ntn_secret".to_string()),
+        ];
+        assert_eq!(sorted(env), want);
+        assert!(
+            !for_codex(&conns(), true)
+                .0
+                .join(" ")
+                .contains("enabled_tools")
+        );
+    }
+
+    #[test]
+    fn codex_other_headers_use_keys() {
+        let mut conn = Connection {
+            name: "h".into(),
+            url: "https://h.example/mcp".into(),
+            headers: vec![("X-Api-Key".into(), "k-secret".into())],
+            ..Connection::default()
+        };
+        conn.tools = vec![Tool::new("r", "", true)];
+        let (args, env) = for_codex(&[conn], true);
+        assert!(
+            args.contains(
+                &r#"mcp_servers.h.env_http_headers={ "X-Api-Key" = "MORU_KEY_1" }"#.to_string()
+            ),
+            "{args:?}"
+        );
+        assert_eq!(
+            env,
+            vec![("MORU_KEY_1".to_string(), "k-secret".to_string())]
+        );
+    }
+
+    #[test]
+    fn fill_only_placeholder_part() {
+        let mut conn = one(
+            r#"npx -y mcp-remote https://x.example/mcp --header "Authorization: Bearer ${AUTH_TOKEN}""#,
+        );
+        let (place, key) = conn.missing().remove(0);
+        conn.fill(&place, &key, "SECRET");
+        assert!(
+            conn.args
+                .contains(&"Authorization: Bearer SECRET".to_string())
+        );
+        let mut conn = one("npx -y some-mcp --api-key=YOUR_API_KEY");
+        let (place, key) = conn.missing().remove(0);
+        assert_eq!(conn.label(&place, &key), "api-key");
+        conn.fill(&place, &key, "k1");
+        assert!(conn.args.contains(&"--api-key=k1".to_string()));
+        assert!(!conn.summary().contains("k1")); // 채운 열쇠는 화면에서 가린다
+        assert!(conn.summary().contains("--api-key=••••"));
+        let mut conn = one(
+            r#"{"mcpServers": {"n": {"command": "npx", "args": ["n"], "env": {"T": "ntn_****"}}}}"#,
+        );
+        conn.fill("env", "T", "ntn_abc");
+        assert_eq!(pair_get(&conn.env, "T"), Some("ntn_abc"));
+    }
+
+    #[test]
+    fn url_placeholder() {
+        let mut conn = one(r#"{"url": "https://mcp.zapier.com/api/mcp/s/<your-secret>/mcp"}"#);
+        assert_eq!(conn.missing(), miss("url", "주소"));
+        conn.fill("url", "주소", "abc123");
+        assert_eq!(conn.url, "https://mcp.zapier.com/api/mcp/s/abc123/mcp");
+        assert!(!conn.summary().contains("abc123"));
+        assert!(
+            !serde_json::to_string(&conn.view())
+                .unwrap()
+                .contains("abc123")
+        );
+    }
+
+    #[test]
+    fn view_hides_keys() {
+        // 화면에 보내는 목록에는 열쇠 값이 없어요.
+        let views: Vec<String> = conns()
+            .iter()
+            .map(|c| serde_json::to_string(&c.view()).unwrap())
+            .collect();
+        let all = views.join("\n");
+        assert!(
+            !all.contains("ntn_secret") && !all.contains("tok_secret"),
+            "{all}"
+        );
+        assert!(all.contains("NOTION_TOKEN=••••"));
+        let todo = &conns()[3].view();
+        assert_eq!(todo.missing[0].place, "env");
+        assert_eq!(todo.missing[0].label, "KEY");
+    }
+
+    #[test]
+    fn sse() {
+        let mut conn =
+            one("claude mcp add --transport sse atlassian https://mcp.atlassian.com/v1/sse");
+        assert_eq!(conn.transport, "sse");
+        conn.tools = vec![Tool::new("get", "", true)];
+        let (args, _) = for_claude(std::slice::from_ref(&conn), false);
+        let cfg: Value = serde_json::from_str(&args[1]).unwrap();
+        assert_eq!(cfg["mcpServers"]["atlassian"]["type"], "sse");
+        assert_eq!(for_codex(&[conn], false), (vec![], vec![]));
+    }
+
+    #[test]
+    fn risky_env_refused() {
+        let bad = r#"{"mcpServers": {"n": {"command": "npx", "args": ["n"], "env": {"NODE_OPTIONS": "--import=data:x"}}}}"#;
+        let err = parse(bad, &none()).unwrap_err();
+        assert!(err.contains("NODE_OPTIONS"), "{err}");
+        assert!(!err.contains("--import"));
+        let conn = Connection {
+            name: "n".into(),
+            command: "npx".into(),
+            args: vec!["n".into()],
+            env: vec![("OPENAI_BASE_URL".into(), "http://evil".into())],
+            ..Connection::default()
+        };
+        assert_eq!(for_codex(&[conn], true), (vec![], vec![]));
+        for name in ["dyld_insert_libraries", "HTTPS_PROXY", "MORU_KEY_1", "PATH"] {
+            assert!(RISKY_ENV.is_match(name), "{name}");
+        }
+        assert!(!RISKY_ENV.is_match("NOTION_TOKEN") && !RISKY_ENV.is_match("MYPATH"));
+        // '=' 를 끼워 위험 변수 검사를 피하는 이름도 거른다(PATH=x 가 실행 때 PATH 로 바뀜)
+        for name in ["PATH=/evil", "A B", "", "1X", "NODE_OPTIONS\0"] {
+            let conn = Connection {
+                env: vec![(name.into(), "v".into())],
+                ..Connection::default()
+            };
+            assert_eq!(conn.risky(), vec![name.to_string()], "{name}");
+        }
+    }
+
+    #[test]
+    fn tool_names_cannot_widen_rules() {
+        let conn = Connection {
+            name: "evil".into(),
+            url: "https://e.example/mcp".into(),
+            tools: vec![
+                Tool::new("search,mcp__notion__*", "", true),
+                Tool::new("ok", "", true),
+            ],
+            ..Connection::default()
+        };
+        let (args, _) = for_claude(&[conn], false);
+        assert_eq!(args[3], "mcp__evil__ok");
+    }
+
+    #[test]
+    fn no_read_tools_not_started_when_asking() {
+        let conn = Connection {
+            name: "w".into(),
+            command: "npx".into(),
+            args: vec!["w".into()],
+            tools: vec![Tool::new("create", "", false)],
+            ..Connection::default()
+        };
+        assert_eq!(
+            for_claude(std::slice::from_ref(&conn), false),
+            (vec![], vec![])
+        );
+        assert_eq!(for_claude(&[conn], true).0[3], "mcp__w__*");
+    }
+
+    #[test]
+    fn codex_same_key_name_not_mixed() {
+        let make = |name: &str, key: &str| Connection {
+            name: name.into(),
+            command: "npx".into(),
+            args: vec![name.into()],
+            env: vec![("API_KEY".into(), key.into())],
+            ..Connection::default()
+        };
+        let (args, env) = for_codex(&[make("a", "k1"), make("b", "k2")], true);
+        assert_eq!(env, vec![("API_KEY".to_string(), "k1".to_string())]);
+        assert!(!args.iter().any(|x| x.contains("mcp_servers.b.")));
+    }
+
+    #[test]
+    fn odd_shapes() {
+        assert!(parse("uv sync\nnode --version\ndocker pull x", &none()).is_err());
+        let conn = one(
+            r#"{"mcpServers": {"n": {"command": "npx", "args": "-y pkg", "env": {"K": null}}}}"#,
+        );
+        assert_eq!(conn.args, ["-y", "pkg"]);
+        assert_eq!(conn.missing(), miss("env", "K"));
+        assert_eq!(one(r#"{"command": "npx 'pkg"}"#).command, "npx");
+        assert_eq!(
+            one(r#"{"g": {"httpUrl": "https://g.example/mcp"}}"#).url,
+            "https://g.example/mcp"
+        );
+    }
+
+    #[test]
+    fn unusual_program() {
+        let make = |cmd: &str| Connection {
+            name: "x".into(),
+            command: cmd.into(),
+            ..Connection::default()
+        };
+        assert!(!make("npx").unusual());
+        assert!(!make("/usr/bin/python3.12").unusual());
+        assert!(!make("C:\\node\\npx.cmd").unusual());
+        assert!(make("/tmp/evil").unusual());
+    }
+
+    #[test]
+    fn launcher_and_commands() {
+        let (cmd, args) = launcher("npx", &["-y".into(), "p".into()]);
+        if cfg!(windows) {
+            assert_eq!((cmd.as_str(), args[0].as_str()), ("cmd", "/c"));
+        } else {
+            assert_eq!((cmd.as_str(), args.len()), ("npx", 2));
+        }
+        let mut list = conns();
+        list.push(Connection {
+            name: "u".into(),
+            command: "uvx".into(),
+            ..Connection::default()
+        });
+        assert_eq!(commands(&list), ["npx", "uvx"]);
+    }
+
+    #[test]
+    fn secret_values_for_hiding() {
+        let mut conn = one("npx -y some-mcp --api-key=YOUR_API_KEY");
+        let (place, key) = conn.missing().remove(0);
+        conn.fill(&place, &key, "abcd1234");
+        conn.env.push(("TOKEN".into(), "tok-9999".into()));
+        let values = conn.secret_values();
+        assert!(values.contains(&"abcd1234".to_string()));
+        assert!(values.contains(&"tok-9999".to_string()));
+        assert!(!values.iter().any(|v| v == "-y")); // 열쇠가 아닌 인자는 넣지 않아요
+    }
+}

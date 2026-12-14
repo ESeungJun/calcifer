@@ -25,7 +25,11 @@ pub struct Message {
 
 impl Message {
     pub fn new(title: impl Into<String>, body: impl Into<String>) -> Self {
-        Self { title: title.into(), body: body.into(), files: vec![] }
+        Self {
+            title: title.into(),
+            body: body.into(),
+            files: vec![],
+        }
     }
     pub fn with_files(mut self, files: Vec<String>) -> Self {
         self.files = files;
@@ -55,8 +59,12 @@ impl<'de> Deserialize<'de> for Message {
                 f.write_str("[제목, 본문] 또는 [제목, 본문, [파일…]]")
             }
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Message, A::Error> {
-                let title: String = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(0, &self))?;
-                let body: String = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(1, &self))?;
+                let title: String = seq
+                    .next_element()?
+                    .ok_or_else(|| de::Error::invalid_length(0, &self))?;
+                let body: String = seq
+                    .next_element()?
+                    .ok_or_else(|| de::Error::invalid_length(1, &self))?;
                 let files: Vec<String> = seq.next_element()?.unwrap_or_default();
                 if seq.next_element::<Value>()?.is_some() {
                     return Err(de::Error::invalid_length(4, &self));
@@ -104,7 +112,10 @@ impl Session {
 
     fn strings(v: Option<&Value>) -> Vec<String> {
         match v {
-            Some(Value::Array(a)) => a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect(),
+            Some(Value::Array(a)) => a
+                .iter()
+                .filter_map(|x| x.as_str().map(str::to_owned))
+                .collect(),
             _ => vec![],
         }
     }
@@ -124,12 +135,20 @@ impl Session {
     pub fn snapshot(&self) -> Option<(String, bool)> {
         let info = self.extra.get("snapshot")?.as_object()?;
         let place = info.get("place")?.as_str()?.to_owned();
-        Some((place, info.get("restored").and_then(Value::as_bool).unwrap_or(false)))
+        Some((
+            place,
+            info.get("restored")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        ))
     }
     pub fn set_snapshot(&mut self, info: Option<(String, bool)>) {
         match info {
             Some((place, restored)) => {
-                self.extra.insert("snapshot".into(), serde_json::json!({"place": place, "restored": restored}));
+                self.extra.insert(
+                    "snapshot".into(),
+                    serde_json::json!({"place": place, "restored": restored}),
+                );
             }
             None => {
                 self.extra.remove("snapshot");
@@ -140,7 +159,9 @@ impl Session {
     /// 마지막 변경의 (만든 파일, 고친 파일).
     pub fn marks(&self) -> (Vec<String>, Vec<String>) {
         match self.extra.get("marks") {
-            Some(Value::Array(a)) if a.len() == 2 => (Self::strings(a.first()), Self::strings(a.get(1))),
+            Some(Value::Array(a)) if a.len() == 2 => {
+                (Self::strings(a.first()), Self::strings(a.get(1)))
+            }
             _ => (vec![], vec![]),
         }
     }
@@ -163,23 +184,33 @@ impl Session {
         if files.is_empty() {
             self.extra.remove("attaching");
         } else {
-            self.extra.insert("attaching".into(), serde_json::json!(files));
+            self.extra
+                .insert("attaching".into(), serde_json::json!(files));
         }
     }
 }
 
 /// 한 대화 항목이 화면이 기대하는 모양인지 본다(1.x `_valid`).
 fn valid(item: &Value) -> bool {
-    let Some(o) = item.as_object() else { return false };
-    if !o.get("folder").is_some_and(Value::is_string) || !o.get("title").is_some_and(Value::is_string) {
+    let Some(o) = item.as_object() else {
+        return false;
+    };
+    if !o.get("folder").is_some_and(Value::is_string)
+        || !o.get("title").is_some_and(Value::is_string)
+    {
         return false;
     }
-    let Some(messages) = o.get("messages").and_then(Value::as_array) else { return false };
+    let Some(messages) = o.get("messages").and_then(Value::as_array) else {
+        return false;
+    };
     let ok_msg = |m: &Value| match m.as_array() {
         Some(a) if a.len() == 2 || a.len() == 3 => {
             a[0].is_string()
                 && a[1].is_string()
-                && (a.len() == 2 || a[2].as_array().is_some_and(|f| f.iter().all(Value::is_string)))
+                && (a.len() == 2
+                    || a[2]
+                        .as_array()
+                        .is_some_and(|f| f.iter().all(Value::is_string)))
         }
         _ => false,
     };
@@ -211,7 +242,10 @@ fn stamp() -> String {
 /// 깨진 파일을 옆에 보관한다. 보관한 이름을 돌려준다.
 fn keep_broken(path: &Path) -> Option<String> {
     let stem = path.file_stem()?.to_string_lossy().to_string();
-    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
     let target = path.with_file_name(format!("{stem}.broken-{}{ext}", stamp()));
     fs::rename(path, &target).ok()?;
     Some(target.file_name()?.to_string_lossy().to_string())
@@ -258,7 +292,12 @@ pub struct Store {
 impl Store {
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let mut store = Store { path, sessions: vec![], notice: String::new(), broken: false };
+        let mut store = Store {
+            path,
+            sessions: vec![],
+            notice: String::new(),
+            broken: false,
+        };
         store.load();
         store
     }
@@ -267,7 +306,9 @@ impl Store {
         if !self.path.exists() {
             return;
         }
-        let data = fs::read_to_string(&self.path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        let data = fs::read_to_string(&self.path)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok());
         let Some(Value::Array(items)) = data else {
             self.broken = true;
             let kept = keep_broken(&self.path);
@@ -373,7 +414,11 @@ impl Lock {
             .unwrap_or_else(|| "Moru".into());
         let host = hostname();
         for _ in 0..2 {
-            match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
                 Ok(mut f) => {
                     let _ = write!(f, "{me}\n{exe}\n{host}\n");
                     return Ok(Lock { path });
@@ -451,7 +496,10 @@ mod tests {
         let back: Value = serde_json::from_str(&fs::read_to_string(&db).unwrap()).unwrap();
         let item = &back[0];
         assert_eq!(item["future"], 1);
-        assert_eq!(item["messages"][0], serde_json::json!(["나   ·   Claude Code", "안녕"]));
+        assert_eq!(
+            item["messages"][0],
+            serde_json::json!(["나   ·   Claude Code", "안녕"])
+        );
         assert_eq!(item["messages"][1][2][0], "/x.png");
         assert!(item["id"].is_string());
         fs::remove_dir_all(dir).unwrap();
@@ -466,7 +514,13 @@ mod tests {
         assert!(store.broken);
         assert!(store.sessions.is_empty());
         assert!(store.notice.contains("보관"));
-        assert!(fs::read_dir(&dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().contains("broken")));
+        assert!(
+            fs::read_dir(&dir).unwrap().any(|e| e
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .contains("broken"))
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -488,10 +542,18 @@ mod tests {
         let dir = temp("lock");
         let db = dir.join("sessions.json");
         // 살아 있는 다른 프로세스(부모 셸 같은 pid 1)가 잡은 잠금
-        fs::write(format!("{}.lock", db.display()), format!("1\nMoru\n{}\n", hostname())).unwrap();
+        fs::write(
+            format!("{}.lock", db.display()),
+            format!("1\nMoru\n{}\n", hostname()),
+        )
+        .unwrap();
         assert!(matches!(Lock::acquire(&db), Err(LockError::Held(1))));
         // 죽은 프로세스의 잠금은 오래된 것으로 보고 가져온다
-        fs::write(format!("{}.lock", db.display()), format!("999999\nMoru\n{}\n", hostname())).unwrap();
+        fs::write(
+            format!("{}.lock", db.display()),
+            format!("999999\nMoru\n{}\n", hostname()),
+        )
+        .unwrap();
         let lock = Lock::acquire(&db).unwrap();
         assert!(Path::new(&format!("{}.lock", db.display())).exists());
         drop(lock);

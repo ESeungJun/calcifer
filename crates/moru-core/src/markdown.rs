@@ -20,11 +20,21 @@ pub fn render(text: &str) -> String {
     let mut link_depth: Vec<bool> = vec![]; // 열린 링크마다 남겼는지
     let events = Parser::new_ext(text, opts).filter_map(|ev| match ev {
         Event::Html(h) | Event::InlineHtml(h) => Some(Event::Text(h)),
-        Event::Start(Tag::Link { link_type, dest_url, title, id }) => {
+        Event::Start(Tag::Link {
+            link_type,
+            dest_url,
+            title,
+            id,
+        }) => {
             // 꺾쇠 메일 주소(<a@b.c>)는 Email 종류로 오고 html 이 mailto: 를 붙인다
             let keep = safe_link(&dest_url) || matches!(link_type, LinkType::Email);
             link_depth.push(keep);
-            keep.then_some(Event::Start(Tag::Link { link_type, dest_url, title, id }))
+            keep.then_some(Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                title,
+                id,
+            }))
         }
         Event::End(TagEnd::Link) => {
             let keep = link_depth.pop().unwrap_or(false);
@@ -62,7 +72,9 @@ mod tests {
 
     #[test]
     fn only_web_links_survive() {
-        let h = render("[좋음](https://example.com) [나쁨](javascript:alert(1)) [파일](file:///etc/passwd) [메일](mailto:a@b.c) <x@y.z>");
+        let h = render(
+            "[좋음](https://example.com) [나쁨](javascript:alert(1)) [파일](file:///etc/passwd) [메일](mailto:a@b.c) <x@y.z>",
+        );
         assert!(h.contains(r#"<a href="https://example.com">좋음</a>"#));
         assert!(!h.contains("javascript:"));
         assert!(!h.contains("file:"));

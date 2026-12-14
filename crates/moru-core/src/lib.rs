@@ -2,3 +2,5 @@
 //! 1.x 파이썬 판의 화면 아닌 모듈을 여기로 옮긴다(설계서 「옮기는 순서」).
 
 pub mod paths;
+pub mod markdown;
+pub mod store;

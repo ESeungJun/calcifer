@@ -830,7 +830,10 @@ mod tests {
         assert!(!risky_key("extensions.objectformat"));
         assert!(!risky_key("core.hookspath"));
         assert!(!risky_key("remote.origin.gh-resolved"));
-        assert!(risky_key("remote.origin.promisor"), "오래된 git 은 GIT_NO_LAZY_FETCH 를 모른다");
+        assert!(
+            risky_key("remote.origin.promisor"),
+            "오래된 git 은 GIT_NO_LAZY_FETCH 를 모른다"
+        );
     }
 
     #[test]

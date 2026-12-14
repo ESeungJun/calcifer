@@ -658,13 +658,7 @@ impl Moru {
         } else {
             &ask.read_links
         };
-        // 웹 검색을 켠 질문 단계면 출처를 적으라는 안내를 붙인다(#127)
-        let prompt = if ask.web && role == Role::Chat {
-            format!("{prompt}\n\n{}", engine::WEB_NOTE)
-        } else {
-            prompt
-        };
-        let req = StageRequest {
+        let mut req = StageRequest {
             service: ask.service,
             role,
             folder: folder.to_path_buf(),
@@ -679,6 +673,10 @@ impl Moru {
             extensions: ask.extensions,
             web: ask.web,
         };
+        // 웹 검색을 여는 단계면 출처를 적으라는 안내를 붙인다(#127). 여는지는 engine::web_on 한 곳에서 정한다
+        if engine::web_on(&req) {
+            req.prompt = format!("{}\n\n{}", req.prompt, engine::WEB_NOTE);
+        }
         let started = Instant::now();
         let mut items: Vec<Activity> = vec![];
         let id = ask.id.clone();

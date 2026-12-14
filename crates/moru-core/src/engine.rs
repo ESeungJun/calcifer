@@ -618,10 +618,6 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
         "stream-json".into(),
         "--verbose".into(),
     ]);
-    if web_on(req) {
-        // WebSearch 는 허락이 필요한 도구라 dontAsk 에서는 미리 허락해 둬야 쓴다
-        a.extend(["--allowedTools".into(), "WebSearch".into()]);
-    }
     if let Some(m) = &req.model {
         a.extend(["--model".into(), m.clone()]);
     }
@@ -632,6 +628,14 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
         a.extend(["--add-dir".into(), d.display().to_string()]);
     }
     a.extend(req.link_args.iter().cloned());
+    if web_on(req) {
+        // WebSearch 는 허락이 필요한 도구라 dontAsk 에서는 미리 허락해 둬야 쓴다.
+        // 도구 연결이 이미 허용 목록을 넘겼으면 같은 목록에 더한다(목록을 두 번 넘기지 않게)
+        match a.iter().position(|x| x == "--allowedTools") {
+            Some(i) if i + 1 < a.len() => a[i + 1].push_str(",WebSearch"),
+            _ => a.extend(["--allowedTools".into(), "WebSearch".into()]),
+        }
+    }
     a
 }
 
@@ -1087,6 +1091,18 @@ mod tests {
             !a.iter().any(|x| x.contains("WebFetch")),
             "페이지를 직접 가져오는 도구는 열지 않아요"
         );
+        // 도구 연결의 허용 목록이 있으면 그 목록에 더해 한 번만 넘겨요
+        let mut linked = req(Role::Chat, false);
+        linked.web = true;
+        linked.link_args = vec![
+            "--mcp-config".into(),
+            "{}".into(),
+            "--allowedTools".into(),
+            "mcp__x__a".into(),
+        ];
+        let l = claude_args(&linked);
+        assert_eq!(l.iter().filter(|x| *x == "--allowedTools").count(), 1);
+        assert_eq!(after(&l, "--allowedTools"), "mcp__x__a,WebSearch");
         let mut build = req(Role::Build, false);
         build.web = true;
         let b = claude_args(&build);

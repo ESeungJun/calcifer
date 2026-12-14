@@ -1,6 +1,7 @@
 <script lang="ts">
   // 오른쪽 패널 '검토 요청(PR)' 칸(이슈 111). 누르면 GitHub 페이지를 브라우저로 연다. 읽기만 한다.
   import { api, errText, type Pr, type Prs } from "../app";
+  import { copyText } from "./clipboard";
   import Icon from "./Icon.svelte";
   import { ui } from "./store.svelte";
   import { ago, isoSec } from "./time";
@@ -15,19 +16,14 @@
 
   let copied = $state(false);
   async function copy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      copied = true;
-      setTimeout(() => (copied = false), 1500);
-    } catch {
-      ui.say("복사하지 못했어요.", true);
-    }
+    if (!(await copyText(text))) return;
+    copied = true;
+    setTimeout(() => (copied = false), 1500);
   }
 
   // gh 원문(영어)은 '자세히' 아래로 두고, 자주 나는 원인만 쉬운 말로
   function plain(detail: string | null): string {
     const d = (detail ?? "").toLowerCase();
-    if (/timed? ?out|시간/.test(d)) return "GitHub 이 제때 답하지 않았어요. 인터넷 연결을 확인하고 다시 불러와 주세요.";
     if (/could not resolve|network|connection|dial tcp/.test(d)) return "GitHub 에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.";
     if (/rate limit/.test(d)) return "GitHub 에 너무 자주 물어봐서 잠시 막혔어요. 조금 뒤에 다시 불러와 주세요.";
     if (/not found|permission|403|404/.test(d)) return "이 저장소의 검토 요청을 볼 권한이 없어요.";
@@ -57,6 +53,16 @@
   <div class="empty">
     <b>GitHub 저장소와 이어져 있지 않아요</b>
     <p>이 폴더를 GitHub 에 올리면 여기에서 검토 요청을 볼 수 있어요.</p>
+  </div>
+{:else if prs.state === "unsafe"}
+  <div class="empty">
+    <b>안전을 위해 검토 요청을 읽지 않았어요</b>
+    <p>이 폴더에 프로그램을 실행하게 하는 설정이 들어 있어요. 남에게 받은 폴더라면 그분께 무엇을 넣었는지 확인해 주세요.</p>
+  </div>
+{:else if prs.state === "timeout"}
+  <div class="empty">
+    <b>GitHub 이 제때 답하지 않았어요</b>
+    <p>인터넷 연결을 확인하고 위쪽 ↻ 단추로 다시 불러와 주세요.</p>
   </div>
 {:else if prs.state === "error"}
   <div class="empty">

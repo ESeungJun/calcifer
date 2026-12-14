@@ -71,7 +71,7 @@ export type Pr = {
   number: number; title: string; state: "OPEN" | "MERGED" | "CLOSED"; draft: boolean;
   author: string; updated_at: string; url: string; head: string; base: string;
 };
-export type Prs = { state: "ok" | "no_gh" | "logged_out" | "no_remote" | "error"; items: Pr[]; detail: string | null };
+export type Prs = { state: "ok" | "no_gh" | "logged_out" | "no_remote" | "unsafe" | "timeout" | "error"; items: Pr[]; detail: string | null };
 export type Changes = { added: string[]; modified: string[]; removed: string[] };
 export type Prefs = {
   /** 사용량을 15분마다 저절로 새로 받기(기본 켬) */

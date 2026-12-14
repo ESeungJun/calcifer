@@ -7,6 +7,7 @@
   import ServiceIcon from "./ServiceIcon.svelte";
   import Switch from "./Switch.svelte";
   import { SETTINGS_PAGES, ui } from "./store.svelte";
+  import { ago } from "./time";
 
   const title = $derived(SETTINGS_PAGES.find(([k]) => k === ui.settingsPage)?.[1] ?? "설정");
   const LEAD: Record<string, string> = {
@@ -101,13 +102,6 @@
     return `${m}분 후 초기화`;
   }
 
-  function ago(at: number) {
-    const s = Math.max(0, Math.round(now - at));
-    if (s < 60) return "방금";
-    if (s < 3600) return `${Math.floor(s / 60)}분 전`;
-    if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
-    return `${Math.floor(s / 86400)}일 전`;
-  }
 
 
   async function addMemory() {
@@ -313,7 +307,7 @@
           <div class="st">
             <h3 class="withicon"><ServiceIcon kind={svcKey(sv.id)} size={22} />{sv.name}</h3>
             <p>
-              {#if lim}{ago(lim.at)}에 받은 값이에요.
+              {#if lim}{ago(lim.at, Math.round(now))}에 받은 값이에요.
               {:else if ready[sv.id] === "missing"}설치되어 있지 않아요.
               {:else if ready[sv.id] === "logged_out"}로그인하면 사용량을 받을 수 있어요.
               {:else}아직 확인하지 않았어요. 이 서비스로 요청하거나 '지금 확인'을 누르면 보여요.{/if}

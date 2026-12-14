@@ -1,6 +1,6 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
 import { listen } from "@tauri-apps/api/event";
-import { api, errText, type Limits, type Prefs, type Row, type ServiceId, type ServiceInfo } from "../app";
+import { api, errText, type Limits, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo } from "../app";
 
 export const SETTINGS = "settings";
 export const START = "start";
@@ -32,6 +32,10 @@ class Ui {
   toast = $state<{ text: string; error: boolean } | null>(null);
   /** 대화마다 바뀐 횟수. Chat 이 보고 다시 읽는다 */
   ticks = $state<Record<string, number>>({});
+  /** 대화 내용이 바뀐 때(차례가 끝나거나 확인을 받은 때)만 오르는 수. 진행 중 활동마다 오르는 ticks 와 달리 무거운 읽기(저장 기록)에 쓴다 */
+  msgTicks = $state<Record<string, number>>({});
+  /** 검토 요청을 받아 둔 것(대화별, 받은 시각). 패널이 대화마다 새로 만들어져도 1분 안에는 다시 받지 않는다 */
+  prsCache: Record<string, { at: number; prs: Prs }> = {};
   /** 시작 화면에서 고른 폴더로 대화를 만들 때 쓸 '새 대화' 탭 */
   startFolder = $state<string | null>(null);
   /** 설정 페이지에서 고른 칸 */
@@ -106,6 +110,7 @@ class Ui {
     if (e.kind === "usage") return void this.loadLimits();
     if (e.kind === "list" || e.kind === "live") this.refresh();
     if (e.kind !== "list") this.ticks[e.id] = (this.ticks[e.id] ?? 0) + 1;
+    if (e.kind === "messages") this.msgTicks[e.id] = (this.msgTicks[e.id] ?? 0) + 1;
   }
 
   async loadLimits() {

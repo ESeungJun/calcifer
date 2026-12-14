@@ -1,6 +1,8 @@
 <script lang="ts">
   // 오른쪽 패널(이슈 111): 위쪽 아이콘 줄로 칸을 바꾼다(파일 · 저장 기록 · 검토 요청). 칸마다 제목 줄과 아이콘 버튼.
-  // 저장 기록은 대화가 끝날 때(tick)마다 다시 읽고, 검토 요청은 네트워크를 쓰니 칸을 열 때와 '다시 불러오기' 때만 읽는다.
+  // 패널은 대화마다 새로 만들어진다(App 의 {#key}). 저장 기록은 대화 내용이 바뀔 때(msgTicks)만 다시 읽고(활동마다 읽지 않음),
+  // 읽는 중에 또 오면 끝난 뒤 한 번만 더 읽는다. 검토 요청은 네트워크를 쓰니 받아 둔 것을 1분 동안 쓴다(ui.prsCache).
+  import { untrack } from "svelte";
   import { api, errText, type GitSummary, type Prs } from "../app";
   import FilePanel from "./FilePanel.svelte";
   import GitHistory from "./GitHistory.svelte";
@@ -15,7 +17,7 @@
   let view = $state<View>((localStorage.getItem(KEY) as View) || "files");
   let summary = $state<GitSummary | null>(null);
   let prs = $state<Prs | null>(null);
-  let prsAt = 0;
+  let tablist: HTMLElement | undefined = $state();
   let fileTick = $state(0);
   let summaryError = $state<string | null>(null);
   let loading = $state(false);
@@ -32,54 +34,58 @@
     localStorage.setItem(KEY, v);
   }
 
-  // 늦게 온 응답이 다른 대화의 자료를 덮지 않게, 보낸 때의 대화와 지금 대화가 같을 때만 받는다
+  let summaryBusy = false;
+  let summaryAgain = false;
   async function loadSummary() {
-    const want = id;
+    if (summaryBusy) {
+      summaryAgain = true;
+      return;
+    }
+    summaryBusy = true;
     try {
-      const s = await api.gitSummary(want);
-      if (want !== id) return;
-      summary = s;
-      summaryError = null;
-    } catch (e) {
-      if (want !== id) return;
-      summary = null;
-      summaryError = errText(e);
+      do {
+        summaryAgain = false;
+        try {
+          summary = await api.gitSummary(id);
+          summaryError = null;
+        } catch (e) {
+          summary = null;
+          summaryError = errText(e);
+        }
+      } while (summaryAgain);
+    } finally {
+      summaryBusy = false;
     }
   }
 
   async function loadPrs() {
-    const want = id;
-    prsAt = Date.now();
     prs = null;
     let got: Prs;
     try {
-      got = await api.gitPrs(want);
+      got = await api.gitPrs(id);
     } catch (e) {
       got = { state: "error", items: [], detail: errText(e) };
     }
-    if (want === id) prs = got;
+    ui.prsCache[id] = { at: Date.now(), prs: got };
+    prs = got;
   }
 
-  // 대화가 바뀔 때만 비우고(불러오는 중), 같은 대화에서 다시 읽을 때는 이전 값을 둔 채 바꾼다(깜빡임 없게)
-  let summaryFor = "";
+  const msgTick = $derived(ui.msgTicks[id] ?? 0);
   $effect(() => {
-    void tick;
-    if (summaryFor !== id) {
-      summaryFor = id;
-      summary = null;
-      summaryError = null;
-    }
-    loadSummary();
+    void msgTick;
+    untrack(loadSummary);
   });
 
-  // 대화가 바뀌면 검토 요청을 새로, 같은 대화에서는 1분 안에 다시 열면 받아 둔 것을 쓴다
-  let prsFor = "";
   $effect(() => {
-    if (view !== "reviews") return;
-    if (prsFor !== id || Date.now() - prsAt > 60_000) {
-      prsFor = id;
-      loadPrs();
-    }
+    const c = ui.prsCache[id];
+    const fresh = c && Date.now() - c.at <= 60_000;
+    const open = view === "reviews";
+    // 받아 둔 것이 있으면 다른 칸을 보는 중에도 배지에 쓴다
+    // prs 를 읽고 쓰는 것은 추적하지 않는다(쓰기가 이 effect 를 다시 부르면 끝없이 받게 됨)
+    untrack(() => {
+      if (c && !prs) prs = c.prs;
+      if (open && !fresh) loadPrs();
+    });
   });
 
   async function reload() {
@@ -105,13 +111,14 @@
     e.preventDefault();
     const next = VIEWS[(at + VIEWS.length) % VIEWS.length].id;
     pick(next);
-    queueMicrotask(() => (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
+    // Svelte 는 keydown 을 위에서 한꺼번에 받아 e.currentTarget 이 이 줄이 아닐 수 있다. 묶어 둔 요소를 쓴다(2회차 리뷰)
+    queueMicrotask(() => tablist?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
   }
 </script>
 
 <aside class="rp" class:overlay aria-label="오른쪽 패널">
   <div class="bar">
-    <div class="views" role="tablist" aria-label="패널 칸" tabindex="-1" onkeydown={barKey}>
+    <div class="views" bind:this={tablist} role="tablist" aria-label="패널 칸" tabindex="-1" onkeydown={barKey}>
       {#each VIEWS as v (v.id)}
         {@const n = badge(v.id)}
         {@const label = n ? `${v.name}, ${badgeText(v.id, n)}` : v.name}

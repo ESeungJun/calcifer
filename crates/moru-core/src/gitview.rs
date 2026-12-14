@@ -164,8 +164,10 @@ fn risky_key(k: &str) -> bool {
 }
 
 /// 고정 인자로 git 을 돌려 표준 출력을 돌려준다. 실패하면 None.
+const GIT_TIMEOUT: Duration = Duration::from_secs(10);
+
 fn git(exe: &Path, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
-    let out = Command::new(exe)
+    let mut out = Command::new(exe)
         .args([
             "--no-pager",
             "-c",
@@ -187,10 +189,33 @@ fn git(exe: &Path, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_PAGER", "cat")
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .ok()?;
-    out.status.success().then_some(out.stdout)
+    // 아주 큰 폴더에서 git 이 오래 걸려도 패널이 멈추지 않게 시간 제한을 둔다
+    let mut stdout = out.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = vec![];
+        std::io::Read::read_to_end(&mut stdout, &mut buf).map(|_| buf)
+    });
+    let mut child = out;
+    let start = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if start.elapsed() < GIT_TIMEOUT => {
+                std::thread::sleep(Duration::from_millis(15))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    let buf = reader.join().ok()?.ok()?;
+    status.success().then_some(buf)
 }
 
 fn git_text(exe: &Path, folder: &Path, args: &[&str]) -> Option<String> {
@@ -262,6 +287,8 @@ pub fn summary(folder: &Path) -> Summary {
             &limit,
             fmt,
             "--shortstat",
+            // 합친 기록도 첫 갈래와 비교한 통계를 낸다(펼친 파일 목록과 맞추기)
+            "--diff-merges=first-parent",
             "--no-ext-diff",
             "--no-textconv",
         ],
@@ -281,12 +308,15 @@ fn parse_status(raw: &[u8]) -> Vec<Change> {
     let mut parts = text.split('\0').filter(|p| !p.is_empty());
     let mut out = vec![];
     while let Some(entry) = parts.next() {
-        if entry.len() < 4 {
+        // 앞 세 바이트("XY ")는 ASCII 다. 글자 경계와 상관없이 바이트로 자른다(한글 이름에서 패닉 나던 것, 2회차 리뷰)
+        let b = entry.as_bytes();
+        if b.len() < 4 || b[2] != b' ' {
             continue;
         }
-        let (xy, path) = entry.split_at(3);
-        let xy = xy.as_bytes();
-        let (x, y) = (xy[0], xy[1]);
+        let (x, y) = (b[0], b[1]);
+        let Some(path) = entry.get(3..) else {
+            continue;
+        };
         let kind = match (x, y) {
             (b'?', _) => "untracked",
             (b'R', _) | (_, b'R') | (b'C', _) => "renamed",
@@ -294,7 +324,8 @@ fn parse_status(raw: &[u8]) -> Vec<Change> {
             (b'D', _) | (_, b'D') => "deleted",
             _ => "modified",
         };
-        if x == b'R' || x == b'C' {
+        // 작업 트리 쪽 이름 바꿈(Y='R')에도 원래 이름이 뒤에 붙는다
+        if matches!(x, b'R' | b'C') || matches!(y, b'R' | b'C') {
             parts.next(); // 원래 이름
         }
         if out.len() < CHANGED_LIMIT {
@@ -436,6 +467,10 @@ pub enum PrState {
     LoggedOut,
     /// GitHub 에 연결된 저장소가 아니다
     NoRemote,
+    /// 폴더 git 설정에 명령을 실행하는 항목이 있어 읽지 않았다
+    Unsafe,
+    /// GitHub 이 제때 답하지 않았다
+    Timeout,
     Error,
 }
 
@@ -536,8 +571,13 @@ pub async fn prs(folder: &Path) -> Prs {
         return fail(PrState::NoGh, None);
     };
     // gh 도 안에서 git 을 부르니 같은 기준으로 막는다
-    if git_exe().is_some_and(|g| risky_config(&g, folder)) {
-        return fail(PrState::Error, Some(UNSAFE.into()));
+    let dir = folder.to_path_buf();
+    let risky =
+        tokio::task::spawn_blocking(move || git_exe().is_some_and(|g| risky_config(&g, &dir)))
+            .await
+            .unwrap_or(true);
+    if risky {
+        return fail(PrState::Unsafe, Some(UNSAFE.into()));
     }
     let mut cmd = tokio::process::Command::new(&exe);
     cmd.args([
@@ -567,12 +607,7 @@ pub async fn prs(folder: &Path) -> Prs {
         cmd.env("PATH", std::env::join_paths(dirs).unwrap_or_default());
     }
     let out = match tokio::time::timeout(Duration::from_secs(15), cmd.output()).await {
-        Err(_) => {
-            return fail(
-                PrState::Error,
-                Some("GitHub 응답이 늦어요. 잠시 뒤 다시 시도해 주세요.".into()),
-            );
-        }
+        Err(_) => return fail(PrState::Timeout, None),
         Ok(Err(e)) => return fail(PrState::Error, Some(e.to_string())),
         Ok(Ok(o)) => o,
     };
@@ -741,6 +776,14 @@ mod tests {
 
     #[test]
     fn status_and_name_status_parse() {
+        // 작업 트리 쪽 이름 바꿈(" R")과 한글 원래 이름: 패닉 없이 원래 이름을 건너뛴다
+        let st = parse_status(" R 새파일ab.txt\0ab가나.txt\0".as_bytes());
+        assert_eq!(st.len(), 1);
+        assert_eq!(
+            (st[0].kind, st[0].path.as_str()),
+            ("renamed", "새파일ab.txt")
+        );
+        assert!(parse_status("가나\0".as_bytes()).is_empty());
         let st =
             parse_status(b" M a.txt\0R  new.txt\0old.txt\0?? n.txt\0D  gone.txt\0A  add.txt\0");
         let kinds: Vec<_> = st.iter().map(|c| (c.kind, c.path.as_str())).collect();

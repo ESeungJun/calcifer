@@ -2,6 +2,7 @@
   // 오른쪽 패널 '저장 기록' 칸(이슈 111). git 을 모르는 사람도 읽게 쉬운 말로: 갈래, GitHub 과 같은지, 기록에 안 남긴 변경, 최근 기록.
   // 낱개는 '기록'(커밋)이라 부른다. '저장'이라 하면 파일이 디스크에 안 저장된 것처럼 읽힌다(2회차 리뷰).
   import { api, errText, type GitChange, type GitSummary } from "../app";
+  import { copyText } from "./clipboard";
   import Icon from "./Icon.svelte";
   import { ui } from "./store.svelte";
   import { ago } from "./time";
@@ -24,13 +25,9 @@
   const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
   let copied = $state(false);
   async function copy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      copied = true;
-      setTimeout(() => (copied = false), 1500);
-    } catch {
-      ui.say("복사하지 못했어요.", true);
-    }
+    if (!(await copyText(text))) return;
+    copied = true;
+    setTimeout(() => (copied = false), 1500);
   }
 
   const KIND: Record<GitChange["kind"], string> = {
@@ -43,7 +40,8 @@
 
   async function toggle(hash: string) {
     open = open === hash ? null : hash;
-    if (!open || files[hash]) return;
+    // 한 번 실패했으면 다시 펼칠 때 다시 읽는다
+    if (!open || (files[hash] && files[hash] !== "error")) return;
     files[hash] = "loading";
     try {
       files[hash] = await api.gitCommitFiles(id, hash);

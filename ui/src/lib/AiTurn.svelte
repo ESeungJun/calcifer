@@ -5,6 +5,7 @@
   import ServiceIcon from "./ServiceIcon.svelte";
   import StatusIcon from "./StatusIcon.svelte";
   import Thumb from "./Thumb.svelte";
+  import { copyText } from "./clipboard";
   import { ui } from "./store.svelte";
   import { seconds, summary, tokens, type AiTurn } from "./turns";
 
@@ -55,14 +56,7 @@
     }
   }
 
-  async function copy(text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      ui.say("답을 복사했어요.");
-    } catch {
-      ui.say("복사하지 못했어요.", true);
-    }
-  }
+  const copy = (text: string) => copyText(text, "답을 복사했어요.");
 </script>
 
 {#if turn.stages.length || turn.shown.length || live}

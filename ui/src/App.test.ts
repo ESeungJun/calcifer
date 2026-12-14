@@ -415,3 +415,32 @@ test("검색어가 답 안에만 있어도 대화를 찾고, 누르면 그 자�
   await waitFor(() => expect(calls.some((c) => c.cmd === "conversation")).toBe(true));
   await waitFor(() => expect(ui.focus).toBeNull());
 });
+
+test("생각 글은 작업 내역에 첫 줄만 접혀 있고, 일하는 중인 도우미만 진행 줄 아래에 보인다(이슈 132)", async () => {
+  const log = {
+    ...view("log", ""),
+    log: { stage: "요청 확인", seconds: 3, tokens: 0, cost: 0, denied: [], failed: false, items: [{ kind: "생각", detail: "톤부터 정하자\n문장은 짧게" }] },
+  };
+  const live = {
+    status: "running", stage: "요청 확인", step: 0, steps: 0, note: "", plan: [], started: Math.floor(Date.now() / 1000),
+    activities: [
+      { kind: "에이전트", detail: "researcher: 가격 찾기", id: "a1", done: true },
+      { kind: "에이전트", detail: "writer: 비교표 초안", id: "a2" },
+    ],
+  };
+  const mine = { ...view("mine", "소개 글 다듬어 줘"), index: 0 };
+  mockIPC((cmd) => {
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개", status: "running", meta: "", updated: 0, live }];
+    if (cmd === "conversation") return { ...chat("a", "소개", [mine, { ...log, index: 1 }, { ...mine, body: "이어서 표도", index: 2 }]), live };
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "소개" }));
+  await fireEvent.click(await screen.findByRole("button", { name: /작업 내역/ }));
+  const think = document.querySelector("details.think")!;
+  expect(think.querySelector("summary")!.textContent).toContain("톤부터 정하자");
+  expect(think.hasAttribute("open"), "처음엔 접혀 있어요").toBe(false);
+  const helpers = await screen.findByText(/일하는 도우미 1/);
+  expect(helpers.parentElement!.textContent).toContain("writer: 비교표 초안");
+  expect(helpers.parentElement!.textContent, "끝난 도우미는 빠져요").not.toContain("가격 찾기");
+});

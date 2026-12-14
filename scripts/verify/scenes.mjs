@@ -100,6 +100,49 @@ export const scenes = [
       return t;
     })(),
   },
+  // 생각 과정 보기(#132): 작업 내역을 펼치고 생각 줄 하나를 펼친 모습
+  {
+    name: "대화-생각",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: thread(
+      view("log", "작업 내역", "", {
+        log: {
+          stage: "요청 확인", seconds: 14, tokens: 3200, cost: 0, denied: [], failed: false,
+          items: [
+            { kind: "생각", detail: "소개 글의 톤부터 정하자. 동네 가게라 친근한 말투가 맞겠다.\n문장은 짧게 끊고, 영업시간과 대표 메뉴를 앞에 둔다.\n과장된 표현(최고·유일)은 빼고 손님이 겪을 일을 적는다." },
+            { kind: "읽기", detail: "소개.md" },
+            { kind: "에이전트", detail: "writer: 소개 글 다듬기", id: "t1", done: true },
+          ],
+        },
+      }),
+      view("answer", "답변", "다듬은 글이에요.", { html: "<p>다듬은 글이에요. 손님이 편하게 머물다 가는 동네 가게예요.</p>" }),
+    ),
+    act: async (page) => {
+      await page.getByRole("button", { name: /작업 내역/ }).first().click();
+      // 고치기 전 화면(전 캡처)에는 접힘 칸이 없다
+      const think = page.locator("details.think summary");
+      if (await think.count()) await think.first().click();
+      await page.waitForTimeout(200);
+    },
+  },
+  // 일하는 도우미 목록(#132): 하위 에이전트 둘 중 하나가 아직 일하는 중
+  {
+    name: "대화-도우미",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: (() => {
+      const t = thread();
+      t[ids[0]].live = {
+        status: "running", stage: "요청 확인", step: 0, steps: 0, note: "", plan: [], started: Math.floor(Date.now() / 1000) - 42,
+        activities: [
+          { kind: "생각", detail: "자료를 나눠 찾게 하자. 가격은 한 명, 후기는 한 명." },
+          { kind: "에이전트", detail: "researcher: 주변 가게 가격 찾기", id: "a1", done: true },
+          { kind: "에이전트", detail: "researcher: 손님 후기 모으기", id: "a2" },
+          { kind: "에이전트", detail: "writer: 비교표 초안", id: "a3" },
+        ],
+      };
+      return t;
+    })(),
+  },
   {
     name: "설정-일반",
     prefs: { theme: "light", tabs: ["settings"] },

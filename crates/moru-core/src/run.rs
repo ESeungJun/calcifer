@@ -682,6 +682,18 @@ impl Moru {
         let id = ask.id.clone();
         let result = {
             let mut on = |a: Activity| {
+                // 끝남 알림은 줄로 남기지 않고 같은 호출의 줄을 끝남으로 바꾼다(#132)
+                if a.kind == engine::DONE {
+                    let finish = |list: &mut Vec<Activity>| {
+                        if let Some(x) = list.iter_mut().find(|x| !x.id.is_empty() && x.id == a.id)
+                        {
+                            x.done = true;
+                        }
+                    };
+                    finish(&mut items);
+                    self.update_live(&id, |l| finish(&mut l.activities));
+                    return;
+                }
                 items.push(a.clone());
                 self.update_live(&id, |l| l.activities.push(a));
             };

@@ -471,13 +471,49 @@ pub struct Activity {
     /// 읽기·찾기·쓰기·고치기·스킬·에이전트·명령·연결·생각 같은 짧은 이름
     pub kind: String,
     pub detail: String,
+    /// 하위 에이전트처럼 끝을 따로 알리는 도구의 호출 번호(#132). 없으면 빈칸
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    /// 그 도구가 끝났는지(#132)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
 }
+
+/// 작업 내역 종류: AI 가 생각한 글(#132). 줄에는 접어서 보인다
+pub const THINK: &str = "생각";
+/// 하위 에이전트 종류(#132). 진행 중이면 진행 줄에 '일하는 중' 목록으로 보인다
+pub const AGENT: &str = "에이전트";
+/// 도구 하나가 끝났다는 알림(#132). 작업 내역에 줄로 남지 않고 같은 `id` 의 줄을 끝남으로 바꾼다
+pub const DONE: &str = "끝남";
+/// 생각 글은 이 글자 수까지만 남긴다(기록이 커지지 않게)
+const THINK_MAX: usize = 4000;
 
 impl Activity {
     fn new(kind: &str, detail: impl Into<String>) -> Self {
         Self {
             kind: kind.into(),
             detail: detail.into(),
+            id: String::new(),
+            done: false,
+        }
+    }
+
+    fn think(text: &str) -> Option<Self> {
+        let t = text.trim();
+        if t.is_empty() {
+            return None;
+        }
+        let mut s: String = t.chars().take(THINK_MAX).collect();
+        if s.len() < t.len() {
+            s.push('…');
+        }
+        Some(Self::new(THINK, s))
+    }
+
+    fn finished(id: &str) -> Self {
+        Self {
+            id: id.into(),
+            ..Self::new(DONE, "")
         }
     }
 }
@@ -706,7 +742,7 @@ pub fn claude_activity(name: &str, input: &serde_json::Value, folder: &Path) -> 
             let who = s("subagent_type");
             let what = s("description");
             Activity::new(
-                "에이전트",
+                AGENT,
                 if who.is_empty() {
                     what
                 } else {
@@ -737,13 +773,35 @@ pub fn claude_line(
         Some("assistant") => {
             if let Some(items) = e["message"]["content"].as_array() {
                 for c in items {
-                    if c["type"] == "tool_use" {
-                        on(claude_activity(
-                            c["name"].as_str().unwrap_or("?"),
-                            &c["input"],
-                            folder,
-                        ));
+                    match c["type"].as_str() {
+                        Some("tool_use") => {
+                            let mut a = claude_activity(
+                                c["name"].as_str().unwrap_or("?"),
+                                &c["input"],
+                                folder,
+                            );
+                            if a.kind == AGENT {
+                                a.id = c["id"].as_str().unwrap_or("").to_string();
+                            }
+                            on(a);
+                        }
+                        // 생각 글(#132). 하위 에이전트의 생각은 너무 많아 남기지 않는다
+                        Some("thinking") if e["parent_tool_use_id"].is_null() => {
+                            if let Some(a) = Activity::think(c["thinking"].as_str().unwrap_or("")) {
+                                on(a);
+                            }
+                        }
+                        _ => {}
                     }
+                }
+            }
+            None
+        }
+        // 도구 결과: 하위 에이전트가 끝났는지 알린다(#132)
+        Some("user") => {
+            for c in e["message"]["content"].as_array().into_iter().flatten() {
+                if let (true, Some(id)) = (c["type"] == "tool_result", c["tool_use_id"].as_str()) {
+                    on(Activity::finished(id));
                 }
             }
             None
@@ -858,6 +916,11 @@ pub fn codex_line(
                     .take(120)
                     .collect::<String>(),
             )),
+            Some("reasoning") => {
+                if let Some(a) = Activity::think(item["text"].as_str().unwrap_or("")) {
+                    on(a);
+                }
+            }
             Some("web_search") => on(Activity::new(
                 "웹 검색",
                 format!("'{}'", item["query"].as_str().unwrap_or("")),
@@ -1121,6 +1184,45 @@ mod tests {
         assert!(codex_args(&chat).contains(&r#"web_search="cached""#.to_string()));
         build.service = ServiceId::Codex;
         assert!(codex_args(&build).contains(&r#"web_search="disabled""#.to_string()));
+    }
+
+    #[test]
+    fn thinking_and_agent_finish_are_reported() {
+        let mut seen = vec![];
+        let think = r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"thinking","thinking":"표부터 만들자"},{"type":"tool_use","id":"t1","name":"Agent","input":{"subagent_type":"writer","description":"글 쓰기"}}]}}"#;
+        let sub = r#"{"type":"assistant","parent_tool_use_id":"t1","message":{"content":[{"type":"thinking","thinking":"안쪽 생각"}]}}"#;
+        let done = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"끝"}]}}"#;
+        let empty = r#"{"type":"assistant","parent_tool_use_id":null,"message":{"content":[{"type":"thinking","thinking":"  "}]}}"#;
+        for l in [think, sub, done, empty] {
+            assert!(claude_line(l, Path::new("/w"), &mut |a| seen.push(a)).is_none());
+        }
+        assert_eq!(seen.len(), 3, "안쪽 생각·빈 생각은 남기지 않아요: {seen:?}");
+        assert_eq!(
+            (seen[0].kind.as_str(), seen[0].detail.as_str()),
+            (THINK, "표부터 만들자")
+        );
+        assert_eq!((seen[1].kind.as_str(), seen[1].id.as_str()), (AGENT, "t1"));
+        assert_eq!((seen[2].kind.as_str(), seen[2].id.as_str()), (DONE, "t1"));
+        // Codex 의 생각(reasoning)
+        let mut got = vec![];
+        codex_line(
+            r#"{"type":"item.completed","item":{"type":"reasoning","text":"먼저 파일을 본다"}}"#,
+            Path::new("/w"),
+            &mut String::new(),
+            &mut Usage::default(),
+            &mut |a| got.push(a),
+        );
+        assert_eq!(got[0].detail, "먼저 파일을 본다");
+        // 긴 생각은 잘라 둔다
+        let long = Activity::think(&"가".repeat(THINK_MAX + 10)).unwrap();
+        assert_eq!(long.detail.chars().count(), THINK_MAX + 1);
+        // 예전 기록(id·done 없음)도 읽어요
+        let old: Activity = serde_json::from_str(r#"{"kind":"읽기","detail":"a.txt"}"#).unwrap();
+        assert_eq!((old.id.as_str(), old.done), ("", false));
+        assert_eq!(
+            serde_json::to_string(&old).unwrap(),
+            r#"{"kind":"읽기","detail":"a.txt"}"#
+        );
     }
 
     #[test]

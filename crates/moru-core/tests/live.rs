@@ -48,6 +48,7 @@ async fn claude_answers_a_question_end_to_end() {
         write_links: Default::default(),
         extensions: false,
         web: false,
+        folder_note: String::new(),
         rewind: None,
     };
     moru.submit(ask, None, None).unwrap();
@@ -121,6 +122,7 @@ async fn claude_changes_files_after_confirm_and_reverts() {
         write_links: Default::default(),
         extensions: false,
         web: false,
+        folder_note: String::new(),
         rewind: None,
     };
     moru.submit(ask, None, None).unwrap();

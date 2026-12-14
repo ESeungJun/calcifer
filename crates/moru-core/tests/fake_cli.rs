@@ -98,6 +98,7 @@ fn ask(id: &str, text: &str) -> Ask {
         write_links: Default::default(),
         extensions: false,
         web: false,
+        folder_note: String::new(),
         rewind: None,
     }
 }

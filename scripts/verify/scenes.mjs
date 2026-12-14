@@ -40,6 +40,20 @@ export const defaults = {
   git_summary: { state: "no_git", branch: null, upstream: null, ahead: 0, behind: 0, changed: [], commits: [], web: null },
   git_prs: { state: "no_remote", items: [], detail: null },
   memory_get: { on: true, items: [], notice: "" },
+  // 폴더 지침 창(이슈 137): 지침을 적어 둔 폴더
+  folder_guide_get: {
+    folder: "/Users/me/카페", folder_name: "메뉴 폴더", preview: "",
+    guide: {
+      guide: "동네 카페 홍보 자료를 만드는 폴더예요. 손님에게 보내는 글은 존댓말로 써 주세요.",
+      keep: ["가격은 원 단위로", "이모지는 쓰지 않기"],
+      refs: ["자료/가격표.md", "자료/브랜드 안내서 2026 최종본.pdf"],
+      own_memory: false,
+    },
+    missing: ["자료/브랜드 안내서 2026 최종본.pdf"],
+  },
+  folder_guide_preview:
+    "<이 폴더 지침>\n사용자가 이 폴더에 정해 둔 지침이에요. 지금 요청과 부딪히면 지금 요청을 따르세요.\n동네 카페 홍보 자료를 만드는 폴더예요. 손님에게 보내는 글은 존댓말로 써 주세요.\n항상 지킬 것:\n- 가격은 원 단위로\n- 이모지는 쓰지 않기\n늘 참고할 파일(일과 관련 있으면 먼저 읽으세요): 자료/가격표.md\n</이 폴더 지침>",
+  share_list: { files: [], cut: false, partial: false },
   links_get: [],
   ext_list: { items: [], unread: [] },
 };
@@ -153,6 +167,33 @@ export const scenes = [
         choices: ["따뜻하고 다정한 말투", "짧고 단정한 말투", "두 가지 다 보여 줘"],
       }),
     ),
+  })),
+  // 대화 줄 ⋯ 메뉴(이슈 137 에서 '폴더 지침'을 더함)
+  {
+    name: "대화메뉴",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    act: async (page) => {
+      await page.locator(".more").first().click();
+      await page.waitForTimeout(200);
+    },
+  },
+  // 폴더 지침 창(이슈 137): 오른쪽 파일 패널 머리의 '폴더 지침'을 누르고 미리 보기를 펼친 모습
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "폴더지침" : "폴더지침-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    act: async (page) => {
+      const btn = page.getByRole("button", { name: /^폴더 지침/ });
+      if (await btn.count()) {
+        await btn.first().click();
+      } else {
+        // 좁은 창은 오른쪽 패널이 숨어서 대화 줄 ⋯ 메뉴로 연다
+        await page.locator(".more").first().click();
+        await page.getByRole("menuitem", { name: "폴더 지침" }).click();
+      }
+      await page.getByText("AI 에게 이렇게 전해요").click();
+      await page.evaluate(() => document.querySelector(".preview pre")?.scrollIntoView({ block: "end" }));
+      await page.waitForTimeout(300);
+    },
   })),
   {
     name: "설정-일반",

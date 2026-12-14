@@ -6,6 +6,7 @@ pub mod connections;
 pub mod engine;
 pub mod extensions;
 pub mod files;
+pub mod folders;
 pub mod gitview;
 pub mod markdown;
 pub mod mcpprobe;

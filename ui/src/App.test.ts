@@ -463,3 +463,63 @@ test("AI 가 낸 보기는 마지막 답 아래 단추로 보이고, 누르면 �
   await fireEvent.click(within(group).getByRole("button", { name: "짧고 단정한 말투" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "send")?.args.input).toMatchObject({ id: "a", text: "짧고 단정한 말투", files: [] }));
 });
+
+test("대화 메뉴의 '폴더 지침'에서 지침·지킬 것·참고 파일·기억 범위를 고치고 저장하면 미리 보기대로 보낸다(이슈 137)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  const saved = { guide: "", keep: [], refs: ["자료/가격표.md"], own_memory: false };
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개", status: "idle", meta: "", updated: 0, live: null }];
+    if (cmd === "folder_guide_get") return { folder: "/x/카페", folder_name: "카페", guide: saved, preview: "", missing: [] };
+    if (cmd === "folder_guide_preview") return (args as { guide: { keep: string[] } }).guide.keep.map((k) => `- ${k}`).join("\n");
+    if (cmd === "share_list") return { files: [{ rel: "자료/메뉴.md", size: 10, secret: false, why: null }, { rel: ".env", size: 5, secret: true, why: "name" }], cut: false, partial: false };
+    if (cmd === "folder_guide_set") return { folder: "/x/카페", folder_name: "카페", guide: (args as { guide: unknown }).guide, preview: "" };
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "소개 메뉴" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: "폴더 지침" }));
+  const box = await screen.findByRole("dialog", { name: "폴더 지침" });
+  await waitFor(() => expect(within(box).getByText("자료/가격표.md")).toBeTruthy());
+  await fireEvent.input(within(box).getByRole("textbox", { name: /하는 일과 원하는 방식/ }), { target: { value: "존댓말로 써 주세요" } });
+  await fireEvent.input(within(box).getByRole("textbox", { name: /항상 지킬 것/ }), { target: { value: "- 가격은 원 단위로\n\n이모지 없이" } });
+  await fireEvent.click(within(box).getByRole("button", { name: "＋ 파일 고르기" }));
+  await fireEvent.click(await within(box).findByRole("button", { name: "자료/메뉴.md" }));
+  expect(within(box).queryByRole("button", { name: ".env" }), "비밀값 파일은 고를 수 없어요").toBeNull();
+  await fireEvent.click(within(box).getByRole("radio", { name: /이 폴더 기억만 따로/ }));
+  await waitFor(() => expect(box.querySelector(".preview pre")?.textContent, "미리 보기는 엔진이 만든 글").toContain("- 이모지 없이"));
+  await fireEvent.click(within(box).getByRole("button", { name: "저장" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.cmd === "folder_guide_set")?.args).toEqual({
+      id: "a",
+      guide: { guide: "존댓말로 써 주세요", keep: ["가격은 원 단위로", "이모지 없이"], refs: ["자료/가격표.md", "자료/메뉴.md"], own_memory: true },
+    }),
+  );
+});
+
+test("폴더 지침 창은 고친 내용이 있으면 닫기 전에 묻고, 글을 끌어 고르다 바깥에서 떼도 닫히지 않는다(이슈 137)", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개", status: "idle", meta: "", updated: 0, live: null }];
+    if (cmd === "folder_guide_get") return { folder: "/x/카페", folder_name: "카페", guide: { guide: "", keep: [], refs: ["옛.md"], own_memory: false }, preview: "", missing: ["옛.md"] };
+    if (cmd === "folder_guide_preview") return "";
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "소개 메뉴" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: "폴더 지침" }));
+  const box = await screen.findByRole("dialog", { name: "폴더 지침" });
+  await waitFor(() => expect(within(box).getByText("지금 없어요"), "없어진 참고 파일을 표시해요").toBeTruthy());
+  const text = within(box).getByRole("textbox", { name: /하는 일과 원하는 방식/ });
+  await waitFor(() => expect(document.activeElement, "열리면 첫 칸에 포커스").toBe(text));
+  await fireEvent.input(text, { target: { value: "존댓말로" } });
+  // 칸에서 누르고 바깥 막에서 떼면 닫히지 않아요
+  const veil = box.parentElement!;
+  await fireEvent.mouseDown(text);
+  await fireEvent.click(veil);
+  expect(screen.queryByRole("dialog", { name: "폴더 지침" })).toBeTruthy();
+  // Esc 는 묻고, '계속 쓰기'면 그대로 둬요
+  await fireEvent.keyDown(box, { key: "Escape" });
+  const ask = await screen.findByRole("alertdialog");
+  await fireEvent.click(within(ask).getByRole("button", { name: "계속 쓰기" }));
+  expect(screen.getByRole("dialog", { name: "폴더 지침" })).toBeTruthy();
+});

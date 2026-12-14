@@ -172,6 +172,14 @@ fn git(exe: &Path, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
             "core.fsmonitor=false",
             "-c",
             "core.quotepath=false",
+            // 서명 확인 프로그램을 부르지 않는다(보안 검토)
+            "-c",
+            "log.showSignature=false",
+            // 하위 저장소(submodule)로 내려가지 않는다. 그쪽 설정은 검사하지 않았기 때문(보안 검토)
+            "-c",
+            "diff.ignoreSubmodules=all",
+            "-c",
+            "status.submoduleSummary=false",
         ])
         .args(args)
         .current_dir(folder)

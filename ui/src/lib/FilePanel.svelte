@@ -3,7 +3,7 @@
   import { api, errText, type Node } from "../app";
   import { ui } from "./store.svelte";
 
-  let { id, marks, tick, onclose }: { id: string; marks: [string[], string[]]; tick: number; onclose: () => void } = $props();
+  let { id, marks, tick }: { id: string; marks: [string[], string[]]; tick: number } = $props();
   let nodes = $state<Node[]>([]);
   let shut = $state<Record<string, boolean>>({});
 
@@ -39,8 +39,7 @@
   }
 </script>
 
-<aside class="fp" aria-label="파일">
-  <div class="h"><b>파일</b><button class="link" type="button" onclick={onclose}>접기 ›</button></div>
+<div class="fp">
   <div class="tree">
     {#if !nodes.length}<p class="empty">폴더가 비어 있어요.</p>{/if}
     {#each nodes as n (n.rel)}
@@ -58,14 +57,10 @@
     <span class="tag new">새 파일</span><span class="tag mod">바뀐 파일</span>
     <p>마지막 변경에서 생기거나 바뀐 파일이에요. 두 번 누르면 열려요.</p>
   </div>
-  <button class="btn" type="button" onclick={() => api.reveal(id).catch((e) => ui.say(errText(e), true))}>Finder에서 열기</button>
-</aside>
+</div>
 
 <style>
-  .fp { width: 252px; flex: none; border-left: 1px solid var(--border); display: flex; flex-direction: column; padding: 12px 12px 10px; font-size: var(--fs-small); min-height: 0; }
-  .h { display: flex; justify-content: space-between; align-items: center; color: var(--text-3); padding: 0 4px 8px; }
-  .h b { color: var(--text-1); }
-  .link { border: 0; background: none; color: var(--text-3); cursor: pointer; font-size: var(--fs-small); }
+  .fp { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .tree { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; min-height: 0; }
   .empty { color: var(--text-3); margin: 4px; }
   .n {
@@ -81,9 +76,4 @@
   .tag.mod { background: var(--surface-hover); color: var(--text-2); }
   .legend { color: var(--text-3); line-height: 1.6; padding: 8px 4px 0; border-top: 1px solid var(--border); }
   .legend p { margin: 4px 0 0; text-wrap: pretty; }
-  .btn {
-    margin-top: 8px; font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface);
-    border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; cursor: pointer;
-  }
-  .btn:hover { background: var(--surface-hover); }
 </style>

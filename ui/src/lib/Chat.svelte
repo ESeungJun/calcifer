@@ -3,7 +3,7 @@
   import { api, errText, type Conversation, type ServiceId } from "../app";
   import AiTurn from "./AiTurn.svelte";
   import Composer from "./Composer.svelte";
-  import FilePanel from "./FilePanel.svelte";
+  import RightPanel from "./RightPanel.svelte";
   import RevertBox from "./RevertBox.svelte";
   import { serviceOf } from "./ServiceIcon.svelte";
   import Thumb from "./Thumb.svelte";
@@ -115,7 +115,7 @@
         <button class="btn ghost" type="button" onclick={copyLast}>답변 복사</button>
         <button class="btn ghost" type="button" onclick={exportChat}>내보내기</button>
         {#if width >= 1100 && !showFiles}
-          <button class="btn ghost" type="button" onclick={() => ui.setPref("files_open", true)}>‹ 파일</button>
+          <button class="btn ghost" type="button" onclick={() => ui.setPref("files_open", true)} title="오른쪽 패널 열기">‹ 패널</button>
         {/if}
       </div>
       {#if !conv.folder_ok}
@@ -150,7 +150,7 @@
         onsend={send} onstop={() => api.stop(id)} />
     </div>
     {#if showFiles}
-      <FilePanel {id} marks={conv.marks} {tick} onclose={() => ui.setPref("files_open", false)} />
+      <RightPanel {id} marks={conv.marks} {tick} onclose={() => ui.setPref("files_open", false)} />
     {/if}
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}

@@ -55,6 +55,10 @@ check "블록 주석·문자열은 보지 않음" 'run >/dev/null'
 
 reset; put crates/moru-core/src/engine/run.rs 'let c = tokio::process::Command::new(bin);\n'
 check "engine/ 하위 모듈은 허용(S2)" 'run >/dev/null'
+reset; put crates/moru-core/src/gitview.rs 'let c = Command::new(exe);\n'
+check "gitview.rs(읽기 전용 git·gh)는 허용(S2)" 'run >/dev/null'
+reset; put crates/moru-core/src/gitviewer.rs 'let c = Command::new(exe);\n'
+check "이름이 비슷한 다른 파일은 잡음(S2)" '! run >/dev/null'
 
 reset; put crates/moru-core/tests/fake_cli.rs 'let c = std::process::Command::new(fake);\n'
 check "엔진 통합 시험(tests/)은 허용(S2)" 'run >/dev/null'

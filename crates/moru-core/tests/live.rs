@@ -174,3 +174,27 @@ async fn claude_changes_files_after_confirm_and_reverts() {
     );
     std::fs::remove_dir_all(&root).unwrap();
 }
+
+/// 이 저장소에서 저장 기록·검토 요청을 실제로 읽는다(gh 로그인 필요). 이슈 111
+#[tokio::test]
+#[ignore]
+async fn reads_this_repo_history_and_prs() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let s = moru_core::gitview::summary(&root);
+    assert_eq!(s.state, moru_core::gitview::GitState::Ok);
+    assert!(!s.commits.is_empty());
+    println!(
+        "갈래 {:?}, 기록 {}개, 바뀐 파일 {}개",
+        s.branch,
+        s.commits.len(),
+        s.changed.len()
+    );
+    let p = moru_core::gitview::prs(&root).await;
+    println!(
+        "PR 상태 {:?}, {}개, 첫 줄 {:?}",
+        p.state,
+        p.items.len(),
+        p.items.first().map(|x| (&x.title, &x.state))
+    );
+    assert_eq!(p.state, moru_core::gitview::PrState::Ok);
+}

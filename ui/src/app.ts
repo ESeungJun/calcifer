@@ -57,6 +57,21 @@ export type Conversation = {
 export type Choice = { label: string; value: string | null };
 export type ServiceInfo = { id: ServiceId; name: string; login: string; guide: string };
 export type Node = { name: string; rel: string; dir: boolean; depth: number };
+export type GitChange = { kind: "added" | "modified" | "deleted" | "renamed" | "untracked"; path: string };
+export type Commit = {
+  hash: string; short: string; subject: string; author: string; at: number;
+  files: number; insertions: number; deletions: number; merge: boolean; pushed: boolean;
+};
+export type GitSummary = {
+  state: "ok" | "no_git" | "not_repo" | "empty";
+  branch: string | null; upstream: string | null; ahead: number; behind: number;
+  changed: GitChange[]; commits: Commit[]; web: string | null;
+};
+export type Pr = {
+  number: number; title: string; state: "OPEN" | "MERGED" | "CLOSED"; draft: boolean;
+  author: string; updated_at: string; url: string; head: string; base: string;
+};
+export type Prs = { state: "ok" | "no_gh" | "logged_out" | "no_remote" | "error"; items: Pr[]; detail: string | null };
 export type Changes = { added: string[]; modified: string[]; removed: string[] };
 export type Prefs = {
   /** 사용량을 15분마다 저절로 새로 받기(기본 켬) */
@@ -123,6 +138,9 @@ export const api = {
   prefs: () => invoke<Prefs>("prefs"),
   setPref: (key: keyof Prefs, value: unknown) => invoke<void>("set_pref", { key, value }),
   tree: (id: string) => invoke<Node[]>("tree", { id }),
+  gitSummary: (id: string) => invoke<GitSummary>("git_summary", { id }),
+  gitCommitFiles: (id: string, hash: string) => invoke<GitChange[]>("git_commit_files", { id, hash }),
+  gitPrs: (id: string) => invoke<Prs>("git_prs", { id }),
   image: (id: string, path: string) => invoke<string | null>("image", { id, path }),
   openFile: (id: string, path: string, sure = false) => invoke<void>("open_file", { id, path, sure }),
   reveal: (id: string, path: string | null = null) => invoke<void>("reveal", { id, path }),

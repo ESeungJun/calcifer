@@ -3,7 +3,7 @@
 
 use moru_core::engine::{self, Readiness, ServiceId};
 use moru_core::run::{Ask, Event, Live, Moru, Sink, Status};
-use moru_core::{files, view};
+use moru_core::{files, gitview, view};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -374,6 +374,35 @@ fn roots(core: &Core, id: &str) -> Vec<PathBuf> {
 pub fn tree(core: State<Core>, id: String) -> Result<Vec<files::Node>, String> {
     let f = folder_of(&core, &id)?;
     Ok(files::tree(&f))
+}
+
+/// 저장 기록(git) 요약: 갈래·올림 상태·저장 안 한 변경·최근 기록(이슈 111). 읽기만 한다.
+#[tauri::command]
+pub async fn git_summary(core: State<'_, Core>, id: String) -> Result<gitview::Summary, String> {
+    let f = folder_of(&core, &id)?;
+    tauri::async_runtime::spawn_blocking(move || gitview::summary(&f))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// 저장 기록 하나에서 바뀐 파일. hash 는 엔진이 16진수인지 검사한다.
+#[tauri::command]
+pub async fn git_commit_files(
+    core: State<'_, Core>,
+    id: String,
+    hash: String,
+) -> Result<Vec<gitview::Change>, String> {
+    let f = folder_of(&core, &id)?;
+    tauri::async_runtime::spawn_blocking(move || gitview::commit_files(&f, &hash))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// 검토 요청(PR) 목록. gh 가 없거나 로그인 전이면 그 상태를 돌려준다.
+#[tauri::command]
+pub async fn git_prs(core: State<'_, Core>, id: String) -> Result<gitview::Prs, String> {
+    let f = folder_of(&core, &id)?;
+    Ok(gitview::prs(&f).await)
 }
 
 /// 사진 미리보기(data: 주소).

@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moru 2.0 디자인 견본</title>
+<!--
+  Moru 2.0 디자인 시스템 견본 세 장(Foundations·Components·Screens).
+  색·모서리는 코드 토큰 ui/src/tokens.css 를 그대로 불러와 그려서 값이 어긋나지 않아요(이 파일엔 색 값이 없어요).
+  밝게·어둡게는 위 버튼 또는 주소 끝 #dark.
+-->
+<link rel="stylesheet" href="../../ui/src/tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--sidebar);color:var(--text-1);font:13px/1.55 var(--font);word-break:keep-all}
+header{position:sticky;top:0;z-index:3;display:flex;gap:16px;align-items:center;padding:12px 28px;background:var(--bg);border-bottom:1px solid var(--border)}
+header h1{font-size:16px;margin:0}
+header nav{display:flex;gap:12px;margin-left:12px}
+header nav a{color:var(--text-2);text-decoration:none}
+header button{margin-left:auto}
+main{max-width:1180px;margin:0 auto;padding:8px 28px 60px}
+section.sheet{margin-top:28px;padding:24px;background:var(--bg);border:1px solid var(--border);border-radius:var(--r-xl)}
+section.sheet>h2{margin:0 0 4px;font-size:18px}
+section.sheet>p{margin:0 0 18px;color:var(--text-2);max-width:760px;text-wrap:pretty}
+h3{font-size:14px;margin:22px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.sw{border:1px solid var(--border);border-radius:var(--r-lg);overflow:hidden;background:var(--surface)}
+.sw .chip{height:52px;border-bottom:1px solid var(--border)}
+.sw .meta{padding:8px 10px;font-size:12px}
+.sw code{display:block;color:var(--text-1);overflow-wrap:anywhere}
+.sw .val{color:var(--text-3)}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th,td{border-bottom:1px solid var(--border);padding:7px 8px;text-align:left;vertical-align:middle}
+th{color:var(--text-3);font-weight:500}
+.ok{color:var(--success);font-weight:600}.no{color:var(--danger);font-weight:600}
+.radii{display:flex;gap:14px;flex-wrap:wrap}
+.radii div{width:84px;height:56px;border:1.5px solid var(--border-strong);background:var(--surface);display:grid;place-items:center;font-size:11px;color:var(--text-2)}
+.type div{padding:6px 0;border-bottom:1px dashed var(--border)}
+.type span{display:inline-block;width:180px;color:var(--text-3);font-size:12px}
+/* 컴포넌트 */
+.row-c{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.lbl{width:110px;flex:none;color:var(--text-3);font-size:12px}
+.btn{font:500 12px/1 var(--font);color:var(--text-1);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:9px 12px;cursor:pointer}
+.btn.hover,.btn:hover{background:var(--surface-hover)}
+.btn.primary{background:var(--primary);color:var(--text-on-primary);border-color:var(--primary)}
+.btn.primary.hover{background:var(--primary-hover)}
+.btn:disabled{color:var(--text-3);cursor:default;background:var(--surface)}
+.btn.primary:disabled{background:var(--primary-disabled);border-color:var(--primary-disabled);color:var(--text-on-primary)}
+.btn.focus{outline:2px solid var(--focus);outline-offset:1px}
+.btn.danger{color:var(--danger)}
+.input{width:240px;border:1px solid var(--border);border-radius:var(--r-md);padding:8px 10px;background:var(--surface);color:var(--text-1);font:inherit}
+.input.focus{border-color:var(--focus)}
+.input.err{border-color:var(--danger)}
+.err-msg{color:var(--danger);font-size:12px}
+.tabs{display:flex;align-items:flex-end;gap:2px;height:42px;padding:0 8px;background:var(--tabbar);border-bottom:1px solid var(--border);border-radius:var(--r-md) var(--r-md) 0 0;width:640px;max-width:100%}
+.tab{display:flex;align-items:center;gap:8px;height:34px;min-width:120px;max-width:200px;padding:0 8px 0 12px;border-radius:var(--r-md) var(--r-md) 0 0;color:var(--text-2);font-size:12px;white-space:nowrap}
+.tab .t{overflow:hidden;text-overflow:ellipsis;flex:1}
+.tab .x{color:var(--text-3)}
+.tab.on{background:var(--bg);color:var(--text-1);border:1px solid var(--border);border-bottom-color:var(--bg);margin-bottom:-1px;height:35px}
+.tab.hover{background:var(--surface-hover)}
+.list{width:236px;background:var(--sidebar);border:1px solid var(--border);border-radius:var(--r-lg);padding:8px}
+.li{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:var(--r-md);color:var(--text-2);white-space:nowrap}
+.li .t{overflow:hidden;text-overflow:ellipsis;flex:1}
+.li .when{color:var(--text-3);font-size:11px}
+.li.sel{background:var(--surface-selected);color:var(--text-1)}
+.li.hover{background:var(--surface-hover)}
+.li.bold .t{font-weight:600;color:var(--text-1)}
+.ico{width:14px;height:14px;flex:none}
+.spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.spin{animation:none}}
+.bubble-me{align-self:flex-end;background:var(--bubble);padding:9px 14px;border-radius:var(--r-xl);max-width:420px}
+.bubble-ai{background:var(--ai-bubble);border:1px solid var(--border);padding:12px 14px;border-radius:var(--r-xl);max-width:520px}
+.bubble-ai table{margin:8px 0}
+.chat{display:flex;flex-direction:column;gap:10px;width:640px;max-width:100%}
+.log{border:1px solid var(--border);border-radius:var(--r-lg);padding:7px 12px;color:var(--text-2);font-size:12px;max-width:520px}
+.log b{color:var(--text-1);font-weight:600;margin-right:6px}
+.card{border:1px solid var(--border);border-radius:var(--r-lg);padding:14px;max-width:520px;background:var(--surface)}
+.card.ask{border-color:var(--accent);background:var(--accent-soft)}
+.card h4{margin:0 0 6px;font-size:13px;display:flex;gap:6px;align-items:center}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:var(--r-xs);background:var(--accent-soft);color:var(--accent-text);margin-right:6px}
+.tag.mod{background:var(--surface-selected);color:var(--text-2)}
+.bar{height:6px;border-radius:3px;background:var(--surface-hover);overflow:hidden;width:320px}
+.bar i{display:block;height:100%;background:var(--success)}
+.bar.warn i{background:var(--accent)}
+.notice{background:var(--surface-hover);border-radius:var(--r-md);padding:10px 12px;color:var(--text-2);max-width:420px}
+iframe{width:100%;height:900px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--bg)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Moru 2.0 디자인 견본</h1>
+  <nav><a href="#foundations">1 Foundations</a><a href="#components">2 Components</a><a href="#screens">3 Screens</a></nav>
+  <button class="btn" id="theme" type="button">어둡게 보기</button>
+</header>
+<main>
+
+<section class="sheet" id="foundations">
+  <h2>1. Foundations</h2>
+  <p>색·모서리·글자 단계예요. 값은 <code>ui/src/tokens.css</code> 에서 바로 읽어요. 글자 색 대비는 바탕 위에서 WCAG AA(4.5:1) 를 넘는지 계산해 보여 줘요.</p>
+  <h3>색 토큰</h3>
+  <div class="grid" id="colors"></div>
+  <h3>글자 대비 (WCAG AA 4.5:1)</h3>
+  <table id="contrast"><thead><tr><th>글자</th><th>바탕</th><th>대비</th><th>AA</th></tr></thead><tbody></tbody></table>
+  <h3>모서리</h3>
+  <div class="radii" id="radii"></div>
+  <h3>글자 단계</h3>
+  <div class="type">
+    <div style="font-size:22px;font-weight:700"><span>제목 22 / 700</span>무엇을 도와드릴까요?</div>
+    <div style="font-size:16px;font-weight:700"><span>창 제목 16 / 700</span>Moru</div>
+    <div style="font-size:14px;font-weight:600"><span>절 제목 14 / 600</span>사용량</div>
+    <div style="font-size:13px"><span>본문 13 / 400, 줄 1.55</span>폴더를 고르고 하고 싶은 일을 적으면 AI 가 그 폴더에서 일해요.</div>
+    <div style="font-size:12px;color:var(--text-2)"><span>보조 12 / 400</span>Claude Code, Opus 5.5, 균형</div>
+    <div style="font-size:11px;color:var(--text-3)"><span>작은 글 11 / 400</span>방금</div>
+  </div>
+</section>
+
+<section class="sheet" id="components">
+  <h2>2. Components</h2>
+  <p>상태별 모양이에요. 화면 코드는 이 모양을 컴포넌트로 만들어 써요(<code>DESIGN_SYSTEM.md</code> 2.0 표).</p>
+
+  <h3>버튼</h3>
+  <div class="row-c"><span class="lbl">기본</span><button class="btn">결과 공유</button><button class="btn hover">눌러 볼 때</button><button class="btn focus">키보드 선택</button><button class="btn" disabled>쓸 수 없음</button></div>
+  <div class="row-c"><span class="lbl">주요</span><button class="btn primary">변경 시작</button><button class="btn primary hover">눌러 볼 때</button><button class="btn primary" disabled>쓸 수 없음</button></div>
+  <div class="row-c"><span class="lbl">위험</span><button class="btn danger">모두 지우기</button></div>
+
+  <h3>입력</h3>
+  <div class="row-c"><span class="lbl">기본</span><input class="input" placeholder="대화 검색"></div>
+  <div class="row-c"><span class="lbl">선택</span><input class="input focus" value="카페"></div>
+  <div class="row-c"><span class="lbl">오류</span><input class="input err" value="&lt;YOUR_KEY&gt;"><span class="err-msg">열쇠를 채워 주세요.</span></div>
+
+  <h3>상태 아이콘</h3>
+  <div class="row-c" id="icons"></div>
+
+  <h3>탭</h3>
+  <div class="tabs" id="tabs"></div>
+
+  <h3>목록 줄</h3>
+  <div class="list" id="list"></div>
+
+  <h3>말풍선·작업 내역·카드</h3>
+  <div class="chat">
+    <div class="bubble-me">작은 카페의 메뉴와 위치를 보여 주는 웹사이트를 만들고 싶어.</div>
+    <div class="log"><b>▸ 작업 내역</b>폴더를 읽고 스킬 1개를 썼어요 (14초)</div>
+    <div class="bubble-ai">추천은 <b>HTML/CSS 한 장</b>이에요.
+      <table><thead><tr><th>방식</th><th>비용</th></tr></thead><tbody><tr><td>HTML/CSS 한 장</td><td>무료 호스팅</td></tr><tr><td>노코드 빌더</td><td>월 1~3만 원</td></tr></tbody></table>
+      <code>index.html</code> 과 <code>style.css</code> 를 만들어요.</div>
+    <div class="card ask"><h4 id="ask-h">변경 확인</h4>'카페-사이트' 폴더에 파일 두 개를 새로 만들어요.<div class="row-c" style="margin:10px 0 0"><button class="btn primary">변경 시작</button><button class="btn">그대로 두기</button></div></div>
+    <div class="card"><h4 id="done-h">변경 요약</h4><span class="tag">새 파일</span>index.html<br><span class="tag">새 파일</span>style.css<br><span class="tag mod">바뀐 파일</span>README.md</div>
+  </div>
+
+  <h3>사용량 막대·안내</h3>
+  <div class="row-c"><span class="lbl">5시간 22%</span><div class="bar"><i style="width:22%"></i></div></div>
+  <div class="row-c"><span class="lbl">주간 84%</span><div class="bar warn"><i style="width:84%"></i></div><span style="color:var(--text-3);font-size:12px">80% 를 넘으면 주황</span></div>
+  <div class="row-c"><span class="lbl">확인 못 함</span><div class="notice">한도를 확인할 수 없어요. Codex 에 로그인했는지 확인해 주세요.</div></div>
+</section>
+
+<section class="sheet" id="screens">
+  <h2>3. Screens</h2>
+  <p>확정 시안(<code>docs/design/시안/2.0_화면.html</code>)이 위 컴포넌트로 조립한 화면이에요: 답을 받은 대화, 변경 확인 대기, 변경 중, 변경 끝, 설정 페이지, 가장 작은 창.</p>
+  <iframe id="screens-frame" src="시안/2.0_화면.html" title="2.0 확정 시안"></iframe>
+</section>
+</main>
+
+<script>
+const ICON = {
+  run:'<svg class="ico spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg>',
+  ask:'<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" fill="none" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".8" fill="var(--accent-text)"/></svg>',
+  done:'<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.4"/><path d="M5 8.2l2 2 4-4.2" fill="none" stroke="var(--success)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  fail:'<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="var(--danger)" stroke-width="1.4"/><path d="M8 4.5v4.2" stroke="var(--danger)" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.3" r=".9" fill="var(--danger)"/></svg>'
+};
+const NAME = {run:'진행 중', ask:'내 확인을 기다림', done:'새 답(안 읽음)', fail:'실패'};
+const COLORS = ['bg','sidebar','surface','surface-hover','surface-selected','tabbar','bubble','ai-bubble','border','border-strong','text-1','text-2','text-3','text-on-primary','primary','primary-hover','primary-disabled','accent','accent-text','accent-soft','success','success-soft','danger','control','focus'];
+const PAIRS = [['text-1','bg'],['text-2','bg'],['text-3','bg'],['text-3','sidebar'],['text-1','ai-bubble'],['text-1','bubble'],['accent-text','bg'],['accent-text','accent-soft'],['success','bg'],['danger','bg'],['text-on-primary','primary'],['text-2','tabbar']];
+const v = n => getComputedStyle(document.documentElement).getPropertyValue('--'+n).trim();
+function lum(hex){const h=hex.replace('#','');const c=[0,2,4].map(i=>parseInt(h.substr(i,2),16)/255).map(x=>x<=.03928?x/12.92:((x+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];}
+function ratio(a,b){const [x,y]=[lum(a),lum(b)].sort((p,q)=>q-p);return (x+.05)/(y+.05);}
+function draw(){
+  document.getElementById('colors').innerHTML = COLORS.map(n=>`<div class="sw"><div class="chip" style="background:var(--${n})"></div><div class="meta"><code>--${n}</code><span class="val">${v(n)}</span></div></div>`).join('');
+  document.querySelector('#contrast tbody').innerHTML = PAIRS.map(([f,b])=>{const r=ratio(v(f),v(b));return `<tr><td><code>--${f}</code></td><td><code>--${b}</code></td><td>${r.toFixed(2)}:1</td><td class="${r>=4.5?'ok':'no'}">${r>=4.5?'통과':'미달'}</td></tr>`}).join('');
+}
+document.getElementById('radii').innerHTML = ['xs','sm','md','lg','xl'].map(n=>`<div style="border-radius:var(--r-${n})">--r-${n}</div>`).join('');
+document.getElementById('icons').innerHTML = Object.keys(ICON).map(k=>`<span class="row-c" style="margin:0 16px 0 0">${ICON[k]}${NAME[k]}</span>`).join('');
+document.getElementById('tabs').innerHTML = `<div class="tab on">${ICON.done}<span class="t">작은 카페의 메뉴와 위치</span><span class="x">×</span></div><div class="tab hover">${ICON.run}<span class="t">매주 정산표 합치기</span><span class="x">×</span></div><div class="tab">${ICON.ask}<span class="t">메뉴판 사진 넣기</span><span class="x">×</span></div>`;
+document.getElementById('list').innerHTML = [['done','작은 카페의 메뉴와 위치','방금','sel bold'],['run','매주 정산표 합치기','1분','hover'],['ask','메뉴판 사진 넣기','3분','bold'],['fail','정산 메일 초안','어제',''],['','글 목록 페이지 고치기','3일','']].map(([i,t,w,c])=>`<div class="li ${c}">${i?ICON[i]:'<span class="ico"></span>'}<span class="t">${t}</span><span class="when">${w}</span></div>`).join('');
+document.getElementById('ask-h').insertAdjacentHTML('afterbegin', ICON.ask);
+document.getElementById('done-h').insertAdjacentHTML('afterbegin', ICON.done);
+const btn = document.getElementById('theme'), frame = document.getElementById('screens-frame');
+function setTheme(dark){
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  btn.textContent = dark ? '밝게 보기' : '어둡게 보기';
+  frame.src = '시안/2.0_화면.html' + (dark ? '#dark' : '');
+  draw();
+}
+btn.onclick = () => { const d = document.documentElement.dataset.theme !== 'dark'; location.hash = d ? 'dark' : ''; setTheme(d); };
+setTheme(location.hash === '#dark');
+</script>
+</body>
+</html>

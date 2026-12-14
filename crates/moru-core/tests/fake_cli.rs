@@ -164,7 +164,17 @@ async fn approval_accepted_writes_files() {
             .is_some_and(|l| l.status == Status::Waiting))
         .await
     );
+    // 확인을 오래 기다려도 진행 시간은 '변경 시작'을 누른 때부터 센다(#108 시나리오에서 22분으로 보임)
+    let asked = moru.live(&id).unwrap().started;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
     assert!(moru.confirm(&id, true));
+    assert!(
+        until(Duration::from_secs(10), || moru.live(&id).is_some_and(
+            |l| l.status == Status::Running && l.started > asked
+        ))
+        .await,
+        "승인하면 진행 시간이 처음부터 다시 세져야 해요"
+    );
     assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
     assert!(
         folder.join("바뀜.txt").exists(),

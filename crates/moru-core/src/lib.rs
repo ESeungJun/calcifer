@@ -8,6 +8,7 @@ pub mod extensions;
 pub mod files;
 pub mod folders;
 pub mod gitview;
+pub mod install;
 pub mod markdown;
 pub mod mcpprobe;
 pub mod memory;

@@ -84,6 +84,8 @@ export type Conversation = {
 };
 export type Choice = { label: string; value: string | null };
 export type ServiceInfo = { id: ServiceId; name: string; login: string; guide: string };
+/** 로그인 진행(이슈 124) */
+export type LoginMsg = { service: ServiceId } & ({ kind: "url"; url: string } | { kind: "need_code" } | { kind: "done"; ok: boolean; message: string });
 export type Node = { name: string; rel: string; dir: boolean; depth: number };
 export type GitChange = { kind: "added" | "modified" | "deleted" | "renamed" | "untracked"; path: string };
 export type Commit = {
@@ -175,6 +177,10 @@ export const api = {
   revertPreview: (id: string) => invoke<Changes>("revert_preview", { id }),
   revert: (id: string, only: string[] | null) => invoke<string>("revert", { id, only }),
   readiness: (service: ServiceId) => invoke<Readiness>("readiness", { service }),
+  installService: (service: ServiceId) => invoke<string>("install_service", { service }),
+  loginStart: (service: ServiceId) => invoke<void>("login_start", { service }),
+  loginCode: (service: ServiceId, code: string) => invoke<void>("login_code", { service, code }),
+  loginCancel: (service: ServiceId) => invoke<void>("login_cancel", { service }),
   models: (service: ServiceId) => invoke<Choice[]>("models", { service }),
   services: () => invoke<ServiceInfo[]>("services"),
   efforts: () => invoke<string[]>("efforts"),

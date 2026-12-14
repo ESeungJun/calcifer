@@ -1,5 +1,6 @@
 <script lang="ts">
   // 창 안 설정 페이지(#99). 메뉴는 왼쪽 패널(Sidebar)이 설정 메뉴로 바뀌어 보여 준다.
+  import ServiceSetup from "./ServiceSetup.svelte";
   import {
     api, errText, type Choice, type ExtItem, type LinkView, type MemoryView, type Readiness, type ServiceId,
   } from "../app";
@@ -225,14 +226,14 @@
             <div class="txt">
               <div class="name">{sv.name}<span class="pill {st[1]}">{#if st[1] === "ok"}<Icon name="check" size={12} />{/if}{st[0]}</span></div>
               <div class="sub">
-                {#if ready[sv.id] === "logged_out"}터미널에서 <code>{sv.login}</code> 를 실행해 로그인해 주세요.
-                {:else if ready[sv.id] === "missing"}설치하면 이 서비스로도 일할 수 있어요.
+                {#if ready[sv.id] === "logged_out"}'로그인하기'를 누르면 브라우저에서 로그인 창이 열려요.
+                {:else if ready[sv.id] === "missing"}설치하면 이 서비스로도 일할 수 있어요. 공식 배포처에서 받아 설치해요.
                 {:else if ready[sv.id] === "ready"}로그인돼 있어요.{:else}확인하는 중이에요.{/if}
               </div>
+              {#if ready[sv.id] === "missing" || ready[sv.id] === "logged_out"}
+                <ServiceSetup service={sv.id} ready={ready[sv.id]} onready={(r) => (ready[sv.id] = r)} />
+              {/if}
             </div>
-            {#if ready[sv.id] === "missing" || ready[sv.id] === "logged_out"}
-              <button class="btn" type="button" onclick={() => api.openUrl(sv.guide)}><Icon name="external" />안내 열기</button>
-            {/if}
           </div>
         {:else}
           <div class="empty">AI 서비스 목록을 불러오지 못했어요. '다시 확인'을 눌러 주세요.</div>
@@ -557,7 +558,7 @@
   .name.plain { font-weight: 400; }
   .sub { color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
   .sub.warn { color: var(--danger); }
-  .sub code, .mono { font: var(--fs-tiny)/1.5 "SF Mono", Menlo, monospace; color: var(--text-2); overflow-wrap: anywhere; word-break: break-all; }
+  .mono { font: var(--fs-tiny)/1.5 "SF Mono", Menlo, monospace; color: var(--text-2); overflow-wrap: anywhere; word-break: break-all; }
   .ibox {
     flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--r-md);
     border: 1px solid var(--border); background: var(--bg); color: var(--text-2);

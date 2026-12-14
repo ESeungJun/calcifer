@@ -103,7 +103,7 @@ pub fn effort_value(name: &str) -> Option<&'static str> {
 }
 
 /// 고를 수 있는 AI 서비스.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ServiceId {
     #[serde(rename = "Claude Code")]
     Claude,
@@ -278,6 +278,60 @@ fn command(exe: &Path) -> Command {
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     cmd.kill_on_drop(true);
     cmd
+}
+
+/// 설치 단계를 돌린다(이슈 124, 권한 인자 없음). 실패하면 마지막 출력 한 줄을 이유로 붙인다.
+pub async fn run_setup(
+    program: &Path,
+    args: &[&std::ffi::OsStr],
+    cwd: &Path,
+    limit: Duration,
+) -> Result<(), String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    let child = cmd
+        .spawn()
+        .map_err(|e| format!("설치를 시작하지 못했어요: {e}"))?;
+    match tokio::time::timeout(limit, child.wait_with_output()).await {
+        Ok(Ok(out)) if out.status.success() => Ok(()),
+        Ok(Ok(out)) => {
+            let text = String::from_utf8_lossy(if out.stderr.is_empty() {
+                &out.stdout
+            } else {
+                &out.stderr
+            })
+            .to_string();
+            let last: String = text
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("")
+                .trim()
+                .chars()
+                .take(200)
+                .collect();
+            Err(format!("설치가 끝나지 못했어요. {last}").trim().to_string())
+        }
+        Ok(Err(e)) => Err(format!("설치를 기다리지 못했어요: {e}")),
+        Err(_) => Err("설치가 너무 오래 걸려 멈췄어요. 다시 눌러 주세요.".into()),
+    }
+}
+
+/// 서비스 명령을 표준 입출력을 연 채로 띄운다(로그인, 이슈 124).
+pub fn spawn_piped(exe: &Path, args: &[&str]) -> std::io::Result<tokio::process::Child> {
+    let mut cmd = command(exe);
+    cmd.args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    cmd.spawn()
 }
 
 /// 설치와 로그인을 확인한다. 로그인 상태 명령은 로그인돼 있으면 0, 아니면 1 로 끝난다.

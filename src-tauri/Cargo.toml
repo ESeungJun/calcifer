@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "moru-app"
 description = "Moru 데스크톱 앱(Tauri 2). 명령·이벤트·창만 두고 일은 moru-core 에 맡긴다"
 version.workspace = true

@@ -11,7 +11,7 @@ put() { mkdir -p "$work/$(dirname "$1")"; printf '%b' "$2" > "$work/$1"; }
 reset() {
   rm -rf "$work"; mkdir -p "$work"
   put src-tauri/tauri.conf.json '{"app":{"security":{"csp":"default-src '"'"'self'"'"'; object-src '"'"'none'"'"'"}}}\n'
-  put src-tauri/capabilities/default.json '{"permissions":["core:default"]}\n'
+  put src-tauri/capabilities/default.json '{"permissions":["core:event:default","core:window:default"]}\n'
   put ui/src/App.svelte '<p>{text}</p>\n'
 }
 
@@ -37,11 +37,17 @@ check "CSP 의 바깥 주소를 잡음" '! run >/dev/null'
 reset; put src-tauri/tauri.conf.json '{"app":{"security":{"csp":null}}}\n'
 check "CSP 를 끄면 잡음" '! run >/dev/null'
 
-reset; put src-tauri/capabilities/default.json '{"permissions":["core:default","shell:allow-execute"]}\n'
+reset; put src-tauri/capabilities/default.json '{"permissions":["core:event:default","shell:allow-execute"]}\n'
 check "허용 목록 밖 권한을 잡음" '! run >/dev/null'
 
-reset; put src-tauri/capabilities/remote.json '{"remote":{"urls":["https://x"]},"permissions":["core:default"]}\n'
+reset; put src-tauri/capabilities/remote.json '{"remote":{"urls":["https://x"]},"permissions":["core:event:default"]}\n'
 check "remote 권한을 잡음" '! run >/dev/null'
+
+reset; put src-tauri/capabilities/default.json '{"permissions":["core:default"]}\n'
+check "core:default 를 잡음(메뉴 막대·앱 메뉴 명령까지 열림, #155)" '! run >/dev/null'
+
+reset; put src-tauri/capabilities/default.json '{"permissions":["core:event:default","core:tray:default"]}\n'
+check "core:tray 를 잡음(#155)" '! run >/dev/null'
 
 echo "check-security 시험: 통과 $pass, 실패 $fail"
 [ "$fail" -eq 0 ]

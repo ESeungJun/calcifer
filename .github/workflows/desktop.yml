@@ -45,6 +45,11 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
       - run: bash scripts/harness/check-rust.sh
+      # 의존성 자동 점검(deny.toml: 취약점·라이선스·내려받는 곳, 2026-12-15)
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-deny
+      - run: bash scripts/harness/check-deps.sh
       # 앱 묶음까지 만들어 ui-dist 를 넣는 길·번들 설정을 확인한다(서명 없음)
       - run: pnpm tauri build --debug --bundles app --no-sign --ci
 

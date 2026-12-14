@@ -169,6 +169,14 @@
     }, "저장했어요.");
   }
 
+  // 사람이 알아야 할 순서만 쉬운 말로(1.x 「일하는 순서」 창, F11). AI 지시문과는 따로 둔다
+  const WORKFLOW = [
+    ["먼저 읽고 답해요", "질문이면 폴더를 읽기만 하고 답해요. 파일은 바꾸지 않아요."],
+    ["바꿀 일이 있으면 먼저 물어봐요", "무엇을 어떻게 바꿀지 대화 안 카드로 보여 드려요. '변경 시작'을 누르셔야 바꿔요."],
+    ["바꾸기 전에 사본을 남겨요", "마음에 안 들면 변경 요약 카드의 '변경 되돌리기'로 원래대로 돌릴 수 있어요."],
+    ["설계하고, 만들고, 안전한지 살펴봐요", "같은 폴더에서 세 번 바꿀 때마다 한 번은 코드도 정리해요."],
+  ] as const;
+
   let wish = $state("");
   /** 말풍선 아래 표시할 모델 이름(입력창과 같은 목록에서 찾는다) */
   async function modelLabel(): Promise<string> {
@@ -474,6 +482,12 @@
           <div class="txt"><div class="name">기록 폴더</div><div class="sub">대화 기록·기억·연결 설정은 이 컴퓨터의 이 폴더에만 저장돼요.</div><code class="mono">{dataDir ?? ""}</code></div>
         </div>
       </div>
+      <div class="sec"><div class="st"><h3>Moru 가 일하는 순서</h3></div></div>
+      <ol class="card steps">
+        {#each WORKFLOW as [head, text], i}
+          <li class="r"><span class="no" aria-hidden="true">{i + 1}</span><div class="txt"><div class="name">{head}</div><div class="sub">{text}</div></div></li>
+        {/each}
+      </ol>
       <div class="sec"><div class="st"><h3>단축키</h3></div></div>
       <div class="card">
         {#each [["보내기", ["Enter"]], ["줄 바꾸기", ["Shift", "Enter"]], ["새 대화", ["⌘", "N"]], ["탭 닫기", ["⌘", "W"]], ["설정 열기", ["⌘", ","]]] as [what, keys]}
@@ -496,6 +510,11 @@
   .st { flex: 1 1 280px; min-width: 0; }
   .st h3 { margin: 0; font-size: var(--fs-section); font-weight: 600; display: flex; align-items: center; gap: 8px; }
   .st p { margin: 3px 0 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .steps .no {
+    width: 24px; height: 24px; flex: none; border-radius: 999px; display: grid; place-items: center;
+    background: var(--surface-selected); color: var(--text-2); font-size: var(--fs-small); font-weight: 600;
+  }
   .count { font-size: var(--fs-tiny); font-weight: 600; color: var(--text-2); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
 
   .card { border: 1px solid var(--border); border-radius: var(--r-xl); background: var(--surface); padding: 0 20px; }

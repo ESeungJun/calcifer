@@ -34,7 +34,9 @@
 
   /** 생각 글의 첫 줄(접힌 줄·진행 줄에 보임) */
   function firstLine(t: string): string {
-    return t.split("\n").find((l) => l.trim())?.trim() ?? "";
+    // 요약된 생각은 '**제목**'·'# 제목' 줄로 시작하기도 해서 꾸밈 기호를 벗긴다
+    const line = t.split("\n").find((l) => l.trim())?.trim() ?? "";
+    return line.replace(/^#+\s*/, "").replace(/^\*\*(.*)\*\*$/, "$1").replace(/^[*_]+|[*_]+$/g, "");
   }
   /** 아직 일하는 하위 에이전트(이슈 132) */
   const agents = $derived(live?.activities.filter((a) => a.kind === "에이전트" && !a.done) ?? []);

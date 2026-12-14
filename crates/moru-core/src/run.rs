@@ -684,14 +684,16 @@ impl Moru {
             let mut on = |a: Activity| {
                 // 끝남 알림은 줄로 남기지 않고 같은 호출의 줄을 끝남으로 바꾼다(#132)
                 if a.kind == engine::DONE {
-                    let finish = |list: &mut Vec<Activity>| {
-                        if let Some(x) = list.iter_mut().find(|x| !x.id.is_empty() && x.id == a.id)
-                        {
-                            x.done = true;
-                        }
-                    };
-                    finish(&mut items);
-                    self.update_live(&id, |l| finish(&mut l.activities));
+                    // 맞는 하위 에이전트 줄이 있을 때만 화면을 새로 고친다(다른 도구 결과마다 알리지 않게)
+                    let hit = |x: &Activity| !x.id.is_empty() && x.id == a.id && !x.done;
+                    if let Some(x) = items.iter_mut().find(|x| hit(x)) {
+                        x.done = true;
+                        self.update_live(&id, |l| {
+                            if let Some(x) = l.activities.iter_mut().find(|x| hit(x)) {
+                                x.done = true;
+                            }
+                        });
+                    }
                     return;
                 }
                 items.push(a.clone());

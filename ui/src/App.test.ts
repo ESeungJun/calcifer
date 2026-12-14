@@ -419,7 +419,7 @@ test("검색어가 답 안에만 있어도 대화를 찾고, 누르면 그 자�
 test("생각 글은 작업 내역에 첫 줄만 접혀 있고, 일하는 중인 도우미만 진행 줄 아래에 보인다(이슈 132)", async () => {
   const log = {
     ...view("log", ""),
-    log: { stage: "요청 확인", seconds: 3, tokens: 0, cost: 0, denied: [], failed: false, items: [{ kind: "생각", detail: "톤부터 정하자\n문장은 짧게" }] },
+    log: { stage: "요청 확인", seconds: 3, tokens: 0, cost: 0, denied: [], failed: false, items: [{ kind: "생각", detail: "**톤부터 정하자**\n문장은 짧게" }] },
   };
   const live = {
     status: "running", stage: "요청 확인", step: 0, steps: 0, note: "", plan: [], started: Math.floor(Date.now() / 1000),
@@ -439,6 +439,7 @@ test("생각 글은 작업 내역에 첫 줄만 접혀 있고, 일하는 중인 
   await fireEvent.click(await screen.findByRole("button", { name: /작업 내역/ }));
   const think = document.querySelector("details.think")!;
   expect(think.querySelector("summary")!.textContent).toContain("톤부터 정하자");
+  expect(think.querySelector("summary")!.textContent, "꾸밈 기호는 벗겨요").not.toContain("**");
   expect(think.hasAttribute("open"), "처음엔 접혀 있어요").toBe(false);
   const helpers = await screen.findByText(/일하는 도우미 1/);
   expect(helpers.parentElement!.textContent).toContain("writer: 비교표 초안");

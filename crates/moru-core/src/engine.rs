@@ -780,7 +780,8 @@ pub fn claude_line(
                                 &c["input"],
                                 folder,
                             );
-                            if a.kind == AGENT {
+                            // 뒤에서 도는 에이전트는 결과가 바로 와서 끝을 알 수 없다: 끝남 표시를 하지 않는다
+                            if a.kind == AGENT && c["input"]["run_in_background"] != true {
                                 a.id = c["id"].as_str().unwrap_or("").to_string();
                             }
                             on(a);
@@ -1203,6 +1204,14 @@ mod tests {
         );
         assert_eq!((seen[1].kind.as_str(), seen[1].id.as_str()), (AGENT, "t1"));
         assert_eq!((seen[2].kind.as_str(), seen[2].id.as_str()), (DONE, "t1"));
+        // 뒤에서 도는 에이전트는 끝남을 따지지 않아요(호출 번호 없음)
+        let bg = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t9","name":"Agent","input":{"description":"오래 걸리는 조사","run_in_background":true}}]}}"#;
+        let mut got_bg = vec![];
+        claude_line(bg, Path::new("/w"), &mut |a| got_bg.push(a));
+        assert_eq!(
+            (got_bg[0].kind.as_str(), got_bg[0].id.as_str()),
+            (AGENT, "")
+        );
         // Codex 의 생각(reasoning)
         let mut got = vec![];
         codex_line(

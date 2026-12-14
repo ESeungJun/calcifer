@@ -102,6 +102,19 @@
     }
   }
 
+  // 보기 단추(#120 P1-3): 고른 말을 입력창의 서비스·모델로 그대로 보낸다. 입력창 초안·첨부는 둔다
+  let choosing = $state(false);
+  async function choose(text: string) {
+    const meta = composer?.current();
+    if (!meta || busy || choosing) return; // 두 번 빨리 눌러도 한 번만 보낸다
+    choosing = true;
+    try {
+      await send(text, [], meta);
+    } finally {
+      choosing = false;
+    }
+  }
+
   // 다시 보내기·고쳐 보내기(#129): 그 요청과 뒤 기록은 이전 판으로 남는다.
   // 뒤 대화가 숨겨지거나 뒤에서 파일을 바꿨으면 먼저 알리고 묻는다(되돌리기는 가장 최근 변경만 됨)
   function resend(index: number, text: string, files: string[]) {
@@ -237,6 +250,7 @@
             canRevert={conv.can_revert && !busy} folderName={conv.folder_name} onrevert={() => (reverting = true)}
             onresend={t.mine && !busy ? () => t.mine && resend(t.mine.index, t.mine.body, t.mine.files.map((f) => f.path)) : undefined}
             onlater={t.mine ? (at: number) => t.mine && ui.resumeAt(id, at, { index: t.mine.index, text: t.mine.body, files: t.mine.files.map((f) => f.path), body: t.mine.body }) : undefined}
+            onpick={busy || choosing ? undefined : choose}
             service={serviceOf(t.mine?.meta, ui.prefs.service ?? "Claude Code")} />
         {/each}
       </div>

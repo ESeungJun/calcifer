@@ -50,6 +50,8 @@ export type View = {
   /** 내 요청의 판 수(1이면 판 없음)와 지금 보이는 판(0부터) */
   versions: number;
   at: number;
+  /** AI 가 고르라고 낸 보기(#120 P1-3). 예전 장면 자료에는 없을 수 있다 */
+  choices?: string[];
 };
 export type Live = {
   status: Status;

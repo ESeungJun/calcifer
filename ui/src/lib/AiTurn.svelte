@@ -11,7 +11,7 @@
   import { seconds, summary, tokens, type AiTurn } from "./turns";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, folderName, onrevert, onresend, onlater, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, folderName, onrevert, onresend, onlater, onpick, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean; folderName: string;
     service?: "claude" | "codex";
@@ -20,6 +20,8 @@
     onresend?: () => void;
     /** 한도가 풀리는 시각에 다시 보내기 예약(store 가 보낸다) */
     onlater?: (at: number) => void;
+    /** 보기 단추를 누르면 그 말을 보낸다(일하는 중이면 없음, #120 P1-3) */
+    onpick?: (text: string) => void;
   } = $props();
 
   /** 한도 카드 본문: {"service", "resets_at"} */
@@ -63,6 +65,11 @@
     return () => clearInterval(t);
   });
 
+  /** 보기 단추를 붙일 답: 이 차례의 마지막 답이고 그 뒤에는 '기억했어요' 같은 안내만 있을 때(이슈 120 P1-3) */
+  const lastAnswer = $derived.by(() => {
+    const i = turn.shown.findLastIndex((v) => v.kind === "answer");
+    return i >= 0 && turn.shown.slice(i + 1).every((v) => v.kind === "memory" || v.kind === "note") ? i : -1;
+  });
   const lastPlan = $derived(turn.shown.findLastIndex((v) => v.kind === "plan"));
   const lastSummary = $derived(turn.shown.findLastIndex((v) => v.kind === "summary"));
   const waiting = $derived(!!live && live.status === "waiting");
@@ -150,6 +157,14 @@
             <Markdown html={v.html} />
             <div class="acts-mini"><button class="link" type="button" onclick={() => copy(v.body)}>복사</button></div>
           </div>
+          {#if v.choices?.length && last && i === lastAnswer}
+            <!-- AI 가 고르라고 낸 보기: 누르면 그 말을 그대로 보낸다(이슈 120 P1-3). 마지막 답에만, 일하는 중이면 잠금 -->
+            <div class="choices" role="group" aria-label="보기">
+              {#each v.choices as c}
+                <button type="button" disabled={!onpick} onclick={() => onpick?.(c)}>{c}</button>
+              {/each}
+            </div>
+          {/if}
         {:else if v.kind === "plan"}
           {@const asking = waiting && last && i === lastPlan}
           <div class="card plan" class:done={!asking}>
@@ -287,6 +302,14 @@
     border-radius: var(--r-xs) var(--r-xl) var(--r-xl) var(--r-xl); padding: 12px 16px;
   }
   .acts-mini { display: flex; justify-content: flex-end; margin-top: 4px; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  .choices button {
+    border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); border-radius: var(--r-xl);
+    padding: 6px 14px; font: inherit; font-size: var(--fs-small); cursor: pointer; word-break: keep-all; text-align: left;
+  }
+  .choices button:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--accent); }
+  .choices button:disabled { opacity: .5; cursor: default; }
+  .choices button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .role { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
   .log { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg); font-size: var(--fs-small); color: var(--text-2); }
   .head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 12px; cursor: pointer; border: 0; background: none; text-align: left; color: inherit; }

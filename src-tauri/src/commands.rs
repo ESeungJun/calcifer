@@ -567,7 +567,9 @@ pub async fn export(
             } else {
                 m.title.clone()
             };
-            out.push_str(&format!("\n## {head}\n\n{}\n", m.body));
+            // 답은 화면에 보이는 글(보기 목록 표식을 뗀 것)로 내보낸다
+            let body = if v.kind == "answer" { &v.body } else { &m.body };
+            out.push_str(&format!("\n## {head}\n\n{body}\n"));
             for f in &m.files {
                 out.push_str(&format!("\n- 첨부: {f}\n"));
             }

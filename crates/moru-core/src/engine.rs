@@ -628,6 +628,31 @@ pub struct StageRequest {
     pub extensions: bool,
     /// 웹 검색을 켤지(설정 › 일반, #127). 질문(답변) 단계에서만 실제로 켠다(`web_on`)
     pub web: bool,
+    /// 사용자가 확인 카드에서 허락한 명령(이슈 150). 쓰는 단계에서만 이 명령만 연다(`view::simple_cmd` 를 통과한 것)
+    pub commands: Vec<String>,
+}
+
+/// 쓰는 단계에서 열 명령. 쓰지 않는 단계나 단순하지 않은 명령은 열지 않는다(이슈 150)
+pub fn commands_on(req: &StageRequest) -> Vec<&str> {
+    if !req.role.writes() {
+        return vec![];
+    }
+    req.commands
+        .iter()
+        .map(String::as_str)
+        .filter(|c| crate::view::simple_cmd(c))
+        .collect()
+}
+
+/// 이미 있는 --allowedTools 목록에 더한다(목록을 두 번 넘기지 않게)
+fn allow(a: &mut Vec<String>, item: &str) {
+    match a.iter().position(|x| x == "--allowedTools") {
+        Some(i) if i + 1 < a.len() => {
+            a[i + 1].push(',');
+            a[i + 1].push_str(item);
+        }
+        _ => a.extend(["--allowedTools".into(), item.into()]),
+    }
 }
 
 /// 웹 검색은 읽기 전용인 질문(답변) 단계에서만 연다(#127).
@@ -639,6 +664,8 @@ pub fn web_on(req: &StageRequest) -> bool {
 
 /// 변경 계획에 지울 파일을 따로 적게 하는 안내(이슈 140). 화면이 이 목록만 따로 확인받고, 허락한 것은 끝난 뒤 Moru 가 지운다
 pub const DELETE_GUIDE: &str = "MORU_EDIT 계획에 파일을 지우거나 옮기거나 이름을 바꾸는 일이 있으면, 계획 맨 끝에 MORU_DELETE 한 줄과 그 아래 지울(옮기기 전) 파일 경로를 '- 경로' 로 한 줄에 하나씩 적으세요. 경로는 이 폴더 기준으로 쓰고, 지울 파일이 없으면 이 표식을 쓰지 마세요. 옮기기·이름 바꾸기는 새 파일을 만들고 옛 파일을 이 목록에 적으면 돼요. 사용자가 허락하면 바꾸기가 끝난 뒤 Moru 가 지워요.";
+/// 변경 계획에 돌릴 명령을 따로 적게 하는 안내(이슈 150). 화면이 쉬운 설명과 함께 따로 확인받고, 허락한 명령만 만들기 단계에서 열린다
+pub const RUN_GUIDE: &str = "바꾸는 동안이나 다 만든 뒤 명령을 실행해야 하면(띄워 보기·시험·확인 등), MORU_EDIT 계획 맨 끝에 MORU_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 명령은 하나씩 따로 쓰고 &&·;·|·>·* 로 잇지 마세요. 서버 띄우기처럼 스스로 끝나지 않는 명령이나 설치(인터넷이 필요한 명령)는 쓰지 마세요. 만든 것이 잘 되는지 확인할 명령이 있으면 함께 적으세요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓰지 못해요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
 /// 질문 단계에서 사용자가 고를 것을 물을 때 쓰는 보기 목록 안내(#120 P1-3). 화면이 단추로 보인다
 pub const CHOICE_GUIDE: &str = "사용자에게 둘 이상 중 하나를 고르게 물을 때만, 답 맨 끝에 MORU_CHOICES 한 줄과 그 아래 '- 보기' 줄을 2~6개 적으세요. 보기는 사용자가 그대로 보낼 짧은 말(40자 안쪽)로 쓰고, 그 밖에는 이 표식을 쓰지 마세요.";
 
@@ -649,8 +676,10 @@ pub const WEB_NOTE: &str = "웹 검색을 쓸 수 있습니다. 최신 정보나
 pub struct StageResult {
     pub text: String,
     pub usage: Usage,
-    /// 쓰는 단계 밖에서 거부된 도구 이름
+    /// 거부된 도구 이름(명령 실행 Bash 는 빼고 blocked 로)
     pub denied: Vec<String>,
+    /// 막힌 명령(허락 목록 밖, 이슈 150). 단계를 실패로 끝내지 않고 안내만 남긴다
+    pub blocked: Vec<String>,
     /// CLI 가 함께 알려 준 요금제 한도(5시간·주간 사용 비율). 없으면 빈칸.
     pub limits: Vec<crate::usage::Window>,
 }
@@ -699,6 +728,21 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
     if write {
         tools.push_str(",Edit,Write");
     }
+    let commands = commands_on(req);
+    if !commands.is_empty() {
+        tools.push_str(",Bash");
+    }
+    // 명령을 열면 OS 샌드박스로 돌린다: 이 폴더(와 임시 폴더) 밖은 쓰지 못하고, 우회(dangerouslyDisableSandbox)도 받지 않는다(이슈 150)
+    let mut settings = serde_json::Map::new();
+    if req.extensions {
+        settings.insert("disableAllHooks".into(), true.into());
+    }
+    if !commands.is_empty() {
+        settings.insert(
+            "sandbox".into(),
+            serde_json::json!({"enabled": true, "allowUnsandboxedCommands": false}),
+        );
+    }
     let mut a: Vec<String> = vec!["-p".into()];
     if req.extensions {
         // --restricted 는 사용자·프로젝트 스킬과 에이전트를 아예 불러오지 않는다(2026-12-14 실계정 확인).
@@ -712,9 +756,14 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
             "user"
         };
         a.extend(["--setting-sources".into(), sources.into()]);
-        a.extend(["--settings".into(), r#"{"disableAllHooks":true}"#.into()]);
     } else {
         a.push("--restricted".into());
+    }
+    if !settings.is_empty() {
+        a.extend([
+            "--settings".into(),
+            serde_json::Value::Object(settings).to_string(),
+        ]);
     }
     a.extend([
         "--strict-mcp-config".into(),
@@ -739,11 +788,11 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
     a.extend(req.link_args.iter().cloned());
     if web_on(req) {
         // WebSearch 는 허락이 필요한 도구라 dontAsk 에서는 미리 허락해 둬야 쓴다.
-        // 도구 연결이 이미 허용 목록을 넘겼으면 같은 목록에 더한다(목록을 두 번 넘기지 않게)
-        match a.iter().position(|x| x == "--allowedTools") {
-            Some(i) if i + 1 < a.len() => a[i + 1].push_str(",WebSearch"),
-            _ => a.extend(["--allowedTools".into(), "WebSearch".into()]),
-        }
+        allow(&mut a, "WebSearch");
+    }
+    // 허락한 명령만 정확히 그 글자로 연다. 나머지 명령은 acceptEdits 에서 묻지 않고 거부된다(blocked 로 알림)
+    for c in commands {
+        allow(&mut a, &format!("Bash({c})"));
     }
     a
 }
@@ -897,20 +946,32 @@ pub fn claude_line(
                     text
                 }));
             }
-            let mut denied: Vec<String> = e["permission_denials"]
+            let list = e["permission_denials"]
                 .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|d| d["tool_name"].as_str().map(str::to_owned))
-                        .collect()
-                })
+                .cloned()
                 .unwrap_or_default();
+            let name = |d: &serde_json::Value| d["tool_name"].as_str().unwrap_or("").to_owned();
+            let mut denied: Vec<String> = list
+                .iter()
+                .map(name)
+                .filter(|n| !n.is_empty() && n != "Bash")
+                .collect();
             denied.sort();
             denied.dedup();
+            let mut blocked: Vec<String> = list
+                .iter()
+                .filter(|d| name(d) == "Bash")
+                .map(|d| {
+                    let c = d["tool_input"]["command"].as_str().unwrap_or("명령");
+                    c.chars().filter(|ch| !ch.is_control()).take(120).collect()
+                })
+                .collect();
+            blocked.dedup();
             Some(Ok(StageResult {
                 text,
                 usage,
                 denied,
+                blocked,
                 limits: vec![],
             }))
         }
@@ -941,6 +1002,7 @@ pub async fn probe_limits(
         link_paths: vec![],
         extensions: false,
         web: false,
+        commands: vec![],
     };
     let r = run_stage(&req, &Stop::new(), &mut |_| {}).await?;
     if r.limits.is_empty() {
@@ -1106,6 +1168,7 @@ pub async fn run_stage(
                 text: answer,
                 usage,
                 denied: vec![],
+                blocked: vec![],
                 limits: vec![],
             }));
         }
@@ -1214,6 +1277,7 @@ mod tests {
             link_paths: vec![],
             extensions: ext,
             web: false,
+            commands: vec![],
         }
     }
 
@@ -1368,6 +1432,42 @@ mod tests {
     }
 
     #[test]
+    fn approved_commands_open_only_in_writing_stages_and_sandboxed() {
+        let mut w = req(Role::Build, false);
+        w.commands = vec!["npm test".into(), "ls * ; rm x".into()];
+        let a = claude_args(&w);
+        assert!(after(&a, "--tools").ends_with(",Bash"));
+        assert_eq!(
+            after(&a, "--allowedTools"),
+            "Bash(npm test)",
+            "단순하지 않은 명령은 열지 않아요"
+        );
+        let s: serde_json::Value = serde_json::from_str(after(&a, "--settings")).unwrap();
+        assert_eq!(s["sandbox"]["enabled"], true);
+        assert_eq!(s["sandbox"]["allowUnsandboxedCommands"], false);
+        assert!(a.iter().any(|x| x == "--restricted"));
+        let mut r = req(Role::Chat, false);
+        r.commands = vec!["npm test".into()];
+        let a = claude_args(&r);
+        assert!(
+            !a.iter().any(|x| x.contains("Bash")),
+            "읽는 단계는 명령을 열지 않아요"
+        );
+        assert!(!a.iter().any(|x| x == "--settings"));
+        let mut e = req(Role::Build, true);
+        e.commands = vec!["npm test".into()];
+        let s: serde_json::Value =
+            serde_json::from_str(after(&claude_args(&e), "--settings")).unwrap();
+        assert_eq!(
+            (
+                s["disableAllHooks"].as_bool(),
+                s["sandbox"]["enabled"].as_bool()
+            ),
+            (Some(true), Some(true))
+        );
+    }
+
+    #[test]
     fn codex_sandbox_follows_role() {
         let mut r = req(Role::Chat, true);
         r.service = ServiceId::Codex;
@@ -1388,11 +1488,16 @@ mod tests {
         let mut on = |a: Activity| seen.push(a);
         let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/w/src/a.txt"}},{"type":"tool_use","name":"Skill","input":{"skill":"hello"}},{"type":"tool_use","name":"Agent","input":{"subagent_type":"writer","description":"파일 만들기"}},{"type":"tool_use","name":"mcp__notion__search","input":{}}]}}"#;
         assert!(claude_line(tool, folder, &mut on).is_none());
-        let done = r#"{"type":"result","is_error":false,"result":"안녕","total_cost_usd":0.5,"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":100},"permission_denials":[{"tool_name":"Read"},{"tool_name":"Read"}]}"#;
+        let done = r#"{"type":"result","is_error":false,"result":"안녕","total_cost_usd":0.5,"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":100},"permission_denials":[{"tool_name":"Read"},{"tool_name":"Read"},{"tool_name":"Bash","tool_input":{"command":"rm -rf ~"}}]}"#;
         let r = claude_line(done, folder, &mut on).unwrap().unwrap();
         assert_eq!(r.text, "안녕");
         assert_eq!(r.usage.total(), 115);
         assert_eq!(r.denied, vec!["Read"]);
+        assert_eq!(
+            r.blocked,
+            vec!["rm -rf ~"],
+            "막힌 명령은 따로 알려요(이슈 150)"
+        );
         let bad = r#"{"type":"result","is_error":true,"result":"Not logged in"}"#;
         assert!(claude_line(bad, folder, &mut on).unwrap().is_err());
         assert_eq!(seen[0], Activity::new("읽기", "src/a.txt"));

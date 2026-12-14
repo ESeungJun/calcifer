@@ -77,6 +77,8 @@
   let answering = $state<boolean | null>(null);
   /** 계획에 적힌 지울 파일까지 허락하는지(이슈 140). 기본은 허락하지 않음 */
   let allowDelete = $state(false);
+  /** 계획에 적힌 명령을 돌려도 되는지(이슈 150). 기본은 허락하지 않음 */
+  let allowRun = $state(false);
   /** 검토 결과 카드에서 펼친 보고서(이슈 149) */
   let openReview = $state<number | null>(null);
   /** 검토가 꼽은 고칠 것을 그대로 고쳐 달라는 요청 글 */
@@ -86,17 +88,18 @@
   // 계획이 바뀌면(다시 보내기로 같은 자리에 새 계획) 체크를 다시 끈다
   const planKey = $derived.by(() => {
     const p = lastPlan >= 0 ? turn.shown[lastPlan] : null;
-    return p ? `${p.index}\n${p.at}\n${p.body}\n${(p.deletes ?? []).join("\n")}` : "";
+    return p ? `${p.index}\n${p.at}\n${p.body}\n${(p.deletes ?? []).join("\n")}\n${(p.runs ?? []).map((r) => r.cmd).join("\n")}` : "";
   });
   $effect(() => {
     void planKey;
     allowDelete = false;
+    allowRun = false;
   });
   async function answer(yes: boolean) {
     if (answering !== null) return; // 두 번 눌러 두 번 보내지 않게
     answering = yes;
     try {
-      await api.confirm(id, yes, yes && allowDelete);
+      await api.confirm(id, yes, yes && allowDelete, yes && allowRun);
     } catch (e) {
       ui.say(errText(e), true);
     } finally {
@@ -207,13 +210,28 @@
                 <div class="hint">체크하면 바꾸기가 끝난 뒤 Moru 가 지워요(되돌리기로 살릴 수 있어요). 체크하지 않으면 남겨요.</div>
               {/if}
             {/if}
+            {#if v.runs?.length}
+              <!-- 실행할 명령(이슈 150): 무엇을 하는지 쉬운 말을 먼저, 명령은 작게. 허락은 지우기와 따로 -->
+              <div class="runs" class:done={!asking}>
+                <div class="rh">실행할 명령 {v.runs.length}개</div>
+                <ul>
+                  {#each v.runs as r (r.cmd)}
+                    <li><span class="why">{r.why || "설명 없음"}</span><code>{r.cmd}</code></li>
+                  {/each}
+                </ul>
+              </div>
+              {#if asking}
+                <label class="allow"><input type="checkbox" bind:checked={allowRun} /> 이 명령을 실행해도 돼요</label>
+                <div class="hint">명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓰지 않아요. 목록에 없는 명령은 막아요. 체크하지 않으면 명령 없이 파일만 바꿔요.</div>
+              {/if}
+            {/if}
             {#if asking && live}
               <div class="hint">
                 단계: {live.plan.join(" → ")}. 단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요.
                 {live.note || "바꾸기 전 사본을 보관해서 끝난 뒤 되돌릴 수 있어요."}
               </div>
               <div class="acts">
-                <button class="btn primary" type="button" disabled={answering !== null} onclick={() => answer(true)}>{answering === true ? "시작하는 중" : v.deletes?.length && !allowDelete ? "지우지 않고 시작" : "변경 시작"}</button>
+                <button class="btn primary" type="button" disabled={answering !== null} onclick={() => answer(true)}>{answering === true ? "시작하는 중" : v.deletes?.length && !allowDelete ? "지우지 않고 시작" : v.runs?.length && !allowRun ? "명령 없이 시작" : "변경 시작"}</button>
                 <button class="btn" type="button" disabled={answering !== null} onclick={() => answer(false)}>그대로 두기</button>
               </div>
             {/if}
@@ -408,6 +426,14 @@
   .dels ul { margin: 4px 0 0; padding-left: 18px; }
   .dels li { overflow-wrap: anywhere; min-width: 5em; font-size: var(--fs-small); }
   .dels summary { cursor: pointer; font-size: var(--fs-small); color: var(--text-2); margin-top: 4px; }
+  .runs { margin-top: 10px; border-left: 3px solid var(--accent); border-radius: var(--r-xs); padding: 6px 10px; background: var(--accent-soft); }
+  .runs.done { border-left-color: var(--border); background: var(--surface); }
+  .runs .rh { font-weight: 600; color: var(--accent-text); }
+  .runs.done .rh { color: var(--text-2); }
+  .runs ul { margin: 4px 0 0; padding-left: 18px; }
+  .runs li { margin: 4px 0; font-size: var(--fs-small); word-break: keep-all; }
+  .runs .why { display: block; color: var(--text-1); }
+  .runs code { display: block; color: var(--text-3); font: var(--fs-tiny)/1.5 "SF Mono", Menlo, monospace; overflow-wrap: anywhere; min-width: 5em; }
   .allow { display: flex; gap: 6px; align-items: center; margin-top: 8px; cursor: pointer; font-weight: 500; }
   .allow input { accent-color: var(--accent); }
   .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }

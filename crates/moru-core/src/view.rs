@@ -48,6 +48,8 @@ pub struct View {
     pub choices: Vec<String>,
     /// 변경 계획이 지우겠다고 한 파일(계획 끝 `MORU_DELETE` 목록, 이슈 140). 화면이 따로 확인받는다
     pub deletes: Vec<String>,
+    /// 변경 계획이 돌리겠다고 한 명령(계획 끝 `MORU_RUN` 목록, 이슈 150). 화면이 쉬운 설명과 함께 따로 확인받는다
+    pub runs: Vec<RunCmd>,
     /// 보안 검토가 꼽은 고칠 것(보고서 끝 `MORU_FIX` 목록, 이슈 149). 화면이 검토 결과 카드로 보인다
     pub fixes: Vec<String>,
     /// 목록이 길어 카드에 못 실은 고칠 것 수(보고서에서 본다)
@@ -193,6 +195,66 @@ pub fn take_deletes(body: &str) -> (String, Vec<String>) {
     (rest.join("\n").trim_end().to_string(), files)
 }
 
+/// 변경 계획 끝 '돌릴 명령' 목록의 표식(engine::RUN_GUIDE 가 쓰게 한다, 이슈 150)
+pub const RUN_MARK: &str = "MORU_RUN";
+const MAX_RUNS: usize = 8;
+const RUN_CHARS: usize = 200;
+
+/// AI 가 돌리겠다고 한 명령 하나와 쉬운 설명
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RunCmd {
+    pub cmd: String,
+    pub why: String,
+}
+
+/// 허락 규칙 `Bash(명령)` 에 그대로 넣을 수 있는 단순한 명령인지.
+/// 잇기(`&&` `;` `|`)·바꿔 넣기(`$(` 백틱)·넘기기(`>` `<`)·와일드카드(`*`)·괄호·쉼표가 든 명령은
+/// 허락 규칙이 뜻과 다르게 넓어지거나 나뉘므로 받지 않는다(그런 일은 명령을 나눠 적게 한다)
+pub fn simple_cmd(c: &str) -> bool {
+    !c.is_empty()
+        && c.chars().count() <= RUN_CHARS
+        && !c.chars().any(|ch| {
+            ch.is_control()
+                || matches!(
+                    ch,
+                    ';' | '|' | '&' | '`' | '$' | '>' | '<' | '*' | '(' | ')' | ',' | '\\'
+                )
+        })
+}
+
+/// 변경 계획에서 돌릴 명령 목록을 떼어 낸다. 줄 꼴은 "`명령` — 쉬운 설명". 단순하지 않은 명령은 뺀다.
+pub fn take_runs(body: &str) -> (String, Vec<RunCmd>) {
+    let lines: Vec<&str> = body.lines().collect();
+    let Some((at, last, picked)) = marked_list(&lines, RUN_MARK) else {
+        return (body.to_string(), vec![]);
+    };
+    let mut runs: Vec<RunCmd> = vec![];
+    for p in &picked {
+        let p = p.trim();
+        // 백틱으로 감싼 앞부분이 명령, 나머지가 설명. 백틱이 없으면 줄 전체를 명령으로 본다
+        let (cmd, why) = match p.strip_prefix('`').and_then(|r| r.split_once('`')) {
+            Some((c, rest)) => (c.trim(), rest),
+            None => (p, ""),
+        };
+        let why = why
+            .trim()
+            .trim_start_matches(['—', '–', '-', ':', ' '])
+            .trim();
+        if simple_cmd(cmd) && runs.len() < MAX_RUNS && !runs.iter().any(|r| r.cmd == cmd) {
+            runs.push(RunCmd {
+                cmd: cmd.to_string(),
+                why: why.chars().take(RUN_CHARS).collect(),
+            });
+        }
+    }
+    let rest: Vec<&str> = lines[..at]
+        .iter()
+        .chain(&lines[last + 1..])
+        .copied()
+        .collect();
+    (rest.join("\n").trim_end().to_string(), runs)
+}
+
 /// 보안 검토 보고서 끝 '고칠 것' 목록의 표식(engine Role::Check 가 쓰게 한다, 이슈 149)
 pub const FIX_MARK: &str = "MORU_FIX";
 const MAX_FIXES: usize = 5;
@@ -256,6 +318,7 @@ fn base(kind: &'static str, m: &Message) -> View {
         at: 0,
         choices: vec![],
         deletes: vec![],
+        runs: vec![],
         fixes: vec![],
         fixes_left: 0,
     }
@@ -292,9 +355,11 @@ pub fn view(m: &Message) -> View {
         run::PLAN => {
             let mut v = base("plan", m);
             let (body, deletes) = take_deletes(&m.body);
+            let (body, runs) = take_runs(&body);
             v.html = Some(markdown::render(&body));
             v.body = body;
             v.deletes = deletes;
+            v.runs = runs;
             v
         }
         run::LOG => {
@@ -422,6 +487,32 @@ mod tests {
             "따옴표·./·역슬래시를 맞추고 겹친 것은 하나로"
         );
         assert_eq!(take_deletes("지울 파일 없음").1.len(), 0);
+        // 명령 목록(이슈 150): 설명을 떼고, 잇기·넘기기·와일드카드가 든 명령은 뺀다
+        let (body, r) = take_runs(
+            "페이지를 만들게요.\nMORU_RUN\n- `npm test` — 잘 도는지 확인해요\n- `rm -rf / ; echo` — 나쁨\n- `ls *` — 넓음\n- `cat a > b`\n- python3 -m http.server",
+        );
+        assert_eq!(body, "페이지를 만들게요.");
+        assert_eq!(
+            r,
+            vec![
+                RunCmd {
+                    cmd: "npm test".into(),
+                    why: "잘 도는지 확인해요".into()
+                },
+                RunCmd {
+                    cmd: "python3 -m http.server".into(),
+                    why: "".into()
+                },
+            ]
+        );
+        let both = view(&Message::new(
+            run::PLAN,
+            "고칠게요\nMORU_DELETE\n- a.txt\nMORU_RUN\n- `npm test` — 확인",
+        ));
+        assert_eq!(
+            (both.deletes.len(), both.runs.len(), both.body.as_str()),
+            (1, 1, "고칠게요")
+        );
         // 코드 블록 안 표식은 인용이라 그대로
         let quoted = "```\nMORU_DELETE\n- a\n```";
         assert_eq!(take_deletes(quoted), (quoted.into(), vec![]));

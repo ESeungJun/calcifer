@@ -89,11 +89,12 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// 변경 확인 카드의 답(이슈 140): 시작할지, 계획에 적힌 파일을 지워도 되는지
+/// 변경 확인 카드의 답(이슈 140·150): 시작할지, 계획에 적힌 파일을 지워도 되는지, 적힌 명령을 돌려도 되는지
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Answer {
     pub yes: bool,
     pub delete: bool,
+    pub run: bool,
 }
 
 struct Run {
@@ -165,6 +166,8 @@ pub struct Ask {
     pub web: bool,
     /// 이 자리의 내 요청부터 새 판으로 다시 보낸다. 그 뒤 기록은 이전 판으로 남는다(#129)
     pub rewind: Option<Rewind>,
+    /// 확인 카드에서 허락한 명령(이슈 150). 보낼 때는 비어 있고, 허락을 받으면 바꾸는 단계에만 채워 넘긴다
+    pub commands: Vec<String>,
 }
 
 /// 답에서 받은 기억 줄을 저장하고 저장된 글을 돌려준다(memory 가 맡는다).
@@ -464,15 +467,15 @@ impl Moru {
         }
     }
 
-    /// 변경 확인 카드의 답. delete: 계획에 적힌 지울 파일까지 허락하는지(이슈 140)
-    pub fn confirm(&self, id: &str, yes: bool, delete: bool) -> bool {
+    /// 변경 확인 카드의 답. delete: 계획에 적힌 지울 파일까지 허락하는지(이슈 140), run: 적힌 명령을 돌려도 되는지(이슈 150)
+    pub fn confirm(&self, id: &str, yes: bool, delete: bool, run: bool) -> bool {
         let tx = self
             .runs
             .lock()
             .unwrap()
             .get_mut(id)
             .and_then(|r| r.confirm.take());
-        tx.map(|t| t.send(Answer { yes, delete }).is_ok())
+        tx.map(|t| t.send(Answer { yes, delete, run }).is_ok())
             .unwrap_or(false)
     }
 
@@ -699,6 +702,7 @@ impl Moru {
             link_paths: links.paths.clone(),
             extensions: ask.extensions,
             web: ask.web,
+            commands: ask.commands.clone(),
         };
         // 웹 검색을 여는 단계면 출처를 적으라는 안내를 붙인다(#127). 여는지는 engine::web_on 한 곳에서 정한다
         if engine::web_on(&req) {
@@ -752,6 +756,10 @@ impl Moru {
         self.push(&ask.id, Message::new(LOG, body));
         self.update_live(&ask.id, |l| l.activities.clear());
         let r = result?;
+        // 허락 밖 명령은 막고 알리기만 한다(만든 파일은 그대로 두고, 무엇을 막았는지 보이게, 이슈 150)
+        if !r.blocked.is_empty() {
+            self.push(&ask.id, Message::new(NOTE, blocked_note(&r.blocked)));
+        }
         if !r.denied.is_empty() && role.writes() {
             return Err(format!(
                 "일부 변경이 거부됐어요({}). 실제로 바뀐 파일을 확인해 주세요.\n\n{}",
@@ -785,7 +793,7 @@ impl Moru {
         let delete_guide = if ask.readonly {
             String::new()
         } else {
-            format!("\n{}", engine::DELETE_GUIDE)
+            format!("\n{}\n{}", engine::DELETE_GUIDE, engine::RUN_GUIDE)
         };
         let prompt = format!(
             "{}\n{}{delete_guide}{memory}\n{}{ctx}{guide}",
@@ -877,6 +885,7 @@ impl Moru {
         let names: Vec<String> = stages.iter().map(|r| r.name().to_string()).collect();
         // 믿고 맡기기(이슈 149): 지울 파일이 없고 되돌릴 사본이 있을 때만 묻지 않고 시작한다
         let (plan_text, listed) = view::take_deletes(&proposal);
+        let (plan_text, runs) = view::take_runs(&plan_text);
         let auto = ask.trust && listed.is_empty() && pending.is_some();
         self.push(&ask.id, Message::new(PLAN, proposal.clone()));
         remembered(self);
@@ -886,9 +895,11 @@ impl Moru {
         } else if auto {
             self.push(&ask.id, Message::new(NOTE, TRUST_NOTE));
             self.update_live(&ask.id, |l| l.plan = names.clone());
+            // 명령은 샌드박스 안(이 폴더 밖 쓰기·인터넷 없음)이고 사본으로 되돌릴 수 있어 믿고 맡기기면 함께 허락한다
             Answer {
                 yes: true,
                 delete: false,
+                run: true,
             }
         } else {
             let (tx, rx) = oneshot::channel();
@@ -1014,6 +1025,19 @@ impl Moru {
             };
             self.push(&ask.id, Message::new(NOTE, said));
         }
+        if !runs.is_empty() {
+            let said = if answer.run {
+                format!("명령 {}개를 실행해도 된다고 했어요.", runs.len())
+            } else {
+                format!("명령 {}개는 실행하지 않기로 했어요.", runs.len())
+            };
+            self.push(&ask.id, Message::new(NOTE, said));
+        }
+        let commands: Vec<String> = if answer.run {
+            runs.iter().map(|r| r.cmd.clone()).collect()
+        } else {
+            vec![]
+        };
         let unchecked = pending.is_none() && !listed.is_empty() && !answer.delete;
         let allowed: Vec<String> = if answer.delete { listed } else { vec![] };
         // 지우기는 AI 가 하지 않는다. 허락한 것은 끝난 뒤 Moru 가 지운다(어느 AI 든 같게, 코드 리뷰)
@@ -1025,9 +1049,12 @@ impl Moru {
                 allowed.join(", ")
             )
         };
+        let rule = format!("{rule}\n{}", run_rule(&commands));
+        let mut granted = ask.clone();
+        granted.commands = commands;
         let ok = self
             .workflow(
-                ask,
+                &granted,
                 folder,
                 &stages,
                 format!("{ctx}\n승인된 계획\n{plan_text}\n{rule}"),
@@ -1393,6 +1420,32 @@ pub fn unapproved(removed: &[String], allowed: &[String]) -> Vec<String> {
 /// 허락받은 지울 파일을 Moru 가 지운다(이슈 140). AI 는 지우지 않게 하고, 사본이 있을 때만 부른다.
 /// `known` 은 사본에 든 파일이다. 그 안에 든 일반 파일로만 이루어진 경로만 지워서 되돌리기로 반드시 살릴 수 있게 한다
 /// (링크·사본에서 빠지는 폴더(.git 등)·UTF-8 이 아닌 이름이 섞이면 건너뜀, 보안 검토).
+/// 만들기 단계에 붙이는 명령 규칙(이슈 150). 허락한 명령이 없으면 명령을 돌리지 말라고 한다(셸이 있는 Codex 에 필요)
+pub fn run_rule(commands: &[String]) -> String {
+    if commands.is_empty() {
+        return "파일을 읽고 고치는 것 말고 다른 명령(설치·실행·시험 등)은 실행하지 마세요.".into();
+    }
+    let list: Vec<String> = commands.iter().map(|c| format!("`{c}`")).collect();
+    format!(
+        "사용자가 허락한 명령만 실행할 수 있어요: {}. 다른 명령은 막혀요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓰지 못해요. 다 만든 뒤 확인용 명령이 있으면 돌려 보고, 무엇을 확인했고 결과가 어땠는지 쉬운 말로 알려 주세요.",
+        list.join(", ")
+    )
+}
+
+/// 막힌 명령 안내(이슈 150)
+pub fn blocked_note(blocked: &[String]) -> String {
+    let shown: Vec<String> = blocked.iter().take(3).map(|c| format!("`{c}`")).collect();
+    let more = if blocked.len() > 3 {
+        format!(" 외 {}개", blocked.len() - 3)
+    } else {
+        String::new()
+    };
+    format!(
+        "허락하지 않은 명령은 막았어요: {}{more}. 꼭 필요하면 다시 요청해 계획에서 허락해 주세요.",
+        shown.join(", ")
+    )
+}
+
 /// 폴더 밖을 가리키는 경로(.. · 절대 경로 · 바깥으로 가는 링크)도 건너뛴다. 돌려주는 값: 지운 경로
 pub fn delete_allowed(
     folder: &Path,
@@ -1513,6 +1566,7 @@ mod tests {
             write_links: Default::default(),
             extensions: false,
             web: false,
+            commands: vec![],
             rewind: None,
         }
     }
@@ -1661,6 +1715,15 @@ mod tests {
             unapproved(&["사진2/a.png".into()], &["사진".into()]),
             ["사진2/a.png"]
         );
+    }
+
+    #[test]
+    fn run_rule_lists_only_approved_commands() {
+        assert!(run_rule(&[]).contains("실행하지 마세요"));
+        let r = run_rule(&["npm test".into()]);
+        assert!(r.contains("`npm test`") && r.contains("폴더 안에서만"));
+        let n = blocked_note(&["a".into(), "b".into(), "c".into(), "d".into()]);
+        assert!(n.contains("`a`") && n.contains("외 1개") && !n.contains("`d`"));
     }
 
     #[test]

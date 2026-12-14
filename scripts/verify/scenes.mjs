@@ -83,7 +83,26 @@ function planThread() {
   return t;
 }
 
+// 명령 실행 허락(이슈 150): AI 가 돌릴 명령을 쉬운 설명과 함께 따로 체크받는 카드
+function runThread() {
+  const t = thread(view("plan", "변경 계획", "가게 소개 페이지를 만들고, 다 만든 뒤 링크가 깨지지 않았는지 확인할게요.", {
+    html: "<p>가게 소개 페이지를 만들고, 다 만든 뒤 링크가 깨지지 않았는지 확인할게요.</p>",
+    runs: [
+      { cmd: "python3 -m json.tool menu.json", why: "메뉴 자료 파일의 형식이 맞는지 확인해요" },
+      { cmd: "node --test", why: "가격 계산이 맞게 되는지 시험해요" },
+    ],
+  }));
+  t[ids[0]].live = waitingLive;
+  return t;
+}
+
 export const scenes = [
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "계획-명령" : "계획-명령-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
+    conversations: runThread(),
+  })),
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "계획-지울파일" : "계획-지울파일-다크",
     prefs: { theme, tabs: [ids[0]] },

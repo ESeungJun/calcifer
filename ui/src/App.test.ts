@@ -674,7 +674,27 @@ test("변경 계획의 지울 파일은 따로 체크해야 지우기까지 허�
   expect(allow.checked, "기본은 지우기 허락 안 함").toBe(false);
   await fireEvent.click(allow);
   await fireEvent.click(screen.getByRole("button", { name: "변경 시작" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: true }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: true, run: false }));
+});
+
+test("변경 계획의 명령은 쉬운 설명과 함께 보이고, 따로 체크해야 실행까지 허락한다(이슈 150)", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    return cmd === "confirm" ? true : undefined;
+  });
+  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
+  const plan = { ...view("plan", "페이지를 만들게요", "<p>페이지를 만들게요</p>"), index: 1, runs: [{ cmd: "npm test", why: "잘 되는지 확인해요" }] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(AiTurn, { id: "a", turn: { stages: [], shown: [plan] }, live, last: true, folderName: "카페", onrevert: () => {} } as any);
+  expect(screen.getByText("실행할 명령 1개")).toBeTruthy();
+  expect(screen.getByText("잘 되는지 확인해요")).toBeTruthy();
+  const box = screen.getByRole("checkbox", { name: "이 명령을 실행해도 돼요" }) as HTMLInputElement;
+  expect(box.checked, "기본은 실행 허락 안 함").toBe(false);
+  expect(screen.getByRole("button", { name: "명령 없이 시작" })).toBeTruthy();
+  await fireEvent.click(box);
+  await fireEvent.click(screen.getByRole("button", { name: "변경 시작" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: false, run: true }));
 });
 
 test("다시 보내기로 같은 자리에 새 계획이 오면 '지워도 돼요' 체크가 다시 꺼진다(이슈 140)", async () => {

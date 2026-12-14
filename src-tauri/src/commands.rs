@@ -277,6 +277,7 @@ pub fn send(
         write_links: Default::default(),
         extensions,
         web,
+        commands: vec![],
         rewind: input.rewind.map(|index| moru_core::run::Rewind {
             index,
             body: input.rewind_body.clone(),
@@ -304,8 +305,14 @@ pub fn stop(core: State<Core>, id: String) {
 }
 
 #[tauri::command]
-pub fn confirm(core: State<Core>, id: String, yes: bool, delete: Option<bool>) -> bool {
-    core.confirm(&id, yes, delete.unwrap_or(false))
+pub fn confirm(
+    core: State<Core>,
+    id: String,
+    yes: bool,
+    delete: Option<bool>,
+    run: Option<bool>,
+) -> bool {
+    core.confirm(&id, yes, delete.unwrap_or(false), run.unwrap_or(false))
 }
 
 #[tauri::command]

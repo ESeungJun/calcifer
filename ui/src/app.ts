@@ -54,6 +54,8 @@ export type View = {
   choices?: string[];
   /** 변경 계획이 지우겠다고 한 파일(이슈 140) */
   deletes?: string[];
+  /** 변경 계획이 돌리겠다고 한 명령과 쉬운 설명(이슈 150) */
+  runs?: { cmd: string; why: string }[];
   /** 보안 검토가 꼽은 고칠 것(이슈 149) */
   fixes?: string[];
   /** 목록이 길어 카드에 못 실은 고칠 것 수 */
@@ -191,7 +193,7 @@ export const api = {
   switchVersion: (id: string, index: number, k: number) => invoke<void>("switch_version", { id, index, k }),
   search: (query: string) => invoke<Hit[]>("search", { query }),
   /** delete: 계획에 적힌 지울 파일까지 허락하는지(이슈 140) */
-  confirm: (id: string, yes: boolean, del = false) => invoke<boolean>("confirm", { id, yes, delete: del }),
+  confirm: (id: string, yes: boolean, del = false, run = false) => invoke<boolean>("confirm", { id, yes, delete: del, run }),
   revertPreview: (id: string) => invoke<Changes>("revert_preview", { id }),
   revert: (id: string, only: string[] | null) => invoke<string>("revert", { id, only }),
   readiness: (service: ServiceId) => invoke<Readiness>("readiness", { service }),

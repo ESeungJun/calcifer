@@ -1,0 +1,114 @@
+//! Tauri 앱 진입점. 화면이 부르는 명령과 창만 둔다. 일은 moru-core 가 한다(설계서 S1).
+
+use tauri::webview::NewWindowResponse;
+use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_opener::OpenerExt;
+
+/// 앱 정보. 화면 왼쪽 아래 버전 표시와 기록 폴더 확인에 쓴다. 파일을 바꾸지 않는다.
+#[derive(serde::Serialize)]
+struct AppInfo {
+    version: String,
+    data_dir: Option<String>,
+}
+
+/// 버전은 앱 묶음과 같은 값(tauri.conf.json → package.json 한 곳)을 쓴다.
+#[tauri::command]
+fn app_info(app: tauri::AppHandle) -> AppInfo {
+    AppInfo {
+        version: app.package_info().version.to_string(),
+        data_dir: moru_core::paths::default_base()
+            .map(|base| moru_core::paths::current(&base).display().to_string()),
+    }
+}
+
+/// 창 안에서 열어도 되는 주소인지. 앱 자체 화면만 허용한다(보안 리뷰 #102).
+/// AI 답의 링크를 눌러 Moru 창이 바깥 사이트(로그인 흉내 등)로 바뀌지 않게 한다.
+fn is_app_url(url: &Url, dev: bool) -> bool {
+    match (url.scheme(), url.host_str()) {
+        ("tauri", Some("localhost")) => true, // macOS·Linux 출시본
+        ("http" | "https", Some("tauri.localhost")) => true, // Windows 출시본
+        ("http", Some("localhost" | "127.0.0.1")) => dev && url.port() == Some(1420), // pnpm tauri dev
+        _ => false,
+    }
+}
+
+/// 창 밖 주소는 https·http 만 기본 브라우저로 연다(설계서: 링크는 http·https 만).
+fn open_outside<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &Url) {
+    if matches!(url.scheme(), "https" | "http") {
+        let _ = app.opener().open_url(url.as_str(), None::<&str>);
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        // 두 번째로 켜면 있던 창을 앞으로. 플러그인 중 맨 먼저 둔다.
+        // argv·cwd 는 다른 프로그램이 보낼 수 있으니 믿지 않는다(쓰게 되면 검증 먼저, 보안 리뷰 #102).
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            // 예전 기록 폴더(MoruStudio) 옮기기는 켤 때 한 번만 한다.
+            if let Some(base) = moru_core::paths::default_base() {
+                moru_core::paths::migrate(&base);
+            }
+            let dev = cfg!(debug_assertions);
+            let nav = app.handle().clone();
+            let popup = app.handle().clone();
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("Moru")
+                .inner_size(1280.0, 800.0)
+                .min_inner_size(890.0, 600.0)
+                .on_navigation(move |url| {
+                    let ok = is_app_url(url, dev);
+                    if !ok {
+                        open_outside(&nav, url);
+                    }
+                    ok
+                })
+                .on_new_window(move |url, _features| {
+                    open_outside(&popup, &url);
+                    NewWindowResponse::Deny
+                })
+                .build()?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![app_info])
+        .run(tauri::generate_context!())
+        .expect("Moru 창을 띄우지 못했어요");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_app_url;
+    use tauri::Url;
+
+    fn u(s: &str) -> Url {
+        Url::parse(s).unwrap()
+    }
+
+    #[test]
+    fn app_pages_stay_in_window() {
+        assert!(is_app_url(&u("tauri://localhost/index.html"), false));
+        assert!(is_app_url(&u("http://tauri.localhost/"), false));
+        assert!(is_app_url(&u("http://localhost:1420/"), true));
+    }
+
+    #[test]
+    fn outside_pages_leave_window() {
+        assert!(!is_app_url(&u("https://evil.example/login"), false));
+        assert!(!is_app_url(&u("https://evil.example/login"), true));
+        assert!(!is_app_url(&u("http://localhost:1420/"), false)); // 출시본에서 개발 서버 금지
+        assert!(!is_app_url(&u("http://localhost:8080/"), true));
+        assert!(!is_app_url(&u("file:///etc/passwd"), true));
+        assert!(!is_app_url(
+            &u("http://tauri.localhost.evil.example/"),
+            false
+        ));
+    }
+}

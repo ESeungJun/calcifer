@@ -9,9 +9,12 @@
 
 ## 이어서 할 일 (2.0)
 
-1. 사용자가 설계(특히 화면 기술 Svelte)를 확인하면 PR #101 머지, #100 하위 이슈를 P0~P6 으로 만든다.
-2. P0: 작업 공간·토큰(`ui/tokens.css`)·디자인 시스템 견본 세 장·하네스(RULES.md 를 cargo test·clippy 로)·로컬 CI·빈 창 서명 빌드.
-3. P1 첫 일: 읽기 단계에서 하위 에이전트·스킬이 도구 제한을 넘지 않는지 실제 Claude Code 로 확인(설계서 「AI 에 넘기는 도구」).
+1. (끝남) 설계 확정·PR #101 머지, 하위 이슈 #102~#108(P0~P6).
+2. P0(#102): 작업 공간·`ui/src/tokens.css`(색·모서리·글자 크기)·견본 세 장(`docs/design/견본_2.0.html`)·`check-rust.sh`·`check-security.sh`·CI rust 작업(앱 묶음 빌드 포함)·빈 창. 출시 빌드를 Developer ID 로 서명해 검증(3.2MB), 공증은 P6 에서.
+   - 개발: `pnpm install` → `pnpm tauri dev`. 시험: `pnpm test`·`pnpm check`·`cargo test --workspace`·`cargo clippy --workspace --all-targets -- -D warnings`. 앱 묶음: `pnpm tauri build --debug --bundles app --no-sign`.
+   - 앱 캡처는 `scripts/design/app_shot.sh <png> [실행 파일]`. 띄운 프로세스의 창만 찍고, 가짜 홈(`.work/app-home`)으로 띄워 실제 대화를 찍거나 옮기지 않아요. 2.0 이 이미 켜져 있으면 멈춰요.
+   - 리뷰(#102)로 정한 보안 기본값은 설계서 「신뢰 경계」: 창은 앱 화면만(바깥 링크는 브라우저로), 권한은 `core:default` 만, `{@html}` 은 `ui/src/Markdown.svelte` 에서만, 버전은 `package.json` 한 곳.
+3. P1 첫 일: 읽기 단계에서 하위 에이전트·스킬이 도구 제한을 넘지 않는지 실제 Claude Code 로 확인(설계서 「AI 에 넘기는 도구」). `store.rs` 는 쓰기 전에 1.x 와 같은 `sessions.json.lock` 규칙을 잡는다(1.x 와 2.0 이 같은 기록을 동시에 쓰지 않게). `Markdown.svelte` 를 만들 때 S5 검사도 같이.
 4. P5 첫 일: 요금제 한도를 읽는 방법을 실계정으로 확인하고 설계서 「사용량」 절을 채운다.
 
 ---

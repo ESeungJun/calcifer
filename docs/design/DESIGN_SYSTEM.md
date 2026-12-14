@@ -1,5 +1,32 @@
 # Moru 디자인 시스템
 
+## 2.0 (Rust + Tauri 2, #100)
+
+- 토큰 원본: [`ui/src/tokens.css`](../../ui/src/tokens.css) (CSS 변수, 확정 시안 [2.0_화면.html](시안/2.0_화면.html) 에서 옮김)
+- 눈으로 보는 견본: [견본_2.0.html](견본_2.0.html) 세 장. 1·2절은 토큰 파일을 그대로 불러와 그려서 값이 어긋나지 않아요(이 파일에 색 값 없음). 3절은 확정 시안을 그대로 띄워요. 1 Foundations(색 25개·글자 대비·모서리·글자 단계), 2 Components(상태별), 3 Screens(확정 시안)
+- 테마: 기본은 컴퓨터 설정을 따르고, `<html data-theme="light|dark">` 로 고정해요.
+- 값을 바꿀 때는 **tokens.css → 견본 캡처로 확인 → 이 문서** 순서. 화면 코드(`ui/src/**/*.svelte`)에는 색 값을 쓰지 않아요(`check-tokens.sh`, RULES.md 2번).
+- 글자 크기 토큰: `--fs-title` 22 · `--fs-window` 16 · `--fs-section` 14 · `--fs-body` 13 · `--fs-small` 12 · `--fs-tiny` 11(px, 견본 1절 글자 단계와 같음). 화면 코드는 px 대신 이 변수를 써요.
+- 어두운 값은 tokens.css 두 곳(어둡게 고정·컴퓨터 설정 따라가기)에 같게 적고, `ui/src/tokens.test.ts` 가 둘이 같은지 봐요.
+- 글자 대비: 두 테마 모두 견본 1절 표의 12쌍이 WCAG AA(4.5:1)를 넘어요(2026-12-14 계산).
+- 한국어 줄바꿈: `body { word-break: keep-all }`(`ui/src/base.css`), 제목은 `text-wrap: balance`, 본문 끝 줄은 `text-wrap: pretty`. 긴 경로만 `overflow-wrap: anywhere`.
+
+| 컴포넌트 | 상태 | 견본 위치 | 토큰 |
+|---|---|---|---|
+| 버튼(기본·주요·위험) | 기본, 눌러 볼 때, 키보드 선택, 쓸 수 없음 | 2절 「버튼」 | `--surface` `--primary` `--primary-hover` `--primary-disabled` `--focus` `--danger` |
+| 입력 | 기본, 선택, 오류(+안내 글) | 2절 「입력」 | `--border` `--focus` `--danger` |
+| 상태 아이콘 | 진행 중(돌기, 움직임 줄이기 설정이면 멈춤), 내 확인을 기다림, 새 답, 실패 | 2절 「상태 아이콘」 | `--accent` `--accent-soft` `--success` `--success-soft` `--danger` |
+| 탭 | 열림, 눌러 볼 때, 기본 + 상태 아이콘·닫기 | 2절 「탭」 | `--tabbar` `--bg` `--surface-hover` |
+| 목록 줄 | 선택, 눌러 볼 때, 안 읽음(굵게), 상태 아이콘 | 2절 「목록 줄」 | `--surface-selected` `--surface-hover` |
+| 말풍선 | 내 요청(오른쪽), AI 답(왼쪽, 마크다운 표) | 2절 「말풍선·작업 내역·카드」 | `--bubble` `--ai-bubble` |
+| 작업 내역 | 접힘(한 줄 요약), 펼침 | 같은 곳 | `--border` `--text-2` |
+| 카드 | 변경 확인(강조), 변경 요약('새 파일'·'바뀐 파일' 꼬리표) | 같은 곳 | `--accent-soft` `--accent-text` `--surface-selected` |
+| 사용량 막대 | 보통, 80% 넘음(주황), 확인 못 함(안내) | 2절 「사용량 막대·안내」 | `--success` `--accent` `--surface-hover` |
+
+---
+
+## 1.x 파이썬 판 (개발 중단, 2.0 출시 때 지움)
+
 - 토큰 원본: [`theme.py`](../../theme.py) (색·글자·간격·모서리, Qt 스타일시트)
 - 눈으로 보는 견본: [견본.html](견본.html) (theme.py 에서 `python scripts/design/build_swatch.py` 로 생성)
 - 화면 캡처: `QT_QPA_PLATFORM=offscreen python scripts/design/screens.py docs/design/screens 화면`

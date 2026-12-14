@@ -7,3 +7,17 @@ dist/
 .DS_Store
 .work/
 docs/html/
+
+# 2.0 (Rust + Tauri)
+target/
+node_modules/
+ui-dist/
+src-tauri/gen/
+
+# 비밀 값(서명·공증·업데이트 키). gitleaks 훅 전에 여기서 먼저 막는다
+.env
+.env.*
+*.p12
+*.p8
+*.key
+*.pem

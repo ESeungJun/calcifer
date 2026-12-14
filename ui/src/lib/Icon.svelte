@@ -32,18 +32,22 @@
     branch: "M6 3v12M6 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18 8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18 8.5c0 5-6 4-11.5 8.5",
     up: "M12 19V5M6 11l6-6 6 6",
     down: "M12 5v14M6 13l6 6 6-6",
+    send: "M12 19V6M6.5 11.5 12 6l5.5 5.5",
+    stop: "M8.5 7.5h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z",
   } as const;
   export type IconName = keyof typeof PATHS;
 </script>
 
 <script lang="ts">
-  let { name, size = 16 }: { name: IconName; size?: number } = $props();
+  // filled: 속을 채운 아이콘(중지 네모처럼 작게 써도 또렷해야 할 때)
+  let { name, size = 16, filled = false }: { name: IconName; size?: number; filled?: boolean } = $props();
 </script>
 
-<svg class="i" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+<svg class="i" class:filled width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
   <path d={PATHS[name]} />
 </svg>
 
 <style>
   .i { flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .i.filled { fill: currentColor; }
 </style>

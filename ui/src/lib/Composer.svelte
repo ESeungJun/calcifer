@@ -2,6 +2,7 @@
   // 입력창: Enter 로 보내기(#95, 한글 조합 중에는 무시), Shift+Enter 줄바꿈, 첨부, 서비스·모델·생각할 시간, 중지.
   import { api, errText, type Choice, type Readiness, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     id, busy, draft = "", attaching = [], onsend, onstop,
@@ -140,9 +141,9 @@
       {#each ui.efforts as f}<option value={f}>{f}</option>{/each}
     </select>
     {#if busy}
-      <button class="send stop" type="button" title="중지" aria-label="중지" onclick={onstop}>■</button>
+      <button class="send stop" type="button" title="중지" aria-label="중지" onclick={onstop}><Icon name="stop" size={18} filled /></button>
     {:else}
-      <button class="send" type="button" title="보내기 (Enter)" aria-label="보내기" disabled={!text.trim()} onclick={send}>↑</button>
+      <button class="send" type="button" title="보내기 (Enter)" aria-label="보내기" disabled={!text.trim()} onclick={send}><Icon name="send" size={18} /></button>
     {/if}
   </div>
 </div>
@@ -191,6 +192,6 @@
     color: var(--text-on-primary); display: grid; place-items: center; font-weight: 700; cursor: pointer;
   }
   .send:disabled { background: var(--primary-disabled); cursor: default; }
-  .send.stop { font-size: var(--fs-tiny); }
+  .send :global(.i) { stroke-width: 2.2; }
   .foot { text-align: center; color: var(--text-3); font-size: var(--fs-tiny); padding: 0 12px 10px; text-wrap: balance; }
 </style>

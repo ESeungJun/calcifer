@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/svelte";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import App from "./App.svelte";
+import AiTurn from "./lib/AiTurn.svelte";
 import Composer from "./lib/Composer.svelte";
 import GitReviews from "./lib/GitReviews.svelte";
 import { ui } from "./lib/store.svelte";
@@ -545,4 +546,20 @@ test("변경 계획의 지울 파일은 따로 체크해야 지우기까지 허�
   await fireEvent.click(allow);
   await fireEvent.click(screen.getByRole("button", { name: "변경 시작" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: true }));
+});
+
+test("다시 보내기로 같은 자리에 새 계획이 오면 '지워도 돼요' 체크가 다시 꺼진다(이슈 140)", async () => {
+  const plan = (body: string, deletes: string[]) => ({ ...view("plan", body, `<p>${body}</p>`), index: 1, deletes });
+  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
+  mockIPC((cmd) => (cmd === "confirm" ? true : undefined));
+  const props = { id: "a", turn: { stages: [], shown: [plan("계획 A", ["a.txt"])] }, live, last: true, folderName: "카페", onrevert: () => {} };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { rerender } = render(AiTurn, props as any);
+  const box = screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }) as HTMLInputElement;
+  await fireEvent.click(box);
+  expect(box.checked).toBe(true);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await rerender({ ...props, turn: { stages: [], shown: [plan("계획 B", ["중요.docx"])] } } as any);
+  await screen.findByText("계획 B");
+  expect((screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }) as HTMLInputElement).checked).toBe(false);
 });

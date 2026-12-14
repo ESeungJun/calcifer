@@ -140,7 +140,33 @@ pub fn clean_path(p: &str) -> String {
         .to_string()
 }
 
-/// 변경 계획에서 지울 파일 목록을 떼어 낸다. 표식이 없으면 그대로.
+/// 폴더 안 상대 경로인지(.. · 절대 경로 · 드라이브 문자 거절)
+pub fn safe_rel(p: &str) -> bool {
+    let path = Path::new(p);
+    !p.is_empty()
+        && !p.contains(':')
+        && path.components().all(|c| {
+            matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
+}
+
+/// 경로 비교 키: NFC 로 모으고(맥 Finder 이름은 NFD), `//`·`./` 를 정리하고, 소문자로 맞춘다(맥 기본 볼륨은 대소문자를 가리지 않음)
+pub fn rel_key(p: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    clean_path(p)
+        .nfc()
+        .collect::<String>()
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != ".")
+        .collect::<Vec<_>>()
+        .join("/")
+        .to_lowercase()
+}
+
+/// 변경 계획에서 지울 파일 목록을 떼어 낸다. 표식이 없으면 그대로. 폴더 밖을 가리키는 경로는 뺀다.
 pub fn take_deletes(body: &str) -> (String, Vec<String>) {
     let lines: Vec<&str> = body.lines().collect();
     let Some((at, last, picked)) = marked_list(&lines, DELETE_MARK) else {
@@ -148,7 +174,7 @@ pub fn take_deletes(body: &str) -> (String, Vec<String>) {
     };
     let mut files: Vec<String> = vec![];
     for p in picked.iter().map(|p| clean_path(p)) {
-        if !p.is_empty() && !files.contains(&p) && files.len() < MAX_DELETES {
+        if safe_rel(&p) && !files.contains(&p) && files.len() < MAX_DELETES {
             files.push(p);
         }
     }

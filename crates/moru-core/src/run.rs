@@ -21,7 +21,8 @@ pub const MINE: &str = "나";
 pub const ANSWER: &str = "답변";
 pub const PLAN: &str = "변경 계획";
 /// 읽기만 폴더에서 AI 가 바꾸자고 했을 때(이슈 140)
-pub const LOCKED_NOTE: &str = "이 폴더는 읽기만 하게 해 두어서 파일을 바꾸지 않았어요. 바꾸려면 폴더 지침에서 '읽기만 하기'를 꺼 주세요.";
+pub const LOCKED_NOTE: &str =
+    "이 폴더는 '읽기만'이라 파일을 바꾸지 않았어요. 바꾸려면 폴더 지침에서 끄고 다시 보내 주세요.";
 pub const NOTE: &str = "안내";
 pub const LOG: &str = "작업 내역";
 pub const SUMMARY: &str = "변경 요약";
@@ -825,6 +826,12 @@ impl Moru {
                 trimmed
             };
             if !shown.is_empty() {
+                // 읽기만 폴더에서 온 계획 글은 '바꿀게요'로 읽히지 않게 시점을 바로잡는다(이슈 140)
+                let shown = if ask.locked && first.trim() == "MORU_EDIT" {
+                    format!("이렇게 바꿀 수 있어요(지금은 바꾸지 않았어요).\n\n{shown}")
+                } else {
+                    shown.to_string()
+                };
                 self.push(&ask.id, Message::new(ANSWER, shown));
             }
             remembered(self);
@@ -954,13 +961,23 @@ impl Moru {
         }
         // 지워도 되는 파일: 계획 끝 목록 중 사용자가 따로 허락한 것만(이슈 140)
         let (plan_text, listed) = view::take_deletes(&proposal);
+        // 고른 결과를 기록에 남긴다(나중에 대화를 다시 봐도 지웠는지 남겼는지 알게)
+        if !listed.is_empty() {
+            let said = if answer.delete {
+                format!("지울 파일 {}개를 지워도 된다고 했어요.", listed.len())
+            } else {
+                format!("지울 파일 {}개는 남기기로 했어요.", listed.len())
+            };
+            self.push(&ask.id, Message::new(NOTE, said));
+        }
+        let unchecked = pending.is_none() && !listed.is_empty() && !answer.delete;
         let allowed: Vec<String> = if answer.delete { listed } else { vec![] };
+        // 지우기는 AI 가 하지 않는다. 허락한 것은 끝난 뒤 Moru 가 지운다(어느 AI 든 같게, 코드 리뷰)
         let rule = if allowed.is_empty() {
-            "파일 지우기는 허락받지 않았어요. 어떤 파일도 지우거나 옮기거나 이름을 바꾸지 마세요."
-                .to_string()
+            "파일을 지우거나 옮기거나 이름을 바꾸지 마세요.".to_string()
         } else {
             format!(
-                "지워도 되는 파일은 이것뿐이에요: {}. 다른 파일은 지우거나 옮기거나 이름을 바꾸지 마세요.",
+                "파일을 지우거나 옮기거나 이름을 바꾸지 마세요. 사용자가 지워도 된다고 한 파일({})은 끝난 뒤 Moru 가 지워요.",
                 allowed.join(", ")
             )
         };
@@ -988,23 +1005,51 @@ impl Moru {
             .map_err(|e| e.to_string())
             .and_then(|r| r.map_err(|e| e.to_string()));
             match back {
-                Ok(gone) if !gone.is_empty() => self.push(
-                    &ask.id,
-                    Message::new(
-                        NOTE,
-                        format!(
-                            "허락받지 않고 지운 파일 {}개를 되살렸어요: {}",
-                            gone.len(),
-                            gone.join(", ")
-                        ),
-                    ),
-                ),
+                Ok(gone) if !gone.is_empty() => {
+                    self.push(&ask.id, Message::new(NOTE, restored_note(&gone)))
+                }
                 Ok(_) => {}
                 Err(e) => self.push(
                     &ask.id,
                     Message::new(NOTE, format!("지운 파일을 확인하지 못했어요. ({e})")),
                 ),
             }
+            // 허락한 파일은 되살리기 뒤에 Moru 가 지운다(사본이 있어 되돌리기로 살릴 수 있다)
+            if !allowed.is_empty() {
+                let f2 = folder.to_path_buf();
+                let keep = allowed.clone();
+                let done = tokio::task::spawn_blocking(move || delete_allowed(&f2, &keep))
+                    .await
+                    .unwrap_or_default();
+                if !done.is_empty() {
+                    self.push(
+                        &ask.id,
+                        Message::new(
+                            NOTE,
+                            format!(
+                                "지워도 된다고 한 파일 {}개를 지웠어요. 되돌리기로 다시 살릴 수 있어요.",
+                                done.len()
+                            ),
+                        ),
+                    );
+                }
+            }
+        } else if !allowed.is_empty() {
+            self.push(
+                &ask.id,
+                Message::new(
+                    NOTE,
+                    "변경 전 사본이 없어서 지울 파일은 지우지 않았어요. 필요하면 직접 지워 주세요.",
+                ),
+            );
+        } else if unchecked {
+            self.push(
+                &ask.id,
+                Message::new(
+                    NOTE,
+                    "변경 전 사본이 없어서 남기기로 한 파일이 그대로 있는지 확인하지 못했어요.",
+                ),
+            );
         }
         self.wrote(folder);
         if let Some(f) = &after
@@ -1253,14 +1298,29 @@ impl Moru {
     }
 }
 
-/// 변경 요약에서 바로 볼 수 있는 파일(사진·html).
-/// 지워진 파일 중 허락 목록에 없는 것(이슈 140). 허락 목록이 폴더면 그 안의 파일도 허락한다
+/// 되살린 파일 안내. 경로는 줄마다 하나씩, 5개가 넘으면 줄인다
+pub fn restored_note(gone: &[String]) -> String {
+    let mut s = format!("지우지 않기로 한 파일 {}개를 되살렸어요.", gone.len());
+    for p in gone.iter().take(5) {
+        s.push_str(&format!("\n- {p}"));
+    }
+    if gone.len() > 5 {
+        s.push_str(&format!("\n- 외 {}개", gone.len() - 5));
+    }
+    s.push_str("\n지우려면 다시 요청하고 '이 파일들을 지워도 돼요'를 체크해 주세요. 옮기거나 이름을 바꾼 파일이면 옛 파일이 함께 남아 있어요.");
+    s
+}
+
+/// 지워진 파일 중 허락 목록에 없는 것(이슈 140). 허락 목록이 폴더면 그 안의 파일도 허락한다.
+/// 비교는 view::rel_key 로 한다(맥 한글 이름 NFD/NFC·대소문자 차이로 허락한 파일을 되살리지 않게)
 pub fn unapproved(removed: &[String], allowed: &[String]) -> Vec<String> {
+    let keys: Vec<String> = allowed.iter().map(|a| view::rel_key(a)).collect();
     removed
         .iter()
         .filter(|r| {
-            !allowed.iter().any(|a| {
-                *r == a
+            let r = view::rel_key(r);
+            !keys.iter().any(|a| {
+                r == *a
                     || r.strip_prefix(a.as_str())
                         .is_some_and(|t| t.starts_with('/'))
             })
@@ -1269,6 +1329,41 @@ pub fn unapproved(removed: &[String], allowed: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// 허락받은 지울 파일을 Moru 가 지운다(이슈 140). AI 는 지우지 않게 하고, 사본이 있을 때만 부른다(되돌리기로 살릴 수 있게).
+/// 폴더 밖을 가리키는 경로(.. · 절대 경로 · 바깥으로 가는 링크)는 건너뛴다. 돌려주는 값: 지운 경로
+pub fn delete_allowed(folder: &Path, allowed: &[String]) -> Vec<String> {
+    let Ok(root) = folder.canonicalize() else {
+        return vec![];
+    };
+    let mut done = vec![];
+    for rel in allowed {
+        if !view::safe_rel(rel) {
+            continue;
+        }
+        let path = folder.join(rel);
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue; // 이미 없음
+        };
+        let inside = path
+            .parent()
+            .and_then(|p| p.canonicalize().ok())
+            .is_some_and(|p| p.starts_with(&root));
+        if !inside {
+            continue;
+        }
+        let ok = if meta.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        if ok.is_ok() {
+            done.push(rel.clone());
+        }
+    }
+    done
+}
+
+/// 변경 요약에서 바로 볼 수 있는 파일(사진·html).
 pub fn previewable(rel: &str) -> bool {
     let low = rel.to_lowercase();
     [".png", ".jpg", ".jpeg", ".gif", ".webp", ".html", ".htm"]
@@ -1443,5 +1538,39 @@ mod tests {
         locks.release("a");
         assert!(h.await.unwrap());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn unapproved_ignores_spelling_differences() {
+        let nfd = "\u{110B}\u{1168}\u{11BA}.txt"; // '옛.txt' 를 자모로 나눈 꼴(맥 Finder)
+        assert!(unapproved(&[nfd.into()], &["옛.txt".into()]).is_empty());
+        assert!(unapproved(&["Menu.txt".into()], &["menu.txt".into()]).is_empty());
+        assert!(unapproved(&["사진/a.png".into()], &["./사진/".into()]).is_empty());
+        assert_eq!(
+            unapproved(&["사진2/a.png".into()], &["사진".into()]),
+            ["사진2/a.png"]
+        );
+    }
+
+    #[test]
+    fn delete_allowed_stays_inside_the_folder() {
+        let root = std::env::temp_dir().join(format!("moru-del-{}", std::process::id()));
+        let folder = root.join("f");
+        std::fs::create_dir_all(folder.join("사진")).unwrap();
+        std::fs::write(folder.join("옛.txt"), "x").unwrap();
+        std::fs::write(folder.join("사진/a.png"), "x").unwrap();
+        std::fs::write(root.join("밖.txt"), "x").unwrap();
+        let done = delete_allowed(
+            &folder,
+            &[
+                "옛.txt".into(),
+                "사진".into(),
+                "../밖.txt".into(),
+                "없음.txt".into(),
+            ],
+        );
+        assert_eq!(done, ["옛.txt", "사진"]);
+        assert!(root.join("밖.txt").exists(), "폴더 밖은 지우지 않아요");
+        std::fs::remove_dir_all(&root).ok();
     }
 }

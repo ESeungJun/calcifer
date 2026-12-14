@@ -22,8 +22,8 @@ for a in "$@"; do [ "$a" = "acceptEdits" ] && write=yes; done
 sleep 1
 if [ "$write" = yes ]; then
   echo "가짜가 바꿈" > "바뀜.txt"
-  # 지우기 시험: 계획에 적은 파일과 적지 않은 파일을 함께 지운다
-  case "$prompt" in *정리해*) rm -f "옛.txt" "남길.txt" ;; esac
+  # 지우기 시험: AI 가 지시를 어기고 계획에 없던 파일을 지운다(계획의 파일은 Moru 가 지운다)
+  case "$prompt" in *정리해*) rm -f "남길.txt" ;; esac
   text="바꿨어요"
 else
   case "$prompt" in
@@ -335,7 +335,7 @@ async fn deleting_needs_its_own_approval() {
     assert!(
         notes
             .iter()
-            .any(|n| n.contains("허락받지 않고 지운 파일 2개"))
+            .any(|n| n.contains("지우지 않기로 한 파일 1개를 되살렸어요"))
     );
     std::fs::remove_dir_all(&root).ok();
 
@@ -348,7 +348,13 @@ async fn deleting_needs_its_own_approval() {
     assert!(
         notes
             .iter()
-            .any(|n| n.contains("허락받지 않고 지운 파일 1개를 되살렸어요: 남길.txt"))
+            .any(|n| n.contains("지우지 않기로 한 파일 1개를 되살렸어요.\n- 남길.txt"))
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("지워도 된다고 한 파일 1개를 지웠어요")),
+        "허락한 파일은 Moru 가 지워요"
     );
     std::fs::remove_dir_all(&root).ok();
 }

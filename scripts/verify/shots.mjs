@@ -67,7 +67,7 @@ try {
         deviceScaleFactor: 2,
         colorScheme: scene.prefs?.theme === "dark" ? "dark" : "light",
       });
-      await page.addInitScript(fakeTauri, { data: dataFor(scene), defaults });
+      await page.addInitScript(fakeTauri, { data: dataFor(scene), defaults: { ...defaults, ...(scene.mocks ?? {}) } });
       await page.goto(url);
       await page.waitForFunction(() => document.querySelector("main, .app, #app > *"));
       await page.waitForTimeout(400);

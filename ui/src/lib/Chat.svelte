@@ -12,6 +12,16 @@
   import { group } from "./turns";
 
   let { id }: { id: string } = $props();
+
+  // 읽기만 폴더(이슈 140): 패널이 접혀 있어도 입력창 위에 늘 알린다. 지침 창을 닫으면 다시 본다
+  let locked = $state(false);
+  $effect(() => {
+    if (ui.guiding) return;
+    const at = id;
+    api.folderGuide(at)
+      .then((v) => at === id && (locked = !!v.guide.readonly))
+      .catch(() => (locked = false));
+  });
   let conv = $state<Conversation | null>(null);
   let missing = $state(false);
   let thread: HTMLDivElement | undefined = $state();
@@ -254,6 +264,12 @@
             service={serviceOf(t.mine?.meta, ui.prefs.service ?? "Claude Code")} />
         {/each}
       </div>
+      {#if locked}
+        <div class="locked" role="note">
+          <span>이 폴더는 읽기만 해요. AI 가 답만 하고 파일은 바꾸지 않아요.</span>
+          <button class="link" type="button" onclick={() => (ui.guiding = id)}>폴더 지침</button>
+        </div>
+      {/if}
       <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching}
         onsend={send} onstop={() => api.stop(id)} />
     </div>
@@ -268,6 +284,8 @@
 <style>
   .body { flex: 1; display: flex; min-height: 0; position: relative; }
   .center { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .locked { margin: 0 28px 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: var(--fs-small); color: var(--text-2); }
+  .locked .link { background: none; border: 0; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: inherit; }
   .warn { margin: 12px 28px 8px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--r-md); color: var(--danger); font-size: var(--fs-small); }
   .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
   .thread { flex: 1; overflow-y: auto; padding: 20px 28px 16px; display: flex; flex-direction: column; gap: 16px; min-height: 0; }

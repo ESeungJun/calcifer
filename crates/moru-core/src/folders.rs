@@ -19,7 +19,7 @@ pub const REFS_MAX: usize = 10;
 pub const OPEN: &str = "<이 폴더 지침>";
 pub const CLOSE: &str = "</이 폴더 지침>";
 /// 읽기만 폴더 안내(이슈 140). 실제로 막는 것은 run 이 바꾸는 단계로 가지 않는 것이다
-pub const READONLY_NOTE: &str = "이 폴더는 읽기만 해요. 파일을 만들거나 바꾸거나 지우자는 계획(MORU_EDIT)은 쓰지 말고, 방법은 설명으로만 알려 주세요.";
+pub const READONLY_NOTE: &str = "이 폴더는 읽기만 해요. 파일을 만들거나 바꾸거나 지우자는 계획(MORU_EDIT)은 쓰지 말고, 방법은 설명으로만 알려 주세요. 파일을 바꿔 달라는 요청이면 읽기만 폴더라 바꾸지 않는다고 먼저 말하세요.";
 
 /// 폴더 하나의 설정. 모두 비면 저장하지 않는다.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -210,6 +210,15 @@ impl Guides {
         self.map.get(folder).cloned().unwrap_or_default()
     }
 
+    /// 이 폴더나 그 위 폴더 중 하나라도 '읽기만'인지(이슈 140). 하위 폴더에서 대화를 열어 비켜 가지 않게
+    pub fn readonly_for(&self, folder: &str) -> bool {
+        Path::new(folder).ancestors().any(|a| {
+            a.to_str()
+                .and_then(|k| self.map.get(k))
+                .is_some_and(|g| g.readonly)
+        })
+    }
+
     /// 다듬어 저장하고 저장한 값을 돌려준다. 모두 비면 지운다.
     pub fn set(&mut self, folder: &str, g: FolderGuide) -> Result<FolderGuide, String> {
         let g = clean(Path::new(folder), g)?;
@@ -367,5 +376,26 @@ mod tests {
         .unwrap();
         assert!(g.readonly && !g.is_empty(), "읽기만 하기만 켜도 저장해요");
         assert!(prompt(&d, &g).contains(READONLY_NOTE));
+    }
+
+    #[test]
+    fn readonly_covers_subfolders() {
+        let d = temp("ro-tree");
+        let mut g = Guides::open(d.join(FILE));
+        let top = d.join("고객");
+        std::fs::create_dir_all(top.join("2025")).unwrap();
+        g.set(
+            top.to_str().unwrap(),
+            FolderGuide {
+                readonly: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            g.readonly_for(top.join("2025").to_str().unwrap()),
+            "하위 폴더 대화도 읽기만"
+        );
+        assert!(!g.readonly_for(d.to_str().unwrap()), "위 폴더는 그대로");
     }
 }

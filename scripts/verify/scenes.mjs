@@ -48,7 +48,7 @@ export const defaults = {
       keep: ["가격은 원 단위로", "이모지는 쓰지 않기"],
       refs: ["자료/가격표.md", "자료/브랜드 안내서 2026 최종본.pdf"],
       own_memory: false,
-      readonly: true,
+      readonly: false,
     },
     missing: ["자료/브랜드 안내서 2026 최종본.pdf"],
   },
@@ -195,10 +195,18 @@ export const scenes = [
       await page.waitForTimeout(200);
     },
   },
+  // 읽기만 폴더(이슈 140): 패널이 접힌 좁은 창에서도 입력창 위에 안내가 보인다
+  {
+    name: "읽기만-입력창",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: { folder_guide_get: { ...defaults.folder_guide_get, guide: { ...defaults.folder_guide_get.guide, readonly: true } } },
+  },
   // 폴더 지침 창(이슈 137): 오른쪽 파일 패널 머리의 '폴더 지침'을 누르고 미리 보기를 펼친 모습
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "폴더지침" : "폴더지침-다크",
     prefs: { theme, tabs: [ids[0]] },
+    // 읽기만을 켠 폴더(이슈 140): 창의 체크, 패널 머리 '읽기만', 입력창 위 안내
+    mocks: { folder_guide_get: { ...defaults.folder_guide_get, guide: { ...defaults.folder_guide_get.guide, readonly: true } } },
     act: async (page) => {
       const btn = page.getByRole("button", { name: /^폴더 지침/ });
       if (await btn.count()) {

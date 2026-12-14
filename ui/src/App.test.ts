@@ -95,7 +95,7 @@ test("설정을 열면 칠해진 탭도 '설정' 하나뿐이다(새 대화 탭�
   expect(screen.getByRole("tab", { selected: true }).textContent).toContain("설정");
 });
 
-test("목록 줄에 진행·확인 대기·새 답·실패 아이콘이 상태마다 뜻과 함께 나온다(#105)", async () => {
+test("목록 줄에 진행·확인 대기·새 답·실패 아이콘이 상태마다 뜻과 함께 나온다(이슈 105)", async () => {
   const rows = [
     { id: "r", folder: "/x/a", folder_name: "a", title: "도는 중", status: "running" },
     { id: "w", folder: "/x/a", folder_name: "a", title: "기다림", status: "waiting" },

@@ -65,6 +65,11 @@
     return () => clearInterval(t);
   });
 
+  /** 보기 단추를 붙일 답: 이 차례의 마지막 답이고 그 뒤에는 '기억했어요' 같은 안내만 있을 때(이슈 120 P1-3) */
+  const lastAnswer = $derived.by(() => {
+    const i = turn.shown.findLastIndex((v) => v.kind === "answer");
+    return i >= 0 && turn.shown.slice(i + 1).every((v) => v.kind === "memory" || v.kind === "note") ? i : -1;
+  });
   const lastPlan = $derived(turn.shown.findLastIndex((v) => v.kind === "plan"));
   const lastSummary = $derived(turn.shown.findLastIndex((v) => v.kind === "summary"));
   const waiting = $derived(!!live && live.status === "waiting");
@@ -152,7 +157,7 @@
             <Markdown html={v.html} />
             <div class="acts-mini"><button class="link" type="button" onclick={() => copy(v.body)}>복사</button></div>
           </div>
-          {#if v.choices?.length && last && i === turn.shown.length - 1}
+          {#if v.choices?.length && last && i === lastAnswer}
             <!-- AI 가 고르라고 낸 보기: 누르면 그 말을 그대로 보낸다(이슈 120 P1-3). 마지막 답에만, 일하는 중이면 잠금 -->
             <div class="choices" role="group" aria-label="보기">
               {#each v.choices as c}

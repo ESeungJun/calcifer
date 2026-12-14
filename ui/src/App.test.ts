@@ -453,7 +453,8 @@ test("AI 가 낸 보기는 마지막 답 아래 단추로 보이고, 누르면 �
   mockIPC((cmd, args) => {
     calls.push({ cmd, args });
     if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개", status: "idle", meta: "", updated: 0, live: null }];
-    if (cmd === "conversation") return chat("a", "소개", [mine, answer]);
+    // 같은 답에서 취향을 기억하면 답 뒤에 '기억했어요' 안내가 붙어도 단추는 남아요(코드 리뷰)
+    if (cmd === "conversation") return chat("a", "소개", [mine, answer, { ...view("memory", "기억했어요: 짧게 쓰기"), index: 2 }]);
     return undefined;
   });
   render(App);

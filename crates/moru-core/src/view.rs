@@ -56,39 +56,67 @@ const CHOICE_CHARS: usize = 80;
 /// 답에서 보기 목록(표식 줄과 바로 뒤 목록 줄)을 떼어 낸다. 표식이 없거나 보기가 둘 미만이면 그대로.
 pub fn take_choices(body: &str) -> (String, Vec<String>) {
     let lines: Vec<&str> = body.lines().collect();
+    // 코드 블록 안 줄은 표식으로 보지 않는다(파일·검색 결과를 인용만 해도 단추가 생기지 않게, memory.rs 와 같은 규칙)
+    let mut fenced = vec![false; lines.len()];
+    let mut open = false;
+    for (i, l) in lines.iter().enumerate() {
+        let t = l.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fenced[i] = true;
+            open = !open;
+        } else {
+            fenced[i] = open;
+        }
+    }
     let is_mark = |l: &str| {
         l.trim()
-            .trim_matches(|c| matches!(c, '`' | '*' | '_' | ':'))
+            .trim_start_matches(['#', '>', ' '])
+            .trim_matches(|c| matches!(c, '`' | '*' | '_' | ':' | ' '))
             == CHOICE_MARK
     };
-    let Some(at) = lines.iter().rposition(|l| is_mark(l)) else {
+    let Some(at) = (0..lines.len())
+        .rev()
+        .find(|&i| !fenced[i] && is_mark(lines[i]))
+    else {
         return (body.to_string(), vec![]);
     };
-    let mut choices = vec![];
-    let mut end = at + 1;
-    while end < lines.len() {
-        let l = lines[end].trim();
-        let item = l
+    let item = |l: &str| -> Option<String> {
+        let l = l.trim();
+        let t = l
             .strip_prefix("- ")
             .or_else(|| l.strip_prefix("* "))
             .or_else(|| {
-                let (n, rest) = l.split_once(". ")?;
-                n.chars().all(|c| c.is_ascii_digit()).then_some(rest)
-            });
-        match item {
-            Some(t) if !t.trim().is_empty() => {
-                choices.push(t.trim().chars().take(CHOICE_CHARS).collect())
-            }
-            _ if l.is_empty() && choices.is_empty() => {}
-            _ => break,
+                let i = l.find(['.', ')'])?;
+                (i > 0 && l[..i].chars().all(|c| c.is_ascii_digit()))
+                    .then(|| l[i + 1..].strip_prefix(' '))
+                    .flatten()
+            })?;
+        Some(t.trim().to_string()).filter(|t| !t.is_empty())
+    };
+    // 표식 뒤 목록 줄(사이 빈 줄은 넘김)
+    let mut picked: Vec<String> = vec![];
+    let mut end = at + 1;
+    let mut last = at;
+    while end < lines.len() && !fenced[end] {
+        if lines[end].trim().is_empty() {
+            end += 1;
+            continue;
         }
+        let Some(t) = item(lines[end]) else { break };
+        picked.push(t);
+        last = end;
         end += 1;
     }
-    if choices.len() < 2 {
-        return (body.to_string(), vec![]);
-    }
-    choices.truncate(MAX_CHOICES);
-    let rest: Vec<&str> = lines[..at].iter().chain(&lines[end..]).copied().collect();
+    // 너무 긴 보기는 끊어 보내지 않고 뺀다
+    let choices: Vec<String> = picked
+        .into_iter()
+        .filter(|c| c.chars().count() <= CHOICE_CHARS)
+        .take(MAX_CHOICES)
+        .collect();
+    // 보기가 둘 미만이면 단추 없이 표식 줄만 지운다(낯선 표식 낱말이 답에 남지 않게, 목록은 글로 남김)
+    let cut = if choices.len() < 2 { at + 1 } else { last + 1 };
+    let rest: Vec<&str> = lines[..at].iter().chain(&lines[cut..]).copied().collect();
+    let choices = if choices.len() < 2 { vec![] } else { choices };
     (rest.join("\n").trim_end().to_string(), choices)
 }
 
@@ -277,8 +305,23 @@ mod tests {
             (body.as_str(), c.len()),
             ("고르세요\n\n더 궁금하면 물어보세요", 2)
         );
-        // 보기가 하나뿐이거나 표식이 없으면 그대로
-        assert_eq!(take_choices("MORU_CHOICES\n- 하나").1.len(), 0);
+        // 보기가 하나뿐이면 단추 없이 표식 줄만 지워요. 표식이 없으면 그대로
+        assert_eq!(
+            take_choices("고르세요\nMORU_CHOICES\n- 하나"),
+            ("고르세요\n- 하나".into(), vec![])
+        );
         assert_eq!(take_choices("- 가\n- 나").0, "- 가\n- 나");
+        // 목록 사이 빈 줄, '1)' 꼴, 제목 꼴 표식도 알아봐요
+        assert_eq!(
+            take_choices("## MORU_CHOICES\n1) 가\n\n2) 나").1,
+            ["가", "나"]
+        );
+        // 코드 블록 안 표식은 인용일 뿐이라 그대로 둬요
+        let quoted = "예시:\n```\nMORU_CHOICES\n- a\n- b\n```\n끝";
+        assert_eq!(take_choices(quoted), (quoted.into(), vec![]));
+        // 80자를 넘는 보기는 빼요(끊긴 말을 보내지 않게)
+        let long = "가".repeat(CHOICE_CHARS + 1);
+        let (_, c) = take_choices(&format!("MORU_CHOICES\n- 짧은 것\n- {long}\n- 또 짧은 것"));
+        assert_eq!(c, ["짧은 것", "또 짧은 것"]);
     }
 }

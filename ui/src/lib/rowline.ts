@@ -15,10 +15,13 @@ export function modelName(meta: string | undefined): string {
 /** 둘째 줄. 아직 아무것도 보내지 않은 대화는 null */
 export function rowLine(r: Row, now: number): RowLine | null {
   const model = modelName(r.meta);
-  if (r.live && (r.status === "running" || r.status === "waiting")) {
+  // 확인 대기는 진행 정보가 없어도 먼저 알린다(끝났다고 보이면 안 됨)
+  if (r.status === "waiting") {
+    return { state: "확인을 기다려요", model, time: r.live ? seconds(Math.max(0, now - r.live.started)) : "" };
+  }
+  if (r.live && r.status === "running") {
     const step = r.live.steps > 1 ? ` (${r.live.step}/${r.live.steps}단계)` : "";
-    const state = r.status === "waiting" ? "확인을 기다려요" : `${r.live.stage} 중${step}`;
-    return { state, model, time: seconds(Math.max(0, now - r.live.started)) };
+    return { state: `${r.live.stage} 중${step}`, model, time: seconds(Math.max(0, now - r.live.started)) };
   }
   if (!r.meta) return null;
   const state =

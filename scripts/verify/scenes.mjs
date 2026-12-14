@@ -27,7 +27,29 @@ export const defaults = {
 };
 
 /** 장면: name(파일 이름), prefs(설정), list·conversations(덧씌울 자료), act(page 를 조작할 함수, 없으면 그대로) */
+// 목록 줄 둘째 줄(#118): 도는 중·확인 대기·끝남을 한 화면에
+function rowStates(list) {
+  const now = Math.floor(Date.now() / 1000);
+  return list.map((r, i) =>
+    i === 0
+      ? { ...r, status: "running", live: { stage: "구현", step: 2, steps: 4, started: now - 135 } }
+      : i === 1
+        ? { ...r, status: "waiting", live: null }
+        : { ...r, status: "idle", updated: now - 3 * 3600, live: null },
+  );
+}
+
 export const scenes = [
+  {
+    name: "목록-상태",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    list: rowStates(base.list),
+  },
+  {
+    name: "목록-상태-다크",
+    prefs: { theme: "dark", tabs: [ids[0]] },
+    list: rowStates(base.list),
+  },
   {
     name: "대화-표답",
     prefs: { theme: "light", tabs: [ids[0]] },

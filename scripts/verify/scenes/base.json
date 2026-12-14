@@ -5,21 +5,30 @@
       "folder": "/Users/me/Documents/Moru/메뉴 폴더",
       "folder_name": "메뉴 폴더",
       "title": "가격표 정리",
-      "status": "idle"
+      "status": "idle",
+      "meta": "Claude Code, 기본 모델, 자동",
+      "updated": 0,
+      "live": null
     },
     {
       "id": "679dd9ae81024db28b7bbed90a929e38",
       "folder": "/Users/me/Documents/Moru/빈 폴더",
       "folder_name": "빈 폴더",
       "title": "카페 소개 페이지 만들어 줘",
-      "status": "idle"
+      "status": "idle",
+      "meta": "Claude Code, 기본 모델, 자동",
+      "updated": 0,
+      "live": null
     },
     {
       "id": "a664203dd1174e6c846b8f2a07b9429d",
       "folder": "/Users/me/Documents/Moru/가게 홈페이지",
       "folder_name": "가게 홈페이지",
       "title": "가게 소개 문구를 알려 줘",
-      "status": "idle"
+      "status": "idle",
+      "meta": "Claude Code, 기본 모델, 자동",
+      "updated": 0,
+      "live": null
     }
   ],
   "conversations": {

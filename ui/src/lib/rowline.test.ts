@@ -16,6 +16,8 @@ describe("rowLine", () => {
     expect(rowLine({ ...base, status: "waiting", live: { stage: "요청 확인", step: 0, steps: 0, started: 990 } }, 1000)?.state).toBe("확인을 기다려요");
     expect(rowLine(base, 1000 + 3 * 3600)).toEqual({ state: "끝났어요", model: "Claude Code", time: "3시간 전" });
     expect(rowLine({ ...base, status: "failed" }, 1100)?.state).toBe("실패했어요");
+    // 진행 정보 없이 확인 대기만 와도 끝났다고 보이지 않아요(2026-12-14 화면 캡처에서 찾음)
+    expect(rowLine({ ...base, status: "waiting", live: null }, 1000)?.state).toBe("확인을 기다려요");
   });
   it("아직 보낸 것이 없으면 둘째 줄이 없어요", () => {
     expect(rowLine({ ...base, meta: "" }, 1000)).toBeNull();

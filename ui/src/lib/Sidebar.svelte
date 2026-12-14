@@ -139,7 +139,7 @@
                     <span class="sub" id="sub-{r.id}" class:live={!!r.live}>
                       <span class="state">{line.state}</span>
                       {#if line.model}
-                        <span class="model"><ServiceIcon kind={serviceOf(r.meta, "Claude Code")} size={12} />{line.model}</span>
+                        <span class="model" title={line.model}><ServiceIcon kind={serviceOf(r.meta, "Claude Code")} size={12} /><span class="mname">{line.model}</span></span>
                       {/if}
                       {#if line.time}<span class="time">{line.time}</span>{/if}
                     </span>
@@ -222,9 +222,12 @@
   .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-tiny); color: var(--text-3); }
   .sub.live .state { color: var(--primary); }
-  .state { flex: 1 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .model { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .time { flex: none; font-variant-numeric: tabular-nums; }
+  /* 폭이 모자라면 상태(몇 단계인지)는 끝까지 보이고, 모델 이름은 다 들어갈 때만 보인다.
+     안 들어가면 이름이 둘째 줄로 넘어가 가려져 아이콘만 남는다(반쯤 잘린 이름을 보이지 않게). 이름은 title 로 */
+  .state { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model { flex: 1 1 0; min-width: 12px; display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 2em 4px; height: 1.5em; overflow: hidden; }
+  .mname { white-space: nowrap; line-height: 1.5em; }
+  .time { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
   .more { width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); cursor: pointer; opacity: 0; border-radius: var(--r-sm); }
   .row:hover .more, .row.sel .more, .more:focus-visible { opacity: 1; }
   .menu {

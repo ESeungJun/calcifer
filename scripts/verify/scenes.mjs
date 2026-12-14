@@ -62,6 +62,15 @@ export const scenes = [
     name: "설정-일반",
     prefs: { theme: "light", tabs: ["settings"] },
   },
+  {
+    // 설정 › 일반을 맨 아래까지 내린 모습(알림 칸 #122, 창을 닫을 때 칸 #155)
+    name: "설정-일반-아래",
+    prefs: { theme: "light", tabs: ["settings"] },
+    act: (page) =>
+      page.evaluate(() => {
+        for (const el of document.querySelectorAll("*")) if (el.scrollHeight > el.clientHeight + 4) el.scrollTop = el.scrollHeight;
+      }),
+  },
 ];
 
 export function dataFor(scene) {

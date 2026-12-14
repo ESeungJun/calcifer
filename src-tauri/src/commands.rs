@@ -19,6 +19,10 @@ pub struct AppSink(pub AppHandle);
 
 impl Sink for AppSink {
     fn send(&self, event: Event) {
+        // 목록이 바뀔 때 일하는 대화 수도 바뀐다(시작·끝): 메뉴 막대·잠자기 맞추기(#155)
+        if event.kind == "list" {
+            crate::keep::refresh(&self.0);
+        }
         let _ = self.0.emit("run", event);
     }
 }
@@ -364,6 +368,9 @@ pub fn prefs(core: State<Core>) -> Value {
         "tabs",
         "extensions",
         "files_open",
+        "usage_auto",
+        "close_mode",
+        "keep_awake",
     ] {
         if let Some(v) = p.data.get(k) {
             out[k] = v.clone();
@@ -374,7 +381,12 @@ pub fn prefs(core: State<Core>) -> Value {
 
 /// 화면 설정 한 칸 쓰기. 정해진 칸만 받는다.
 #[tauri::command]
-pub fn set_pref(core: State<Core>, key: String, value: Value) -> Result<(), String> {
+pub fn set_pref(
+    app: tauri::AppHandle,
+    core: State<Core>,
+    key: String,
+    value: Value,
+) -> Result<(), String> {
     let ok = match key.as_str() {
         "theme" => value
             .as_str()
@@ -383,15 +395,24 @@ pub fn set_pref(core: State<Core>, key: String, value: Value) -> Result<(), Stri
         "tabs" => value
             .as_array()
             .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
-        "extensions" | "files_open" | "usage_auto" => value.is_boolean(),
+        "extensions" | "files_open" | "usage_auto" | "keep_awake" => value.is_boolean(),
+        "close_mode" => value
+            .as_str()
+            .is_some_and(|v| matches!(v, "auto" | "tray" | "quit")),
         _ => false,
     };
     if !ok {
         return Err("저장할 수 없는 설정이에요.".into());
     }
     let mut p = core.prefs.lock().unwrap();
+    let awake = key == "keep_awake";
     p.data.insert(key, value);
-    if p.save() {
+    let saved = p.save();
+    drop(p);
+    if awake {
+        crate::keep::refresh(&app);
+    }
+    if saved {
         Ok(())
     } else {
         Err("설정을 저장하지 못했어요.".into())

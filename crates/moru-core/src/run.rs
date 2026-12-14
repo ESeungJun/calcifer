@@ -363,6 +363,11 @@ impl Moru {
             .any(|(n, p)| *n > mark && snapshot::same_place(p, folder))
     }
 
+    /// 지금 일하는 대화 수(창을 닫아도 계속·잠자기 막기, #155).
+    pub fn running(&self) -> usize {
+        self.runs.lock().unwrap().len()
+    }
+
     pub fn is_running(&self, id: &str) -> bool {
         self.runs.lock().unwrap().contains_key(id)
     }

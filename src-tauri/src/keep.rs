@@ -1,0 +1,354 @@
+//! 창을 닫아도 계속 일하기, 일하는 동안 잠들지 않기, 일하는 중에 끝낼 때 묻기(#155).
+//! 엔진은 일하는 대화 수(`Moru::running`)만 알려 주고, 창·메뉴 막대 아이콘·잠자기는 여기서 맡는다.
+//! 창과 메뉴 막대, 잠자기 막기(윈도는 스레드에 묶임)는 모두 메인 스레드에서 바꾼다.
+
+use crate::commands::Core;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{TrayIcon, TrayIconBuilder};
+use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+
+/// 창 닫기를 눌렀을 때 할 일(설정 `close_mode`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CloseMode {
+    /// 일하는 대화가 있을 때만 메뉴 막대에 남는다(기본값, 2026-12-14 사용자)
+    Auto,
+    /// 늘 메뉴 막대에 남는다
+    Tray,
+    /// 바로 끝낸다(일하는 대화가 있으면 묻는다)
+    Quit,
+}
+
+impl CloseMode {
+    pub fn parse(v: Option<&str>) -> CloseMode {
+        match v {
+            Some("tray") => CloseMode::Tray,
+            Some("quit") => CloseMode::Quit,
+            _ => CloseMode::Auto,
+        }
+    }
+}
+
+/// 창 닫기를 눌렀을 때 숨길지(끝내지 않을지).
+pub fn hide_on_close(mode: CloseMode, running: usize) -> bool {
+    match mode {
+        CloseMode::Tray => true,
+        CloseMode::Auto => running > 0,
+        CloseMode::Quit => false,
+    }
+}
+
+/// 창을 숨긴 채로 일이 다 끝났을 때 Moru 도 끝낼지.
+pub fn quit_when_idle(mode: CloseMode, hidden: bool, running: usize) -> bool {
+    mode == CloseMode::Auto && hidden && running == 0
+}
+
+/// 메뉴 막대 아이콘 메뉴의 첫 줄.
+pub fn status_text(running: usize) -> String {
+    if running == 0 {
+        "일하는 대화가 없어요".into()
+    } else {
+        format!("{running}개 대화가 일하는 중이에요")
+    }
+}
+
+/// 끝내기 전에 물을 말.
+pub fn quit_question(running: usize) -> String {
+    format!("{running}개 대화가 아직 일하는 중이에요. 끝내면 하던 일이 멈춰요.")
+}
+
+/// 아이콘이 있는 곳 이름.
+fn place() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "메뉴 막대"
+    } else {
+        "작업 표시줄 오른쪽 아래"
+    }
+}
+
+/// 숨긴 뒤 일이 끝나면 Moru 를 끝내기 전에 기다리는 시간. 끝났다는 알림(#122)이 나갈 틈이다.
+const IDLE_QUIT_DELAY: Duration = Duration::from_secs(3);
+
+#[derive(Default)]
+pub struct Keeper {
+    tray: Mutex<Option<TrayIcon>>,
+    status: Mutex<Option<MenuItem<tauri::Wry>>>,
+    awake: Mutex<Option<keepawake::KeepAwake>>,
+    hidden: AtomicBool,
+    /// 사용자가 끝내기를 골랐다. 이 뒤의 창 닫기는 막지 않는다
+    quitting: AtomicBool,
+}
+
+fn mode(app: &AppHandle) -> CloseMode {
+    let core = app.state::<Core>();
+    let p = core.prefs.lock().unwrap();
+    CloseMode::parse(p.data.get("close_mode").and_then(|v| v.as_str()))
+}
+
+fn awake_on(app: &AppHandle) -> bool {
+    let core = app.state::<Core>();
+    let p = core.prefs.lock().unwrap();
+    p.data
+        .get("keep_awake")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true)
+}
+
+fn running(app: &AppHandle) -> usize {
+    app.state::<Core>().running()
+}
+
+/// 켤 때 한 번: 메뉴 막대 아이콘(숨긴 채로)과 ⌘Q 를 묻는 끝내기로 바꾼 앱 메뉴.
+pub fn setup(app: &AppHandle) -> tauri::Result<()> {
+    app.manage(Keeper::default());
+    let status = MenuItem::with_id(app, "keep_status", status_text(0), false, None::<&str>)?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &status,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "keep_open", "Moru 열기", true, None::<&str>)?,
+            &MenuItem::with_id(app, "keep_quit", "끝내기", true, None::<&str>)?,
+        ],
+    )?;
+    let mut tray = TrayIconBuilder::with_id("moru").menu(&menu).tooltip("Moru");
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    let tray = tray.build(app)?;
+    tray.set_visible(false)?;
+    let keeper = app.state::<Keeper>();
+    *keeper.tray.lock().unwrap() = Some(tray);
+    *keeper.status.lock().unwrap() = Some(status);
+    #[cfg(target_os = "macos")]
+    app_menu(app)?;
+    app.on_menu_event(|app, event| match event.id().as_ref() {
+        "keep_open" => show(app),
+        "keep_quit" => request_quit(app),
+        _ => {}
+    });
+    Ok(())
+}
+
+/// 기본 앱 메뉴의 '끝내기'(⌘Q)는 OS 가 바로 끝내서 물을 틈이 없다. 같은 자리에 묻는 '끝내기'를 둔다.
+#[cfg(target_os = "macos")]
+fn app_menu(app: &AppHandle) -> tauri::Result<()> {
+    let menu = Menu::default(app)?;
+    if let Some(first) = menu.items()?.first()
+        && let Some(sub) = first.as_submenu()
+        && let Some(last) = sub.items()?.last()
+    {
+        sub.remove(last)?;
+        sub.append(&MenuItem::with_id(
+            app,
+            "keep_quit",
+            "Moru 끝내기",
+            true,
+            Some("CmdOrCtrl+Q"),
+        )?)?;
+    }
+    app.set_menu(menu)?;
+    Ok(())
+}
+
+/// 창을 다시 보이고 메뉴 막대 아이콘을 거둔다(아이콘·Dock·두 번째 실행).
+pub fn show(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    let Some(keeper) = app.try_state::<Keeper>() else {
+        return;
+    };
+    keeper.hidden.store(false, Ordering::SeqCst);
+    if let Some(tray) = keeper.tray.lock().unwrap().as_ref() {
+        let _ = tray.set_visible(false);
+    }
+}
+
+fn hide(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.hide();
+    }
+    let keeper = app.state::<Keeper>();
+    keeper.hidden.store(true, Ordering::SeqCst);
+    if let Some(tray) = keeper.tray.lock().unwrap().as_ref() {
+        let _ = tray.set_visible(true);
+    }
+    hint_once(app);
+    refresh(app);
+}
+
+/// 처음 숨길 때 한 번만 어디서 다시 여는지 알린다.
+fn hint_once(app: &AppHandle) {
+    let core = app.state::<Core>();
+    let mut p = core.prefs.lock().unwrap();
+    if p.data.get("close_hint_seen").and_then(|v| v.as_bool()) == Some(true) {
+        return;
+    }
+    p.data
+        .insert("close_hint_seen".into(), serde_json::Value::Bool(true));
+    let _ = p.save();
+    drop(p);
+    let end = match mode(app) {
+        CloseMode::Auto => "일이 다 끝나면 Moru 도 저절로 끝나요.",
+        _ => "완전히 끝내려면 아이콘 메뉴의 '끝내기'를 눌러요.",
+    };
+    app.dialog()
+        .message(format!(
+            "창을 닫아도 하던 일은 멈추지 않아요. {} 의 Moru 아이콘을 눌러 다시 열 수 있어요. {end}",
+            place()
+        ))
+        .title(format!("Moru 가 {} 에서 계속 일해요", place()))
+        .kind(MessageDialogKind::Info)
+        .buttons(MessageDialogButtons::OkCustom("알겠어요".into()))
+        .show(|_| {});
+}
+
+/// 창 닫기를 눌렀을 때. 숨기거나, 물어보거나, 그대로 닫게 둔다(닫히면 앱이 끝난다).
+pub fn on_close(app: &AppHandle, api: &tauri::CloseRequestApi) {
+    if app.state::<Keeper>().quitting.load(Ordering::SeqCst) {
+        return;
+    }
+    let n = running(app);
+    if hide_on_close(mode(app), n) {
+        api.prevent_close();
+        hide(app);
+    } else if n > 0 {
+        api.prevent_close();
+        request_quit(app);
+    }
+}
+
+/// ⌘Q·아이콘 메뉴의 '끝내기'. 일하는 대화가 있으면 한 번 묻는다.
+pub fn request_quit(app: &AppHandle) {
+    let n = running(app);
+    if n == 0 {
+        quit(app);
+        return;
+    }
+    let handle = app.clone();
+    app.dialog()
+        .message(quit_question(n))
+        .title("Moru 를 끝낼까요?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "끝내기".into(),
+            "계속 일하기".into(),
+        ))
+        .show(move |yes| {
+            if yes {
+                quit(&handle);
+            }
+        });
+}
+
+fn quit(app: &AppHandle) {
+    app.state::<Keeper>().quitting.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
+/// 일하는 대화 수가 바뀌었을 수 있을 때(목록 알림·설정 바꿈). 아이콘 글자, 잠자기 막기,
+/// 숨긴 채로 일이 다 끝났으면 Moru 끝내기를 맞춘다.
+pub fn refresh(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || apply(&handle));
+}
+
+/// 컴퓨터가 스스로 잠들지 않게 잡는다(화면은 꺼져도 됨). 돌려준 값을 놓으면 풀린다.
+fn hold_awake() -> Option<keepawake::KeepAwake> {
+    keepawake::Builder::default()
+        .idle(true)
+        .reason(AWAKE_REASON)
+        .app_name("Moru")
+        .app_reverse_domain("io.github.eseungjun.moru")
+        .create()
+        .ok()
+}
+
+/// 잠자기 막기 이름(맥 `pmset -g assertions` 에 보인다). pmset 이 한글을 빈칸으로 보여 영문 식별자로 둔다.
+const AWAKE_REASON: &str = "Moru AI work in progress";
+
+fn apply(app: &AppHandle) {
+    // 켜는 중(setup 전)에 온 알림이면 아직 할 일이 없다
+    let Some(keeper) = app.try_state::<Keeper>() else {
+        return;
+    };
+    let n = running(app);
+    if let Some(status) = keeper.status.lock().unwrap().as_ref() {
+        let _ = status.set_text(status_text(n));
+    }
+    if let Some(tray) = keeper.tray.lock().unwrap().as_ref() {
+        let _ = tray.set_tooltip(Some(format!("Moru: {}", status_text(n))));
+        #[cfg(target_os = "macos")]
+        let _ = tray.set_title(if n > 0 { Some(n.to_string()) } else { None });
+    }
+    let want = n > 0 && awake_on(app);
+    let mut awake = keeper.awake.lock().unwrap();
+    if want && awake.is_none() {
+        *awake = hold_awake();
+    } else if !want {
+        // 놓으면 잠자기 막기가 풀린다
+        *awake = None;
+    }
+    drop(awake);
+    let hidden = keeper.hidden.load(Ordering::SeqCst);
+    if quit_when_idle(mode(app), hidden, n) {
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(IDLE_QUIT_DELAY).await;
+            let again = handle.clone();
+            let _ = handle.run_on_main_thread(move || {
+                let k = again.state::<Keeper>();
+                // 그사이 창을 다시 열었거나 새 일이 시작됐으면 끝내지 않는다
+                if quit_when_idle(
+                    mode(&again),
+                    k.hidden.load(Ordering::SeqCst),
+                    running(&again),
+                ) {
+                    quit(&again);
+                }
+            });
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 창을_닫으면_설정과_일하는_대화로_숨길지_정한다() {
+        assert!(hide_on_close(CloseMode::Auto, 1));
+        assert!(!hide_on_close(CloseMode::Auto, 0));
+        assert!(hide_on_close(CloseMode::Tray, 0));
+        assert!(!hide_on_close(CloseMode::Quit, 2));
+        assert_eq!(CloseMode::parse(None), CloseMode::Auto);
+        assert_eq!(CloseMode::parse(Some("이상한 값")), CloseMode::Auto);
+        assert_eq!(CloseMode::parse(Some("tray")), CloseMode::Tray);
+    }
+
+    #[test]
+    fn 숨긴_채로_일이_끝나면_기본값에서만_끝낸다() {
+        assert!(quit_when_idle(CloseMode::Auto, true, 0));
+        assert!(!quit_when_idle(CloseMode::Auto, true, 1));
+        assert!(!quit_when_idle(CloseMode::Auto, false, 0));
+        assert!(!quit_when_idle(CloseMode::Tray, true, 0));
+        assert_eq!(status_text(2), "2개 대화가 일하는 중이에요");
+    }
+
+    /// 실제로 잠자기 막기를 잡는다(맥, 손으로 돌림). 잡은 동안 `pmset -g assertions` 에
+    /// 'Moru AI work in progress' 가 보이고 놓으면 사라지는지는 시나리오 SC-16 에서 눈으로 본다(S2: 앱은 프로세스를 띄우지 않음).
+    /// `cargo test -p moru-app keep::tests -- --include-ignored`
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn 잠자기_막기를_잡고_놓는다() {
+        let held = hold_awake().expect("잠자기 막기를 잡지 못했어요");
+        drop(held);
+    }
+}

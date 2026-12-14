@@ -206,7 +206,13 @@ pub fn summary(folder: &Path) -> Summary {
     s.changed = git(
         &exe,
         folder,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=normal"],
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+            "--ignore-submodules=all",
+        ],
     )
     .map(|b| parse_status(&b))
     .unwrap_or_default();

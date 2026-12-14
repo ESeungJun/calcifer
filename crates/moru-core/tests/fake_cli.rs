@@ -22,9 +22,12 @@ for a in "$@"; do [ "$a" = "acceptEdits" ] && write=yes; done
 sleep 1
 if [ "$write" = yes ]; then
   echo "가짜가 바꿈" > "바뀜.txt"
+  # 지우기 시험: AI 가 지시를 어기고 계획에 없던 파일을 지운다(계획의 파일은 Moru 가 지운다)
+  case "$prompt" in *정리해*) rm -f "남길.txt" ;; esac
   text="바꿨어요"
 else
   case "$prompt" in
+    *정리해*) text='MORU_EDIT\n옛 파일을 지울게요\nMORU_DELETE\n- 옛.txt' ;;
     *고쳐*) text='MORU_EDIT\n바뀜.txt 를 새로 만들어요' ;;
     *) text='답이에요' ;;
   esac
@@ -99,6 +102,7 @@ fn ask(id: &str, text: &str) -> Ask {
         extensions: false,
         web: false,
         folder_note: String::new(),
+        locked: false,
         rewind: None,
     }
 }
@@ -136,7 +140,7 @@ async fn approval_declined_keeps_files() {
         "변경 계획 확인을 기다려야 해요"
     );
     untouched(folder);
-    assert!(moru.confirm(&id, false));
+    assert!(moru.confirm(&id, false, false));
     assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
     untouched(folder);
     let msgs = moru
@@ -176,7 +180,7 @@ async fn approval_accepted_writes_files() {
     // 확인을 오래 기다려도 진행 시간은 '변경 시작'을 누른 때부터 센다(#108 시나리오에서 22분으로 보임)
     let asked = moru.live(&id).unwrap().started;
     tokio::time::sleep(Duration::from_millis(1100)).await;
-    assert!(moru.confirm(&id, true));
+    assert!(moru.confirm(&id, true, false));
     assert!(
         until(Duration::from_secs(10), || moru.live(&id).is_some_and(
             |l| l.status == Status::Running && l.started > asked
@@ -288,5 +292,96 @@ async fn resend_keeps_earlier_version_and_switches_back() {
     assert!(moru.switch_version(&id, 0, 5).is_err());
     assert!(moru.switch_version(&id, 1, 0).is_err());
     assert_eq!(moru.store.lock().unwrap().get(&id).unwrap().messages, back);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 계획에 적은 파일도 따로 허락해야 지울 수 있고, 계획에 없던 파일은 지워도 되살린다(이슈 140)
+async fn tidy(name: &str, allow: bool) -> (PathBuf, PathBuf, Vec<String>) {
+    let (moru, root, dirs) = setup(name, &["가게"]);
+    let folder = dirs[0].clone();
+    std::fs::write(folder.join("옛.txt"), "옛").unwrap();
+    std::fs::write(folder.join("남길.txt"), "남김").unwrap();
+    let id = moru.create(&folder).unwrap();
+    moru.submit(ask(&id, "옛 파일을 정리해 줘"), None, None)
+        .unwrap();
+    assert!(
+        until(Duration::from_secs(20), || moru
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await
+    );
+    assert!(moru.confirm(&id, true, allow));
+    assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
+    let notes = moru
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .iter()
+        .map(|m| m.body.clone())
+        .collect();
+    (root, folder, notes)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_needs_its_own_approval() {
+    let (root, folder, notes) = tidy("del-no", false).await;
+    assert!(
+        folder.join("옛.txt").exists() && folder.join("남길.txt").exists(),
+        "지우기를 허락하지 않으면 되살려요"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("지우지 않기로 한 파일 1개를 되살렸어요"))
+    );
+    std::fs::remove_dir_all(&root).ok();
+
+    let (root, folder, notes) = tidy("del-yes", true).await;
+    assert!(!folder.join("옛.txt").exists(), "허락한 파일은 지워져요");
+    assert!(
+        folder.join("남길.txt").exists(),
+        "계획에 없던 파일은 되살려요"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("지우지 않기로 한 파일 1개를 되살렸어요.\n- 남길.txt"))
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("지워도 된다고 한 파일 1개를 지웠어요")),
+        "허락한 파일은 Moru 가 지워요"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 읽기만 폴더에서는 바꾸자는 답이 와도 확인을 묻지 않고 까닭만 알린다(이슈 140)
+#[tokio::test(flavor = "multi_thread")]
+async fn locked_folder_never_asks_to_change() {
+    let (moru, root, dirs) = setup("locked", &["가게"]);
+    let folder = &dirs[0];
+    let id = moru.create(folder).unwrap();
+    let mut a = ask(&id, "메뉴를 고쳐 줘");
+    a.readonly = true;
+    a.locked = true;
+    moru.submit(a, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+    let last = moru
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .last()
+        .unwrap()
+        .body
+        .clone();
+    assert_eq!(last, moru_core::run::LOCKED_NOTE);
+    untouched(folder);
     std::fs::remove_dir_all(&root).ok();
 }

@@ -48,6 +48,7 @@ export const defaults = {
       keep: ["가격은 원 단위로", "이모지는 쓰지 않기"],
       refs: ["자료/가격표.md", "자료/브랜드 안내서 2026 최종본.pdf"],
       own_memory: false,
+      readonly: false,
     },
     missing: ["자료/브랜드 안내서 2026 최종본.pdf"],
   },
@@ -71,7 +72,24 @@ function rowStates(list) {
   );
 }
 
+// 변경 계획 확인(이슈 140): 지울 파일을 따로 체크받는 카드
+const waitingLive = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현", "보안 검토"], started: Math.floor(Date.now() / 1000) - 40 };
+function planThread() {
+  const t = thread(view("plan", "변경 계획", "옛 메뉴판 파일을 지우고, 새 메뉴판 menu.html 을 만들게요.", {
+    html: "<p>옛 메뉴판 파일을 지우고, 새 메뉴판 menu.html 을 만들게요.</p>",
+    deletes: ["옛 메뉴판.txt", "사진/옛 표지 2025 최종.png"],
+  }));
+  t[ids[0]].live = waitingLive;
+  return t;
+}
+
 export const scenes = [
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "계획-지울파일" : "계획-지울파일-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
+    conversations: planThread(),
+  })),
   {
     name: "목록-상태",
     prefs: { theme: "light", tabs: [ids[0]] },
@@ -177,10 +195,18 @@ export const scenes = [
       await page.waitForTimeout(200);
     },
   },
+  // 읽기만 폴더(이슈 140): 패널이 접힌 좁은 창에서도 입력창 위에 안내가 보인다
+  {
+    name: "읽기만-입력창",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: { folder_guide_get: { ...defaults.folder_guide_get, guide: { ...defaults.folder_guide_get.guide, readonly: true } } },
+  },
   // 폴더 지침 창(이슈 137): 오른쪽 파일 패널 머리의 '폴더 지침'을 누르고 미리 보기를 펼친 모습
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "폴더지침" : "폴더지침-다크",
     prefs: { theme, tabs: [ids[0]] },
+    // 읽기만을 켠 폴더(이슈 140): 창의 체크, 패널 머리 '읽기만', 입력창 위 안내
+    mocks: { folder_guide_get: { ...defaults.folder_guide_get, guide: { ...defaults.folder_guide_get.guide, readonly: true } } },
     act: async (page) => {
       const btn = page.getByRole("button", { name: /^폴더 지침/ });
       if (await btn.count()) {

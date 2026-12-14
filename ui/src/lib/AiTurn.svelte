@@ -75,11 +75,22 @@
   const waiting = $derived(!!live && live.status === "waiting");
 
   let answering = $state<boolean | null>(null);
+  /** 계획에 적힌 지울 파일까지 허락하는지(이슈 140). 기본은 허락하지 않음 */
+  let allowDelete = $state(false);
+  // 계획이 바뀌면(다시 보내기로 같은 자리에 새 계획) 체크를 다시 끈다
+  const planKey = $derived.by(() => {
+    const p = lastPlan >= 0 ? turn.shown[lastPlan] : null;
+    return p ? `${p.index}\n${p.at}\n${p.body}\n${(p.deletes ?? []).join("\n")}` : "";
+  });
+  $effect(() => {
+    void planKey;
+    allowDelete = false;
+  });
   async function answer(yes: boolean) {
     if (answering !== null) return; // 두 번 눌러 두 번 보내지 않게
     answering = yes;
     try {
-      await api.confirm(id, yes);
+      await api.confirm(id, yes, yes && allowDelete);
     } catch (e) {
       ui.say(errText(e), true);
     } finally {
@@ -171,13 +182,31 @@
             <div class="role"><StatusIcon status={asking ? "waiting" : "none"} />변경 계획{asking ? ", 확인해 주세요" : ""}</div>
             <div class="lead">'{folderName}' 폴더의 파일을 바꿀게요.</div>
             {#if v.html}<Markdown html={v.html} />{/if}
+            {#if v.deletes?.length}
+              <!-- 지울 파일(이슈 140): 5개까지 보이고 나머지는 접는다. 체크 줄은 목록 밖에 둬서 늘 보이게 -->
+              <div class="dels" class:done={!asking}>
+                <div class="dh">지울 파일 {v.deletes.length}개</div>
+                <ul>{#each v.deletes.slice(0, 5) as d (d)}<li>{d}</li>{/each}</ul>
+                {#if v.deletes.length > 5}
+                  <details><summary>나머지 {v.deletes.length - 5}개 보기</summary>
+                    <ul>{#each v.deletes.slice(5) as d (d)}<li>{d}</li>{/each}</ul>
+                  </details>
+                {/if}
+              </div>
+              {#if asking && live?.note}
+                <div class="hint">변경 전 사본이 없어서 이번에는 파일을 지우지 않아요. 필요하면 끝난 뒤 직접 지워 주세요.</div>
+              {:else if asking}
+                <label class="allow"><input type="checkbox" bind:checked={allowDelete} /> 이 파일들을 지워도 돼요</label>
+                <div class="hint">체크하면 바꾸기가 끝난 뒤 Moru 가 지워요(되돌리기로 살릴 수 있어요). 체크하지 않으면 남겨요.</div>
+              {/if}
+            {/if}
             {#if asking && live}
               <div class="hint">
                 단계: {live.plan.join(" → ")}. 단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요.
                 {live.note || "바꾸기 전 사본을 보관해서 끝난 뒤 되돌릴 수 있어요."}
               </div>
               <div class="acts">
-                <button class="btn primary" type="button" disabled={answering !== null} onclick={() => answer(true)}>{answering === true ? "시작하는 중" : "변경 시작"}</button>
+                <button class="btn primary" type="button" disabled={answering !== null} onclick={() => answer(true)}>{answering === true ? "시작하는 중" : v.deletes?.length && !allowDelete ? "지우지 않고 시작" : "변경 시작"}</button>
                 <button class="btn" type="button" disabled={answering !== null} onclick={() => answer(false)}>그대로 두기</button>
               </div>
             {/if}
@@ -338,6 +367,15 @@
   .when { margin: 0; font-weight: 500; word-break: keep-all; }
   .lead { margin-bottom: 6px; }
   .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }
+  .dels { margin-top: 10px; border-left: 3px solid var(--danger); border-radius: var(--r-xs); padding: 6px 10px; background: var(--danger-soft); }
+  .dels.done { border-left-color: var(--border); background: var(--surface); }
+  .dels .dh { font-weight: 600; color: var(--danger-text); }
+  .dels.done .dh { color: var(--text-2); }
+  .dels ul { margin: 4px 0 0; padding-left: 18px; }
+  .dels li { overflow-wrap: anywhere; min-width: 5em; font-size: var(--fs-small); }
+  .dels summary { cursor: pointer; font-size: var(--fs-small); color: var(--text-2); margin-top: 4px; }
+  .allow { display: flex; gap: 6px; align-items: center; margin-top: 8px; cursor: pointer; font-weight: 500; }
+  .allow input { accent-color: var(--accent); }
   .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
   .acts:empty { display: none; }
   .btn {

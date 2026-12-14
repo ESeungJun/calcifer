@@ -26,6 +26,7 @@
   let refs = $state<string[]>([]);
   let missing = $state<string[]>([]);
   let own = $state(false);
+  let readonly = $state(false);
   let memoryOn = $state(true);
   let loaded = $state(false);
   let saved = $state("");
@@ -39,7 +40,7 @@
   /** 엔진 folders::clean 과 같은 목록 기호 떼기(뒤에 빈칸이 있을 때만) */
   const bullet = (l: string) => l.trim().replace(/^[-*•] /, "").trim();
   const keepLines = $derived(keep.split("\n").map(bullet).filter(Boolean));
-  const next = $derived<FolderGuide>({ guide, keep: keepLines, refs, own_memory: own });
+  const next = $derived<FolderGuide>({ guide, keep: keepLines, refs, own_memory: own, readonly });
   const snap = $derived(JSON.stringify(next));
   const dirty = $derived(loaded && snap !== saved);
 
@@ -58,6 +59,7 @@
         refs = v.guide.refs;
         missing = v.missing;
         own = v.guide.own_memory;
+        readonly = !!v.guide.readonly;
         preview = v.preview;
         loaded = true;
         await tick();
@@ -126,7 +128,7 @@
     const dropped = refs.filter((r) => missing.includes(r)).length;
     try {
       const v = await api.setFolderGuide(id, next);
-      const empty = !v.preview && !v.guide.own_memory;
+      const empty = !v.preview && !v.guide.own_memory && !v.guide.readonly;
       const tail = dropped ? ` 없어진 파일 ${dropped}개는 뺐어요.` : "";
       ui.say(empty ? `'${name}' 폴더 지침을 비웠어요.` : `'${name}' 폴더 지침을 저장했어요. 새 요청부터 써요.${tail}`);
       finish();
@@ -227,6 +229,10 @@
             <p class="sub">{REFS_MAX}개를 다 골랐어요. 더 넣으려면 하나를 빼 주세요.</p>
           {/if}
         </div>
+        <label class="opt check">
+          <input type="checkbox" bind:checked={readonly} /> <b>읽기만 하기</b>
+          <span class="sub">AI 가 파일을 바꾸지 않고 답만 해요. AI 가 바꾸자고 해도 Moru 가 막아요.</span>
+        </label>
         <fieldset class="field" disabled={!memoryOn}>
           <legend><b>기억 범위</b></legend>
           {#if !memoryOn}<p class="sub">설정에서 기억이 꺼져 있어서 지금은 쓰지 않아요.</p>{/if}
@@ -275,6 +281,7 @@
   .pick:hover:not(:disabled) { background: var(--surface-hover); }
   .opt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; cursor: pointer; padding: 3px 0; }
   .opt input { accent-color: var(--accent); }
+  .opt.check b { font-weight: 600; }
   .opt .sub { flex-basis: 100%; padding-left: 22px; }
   fieldset:disabled .opt { opacity: .5; cursor: default; }
   .preview summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }

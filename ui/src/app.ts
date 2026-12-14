@@ -84,8 +84,21 @@ export type Conversation = {
 };
 export type Choice = { label: string; value: string | null };
 export type ServiceInfo = { id: ServiceId; name: string; login: string; guide: string };
-/** 로그인 진행(이슈 124) */
-export type LoginMsg = { service: ServiceId } & ({ kind: "url"; url: string } | { kind: "need_code" } | { kind: "done"; ok: boolean; message: string });
+/** 서비스 하나의 설치·로그인 진행(이슈 124). 엔진이 서비스마다 하나만 두고 "setup" 이벤트로 알린다 */
+export type SetupState = {
+  phase: "idle" | "installing" | "logging";
+  step: string;
+  message: string;
+  failed: boolean;
+  detail: string | null;
+  url: string | null;
+  need_code: boolean;
+  code_wrong: boolean;
+  started: number;
+};
+export const IDLE_SETUP: SetupState = { phase: "idle", step: "", message: "", failed: false, detail: null, url: null, need_code: false, code_wrong: false, started: 0 };
+/** 엔진이 받는 로그인 코드인지(install::code_ok 와 같은 기준) */
+export const codeOk = (c: string) => { const t = c.trim(); return !!t && t.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(t); };
 export type Node = { name: string; rel: string; dir: boolean; depth: number };
 export type GitChange = { kind: "added" | "modified" | "deleted" | "renamed" | "untracked"; path: string };
 export type Commit = {
@@ -177,7 +190,9 @@ export const api = {
   revertPreview: (id: string) => invoke<Changes>("revert_preview", { id }),
   revert: (id: string, only: string[] | null) => invoke<string>("revert", { id, only }),
   readiness: (service: ServiceId) => invoke<Readiness>("readiness", { service }),
-  installService: (service: ServiceId) => invoke<string>("install_service", { service }),
+  setupState: (service: ServiceId) => invoke<SetupState>("setup_state", { service }),
+  installService: (service: ServiceId) => invoke<void>("install_service", { service }),
+  installCancel: (service: ServiceId) => invoke<void>("install_cancel", { service }),
   loginStart: (service: ServiceId) => invoke<void>("login_start", { service }),
   loginCode: (service: ServiceId, code: string) => invoke<void>("login_code", { service, code }),
   loginCancel: (service: ServiceId) => invoke<void>("login_cancel", { service }),

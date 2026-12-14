@@ -36,6 +36,15 @@
     }
   });
 
+  // 창으로 돌아오면(브라우저 로그인·터미널 설치 뒤) 다시 확인한다
+  $effect(() => {
+    const again = () => {
+      if (ready === "missing" || ready === "logged_out") api.readiness(service).then((r) => (ready = r)).catch(() => {});
+    };
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  });
+
   $effect(() => {
     const s = service;
     api.models(s).then((m) => (models = m)).catch(() => {});
@@ -80,6 +89,8 @@
   async function send() {
     const t = text.trim();
     if (!t || busy) return;
+    // 터미널에서 직접 설치·로그인한 뒤일 수 있어 막기 전에 한 번 더 본다(사용자 리뷰)
+    if (ready === "missing" || ready === "logged_out") ready = await api.readiness(service).catch(() => ready);
     if (ready === "missing" || ready === "logged_out") {
       ui.say(ready === "missing" ? `${service} 를 먼저 설치해 주세요.` : `${service} 에 먼저 로그인해 주세요.`, true);
       return;
@@ -129,9 +140,8 @@
 </script>
 
 {#if ready === "missing" || ready === "logged_out"}
-  <div class="notice" role="alert">
+  <div class="notice" role="region" aria-label="{service} 준비">
     <b>{ready === "missing" ? `${service} 가 이 컴퓨터에 없어요.` : `${service} 에 로그인해 주세요.`}</b>
-    <span>{ready === "missing" ? "'설치하기'를 누르면 Moru 가 공식 배포처에서 받아 설치해요." : "'로그인하기'를 누르면 브라우저에서 로그인 창이 열려요."}</span>
     <ServiceSetup {service} {ready} onready={(r) => (ready = r)} />
   </div>
 {/if}

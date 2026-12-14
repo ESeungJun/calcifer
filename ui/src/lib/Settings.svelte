@@ -224,14 +224,11 @@
           <div class="r">
             <ServiceIcon kind={svcKey(sv.id)} size={32} />
             <div class="txt">
-              <div class="name">{sv.name}<span class="pill {st[1]}">{#if st[1] === "ok"}<Icon name="check" size={12} />{/if}{st[0]}</span></div>
-              <div class="sub">
-                {#if ready[sv.id] === "logged_out"}'로그인하기'를 누르면 브라우저에서 로그인 창이 열려요.
-                {:else if ready[sv.id] === "missing"}설치하면 이 서비스로도 일할 수 있어요. 공식 배포처에서 받아 설치해요.
-                {:else if ready[sv.id] === "ready"}로그인돼 있어요.{:else}확인하는 중이에요.{/if}
-              </div>
+              <div class="name">{sv.name}{#if sv.id === (ui.prefs.service ?? "Claude Code")}<span class="cur">(지금 쓰는 서비스)</span>{/if}<span class="pill {st[1]}">{#if st[1] === "ok"}<Icon name="check" size={12} />{/if}{st[0]}</span></div>
               {#if ready[sv.id] === "missing" || ready[sv.id] === "logged_out"}
-                <ServiceSetup service={sv.id} ready={ready[sv.id]} onready={(r) => (ready[sv.id] = r)} />
+                <ServiceSetup service={sv.id} ready={ready[sv.id]} recheck={false} onready={(r) => (ready[sv.id] = r)} />
+              {:else}
+                <div class="sub">{ready[sv.id] === "ready" ? "로그인돼 있어요." : "확인하는 중이에요."}</div>
               {/if}
             </div>
           </div>
@@ -632,4 +629,5 @@
     .r { flex-wrap: wrap; }
     .bar { width: 110px; }
   }
+  .cur { font-weight: 400; color: var(--text-3); font-size: var(--fs-small); }
 </style>

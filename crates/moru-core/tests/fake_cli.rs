@@ -19,10 +19,13 @@ const FAKE: &str = r#"#!/bin/sh
 if [ "$1" = auth ] && [ "$2" = login ]; then
   echo "Opening browser to sign in"
   echo "https://claude.ai/oauth/authorize?code=true&state=x"
-  printf 'Paste code here if prompted > '
-  read code
-  [ "$code" = good ] && { echo "Login successful."; exit 0; }
-  echo "Invalid code"; exit 1
+  for try in 1 2; do
+    printf 'Paste code here if prompted > '
+    read code
+    [ "$code" = good ] && { echo "Login successful."; exit 0; }
+    echo "Invalid code"
+  done
+  exit 1
 fi
 prompt=$(cat)
 write=no
@@ -436,7 +439,7 @@ async fn trust_mode_skips_the_question_unless_deleting() {
 
 /// 이슈 124: 로그인 명령의 주소·코드 질문을 화면에 알리고, 붙여 넣은 코드를 넘겨 성공을 받는다(실계정 없이 가짜 claude).
 #[tokio::test(flavor = "multi_thread")]
-async fn login_reports_url_asks_code_and_succeeds() {
+async fn login_reports_url_asks_again_on_wrong_code_and_succeeds() {
     use moru_core::install::{LoginCtl, LoginEvent, login};
     fake_path();
     let seen = Arc::new(std::sync::Mutex::new(Vec::<LoginEvent>::new()));
@@ -444,10 +447,12 @@ async fn login_reports_url_asks_code_and_succeeds() {
     let s2 = seen.clone();
     let tx2 = tx.clone();
     let ok = login(ServiceId::Claude, rx, move |e| {
-        if e == LoginEvent::NeedCode {
-            let _ = tx2.try_send(LoginCtl::Code("good".into()));
+        // 처음에는 틀린 코드를 넣고, 다시 물으면 맞는 코드를 넣는다
+        if let LoginEvent::NeedCode { again } = e {
+            let code = if again { "good" } else { "wrong" };
+            let _ = tx2.try_send(LoginCtl::Code(code.into()));
         }
-        s2.lock().unwrap().push(e);
+        s2.lock().unwrap().push(e.clone());
     })
     .await;
     drop(tx);
@@ -457,7 +462,11 @@ async fn login_reports_url_asks_code_and_succeeds() {
         seen.iter()
             .any(|e| matches!(e, LoginEvent::Url { url } if url.starts_with("https://claude.ai/")))
     );
-    assert!(seen.contains(&LoginEvent::NeedCode));
+    assert!(seen.contains(&LoginEvent::NeedCode { again: false }));
+    assert!(
+        seen.contains(&LoginEvent::NeedCode { again: true }),
+        "틀린 코드면 다시 물어요"
+    );
     assert!(matches!(
         seen.last(),
         Some(LoginEvent::Done { ok: true, .. })
@@ -471,7 +480,7 @@ async fn login_can_be_cancelled() {
     let (tx, rx) = tokio::sync::mpsc::channel(4);
     let tx2 = tx.clone();
     let ok = login(ServiceId::Claude, rx, move |e| {
-        if e == LoginEvent::NeedCode {
+        if matches!(e, LoginEvent::NeedCode { .. }) {
             let _ = tx2.try_send(LoginCtl::Cancel);
         }
     })

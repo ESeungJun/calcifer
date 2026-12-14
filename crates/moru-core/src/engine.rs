@@ -280,47 +280,61 @@ fn command(exe: &Path) -> Command {
     cmd
 }
 
-/// 설치 단계를 돌린다(이슈 124, 권한 인자 없음). 실패하면 마지막 출력 한 줄을 이유로 붙인다.
+/// 설치 단계가 끝나지 못한 까닭(이슈 124). 화면 문구는 install 이 정하고, 원문은 '자세히'에만 둔다.
+#[derive(Debug, PartialEq)]
+pub enum SetupFail {
+    /// 시작 못 함(원문)
+    Start(String),
+    /// 0 이 아닌 값으로 끝남(마지막 출력 한 줄)
+    Exit(String),
+    Timeout,
+}
+
+/// 출력에서 비어 있지 않은 마지막 줄(200자 안쪽, 제어 문자 뺌).
+pub fn last_line(text: &str) -> String {
+    text.lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect()
+}
+
+/// 설치 단계를 돌린다(이슈 124, 권한 인자 없음). 묻는 단계가 없게 표준 입력은 닫는다.
 pub async fn run_setup(
     program: &Path,
     args: &[&std::ffi::OsStr],
+    envs: &[(&str, &str)],
     cwd: &Path,
     limit: Duration,
-) -> Result<(), String> {
+) -> Result<(), SetupFail> {
     let mut cmd = Command::new(program);
     cmd.args(args)
+        .envs(envs.iter().copied())
         .current_dir(cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    #[cfg(unix)]
+    cmd.process_group(0); // 터미널에서 띄운 Moru 여도 설치 스크립트가 그 터미널로 묻지 않게(코드 리뷰)
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
-    let child = cmd
-        .spawn()
-        .map_err(|e| format!("설치를 시작하지 못했어요: {e}"))?;
+    let child = cmd.spawn().map_err(|e| SetupFail::Start(e.to_string()))?;
     match tokio::time::timeout(limit, child.wait_with_output()).await {
         Ok(Ok(out)) if out.status.success() => Ok(()),
-        Ok(Ok(out)) => {
-            let text = String::from_utf8_lossy(if out.stderr.is_empty() {
+        Ok(Ok(out)) => Err(SetupFail::Exit(last_line(&String::from_utf8_lossy(
+            if out.stderr.is_empty() {
                 &out.stdout
             } else {
                 &out.stderr
-            })
-            .to_string();
-            let last: String = text
-                .lines()
-                .rev()
-                .find(|l| !l.trim().is_empty())
-                .unwrap_or("")
-                .trim()
-                .chars()
-                .take(200)
-                .collect();
-            Err(format!("설치가 끝나지 못했어요. {last}").trim().to_string())
-        }
-        Ok(Err(e)) => Err(format!("설치를 기다리지 못했어요: {e}")),
-        Err(_) => Err("설치가 너무 오래 걸려 멈췄어요. 다시 눌러 주세요.".into()),
+            },
+        )))),
+        Ok(Err(e)) => Err(SetupFail::Start(e.to_string())),
+        Err(_) => Err(SetupFail::Timeout),
     }
 }
 

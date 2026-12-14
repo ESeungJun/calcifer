@@ -115,7 +115,7 @@ pub fn run() {
             let core = Arc::new(moru);
             core.prune();
             app.manage(core);
-            app.manage(setup::Logins::default());
+            app.manage(setup::Setups::default());
             let dev = cfg!(debug_assertions);
             let nav = app.handle().clone();
             let popup = app.handle().clone();
@@ -156,7 +156,9 @@ pub fn run() {
             commands::revert_preview,
             commands::revert,
             commands::readiness,
+            setup::setup_state,
             setup::install_service,
+            setup::install_cancel,
             setup::login_start,
             setup::login_code,
             setup::login_cancel,

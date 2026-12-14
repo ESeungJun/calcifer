@@ -1,12 +1,12 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/svelte";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
-import { emit } from "@tauri-apps/api/event";
 import App from "./App.svelte";
 import AiTurn from "./lib/AiTurn.svelte";
 import Composer from "./lib/Composer.svelte";
 import GitReviews from "./lib/GitReviews.svelte";
 import { ui } from "./lib/store.svelte";
+import { IDLE_SETUP, type SetupState } from "./app";
 
 afterEach(() => {
   cleanup();
@@ -18,6 +18,7 @@ afterEach(() => {
   ui.startFolder = null;
   ui.settingsPage = "general";
   ui.rows = [];
+  ui.setup = {};
 });
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -94,45 +95,56 @@ test("빈 대화의 예시 요청을 누르면 입력창에 들어가고 보내�
   expect(calls.some((c) => c.cmd === "send"), "누르기만 해서는 보내지 않아요").toBe(false);
 });
 
-function setupComposer(states: string[], calls: string[]) {
-  mockIPC(
-    (cmd) => {
-      calls.push(cmd);
-      if (cmd === "readiness") return states.length > 1 ? states.shift() : states[0];
-      if (cmd === "models") return [{ label: "기본 모델", value: null }];
-      if (cmd === "install_service") return "Claude Code 설치를 마쳤어요.";
-      return undefined;
-    },
-    { shouldMockEvents: true },
-  );
+function setupComposer(states: string[], calls: string[], current: SetupState = IDLE_SETUP) {
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "readiness") return states.length > 1 ? states.shift() : states[0];
+    if (cmd === "models") return [{ label: "기본 모델", value: null }];
+    if (cmd === "setup_state") return current;
+    return undefined;
+  });
   render(Composer, { id: "a", busy: false, onsend: async () => true, onstop: () => {} });
 }
+const CLAUDE = "Claude Code" as const;
 
-test("설치가 안 돼 있으면 '설치하기'로 설치하고, 이어서 로그인 안내로 바뀐다(이슈 124)", async () => {
+test("설치가 안 돼 있으면 '설치하기'로 설치하고, 끝나면 로그인 안내로 바뀐다(이슈 124)", async () => {
   const calls: string[] = [];
   setupComposer(["missing", "logged_out"], calls);
   await fireEvent.click(await screen.findByRole("button", { name: "설치하기" }));
   await waitFor(() => expect(calls).toContain("install_service"));
+  expect(screen.getByText(/준비하는 중이에요/)).toBeTruthy();
+  ui.setup[CLAUDE] = { ...IDLE_SETUP, phase: "installing", step: "받는 중이에요(45%)", started: Date.now() / 1000 };
+  expect(await screen.findByText(/받는 중이에요\(45%\)/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "취소" }));
+  await waitFor(() => expect(calls).toContain("install_cancel"));
+  ui.setup[CLAUDE] = { ...IDLE_SETUP, message: "Claude Code 설치를 마쳤어요." };
   expect(await screen.findByRole("button", { name: "로그인하기" })).toBeTruthy();
-  expect(screen.getByText(/설치를 마쳤어요\. 이제 로그인해 주세요\./)).toBeTruthy();
+  expect(screen.getByText("Claude Code 설치를 마쳤어요.")).toBeTruthy();
 });
 
-test("로그인하기를 누르면 로그인 명령이 돌고, 코드를 물으면 칸이 보이고, 끝나면 띠가 사라진다(이슈 124)", async () => {
+test("로그인하기를 누르면 로그인이 돌고, 코드를 물으면 칸이 보이고, 끝나면 띠가 사라진다(이슈 124)", async () => {
   const calls: string[] = [];
   setupComposer(["logged_out", "ready"], calls);
   await fireEvent.click(await screen.findByRole("button", { name: "로그인하기" }));
   await waitFor(() => expect(calls).toContain("login_start"));
-  const service = "Claude Code";
-  await emit("login", { service, kind: "url", url: "https://claude.ai/oauth/authorize" });
-  await emit("login", { service, kind: "need_code" });
+  ui.setup[CLAUDE] = { ...IDLE_SETUP, phase: "logging", url: "https://claude.ai/oauth/authorize", need_code: true, started: Date.now() / 1000 };
   const input = await screen.findByLabelText("로그인 코드");
   await fireEvent.input(input, { target: { value: "abc" } });
   await fireEvent.click(screen.getByRole("button", { name: "코드 넣기" }));
   await waitFor(() => expect(calls).toContain("login_code"));
-  expect(screen.getByRole("button", { name: "브라우저가 안 열리면 로그인 주소 열기" })).toBeTruthy();
-  await emit("login", { service, kind: "done", ok: true, message: "로그인했어요." });
-  await waitFor(() => expect(screen.queryByRole("button", { name: "로그인하기" })).toBeNull());
-  expect(screen.queryByText(/에 로그인해 주세요\./), "로그인되면 띠가 사라져요").toBeNull();
+  expect(screen.getByRole("button", { name: "로그인 창 다시 열기" })).toBeTruthy();
+  ui.setup[CLAUDE] = { ...IDLE_SETUP, message: "로그인했어요. 이제 보내면 돼요." };
+  await waitFor(() => expect(screen.queryByText(/에 로그인해 주세요\./), "로그인되면 띠가 사라져요").toBeNull());
+});
+
+test("다른 화면에서 시작한 로그인은 다시 붙어도 이어 보이고, 틀린 코드면 다시 묻는다(이슈 124)", async () => {
+  const calls: string[] = [];
+  const going = { ...IDLE_SETUP, phase: "logging" as const, need_code: true, code_wrong: true, started: Date.now() / 1000 };
+  setupComposer(["logged_out"], calls, going);
+  expect(await screen.findByText(/코드가 맞지 않아요/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "로그인하기" }), "도는 로그인을 또 시작하지 않아요").toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "취소" }));
+  await waitFor(() => expect(calls).toContain("login_cancel"));
 });
 
 test("사용자가 깐 프로그램이 있으면 설치·로그인 단추가 보이지 않는다(이슈 124)", async () => {

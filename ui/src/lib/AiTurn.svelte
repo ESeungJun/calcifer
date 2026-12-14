@@ -75,11 +75,13 @@
   const waiting = $derived(!!live && live.status === "waiting");
 
   let answering = $state<boolean | null>(null);
+  /** 계획에 적힌 지울 파일까지 허락하는지(이슈 140). 기본은 허락하지 않음 */
+  let allowDelete = $state(false);
   async function answer(yes: boolean) {
     if (answering !== null) return; // 두 번 눌러 두 번 보내지 않게
     answering = yes;
     try {
-      await api.confirm(id, yes);
+      await api.confirm(id, yes, yes && allowDelete);
     } catch (e) {
       ui.say(errText(e), true);
     } finally {
@@ -171,6 +173,16 @@
             <div class="role"><StatusIcon status={asking ? "waiting" : "none"} />변경 계획{asking ? ", 확인해 주세요" : ""}</div>
             <div class="lead">'{folderName}' 폴더의 파일을 바꿀게요.</div>
             {#if v.html}<Markdown html={v.html} />{/if}
+            {#if v.deletes?.length}
+              <div class="dels">
+                <div class="dh">지울 파일 {v.deletes.length}개</div>
+                {#each v.deletes as d (d)}<div class="f"><span class="tag del">지울 파일</span><span class="p">{d}</span></div>{/each}
+                {#if asking}
+                  <label class="allow"><input type="checkbox" bind:checked={allowDelete} /> 이 파일들을 지워도 돼요</label>
+                  <div class="hint">체크하지 않으면 지우지 않고 나머지만 바꿔요. 여기 없는 파일을 지우면 끝난 뒤 되살려요.</div>
+                {/if}
+              </div>
+            {/if}
             {#if asking && live}
               <div class="hint">
                 단계: {live.plan.join(" → ")}. 단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요.
@@ -338,6 +350,12 @@
   .when { margin: 0; font-weight: 500; word-break: keep-all; }
   .lead { margin-bottom: 6px; }
   .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }
+  .dels { margin-top: 10px; border: 1px solid var(--danger); border-radius: var(--r-md); padding: 8px 10px; background: var(--surface); }
+  .dels .dh { font-weight: 600; color: var(--danger-text); margin-bottom: 4px; }
+  .dels .f { display: flex; gap: 8px; align-items: baseline; }
+  .dels .p { overflow-wrap: anywhere; min-width: 5em; font-size: var(--fs-small); }
+  .allow { display: flex; gap: 6px; align-items: center; margin-top: 8px; cursor: pointer; font-weight: 500; }
+  .allow input { accent-color: var(--danger); }
   .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
   .acts:empty { display: none; }
   .btn {

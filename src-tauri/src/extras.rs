@@ -93,6 +93,11 @@ pub fn prepare(
     if let Some(f) = folder.as_deref() {
         ask.folder_note = folders::prompt(Path::new(f), &fg);
     }
+    // 읽기만 폴더(이슈 140): 답만 하고 바꾸는 단계로 가지 않는다
+    if fg.readonly {
+        ask.readonly = true;
+        ask.locked = true;
+    }
     // 고르기에는 늘 그 폴더를 넘긴다(전에 '따로'로 배운 기억도 그 폴더에서는 쓰게).
     // '이 폴더 기억만 따로'면 새로 배운 것도 그 폴더에만 둔다
     let scope = folder.clone().filter(|_| fg.own_memory);

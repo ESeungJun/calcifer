@@ -268,6 +268,7 @@ pub fn send(
         readonly: input.readonly,
         taste: String::new(),
         folder_note: String::new(),
+        locked: false,
         remember: false,
         read_links: Default::default(),
         write_links: Default::default(),
@@ -300,8 +301,8 @@ pub fn stop(core: State<Core>, id: String) {
 }
 
 #[tauri::command]
-pub fn confirm(core: State<Core>, id: String, yes: bool) -> bool {
-    core.confirm(&id, yes)
+pub fn confirm(core: State<Core>, id: String, yes: bool, delete: Option<bool>) -> bool {
+    core.confirm(&id, yes, delete.unwrap_or(false))
 }
 
 #[tauri::command]

@@ -492,7 +492,7 @@ test("대화 메뉴의 '폴더 지침'에서 지침·지킬 것·참고 파일·
   await waitFor(() =>
     expect(calls.find((c) => c.cmd === "folder_guide_set")?.args).toEqual({
       id: "a",
-      guide: { guide: "존댓말로 써 주세요", keep: ["가격은 원 단위로", "이모지 없이"], refs: ["자료/가격표.md", "자료/메뉴.md"], own_memory: true },
+      guide: { guide: "존댓말로 써 주세요", keep: ["가격은 원 단위로", "이모지 없이"], refs: ["자료/가격표.md", "자료/메뉴.md"], own_memory: true, readonly: false },
     }),
   );
 });
@@ -522,4 +522,27 @@ test("폴더 지침 창은 고친 내용이 있으면 닫기 전에 묻고, 글�
   const ask = await screen.findByRole("alertdialog");
   await fireEvent.click(within(ask).getByRole("button", { name: "계속 쓰기" }));
   expect(screen.getByRole("dialog", { name: "폴더 지침" })).toBeTruthy();
+});
+
+test("변경 계획의 지울 파일은 따로 체크해야 지우기까지 허락한다(이슈 140)", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현", "보안 검토"], started: 0 };
+  const plan = { ...view("plan", "옛 메뉴판을 지우고 새로 만들게요", "<p>옛 메뉴판을 지우고 새로 만들게요</p>"), deletes: ["옛 메뉴.txt"], index: 1 };
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "waiting", meta: "", updated: 0, live }];
+    if (cmd === "conversation") return { ...chat("a", "메뉴판", [view("mine", "정리해 줘"), plan]), live };
+    if (cmd === "readiness") return "ready";
+    if (cmd === "models") return [{ label: "기본 모델", value: null }];
+    if (cmd === "confirm") return true;
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "메뉴판" }));
+  expect(await screen.findByText("지울 파일 1개")).toBeTruthy();
+  const allow = screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }) as HTMLInputElement;
+  expect(allow.checked, "기본은 지우기 허락 안 함").toBe(false);
+  await fireEvent.click(allow);
+  await fireEvent.click(screen.getByRole("button", { name: "변경 시작" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: true }));
 });

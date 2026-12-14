@@ -9,6 +9,7 @@
 use crate::engine::{self, Activity, Role, ServiceId, StageRequest, Stop, Usage};
 use crate::snapshot::{self, Snapshot};
 use crate::store::{Message, Prefs, Session, Store};
+use crate::view;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,8 @@ use tokio::sync::{Notify, oneshot};
 pub const MINE: &str = "나";
 pub const ANSWER: &str = "답변";
 pub const PLAN: &str = "변경 계획";
+/// 읽기만 폴더에서 AI 가 바꾸자고 했을 때(이슈 140)
+pub const LOCKED_NOTE: &str = "이 폴더는 읽기만 하게 해 두어서 파일을 바꾸지 않았어요. 바꾸려면 폴더 지침에서 '읽기만 하기'를 꺼 주세요.";
 pub const NOTE: &str = "안내";
 pub const LOG: &str = "작업 내역";
 pub const SUMMARY: &str = "변경 요약";
@@ -85,9 +88,16 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+/// 변경 확인 카드의 답(이슈 140): 시작할지, 계획에 적힌 파일을 지워도 되는지
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Answer {
+    pub yes: bool,
+    pub delete: bool,
+}
+
 struct Run {
     stop: Stop,
-    confirm: Option<oneshot::Sender<bool>>,
+    confirm: Option<oneshot::Sender<Answer>>,
     live: Live,
 }
 
@@ -139,8 +149,10 @@ pub struct Ask {
     pub readonly: bool,
     /// 기억한 취향(답변 단계에만 붙는다)
     pub taste: String,
-    /// 이 폴더 지침(folders::prompt, #137). 모든 단계 요청 맨 앞에 붙는다
+    /// 이 폴더 지침(folders::prompt, 이슈 137). 모든 단계 요청 맨 앞에 붙는다
     pub folder_note: String,
+    /// 폴더 설정에서 '읽기만'으로 둔 폴더(이슈 140). readonly 와 함께 켜지고, 바꾸자는 답에 까닭을 알린다
+    pub locked: bool,
     /// 답에서 새 취향을 받을지
     pub remember: bool,
     pub read_links: LinkSet,
@@ -441,20 +453,21 @@ impl Moru {
         if let Some(r) = self.runs.lock().unwrap().get_mut(id) {
             r.stop.cancel();
             if let Some(tx) = r.confirm.take() {
-                let _ = tx.send(false);
+                let _ = tx.send(Answer::default());
             }
         }
     }
 
-    /// 변경 확인 카드의 답.
-    pub fn confirm(&self, id: &str, yes: bool) -> bool {
+    /// 변경 확인 카드의 답. delete: 계획에 적힌 지울 파일까지 허락하는지(이슈 140)
+    pub fn confirm(&self, id: &str, yes: bool, delete: bool) -> bool {
         let tx = self
             .runs
             .lock()
             .unwrap()
             .get_mut(id)
             .and_then(|r| r.confirm.take());
-        tx.map(|t| t.send(yes).is_ok()).unwrap_or(false)
+        tx.map(|t| t.send(Answer { yes, delete }).is_ok())
+            .unwrap_or(false)
     }
 
     /// 보내기. 이미 도는 대화면 Err.
@@ -762,8 +775,14 @@ impl Moru {
         } else {
             String::new()
         };
+        // 바꿀 수 있는 요청이면 지울 파일을 계획 끝에 따로 적게 한다(이슈 140)
+        let delete_guide = if ask.readonly {
+            String::new()
+        } else {
+            format!("\n{}", engine::DELETE_GUIDE)
+        };
         let prompt = format!(
-            "{}\n{}{memory}\n{}{ctx}{guide}",
+            "{}\n{}{delete_guide}{memory}\n{}{ctx}{guide}",
             Role::Chat.prompt(),
             engine::CHOICE_GUIDE,
             ask.taste
@@ -809,6 +828,9 @@ impl Moru {
                 self.push(&ask.id, Message::new(ANSWER, shown));
             }
             remembered(self);
+            if ask.locked && first.trim() == "MORU_EDIT" {
+                self.push(&ask.id, Message::new(NOTE, LOCKED_NOTE));
+            }
             return true;
         }
         let proposal = if rest.trim().is_empty() {
@@ -853,7 +875,8 @@ impl Moru {
         remembered(self);
         self.emit(&ask.id, "live");
         self.emit(&ask.id, "list");
-        let approved = !stop.is_stopped() && rx.await.unwrap_or(false);
+        let answer = rx.await.unwrap_or_default();
+        let approved = !stop.is_stopped() && answer.yes;
         if !approved {
             if let Some(s) = pending {
                 s.discard();
@@ -929,14 +952,60 @@ impl Moru {
             }
             let _ = st.save();
         }
+        // 지워도 되는 파일: 계획 끝 목록 중 사용자가 따로 허락한 것만(이슈 140)
+        let (plan_text, listed) = view::take_deletes(&proposal);
+        let allowed: Vec<String> = if answer.delete { listed } else { vec![] };
+        let rule = if allowed.is_empty() {
+            "파일 지우기는 허락받지 않았어요. 어떤 파일도 지우거나 옮기거나 이름을 바꾸지 마세요."
+                .to_string()
+        } else {
+            format!(
+                "지워도 되는 파일은 이것뿐이에요: {}. 다른 파일은 지우거나 옮기거나 이름을 바꾸지 마세요.",
+                allowed.join(", ")
+            )
+        };
         let ok = self
             .workflow(
                 ask,
                 folder,
                 &stages,
-                format!("{ctx}\n승인된 계획\n{proposal}"),
+                format!("{ctx}\n승인된 계획\n{plan_text}\n{rule}"),
             )
             .await;
+        // 허락 없이 지운 파일은 사본에서 되살린다(사본이 없으면 되살릴 수 없어 알리기만 한다)
+        if let Some(snap) = &pending {
+            let s2 = Snapshot::new(snap.folder.clone(), snap.place.clone());
+            let keep = allowed.clone();
+            let back = tokio::task::spawn_blocking(move || {
+                let gone = unapproved(&s2.diff()?.removed, &keep);
+                if gone.is_empty() {
+                    return Ok::<_, std::io::Error>(gone);
+                }
+                s2.restore(Some(gone.as_slice()))?;
+                Ok(gone)
+            })
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.map_err(|e| e.to_string()));
+            match back {
+                Ok(gone) if !gone.is_empty() => self.push(
+                    &ask.id,
+                    Message::new(
+                        NOTE,
+                        format!(
+                            "허락받지 않고 지운 파일 {}개를 되살렸어요: {}",
+                            gone.len(),
+                            gone.join(", ")
+                        ),
+                    ),
+                ),
+                Ok(_) => {}
+                Err(e) => self.push(
+                    &ask.id,
+                    Message::new(NOTE, format!("지운 파일을 확인하지 못했어요. ({e})")),
+                ),
+            }
+        }
         self.wrote(folder);
         if let Some(f) = &after
             && let Some(n) = f(folder)
@@ -1185,6 +1254,21 @@ impl Moru {
 }
 
 /// 변경 요약에서 바로 볼 수 있는 파일(사진·html).
+/// 지워진 파일 중 허락 목록에 없는 것(이슈 140). 허락 목록이 폴더면 그 안의 파일도 허락한다
+pub fn unapproved(removed: &[String], allowed: &[String]) -> Vec<String> {
+    removed
+        .iter()
+        .filter(|r| {
+            !allowed.iter().any(|a| {
+                *r == a
+                    || r.strip_prefix(a.as_str())
+                        .is_some_and(|t| t.starts_with('/'))
+            })
+        })
+        .cloned()
+        .collect()
+}
+
 pub fn previewable(rel: &str) -> bool {
     let low = rel.to_lowercase();
     [".png", ".jpg", ".jpeg", ".gif", ".webp", ".html", ".htm"]
@@ -1221,6 +1305,7 @@ mod tests {
             readonly: true,
             taste: String::new(),
             folder_note: String::new(),
+            locked: false,
             remember: false,
             read_links: Default::default(),
             write_links: Default::default(),

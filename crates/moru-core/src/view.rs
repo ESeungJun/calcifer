@@ -46,6 +46,8 @@ pub struct View {
     pub at: usize,
     /// AI 가 고르라고 낸 보기(답 끝 `MORU_CHOICES` 목록, #120 P1-3). 화면이 단추로 보인다
     pub choices: Vec<String>,
+    /// 변경 계획이 지우겠다고 한 파일(계획 끝 `MORU_DELETE` 목록, 이슈 140). 화면이 따로 확인받는다
+    pub deletes: Vec<String>,
 }
 
 /// 답 끝 보기 목록의 표식(engine::CHOICE_GUIDE 가 쓰게 한다)
@@ -53,10 +55,10 @@ pub const CHOICE_MARK: &str = "MORU_CHOICES";
 const MAX_CHOICES: usize = 6;
 const CHOICE_CHARS: usize = 80;
 
-/// 답에서 보기 목록(표식 줄과 바로 뒤 목록 줄)을 떼어 낸다. 표식이 없거나 보기가 둘 미만이면 그대로.
-pub fn take_choices(body: &str) -> (String, Vec<String>) {
-    let lines: Vec<&str> = body.lines().collect();
-    // 코드 블록 안 줄은 표식으로 보지 않는다(파일·검색 결과를 인용만 해도 단추가 생기지 않게, memory.rs 와 같은 규칙)
+/// 글 끝 표식 줄과 그 뒤 목록 줄을 찾는다(코드 블록 밖의 마지막 표식).
+/// 돌려주는 값: (표식 줄 번호, 목록 마지막 줄 번호, 목록 글). 목록 사이 빈 줄은 넘긴다.
+fn marked_list(lines: &[&str], mark: &str) -> Option<(usize, usize, Vec<String>)> {
+    // 코드 블록 안 줄은 표식으로 보지 않는다(파일·검색 결과를 인용만 해도 표식으로 읽지 않게, memory.rs 와 같은 규칙)
     let mut fenced = vec![false; lines.len()];
     let mut open = false;
     for (i, l) in lines.iter().enumerate() {
@@ -72,14 +74,11 @@ pub fn take_choices(body: &str) -> (String, Vec<String>) {
         l.trim()
             .trim_start_matches(['#', '>', ' '])
             .trim_matches(|c| matches!(c, '`' | '*' | '_' | ':' | ' '))
-            == CHOICE_MARK
+            == mark
     };
-    let Some(at) = (0..lines.len())
+    let at = (0..lines.len())
         .rev()
-        .find(|&i| !fenced[i] && is_mark(lines[i]))
-    else {
-        return (body.to_string(), vec![]);
-    };
+        .find(|&i| !fenced[i] && is_mark(lines[i]))?;
     let item = |l: &str| -> Option<String> {
         let l = l.trim();
         let t = l
@@ -93,20 +92,26 @@ pub fn take_choices(body: &str) -> (String, Vec<String>) {
             })?;
         Some(t.trim().to_string()).filter(|t| !t.is_empty())
     };
-    // 표식 뒤 목록 줄(사이 빈 줄은 넘김)
-    let mut picked: Vec<String> = vec![];
-    let mut end = at + 1;
+    let mut picked = vec![];
     let mut last = at;
-    while end < lines.len() && !fenced[end] {
-        if lines[end].trim().is_empty() {
-            end += 1;
-            continue;
+    let mut i = at + 1;
+    while i < lines.len() && !fenced[i] {
+        if !lines[i].trim().is_empty() {
+            let Some(t) = item(lines[i]) else { break };
+            picked.push(t);
+            last = i;
         }
-        let Some(t) = item(lines[end]) else { break };
-        picked.push(t);
-        last = end;
-        end += 1;
+        i += 1;
     }
+    Some((at, last, picked))
+}
+
+/// 답에서 보기 목록(표식 줄과 바로 뒤 목록 줄)을 떼어 낸다. 표식이 없으면 그대로.
+pub fn take_choices(body: &str) -> (String, Vec<String>) {
+    let lines: Vec<&str> = body.lines().collect();
+    let Some((at, last, picked)) = marked_list(&lines, CHOICE_MARK) else {
+        return (body.to_string(), vec![]);
+    };
     // 너무 긴 보기는 끊어 보내지 않고 뺀다
     let choices: Vec<String> = picked
         .into_iter()
@@ -118,6 +123,41 @@ pub fn take_choices(body: &str) -> (String, Vec<String>) {
     let rest: Vec<&str> = lines[..at].iter().chain(&lines[cut..]).copied().collect();
     let choices = if choices.len() < 2 { vec![] } else { choices };
     (rest.join("\n").trim_end().to_string(), choices)
+}
+
+/// 변경 계획 끝 '지울 파일' 목록의 표식(engine::DELETE_GUIDE 가 쓰게 한다, 이슈 140)
+pub const DELETE_MARK: &str = "MORU_DELETE";
+const MAX_DELETES: usize = 50;
+
+/// AI 가 적은 경로를 폴더 기준 상대 경로 꼴로 맞춘다(따옴표·`./`·역슬래시)
+pub fn clean_path(p: &str) -> String {
+    p.trim()
+        .trim_matches(|c| matches!(c, '`' | '"' | '\''))
+        .trim()
+        .replace('\\', "/")
+        .trim_start_matches("./")
+        .trim_end_matches('/')
+        .to_string()
+}
+
+/// 변경 계획에서 지울 파일 목록을 떼어 낸다. 표식이 없으면 그대로.
+pub fn take_deletes(body: &str) -> (String, Vec<String>) {
+    let lines: Vec<&str> = body.lines().collect();
+    let Some((at, last, picked)) = marked_list(&lines, DELETE_MARK) else {
+        return (body.to_string(), vec![]);
+    };
+    let mut files: Vec<String> = vec![];
+    for p in picked.iter().map(|p| clean_path(p)) {
+        if !p.is_empty() && !files.contains(&p) && files.len() < MAX_DELETES {
+            files.push(p);
+        }
+    }
+    let rest: Vec<&str> = lines[..at]
+        .iter()
+        .chain(&lines[last + 1..])
+        .copied()
+        .collect();
+    (rest.join("\n").trim_end().to_string(), files)
 }
 
 fn file_ref(p: &str) -> FileRef {
@@ -150,6 +190,7 @@ fn base(kind: &'static str, m: &Message) -> View {
         versions: 1,
         at: 0,
         choices: vec![],
+        deletes: vec![],
     }
 }
 
@@ -183,7 +224,10 @@ pub fn view(m: &Message) -> View {
         }
         run::PLAN => {
             let mut v = base("plan", m);
-            v.html = Some(markdown::render(&m.body));
+            let (body, deletes) = take_deletes(&m.body);
+            v.html = Some(markdown::render(&body));
+            v.body = body;
+            v.deletes = deletes;
             v
         }
         run::LOG => {
@@ -289,6 +333,28 @@ mod tests {
         let h = v.html.unwrap();
         assert!(h.contains("<strong>굵게</strong>"), "{h}");
         assert!(!h.contains("<script"), "{h}");
+    }
+
+    #[test]
+    fn deletes_are_taken_off_the_plan() {
+        let (body, d) = take_deletes(
+            "메뉴판을 새로 만들고 옛 파일을 지울게요.\nMORU_DELETE\n- `./옛 메뉴.txt`\n- 사진\\a.png\n- 옛 메뉴.txt",
+        );
+        assert_eq!(body, "메뉴판을 새로 만들고 옛 파일을 지울게요.");
+        assert_eq!(
+            d,
+            ["옛 메뉴.txt", "사진/a.png"],
+            "따옴표·./·역슬래시를 맞추고 겹친 것은 하나로"
+        );
+        assert_eq!(take_deletes("지울 파일 없음").1.len(), 0);
+        // 코드 블록 안 표식은 인용이라 그대로
+        let quoted = "```\nMORU_DELETE\n- a\n```";
+        assert_eq!(take_deletes(quoted), (quoted.into(), vec![]));
+        let v = view(&Message::new(run::PLAN, "고칠게요\nMORU_DELETE\n- b.txt"));
+        assert_eq!(
+            (v.body.as_str(), v.deletes.as_slice()),
+            ("고칠게요", &["b.txt".to_string()][..])
+        );
     }
 
     #[test]

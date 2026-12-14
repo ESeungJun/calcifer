@@ -48,6 +48,7 @@ export const defaults = {
       keep: ["가격은 원 단위로", "이모지는 쓰지 않기"],
       refs: ["자료/가격표.md", "자료/브랜드 안내서 2026 최종본.pdf"],
       own_memory: false,
+      readonly: true,
     },
     missing: ["자료/브랜드 안내서 2026 최종본.pdf"],
   },
@@ -71,7 +72,24 @@ function rowStates(list) {
   );
 }
 
+// 변경 계획 확인(이슈 140): 지울 파일을 따로 체크받는 카드
+const waitingLive = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현", "보안 검토"], started: Math.floor(Date.now() / 1000) - 40 };
+function planThread() {
+  const t = thread(view("plan", "변경 계획", "옛 메뉴판 파일을 지우고, 새 메뉴판 menu.html 을 만들게요.", {
+    html: "<p>옛 메뉴판 파일을 지우고, 새 메뉴판 menu.html 을 만들게요.</p>",
+    deletes: ["옛 메뉴판.txt", "사진/옛 표지 2025 최종.png"],
+  }));
+  t[ids[0]].live = waitingLive;
+  return t;
+}
+
 export const scenes = [
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "계획-지울파일" : "계획-지울파일-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
+    conversations: planThread(),
+  })),
   {
     name: "목록-상태",
     prefs: { theme: "light", tabs: [ids[0]] },

@@ -52,6 +52,8 @@ export type View = {
   at: number;
   /** AI 가 고르라고 낸 보기(#120 P1-3). 예전 장면 자료에는 없을 수 있다 */
   choices?: string[];
+  /** 변경 계획이 지우겠다고 한 파일(이슈 140) */
+  deletes?: string[];
 };
 export type Live = {
   status: Status;
@@ -128,7 +130,7 @@ export type ExtItem = {
 export type Candidate = { rel: string; size: number; secret: boolean; why: "name" | "content" | null };
 export type Candidates = { files: Candidate[]; cut: boolean; partial: boolean };
 /** 이 폴더 지침(이슈 137) */
-export type FolderGuide = { guide: string; keep: string[]; refs: string[]; own_memory: boolean };
+export type FolderGuide = { guide: string; keep: string[]; refs: string[]; own_memory: boolean; readonly?: boolean };
 export type FolderView = { folder: string; folder_name: string; guide: FolderGuide; preview: string; missing: string[] };
 export type Update = { version: string; url: string };
 export type SendInput = {
@@ -162,7 +164,8 @@ export const api = {
   stop: (id: string) => invoke<void>("stop", { id }),
   switchVersion: (id: string, index: number, k: number) => invoke<void>("switch_version", { id, index, k }),
   search: (query: string) => invoke<Hit[]>("search", { query }),
-  confirm: (id: string, yes: boolean) => invoke<boolean>("confirm", { id, yes }),
+  /** delete: 계획에 적힌 지울 파일까지 허락하는지(이슈 140) */
+  confirm: (id: string, yes: boolean, del = false) => invoke<boolean>("confirm", { id, yes, delete: del }),
   revertPreview: (id: string) => invoke<Changes>("revert_preview", { id }),
   revert: (id: string, only: string[] | null) => invoke<string>("revert", { id, only }),
   readiness: (service: ServiceId) => invoke<Readiness>("readiness", { service }),

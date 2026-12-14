@@ -49,6 +49,7 @@ async fn claude_answers_a_question_end_to_end() {
         extensions: false,
         web: false,
         folder_note: String::new(),
+        locked: false,
         rewind: None,
     };
     moru.submit(ask, None, None).unwrap();
@@ -123,6 +124,7 @@ async fn claude_changes_files_after_confirm_and_reverts() {
         extensions: false,
         web: false,
         folder_note: String::new(),
+        locked: false,
         rewind: None,
     };
     moru.submit(ask, None, None).unwrap();
@@ -143,7 +145,7 @@ async fn claude_changes_files_after_confirm_and_reverts() {
         !folder.join("인사.txt").exists(),
         "확인 전에는 파일을 바꾸지 않아요"
     );
-    assert!(moru.confirm(&id, true));
+    assert!(moru.confirm(&id, true, false));
     for _ in 0..1200 {
         if !moru.is_running(&id) {
             break;

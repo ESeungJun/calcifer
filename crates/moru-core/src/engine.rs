@@ -413,6 +413,20 @@ impl Stop {
             n.await;
         }
     }
+    /// 기다리지 않고 바로 끝낸다(앱을 끝낼 때 cancel 로도 안 끝난 묶음, #155 보안 리뷰).
+    pub fn force(&self) {
+        self.cancel();
+        let pid = self.pid.load(Ordering::SeqCst);
+        if pid != 0 {
+            #[cfg(unix)]
+            // 안전: process_group(0) 로 띄운 묶음 번호에 신호만 보낸다
+            unsafe {
+                libc::killpg(pid as libc::pid_t, libc::SIGKILL);
+            }
+            #[cfg(windows)]
+            kill_tree(pid);
+        }
+    }
     fn track(&self, pid: u32) {
         self.pid.store(pid, Ordering::SeqCst);
         if self.is_stopped() {

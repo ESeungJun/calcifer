@@ -7,10 +7,10 @@
   import ServiceIcon from "./ServiceIcon.svelte";
   import Switch from "./Switch.svelte";
   import { SETTINGS_PAGES, ui } from "./store.svelte";
+  import { isMac } from "./os";
   import { ago } from "./time";
 
   // 창을 닫을 때 고른 값마다 무엇이 일어나는지(#155). 아이콘 자리·끝내는 법은 OS 마다 다르다
-  const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
   const place = isMac ? "메뉴 막대" : "작업 표시줄 오른쪽 아래";
   const CLOSE_SUB = {
     auto: `AI 가 일하는 중이면 ${place}에 남아 끝까지 일하고, 다 끝나면 Moru 도 끝나요.`,

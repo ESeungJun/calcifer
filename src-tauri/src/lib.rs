@@ -8,6 +8,7 @@ pub mod scene;
 mod settings;
 
 use std::sync::Arc;
+use std::sync::Mutex;
 use tauri::webview::NewWindowResponse;
 use tauri::{Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
@@ -19,8 +20,9 @@ struct AppInfo {
     data_dir: Option<String>,
 }
 
-/// 기록 잠금. 앱이 끝날 때 놓는다.
-struct LockGuard(#[allow(dead_code)] moru_core::store::Lock);
+/// 기록 잠금. 앱이 끝날 때(RunEvent::Exit) 일을 멈춘 뒤 놓는다. 앱은 끝날 때 관리 상태를
+/// 놓지 않아 Drop 에 기대지 않는다(보안 리뷰 #155).
+struct LockGuard(Mutex<Option<moru_core::store::Lock>>);
 
 /// 버전은 앱 묶음과 같은 값(tauri.conf.json → package.json 한 곳)을 쓴다.
 #[tauri::command]
@@ -88,7 +90,7 @@ pub fn run() {
             // 1.x 와 같은 잠금 파일. 1.x(또는 다른 Moru)가 기록을 쓰고 있으면 알리고 끝낸다
             match moru_core::store::Lock::acquire(&data.join("sessions.json")) {
                 Ok(lock) => {
-                    app.manage(LockGuard(lock));
+                    app.manage(LockGuard(Mutex::new(Some(lock))));
                 }
                 Err(moru_core::store::LockError::Held(_)) => {
                     use tauri_plugin_dialog::DialogExt;
@@ -111,7 +113,7 @@ pub fn run() {
             let core = Arc::new(moru);
             core.prune();
             app.manage(core);
-            keep::setup(app.handle())?;
+            keep::setup(app.handle());
             let dev = cfg!(debug_assertions);
             let nav = app.handle().clone();
             let popup = app.handle().clone();
@@ -200,14 +202,18 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("Moru 창을 띄우지 못했어요")
-        .run(|app, event| {
+        .run(|app, event| match event {
             // 창을 숨긴 채 Dock 아이콘을 누르면 다시 연다
             #[cfg(target_os = "macos")]
-            if let RunEvent::Reopen { .. } = event {
-                keep::show(app);
+            RunEvent::Reopen { .. } => keep::show(app),
+            // 정말 끝날 때: 일하던 AI 프로그램을 멈춘 뒤 기록 잠금을 놓는다
+            RunEvent::Exit => {
+                keep::on_exit(app);
+                if let Some(guard) = app.try_state::<LockGuard>() {
+                    drop(guard.0.lock().unwrap().take());
+                }
             }
-            #[cfg(not(target_os = "macos"))]
-            let _ = (app, event);
+            _ => {}
         });
 }
 

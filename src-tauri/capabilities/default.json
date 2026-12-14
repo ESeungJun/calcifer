@@ -1,11 +1,17 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "메인 창 권한. 필요한 것만 연다. opener 는 화면에서 부르지 않고 Rust 가 감싼다(보안 리뷰 #102)",
+  "description": "메인 창 권한. 화면이 실제로 쓰는 것만 연다(core:default 는 tray-icon 을 켜면 메뉴 막대 아이콘 명령까지 열어 쓰지 않음, 보안 리뷰 #155). opener 는 화면에서 부르지 않고 Rust 가 감싼다(보안 리뷰 #102)",
   "windows": [
     "main"
   ],
   "permissions": [
-    "core:default"
+    "core:app:default",
+    "core:event:default",
+    "core:image:default",
+    "core:path:default",
+    "core:resources:default",
+    "core:webview:default",
+    "core:window:default"
   ]
 }

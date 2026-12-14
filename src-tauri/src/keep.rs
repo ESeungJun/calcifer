@@ -1,13 +1,18 @@
 //! 창을 닫아도 계속 일하기, 일하는 동안 잠들지 않기, 일하는 중에 끝낼 때 묻기(#155).
 //! 엔진은 일하는 대화 수(`Moru::running`)만 알려 주고, 창·메뉴 막대 아이콘·잠자기는 여기서 맡는다.
 //! 창과 메뉴 막대, 잠자기 막기(윈도는 스레드에 묶임)는 모두 메인 스레드에서 바꾼다.
+//! 밖에서 부르는 함수(show·refresh)는 메인 스레드로 넘기기만 하고 기다리지 않는다. 메인 스레드를
+//! 기다리며 잠금을 쥐는 일이 없게, 메뉴 막대 아이콘은 잠금에 담지 않고 id 로 찾는다(코드 리뷰 #155).
 
 use crate::commands::Core;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
+
+/// 메뉴 막대 아이콘 id
+const TRAY: &str = "moru";
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
@@ -46,12 +51,13 @@ pub fn quit_when_idle(mode: CloseMode, hidden: bool, running: usize) -> bool {
     mode == CloseMode::Auto && hidden && running == 0
 }
 
-/// 메뉴 막대 아이콘 메뉴의 첫 줄.
-pub fn status_text(running: usize) -> String {
-    if running == 0 {
-        "일하는 대화가 없어요".into()
-    } else {
-        format!("{running}개 대화가 일하는 중이에요")
+/// 메뉴 막대 아이콘 메뉴의 첫 줄. waiting 은 그중 변경 확인을 기다리는 수.
+pub fn status_text(running: usize, waiting: usize) -> String {
+    match (running, waiting) {
+        (0, _) => "일하는 대화가 없어요".into(),
+        (n, w) if w >= n => format!("{n}개 대화가 확인을 기다려요"),
+        (n, 0) => format!("{n}개 대화가 일하는 중이에요"),
+        (n, w) => format!("{n}개 대화가 일하는 중이에요(확인 기다림 {w}개)"),
     }
 }
 
@@ -74,9 +80,12 @@ const IDLE_QUIT_DELAY: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
 pub struct Keeper {
-    tray: Mutex<Option<TrayIcon>>,
-    status: Mutex<Option<MenuItem<tauri::Wry>>>,
+    /// 아이콘 메뉴 첫 줄(한 번 만들고 바뀌지 않는 손잡이)
+    status: OnceLock<MenuItem<tauri::Wry>>,
+    /// 잠자기 막기. 메인 스레드에서만 잡고 놓는다
     awake: Mutex<Option<keepawake::KeepAwake>>,
+    /// 마지막으로 맞춘 (일하는 수, 확인 기다리는 수). 같으면 다시 맞추지 않는다
+    last: Mutex<Option<(usize, usize)>>,
     hidden: AtomicBool,
     /// 사용자가 끝내기를 골랐다. 이 뒤의 창 닫기는 막지 않는다
     quitting: AtomicBool,
@@ -101,10 +110,30 @@ fn running(app: &AppHandle) -> usize {
     app.state::<Core>().running()
 }
 
+fn tray(app: &AppHandle) -> Option<TrayIcon> {
+    app.tray_by_id(TRAY)
+}
+
 /// 켤 때 한 번: 메뉴 막대 아이콘(숨긴 채로)과 ⌘Q 를 묻는 끝내기로 바꾼 앱 메뉴.
-pub fn setup(app: &AppHandle) -> tauri::Result<()> {
+/// 아이콘을 못 만들어도 앱은 켜지고, 창을 닫으면 예전처럼 끝난다(코드 리뷰 #155).
+pub fn setup(app: &AppHandle) {
     app.manage(Keeper::default());
-    let status = MenuItem::with_id(app, "keep_status", status_text(0), false, None::<&str>)?;
+    if let Err(e) = build_tray(app) {
+        eprintln!("메뉴 막대 아이콘을 만들지 못했어요: {e}");
+    }
+    #[cfg(target_os = "macos")]
+    if let Err(e) = app_menu(app) {
+        eprintln!("앱 메뉴를 바꾸지 못했어요: {e}");
+    }
+    app.on_menu_event(|app, event| match event.id().as_ref() {
+        "keep_open" => show(app),
+        "keep_quit" => request_quit(app),
+        _ => {}
+    });
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let status = MenuItem::with_id(app, "keep_status", status_text(0, 0), false, None::<&str>)?;
     let menu = Menu::with_items(
         app,
         &[
@@ -114,22 +143,12 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
             &MenuItem::with_id(app, "keep_quit", "끝내기", true, None::<&str>)?,
         ],
     )?;
-    let mut tray = TrayIconBuilder::with_id("moru").menu(&menu).tooltip("Moru");
+    let mut builder = TrayIconBuilder::with_id(TRAY).menu(&menu).tooltip("Moru");
     if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
+        builder = builder.icon(icon.clone());
     }
-    let tray = tray.build(app)?;
-    tray.set_visible(false)?;
-    let keeper = app.state::<Keeper>();
-    *keeper.tray.lock().unwrap() = Some(tray);
-    *keeper.status.lock().unwrap() = Some(status);
-    #[cfg(target_os = "macos")]
-    app_menu(app)?;
-    app.on_menu_event(|app, event| match event.id().as_ref() {
-        "keep_open" => show(app),
-        "keep_quit" => request_quit(app),
-        _ => {}
-    });
+    builder.build(app)?.set_visible(false)?;
+    let _ = app.state::<Keeper>().status.set(status);
     Ok(())
 }
 
@@ -155,7 +174,13 @@ fn app_menu(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// 창을 다시 보이고 메뉴 막대 아이콘을 거둔다(아이콘·Dock·두 번째 실행).
+/// 두 번째 실행 알림은 다른 스레드에서 오므로 메인 스레드로 넘긴다.
 pub fn show(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || show_now(&handle));
+}
+
+fn show_now(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -165,8 +190,8 @@ pub fn show(app: &AppHandle) {
         return;
     };
     keeper.hidden.store(false, Ordering::SeqCst);
-    if let Some(tray) = keeper.tray.lock().unwrap().as_ref() {
-        let _ = tray.set_visible(false);
+    if let Some(t) = tray(app) {
+        let _ = t.set_visible(false);
     }
 }
 
@@ -174,10 +199,9 @@ fn hide(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.hide();
     }
-    let keeper = app.state::<Keeper>();
-    keeper.hidden.store(true, Ordering::SeqCst);
-    if let Some(tray) = keeper.tray.lock().unwrap().as_ref() {
-        let _ = tray.set_visible(true);
+    app.state::<Keeper>().hidden.store(true, Ordering::SeqCst);
+    if let Some(t) = tray(app) {
+        let _ = t.set_visible(true);
     }
     hint_once(app);
     refresh(app);
@@ -215,7 +239,8 @@ pub fn on_close(app: &AppHandle, api: &tauri::CloseRequestApi) {
         return;
     }
     let n = running(app);
-    if hide_on_close(mode(app), n) {
+    // 아이콘이 없으면 숨겼다가 다시 열 길이 없다: 예전처럼 닫는다
+    if tray(app).is_some() && hide_on_close(mode(app), n) {
         api.prevent_close();
         hide(app);
     } else if n > 0 {
@@ -247,6 +272,13 @@ pub fn request_quit(app: &AppHandle) {
         });
 }
 
+/// 앱이 정말 끝날 때(끝내기·⌘Q·OS 종료): 일하던 AI 프로그램을 멈춘다(보안 리뷰 #155).
+pub fn on_exit(app: &AppHandle) {
+    if let Some(core) = app.try_state::<Core>() {
+        core.shutdown(Duration::from_secs(2));
+    }
+}
+
 fn quit(app: &AppHandle) {
     app.state::<Keeper>().quitting.store(true, Ordering::SeqCst);
     app.exit(0);
@@ -254,9 +286,14 @@ fn quit(app: &AppHandle) {
 
 /// 일하는 대화 수가 바뀌었을 수 있을 때(목록 알림·설정 바꿈). 아이콘 글자, 잠자기 막기,
 /// 숨긴 채로 일이 다 끝났으면 Moru 끝내기를 맞춘다.
+/// 늘 다음 차례로 미룬다: 메인 스레드에서 불려도 그 자리에서 돌지 않아, 엔진이 잠금을 쥔 채
+/// 알림을 보내도 멈추지 않는다(코드 리뷰 #155).
 pub fn refresh(app: &AppHandle) {
     let handle = app.clone();
-    let _ = app.run_on_main_thread(move || apply(&handle));
+    tauri::async_runtime::spawn(async move {
+        let again = handle.clone();
+        let _ = handle.run_on_main_thread(move || apply(&again));
+    });
 }
 
 /// 컴퓨터가 스스로 잠들지 않게 잡는다(화면은 꺼져도 됨). 돌려준 값을 놓으면 풀린다.
@@ -279,15 +316,28 @@ fn apply(app: &AppHandle) {
         return;
     };
     let n = running(app);
-    if let Some(status) = keeper.status.lock().unwrap().as_ref() {
-        let _ = status.set_text(status_text(n));
+    let w = app.state::<Core>().waiting();
+    let awake_wanted = awake_on(app);
+    {
+        let mut last = keeper.last.lock().unwrap();
+        let same = *last == Some((n, w));
+        *last = Some((n, w));
+        // 진행 알림은 자주 온다. 수가 같고 잠자기 설정대로면 할 일이 없다
+        if same && keeper.awake.lock().unwrap().is_some() == (n > w && awake_wanted) {
+            return;
+        }
     }
-    if let Some(tray) = keeper.tray.lock().unwrap().as_ref() {
-        let _ = tray.set_tooltip(Some(format!("Moru: {}", status_text(n))));
+    let text = status_text(n, w);
+    if let Some(status) = keeper.status.get() {
+        let _ = status.set_text(&text);
+    }
+    if let Some(t) = tray(app) {
+        let _ = t.set_tooltip(Some(format!("Moru: {text}")));
         #[cfg(target_os = "macos")]
-        let _ = tray.set_title(if n > 0 { Some(n.to_string()) } else { None });
+        let _ = t.set_title(if n > 0 { Some(n.to_string()) } else { None });
     }
-    let want = n > 0 && awake_on(app);
+    // 사람이 확인해 주기를 기다리는 동안은 잠자기를 막지 않는다(밤새 깨어 있지 않게)
+    let want = n > w && awake_wanted;
     let mut awake = keeper.awake.lock().unwrap();
     if want && awake.is_none() {
         *awake = hold_awake();
@@ -338,7 +388,12 @@ mod tests {
         assert!(!quit_when_idle(CloseMode::Auto, true, 1));
         assert!(!quit_when_idle(CloseMode::Auto, false, 0));
         assert!(!quit_when_idle(CloseMode::Tray, true, 0));
-        assert_eq!(status_text(2), "2개 대화가 일하는 중이에요");
+        assert_eq!(status_text(2, 0), "2개 대화가 일하는 중이에요");
+        assert_eq!(status_text(1, 1), "1개 대화가 확인을 기다려요");
+        assert_eq!(
+            status_text(3, 1),
+            "3개 대화가 일하는 중이에요(확인 기다림 1개)"
+        );
     }
 
     /// 실제로 잠자기 막기를 잡는다(맥, 손으로 돌림). 잡은 동안 `pmset -g assertions` 에

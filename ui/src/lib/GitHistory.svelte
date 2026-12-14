@@ -5,6 +5,7 @@
   import { copyText } from "./clipboard";
   import Icon from "./Icon.svelte";
   import { ui } from "./store.svelte";
+  import { isMac } from "./os";
   import { ago } from "./time";
 
   let { id, summary, error = null }: { id: string; summary: GitSummary | null; error?: string | null } = $props();
@@ -22,7 +23,6 @@
     open = null;
   });
 
-  const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
   let copied = $state(false);
   async function copy(text: string) {
     if (!(await copyText(text))) return;

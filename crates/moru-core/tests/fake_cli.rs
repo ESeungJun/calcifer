@@ -223,3 +223,31 @@ async fn concurrent_runs_in_different_folders() {
     }
     std::fs::remove_dir_all(&root).ok();
 }
+
+/// 앱을 끝낼 때(#155): 일하던 대화가 멈추고 답이 남지 않아요.
+#[tokio::test(flavor = "multi_thread")]
+async fn shutdown_stops_running_conversations() {
+    let (moru, root, dirs) = setup("shutdown", &["가게"]);
+    let a = moru.create(&dirs[0]).unwrap();
+    moru.submit(ask(&a, "안녕"), None, None).unwrap();
+    assert!(until(Duration::from_secs(5), || moru.running() == 1).await);
+    // 가짜 CLI 가 뜰 틈
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let m = Arc::clone(&moru);
+    let start = Instant::now();
+    tokio::task::spawn_blocking(move || m.shutdown(Duration::from_secs(2)))
+        .await
+        .unwrap();
+    assert_eq!(moru.running(), 0, "멈춘 뒤에는 일하는 대화가 없어요");
+    assert!(
+        start.elapsed() < Duration::from_millis(900),
+        "가짜 CLI 가 1초 자기 전에 끝나요: {:?}",
+        start.elapsed()
+    );
+    let msgs = moru.store.lock().unwrap().get(&a).unwrap().messages.clone();
+    assert!(
+        !msgs.iter().any(|m| m.body == "답이에요"),
+        "멈춘 대화에는 답이 남지 않아요"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}

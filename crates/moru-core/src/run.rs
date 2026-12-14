@@ -363,9 +363,35 @@ impl Moru {
             .any(|(n, p)| *n > mark && snapshot::same_place(p, folder))
     }
 
-    /// 지금 일하는 대화 수(창을 닫아도 계속·잠자기 막기, #155).
+    /// 지금 일하는 대화 수(창을 닫아도 계속, #155). 변경 확인을 기다리는 대화도 센다.
     pub fn running(&self) -> usize {
         self.runs.lock().unwrap().len()
+    }
+
+    /// 그중 변경 확인을 기다리는 대화 수. 사람을 기다리는 동안은 잠자기를 막지 않는다(#155 코드 리뷰).
+    pub fn waiting(&self) -> usize {
+        self.runs
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|r| r.confirm.is_some())
+            .count()
+    }
+
+    /// 앱을 끝낼 때: 일하는 대화를 모두 멈추고, `wait` 안에 안 끝난 AI 프로그램 묶음은 바로 끝낸다.
+    /// 앱은 끝날 때 관리 상태를 놓지 않아(kill_on_drop 이 돌지 않음) 여기서 직접 정리한다(#155 보안 리뷰).
+    pub fn shutdown(&self, wait: std::time::Duration) {
+        let ids: Vec<String> = self.runs.lock().unwrap().keys().cloned().collect();
+        for id in &ids {
+            self.stop(id);
+        }
+        let start = Instant::now();
+        while self.running() > 0 && start.elapsed() < wait {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        for r in self.runs.lock().unwrap().values() {
+            r.stop.force();
+        }
     }
 
     pub fn is_running(&self, id: &str) -> bool {

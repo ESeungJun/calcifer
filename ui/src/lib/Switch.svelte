@@ -13,14 +13,14 @@
 <style>
   .sw {
     position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: 10px;
-    background: var(--border-strong); cursor: pointer; transition: background .15s;
+    background: var(--control); cursor: pointer; transition: background .15s;
   }
   .sw.on { background: var(--accent); }
   .sw:disabled { opacity: .5; cursor: default; }
   .sw:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .knob {
     position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
-    background: var(--surface); box-shadow: 0 1px 2px color-mix(in srgb, var(--text-1) 25%, transparent);
+    background: var(--text-on-primary);
     transition: transform .15s;
   }
   .sw.on .knob { transform: translateX(16px); }

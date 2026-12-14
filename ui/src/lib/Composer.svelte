@@ -63,6 +63,8 @@
       return;
     }
     const label = models.find((m) => m.value === model)?.label ?? "기본 모델";
+    // 0.5초 뒤 초안 저장이 보낸 뒤에 돌면 보낸 글이 초안으로 되살아난다(사용자 리뷰)
+    clearTimeout(saveTimer);
     const ok = await onsend(t, files, { service, model, label, effort });
     if (ok) {
       text = "";
@@ -108,7 +110,7 @@
   <div class="notice" role="alert">
     <b>{ready === "missing" ? `${service} 가 이 컴퓨터에 없어요.` : `${service} 에 로그인해 주세요.`}</b>
     <span>
-      {#if ready === "missing"}설치 안내를 따라 설치한 뒤 Moru 를 다시 켜 주세요.{:else}터미널에서 <code>{info?.login}</code> 를 실행해 로그인한 뒤 다시 보내 주세요.{/if}
+      {#if ready === "missing"}설치 안내를 따라 설치한 뒤 '다시 확인'을 눌러 주세요.{:else}터미널에서 <code>{info?.login}</code> 를 실행해 로그인한 뒤 다시 보내 주세요.{/if}
     </span>
     {#if info}<button class="link" type="button" onclick={() => api.openUrl(info.guide)}>설치·로그인 안내 열기</button>{/if}
     <button class="link" type="button" onclick={() => api.readiness(service).then((r) => (ready = r))}>다시 확인</button>
@@ -119,7 +121,7 @@
   {#if files.length}
     <div class="chips">
       {#each files as f (f)}
-        <span class="chip" title={f}>{name(f)}<button type="button" aria-label="{name(f)} 첨부 빼기" onclick={() => drop(f)}>✕</button></span>
+        <span class="chip" title={f}><span class="nm">{name(f)}</span><button type="button" aria-label="{name(f)} 첨부 빼기" onclick={() => drop(f)}>✕</button></span>
       {/each}
     </div>
   {/if}
@@ -165,9 +167,14 @@
   .chip {
     display: inline-flex; align-items: center; gap: 4px; max-width: 220px; padding: 3px 4px 3px 9px;
     border: 1px solid var(--border); border-radius: var(--r-xl); font-size: var(--fs-small); background: var(--bg);
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    white-space: nowrap;
   }
-  .chip button { border: 0; background: none; color: var(--text-3); cursor: pointer; font-size: var(--fs-tiny); }
+  .chip .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .chip button {
+    flex: none; width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 50%;
+    background: none; color: var(--text-3); cursor: pointer; font-size: var(--fs-tiny);
+  }
+  .chip button:hover { background: var(--surface-hover); color: var(--text-1); }
   .row2 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .clip {
     width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); display: grid; place-items: center;

@@ -1,7 +1,7 @@
 <script lang="ts">
   // 창 안 설정 페이지(#99). 메뉴는 왼쪽 패널(Sidebar)이 설정 메뉴로 바뀌어 보여 준다.
   import {
-    api, errText, type Choice, type ExtItem, type LinkView, type MemoryView, type Readiness, type ServiceId, type UsageView,
+    api, errText, type Choice, type ExtItem, type LinkView, type MemoryView, type Readiness, type ServiceId,
   } from "../app";
   import Icon from "./Icon.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
@@ -23,24 +23,10 @@
   let ready = $state<Record<string, Readiness | "checking">>({});
   let dataDir = $state<string | null>(null);
   let checking = $state(false);
-  let refreshing = $state<string | null>(null);
-
-  async function refresh(id: ServiceId) {
-    refreshing = id;
-    try {
-      const limits = await api.usageRefresh(id);
-      usage = usage ? { ...usage, limits } : { today: 0, week: 0, week_cost: 0, limits };
-    } catch (e) {
-      ui.say(errText(e), true);
-    } finally {
-      refreshing = null;
-    }
-  }
 
   // 지금 보는 대화의 폴더(스킬·에이전트 '이 폴더' 칸에 쓴다)
   const folder = $derived(ui.rows.find((r) => r.id === ui.lastChat)?.folder ?? null);
 
-  let usage = $state<UsageView | null>(null);
   let memory = $state<MemoryView | null>(null);
   let memText = $state("");
   let editing = $state<number | null>(null);
@@ -50,7 +36,7 @@
   let probing = $state<string | null>(null);
   let fills = $state<Record<string, string>>({});
   let ext = $state<{ items: ExtItem[]; unread: string[] } | null>(null);
-  let now = $state(Date.now() / 1000);
+  const now = $derived(ui.now);
 
   $effect(() => {
     api.models(ui.prefs.service ?? "Claude Code").then((m) => (models = m)).catch(() => {});
@@ -85,15 +71,10 @@
     if (p === "general") recheck();
     if (p === "about") api.appInfo().then((i) => (dataDir = i?.data_dir ?? null)).catch(() => {});
     if (p === "usage") recheck();
-    if (p === "usage") api.usage().then((u) => (usage = u)).catch(() => {});
+    if (p === "usage") ui.loadLimits();
     if (p === "memory") loadMemory();
     if (p === "links") loadLinks();
     if (p === "extensions") loadExt();
-  });
-
-  $effect(() => {
-    const t = setInterval(() => (now = Date.now() / 1000), 30_000);
-    return () => clearInterval(t);
   });
 
   async function act(f: () => Promise<unknown>, done?: string) {
@@ -160,7 +141,7 @@
     await act(async () => {
       const names = await api.linkImport();
       await loadLinks();
-      ui.say(names.length ? `Claude Code 에서 가져왔어요: ${names.join(", ")}` : "새로 가져올 연결이 없어요.");
+      ui.say(names.length ? `Claude Code 에서 가져왔어요: ${names.join(", ")}` : "가져올 연결이 없어요.");
     });
   }
 
@@ -198,7 +179,7 @@
       const guide = await api.extAdvise();
       await api.send({ id, text, service: ui.prefs.service ?? "Claude Code", model: ui.prefs.model ?? null, model_label: "기본 모델", effort: ui.prefs.effort ?? "자동", files: [], guide, readonly: false });
       wish = "";
-      ui.select(id);
+      ui.open(id);
     });
   }
 
@@ -208,7 +189,7 @@
     await act(async () => {
       const guide = await api.extCheckup(folder);
       await api.send({ id, text: "스킬·에이전트를 점검해 주세요.", service: ui.prefs.service ?? "Claude Code", model: ui.prefs.model ?? null, model_label: "기본 모델", effort: ui.prefs.effort ?? "자동", files: [], guide, readonly: true });
-      ui.select(id);
+      ui.open(id);
     });
   }
 </script>
@@ -235,7 +216,7 @@
               <div class="sub">
                 {#if ready[sv.id] === "logged_out"}터미널에서 <code>{sv.login}</code> 를 실행해 로그인해 주세요.
                 {:else if ready[sv.id] === "missing"}설치하면 이 서비스로도 일할 수 있어요.
-                {:else}요금제 로그인으로 써요.{/if}
+                {:else if ready[sv.id] === "ready"}로그인돼 있어요.{:else}확인하는 중이에요.{/if}
               </div>
             </div>
             {#if ready[sv.id] === "missing" || ready[sv.id] === "logged_out"}
@@ -247,7 +228,7 @@
         {/each}
       </div>
 
-      <div class="sec"><div class="st"><h3>새 요청의 기본값</h3><p>입력창 아래에서 요청마다 바꿀 수도 있어요.</p></div></div>
+      <div class="sec"><div class="st"><h3>새 요청의 기본값</h3><p>입력창 아래에서 바꾸면 여기도 같이 바뀌어요.</p></div></div>
       <div class="card">
         <div class="r">
           <div class="txt"><div class="name">AI 서비스</div></div>
@@ -275,7 +256,7 @@
         <div class="r">
           <div class="txt">
             <div class="name">스킬·에이전트 쓰기</div>
-            <div class="sub">컴퓨터와 폴더에 있는 스킬·에이전트를 AI 가 써요. 훅은 꺼 두고, 파일을 바꾸는 단계에서만 쓰기 도구를 줘요.</div>
+            <div class="sub">컴퓨터와 이 폴더에 깔린 스킬·에이전트를 AI 가 골라 써요. 파일은 '변경 시작'을 누른 뒤에만 바꿔요.</div>
           </div>
           <Switch label="스킬·에이전트 쓰기" checked={ui.prefs.extensions ?? true} onchange={(v) => ui.setPref("extensions", v)} />
         </div>
@@ -301,8 +282,18 @@
       </div>
 
     {:else if ui.settingsPage === "usage"}
+      <div class="card">
+        <div class="r">
+          <span class="ibox"><Icon name="refresh" size={18} /></span>
+          <div class="txt">
+            <div class="name">사용량 저절로 새로 받기</div>
+            <div class="sub">요청할 때마다 값이 바로 바뀌어요. 켜 두면 15분 넘게 요청이 없을 때 가장 작은 모델로 짧은 요청을 보내 새로 받아요(사용량을 아주 조금 써요).</div>
+          </div>
+          <Switch label="사용량 저절로 새로 받기" checked={ui.prefs.usage_auto ?? true} onchange={(v) => ui.setPref("usage_auto", v)} />
+        </div>
+      </div>
       {#each ui.services as sv (sv.id)}
-        {@const lim = usage?.limits.find((l) => l.service === svcKey(sv.id))}
+        {@const lim = ui.limits.find((l) => l.service === svcKey(sv.id))}
         <div class="sec">
           <div class="st">
             <h3 class="withicon"><ServiceIcon kind={svcKey(sv.id)} size={22} />{sv.name}</h3>
@@ -310,11 +301,11 @@
               {#if lim}{ago(lim.at)}에 받은 값이에요.
               {:else if ready[sv.id] === "missing"}설치되어 있지 않아요.
               {:else if ready[sv.id] === "logged_out"}로그인하면 사용량을 받을 수 있어요.
-              {:else}아직 받은 값이 없어요. 이 서비스로 한 번 요청하거나 새로 받아 주세요.{/if}
+              {:else}아직 확인하지 않았어요. 이 서비스로 요청하거나 '지금 확인'을 누르면 보여요.{/if}
             </p>
           </div>
-          <button class="btn" type="button" disabled={refreshing === sv.id || ready[sv.id] !== "ready"} onclick={() => refresh(sv.id)}>
-            <Icon name="refresh" />{refreshing === sv.id ? "받는 중" : "새로 받기"}
+          <button class="btn" type="button" disabled={!!ui.refreshingUsage || ready[sv.id] !== "ready"} onclick={() => ui.refreshUsage(sv.id)}>
+            <Icon name="refresh" />{ui.refreshingUsage === sv.id ? "확인하는 중" : "지금 확인"}
           </button>
         </div>
         <div class="card">
@@ -329,13 +320,15 @@
               </div>
             </div>
           {:else}
-            <div class="empty">{ready[sv.id] === "ready" ? "'새로 받기'는 가장 작은 모델로 짧은 요청을 한 번 보내 값을 받아요." : "이 서비스를 쓸 수 있게 되면 여기에 사용량이 보여요."}</div>
+            <div class="empty">{ready[sv.id] === "ready" ? "'지금 확인'은 가장 작은 모델로 짧은 요청을 한 번 보내 확인해요." : "이 서비스를 쓸 수 있게 되면 여기에 사용량이 보여요."}</div>
           {/each}
         </div>
       {/each}
 
     {:else if ui.settingsPage === "memory"}
-      {#if memory}
+      {#if !memory}
+        <div class="card"><div class="empty">불러오는 중이에요.</div></div>
+      {:else}
         {#if memory.notice}<div class="notice">{memory.notice}</div>{/if}
         <div class="card">
           <div class="r">
@@ -358,7 +351,7 @@
           {#each memory.items as it, i (it.at + it.text)}
             <div class="r">
               {#if editing === i}
-                <input class="grow" bind:value={editText} aria-label="기억 고치기" onkeydown={(e) => e.key === "Enter" && saveEdit(i)} />
+                <input class="grow" bind:value={editText} aria-label="기억 고치기" onkeydown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && editText.trim()) saveEdit(i); if (e.key === "Escape") editing = null; }} />
                 <button class="btn" type="button" onclick={() => saveEdit(i)}>저장</button>
                 <button class="btn ghost" type="button" onclick={() => (editing = null)}>취소</button>
               {:else}
@@ -445,7 +438,7 @@
               <Switch label="{it.name} 켜기" checked={it.on} onchange={() => act(async () => { await api.extToggle(folder, it.path); await loadExt(); })} />
               <button class="ib danger" type="button" aria-label="{it.name} 휴지통으로" title="휴지통으로" onclick={async () => { if (await ui.ask(`'${it.name}' 을 휴지통으로 옮길까요?`, "휴지통으로", "그만두기")) act(async () => { await api.extTrash(folder, it.path); await loadExt(); }); }}><Icon name="trash" /></button>
             {:else}
-              <span class="pill plain">링크라 바꾸지 않아요</span>
+              <span class="pill plain">다른 곳에서 연결해 둔 것이라 여기서 바꿀 수 없어요</span>
             {/if}
             </div>
           </div>
@@ -493,7 +486,7 @@
   .sec { display: flex; align-items: flex-end; gap: 16px; margin-top: 18px; flex-wrap: wrap; }
   .sec:first-of-type { margin-top: 0; }
   .st { flex: 1 1 280px; min-width: 0; }
-  .st h3 { margin: 0; font-size: var(--fs-section); font-weight: 650; display: flex; align-items: center; gap: 8px; }
+  .st h3 { margin: 0; font-size: var(--fs-section); font-weight: 600; display: flex; align-items: center; gap: 8px; }
   .st p { margin: 3px 0 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
   .count { font-size: var(--fs-tiny); font-weight: 600; color: var(--text-2); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
 
@@ -504,7 +497,7 @@
   .r.top { align-items: flex-start; }
   .acts { flex: none; display: flex; align-items: center; gap: 10px; min-height: 36px; }
   .r.slim { padding: 11px 0; }
-  .r.off .txt, .r.off .ibox { opacity: .55; }
+  .r.off .ibox { opacity: .5; }
   .txt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .name { font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
   .name.plain { font-weight: 400; }
@@ -527,8 +520,8 @@
   .meter { flex: none; display: flex; align-items: center; gap: 12px; }
   .meter b { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
   .bar { width: 160px; height: 6px; border-radius: 3px; background: var(--surface-hover); overflow: hidden; }
-  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
-  .bar i.warn { background: var(--danger); }
+  .bar i { display: block; height: 100%; background: var(--success); border-radius: 3px; }
+  .bar i.warn { background: var(--accent); }
 
   .empty { color: var(--text-3); padding: 18px 0; font-size: var(--fs-small); text-wrap: pretty; }
   .notice { padding: 12px 16px; border: 1px solid var(--accent); border-radius: var(--r-lg); background: var(--accent-soft); font-size: var(--fs-small); }

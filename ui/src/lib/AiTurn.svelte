@@ -30,11 +30,16 @@
   const lastSummary = $derived(turn.shown.findLastIndex((v) => v.kind === "summary"));
   const waiting = $derived(!!live && live.status === "waiting");
 
+  let answering = $state<boolean | null>(null);
   async function answer(yes: boolean) {
+    if (answering !== null) return; // 두 번 눌러 두 번 보내지 않게
+    answering = yes;
     try {
       await api.confirm(id, yes);
     } catch (e) {
       ui.say(errText(e), true);
+    } finally {
+      answering = null;
     }
   }
 
@@ -115,12 +120,12 @@
             {#if v.html}<Markdown html={v.html} />{/if}
             {#if asking && live}
               <div class="hint">
-                단계: {live.plan.join(" → ")}. AI 를 여러 번 불러요.
+                단계: {live.plan.join(" → ")}. 단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요.
                 {live.note || "바꾸기 전 사본을 보관해서 끝난 뒤 되돌릴 수 있어요."}
               </div>
               <div class="acts">
-                <button class="btn primary" type="button" onclick={() => answer(true)}>변경 시작</button>
-                <button class="btn" type="button" onclick={() => answer(false)}>그대로 두기</button>
+                <button class="btn primary" type="button" disabled={answering !== null} onclick={() => answer(true)}>{answering === true ? "시작하는 중" : "변경 시작"}</button>
+                <button class="btn" type="button" disabled={answering !== null} onclick={() => answer(false)}>그대로 두기</button>
               </div>
             {/if}
           </div>
@@ -154,6 +159,7 @@
           <div class="card error">
             <div class="role">{v.title === "요청 확인 실패" ? "요청을 처리하지 못했어요" : `${v.title} 단계가 끝나지 않았어요`}</div>
             {#if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
+            <p class="next">바뀐 파일이 있으면 아래 '변경 되돌리기'로 되돌릴 수 있어요. 요청을 고쳐 다시 보내도 돼요.</p>
           </div>
         {:else if v.kind === "memory"}
           <div class="note memory">{v.body}</div>
@@ -175,7 +181,7 @@
               {@const a = live.activities[live.activities.length - 1]}
               <span class="steps">{a.kind} <code>{a.detail}</code></span>
             {/if}
-            <span class="steps">{seconds(Math.max(0, Math.round(now - live.started)))}</span>
+            <span class="steps" aria-hidden="true">{seconds(Math.max(0, Math.round(now - live.started)))}</span>
           {/if}
         </div>
       {/if}
@@ -237,4 +243,5 @@
   .note.memory { color: var(--success); }
   .running { display: flex; align-items: center; gap: 8px; color: var(--accent-text); font-size: var(--fs-small); flex-wrap: wrap; }
   .steps { color: var(--text-3); }
+  .next { margin: 8px 0 0; color: var(--text-2); font-size: var(--fs-small); }
 </style>

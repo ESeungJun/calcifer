@@ -5,6 +5,7 @@
   import type { Row, Status } from "../app";
   import StatusIcon from "./StatusIcon.svelte";
   import Icon from "./Icon.svelte";
+  import UsageBar from "./UsageBar.svelte";
   import { SETTINGS, SETTINGS_PAGES, ui } from "./store.svelte";
 
   let query = $state("");
@@ -112,7 +113,7 @@
               {#if menu === r.id}
                 <div class="menu" role="menu">
                   <button type="button" role="menuitem" onclick={() => startRename(r)}>이름 바꾸기</button>
-                  <button type="button" role="menuitem" class="danger" onclick={() => { menu = null; ui.remove(r.id); }}>목록에서 지우기</button>
+                  <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(`'${r.title}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.`, "지우기", "그만두기")) ui.remove(r.id); }}>대화 지우기</button>
                 </div>
               {/if}
             {/if}
@@ -122,6 +123,7 @@
     {/each}
   </nav>
   <div class="side-bottom">
+    <UsageBar />
     <div class="ver">
       <span data-testid="version">{ui.version ? `Moru ${ui.version}` : "Moru"}</span>
       <button class="btn ghost gear" type="button" onclick={() => ui.openSettings()}>
@@ -182,7 +184,7 @@
   .menu {
     position: absolute; right: 0; top: 100%; z-index: 10; display: flex; flex-direction: column; min-width: 140px;
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 4px;
-    box-shadow: 0 6px 20px color-mix(in srgb, var(--text-1) 18%, transparent);
+    border-color: var(--border-strong);
   }
   .menu button { border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: var(--r-sm); cursor: pointer; }
   .menu button:hover { background: var(--surface-hover); }

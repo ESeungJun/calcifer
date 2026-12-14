@@ -1,54 +1,82 @@
 <script lang="ts">
-  // P0 빈 창: 확정 시안의 틀(왼쪽 목록·위쪽 탭 줄·대화 영역)만 놓는다. 기능은 P1 부터.
-  import { appInfo } from "./app";
+  // 창 전체: 왼쪽 목록 · 위쪽 탭 · 고른 탭의 내용(대화·시작 화면·설정). 토스트와 확인 상자.
+  import Chat from "./lib/Chat.svelte";
+  import Settings from "./lib/Settings.svelte";
+  import Sidebar from "./lib/Sidebar.svelte";
+  import StartPane from "./lib/StartPane.svelte";
+  import Tabs from "./lib/Tabs.svelte";
+  import { SETTINGS, START, ui } from "./lib/store.svelte";
 
-  let version = $state("");
-  appInfo()
-    .then((info) => (version = info.version))
-    .catch(() => (version = ""));
+  ui.init();
+
+  function keys(e: KeyboardEvent) {
+    const mod = e.metaKey || e.ctrlKey;
+    if (!mod) return;
+    if (e.key === "n") {
+      e.preventDefault();
+      ui.newChat();
+    } else if (e.key === ",") {
+      e.preventDefault();
+      ui.openSettings();
+    } else if (e.key === "w" && ui.active) {
+      e.preventDefault();
+      ui.close(ui.active);
+    }
+  }
 </script>
 
+<svelte:window onkeydown={keys} />
+
 <div class="win">
-  <aside class="side">
-    <div class="brand"><span class="logo" aria-hidden="true"></span>Moru</div>
-    <button class="btn" type="button" disabled>+ 새 대화</button>
-    <div class="empty-list">아직 대화가 없어요.</div>
-    <div class="ver">
-      <span data-testid="version">{version ? `Moru ${version}` : "Moru"}</span>
-    </div>
-  </aside>
+  <Sidebar />
   <main class="main">
-    <div class="tabs" role="tablist" aria-label="열린 대화"></div>
-    <section class="welcome">
-      <h1>무엇을 도와드릴까요?</h1>
-      <p>폴더를 고르고 하고 싶은 일을 적으면 AI 가 그 폴더에서 일해요.</p>
-    </section>
+    <Tabs />
+    <div class="pane">
+      {#if ui.active === SETTINGS}
+        <Settings />
+      {:else if ui.active === START || !ui.active}
+        <StartPane />
+      {:else}
+        {#key ui.active}
+          <Chat id={ui.active} />
+        {/key}
+      {/if}
+    </div>
   </main>
 </div>
 
+{#if ui.toast}
+  <div class="toast" class:error={ui.toast.error} role={ui.toast.error ? "alert" : "status"}>{ui.toast.text}</div>
+{/if}
+
+{#if ui.asking}
+  <div class="veil" role="presentation" onclick={() => ui.answer(false)}>
+    <div class="ask" role="alertdialog" aria-modal="true" aria-label="확인" tabindex="-1"
+      onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && ui.answer(false)}>
+      <p>{ui.asking.text}</p>
+      <div class="acts">
+        <button class="btn" type="button" onclick={() => ui.answer(false)}>{ui.asking.no}</button>
+        <!-- svelte-ignore a11y_autofocus -->
+        <button class="btn primary" type="button" autofocus onclick={() => ui.answer(true)}>{ui.asking.yes}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style>
   .win { display: flex; height: 100%; }
-  .side {
-    width: 236px; flex: none; display: flex; flex-direction: column; gap: 8px;
-    padding: 16px 12px 12px; background: var(--sidebar); border-right: 1px solid var(--border);
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
+  .pane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; max-width: min(560px, 90vw);
+    padding: 10px 16px; border-radius: var(--r-md); background: var(--primary); color: var(--text-on-primary);
+    font-size: var(--fs-small); text-wrap: pretty; overflow-wrap: anywhere;
   }
-  .brand { display: flex; align-items: center; gap: 8px; padding: 0 6px 12px; font-weight: 700; font-size: var(--fs-window); }
-  .logo { position: relative; width: 22px; height: 22px; border-radius: var(--r-sm); background: var(--primary); }
-  .logo::after {
-    content: ""; position: absolute; right: 4px; top: 4px; width: 5px; height: 5px;
-    border-radius: 50%; background: var(--accent);
-  }
-  .btn {
-    padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--r-md);
-    background: var(--surface); font-weight: 500; font-size: var(--fs-small); cursor: pointer;
-  }
-  .btn:disabled { color: var(--text-3); cursor: default; }
-  .empty-list { flex: 1; padding: 8px 6px; color: var(--text-3); font-size: var(--fs-small); }
-  .ver { padding: 6px 6px 0; border-top: 1px solid var(--border); color: var(--text-3); font-size: var(--fs-small); }
-  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  /* 탭 줄은 대화 영역과 면 색·아래 선으로 나눈다(#99) */
-  .tabs { height: 42px; flex: none; background: var(--tabbar); border-bottom: 1px solid var(--border); }
-  .welcome { margin: auto; max-width: 480px; padding: 24px; text-align: center; }
-  .welcome h1 { margin: 0 0 8px; font-size: var(--fs-title); text-wrap: balance; }
-  .welcome p { margin: 0; color: var(--text-2); text-wrap: pretty; }
+  .toast.error { background: var(--danger); }
+  .veil { position: fixed; inset: 0; z-index: 55; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
+  .ask { width: min(440px, 90vw); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px 20px; }
+  .ask p { margin: 0 0 14px; text-wrap: pretty; }
+  .acts { display: flex; justify-content: flex-end; gap: 8px; }
+  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; cursor: pointer; }
+  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
 </style>

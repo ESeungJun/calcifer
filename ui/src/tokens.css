@@ -30,6 +30,11 @@
   --control:#8E8E88;
   --focus:#F26B3A;
   --tabbar:#EFEFEC;
+  /* AI 서비스 아바타(그 차례에 쓴 서비스) */
+  --claude:#D97757;
+  --claude-soft:#FBEDE7;
+  --codex-fg:#FFFFFF;
+  --codex-bg:#10100F;
   --r-xs:4px;
   --r-sm:6px;
   --r-md:8px;
@@ -46,6 +51,10 @@
 }
 
 :root[data-theme="dark"] {
+  --claude:#E08A6D;
+  --claude-soft:#3A2419;
+  --codex-fg:#10100F;
+  --codex-bg:#EFEFEC;
   --bg:#1A1A19;
   --sidebar:#141413;
   --surface:#232322;
@@ -76,6 +85,10 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    --claude:#E08A6D;
+    --claude-soft:#3A2419;
+    --codex-fg:#10100F;
+    --codex-bg:#EFEFEC;
     --bg:#1A1A19;
     --sidebar:#141413;
     --surface:#232322;

@@ -1,0 +1,240 @@
+<script lang="ts">
+  // AI 쪽 한 차례: 접힌 작업 내역 + 답 말풍선·변경 계획 카드·변경 요약 카드·안내. 지금 도는 차례면 진행 줄.
+  import { api, errText, type Live, type View } from "../app";
+  import Markdown from "../Markdown.svelte";
+  import ServiceIcon from "./ServiceIcon.svelte";
+  import StatusIcon from "./StatusIcon.svelte";
+  import Thumb from "./Thumb.svelte";
+  import { ui } from "./store.svelte";
+  import { seconds, summary, tokens, type AiTurn } from "./turns";
+
+  let {
+    id, turn, live = null, last = false, canRevert = false, folderName, onrevert, service = "claude",
+  }: {
+    id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean; folderName: string;
+    service?: "claude" | "codex";
+    onrevert: () => void;
+  } = $props();
+
+  let open = $state(false);
+  let openStage = $state<number | null>(null);
+  let now = $state(Date.now() / 1000);
+
+  $effect(() => {
+    if (!live) return;
+    const t = setInterval(() => (now = Date.now() / 1000), 1000);
+    return () => clearInterval(t);
+  });
+
+  const lastPlan = $derived(turn.shown.findLastIndex((v) => v.kind === "plan"));
+  const lastSummary = $derived(turn.shown.findLastIndex((v) => v.kind === "summary"));
+  const waiting = $derived(!!live && live.status === "waiting");
+
+  async function answer(yes: boolean) {
+    try {
+      await api.confirm(id, yes);
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
+
+  function tag(t: string) {
+    return t === "new" ? "새 파일" : t === "mod" ? "바뀐 파일" : "지운 파일";
+  }
+
+  async function openPage(path: string) {
+    try {
+      await api.openFile(id, path);
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
+
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      ui.say("답을 복사했어요.");
+    } catch {
+      ui.say("복사하지 못했어요.", true);
+    }
+  }
+</script>
+
+{#if turn.stages.length || turn.shown.length || live}
+  <div class="ai">
+    <span class="avatar"><ServiceIcon kind={service} /></span>
+    <div class="col">
+      {#if turn.stages.length}
+        <div class="log">
+          <button class="head" type="button" onclick={() => (open = !open)} aria-expanded={open}>
+            <span class="caret">{open ? "▾" : "▸"}</span><b>작업 내역</b><span class="sum">{summary(turn.stages)}</span>
+          </button>
+          {#if open}
+            <div class="items">
+              {#each turn.stages as st, i}
+                {#if st.log}
+                  {#each st.log.items as it}
+                    <div class="it"><span class="k">{it.kind}</span><code>{it.detail}</code></div>
+                  {/each}
+                  {#if st.log.denied.length}
+                    <div class="it"><span class="k">막힘</span><span>{st.log.denied.join(", ")} 사용을 막았어요. 파일은 바뀌지 않았어요.</span></div>
+                  {/if}
+                {/if}
+                <div class="stage">
+                  <b>{st.log?.stage ?? st.report?.title}</b>
+                  {#if st.log}
+                    <span class="meta">{st.log.failed ? "실패" : "끝"} ({seconds(st.log.seconds)}{st.log.tokens ? `, 토큰 ${tokens(st.log.tokens)}` : ""})</span>
+                  {/if}
+                  {#if st.report}
+                    <button class="link" type="button" onclick={() => (openStage = openStage === i ? null : i)}>
+                      {openStage === i ? "보고서 접기" : "보고서 보기"}
+                    </button>
+                  {/if}
+                </div>
+                {#if st.report && openStage === i && st.report.html}
+                  <div class="report"><Markdown html={st.report.html} /></div>
+                {/if}
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/if}
+
+      {#each turn.shown as v, i}
+        {#if v.kind === "answer" && v.html}
+          <div class="b">
+            {#if v.title === "결과 보고"}<div class="role">결과 보고</div>{/if}
+            <Markdown html={v.html} />
+            <div class="acts-mini"><button class="link" type="button" onclick={() => copy(v.body)}>복사</button></div>
+          </div>
+        {:else if v.kind === "plan"}
+          {@const asking = waiting && last && i === lastPlan}
+          <div class="card plan" class:done={!asking}>
+            <div class="role"><StatusIcon status={asking ? "waiting" : "none"} />변경 계획{asking ? ", 확인해 주세요" : ""}</div>
+            <div class="lead">'{folderName}' 폴더의 파일을 바꿀게요.</div>
+            {#if v.html}<Markdown html={v.html} />{/if}
+            {#if asking && live}
+              <div class="hint">
+                단계: {live.plan.join(" → ")}. AI 를 여러 번 불러요.
+                {live.note || "바꾸기 전 사본을 보관해서 끝난 뒤 되돌릴 수 있어요."}
+              </div>
+              <div class="acts">
+                <button class="btn primary" type="button" onclick={() => answer(true)}>변경 시작</button>
+                <button class="btn" type="button" onclick={() => answer(false)}>그대로 두기</button>
+              </div>
+            {/if}
+          </div>
+        {:else if v.kind === "summary"}
+          <div class="card">
+            <div class="role"><StatusIcon status="unread" />변경 요약</div>
+            <div>{v.head}</div>
+            {#if v.changes.length}
+              <div class="files">
+                {#each v.changes as c}
+                  <div class="f"><span class="tag {c.tag}">{tag(c.tag)}</span><code>{c.path}</code></div>
+                {/each}
+                {#if v.more}<div class="f more">{v.more}</div>{/if}
+              </div>
+            {/if}
+            {#if v.files.some((f) => f.image)}
+              <div class="thumbs">
+                {#each v.files.filter((f) => f.image) as f}<Thumb {id} file={f} size={96} />{/each}
+              </div>
+            {/if}
+            <div class="acts">
+              {#each v.files.filter((f) => f.page) as f}
+                <button class="btn" type="button" onclick={() => openPage(f.path)}>{f.name} 브라우저에서 보기</button>
+              {/each}
+              {#if canRevert && i === lastSummary}
+                <button class="btn" type="button" onclick={onrevert}>변경 되돌리기</button>
+              {/if}
+            </div>
+          </div>
+        {:else if v.kind === "error"}
+          <div class="card error">
+            <div class="role">{v.title === "요청 확인 실패" ? "요청을 처리하지 못했어요" : `${v.title} 단계가 끝나지 않았어요`}</div>
+            {#if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
+          </div>
+        {:else if v.kind === "memory"}
+          <div class="note memory">{v.body}</div>
+        {:else}
+          <div class="note">{v.body}</div>
+        {/if}
+      {/each}
+
+      {#if live && last}
+        <div class="running" role="status">
+          <StatusIcon status={live.status} />
+          {#if live.status === "waiting"}
+            <span>변경을 시작할지 확인해 주세요</span>
+          {:else if live.status === "queued"}
+            <span>같은 폴더를 쓰는 다른 대화가 끝나면 시작해요</span>
+          {:else}
+            <span>{live.steps ? `${live.step}/${live.steps} ` : ""}{live.stage} 중</span>
+            {#if live.activities.length}
+              {@const a = live.activities[live.activities.length - 1]}
+              <span class="steps">{a.kind} <code>{a.detail}</code></span>
+            {/if}
+            <span class="steps">{seconds(Math.max(0, Math.round(now - live.started)))}</span>
+          {/if}
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+<style>
+  .ai { align-self: flex-start; max-width: 760px; width: 100%; display: flex; gap: 10px; }
+  .avatar { flex: none; margin-top: 2px; }
+  .col { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
+  .b {
+    background: var(--ai-bubble); border: 1px solid var(--border);
+    border-radius: var(--r-xs) var(--r-xl) var(--r-xl) var(--r-xl); padding: 12px 16px;
+  }
+  .acts-mini { display: flex; justify-content: flex-end; margin-top: 4px; }
+  .role { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+  .log { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg); font-size: var(--fs-small); color: var(--text-2); }
+  .head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 12px; cursor: pointer; border: 0; background: none; text-align: left; color: inherit; }
+  .head b { font-weight: 600; color: var(--text-1); flex: none; }
+  .sum { color: var(--text-3); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .caret { color: var(--text-3); width: 10px; flex: none; }
+  .items { border-top: 1px solid var(--border); padding: 6px 12px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .it { display: flex; gap: 8px; align-items: baseline; }
+  .it .k { flex: none; width: 64px; color: var(--text-3); }
+  .it code, .steps code, .f code { font: var(--fs-tiny)/1.4 "SF Mono", Menlo, Consolas, monospace; color: var(--text-2); overflow-wrap: anywhere; }
+  .stage { margin-top: 4px; border-left: 2px solid var(--border); padding: 2px 0 2px 10px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .stage b { color: var(--text-1); font-weight: 600; }
+  .meta { color: var(--text-3); }
+  .report { border-left: 2px solid var(--border); padding: 6px 0 6px 10px; color: var(--text-1); font-size: var(--fs-body); }
+  .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; font-size: var(--fs-small); }
+  .card { border: 1px solid var(--border); border-radius: var(--r-lg); padding: 12px 16px 14px; background: var(--surface); }
+  .card.plan { border-color: var(--accent); background: var(--accent-soft); }
+  .card.plan.done { border-color: var(--border); background: var(--surface); }
+  .card.plan .role { color: var(--accent-text); }
+  .card.plan.done .role { color: var(--text-2); }
+  .card.error { border-color: var(--danger); }
+  .card.error .role { color: var(--danger); }
+  .lead { margin-bottom: 6px; }
+  .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }
+  .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+  .acts:empty { display: none; }
+  .btn {
+    font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface);
+    border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; cursor: pointer;
+  }
+  .btn:hover { background: var(--surface-hover); }
+  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
+  .btn.primary:hover { background: var(--primary-hover); }
+  .files { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+  .f { display: flex; gap: 8px; align-items: center; min-width: 0; }
+  .f.more { color: var(--text-3); font-size: var(--fs-small); }
+  .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; }
+  .tag.new { background: var(--accent-soft); color: var(--accent-text); }
+  .tag.mod { background: var(--surface-hover); color: var(--text-2); }
+  .tag.del { background: var(--surface-hover); color: var(--danger); }
+  .thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .note { font-size: var(--fs-small); color: var(--text-2); white-space: pre-line; padding: 2px 4px; }
+  .note.memory { color: var(--success); }
+  .running { display: flex; align-items: center; gap: 8px; color: var(--accent-text); font-size: var(--fs-small); flex-wrap: wrap; }
+  .steps { color: var(--text-3); }
+</style>

@@ -1,0 +1,189 @@
+<script lang="ts">
+  // 입력창: Enter 로 보내기(#95, 한글 조합 중에는 무시), Shift+Enter 줄바꿈, 첨부, 서비스·모델·생각할 시간, 중지.
+  import { api, errText, type Choice, type Readiness, type ServiceId } from "../app";
+  import { ui } from "./store.svelte";
+
+  let {
+    id, busy, draft = "", attaching = [], onsend, onstop,
+  }: {
+    id: string; busy: boolean; draft?: string; attaching?: string[];
+    onsend: (text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string }) => Promise<boolean>;
+    onstop: () => void;
+  } = $props();
+
+  let text = $state("");
+  let files = $state<string[]>([]);
+  let models = $state<Choice[]>([{ label: "기본 모델", value: null }]);
+  let ready = $state<Readiness | null>(null);
+  let box: HTMLTextAreaElement | undefined = $state();
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastId = "";
+
+  const service = $derived<ServiceId>(ui.prefs.service ?? "Claude Code");
+  const model = $derived(ui.prefs.model ?? null);
+  const effort = $derived(ui.prefs.effort ?? "자동");
+  const info = $derived(ui.services.find((s) => s.id === service));
+
+  // 대화를 바꾸면 그 대화의 초안·첨부를 불러온다(F10)
+  $effect(() => {
+    if (id !== lastId) {
+      lastId = id;
+      text = draft;
+      files = [...attaching];
+      queueMicrotask(grow);
+    }
+  });
+
+  $effect(() => {
+    const s = service;
+    api.models(s).then((m) => (models = m)).catch(() => {});
+    ready = null;
+    api.readiness(s).then((r) => (ready = r)).catch(() => (ready = "unknown"));
+  });
+
+  function grow() {
+    if (!box) return;
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, 220)}px`;
+  }
+
+  function changed() {
+    grow();
+    clearTimeout(saveTimer);
+    const at = id;
+    const v = text;
+    saveTimer = setTimeout(() => api.saveDraft(at, v).catch(() => {}), 500);
+  }
+
+  async function send() {
+    const t = text.trim();
+    if (!t || busy) return;
+    if (ready === "missing" || ready === "logged_out") {
+      ui.say(ready === "missing" ? `${service} 를 먼저 설치해 주세요.` : `${service} 에 먼저 로그인해 주세요.`, true);
+      return;
+    }
+    const label = models.find((m) => m.value === model)?.label ?? "기본 모델";
+    const ok = await onsend(t, files, { service, model, label, effort });
+    if (ok) {
+      text = "";
+      files = [];
+      queueMicrotask(grow);
+    }
+  }
+
+  function key(e: KeyboardEvent) {
+    // 한글 조합 중 Enter 는 글자를 확정하는 키라 보내지 않는다(isComposing, 옛 웹뷰는 keyCode 229)
+    if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+    if (e.shiftKey) return;
+    e.preventDefault();
+    send();
+  }
+
+  async function attach() {
+    try {
+      const picked = await api.pickFiles();
+      add(picked);
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
+
+  export function add(paths: string[]) {
+    const next = [...files];
+    for (const p of paths) if (!next.includes(p)) next.push(p);
+    if (next.length > 10) ui.say("첨부는 10개까지 할 수 있어요.", true);
+    files = next.slice(0, 10);
+    api.setAttaching(id, files).catch(() => {});
+  }
+
+  function drop(p: string) {
+    files = files.filter((f) => f !== p);
+    api.setAttaching(id, files).catch(() => {});
+  }
+
+  const name = (p: string) => p.split(/[\\/]/).pop() ?? p;
+</script>
+
+{#if ready === "missing" || ready === "logged_out"}
+  <div class="notice" role="alert">
+    <b>{ready === "missing" ? `${service} 가 이 컴퓨터에 없어요.` : `${service} 에 로그인해 주세요.`}</b>
+    <span>
+      {#if ready === "missing"}설치 안내를 따라 설치한 뒤 Moru 를 다시 켜 주세요.{:else}터미널에서 <code>{info?.login}</code> 를 실행해 로그인한 뒤 다시 보내 주세요.{/if}
+    </span>
+    {#if info}<button class="link" type="button" onclick={() => api.openUrl(info.guide)}>설치·로그인 안내 열기</button>{/if}
+    <button class="link" type="button" onclick={() => api.readiness(service).then((r) => (ready = r))}>다시 확인</button>
+  </div>
+{/if}
+
+<div class="composer">
+  {#if files.length}
+    <div class="chips">
+      {#each files as f (f)}
+        <span class="chip" title={f}>{name(f)}<button type="button" aria-label="{name(f)} 첨부 빼기" onclick={() => drop(f)}>✕</button></span>
+      {/each}
+    </div>
+  {/if}
+  <textarea bind:this={box} bind:value={text} oninput={changed} onkeydown={key} rows="2"
+    placeholder="하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.&#10;Enter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요."
+    aria-label="요청 입력"></textarea>
+  <div class="row2">
+    <button class="clip" type="button" title="파일 첨부" aria-label="파일 첨부" onclick={attach}>＋</button>
+    <select aria-label="AI 서비스" value={service} onchange={(e) => { ui.setPref("service", e.currentTarget.value as ServiceId); ui.setPref("model", null); }}>
+      {#each ui.services as s}<option value={s.id}>{s.name}</option>{/each}
+    </select>
+    <select aria-label="모델" value={model ?? ""} onchange={(e) => ui.setPref("model", e.currentTarget.value || null)}>
+      {#each models as m}<option value={m.value ?? ""}>{m.label}</option>{/each}
+    </select>
+    <select aria-label="생각할 시간" value={effort} onchange={(e) => ui.setPref("effort", e.currentTarget.value)}>
+      {#each ui.efforts as f}<option value={f}>{f}</option>{/each}
+    </select>
+    {#if busy}
+      <button class="send stop" type="button" title="중지" aria-label="중지" onclick={onstop}>■</button>
+    {:else}
+      <button class="send" type="button" title="보내기 (Enter)" aria-label="보내기" disabled={!text.trim()} onclick={send}>↑</button>
+    {/if}
+  </div>
+</div>
+<div class="foot">보낸 내용과 첨부 파일은 고른 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.</div>
+
+<style>
+  .notice {
+    margin: 0 28px 8px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--r-lg);
+    background: var(--accent-soft); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: var(--fs-small);
+  }
+  .notice b { color: var(--accent-text); }
+  .notice code { font: var(--fs-tiny)/1.4 "SF Mono", Menlo, monospace; background: var(--surface); padding: 1px 5px; border-radius: var(--r-xs); }
+  .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
+  .composer { margin: 0 28px 6px; border: 1px solid var(--border); border-radius: var(--r-xl); padding: 10px 10px 10px 14px; background: var(--surface); }
+  .composer:focus-within { border-color: var(--border-strong); }
+  textarea {
+    width: 100%; min-height: 40px; resize: none; border: 0; outline: none; background: transparent;
+    color: var(--text-1); font: inherit; line-height: 1.55; padding: 0;
+  }
+  textarea::placeholder { color: var(--text-3); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 4px; max-width: 220px; padding: 3px 4px 3px 9px;
+    border: 1px solid var(--border); border-radius: var(--r-xl); font-size: var(--fs-small); background: var(--bg);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .chip button { border: 0; background: none; color: var(--text-3); cursor: pointer; font-size: var(--fs-tiny); }
+  .row2 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .clip {
+    width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border); display: grid; place-items: center;
+    color: var(--text-2); background: none; cursor: pointer;
+  }
+  .clip:hover { background: var(--surface-hover); }
+  select {
+    font: inherit; font-size: var(--fs-small); color: var(--text-2); padding: 5px 6px; border-radius: var(--r-md);
+    border: 1px solid transparent; background: transparent; cursor: pointer; max-width: 160px;
+  }
+  select:hover { background: var(--surface-hover); }
+  .send {
+    margin-left: auto; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--primary);
+    color: var(--text-on-primary); display: grid; place-items: center; font-weight: 700; cursor: pointer;
+  }
+  .send:disabled { background: var(--primary-disabled); cursor: default; }
+  .send.stop { font-size: var(--fs-tiny); }
+  .foot { text-align: center; color: var(--text-3); font-size: var(--fs-tiny); padding: 0 12px 10px; text-wrap: balance; }
+</style>

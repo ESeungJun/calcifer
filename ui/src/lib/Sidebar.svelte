@@ -1,0 +1,215 @@
+<script lang="ts">
+  // 왼쪽: 새 대화, 대화 검색, 폴더별 대화 묶음(상태 아이콘, #96), 아래쪽 설정.
+  // 설정 탭을 보면 이 패널 자체가 설정 메뉴로 바뀐다(#103 작업 중 요청).
+  import logo from "../assets/moru.svg";
+  import type { Row, Status } from "../app";
+  import StatusIcon from "./StatusIcon.svelte";
+  import Icon from "./Icon.svelte";
+  import { SETTINGS, SETTINGS_PAGES, ui } from "./store.svelte";
+
+  let query = $state("");
+  let folded = $state<Record<string, boolean>>({});
+  let menu = $state<string | null>(null);
+  let editing = $state<string | null>(null);
+  let editText = $state("");
+
+  // 묶음 머리에는 안에서 가장 급한 상태(확인 > 진행 > 실패 > 새 답)를 보인다
+  const ORDER: Status[] = ["waiting", "running", "queued", "failed", "unread"];
+  function worst(rows: Row[]): Status | "none" {
+    return ORDER.find((s) => rows.some((r) => r.status === s)) ?? "none";
+  }
+
+  const groups = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    const map = new Map<string, Row[]>();
+    for (const r of ui.rows) {
+      if (q && !r.title.toLowerCase().includes(q) && !r.folder_name.toLowerCase().includes(q)) continue;
+      if (!map.has(r.folder)) map.set(r.folder, []);
+      map.get(r.folder)!.push(r);
+    }
+    return [...map.entries()].map(([folder, rows]) => ({ folder, name: rows[0].folder_name, rows }));
+  });
+
+  function startRename(r: Row) {
+    menu = null;
+    editing = r.id;
+    editText = r.title;
+  }
+
+  async function finishRename(r: Row) {
+    if (editing !== r.id) return;
+    editing = null;
+    if (editText.trim() && editText.trim() !== r.title) {
+      const { api, errText } = await import("../app");
+      try {
+        await api.rename(r.id, editText.trim());
+        await ui.refresh();
+      } catch (e) {
+        ui.say(errText(e), true);
+      }
+    }
+  }
+
+  function keyRename(e: KeyboardEvent, r: Row) {
+    if (e.key === "Enter" && !e.isComposing) finishRename(r);
+    if (e.key === "Escape") editing = null;
+  }
+
+  function focus(node: HTMLInputElement) {
+    node.focus();
+    node.select();
+  }
+</script>
+
+<svelte:window onclick={() => (menu = null)} />
+
+<aside class="side">
+{#if ui.active === SETTINGS}
+  <button class="back" type="button" onclick={() => ui.leaveSettings()}>
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    대화로 돌아가기
+  </button>
+  <div class="stitle">설정</div>
+  <nav class="snav" aria-label="설정 메뉴">
+    {#each SETTINGS_PAGES as [key, label]}
+      <button type="button" class:on={ui.settingsPage === key} aria-current={ui.settingsPage === key ? "page" : undefined}
+        onclick={() => (ui.settingsPage = key)}><Icon name={key} />{label}</button>
+    {/each}
+  </nav>
+  <div class="side-bottom">
+    <div class="ver"><span data-testid="version">{ui.version ? `Moru ${ui.version}` : "Moru"}</span></div>
+  </div>
+{:else}
+  <div class="brand"><img class="logo" src={logo} alt="" />Moru</div>
+  <button class="btn new" type="button" onclick={() => ui.newChat()}>＋ 새 대화</button>
+  <input class="search" type="search" placeholder="대화 검색" bind:value={query} aria-label="대화 검색" />
+  <div class="section">폴더별 대화</div>
+  <nav class="chats" aria-label="대화 목록">
+    {#if !groups.length}
+      <p class="empty">{query ? "찾는 대화가 없어요." : "아직 대화가 없어요. ＋ 새 대화로 시작해 보세요."}</p>
+    {/if}
+    {#each groups as g (g.folder)}
+      <div class="group" title={g.folder}>
+        <button class="fold" type="button" onclick={() => (folded[g.folder] = !folded[g.folder])} aria-expanded={!folded[g.folder]}>
+          <span class="caret">{folded[g.folder] ? "▸" : "▾"}</span>
+          <StatusIcon status={worst(g.rows)} />
+          <span class="gname">{g.name}</span>
+          <span class="count">{g.rows.length}</span>
+        </button>
+        <button class="plus" type="button" title="이 폴더에서 새 대화" aria-label="{g.name} 폴더에서 새 대화" onclick={() => ui.startIn(g.folder)}>＋</button>
+      </div>
+      {#if !folded[g.folder]}
+        {#each g.rows as r (r.id)}
+          <div class="row" class:sel={ui.active === r.id} class:bold={r.status === "unread"}>
+            {#if editing === r.id}
+              <input class="edit" bind:value={editText} use:focus onblur={() => finishRename(r)} onkeydown={(e) => keyRename(e, r)} aria-label="대화 이름" />
+            {:else}
+              <button class="open" type="button" onclick={() => ui.open(r.id)} ondblclick={() => startRename(r)} title={r.title}>
+                <StatusIcon status={r.status === "idle" ? "none" : r.status} />
+                <span class="t">{r.title}</span>
+              </button>
+              <button class="more" type="button" aria-label="{r.title} 메뉴" onclick={(e) => { e.stopPropagation(); menu = menu === r.id ? null : r.id; }}>⋯</button>
+              {#if menu === r.id}
+                <div class="menu" role="menu">
+                  <button type="button" role="menuitem" onclick={() => startRename(r)}>이름 바꾸기</button>
+                  <button type="button" role="menuitem" class="danger" onclick={() => { menu = null; ui.remove(r.id); }}>목록에서 지우기</button>
+                </div>
+              {/if}
+            {/if}
+          </div>
+        {/each}
+      {/if}
+    {/each}
+  </nav>
+  <div class="side-bottom">
+    <div class="ver">
+      <span data-testid="version">{ui.version ? `Moru ${ui.version}` : "Moru"}</span>
+      <button class="btn ghost gear" type="button" onclick={() => ui.openSettings()}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        설정
+      </button>
+    </div>
+    {#if ui.update}
+      <button class="update" type="button" onclick={() => ui.openUpdate()}>새 버전 {ui.update.version} 받기</button>
+    {/if}
+  </div>
+{/if}
+</aside>
+
+<style>
+  .side {
+    width: 236px; flex: none; display: flex; flex-direction: column; min-height: 0;
+    padding: 16px 12px 12px; background: var(--sidebar); border-right: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 8px; padding: 0 6px 12px; font-weight: 700; font-size: var(--fs-window); }
+  .logo { width: 24px; height: 24px; }
+  .btn {
+    padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--r-md);
+    background: var(--surface); font-weight: 500; font-size: var(--fs-small); cursor: pointer; text-align: center;
+  }
+  .btn:hover { background: var(--surface-hover); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); text-align: left; }
+  .btn.ghost:hover { background: var(--surface-hover); }
+  .search {
+    margin: 8px 0 14px; border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 10px;
+    background: var(--surface); color: var(--text-1); font: inherit;
+  }
+  .section { font-size: var(--fs-small); color: var(--text-3); padding: 0 6px 6px; }
+  .chats { flex: 1; overflow-y: auto; min-height: 0; margin: 0 -4px; padding: 0 4px; }
+  .empty { color: var(--text-3); font-size: var(--fs-small); padding: 4px 6px; margin: 0; text-wrap: pretty; }
+  .group { display: flex; align-items: center; }
+  .fold {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 6px; border: 0; background: none;
+    font-weight: 600; cursor: pointer; border-radius: var(--r-md); text-align: left;
+  }
+  .fold:hover { background: var(--surface-hover); }
+  .caret { color: var(--text-3); width: 10px; font-size: var(--fs-tiny); }
+  .gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .count { color: var(--text-3); font-weight: 400; font-size: var(--fs-small); }
+  .plus { width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); cursor: pointer; border-radius: var(--r-sm); }
+  .plus:hover { background: var(--surface-hover); color: var(--text-1); }
+  .row { position: relative; display: flex; align-items: center; border-radius: var(--r-md); color: var(--text-2); }
+  .row:hover { background: var(--surface-hover); }
+  .row.sel { background: var(--surface-selected); color: var(--text-1); }
+  .row.bold .t { color: var(--text-1); font-weight: 600; }
+  .open {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 4px 7px 10px;
+    border: 0; background: none; color: inherit; cursor: pointer; text-align: left;
+  }
+  .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .more { width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); cursor: pointer; opacity: 0; border-radius: var(--r-sm); }
+  .row:hover .more, .row.sel .more, .more:focus-visible { opacity: 1; }
+  .menu {
+    position: absolute; right: 0; top: 100%; z-index: 10; display: flex; flex-direction: column; min-width: 140px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 4px;
+    box-shadow: 0 6px 20px color-mix(in srgb, var(--text-1) 18%, transparent);
+  }
+  .menu button { border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: var(--r-sm); cursor: pointer; }
+  .menu button:hover { background: var(--surface-hover); }
+  .menu .danger { color: var(--danger); }
+  .edit { flex: 1; margin: 3px 4px; padding: 4px 6px; font: inherit; border: 1px solid var(--focus); border-radius: var(--r-sm); background: var(--surface); color: var(--text-1); }
+  .back {
+    display: flex; align-items: center; gap: 6px; padding: 7px 8px; margin-bottom: 10px; border: 0; background: none;
+    color: var(--text-2); font-size: var(--fs-small); cursor: pointer; border-radius: var(--r-md); text-align: left;
+  }
+  .back:hover { background: var(--surface-hover); color: var(--text-1); }
+  .back svg { width: 14px; height: 14px; flex: none; }
+  .stitle { font-weight: 700; font-size: var(--fs-window); padding: 0 8px 10px; }
+  .snav { flex: 1; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; }
+  .snav button {
+    display: flex; align-items: center; gap: 10px; text-align: left; border: 0; background: none; padding: 8px 10px; border-radius: var(--r-md);
+    color: var(--text-2); cursor: pointer; font-size: var(--fs-body);
+  }
+  .snav button:hover { background: var(--surface-hover); }
+  .snav button.on { background: var(--surface-selected); color: var(--text-1); font-weight: 600; }
+  .snav button :global(.i) { color: var(--text-3); }
+  .snav button.on :global(.i) { color: var(--text-1); }
+  .side-bottom { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: 8px; }
+  .ver { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 0; color: var(--text-3); font-size: var(--fs-small); }
+  .gear { display: flex; align-items: center; gap: 6px; padding: 6px 8px; }
+  .gear svg { width: 14px; height: 14px; }
+  .update {
+    margin-top: 6px; padding: 7px 10px; border: 1px solid var(--accent); border-radius: var(--r-md);
+    background: var(--accent-soft); color: var(--accent-text); font-weight: 600; font-size: var(--fs-small); cursor: pointer;
+  }
+</style>

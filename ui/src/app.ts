@@ -1,8 +1,166 @@
-// 화면이 Rust 쪽 명령을 부르는 곳. 명령 이름은 src-tauri/src/lib.rs 와 맞춘다.
+// 화면이 Rust 쪽 명령을 부르는 곳. 명령 이름은 src-tauri/src/lib.rs·commands.rs 와 맞춘다.
 import { invoke } from "@tauri-apps/api/core";
 
 export type AppInfo = { version: string; data_dir: string | null };
+export type Status = "idle" | "running" | "waiting" | "queued" | "unread" | "failed";
+export type ServiceId = "Claude Code" | "Codex";
+export type Readiness = "ready" | "missing" | "logged_out" | "unknown";
 
+export type Row = { id: string; folder: string; folder_name: string; title: string; status: Status };
+export type Activity = { kind: string; detail: string };
+export type StageLog = {
+  stage: string;
+  seconds: number;
+  tokens: number;
+  cost: number;
+  items: Activity[];
+  denied: string[];
+  failed: boolean;
+};
+export type FileRef = { path: string; name: string; image: boolean; page: boolean };
+export type Change = { tag: "new" | "mod" | "del"; path: string };
+export type View = {
+  kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert";
+  title: string;
+  body: string;
+  html: string | null;
+  meta: string;
+  files: FileRef[];
+  log: StageLog | null;
+  head: string;
+  changes: Change[];
+  more: string;
+};
+export type Live = {
+  status: Status;
+  stage: string;
+  step: number;
+  steps: number;
+  activities: Activity[];
+  note: string;
+  plan: string[];
+  started: number;
+};
+export type Conversation = {
+  id: string;
+  folder: string;
+  folder_name: string;
+  folder_ok: boolean;
+  title: string;
+  draft: string;
+  attaching: string[];
+  messages: View[];
+  live: Live | null;
+  can_revert: boolean;
+  marks: [string[], string[]];
+};
+export type Choice = { label: string; value: string | null };
+export type ServiceInfo = { id: ServiceId; name: string; login: string; guide: string };
+export type Node = { name: string; rel: string; dir: boolean; depth: number };
+export type Changes = { added: string[]; modified: string[]; removed: string[] };
+export type Prefs = {
+  theme?: "system" | "light" | "dark";
+  service?: ServiceId;
+  model?: string | null;
+  effort?: string;
+  tabs?: string[];
+  extensions?: boolean;
+  files_open?: boolean;
+};
+export type Note = { text: string; at: string; by: "ai" | "me" };
+export type MemoryView = { on: boolean; items: Note[]; notice: string };
+export type Window = { name: string; used: number; resets_at: number | null };
+export type Limits = { service: string; at: number; windows: Window[] };
+export type UsageView = { today: number; week: number; week_cost: number; limits: Limits[] };
+export type Tool = { name: string; description: string; read_only: boolean };
+export type Slot = { place: string; key: string; label: string; path: boolean };
+export type LinkView = {
+  name: string; kind: string; summary: string; enabled: boolean; source: string; transport: string;
+  tools: Tool[]; read_tools: string[]; missing: Slot[]; values: string[]; unusual: boolean; program: string;
+};
+export type Outcome = { ok: boolean; tools: Tool[]; problem: string; detail: string };
+export type ExtItem = {
+  kind: "스킬" | "에이전트"; name: string; description: string; path: string; scope: "모든 폴더" | "이 폴더";
+  on: boolean; problems: string[]; linked: boolean;
+};
+export type Candidate = { rel: string; size: number; secret: boolean; why: "name" | "content" | null };
+export type Candidates = { files: Candidate[]; cut: boolean; partial: boolean };
+export type Update = { version: string; url: string };
+export type SendInput = {
+  id: string;
+  text: string;
+  service: ServiceId;
+  model: string | null;
+  model_label: string;
+  effort: string;
+  files: string[];
+  guide?: string;
+  readonly?: boolean;
+};
+
+export const api = {
+  appInfo: () => invoke<AppInfo>("app_info"),
+  list: () => invoke<Row[]>("list"),
+  conversation: (id: string) => invoke<Conversation>("conversation", { id }),
+  setOpen: (id: string | null) => invoke<void>("set_open", { id }),
+  pickFolder: () => invoke<string | null>("pick_folder"),
+  makeFolder: (name: string) => invoke<string>("make_folder", { name }),
+  create: (folder: string) => invoke<string>("create", { folder }),
+  rename: (id: string, title: string) => invoke<void>("rename", { id, title }),
+  remove: (id: string) => invoke<void>("remove", { id }),
+  saveDraft: (id: string, draft: string) => invoke<void>("save_draft", { id, draft }),
+  send: (input: SendInput) => invoke<void>("send", { input }),
+  stop: (id: string) => invoke<void>("stop", { id }),
+  confirm: (id: string, yes: boolean) => invoke<boolean>("confirm", { id, yes }),
+  revertPreview: (id: string) => invoke<Changes>("revert_preview", { id }),
+  revert: (id: string, only: string[] | null) => invoke<string>("revert", { id, only }),
+  readiness: (service: ServiceId) => invoke<Readiness>("readiness", { service }),
+  models: (service: ServiceId) => invoke<Choice[]>("models", { service }),
+  services: () => invoke<ServiceInfo[]>("services"),
+  efforts: () => invoke<string[]>("efforts"),
+  prefs: () => invoke<Prefs>("prefs"),
+  setPref: (key: keyof Prefs, value: unknown) => invoke<void>("set_pref", { key, value }),
+  tree: (id: string) => invoke<Node[]>("tree", { id }),
+  image: (id: string, path: string) => invoke<string | null>("image", { id, path }),
+  openFile: (id: string, path: string, sure = false) => invoke<void>("open_file", { id, path, sure }),
+  reveal: (id: string, path: string | null = null) => invoke<void>("reveal", { id, path }),
+  openUrl: (url: string) => invoke<void>("open_url", { url }),
+  exportChat: (id: string) => invoke<string | null>("export", { id }),
+  pickFiles: () => invoke<string[]>("pick_files"),
+  setAttaching: (id: string, files: string[]) => invoke<void>("set_attaching", { id, files }),
+  memory: () => invoke<MemoryView>("memory_get"),
+  memoryAdd: (text: string) => invoke<void>("memory_add", { text }),
+  memoryEdit: (index: number, text: string) => invoke<void>("memory_edit", { index, text }),
+  memoryRemove: (index: number) => invoke<void>("memory_remove", { index }),
+  memoryClear: () => invoke<void>("memory_clear"),
+  memoryTurn: (on: boolean) => invoke<void>("memory_turn", { on }),
+  usage: () => invoke<UsageView>("usage_get"),
+  usageRefresh: (service: ServiceId) => invoke<Limits[]>("usage_refresh", { service }),
+  links: () => invoke<LinkView[]>("links_get"),
+  linkAdd: (text: string) => invoke<string[]>("link_add", { text }),
+  linkImport: () => invoke<string[]>("link_import"),
+  linkRemove: (name: string) => invoke<void>("link_remove", { name }),
+  linkEnable: (name: string, on: boolean) => invoke<void>("link_enable", { name, on }),
+  linkFill: (name: string, place: string, key: string, value: string) =>
+    invoke<void>("link_fill", { name, place, key, value }),
+  linkProbe: (name: string) => invoke<Outcome>("link_probe", { name }),
+  extList: (folder: string | null) => invoke<{ items: ExtItem[]; unread: string[] }>("ext_list", { folder }),
+  extToggle: (folder: string | null, path: string) => invoke<void>("ext_toggle", { folder, path }),
+  extTrash: (folder: string | null, path: string) => invoke<void>("ext_trash", { folder, path }),
+  extCheckup: (folder: string | null) => invoke<string>("ext_checkup", { folder }),
+  shareList: (id: string) => invoke<Candidates>("share_list", { id }),
+  shareZip: (id: string, rels: string[]) => invoke<string | null>("share_zip", { id, rels }),
+  updateCheck: () => invoke<Update | null>("update_check"),
+};
+
+/** 예전 이름(P0 시험·다른 곳에서 씀) */
 export function appInfo(): Promise<AppInfo> {
-  return invoke<AppInfo>("app_info");
+  return api.appInfo();
+}
+
+/** 오류를 화면에 보일 글로 */
+export function errText(e: unknown): string {
+  if (typeof e === "string") return e;
+  if (e instanceof Error) return e.message;
+  return "알 수 없는 오류가 났어요.";
 }

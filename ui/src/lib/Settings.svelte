@@ -1,0 +1,564 @@
+<script lang="ts">
+  // 창 안 설정 페이지(#99). 메뉴는 왼쪽 패널(Sidebar)이 설정 메뉴로 바뀌어 보여 준다.
+  import {
+    api, errText, type Choice, type ExtItem, type LinkView, type MemoryView, type Readiness, type ServiceId, type UsageView,
+  } from "../app";
+  import Icon from "./Icon.svelte";
+  import ServiceIcon from "./ServiceIcon.svelte";
+  import Switch from "./Switch.svelte";
+  import { SETTINGS_PAGES, ui } from "./store.svelte";
+
+  const title = $derived(SETTINGS_PAGES.find(([k]) => k === ui.settingsPage)?.[1] ?? "설정");
+  const LEAD: Record<string, string> = {
+    general: "AI 서비스 연결 상태와 새 요청의 기본값을 정해요.",
+    screen: "Moru 의 모양을 정해요.",
+    usage: "서비스별 요금제 사용량이에요. AI 가 답할 때 함께 알려 주는 값이에요.",
+    memory: "답의 말투·형식을 맞추려고 기억하는 취향이에요. 개인정보·비밀값은 기억하지 않고, 이 컴퓨터에만 저장돼요.",
+    links: "노션·구글 드라이브 같은 바깥 서비스를 AI 가 쓰게 연결해요. 열쇠 값은 이 컴퓨터에만 저장되고 화면에는 가려서 보여요.",
+    extensions: "스킬은 반복하는 작업 방법, 에이전트는 일을 나눠 맡는 도우미예요. 대화에서 \"이런 일을 자주 해요\"라고 적으면 AI 가 알맞은 것을 추천해 이 폴더에 만들어 줘요.",
+    about: "버전과 기록 폴더, 단축키예요.",
+  };
+  const svcKey = (id: ServiceId) => (id === "Codex" ? "codex" : "claude");
+  let models = $state<Choice[]>([{ label: "기본 모델", value: null }]);
+  let ready = $state<Record<string, Readiness | "checking">>({});
+  let dataDir = $state<string | null>(null);
+  let checking = $state(false);
+  let refreshing = $state<string | null>(null);
+
+  async function refresh(id: ServiceId) {
+    refreshing = id;
+    try {
+      const limits = await api.usageRefresh(id);
+      usage = usage ? { ...usage, limits } : { today: 0, week: 0, week_cost: 0, limits };
+    } catch (e) {
+      ui.say(errText(e), true);
+    } finally {
+      refreshing = null;
+    }
+  }
+
+  // 지금 보는 대화의 폴더(스킬·에이전트 '이 폴더' 칸에 쓴다)
+  const folder = $derived(ui.rows.find((r) => r.id === ui.lastChat)?.folder ?? null);
+
+  let usage = $state<UsageView | null>(null);
+  let memory = $state<MemoryView | null>(null);
+  let memText = $state("");
+  let editing = $state<number | null>(null);
+  let editText = $state("");
+  let links = $state<LinkView[]>([]);
+  let linkText = $state("");
+  let probing = $state<string | null>(null);
+  let fills = $state<Record<string, string>>({});
+  let ext = $state<{ items: ExtItem[]; unread: string[] } | null>(null);
+  let now = $state(Date.now() / 1000);
+
+  $effect(() => {
+    api.models(ui.prefs.service ?? "Claude Code").then((m) => (models = m)).catch(() => {});
+  });
+
+  function recheck() {
+    for (const sv of ui.services) {
+      ready[sv.id] = "checking";
+      api.readiness(sv.id).then((r) => (ready[sv.id] = r)).catch(() => (ready[sv.id] = "unknown"));
+    }
+  }
+
+  async function checkUpdate() {
+    checking = true;
+    try {
+      ui.update = await api.updateCheck();
+      ui.say(ui.update ? `새 버전 ${ui.update.version} 이 있어요.` : "지금 쓰는 버전이 가장 새 버전이에요.");
+    } catch (e) {
+      ui.say(errText(e), true);
+    } finally {
+      checking = false;
+    }
+  }
+
+  const READY: Record<string, [string, "ok" | "bad" | "plain"]> = {
+    ready: ["쓸 수 있음", "ok"], missing: ["설치 안 됨", "bad"], logged_out: ["로그인 필요", "bad"],
+    unknown: ["확인 못 함", "plain"], checking: ["확인하는 중", "plain"],
+  };
+
+  $effect(() => {
+    const p = ui.settingsPage;
+    if (p === "general") recheck();
+    if (p === "about") api.appInfo().then((i) => (dataDir = i?.data_dir ?? null)).catch(() => {});
+    if (p === "usage") recheck();
+    if (p === "usage") api.usage().then((u) => (usage = u)).catch(() => {});
+    if (p === "memory") loadMemory();
+    if (p === "links") loadLinks();
+    if (p === "extensions") loadExt();
+  });
+
+  $effect(() => {
+    const t = setInterval(() => (now = Date.now() / 1000), 30_000);
+    return () => clearInterval(t);
+  });
+
+  async function act(f: () => Promise<unknown>, done?: string) {
+    try {
+      await f();
+      if (done) ui.say(done);
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
+
+  const loadMemory = () => api.memory().then((m) => (memory = m)).catch(() => {});
+  const loadLinks = () => api.links().then((l) => (links = l)).catch(() => {});
+  const loadExt = () => api.extList(folder).then((x) => (ext = x)).catch(() => {});
+
+  function left(at: number | null) {
+    if (!at) return "";
+    const s = Math.max(0, Math.round(at - now));
+    const d = Math.floor(s / 86400);
+    const h = Math.floor((s % 86400) / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (d) return `${d}일 ${h}시간 후 초기화`;
+    if (h) return `${h}시간 ${m}분 후 초기화`;
+    return `${m}분 후 초기화`;
+  }
+
+  function ago(at: number) {
+    const s = Math.max(0, Math.round(now - at));
+    if (s < 60) return "방금";
+    if (s < 3600) return `${Math.floor(s / 60)}분 전`;
+    if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
+    return `${Math.floor(s / 86400)}일 전`;
+  }
+
+
+  async function addMemory() {
+    const t = memText.trim();
+    if (!t) return;
+    await act(async () => {
+      await api.memoryAdd(t);
+      memText = "";
+      await loadMemory();
+    });
+  }
+
+  async function saveEdit(i: number) {
+    await act(async () => {
+      await api.memoryEdit(i, editText);
+      editing = null;
+      await loadMemory();
+    });
+  }
+
+  async function addLink() {
+    await act(async () => {
+      const names = await api.linkAdd(linkText);
+      linkText = "";
+      await loadLinks();
+      ui.say(`연결을 더했어요: ${names.join(", ")}. '연결 확인'으로 켜지는지 봐 주세요.`);
+    });
+  }
+
+  async function importLinks() {
+    await act(async () => {
+      const names = await api.linkImport();
+      await loadLinks();
+      ui.say(names.length ? `Claude Code 에서 가져왔어요: ${names.join(", ")}` : "새로 가져올 연결이 없어요.");
+    });
+  }
+
+  async function probe(l: LinkView) {
+    if (l.unusual && !(await ui.ask(`'${l.program}' 프로그램을 이 컴퓨터에서 실행해 연결을 확인해요. 믿을 수 있는 설정일 때만 진행해 주세요.`, "실행해서 확인", "그만두기"))) return;
+    probing = l.name;
+    try {
+      const out = await api.linkProbe(l.name);
+      if (out.ok) ui.say(`연결됐어요. 도구 ${out.tools.length}개를 쓸 수 있어요.`);
+      else ui.say(out.problem || "연결하지 못했어요.", true);
+      await loadLinks();
+    } catch (e) {
+      ui.say(errText(e), true);
+    } finally {
+      probing = null;
+    }
+  }
+
+  async function fill(l: LinkView, place: string, key: string) {
+    const k = `${l.name}/${place}/${key}`;
+    await act(async () => {
+      await api.linkFill(l.name, place, key, fills[k] ?? "");
+      fills[k] = "";
+      await loadLinks();
+    }, "저장했어요.");
+  }
+
+  async function checkup() {
+    const id = ui.lastChat;
+    if (!id) return ui.say("점검 결과를 받을 대화를 먼저 열어 주세요.", true);
+    await act(async () => {
+      const guide = await api.extCheckup(folder);
+      await api.send({ id, text: "스킬·에이전트를 점검해 주세요.", service: ui.prefs.service ?? "Claude Code", model: ui.prefs.model ?? null, model_label: "기본 모델", effort: ui.prefs.effort ?? "자동", files: [], guide, readonly: true });
+      ui.select(id);
+    });
+  }
+</script>
+
+<div class="settings">
+  <section class="body">
+    <header class="top">
+      <h2>{title}</h2>
+      <p>{LEAD[ui.settingsPage] ?? ""}</p>
+    </header>
+
+    {#if ui.settingsPage === "general"}
+      <div class="sec">
+        <div class="st"><h3>AI 서비스</h3><p>Moru 는 이 컴퓨터에 설치한 AI 프로그램으로 일해요.</p></div>
+        <button class="btn" type="button" onclick={recheck}><Icon name="refresh" />다시 확인</button>
+      </div>
+      <div class="card">
+        {#each ui.services as sv (sv.id)}
+          {@const st = READY[ready[sv.id] ?? "checking"]}
+          <div class="r">
+            <ServiceIcon kind={svcKey(sv.id)} size={32} />
+            <div class="txt">
+              <div class="name">{sv.name}<span class="pill {st[1]}">{#if st[1] === "ok"}<Icon name="check" size={12} />{/if}{st[0]}</span></div>
+              <div class="sub">
+                {#if ready[sv.id] === "logged_out"}터미널에서 <code>{sv.login}</code> 를 실행해 로그인해 주세요.
+                {:else if ready[sv.id] === "missing"}설치하면 이 서비스로도 일할 수 있어요.
+                {:else}요금제 로그인으로 써요.{/if}
+              </div>
+            </div>
+            {#if ready[sv.id] === "missing" || ready[sv.id] === "logged_out"}
+              <button class="btn" type="button" onclick={() => api.openUrl(sv.guide)}><Icon name="external" />안내 열기</button>
+            {/if}
+          </div>
+        {:else}
+          <div class="empty">AI 서비스 목록을 불러오지 못했어요. '다시 확인'을 눌러 주세요.</div>
+        {/each}
+      </div>
+
+      <div class="sec"><div class="st"><h3>새 요청의 기본값</h3><p>입력창 아래에서 요청마다 바꿀 수도 있어요.</p></div></div>
+      <div class="card">
+        <div class="r">
+          <div class="txt"><div class="name">AI 서비스</div></div>
+          <select aria-label="기본 AI 서비스" value={ui.prefs.service ?? "Claude Code"}
+            onchange={(e) => { ui.setPref("service", e.currentTarget.value as ServiceId); ui.setPref("model", null); }}>
+            {#each ui.services as sv}<option value={sv.id}>{sv.name}</option>{/each}
+          </select>
+        </div>
+        <div class="r">
+          <div class="txt"><div class="name">모델</div></div>
+          <select aria-label="기본 모델" value={ui.prefs.model ?? ""} onchange={(e) => ui.setPref("model", e.currentTarget.value || null)}>
+            {#each models as m}<option value={m.value ?? ""}>{m.label}</option>{/each}
+          </select>
+        </div>
+        <div class="r">
+          <div class="txt"><div class="name">생각할 시간</div><div class="sub">길수록 답이 꼼꼼하지만 느리고 사용량이 늘어요.</div></div>
+          <select aria-label="기본 생각할 시간" value={ui.prefs.effort ?? "자동"} onchange={(e) => ui.setPref("effort", e.currentTarget.value)}>
+            {#each ui.efforts as f}<option value={f}>{f}</option>{/each}
+          </select>
+        </div>
+      </div>
+
+      <div class="sec"><div class="st"><h3>스킬·에이전트</h3></div></div>
+      <div class="card">
+        <div class="r">
+          <div class="txt">
+            <div class="name">스킬·에이전트 쓰기</div>
+            <div class="sub">컴퓨터와 폴더에 있는 스킬·에이전트를 AI 가 써요. 훅은 꺼 두고, 파일을 바꾸는 단계에서만 쓰기 도구를 줘요.</div>
+          </div>
+          <Switch label="스킬·에이전트 쓰기" checked={ui.prefs.extensions ?? true} onchange={(v) => ui.setPref("extensions", v)} />
+        </div>
+      </div>
+
+    {:else if ui.settingsPage === "screen"}
+      <div class="card">
+        <div class="r">
+          <span class="ibox"><Icon name="brush" size={18} /></span>
+          <div class="txt"><div class="name">테마</div><div class="sub">밝게·어둡게 중 고르거나 컴퓨터 설정을 따라가요.</div></div>
+          <div class="seg" role="radiogroup" aria-label="테마">
+            {#each [["system", "컴퓨터 설정"], ["light", "밝게"], ["dark", "어둡게"]] as [v, l]}
+              <button type="button" role="radio" aria-checked={(ui.prefs.theme ?? "system") === v} class:on={(ui.prefs.theme ?? "system") === v}
+                onclick={() => ui.setPref("theme", v as "system" | "light" | "dark")}>{l}</button>
+            {/each}
+          </div>
+        </div>
+        <div class="r">
+          <span class="ibox"><Icon name="panel" size={18} /></span>
+          <div class="txt"><div class="name">파일 패널 열어 두기</div><div class="sub">대화 오른쪽에 폴더의 파일과 바뀐 파일을 보여요. 창이 좁으면 저절로 접혀요.</div></div>
+          <Switch label="파일 패널 열어 두기" checked={ui.prefs.files_open ?? true} onchange={(v) => ui.setPref("files_open", v)} />
+        </div>
+      </div>
+
+    {:else if ui.settingsPage === "usage"}
+      {#each ui.services as sv (sv.id)}
+        {@const lim = usage?.limits.find((l) => l.service === svcKey(sv.id))}
+        <div class="sec">
+          <div class="st">
+            <h3 class="withicon"><ServiceIcon kind={svcKey(sv.id)} size={22} />{sv.name}</h3>
+            <p>
+              {#if lim}{ago(lim.at)}에 받은 값이에요.
+              {:else if ready[sv.id] === "missing"}설치되어 있지 않아요.
+              {:else if ready[sv.id] === "logged_out"}로그인하면 사용량을 받을 수 있어요.
+              {:else}아직 받은 값이 없어요. 이 서비스로 한 번 요청하거나 새로 받아 주세요.{/if}
+            </p>
+          </div>
+          <button class="btn" type="button" disabled={refreshing === sv.id || ready[sv.id] !== "ready"} onclick={() => refresh(sv.id)}>
+            <Icon name="refresh" />{refreshing === sv.id ? "받는 중" : "새로 받기"}
+          </button>
+        </div>
+        <div class="card">
+          {#each lim?.windows ?? [] as w (w.name)}
+            <div class="r">
+              <div class="txt"><div class="name">{w.name}</div>{#if w.resets_at}<div class="sub">{left(w.resets_at)}</div>{/if}</div>
+              <div class="meter">
+                <div class="bar" role="meter" aria-label="{sv.name} {w.name} 사용" aria-valuenow={Math.round(w.used)} aria-valuemin="0" aria-valuemax="100">
+                  <i style="width:{Math.min(100, w.used)}%" class:warn={w.used >= 80}></i>
+                </div>
+                <b>{Math.round(w.used)}%</b>
+              </div>
+            </div>
+          {:else}
+            <div class="empty">{ready[sv.id] === "ready" ? "'새로 받기'는 가장 작은 모델로 짧은 요청을 한 번 보내 값을 받아요." : "이 서비스를 쓸 수 있게 되면 여기에 사용량이 보여요."}</div>
+          {/each}
+        </div>
+      {/each}
+
+    {:else if ui.settingsPage === "memory"}
+      {#if memory}
+        {#if memory.notice}<div class="notice">{memory.notice}</div>{/if}
+        <div class="card">
+          <div class="r">
+            <span class="ibox"><Icon name="memory" size={18} /></span>
+            <div class="txt"><div class="name">취향 기억하기</div><div class="sub">끄면 기억한 것을 AI 에 보내지 않고 새로 기억하지도 않아요.</div></div>
+            <Switch label="취향 기억하기" checked={memory.on} onchange={(v) => act(async () => { await api.memoryTurn(v); await loadMemory(); })} />
+          </div>
+        </div>
+        <div class="sec">
+          <div class="st"><h3>기억한 취향 <span class="count">{memory.items.length}</span></h3></div>
+          {#if memory.items.length}
+            <button class="btn ghost" type="button" onclick={async () => { if (await ui.ask("기억한 취향을 모두 지울까요? 되돌릴 수 없어요.", "모두 지우기", "그만두기")) act(async () => { await api.memoryClear(); await loadMemory(); }); }}>모두 지우기</button>
+          {/if}
+        </div>
+        <div class="card">
+          <form class="r add" onsubmit={(e) => { e.preventDefault(); addMemory(); }}>
+            <input bind:value={memText} placeholder="예: 답은 표보다 목록으로 짧게" aria-label="기억할 취향" maxlength="200" />
+            <button class="btn" type="submit" disabled={!memText.trim()}><Icon name="plus" />더하기</button>
+          </form>
+          {#each memory.items as it, i (it.at + it.text)}
+            <div class="r">
+              {#if editing === i}
+                <input class="grow" bind:value={editText} aria-label="기억 고치기" onkeydown={(e) => e.key === "Enter" && saveEdit(i)} />
+                <button class="btn" type="button" onclick={() => saveEdit(i)}>저장</button>
+                <button class="btn ghost" type="button" onclick={() => (editing = null)}>취소</button>
+              {:else}
+                <div class="txt"><div class="name plain">{it.text}</div><div class="sub">{it.by === "me" ? "직접 적음" : "대화에서 기억함"}</div></div>
+                <button class="ib" type="button" aria-label="고치기" title="고치기" onclick={() => { editing = i; editText = it.text; }}><Icon name="edit" /></button>
+                <button class="ib danger" type="button" aria-label="지우기" title="지우기" onclick={() => act(async () => { await api.memoryRemove(i); await loadMemory(); })}><Icon name="trash" /></button>
+              {/if}
+            </div>
+          {:else}
+            <div class="empty">아직 기억한 취향이 없어요.</div>
+          {/each}
+        </div>
+      {/if}
+
+    {:else if ui.settingsPage === "links"}
+      <div class="sec">
+        <div class="st"><h3>연결 더하기</h3><p>서비스 안내에 있는 연결 설정(JSON)이나 명령 줄을 그대로 붙여 넣어 주세요.</p></div>
+        <button class="btn" type="button" onclick={importLinks}><Icon name="download" />Claude Code 에서 가져오기</button>
+      </div>
+      <div class="card pad">
+        <textarea bind:value={linkText} rows="3" placeholder={'{"mcpServers": { … }}'} aria-label="연결 설정"></textarea>
+        <div class="end"><button class="btn primary" type="button" disabled={!linkText.trim()} onclick={addLink}><Icon name="plus" />연결 더하기</button></div>
+      </div>
+      <div class="sec"><div class="st"><h3>연결한 도구 <span class="count">{links.length}</span></h3><p>바꾼 연결은 새 요청부터 써요.</p></div></div>
+      <div class="card">
+        {#each links as l (l.name)}
+          <div class="r top" class:off={!l.enabled}>
+            <span class="ibox"><Icon name={l.kind === "http" ? "globe" : "terminal"} size={18} /></span>
+            <div class="txt">
+              <div class="name">
+                {l.name}
+                {#if l.missing.length}<span class="pill bad">채울 칸 있음</span>
+                {:else if l.tools.length}<span class="pill ok"><Icon name="check" size={12} />도구 {l.tools.length}개</span>
+                {:else}<span class="pill plain">확인 전</span>{/if}
+              </div>
+              <code class="mono">{l.summary}</code>
+              {#each l.missing as m}
+                {@const k = `${l.name}/${m.place}/${m.key}`}
+                <form class="fill" onsubmit={(e) => { e.preventDefault(); fill(l, m.place, m.key); }}>
+                  <Icon name="key" />
+                  <input type={m.path ? "text" : "password"} bind:value={fills[k]} placeholder={m.label} aria-label={m.label} autocomplete="off" />
+                  <button class="btn" type="submit" disabled={!fills[k]?.trim()}>저장</button>
+                </form>
+              {/each}
+            </div>
+            <div class="acts">
+            <button class="btn" type="button" disabled={probing === l.name || l.missing.length > 0} onclick={() => probe(l)}>
+              <Icon name="refresh" />{probing === l.name ? "확인하는 중" : "연결 확인"}
+            </button>
+            <Switch label="{l.name} 켜기" checked={l.enabled} onchange={(v) => act(async () => { await api.linkEnable(l.name, v); await loadLinks(); })} />
+            <button class="ib danger" type="button" aria-label="{l.name} 지우기" title="지우기" onclick={async () => { if (await ui.ask(`'${l.name}' 연결을 지울까요?`, "지우기", "그만두기")) act(async () => { await api.linkRemove(l.name); await loadLinks(); }); }}><Icon name="trash" /></button>
+            </div>
+          </div>
+        {:else}
+          <div class="empty">아직 연결한 도구가 없어요.</div>
+        {/each}
+      </div>
+
+    {:else if ui.settingsPage === "extensions"}
+      {#if !(ui.prefs.extensions ?? true)}
+        <div class="notice">지금은 꺼져 있어요. '일반'에서 '스킬·에이전트 쓰기'를 켜야 AI 가 써요.</div>
+      {/if}
+      {#if ext?.unread.length}<div class="notice">읽지 못한 폴더가 있어요: {ext.unread.join(", ")}</div>{/if}
+      <div class="sec">
+        <div class="st"><h3>찾은 스킬·에이전트 <span class="count">{ext?.items.length ?? 0}</span></h3><p>컴퓨터 전체와 지금 보는 대화의 폴더에서 찾았어요.</p></div>
+        <button class="btn" type="button" onclick={checkup}><Icon name="extensions" />대화에서 점검받기</button>
+      </div>
+      <div class="card">
+        {#each ext?.items ?? [] as it (it.path)}
+          <div class="r top" class:off={!it.on}>
+            <span class="ibox"><Icon name={it.kind === "에이전트" ? "bot" : "extensions"} size={18} /></span>
+            <div class="txt">
+              <div class="name">{it.name}<span class="pill plain">{it.kind}</span><span class="pill plain">{it.scope}</span></div>
+              <div class="sub">{it.description || "설명이 없어요. 언제 쓰는지 적어 두면 AI 가 더 잘 골라요."}</div>
+              {#each it.problems as p}<div class="sub warn"><Icon name="warn" size={13} />{p}</div>{/each}
+            </div>
+            <div class="acts">
+            {#if !it.linked}
+              <Switch label="{it.name} 켜기" checked={it.on} onchange={() => act(async () => { await api.extToggle(folder, it.path); await loadExt(); })} />
+              <button class="ib danger" type="button" aria-label="{it.name} 휴지통으로" title="휴지통으로" onclick={async () => { if (await ui.ask(`'${it.name}' 을 휴지통으로 옮길까요?`, "휴지통으로", "그만두기")) act(async () => { await api.extTrash(folder, it.path); await loadExt(); }); }}><Icon name="trash" /></button>
+            {:else}
+              <span class="pill plain">링크라 바꾸지 않아요</span>
+            {/if}
+            </div>
+          </div>
+        {:else}
+          <div class="empty">찾은 스킬·에이전트가 없어요.</div>
+        {/each}
+      </div>
+
+    {:else if ui.settingsPage === "about"}
+      <div class="card">
+        <div class="r">
+          <span class="ibox"><Icon name="about" size={18} /></span>
+          <div class="txt">
+            <div class="name">Moru {ui.version}{#if !ui.update}<span class="pill ok"><Icon name="check" size={12} />최신</span>{/if}</div>
+            <div class="sub">{ui.update ? `새 버전 ${ui.update.version} 이 나왔어요.` : "새 버전은 하루에 한 번 확인해요."}</div>
+          </div>
+          {#if ui.update}
+            <button class="btn primary" type="button" onclick={() => ui.openUpdate()}><Icon name="download" />새 버전 받기</button>
+          {:else}
+            <button class="btn" type="button" disabled={checking} onclick={checkUpdate}><Icon name="refresh" />{checking ? "확인하는 중" : "지금 확인"}</button>
+          {/if}
+        </div>
+        <div class="r">
+          <span class="ibox"><Icon name="folder" size={18} /></span>
+          <div class="txt"><div class="name">기록 폴더</div><div class="sub">대화 기록·기억·연결 설정은 이 컴퓨터의 이 폴더에만 저장돼요.</div><code class="mono">{dataDir ?? ""}</code></div>
+        </div>
+      </div>
+      <div class="sec"><div class="st"><h3>단축키</h3></div></div>
+      <div class="card">
+        {#each [["보내기", ["Enter"]], ["줄 바꾸기", ["Shift", "Enter"]], ["새 대화", ["⌘", "N"]], ["탭 닫기", ["⌘", "W"]], ["설정 열기", ["⌘", ","]]] as [what, keys]}
+          <div class="r slim"><div class="txt"><div class="name plain">{what}</div></div><span class="keys">{#each keys as k}<kbd>{k}</kbd>{/each}</span></div>
+        {/each}
+      </div>
+    {/if}
+  </section>
+</div>
+
+<style>
+  .settings { flex: 1; display: flex; min-height: 0; overflow-y: auto; }
+  .body { flex: 1; padding: 36px 44px 56px; max-width: 820px; display: flex; flex-direction: column; gap: 12px; word-break: keep-all; }
+  .top { margin-bottom: 14px; }
+  .top h2 { margin: 0; font-size: var(--fs-title); font-weight: 700; }
+  .top p { margin: 6px 0 0; color: var(--text-2); text-wrap: pretty; }
+
+  .sec { display: flex; align-items: flex-end; gap: 16px; margin-top: 18px; flex-wrap: wrap; }
+  .sec:first-of-type { margin-top: 0; }
+  .st { flex: 1 1 280px; min-width: 0; }
+  .st h3 { margin: 0; font-size: var(--fs-section); font-weight: 650; display: flex; align-items: center; gap: 8px; }
+  .st p { margin: 3px 0 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
+  .count { font-size: var(--fs-tiny); font-weight: 600; color: var(--text-2); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
+
+  .card { border: 1px solid var(--border); border-radius: var(--r-xl); background: var(--surface); padding: 0 20px; }
+  .card.pad { padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+  .r { display: flex; align-items: center; gap: 14px; padding: 16px 0; min-height: 40px; }
+  .r + .r, .r + .empty, form.r + .r { border-top: 1px solid var(--border); }
+  .r.top { align-items: flex-start; }
+  .acts { flex: none; display: flex; align-items: center; gap: 10px; min-height: 36px; }
+  .r.slim { padding: 11px 0; }
+  .r.off .txt, .r.off .ibox { opacity: .55; }
+  .txt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .name { font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+  .name.plain { font-weight: 400; }
+  .sub { color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+  .sub.warn { color: var(--danger); }
+  .sub code, .mono { font: var(--fs-tiny)/1.5 "SF Mono", Menlo, monospace; color: var(--text-2); overflow-wrap: anywhere; word-break: break-all; }
+  .ibox {
+    flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--r-md);
+    border: 1px solid var(--border); background: var(--bg); color: var(--text-2);
+  }
+  .withicon { gap: 10px; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-tiny); font-weight: 600; line-height: 1;
+    padding: 4px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); background: var(--bg); white-space: nowrap;
+  }
+  .pill.ok { color: var(--success); background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 30%, transparent); }
+  .pill.bad { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+
+  .meter { flex: none; display: flex; align-items: center; gap: 12px; }
+  .meter b { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+  .bar { width: 160px; height: 6px; border-radius: 3px; background: var(--surface-hover); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+  .bar i.warn { background: var(--danger); }
+
+  .empty { color: var(--text-3); padding: 18px 0; font-size: var(--fs-small); text-wrap: pretty; }
+  .notice { padding: 12px 16px; border: 1px solid var(--accent); border-radius: var(--r-lg); background: var(--accent-soft); font-size: var(--fs-small); }
+
+  select {
+    flex: none; font: inherit; font-size: var(--fs-small); color: var(--text-1); padding: 7px 10px; min-width: 180px;
+    border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); cursor: pointer;
+  }
+  input, textarea {
+    font: inherit; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-md);
+    background: var(--surface); color: var(--text-1); min-width: 0;
+  }
+  textarea { resize: vertical; font: var(--fs-small)/1.5 "SF Mono", Menlo, monospace; }
+  .add input, .r .grow { flex: 1 1 auto; }
+  .fill { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--text-3); }
+  .fill input { flex: 1 1 auto; }
+  .end { display: flex; justify-content: flex-end; }
+
+  .seg { flex: none; display: flex; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+  .seg button { border: 0; background: none; padding: 7px 12px; cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.on { background: var(--primary); color: var(--text-on-primary); }
+
+  .btn {
+    flex: none; display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: var(--fs-small); color: var(--text-1);
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 7px 12px; cursor: pointer; white-space: nowrap;
+  }
+  .btn:hover { background: var(--surface-hover); }
+  .btn.ghost { border-color: transparent; color: var(--text-2); }
+  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
+  .btn.primary:hover { background: var(--primary-hover); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .ib {
+    flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: var(--r-md);
+    background: none; color: var(--text-3); cursor: pointer;
+  }
+  .ib:hover { background: var(--surface-hover); color: var(--text-1); }
+  .ib.danger:hover { color: var(--danger); }
+  .btn:focus-visible, .ib:focus-visible, .seg button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--focus); outline-offset: 2px;
+  }
+  .keys { display: inline-flex; gap: 4px; }
+  kbd {
+    font: var(--fs-tiny)/1 "SF Mono", Menlo, monospace; min-width: 22px; text-align: center; padding: 5px 7px;
+    border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: var(--r-sm); background: var(--bg); color: var(--text-2);
+  }
+  @media (max-width: 720px) {
+    .body { padding: 24px 20px 40px; }
+    .r { flex-wrap: wrap; }
+    .bar { width: 110px; }
+  }
+</style>

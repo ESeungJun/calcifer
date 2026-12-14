@@ -11,7 +11,8 @@ import { scenes, defaults, dataFor } from "./scenes.mjs";
 const args = process.argv.slice(2);
 const outAt = args.indexOf("--out");
 const out = outAt >= 0 ? args[outAt + 1] : join(".work/shots", new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-"));
-const pick = args.find((a, i) => !a.startsWith("--") && i !== outAt + 1);
+// --out 다음 칸(폴더)은 장면 이름으로 보지 않는다
+const pick = args.find((a, i) => !a.startsWith("--") && !(outAt >= 0 && i === outAt + 1));
 const sizes = [
   [890, 600],
   [1280, 800],

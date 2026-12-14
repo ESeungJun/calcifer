@@ -29,6 +29,7 @@ pub struct SetupState {
     /// 끝난 뒤 문구
     pub message: String,
     pub failed: bool,
+    pub cancelled: bool,
     /// '자세히'에 접어 둘 원문
     pub detail: Option<String>,
     /// 로그인 창 주소(다시 열기)
@@ -38,6 +39,10 @@ pub struct SetupState {
     pub code_wrong: bool,
     /// 이번 일이 시작된 시각(초). 오래 걸리면 화면이 안내를 더한다
     pub started: u64,
+    /// 문구가 나온 일(install·login). 화면은 지금 준비 상태와 맞을 때만 문구를 보인다
+    pub job: &'static str,
+    /// 갱신 순번. 이벤트가 늦게 도착하면 화면이 오래된 것을 버린다
+    pub seq: u64,
 }
 
 #[derive(Default)]
@@ -48,7 +53,10 @@ struct Entry {
 }
 
 #[derive(Default)]
-pub struct Setups(Mutex<HashMap<ServiceId, Entry>>);
+pub struct Setups(
+    Mutex<HashMap<ServiceId, Entry>>,
+    std::sync::atomic::AtomicU64,
+);
 
 #[derive(Clone, Serialize)]
 struct SetupMsg {
@@ -70,6 +78,7 @@ fn update(app: &AppHandle, service: ServiceId, f: impl FnOnce(&mut Entry)) {
         let Ok(mut map) = setups.0.lock() else { return };
         let e = map.entry(service).or_default();
         f(e);
+        e.state.seq = setups.1.fetch_add(1, Ordering::Relaxed) + 1;
         e.state.clone()
     };
     let _ = app.emit("setup", SetupMsg { service, state });
@@ -87,9 +96,40 @@ fn begin(setups: &Setups, service: ServiceId, phase: Phase) -> bool {
     e.state = SetupState {
         phase,
         started: now(),
+        job: if phase == Phase::Installing {
+            "install"
+        } else {
+            "login"
+        },
         ..Default::default()
     };
     true
+}
+
+/// 작업이 끝 갱신 없이 빠져나가면(패닉) 상태를 되돌려 다시 누를 수 있게 한다(2회차 리뷰).
+struct Guard {
+    app: AppHandle,
+    service: ServiceId,
+    job: &'static str,
+    done: bool,
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        if !self.done {
+            let job = self.job;
+            update(&self.app, self.service, |e| {
+                e.login = None;
+                e.cancel = None;
+                e.state = SetupState {
+                    job,
+                    failed: true,
+                    message: "예상하지 못한 문제로 멈췄어요. 다시 눌러 주세요.".into(),
+                    ..Default::default()
+                };
+            });
+        }
+    }
 }
 
 #[tauri::command]
@@ -119,16 +159,27 @@ pub fn install_service(
     });
     let base = core.base.clone();
     tauri::async_runtime::spawn(async move {
+        let mut guard = Guard {
+            app: app.clone(),
+            service,
+            job: "install",
+            done: false,
+        };
         let a = app.clone();
         let step = move |s: String| update(&a, service, |e| e.state.step = s);
         let r = install::install(service, &base, cancel, step).await;
+        guard.done = true;
         update(&app, service, |e| {
             e.cancel = None;
-            e.state = SetupState::default();
+            e.state = SetupState {
+                job: "install",
+                ..Default::default()
+            };
             match r {
                 Ok(m) => e.state.message = m,
                 Err(f) => {
                     e.state.failed = !f.cancelled;
+                    e.state.cancelled = f.cancelled;
                     e.state.message = f.message;
                     e.state.detail = f.detail;
                 }
@@ -157,6 +208,12 @@ pub fn login_start(app: AppHandle, setups: State<'_, Setups>, service: ServiceId
     let (tx, rx) = mpsc::channel(4);
     update(&app, service, |e| e.login = Some(tx));
     tauri::async_runtime::spawn(async move {
+        let mut guard = Guard {
+            app: app.clone(),
+            service,
+            job: "login",
+            done: false,
+        };
         let a = app.clone();
         install::login(service, rx, move |event| {
             update(&a, service, |e| match event {
@@ -164,6 +221,10 @@ pub fn login_start(app: AppHandle, setups: State<'_, Setups>, service: ServiceId
                 LoginEvent::NeedCode { again } => {
                     e.state.need_code = true;
                     e.state.code_wrong = again;
+                }
+                LoginEvent::CodeSent => {
+                    e.state.need_code = false;
+                    e.state.code_wrong = false;
                 }
                 LoginEvent::Done {
                     ok,
@@ -173,15 +234,18 @@ pub fn login_start(app: AppHandle, setups: State<'_, Setups>, service: ServiceId
                 } => {
                     e.login = None;
                     e.state = SetupState {
+                        job: "login",
                         message,
                         detail,
                         failed: !ok && !cancelled,
+                        cancelled,
                         ..Default::default()
                     };
                 }
             });
         })
         .await;
+        guard.done = true;
     });
 }
 
@@ -197,12 +261,8 @@ fn send(setups: &Setups, service: ServiceId, msg: LoginCtl) {
 }
 
 #[tauri::command]
-pub fn login_code(app: AppHandle, setups: State<'_, Setups>, service: ServiceId, code: String) {
-    send(&setups, service, LoginCtl::Code(code));
-    update(&app, service, |e| {
-        e.state.need_code = false;
-        e.state.code_wrong = false;
-    });
+pub fn login_code(setups: State<'_, Setups>, service: ServiceId, code: String) {
+    send(&setups, service, LoginCtl::Code(code)); // 코드 칸은 엔진이 실제로 넘긴 뒤(CodeSent) 닫힌다
 }
 
 #[tauri::command]

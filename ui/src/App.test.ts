@@ -139,12 +139,22 @@ test("로그인하기를 누르면 로그인이 돌고, 코드를 물으면 칸�
 
 test("다른 화면에서 시작한 로그인은 다시 붙어도 이어 보이고, 틀린 코드면 다시 묻는다(이슈 124)", async () => {
   const calls: string[] = [];
-  const going = { ...IDLE_SETUP, phase: "logging" as const, need_code: true, code_wrong: true, started: Date.now() / 1000 };
+  const going = { ...IDLE_SETUP, phase: "logging" as const, need_code: true, code_wrong: true, started: Date.now() / 1000, seq: 1 };
   setupComposer(["logged_out"], calls, going);
   expect(await screen.findByText(/코드가 맞지 않아요/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "로그인하기" }), "도는 로그인을 또 시작하지 않아요").toBeNull();
   await fireEvent.click(screen.getByRole("button", { name: "취소" }));
   await waitFor(() => expect(calls).toContain("login_cancel"));
+});
+
+test("늦게 온 진행은 버리고, 끝난 설치 실패 문구는 단계가 바뀌면 숨긴다(이슈 124)", async () => {
+  const calls: string[] = [];
+  setupComposer(["logged_out"], calls);
+  ui.onSetup(CLAUDE, { ...IDLE_SETUP, job: "install", failed: true, message: "설치하지 못했어요.", seq: 5 });
+  ui.onSetup(CLAUDE, { ...IDLE_SETUP, phase: "installing", job: "install", seq: 4 });
+  expect(ui.setup[CLAUDE]?.seq, "오래된 갱신은 버려요").toBe(5);
+  expect(await screen.findByRole("button", { name: "로그인하기" })).toBeTruthy();
+  expect(screen.queryByText("설치하지 못했어요."), "터미널에서 따로 설치했으면 실패 문구를 숨겨요").toBeNull();
 });
 
 test("사용자가 깐 프로그램이 있으면 설치·로그인 단추가 보이지 않는다(이슈 124)", async () => {

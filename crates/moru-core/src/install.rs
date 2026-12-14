@@ -221,14 +221,14 @@ fn save_new(
     Ok(path)
 }
 
-/// 앱이 설치 도중에 꺼져 남은 받은 파일을 치운다.
-fn sweep(dir: &Path) {
+/// 앱이 설치 도중에 꺼져 남은 이 서비스의 받은 파일을 치운다(다른 서비스 설치가 쓰는 파일은 두고 — 2회차 리뷰).
+fn sweep(dir: &Path, prefix: &str) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with("claude-") || name.starts_with("codex-install-") {
+        if name.starts_with(prefix) {
             let _ = std::fs::remove_file(e.path());
         }
     }
@@ -326,7 +326,13 @@ pub async fn install(
         return Ok(format!("{} 가 이미 설치돼 있어요.", s.name));
     }
     let dir = data.join("downloads");
-    sweep(&dir);
+    sweep(
+        &dir,
+        match id {
+            ServiceId::Claude => "claude-",
+            ServiceId::Codex => "codex-install-",
+        },
+    );
     let step = std::sync::Arc::new(step);
     match id {
         ServiceId::Claude => {
@@ -334,6 +340,10 @@ pub async fn install(
             let bin = tokio::task::spawn_blocking(move || fetch_claude(CLAUDE_DIST, &d, &c, &*st))
                 .await
                 .map_err(|_| Fail::from("설치를 시작하지 못했어요. 다시 눌러 주세요."))??;
+            if cancel.load(Ordering::Relaxed) {
+                let _ = std::fs::remove_file(&bin);
+                return Err(CANCELLED.into());
+            }
             step("설치하는 중이에요".into());
             let r = engine::run_setup(&bin, &["install".as_ref()], &[], &dir, LIMIT).await;
             let _ = std::fs::remove_file(&bin);
@@ -413,6 +423,8 @@ pub enum LoginEvent {
     Url { url: String },
     /// 코드를 붙여 넣으라고 물음. again 이면 넣은 코드가 맞지 않아 다시 물은 것
     NeedCode { again: bool },
+    /// 넣은 코드를 프로그램에 넘김(코드 칸을 닫는 때는 화면이 아니라 여기서 정한다 — 순서 뒤집힘 방지)
+    CodeSent,
     Done {
         ok: bool,
         cancelled: bool,
@@ -452,6 +464,19 @@ fn first_url(text: &str) -> Option<String> {
     })?;
     let url = &rest[..end];
     (url.len() > "https://".len()).then(|| url.to_string())
+}
+
+/// 출력에 나온 끝난 주소 중 처음으로 서비스 호스트인 것(앞에 다른 주소가 있어도 지나친다 — 2회차 리뷰).
+fn login_url(id: ServiceId, text: &str) -> Option<String> {
+    let mut rest = text;
+    while let Some(i) = rest.find("https://") {
+        let url = first_url(&rest[i..])?;
+        if login_host_ok(id, host_of(&url)) {
+            return Some(url);
+        }
+        rest = &rest[i + url.len()..];
+    }
+    None
 }
 
 /// 최근 출력만 남긴다(글자 경계에서 자름: 여러 바이트 글자 중간을 자르면 패닉 — 코드·보안 리뷰).
@@ -544,10 +569,7 @@ pub async fn login(
                 let before = tail.len();
                 keep_tail(&mut tail, 4000);
                 since = since.saturating_sub(before - tail.len());
-                if !url_sent
-                    && let Some(url) = first_url(&tail)
-                    && login_host_ok(id, host_of(&url))
-                {
+                if !url_sent && let Some(url) = login_url(id, &tail) {
                     url_sent = true;
                     on(LoginEvent::Url { url });
                 }
@@ -573,6 +595,7 @@ pub async fn login(
                     asked = false;
                     sent = true;
                     since = tail.len();
+                    on(LoginEvent::CodeSent);
                 }
                 LoginCtl::Cancel => {
                     let _ = child.kill().await;
@@ -688,7 +711,13 @@ mod tests {
                 .iter()
                 .any(|s| s.contains("확인하는 중"))
         );
-        sweep(&dir);
+        sweep(&dir, "codex-install-");
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            2,
+            "다른 서비스 파일은 두어요"
+        );
+        sweep(&dir, "claude-");
         assert_eq!(
             std::fs::read_dir(&dir).unwrap().count(),
             0,
@@ -767,6 +796,15 @@ mod tests {
             first_url("https://claude.ai/a\u{1b}[0m\n").as_deref(),
             Some("https://claude.ai/a"),
             "색 코드는 주소에 넣지 않아요"
+        );
+        assert_eq!(
+            login_url(
+                ServiceId::Claude,
+                "see https://docs.example.com/x then https://claude.ai/oauth?a=1\n"
+            )
+            .as_deref(),
+            Some("https://claude.ai/oauth?a=1"),
+            "앞의 다른 주소는 지나쳐요"
         );
         assert!(login_host_ok(ServiceId::Claude, "claude.ai"));
         assert!(login_host_ok(ServiceId::Codex, "auth.openai.com"));

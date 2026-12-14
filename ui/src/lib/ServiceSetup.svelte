@@ -22,7 +22,8 @@
     const s = service;
     // 읽는 사이 이 화면에서 막 시작한 일은 덮지 않는다
     api.setupState(s).then((v) => {
-      if (v && (v.phase !== "idle" || (ui.setup[s]?.phase ?? "idle") === "idle")) ui.setup[s] = v;
+      const cur = ui.setup[s];
+      if (v && v.seq > (cur?.seq ?? 0) && (v.phase !== "idle" || (cur?.phase ?? "idle") === "idle")) ui.setup[s] = v;
     }).catch(() => {});
   });
 
@@ -37,7 +38,6 @@
       sentCode = false;
       api.readiness(service).catch(() => "unknown" as Readiness).then(async (r) => {
         onready(r);
-        if (prev === "logging" && r === "ready") ui.say(st.message || "로그인했어요. 이제 보내면 돼요.");
         await tick();
         mainBtn?.focus();
       });
@@ -60,22 +60,33 @@
     onready(await api.readiness(service).catch(() => "unknown" as Readiness));
   }
 
+  // 누르자마자 보이게 화면에서 먼저 바꾼다. 순번은 그대로 두어 엔진 이벤트가 이어서 덮는다
   function install() {
-    ui.setup[service] = { ...IDLE_SETUP, phase: "installing", step: "준비하는 중이에요", started: Date.now() / 1000 };
-    api.installService(service).catch(() => (ui.setup[service] = { ...IDLE_SETUP, failed: true, message: "설치를 시작하지 못했어요. 다시 눌러 주세요." }));
+    ui.setup[service] = { ...IDLE_SETUP, phase: "installing", job: "install", step: "준비하는 중이에요", started: Date.now() / 1000, seq: st.seq };
+    api.installService(service).catch(() => (ui.setup[service] = { ...IDLE_SETUP, job: "install", failed: true, message: "설치를 시작하지 못했어요. 다시 눌러 주세요.", seq: st.seq }));
   }
 
   function login() {
     code = "";
-    ui.setup[service] = { ...IDLE_SETUP, phase: "logging", started: Date.now() / 1000 };
-    api.loginStart(service).catch(() => (ui.setup[service] = { ...IDLE_SETUP, failed: true, message: "로그인을 시작하지 못했어요. 다시 눌러 주세요." }));
+    ui.setup[service] = { ...IDLE_SETUP, phase: "logging", job: "login", started: Date.now() / 1000, seq: st.seq };
+    api.loginStart(service).catch(() => (ui.setup[service] = { ...IDLE_SETUP, job: "login", failed: true, message: "로그인을 시작하지 못했어요. 다시 눌러 주세요.", seq: st.seq }));
   }
+
+  // 끝난 일의 문구는 지금 단계와 맞을 때만(터미널에서 따로 설치·로그인해 단계가 바뀌면 숨김 — 2회차 리뷰)
+  // 설치 실패는 아직 설치 전일 때, 설치 성공은 로그인 전일 때, 로그인 실패·취소는 아직 로그인 전일 때
+  const showMsg = $derived.by(() => {
+    if (!st.message) return false;
+    if (st.job === "install") return st.failed || st.cancelled ? ready === "missing" : ready === "logged_out";
+    if (st.job === "login") return (st.failed || st.cancelled) && ready === "logged_out"; // 성공은 알림으로
+    return true;
+  });
+  const failedHere = $derived(st.failed && showMsg);
 
   function sendCode() {
     if (!codeOk(code)) return;
     api.loginCode(service, code.trim()).catch(() => {});
     code = "";
-    sentCode = true;
+    sentCode = true; // 코드 칸은 엔진이 넘긴 뒤(CodeSent) 닫힌다
   }
 
   function onKey(e: KeyboardEvent) {
@@ -112,7 +123,7 @@
       <button class="link" type="button" bind:this={cancelBtn} onclick={() => api.loginCancel(service)}>취소</button>
     </div>
   {:else}
-    {#if st.message}
+    {#if showMsg}
       <p class:err={st.failed} role={st.failed ? "alert" : "status"}>{st.message}</p>
       {#if st.detail}<details><summary>자세히</summary><code>{st.detail}</code></details>{/if}
     {:else if ready === "missing"}
@@ -123,9 +134,9 @@
     {#if ready === "missing" || ready === "logged_out"}
       <div class="acts">
         {#if ready === "missing"}
-          <button class="btn primary" type="button" bind:this={mainBtn} onclick={install}>{st.failed ? "다시 설치하기" : "설치하기"}</button>
+          <button class="btn primary" type="button" bind:this={mainBtn} onclick={install}>{failedHere ? "다시 설치하기" : "설치하기"}</button>
         {:else}
-          <button class="btn primary" type="button" bind:this={mainBtn} onclick={login}>{st.failed ? "다시 로그인하기" : "로그인하기"}</button>
+          <button class="btn primary" type="button" bind:this={mainBtn} onclick={login}>{failedHere ? "다시 로그인하기" : "로그인하기"}</button>
         {/if}
         {#if info}<button class="link" type="button" onclick={() => api.openUrl(info.guide)}>직접 {ready === "missing" ? "설치" : "로그인"}하는 방법</button>{/if}
         {#if showRecheck}<button class="link" type="button" onclick={recheck}>다시 확인</button>{/if}

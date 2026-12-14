@@ -90,13 +90,18 @@ export type SetupState = {
   step: string;
   message: string;
   failed: boolean;
+  cancelled: boolean;
   detail: string | null;
   url: string | null;
   need_code: boolean;
   code_wrong: boolean;
   started: number;
+  /** 문구가 나온 일. 화면은 지금 준비 상태와 맞을 때만 문구를 보인다 */
+  job: "install" | "login" | "";
+  /** 갱신 순번(늦게 온 이벤트 버리기) */
+  seq: number;
 };
-export const IDLE_SETUP: SetupState = { phase: "idle", step: "", message: "", failed: false, detail: null, url: null, need_code: false, code_wrong: false, started: 0 };
+export const IDLE_SETUP: SetupState = { phase: "idle", step: "", message: "", failed: false, cancelled: false, detail: null, url: null, need_code: false, code_wrong: false, started: 0, job: "", seq: 0 };
 /** 엔진이 받는 로그인 코드인지(install::code_ok 와 같은 기준) */
 export const codeOk = (c: string) => { const t = c.trim(); return !!t && t.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(t); };
 export type Node = { name: string; rel: string; dir: boolean; depth: number };

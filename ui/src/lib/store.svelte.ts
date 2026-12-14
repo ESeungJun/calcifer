@@ -102,7 +102,7 @@ class Ui {
     else this.openStart();
     try {
       await listen<RunEvent>("run", (e) => this.onEvent(e.payload));
-      await listen<{ service: ServiceId; state: SetupState }>("setup", (e) => (this.setup[e.payload.service] = e.payload.state));
+      await listen<{ service: ServiceId; state: SetupState }>("setup", (e) => this.onSetup(e.payload.service, e.payload.state));
     } catch {
       // 시험(mockIPC)에서는 이벤트가 없다
     }
@@ -331,6 +331,14 @@ class Ui {
     delete this.resumeTimers[id];
     delete this.resume[id];
     if (had && tell) this.say("한도가 풀리면 보내기로 한 예약을 취소했어요.");
+  }
+
+  /** 설치·로그인 진행을 받는다. 늦게 온 것은 버리고, 로그인을 마치면 한 번 알린다(띠가 먼저 닫혀도 놓치지 않게) */
+  onSetup(service: ServiceId, next: SetupState) {
+    const cur = this.setup[service];
+    if (cur && next.seq <= cur.seq) return;
+    this.setup[service] = next;
+    if (cur?.phase === "logging" && next.phase === "idle" && next.job === "login" && !next.failed && !next.cancelled && next.message) this.say(next.message);
   }
 
   say(text: string, error = false) {

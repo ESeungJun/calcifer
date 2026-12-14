@@ -97,6 +97,7 @@ fn ask(id: &str, text: &str) -> Ask {
         read_links: Default::default(),
         write_links: Default::default(),
         extensions: false,
+        rewind: None,
     }
 }
 
@@ -221,5 +222,69 @@ async fn concurrent_runs_in_different_folders() {
             "{id} 답이 남아야 해요"
         );
     }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn resend_keeps_earlier_version_and_switches_back() {
+    // 다시 보내면 앞 판(요청과 답)은 이전 판으로 남고, ‹ 1/2 › 로 다시 볼 수 있다(#129)
+    let (moru, root, dirs) = setup("resend", &["가게"]);
+    let id = moru.create(&dirs[0]).unwrap();
+    moru.submit(ask(&id, "안녕"), None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+    let first = moru
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .clone();
+    assert!(first.len() >= 2, "요청과 답이 있어요");
+    let mut again = ask(&id, "반가워");
+    // 자리 글이 다르면 거절한다(판을 바꾼 뒤 낡은 자리로 보내지 않게)
+    again.rewind = Some(moru_core::run::Rewind {
+        index: 0,
+        body: Some("다른 글".into()),
+    });
+    assert!(moru.submit(again.clone(), None, None).is_err());
+    assert!(!moru.is_running(&id), "거절하면 자리를 비워요");
+    again.rewind = Some(moru_core::run::Rewind {
+        index: 0,
+        body: Some(first[0].body.clone()),
+    });
+    moru.submit(again, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+    let now = moru
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .clone();
+    assert_eq!(now[0].body, "반가워");
+    assert_eq!(now[0].versions.len(), 1, "앞 판 하나가 남아요");
+    assert_eq!(now[0].at, 1);
+    assert_eq!(now[0].versions[0].mine.body, "안녕");
+    assert_eq!(now[0].versions[0].after, first[1..].to_vec());
+    // 앞 판으로 바꾸면 옛 요청과 옛 답이 보이고, 새 판은 이전 판으로 간다
+    moru.switch_version(&id, 0, 0).unwrap();
+    let back = moru
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .clone();
+    assert_eq!(back[0].body, "안녕");
+    assert_eq!(back[1..], first[1..]);
+    assert_eq!((back[0].at, back[0].versions.len()), (0, 1));
+    assert_eq!(back[0].versions[0].mine.body, "반가워");
+    // 없는 판·요청이 아닌 자리는 거절하고 기록은 그대로
+    assert!(moru.switch_version(&id, 0, 5).is_err());
+    assert!(moru.switch_version(&id, 1, 0).is_err());
+    assert_eq!(moru.store.lock().unwrap().get(&id).unwrap().messages, back);
     std::fs::remove_dir_all(&root).ok();
 }

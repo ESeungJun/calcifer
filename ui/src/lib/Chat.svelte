@@ -5,6 +5,7 @@
   import Composer from "./Composer.svelte";
   import RightPanel from "./RightPanel.svelte";
   import RevertBox from "./RevertBox.svelte";
+  import ResendBox from "./ResendBox.svelte";
   import { serviceOf } from "./ServiceIcon.svelte";
   import Thumb from "./Thumb.svelte";
   import { ui } from "./store.svelte";
@@ -18,10 +19,19 @@
   let width = $state(1280);
   let composer: Composer | undefined = $state();
   let stick = true;
+  /** 고치는 중인 내 요청 자리와 글 */
+  let editing = $state<number | null>(null);
+  let editText = $state("");
+  /** 뒤에 바뀐 파일이 있어 되돌릴지 묻는 중인 다시 보내기 */
+  let pending = $state<{ index: number; text: string; files: string[]; hides: boolean; changes: number; changed: string[] } | null>(null);
+  /** 그 자리에 지금 있는 요청 글(엔진이 맞는지 다시 본다) */
+  const bodyAt = (index: number) => conv?.messages.find((m) => m.index === index)?.body ?? "";
 
   const tick = $derived(ui.ticks[id] ?? 0);
   const turns = $derived(conv ? group(conv.messages) : []);
   const busy = $derived(!!conv?.live);
+  /** 마지막 내 요청 자리: 그 요청의 고치기·다시 보내기는 늘 보이고, 앞 요청들은 말풍선에 올렸을 때만 보인다 */
+  const lastMine = $derived(conv ? (conv.messages.findLast((m) => m.kind === "mine")?.index ?? -1) : -1);
   const showFiles = $derived(ui.panelShown(width));
 
   async function load() {
@@ -61,6 +71,8 @@
   });
 
   async function send(text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string }) {
+    // 새 요청을 보내면 한도 예약은 지운다. 남겨 두면 나중에 옛 요청이 다시 가며 지금 대화를 앞 판으로 밀어낸다
+    ui.cancelResume(id, true);
     try {
       await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files });
       stick = true;
@@ -68,6 +80,66 @@
     } catch (e) {
       ui.say(errText(e), true);
       return false;
+    }
+  }
+
+  // 다시 보내기·고쳐 보내기(#129): 그 요청과 뒤 기록은 이전 판으로 남는다.
+  // 뒤 대화가 숨겨지거나 뒤에서 파일을 바꿨으면 먼저 알리고 묻는다(되돌리기는 가장 최근 변경만 됨)
+  function resend(index: number, text: string, files: string[]) {
+    if (busy || !conv) return;
+    const after = conv.messages.filter((m) => m.index > index);
+    const sums = after.filter((m) => m.kind === "summary");
+    const hides = after.some((m) => m.kind === "mine");
+    if (hides || sums.length) {
+      const changed = (sums.at(-1)?.files ?? []).map((f) => f.name);
+      pending = { index, text, files, hides, changes: sums.length, changed };
+    } else void go(index, text, files, false);
+  }
+
+  async function go(index: number, text: string, files: string[], revertFirst: boolean) {
+    const meta = composer?.current();
+    if (!meta) return false;
+    ui.cancelResume(id, true);
+    try {
+      if (revertFirst) ui.say(await api.revert(id, null));
+      await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files, rewind: index, rewind_body: bodyAt(index) });
+      stick = true;
+      editing = null;
+      if (!revertFirst) ui.say("앞 답은 요청 아래 ‹ › 로 다시 볼 수 있어요.");
+      return true;
+    } catch (e) {
+      ui.say(errText(e), true);
+      return false;
+    }
+  }
+
+  function pick(choice: "revert" | "keep" | null) {
+    const p = pending;
+    pending = null;
+    if (p && choice) void go(p.index, p.text, p.files, choice === "revert");
+  }
+
+  function startEdit(index: number, body: string) {
+    editing = index;
+    editText = body;
+  }
+
+  function editKey(e: KeyboardEvent, index: number, files: string[]) {
+    if (e.key === "Escape") editing = null;
+    // 입력창과 같게 Enter 로 보내고 Shift+Enter 는 줄바꿈, 한글 조합 중에는 무시(#95)
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      if (editText.trim()) resend(index, editText.trim(), files);
+    }
+  }
+
+  async function switchTo(index: number, k: number) {
+    // 판을 바꾸면 자리가 달라지므로 한도 예약은 지운다(엉뚱한 요청을 다시 보내지 않게)
+    ui.cancelResume(id, true);
+    try {
+      await api.switchVersion(id, index, k);
+    } catch (e) {
+      ui.say(errText(e), true);
     }
   }
 
@@ -99,15 +171,53 @@
         {/if}
         {#each turns as t, i}
           {#if t.mine}
-            <div class="mine">
-              <div class="b">{t.mine.body}</div>
-              {#if t.mine.files.length}
-                <div class="thumbs">{#each t.mine.files as f}<Thumb {id} file={f} size={88} />{/each}</div>
+            {@const m = t.mine}
+            {@const paths = m.files.map((f) => f.path)}
+            <div class="mine" class:lastm={m.index === lastMine}>
+              {#if editing === m.index}
+                <!-- svelte-ignore a11y_autofocus -->
+                <textarea class="edit" aria-label="고칠 요청" bind:value={editText} autofocus rows="3"
+                  onkeydown={(e) => editKey(e, m.index, paths)}></textarea>
+                {#if m.files.length}<p class="ehint">첨부는 그대로 보내요.</p>{/if}
+                <div class="macts">
+                  <button class="btn" type="button" onclick={() => (editing = null)}>취소</button>
+                  <button class="btn primary" type="button" disabled={!editText.trim() || busy}
+                    onclick={() => resend(m.index, editText.trim(), paths)}>고쳐 보내기</button>
+                </div>
+              {:else}
+                <div class="b">{m.body}</div>
+              {/if}
+              {#if m.files.length}
+                <div class="thumbs">{#each m.files as f}<Thumb {id} file={f} size={88} />{/each}</div>
+              {/if}
+              {#if editing !== m.index}
+                <div class="macts small">
+                  {#if m.versions > 1}
+                    <span class="ver" title="판을 바꿔도 폴더 파일은 그대로예요.">
+                      <button type="button" class="arrow" aria-label="앞 답 보기" disabled={busy || m.at === 0}
+                        onclick={() => switchTo(m.index, m.at - 1)}>‹</button>
+                      <span aria-label="보낸 답 {m.versions}개 중 {m.at + 1}번째">{m.at + 1}/{m.versions}</span>
+                      <button type="button" class="arrow" aria-label="다음 답 보기" disabled={busy || m.at === m.versions - 1}
+                        onclick={() => switchTo(m.index, m.at + 1)}>›</button>
+                    </span>
+                  {/if}
+                  {#if !busy}
+                    <button class="link" type="button" title="이 요청을 고쳐서 다시 보내요. 지금 답은 ‹ › 로 다시 볼 수 있어요."
+                      onclick={() => startEdit(m.index, m.body)}>고치기</button>
+                    <button class="link" type="button" title="같은 요청을 다시 보내 새 답을 받아요. 지금 답은 ‹ › 로 다시 볼 수 있어요."
+                      onclick={() => resend(m.index, m.body, paths)}>다시 보내기</button>
+                  {/if}
+                </div>
+                {#if m.versions > 1 && m.at < m.versions - 1}
+                  <p class="ehint">앞 답을 보고 있어요. 폴더 파일은 가장 최근 상태 그대로예요.</p>
+                {/if}
               {/if}
             </div>
           {/if}
           <AiTurn {id} turn={t.ai} live={i === turns.length - 1 ? conv.live : null} last={i === turns.length - 1}
             canRevert={conv.can_revert && !busy} folderName={conv.folder_name} onrevert={() => (reverting = true)}
+            onresend={t.mine && !busy ? () => t.mine && resend(t.mine.index, t.mine.body, t.mine.files.map((f) => f.path)) : undefined}
+            onlater={t.mine ? (at: number) => t.mine && ui.resumeAt(id, at, { index: t.mine.index, text: t.mine.body, files: t.mine.files.map((f) => f.path), body: t.mine.body }) : undefined}
             service={serviceOf(t.mine?.meta, ui.prefs.service ?? "Claude Code")} />
         {/each}
       </div>
@@ -119,6 +229,7 @@
     {/if}
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}
+  {#if pending}<ResendBox hides={pending.hides} changes={pending.changes} files={pending.changed} canRevert={!!conv.can_revert} onpick={pick} />{/if}
 {/if}
 
 <style>
@@ -136,5 +247,23 @@
     white-space: pre-wrap; overflow-wrap: anywhere;
   }
   .thumbs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .macts { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+  .macts.small { gap: 12px; min-height: 20px; }
+  .link { border: 0; background: none; padding: 0; color: var(--text-3); cursor: pointer; font-size: var(--fs-small); }
+  .link:hover { color: var(--accent-text); }
+  .ver { display: inline-flex; align-items: center; gap: 2px; color: var(--text-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+  .arrow { border: 0; background: none; color: var(--text-2); cursor: pointer; font-size: var(--fs-section); padding: 0 6px; line-height: 1; }
+  .mine:not(.lastm) .macts.small .link { opacity: 0; }
+  .mine:hover .macts.small .link, .mine:focus-within .macts.small .link { opacity: 1; }
+  .arrow:disabled { color: var(--text-3); cursor: default; }
+  .ehint { margin: 0; font-size: var(--fs-tiny); color: var(--text-3); text-align: right; word-break: keep-all; }
+  .edit {
+    width: min(560px, 70vw); box-sizing: border-box; resize: vertical; font: inherit; color: var(--text-1);
+    background: var(--surface); border: 1px solid var(--accent); border-radius: var(--r-lg); padding: 10px 12px;
+  }
+  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 12px; cursor: pointer; }
+  .btn:hover { background: var(--surface-hover); }
+  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
+  .btn:disabled { opacity: .5; cursor: default; }
   .gone { margin: auto; color: var(--text-2); }
 </style>

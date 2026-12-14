@@ -321,15 +321,11 @@ const MODEL_WORDS: &[&str] = &[
     "unknown",
     "not available",
 ];
-const LIMIT_WORDS: &[&str] = &[
-    "rate limit",
-    "usage limit",
-    "quota",
-    "429",
-    "too many requests",
-    "credit balance",
-    "overloaded",
-];
+/// 시간이 지나면 풀리는 사용량 한도. 숫자 429 는 낱말로만 본다(다른 숫자 안에 든 429 는 아님)
+const LIMIT_WORDS: &[&str] = &["rate limit", "usage limit", "quota", "too many requests"];
+/// 붐빔·크레딧 소진은 한도 카드(풀리는 시각)를 띄우지 않는다(코드 리뷰)
+const BUSY_WORDS: &[&str] = &["overloaded", "529"];
+const CREDIT_WORDS: &[&str] = &["credit balance"];
 const NETWORK_WORDS: &[&str] = &[
     "enotfound",
     "econnrefused",
@@ -355,10 +351,17 @@ pub fn diagnose(text: &str) -> Option<(&'static str, &'static str)> {
             "이 계정에서 쓸 수 없는 모델이에요",
             "입력창 아래에서 모델을 '기본 모델', 생각할 시간을 '자동'으로 바꿔 다시 보내 주세요.",
         ))
-    } else if any(LIMIT_WORDS) {
+    } else if any(CREDIT_WORDS) {
         Some((
-            "사용량 한도에 걸렸어요",
-            "잠시 뒤 다시 보내거나 다른 AI 서비스를 골라 주세요.",
+            "크레딧이 부족해요",
+            "요금제나 크레딧을 확인하거나 다른 AI 서비스를 골라 주세요.",
+        ))
+    } else if any(BUSY_WORDS) && !word(&low, "429") {
+        Some(("AI 서비스가 붐벼요", "잠시 뒤 다시 보내 주세요."))
+    } else if any(LIMIT_WORDS) || word(&low, "429") {
+        Some((
+            LIMIT_TITLE,
+            "풀리는 시각에 다시 보내거나 다른 AI 서비스를 골라 주세요.",
         ))
     } else if any(NETWORK_WORDS) {
         Some((
@@ -369,6 +372,22 @@ pub fn diagnose(text: &str) -> Option<(&'static str, &'static str)> {
         None
     }
 }
+
+/// `text` 에 `w` 가 숫자·글자에 붙지 않은 낱말로 있는지.
+fn word(text: &str, w: &str) -> bool {
+    text.match_indices(w).any(|(i, _)| {
+        let before = text[..i].chars().next_back();
+        let after = text[i + w.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    })
+}
+
+/// 사용량 한도에 걸린 오류인지(한도 카드를 띄울지, #120 P1-5).
+pub fn is_limit(text: &str) -> bool {
+    matches!(diagnose(text), Some((t, _)) if t == LIMIT_TITLE)
+}
+
+const LIMIT_TITLE: &str = "사용량 한도에 걸렸어요";
 
 /// 오류를 화면에 보일 글로. 아는 오류면 쉬운 설명을 먼저, 원문은 아래에 둔다.
 pub fn explain(text: &str) -> String {
@@ -1119,6 +1138,16 @@ mod tests {
         assert!(explain("Error: Not logged in").starts_with("로그인이 필요해요"));
         assert!(explain("model claude-x not found").starts_with("이 계정에서 쓸 수 없는 모델"));
         assert!(explain("429 Too Many Requests").starts_with("사용량 한도"));
+        assert!(is_limit("HTTP 429"), "429 낱말은 한도");
+        assert!(
+            !is_limit("job 14290 failed"),
+            "다른 숫자 안의 429 는 한도가 아님"
+        );
+        assert!(!is_limit("Overloaded"), "붐빔은 한도 카드를 띄우지 않음");
+        assert!(
+            !is_limit("Your credit balance is too low"),
+            "크레딧 소진은 시간이 지나도 안 풀림"
+        );
         assert!(explain("getaddrinfo ENOTFOUND").starts_with("인터넷 연결"));
         assert!(explain("뭔가 이상해요").starts_with("실행 실패."));
         assert!(explain(STOPPED).starts_with("중지했어요"));

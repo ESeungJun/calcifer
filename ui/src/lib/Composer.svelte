@@ -56,6 +56,15 @@
     saveTimer = setTimeout(() => api.saveDraft(at, v).catch(() => {}), 500);
   }
 
+  /** 지금 고른 AI·모델·생각할 시간(다시 보내기에 씀). 설치·로그인이 안 됐으면 알리고 null */
+  export function current(): { service: ServiceId; model: string | null; label: string; effort: string } | null {
+    if (ready === "missing" || ready === "logged_out") {
+      ui.say(ready === "missing" ? `${service} 를 먼저 설치해 주세요.` : `${service} 에 먼저 로그인해 주세요.`, true);
+      return null;
+    }
+    return { service, model, label: models.find((m) => m.value === model)?.label ?? "기본 모델", effort };
+  }
+
   async function send() {
     const t = text.trim();
     if (!t || busy) return;

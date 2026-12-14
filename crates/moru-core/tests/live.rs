@@ -47,6 +47,7 @@ async fn claude_answers_a_question_end_to_end() {
         read_links: Default::default(),
         write_links: Default::default(),
         extensions: false,
+        rewind: None,
     };
     moru.submit(ask, None, None).unwrap();
     for _ in 0..240 {
@@ -118,6 +119,7 @@ async fn claude_changes_files_after_confirm_and_reverts() {
         read_links: Default::default(),
         write_links: Default::default(),
         extensions: false,
+        rewind: None,
     };
     moru.submit(ask, None, None).unwrap();
     // 계획을 보여 주고 확인을 기다릴 때까지

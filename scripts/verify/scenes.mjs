@@ -5,6 +5,24 @@ import { readFileSync } from "node:fs";
 
 const base = JSON.parse(readFileSync(new URL("./scenes/base.json", import.meta.url), "utf8"));
 const ids = base.list.map((r) => r.id);
+// base.json 은 #129 전에 만들어 자리·판 칸이 없다: 엔진과 같은 기본값을 채운다
+for (const c of Object.values(base.conversations)) {
+  c.messages = c.messages.map((m, i) => ({ versions: 1, at: 0, ...m, index: i }));
+}
+
+// 다시 보내기·한도 카드 장면(#129·#120 P1-5): 첫 대화의 내 요청 하나 + 덧붙일 기록
+const conv0 = base.conversations[ids[0]];
+const mine0 = conv0.messages.find((m) => m.kind === "mine");
+const view = (kind, title, body, extra = {}) => ({
+  kind, title, body, html: kind === "error" ? `<p>${body.replaceAll("\n", "<br>")}</p>` : null, meta: "", files: [], log: null,
+  head: "", changes: [], more: "", versions: 1, at: 0, ...extra,
+});
+function thread(...rest) {
+  const msgs = [{ ...mine0, body: "가게 소개 글을 다듬어 줘" }, ...rest].map((m, i) => ({ ...m, index: i }));
+  return { [ids[0]]: { ...conv0, messages: msgs, live: null, can_revert: false } };
+}
+const limitError = view("error", "요청 확인 실패", "사용량 한도에 걸렸어요. 풀리는 시각에 다시 보내거나 다른 AI 서비스를 골라 주세요.\n\n자세한 내용\nClaude AI usage limit reached");
+const in2h = () => Math.floor(Date.now() / 1000) + 2 * 3600 + 600;
 
 export const defaults = {
   app_info: { version: "2.0.0", data_dir: "/Users/me/Library/Application Support/Moru" },
@@ -57,6 +75,30 @@ export const scenes = [
   {
     name: "대화-표답-다크",
     prefs: { theme: "dark", tabs: [ids[0]] },
+  },
+  {
+    name: "대화-실패",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: thread(view("error", "요청 확인 실패", "실행 실패. 연결이 끊겼어요.")),
+  },
+  {
+    name: "대화-한도",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: thread(limitError, view("limit", "한도", JSON.stringify({ service: "Claude Code", resets_at: in2h() }))),
+  },
+  {
+    name: "대화-한도-다크",
+    prefs: { theme: "dark", tabs: [ids[0]] },
+    conversations: thread(limitError, view("limit", "한도", JSON.stringify({ service: "Claude Code", resets_at: in2h() }))),
+  },
+  {
+    name: "대화-판",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: (() => {
+      const t = thread(view("answer", "답변", "다듬은 글이에요.", { html: "<p>다듬은 글이에요. 손님이 편하게 머물다 가는 동네 가게예요.</p>" }));
+      t[ids[0]].messages[0] = { ...t[ids[0]].messages[0], versions: 2, at: 1 };
+      return t;
+    })(),
   },
   {
     name: "설정-일반",

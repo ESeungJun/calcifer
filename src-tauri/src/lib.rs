@@ -148,6 +148,7 @@ pub fn run() {
             commands::save_draft,
             commands::send,
             commands::stop,
+            commands::switch_version,
             commands::confirm,
             commands::revert_preview,
             commands::revert,

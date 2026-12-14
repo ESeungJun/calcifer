@@ -39,6 +39,11 @@ pub struct View {
     pub head: String,
     pub changes: Vec<Change>,
     pub more: String,
+    /// 기록 안 자리(다시 보내기·판 바꾸기에 씀, conversation 이 채움)
+    pub index: usize,
+    /// 내 요청의 판 수(1이면 판 없음)와 지금 보이는 판(0부터)
+    pub versions: usize,
+    pub at: usize,
 }
 
 fn file_ref(p: &str) -> FileRef {
@@ -67,6 +72,9 @@ fn base(kind: &'static str, m: &Message) -> View {
         head: String::new(),
         changes: vec![],
         more: String::new(),
+        index: 0,
+        versions: 1,
+        at: 0,
     }
 }
 
@@ -85,6 +93,8 @@ pub fn view(m: &Message) -> View {
     if t.starts_with(run::MINE) && (t == run::MINE || t.contains('·')) {
         let mut v = base("mine", m);
         v.meta = mine_meta(t);
+        v.versions = m.versions.len() + 1;
+        v.at = m.at.min(m.versions.len());
         return v;
     }
     match t {
@@ -135,6 +145,7 @@ pub fn view(m: &Message) -> View {
         run::NOTE if m.body.starts_with(run::REMEMBERED) => base("memory", m),
         run::NOTE => base("note", m),
         run::REVERT => base("revert", m),
+        run::LIMIT => base("limit", m),
         run::FAILED | "오류" => {
             let mut v = base("error", m);
             v.html = Some(markdown::render(&m.body));
@@ -168,6 +179,7 @@ mod tests {
         assert_eq!(k("안내", "파일을 바꾸지 않았어요."), "note");
         assert_eq!(k("요청 확인 실패", "x"), "error");
         assert_eq!(k("나중에", "x"), "note");
+        assert_eq!(k("한도", "{\"resets_at\":null}"), "limit");
     }
 
     #[test]

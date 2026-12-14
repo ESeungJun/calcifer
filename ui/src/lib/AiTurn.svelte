@@ -7,15 +7,35 @@
   import Thumb from "./Thumb.svelte";
   import { copyText } from "./clipboard";
   import { ui } from "./store.svelte";
+  import { upcoming } from "./time";
   import { seconds, summary, tokens, type AiTurn } from "./turns";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, folderName, onrevert, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, folderName, onrevert, onresend, onlater, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean; folderName: string;
     service?: "claude" | "codex";
     onrevert: () => void;
+    /** 이 차례의 요청을 그대로 다시 보내기(실패·중지·한도 뒤, #120 P1-8) */
+    onresend?: () => void;
+    /** 한도가 풀리는 시각에 다시 보내기 예약(store 가 보낸다) */
+    onlater?: (at: number) => void;
   } = $props();
+
+  /** 한도 카드 본문: {"service", "resets_at"} */
+  function limitOf(v: View): { service: string; at: number | null } {
+    try {
+      const j = JSON.parse(v.body);
+      return { service: j.service ?? "AI 서비스", at: typeof j.resets_at === "number" ? j.resets_at : null };
+    } catch {
+      return { service: "AI 서비스", at: null };
+    }
+  }
+
+  const scheduled = $derived(ui.resume[id] ?? null);
+  /** 한도 카드가 있으면 오류 카드는 따로 띄우지 않고, 원문은 한도 카드의 '자세히'에 접는다 */
+  const hasLimit = $derived(turn.shown.some((x) => x.kind === "limit"));
+  const limitError = $derived(hasLimit ? turn.shown.find((x) => x.kind === "error") : undefined);
 
   let open = $state(false);
   let openStage = $state<number | null>(null);
@@ -24,6 +44,13 @@
   $effect(() => {
     if (!live) return;
     const t = setInterval(() => (now = Date.now() / 1000), 1000);
+    return () => clearInterval(t);
+  });
+
+  // 한도 카드의 남은 시간은 분 단위라 30초마다만 다시 센다
+  $effect(() => {
+    if (!turn.shown.some((v) => v.kind === "limit")) return;
+    const t = setInterval(() => (now = Date.now() / 1000), 30_000);
     return () => clearInterval(t);
   });
 
@@ -153,10 +180,45 @@
             </div>
           </div>
         {:else if v.kind === "error"}
-          <div class="card error">
-            <div class="role">{v.title === "요청 확인 실패" ? "요청을 처리하지 못했어요" : `${v.title} 단계가 끝나지 않았어요`}</div>
-            {#if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
-            <p class="next">바뀐 파일이 있으면 아래 '변경 되돌리기'로 되돌릴 수 있어요. 요청을 고쳐 다시 보내도 돼요.</p>
+          {#if !hasLimit}
+            <div class="card error">
+              <div class="role">{v.title === "요청 확인 실패" ? "요청을 처리하지 못했어요" : `${v.title} 단계가 끝나지 않았어요`}</div>
+              {#if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
+              {#if canRevert}<p class="next">바뀐 파일은 '변경 되돌리기'로 되돌릴 수 있어요.</p>{/if}
+              {#if last && onresend}
+                <div class="acts"><button class="btn" type="button" onclick={onresend}>같은 요청 다시 보내기</button></div>
+              {/if}
+            </div>
+          {/if}
+        {:else if v.kind === "limit"}
+          {@const lim = limitOf(v)}
+          <div class="card limit">
+            <div class="role">{lim.service} 사용량 한도</div>
+            {#if lim.at && lim.at > now}
+              <p class="when">{upcoming(lim.at, now)}에 풀려요.</p>
+            {:else if lim.at}
+              <p class="when">한도가 풀렸어요. 다시 보내 보세요.</p>
+            {:else}
+              <p class="when">언제 풀리는지 알 수 없어요. 잠시 뒤 다시 보내 보세요.</p>
+            {/if}
+            {#if last && onresend}
+              {#if scheduled}
+                <p class="hint">{upcoming(scheduled, now)}에 이 요청을 다시 보내요. 파일은 그때 상태 그대로 두고 보내요.</p>
+                <p class="hint">Moru 를 끄면 예약이 사라지고, 컴퓨터가 잠들어 있으면 깨어난 뒤 보내요.</p>
+                <div class="acts"><button class="btn" type="button" onclick={() => ui.cancelResume(id)}>예약 취소</button></div>
+              {:else}
+                <div class="acts">
+                  {#if lim.at && lim.at > now}
+                    {#if onlater}<button class="btn primary" type="button" onclick={() => lim.at && onlater(lim.at)}>풀리면 다시 보내기</button>{/if}
+                  {/if}
+                  <button class="btn" type="button" onclick={onresend}>지금 다시 보내기</button>
+                </div>
+                <p class="hint">다른 AI 로 보내려면 입력창 아래에서 서비스를 바꾸고 '지금 다시 보내기'를 눌러 주세요.</p>
+              {/if}
+            {/if}
+            {#if limitError}
+              <details class="raw"><summary>자세히</summary>{#if limitError.html}<Markdown html={limitError.html} />{:else}<p>{limitError.body}</p>{/if}</details>
+            {/if}
           </div>
         {:else if v.kind === "memory"}
           <div class="note memory">{v.body}</div>
@@ -217,6 +279,10 @@
   .card.plan.done .role { color: var(--text-2); }
   .card.error { border-color: var(--danger); }
   .card.error .role { color: var(--danger); }
+  .card.limit { border-color: var(--accent); }
+  .raw { margin-top: 10px; font-size: var(--fs-small); color: var(--text-3); }
+  .raw summary { cursor: pointer; }
+  .when { margin: 0; font-weight: 500; word-break: keep-all; }
   .lead { margin-bottom: 6px; }
   .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }
   .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }

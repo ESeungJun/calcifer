@@ -128,7 +128,16 @@ pub(crate) fn chat(core: &Moru, id: &str) -> Result<Conversation, String> {
         title: s.title.clone(),
         draft: s.draft.clone(),
         attaching: s.attaching(),
-        messages: s.messages.iter().map(view::view).collect(),
+        messages: s
+            .messages
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                let mut v = view::view(m);
+                v.index = i;
+                v
+            })
+            .collect(),
         live,
         can_revert: core.last_change(id).is_some(),
         marks: s.marks(),
@@ -220,6 +229,12 @@ pub struct SendInput {
     guide: String,
     #[serde(default)]
     readonly: bool,
+    /// 이 자리의 내 요청부터 새 판으로 다시 보낸다(다시 보내기·고쳐 보내기, #129)
+    #[serde(default)]
+    rewind: Option<usize>,
+    /// 다시 보낼 자리에 있어야 할 요청 글(다르면 엔진이 거절)
+    #[serde(default)]
+    rewind_body: Option<String>,
 }
 
 #[tauri::command]
@@ -258,9 +273,18 @@ pub fn send(
         read_links: Default::default(),
         write_links: Default::default(),
         extensions,
+        rewind: input.rewind.map(|index| moru_core::run::Rewind {
+            index,
+            body: input.rewind_body.clone(),
+        }),
     };
     let (ask, remember, after) = crate::extras::prepare(&core, &memory, ask);
     core.submit(ask, remember, after)
+}
+
+#[tauri::command]
+pub fn switch_version(core: State<Core>, id: String, index: usize, k: usize) -> Result<(), String> {
+    core.switch_version(&id, index, k)
 }
 
 #[tauri::command]

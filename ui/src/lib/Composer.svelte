@@ -1,5 +1,6 @@
 <script lang="ts">
   // 입력창: Enter 로 보내기(#95, 한글 조합 중에는 무시), Shift+Enter 줄바꿈, 첨부, 서비스·모델·생각할 시간, 중지.
+  import ServiceSetup from "./ServiceSetup.svelte";
   import { api, errText, type Choice, type Readiness, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
   import Icon from "./Icon.svelte";
@@ -33,6 +34,15 @@
       files = [...attaching];
       queueMicrotask(grow);
     }
+  });
+
+  // 창으로 돌아오면(브라우저 로그인·터미널 설치 뒤) 다시 확인한다
+  $effect(() => {
+    const again = () => {
+      if (ready === "missing" || ready === "logged_out") api.readiness(service).then((r) => (ready = r)).catch(() => {});
+    };
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
   });
 
   $effect(() => {
@@ -79,6 +89,8 @@
   async function send() {
     const t = text.trim();
     if (!t || busy) return;
+    // 터미널에서 직접 설치·로그인한 뒤일 수 있어 막기 전에 한 번 더 본다(사용자 리뷰)
+    if (ready === "missing" || ready === "logged_out") ready = await api.readiness(service).catch(() => ready);
     if (ready === "missing" || ready === "logged_out") {
       ui.say(ready === "missing" ? `${service} 를 먼저 설치해 주세요.` : `${service} 에 먼저 로그인해 주세요.`, true);
       return;
@@ -128,13 +140,9 @@
 </script>
 
 {#if ready === "missing" || ready === "logged_out"}
-  <div class="notice" role="alert">
+  <div class="notice" role="region" aria-label="{service} 준비">
     <b>{ready === "missing" ? `${service} 가 이 컴퓨터에 없어요.` : `${service} 에 로그인해 주세요.`}</b>
-    <span>
-      {#if ready === "missing"}설치 안내를 따라 설치한 뒤 '다시 확인'을 눌러 주세요.{:else}터미널에서 <code>{info?.login}</code> 를 실행해 로그인한 뒤 다시 보내 주세요.{/if}
-    </span>
-    {#if info}<button class="link" type="button" onclick={() => api.openUrl(info.guide)}>설치·로그인 안내 열기</button>{/if}
-    <button class="link" type="button" onclick={() => api.readiness(service).then((r) => (ready = r))}>다시 확인</button>
+    <ServiceSetup {service} {ready} onready={(r) => (ready = r)} />
   </div>
 {/if}
 
@@ -175,8 +183,6 @@
     background: var(--accent-soft); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: var(--fs-small);
   }
   .notice b { color: var(--accent-text); }
-  .notice code { font: var(--fs-tiny)/1.4 "SF Mono", Menlo, monospace; background: var(--surface); padding: 1px 5px; border-radius: var(--r-xs); }
-  .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
   .composer { margin: 0 28px 6px; border: 1px solid var(--border); border-radius: var(--r-xl); padding: 10px 10px 10px 14px; background: var(--surface); }
   .composer:focus-within { border-color: var(--border-strong); }
   textarea {

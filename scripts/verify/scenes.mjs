@@ -232,6 +232,16 @@ export const scenes = [
       await page.waitForTimeout(300);
     },
   })),
+  // 앱 안 설치·로그인(이슈 124): 입력창 위 안내 띠와 설정 › 일반
+  ...[["설치필요", "missing"], ["로그인필요", "logged_out"]].flatMap(([name, readiness]) => [
+    {
+      name: `띠-${name}`,
+      prefs: { theme: "light", tabs: [ids[0]] },
+      conversations: { [ids[0]]: { ...conv0, messages: [], live: null, can_revert: false, draft: "" } },
+      mocks: { readiness },
+    },
+    { name: `설정-${name}`, prefs: { theme: "dark", tabs: ["settings"] }, mocks: { readiness } },
+  ]),
   {
     name: "설정-일반",
     prefs: { theme: "light", tabs: ["settings"] },

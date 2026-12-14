@@ -103,7 +103,7 @@ pub fn effort_value(name: &str) -> Option<&'static str> {
 }
 
 /// 고를 수 있는 AI 서비스.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ServiceId {
     #[serde(rename = "Claude Code")]
     Claude,
@@ -278,6 +278,74 @@ fn command(exe: &Path) -> Command {
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     cmd.kill_on_drop(true);
     cmd
+}
+
+/// 설치 단계가 끝나지 못한 까닭(이슈 124). 화면 문구는 install 이 정하고, 원문은 '자세히'에만 둔다.
+#[derive(Debug, PartialEq)]
+pub enum SetupFail {
+    /// 시작 못 함(원문)
+    Start(String),
+    /// 0 이 아닌 값으로 끝남(마지막 출력 한 줄)
+    Exit(String),
+    Timeout,
+}
+
+/// 출력에서 비어 있지 않은 마지막 줄(200자 안쪽, 제어 문자 뺌).
+pub fn last_line(text: &str) -> String {
+    text.lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect()
+}
+
+/// 설치 단계를 돌린다(이슈 124, 권한 인자 없음). 묻는 단계가 없게 표준 입력은 닫는다.
+pub async fn run_setup(
+    program: &Path,
+    args: &[&std::ffi::OsStr],
+    envs: &[(&str, &str)],
+    cwd: &Path,
+    limit: Duration,
+) -> Result<(), SetupFail> {
+    let mut cmd = Command::new(program);
+    cmd.args(args)
+        .envs(envs.iter().copied())
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    cmd.process_group(0); // 터미널에서 띄운 Moru 여도 설치 스크립트가 그 터미널로 묻지 않게(코드 리뷰)
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    let child = cmd.spawn().map_err(|e| SetupFail::Start(e.to_string()))?;
+    match tokio::time::timeout(limit, child.wait_with_output()).await {
+        Ok(Ok(out)) if out.status.success() => Ok(()),
+        Ok(Ok(out)) => Err(SetupFail::Exit(last_line(&String::from_utf8_lossy(
+            if out.stderr.is_empty() {
+                &out.stdout
+            } else {
+                &out.stderr
+            },
+        )))),
+        Ok(Err(e)) => Err(SetupFail::Start(e.to_string())),
+        Err(_) => Err(SetupFail::Timeout),
+    }
+}
+
+/// 서비스 명령을 표준 입출력을 연 채로 띄운다(로그인, 이슈 124).
+pub fn spawn_piped(exe: &Path, args: &[&str]) -> std::io::Result<tokio::process::Child> {
+    let mut cmd = command(exe);
+    cmd.args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    cmd.spawn()
 }
 
 /// 설치와 로그인을 확인한다. 로그인 상태 명령은 로그인돼 있으면 0, 아니면 1 로 끝난다.

@@ -1,6 +1,6 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
 import { listen } from "@tauri-apps/api/event";
-import { api, errText, type Limits, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo } from "../app";
+import { api, errText, type Limits, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
 
 export const SETTINGS = "settings";
 export const START = "start";
@@ -72,6 +72,8 @@ class Ui {
   lastChat = $state<string | null>(null);
   /** 서비스별 요금제 한도(왼쪽 아래 사용량 줄·설정 › 사용량이 함께 쓴다) */
   limits = $state<Limits[]>([]);
+  /** 서비스별 설치·로그인 진행(이슈 124). 화면 부품이 다시 생겨도 이어 보이게 여기에 둔다 */
+  setup = $state<Partial<Record<ServiceId, SetupState>>>({});
   /** 초기화까지 남은 시간을 줄이려고 30초마다 바뀌는 지금 시각(초) */
   now = $state(Math.floor(Date.now() / 1000));
   refreshingUsage = $state<string | null>(null);
@@ -100,6 +102,7 @@ class Ui {
     else this.openStart();
     try {
       await listen<RunEvent>("run", (e) => this.onEvent(e.payload));
+      await listen<{ service: ServiceId; state: SetupState }>("setup", (e) => this.onSetup(e.payload.service, e.payload.state));
     } catch {
       // 시험(mockIPC)에서는 이벤트가 없다
     }
@@ -328,6 +331,14 @@ class Ui {
     delete this.resumeTimers[id];
     delete this.resume[id];
     if (had && tell) this.say("한도가 풀리면 보내기로 한 예약을 취소했어요.");
+  }
+
+  /** 설치·로그인 진행을 받는다. 늦게 온 것은 버리고, 로그인을 마치면 한 번 알린다(띠가 먼저 닫혀도 놓치지 않게) */
+  onSetup(service: ServiceId, next: SetupState) {
+    const cur = this.setup[service];
+    if (cur && next.seq <= cur.seq) return;
+    this.setup[service] = next;
+    if (cur?.phase === "logging" && next.phase === "idle" && next.job === "login" && !next.failed && !next.cancelled && next.message) this.say(next.message);
   }
 
   say(text: string, error = false) {

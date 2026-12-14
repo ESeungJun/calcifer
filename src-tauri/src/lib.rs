@@ -5,6 +5,7 @@ mod extras;
 /// 화면 밖 캡처용 장면 자료(examples/scene_dump.rs 가 씀)
 pub mod scene;
 mod settings;
+mod setup;
 
 use std::sync::Arc;
 use tauri::webview::NewWindowResponse;
@@ -114,6 +115,7 @@ pub fn run() {
             let core = Arc::new(moru);
             core.prune();
             app.manage(core);
+            app.manage(setup::Setups::default());
             let dev = cfg!(debug_assertions);
             let nav = app.handle().clone();
             let popup = app.handle().clone();
@@ -154,6 +156,12 @@ pub fn run() {
             commands::revert_preview,
             commands::revert,
             commands::readiness,
+            setup::setup_state,
+            setup::install_service,
+            setup::install_cancel,
+            setup::login_start,
+            setup::login_code,
+            setup::login_cancel,
             commands::models,
             commands::services,
             commands::efforts,

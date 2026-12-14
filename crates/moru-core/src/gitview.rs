@@ -133,7 +133,7 @@ const RISKY_KEYS: &[&str] = &[
 /// extensions 중 저장소 형식만 뜻해 아무것도 실행하거나 받아 오지 않는 것
 const SAFE_EXTENSIONS: &[&str] = &["extensions.objectformat", "extensions.refstorage"];
 
-/// remote.<이름>.<칸> 중 읽기 명령이 실행하거나 받아 오지 않는 칸. promisor 는 GIT_NO_LAZY_FETCH 로 받기를 막아서 넘긴다
+/// remote.<이름>.<칸> 중 읽기 명령이 실행하거나 받아 오지 않는 칸. promisor 는 막는다: GIT_NO_LAZY_FETCH 는 git 2.44 부터라 그보다 오래된 git 에서는 읽는 중에 원격에서 받아 온다
 const SAFE_REMOTE_FIELDS: &[&str] = &[
     ".url",
     ".fetch",
@@ -142,7 +142,6 @@ const SAFE_REMOTE_FIELDS: &[&str] = &[
     ".tagopt",
     ".prune",
     ".mirror",
-    ".promisor",
 ];
 
 /// 이 앱 밖(사용자 환경)에서 물려받으면 엉뚱한 저장소·설정을 읽게 하는 변수. git·gh 를 부를 때 지운다
@@ -831,7 +830,7 @@ mod tests {
         assert!(!risky_key("extensions.objectformat"));
         assert!(!risky_key("core.hookspath"));
         assert!(!risky_key("remote.origin.gh-resolved"));
-        assert!(!risky_key("remote.origin.promisor"));
+        assert!(risky_key("remote.origin.promisor"), "오래된 git 은 GIT_NO_LAZY_FETCH 를 모른다");
     }
 
     #[test]

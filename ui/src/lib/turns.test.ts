@@ -3,7 +3,7 @@ import type { View } from "../app";
 import { group, summary } from "./turns";
 
 const v = (kind: View["kind"], title = "", extra: Partial<View> = {}): View => ({
-  kind, title, body: title, html: null, meta: "", files: [], log: null, head: "", changes: [], more: "", ...extra,
+  kind, title, body: title, html: null, meta: "", files: [], log: null, head: "", changes: [], more: "", index: 0, versions: 1, at: 0, ...extra,
 });
 const log = (stage: string, failed = false) =>
   v("log", "작업 내역", { log: { stage, seconds: 10, tokens: 5, cost: 0, items: [{ kind: "읽기", detail: "a.txt" }], denied: [], failed } });

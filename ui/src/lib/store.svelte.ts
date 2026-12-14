@@ -244,6 +244,7 @@ class Ui {
   }
 
   async remove(id: string) {
+    this.cancelResume(id);
     try {
       await api.remove(id);
       this.close(id);
@@ -273,6 +274,50 @@ class Ui {
 
   openUpdate() {
     if (this.update) api.openUrl(this.update.url).catch((e) => this.say(errText(e), true));
+  }
+
+  /** 한도가 풀리면 다시 보내기로 한 대화(대화 → 보낼 시각, 유닉스 초). Moru 가 켜져 있는 동안만 기다린다(#120 P1-5) */
+  resume = $state<Record<string, number>>({});
+  private resumeTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+
+  /** 예약은 화면(Chat)이 아니라 여기서 보낸다: 탭을 바꿔 대화 화면이 새로 만들어져도 남게(사용자 리뷰).
+   *  파일은 지금 상태 그대로 두고, 그때 고른 AI·모델·생각할 시간으로 보낸다 */
+  resumeAt(id: string, at: number, job: { index: number; text: string; files: string[]; body: string }) {
+    this.cancelResume(id);
+    this.resume[id] = at;
+    // 풀린 시각에 딱 맞추면 아직 막혀 있을 수 있어 30초 여유를 둔다. setTimeout 최대(약 24일)를 넘지 않게
+    const ms = Math.min(Math.max(0, at * 1000 - Date.now()) + 30_000, 2 ** 31 - 1);
+    this.resumeTimers[id] = setTimeout(() => {
+      delete this.resume[id];
+      delete this.resumeTimers[id];
+      void this.fireResume(id, job);
+    }, ms);
+  }
+
+  private async fireResume(id: string, job: { index: number; text: string; files: string[]; body: string }) {
+    const service = this.prefs.service ?? "Claude Code";
+    const model = this.prefs.model ?? null;
+    let label = "기본 모델";
+    try {
+      label = (await api.models(service)).find((m) => m.value === model)?.label ?? label;
+    } catch {
+      // 모델 이름을 못 읽어도 보내기는 한다
+    }
+    try {
+      await api.send({ id, text: job.text, service, model, model_label: label, effort: this.prefs.effort ?? "자동", files: job.files, rewind: job.index, rewind_body: job.body });
+      this.say("한도가 풀려 예약한 요청을 다시 보냈어요.");
+    } catch (e) {
+      this.say(`예약한 요청을 보내지 못했어요. ${errText(e)}`, true);
+    }
+  }
+
+  /** 예약 지우기. tell 이면 지웠다고 알린다(그 대화에서 다른 요청을 보낼 때) */
+  cancelResume(id: string, tell = false) {
+    const had = id in this.resume;
+    clearTimeout(this.resumeTimers[id]);
+    delete this.resumeTimers[id];
+    delete this.resume[id];
+    if (had && tell) this.say("한도가 풀리면 보내기로 한 예약을 취소했어요.");
   }
 
   say(text: string, error = false) {

@@ -25,6 +25,8 @@ pub const SUMMARY: &str = "변경 요약";
 pub const REVERT: &str = "되돌리기";
 pub const FAILED: &str = "요청 확인 실패";
 pub const REMEMBERED: &str = "기억했어요: ";
+/// 사용량 한도 카드. 본문은 {"service": 이름, "resets_at": 유닉스 초 또는 null} (#120 P1-5)
+pub const LIMIT: &str = "한도";
 const CONTEXT_CHARS: usize = 10_000;
 const REPORT_CHARS: usize = 5_000;
 
@@ -108,6 +110,13 @@ pub struct LinkSet {
     pub paths: Vec<PathBuf>,
 }
 
+/// 다시 보낼 자리: 메시지 번호와 그 자리에 있어야 할 요청 글(주면 다를 때 거절).
+#[derive(Clone, Debug)]
+pub struct Rewind {
+    pub index: usize,
+    pub body: Option<String>,
+}
+
 /// 보내기 요청.
 #[derive(Clone, Debug)]
 pub struct Ask {
@@ -135,6 +144,8 @@ pub struct Ask {
     pub read_links: LinkSet,
     pub write_links: LinkSet,
     pub extensions: bool,
+    /// 이 자리의 내 요청부터 새 판으로 다시 보낸다. 그 뒤 기록은 이전 판으로 남는다(#129)
+    pub rewind: Option<Rewind>,
 }
 
 /// 답에서 받은 기억 줄을 저장하고 저장된 글을 돌려준다(memory 가 맡는다).
@@ -227,11 +238,41 @@ pub fn plan(number: i64) -> Vec<Role> {
     v
 }
 
+/// `index` 의 내 요청과 그 뒤 기록을 떼어 낸다. 돌려주는 것은 모든 판(지금 보이던 판을 제 순서 `at` 에
+/// 끼운 목록)이고, messages 에는 그 앞까지만 남는다.
+/// `body` 를 주면 그 자리 요청 글이 같을 때만 뗀다(판을 바꾼 뒤 낡은 자리로 엉뚱한 요청을 밀지 않게).
+fn rewind(
+    messages: &mut Vec<Message>,
+    index: usize,
+    body: Option<&str>,
+) -> Result<Vec<crate::store::Version>, String> {
+    let is_mine = messages.get(index).is_some_and(|m| {
+        (m.title == MINE || m.title.starts_with(&format!("{MINE} ")))
+            && body.is_none_or(|b| m.body == b)
+    });
+    if !is_mine {
+        return Err("다시 보낼 요청을 찾지 못했어요. 대화가 바뀌었을 수 있어요.".into());
+    }
+    let mut tail = messages.split_off(index);
+    let mut mine = tail.remove(0);
+    let mut all = std::mem::take(&mut mine.versions);
+    let at = mine.at.min(all.len());
+    mine.at = 0;
+    // 판 안에 판이 너무 깊어지면 기록을 읽지 못하므로 안쪽은 겹 한도까지만 남긴다
+    crate::store::trim_nest(&mut tail, crate::store::MAX_NEST - 1);
+    all.insert(at, crate::store::Version { mine, after: tail });
+    Ok(all)
+}
+
 /// 이전 기록 → 요청 맥락(1.x 와 같은 꼴). 작업 내역과 기억 안내 줄은 넣지 않는다.
 pub fn context(messages: &[Message], text: &str, files_note: &str) -> String {
     let lines: Vec<String> = messages
         .iter()
-        .filter(|m| m.title != LOG && !(m.title == NOTE && m.body.starts_with(REMEMBERED)))
+        .filter(|m| {
+            m.title != LOG
+                && m.title != LIMIT
+                && !(m.title == NOTE && m.body.starts_with(REMEMBERED))
+        })
         .map(|m| {
             let names: Vec<String> = m
                 .files
@@ -478,6 +519,47 @@ impl Moru {
         Ok(())
     }
 
+    /// 한도 오류면 풀리는 시각을 담은 한도 카드를 더한다(#120 P1-5).
+    fn limit_card(&self, ask: &Ask, error: &str) {
+        if !engine::is_limit(error) {
+            return;
+        }
+        let at = crate::usage::reset_time(&self.base, ask.service, error, now_secs() as i64);
+        let body = serde_json::json!({
+            "service": engine::service(ask.service).name,
+            "resets_at": at,
+        });
+        self.push(&ask.id, Message::new(LIMIT, body.to_string()));
+    }
+
+    /// 내 요청의 다른 판 보기(‹ 1/2 ›). 일하는 중에는 바꾸지 않는다(#129).
+    pub fn switch_version(&self, id: &str, index: usize, k: usize) -> Result<(), String> {
+        {
+            let mut st = self.store.lock().unwrap();
+            // 잠금 안에서 본다: 밖에서 보면 그사이 보내기가 기록을 바꿀 수 있다(코드 리뷰).
+            // runs 를 쥔 채 store 를 잠그는 곳은 없어서 이 순서로 잡아도 엇갈리지 않는다
+            if self.is_running(id) {
+                return Err("이 대화가 일하는 중이라 바꿀 수 없어요.".into());
+            }
+            let s = st.get_mut(id).ok_or("대화를 찾지 못했어요.")?;
+            let total = s.messages.get(index).map_or(0, |m| m.versions.len() + 1);
+            if k >= total {
+                return Err("그 판을 찾지 못했어요.".into());
+            }
+            let mut all = rewind(&mut s.messages, index, None)?;
+            let chosen = all.remove(k);
+            let mut mine = chosen.mine;
+            mine.versions = all;
+            mine.at = k;
+            s.messages.push(mine);
+            s.messages.extend(chosen.after);
+            st.save()
+                .map_err(|e| format!("대화 기록을 저장하지 못했어요: {e}"))?;
+        }
+        self.emit(id, "messages");
+        Ok(())
+    }
+
     /// 내 말풍선을 기록하고 초안·첨부를 비운다. (폴더, 단계 번호, 맥락)
     fn record_ask(&self, ask: &Ask) -> Result<(PathBuf, i64, String), String> {
         let id = ask.id.clone();
@@ -500,8 +582,15 @@ impl Moru {
                 .map(|x| x.count)
                 .sum::<i64>();
             let s = st.get_mut(&id).expect("있음");
+            // 다시 보내기·고쳐 보내기: 그 요청과 뒤 기록을 이전 판으로 옮기고 그 앞까지만 맥락으로 쓴다
+            let earlier = match &ask.rewind {
+                Some(r) => Some(rewind(&mut s.messages, r.index, r.body.as_deref())?),
+                None => None,
+            };
             let ctx = context(&s.messages, &ask.text, &ask.files_note);
-            if s.messages.is_empty() {
+            let resend = earlier.is_some();
+            // 제목은 처음 보낼 때만 정한다(맨 앞 요청을 고쳐 보내도 대화 이름은 그대로)
+            if s.messages.is_empty() && !resend {
                 s.title = ask
                     .text
                     .lines()
@@ -524,10 +613,17 @@ impl Moru {
                 .iter()
                 .map(|(p, _)| p.display().to_string())
                 .collect();
-            s.messages
-                .push(Message::new(title, ask.text.clone()).with_files(files));
-            s.draft.clear();
-            s.set_attaching(&[]);
+            let mut mine = Message::new(title, ask.text.clone()).with_files(files);
+            if let Some(versions) = earlier {
+                mine.at = versions.len();
+                mine.versions = versions;
+            }
+            s.messages.push(mine);
+            // 다시 보내기는 입력창 글을 쓰지 않으므로 쓰던 초안·첨부는 둔다(코드 리뷰)
+            if !resend {
+                s.draft.clear();
+                s.set_attaching(&[]);
+            }
             s.set_status(None);
             s.set_updated(now_secs());
             st.save()
@@ -645,6 +741,7 @@ impl Moru {
             Ok(r) => r.text,
             Err(e) => {
                 self.push(&ask.id, Message::new(FAILED, engine::explain(&e)));
+                self.limit_card(ask, &e);
                 return false;
             }
         };
@@ -818,6 +915,7 @@ impl Moru {
 
     async fn workflow(&self, ask: &Ask, folder: &Path, stages: &[Role], mut ctx: String) -> bool {
         let mut failure = false;
+        let mut limit: Option<String> = None;
         let mut writing = false;
         let total = stages.len();
         for (i, role) in stages.iter().enumerate() {
@@ -849,6 +947,7 @@ impl Moru {
                 Ok(t) => t,
                 Err(e) => {
                     failure = true;
+                    limit = limit.or_else(|| engine::is_limit(&e).then(|| e.clone()));
                     engine::explain(&e)
                 }
             };
@@ -860,6 +959,9 @@ impl Moru {
                 .map(|(i, _)| i)
                 .unwrap_or(0);
             ctx.push_str(&format!("\n{} 보고서\n{}", role.name(), &text[cut..]));
+        }
+        if let Some(e) = limit {
+            self.limit_card(ask, &e);
         }
         !failure
     }
@@ -1088,6 +1190,7 @@ mod tests {
             read_links: Default::default(),
             write_links: Default::default(),
             extensions: false,
+            rewind: None,
         }
     }
 

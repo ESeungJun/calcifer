@@ -215,6 +215,31 @@ pub fn windows_in(service: ServiceId, line: &str) -> Vec<Window> {
     }
 }
 
+/// 한도에 걸렸을 때 풀리는 시각(유닉스 초). 오류 글에 `…|1797243000` 꼴 시각이 있으면 그것,
+/// 없으면 그 서비스의 마지막 한도 값 중 다 쓴 창(99.5% 이상)의 가장 늦은 초기화 시각. 모르면 빈칸.
+pub fn reset_time(base: &Path, service: ServiceId, error: &str, now: i64) -> Option<i64> {
+    // 오류 글의 `|10자리` 중 앞으로 올 첫 시각. 8일보다 먼 값은 믿지 않는다(주간 한도보다 김, 코드 리뷰)
+    let from_text = error.split('|').skip(1).find_map(|part| {
+        let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
+        (digits.len() == 10)
+            .then(|| digits.parse::<i64>().ok())
+            .flatten()
+            .filter(|t| *t > now && *t <= now + 8 * 86_400)
+    });
+    if let Some(t) = from_text {
+        return Some(t);
+    }
+    limits(base)
+        .into_iter()
+        .find(|l| l.service == key(service))?
+        .windows
+        .iter()
+        .filter(|w| w.used >= 99.5)
+        .filter_map(|w| w.resets_at)
+        .filter(|t| *t > now)
+        .max()
+}
+
 /// 마지막 한도 값을 남긴다(limits.json).
 pub fn save_limits(base: &Path, service: ServiceId, windows: &[Window]) {
     let _g = WRITE.lock().unwrap();
@@ -255,6 +280,71 @@ pub fn limits(base: &Path) -> Vec<Limits> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reset_time_from_error_or_full_window() {
+        let base = std::env::temp_dir().join(format!("moru-reset-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let now = 1_797_000_000;
+        // 오류 글에 시각이 있으면 그것
+        assert_eq!(
+            reset_time(
+                &base,
+                ServiceId::Claude,
+                "Claude AI usage limit reached|1797243000",
+                now
+            ),
+            Some(1797243000)
+        );
+        // 지난 시각은 건너뛰고 뒤 후보, 8일보다 먼 값은 믿지 않음
+        assert_eq!(
+            reset_time(
+                &base,
+                ServiceId::Claude,
+                "limit|1700000000 then|1797243000",
+                now
+            ),
+            Some(1797243000)
+        );
+        assert_eq!(
+            reset_time(&base, ServiceId::Claude, "limit|9999999999", now),
+            None
+        );
+        // 기록이 없으면 모름
+        assert_eq!(
+            reset_time(&base, ServiceId::Claude, "rate limit", now),
+            None
+        );
+        // 다 쓴 창의 초기화 시각(지난 시각은 빼고 가장 늦은 것)
+        save_limits(
+            &base,
+            ServiceId::Claude,
+            &[
+                Window {
+                    name: "5시간".into(),
+                    used: 100.0,
+                    resets_at: Some(now + 600),
+                },
+                Window {
+                    name: "주간".into(),
+                    used: 40.0,
+                    resets_at: Some(now + 9_000),
+                },
+                Window {
+                    name: "옛".into(),
+                    used: 100.0,
+                    resets_at: Some(now - 5),
+                },
+            ],
+        );
+        assert_eq!(
+            reset_time(&base, ServiceId::Claude, "rate limit", now),
+            Some(now + 600)
+        );
+        // 다른 서비스 기록은 보지 않는다
+        assert_eq!(reset_time(&base, ServiceId::Codex, "rate limit", now), None);
+        std::fs::remove_dir_all(&base).ok();
+    }
 
     #[test]
     fn reads_claude_rate_limit_event() {

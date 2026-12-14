@@ -32,7 +32,7 @@ export type StageLog = {
 export type FileRef = { path: string; name: string; image: boolean; page: boolean };
 export type Change = { tag: "new" | "mod" | "del"; path: string };
 export type View = {
-  kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert";
+  kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert" | "limit";
   title: string;
   body: string;
   html: string | null;
@@ -42,6 +42,11 @@ export type View = {
   head: string;
   changes: Change[];
   more: string;
+  /** 기록 안 자리(다시 보내기·판 바꾸기) */
+  index: number;
+  /** 내 요청의 판 수(1이면 판 없음)와 지금 보이는 판(0부터) */
+  versions: number;
+  at: number;
 };
 export type Live = {
   status: Status;
@@ -125,6 +130,10 @@ export type SendInput = {
   files: string[];
   guide?: string;
   readonly?: boolean;
+  /** 이 자리의 내 요청부터 새 판으로 다시 보낸다(#129) */
+  rewind?: number;
+  /** 그 자리에 있어야 할 요청 글. 다르면 엔진이 거절한다(낡은 자리로 엉뚱한 요청을 밀지 않게) */
+  rewind_body?: string;
 };
 
 export const api = {
@@ -140,6 +149,7 @@ export const api = {
   saveDraft: (id: string, draft: string) => invoke<void>("save_draft", { id, draft }),
   send: (input: SendInput) => invoke<void>("send", { input }),
   stop: (id: string) => invoke<void>("stop", { id }),
+  switchVersion: (id: string, index: number, k: number) => invoke<void>("switch_version", { id, index, k }),
   confirm: (id: string, yes: boolean) => invoke<boolean>("confirm", { id, yes }),
   revertPreview: (id: string) => invoke<Changes>("revert_preview", { id }),
   revert: (id: string, only: string[] | null) => invoke<string>("revert", { id, only }),

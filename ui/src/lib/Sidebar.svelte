@@ -129,7 +129,7 @@
             {#if editing === r.id}
               <input class="edit" bind:value={editText} use:focus onblur={() => finishRename(r)} onkeydown={(e) => keyRename(e, r)} aria-label="대화 이름" />
             {:else}
-              {@const line = rowLine(r, now)}
+              {@const line = rowLine(r, now, ui.resume[r.id])}
               <button class="open" type="button" onclick={() => ui.open(r.id)} ondblclick={() => startRename(r)} title={r.title}
                 aria-label={r.title} aria-describedby={line ? `sub-${r.id}` : undefined}>
                 <StatusIcon status={r.status === "idle" ? "none" : r.status} />

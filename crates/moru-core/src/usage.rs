@@ -308,6 +308,65 @@ mod tests {
     }
 
     #[test]
+    fn usage_limits_broken() {
+        // 깨진 줄·모양이 다른 값은 빈칸으로(앱은 그 칸에 "아직 받지 못했어요" 안내)
+        for line in [
+            "",
+            "not json",
+            r#"{"type":"rate_limit_event"}"#,
+            r#"{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":"많이"}}}}"#,
+            r#"{"type":"rate_limit_event","rate_limit_info":[1,2]}"#,
+        ] {
+            assert!(windows_in(ServiceId::Claude, line).is_empty(), "{line}");
+        }
+        assert!(
+            windows_in(
+                ServiceId::Codex,
+                r#"{"rate_limits":{"primary":{"used_percent":null}}}"#
+            )
+            .is_empty()
+        );
+        // 저장 파일이 깨졌거나 한 서비스 칸만 깨져도 나머지는 읽고, 다음 저장이 파일을 되살린다
+        let dir = std::env::temp_dir().join(format!("moru-limits-broken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("limits.json"), "{깨짐").unwrap();
+        assert!(limits(&dir).is_empty());
+        std::fs::write(
+            dir.join("limits.json"),
+            r#"{"codex":"이상한 값","claude":{"service":"claude","at":1,"windows":[]}}"#,
+        )
+        .unwrap();
+        assert_eq!(limits(&dir).len(), 1);
+        let w = Window {
+            name: "5시간".into(),
+            used: 1.0,
+            resets_at: None,
+        };
+        std::fs::write(dir.join("limits.json"), "{깨짐").unwrap();
+        save_limits(&dir, ServiceId::Claude, &[w]);
+        assert_eq!(limits(&dir)[0].windows[0].used, 1.0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn usage_no_token_leak() {
+        // 한도 줄에 계정·토큰 같은 칸이 섞여 와도 남기는 것은 창 이름·사용률·초기화 시각뿐이다
+        let line = r#"{"type":"rate_limit_event","session_id":"s-secret","rate_limit_info":{"accountUuid":"acc-secret","oauthToken":"sk-ant-oat01-secret","email":"a@b.c","unifiedWindows":{"five_hour":{"utilization":0.4,"resetsAt":100,"token":"tok-secret"}}}}"#;
+        let w = windows_in(ServiceId::Claude, line);
+        assert_eq!(w.len(), 1);
+        let dir = std::env::temp_dir().join(format!("moru-limits-leak-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        save_limits(&dir, ServiceId::Claude, &w);
+        let saved = std::fs::read_to_string(dir.join("limits.json")).unwrap();
+        for bad in ["secret", "sk-ant", "a@b.c", "accountUuid", "token"] {
+            assert!(!saved.contains(bad), "{bad} 가 남았어요: {saved}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn adds_by_day_and_sums_week() {
         let dir = std::env::temp_dir().join(format!("moru-usage-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

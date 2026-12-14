@@ -1,0 +1,203 @@
+//! 가짜 Claude Code 로 엔진 흐름을 끝까지 돌리는 시험(실계정 없이 CI 에서 돈다).
+//! 가짜 CLI 는 요청 글에 "고쳐" 가 있으면 변경 계획(MORU_EDIT)을 돌려주고, 쓰기 단계(acceptEdits)에서만 파일을 만든다.
+//! 이슈 104(승인 거절이면 파일이 안 바뀜)·105(다른 폴더의 두 대화가 동시에 돔).
+
+#![cfg(unix)]
+
+use moru_core::engine::ServiceId;
+use moru_core::run::{Ask, Event, Moru, Sink, Status};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+struct Quiet;
+impl Sink for Quiet {
+    fn send(&self, _: Event) {}
+}
+
+const FAKE: &str = r#"#!/bin/sh
+prompt=$(cat)
+write=no
+for a in "$@"; do [ "$a" = "acceptEdits" ] && write=yes; done
+sleep 1
+if [ "$write" = yes ]; then
+  echo "가짜가 바꿈" > "바뀜.txt"
+  text="바꿨어요"
+else
+  case "$prompt" in
+    *고쳐*) text='MORU_EDIT\n바뀜.txt 를 새로 만들어요' ;;
+    *) text='답이에요' ;;
+  esac
+fi
+printf '{"type":"result","is_error":false,"result":"%s","usage":{"input_tokens":1,"output_tokens":1}}\n' "$text"
+"#;
+
+/// 가짜 claude 를 PATH 맨 앞에 한 번만 둔다(이 시험 파일 안의 시험들이 함께 쓴다).
+fn fake_path() {
+    static ONCE: OnceLock<()> = OnceLock::new();
+    ONCE.get_or_init(|| {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("moru-fake-cli-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("claude");
+        std::fs::write(&exe, FAKE).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let old = std::env::var_os("PATH").unwrap_or_default();
+        let mut dirs = vec![dir];
+        dirs.extend(std::env::split_paths(&old));
+        // SAFETY: 시험 시작 때 한 번, 엔진이 실행 파일을 찾기 전에만 바꾼다
+        unsafe { std::env::set_var("PATH", std::env::join_paths(dirs).unwrap()) };
+    });
+}
+
+fn setup(name: &str, folders: &[&str]) -> (Arc<Moru>, PathBuf, Vec<PathBuf>) {
+    fake_path();
+    let root = std::env::temp_dir().join(format!("moru-fake-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let base = root.join("data");
+    std::fs::create_dir_all(&base).unwrap();
+    let dirs: Vec<PathBuf> = folders
+        .iter()
+        .map(|f| {
+            let d = root.join(f);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("메뉴.txt"), "아메리카노 3000원\n").unwrap();
+            d
+        })
+        .collect();
+    let moru = Arc::new(Moru::new(
+        base,
+        Box::new(Quiet),
+        tokio::runtime::Handle::current(),
+    ));
+    (moru, root, dirs)
+}
+
+fn ask(id: &str, text: &str) -> Ask {
+    Ask {
+        id: id.into(),
+        text: text.into(),
+        service: ServiceId::Claude,
+        model: None,
+        model_label: "기본 모델".into(),
+        effort: "자동".into(),
+        files: vec![],
+        dirs: vec![],
+        files_note: String::new(),
+        guide: String::new(),
+        readonly: false,
+        taste: String::new(),
+        remember: false,
+        read_links: Default::default(),
+        write_links: Default::default(),
+        extensions: false,
+    }
+}
+
+async fn until(limit: Duration, mut f: impl FnMut() -> bool) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < limit {
+        if f() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    false
+}
+
+fn untouched(folder: &Path) {
+    assert!(!folder.join("바뀜.txt").exists(), "파일이 생기면 안 돼요");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("메뉴.txt")).unwrap(),
+        "아메리카노 3000원\n"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn approval_declined_keeps_files() {
+    let (moru, root, dirs) = setup("decline", &["가게"]);
+    let folder = &dirs[0];
+    let id = moru.create(folder).unwrap();
+    moru.submit(ask(&id, "메뉴를 고쳐 줘"), None, None).unwrap();
+    assert!(
+        until(Duration::from_secs(20), || moru
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await,
+        "변경 계획 확인을 기다려야 해요"
+    );
+    untouched(folder);
+    assert!(moru.confirm(&id, false));
+    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+    untouched(folder);
+    let msgs = moru
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .clone();
+    assert!(
+        msgs.iter()
+            .any(|m| m.body.contains("파일을 바꾸지 않았어요")),
+        "거절 안내가 남아야 해요"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn approval_accepted_writes_files() {
+    let (moru, root, dirs) = setup("accept", &["가게"]);
+    let folder = &dirs[0];
+    let id = moru.create(folder).unwrap();
+    moru.submit(ask(&id, "메뉴를 고쳐 줘"), None, None).unwrap();
+    assert!(
+        until(Duration::from_secs(20), || moru
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await
+    );
+    assert!(moru.confirm(&id, true));
+    assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
+    assert!(
+        folder.join("바뀜.txt").exists(),
+        "승인하면 쓰기 단계가 돌아요"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn concurrent_runs_in_different_folders() {
+    let (moru, root, dirs) = setup("concurrent", &["가게", "카페"]);
+    let a = moru.create(&dirs[0]).unwrap();
+    let b = moru.create(&dirs[1]).unwrap();
+    let start = Instant::now();
+    moru.submit(ask(&a, "안녕"), None, None).unwrap();
+    moru.submit(ask(&b, "안녕"), None, None).unwrap();
+    assert!(
+        until(Duration::from_secs(5), || moru.is_running(&a)
+            && moru.is_running(&b))
+        .await,
+        "두 대화가 함께 돌아야 해요"
+    );
+    assert!(
+        until(Duration::from_secs(20), || !moru.is_running(&a)
+            && !moru.is_running(&b))
+        .await
+    );
+    // 가짜 CLI 가 한 번에 1초씩 자니, 차례로 돌았다면 2초를 넘는다
+    assert!(
+        start.elapsed() < Duration::from_millis(1900),
+        "동시에 돌면 2초 안에 끝나요: {:?}",
+        start.elapsed()
+    );
+    for id in [&a, &b] {
+        let msgs = moru.store.lock().unwrap().get(id).unwrap().messages.clone();
+        assert!(
+            msgs.iter().any(|m| m.body == "답이에요"),
+            "{id} 답이 남아야 해요"
+        );
+    }
+    std::fs::remove_dir_all(&root).ok();
+}

@@ -150,6 +150,9 @@
               {#each v.files.filter((f) => f.page) as f}
                 <button class="btn" type="button" onclick={() => openPage(f.path)}>{f.name} 브라우저에서 보기</button>
               {/each}
+              {#if i === lastSummary}
+                <button class="btn" type="button" onclick={() => ui.share(id)}>결과 공유</button>
+              {/if}
               {#if canRevert && i === lastSummary}
                 <button class="btn" type="button" onclick={onrevert}>변경 되돌리기</button>
               {/if}

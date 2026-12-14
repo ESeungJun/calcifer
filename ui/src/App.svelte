@@ -45,6 +45,12 @@
   </main>
 </div>
 
+{#if ui.sharing}
+  {#await import("./lib/ShareBox.svelte") then m}
+    <m.default id={ui.sharing} onclose={() => (ui.sharing = null)} />
+  {/await}
+{/if}
+
 {#if ui.toast}
   <div class="toast" class:error={ui.toast.error} role={ui.toast.error ? "alert" : "status"}>{ui.toast.text}</div>
 {/if}

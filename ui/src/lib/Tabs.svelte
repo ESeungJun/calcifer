@@ -8,7 +8,8 @@
   let bar = $state<HTMLDivElement>();
   let width = $state(1280);
   // 오른쪽 패널을 접어 두었을 때 다시 여는 단추(대화 탭에서만, 패널이 보이는 너비일 때)
-  const canOpenPanel = $derived(width >= 1100 && ui.active !== SETTINGS && ui.active !== START && !!ui.active && ui.prefs.files_open === false);
+  // 좁은 창에서도 열 수 있다(대화 위에 덮어서, 2회차 리뷰)
+  const canOpenPanel = $derived(ui.active !== SETTINGS && ui.active !== START && !!ui.active && !ui.panelShown(width));
 
   function label(key: string): string {
     if (key === SETTINGS) return "설정";
@@ -42,7 +43,7 @@
   // 지금 탭이 보이는 곳으로 끌어온다(탭이 많아 넘칠 때)
   $effect(() => {
     void ui.active;
-    queueMicrotask(() => bar?.querySelector('[aria-selected="true"]')?.scrollIntoView({ inline: "nearest", block: "nearest" }));
+    queueMicrotask(() => bar?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" }));
   });
 
   // 세로 휠로도 가로로 넘긴다
@@ -77,7 +78,7 @@
     <Icon name="plus" size={15} />
   </button>
   {#if canOpenPanel}
-    <button class="panel" type="button" title="오른쪽 패널 열기" aria-label="오른쪽 패널 열기" onclick={() => ui.setPref("files_open", true)}>
+    <button class="panel" type="button" title="오른쪽 패널 열기" aria-label="오른쪽 패널 열기" onclick={() => ui.setPanel(width, true)}>
       <Icon name="panel" size={16} />
     </button>
   {/if}
@@ -102,7 +103,7 @@
   .tab.on .lead { color: var(--text-2); }
   .t { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
   .x {
-    width: 22px; height: 22px; flex: none; border: 0; background: none; color: var(--text-3);
+    width: 24px; height: 24px; flex: none; border: 0; background: none; color: var(--text-3);
     border-radius: var(--r-sm); display: grid; place-items: center; cursor: pointer; opacity: 0;
     transition: opacity .12s ease;
   }

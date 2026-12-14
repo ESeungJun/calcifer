@@ -27,6 +27,12 @@
   --danger:#C2362B;
   --success:#2F7D4F;
   --success-soft:#EAF4EE;
+  --success-text:#24633E;
+  --danger-soft:#FBECEA;
+  --danger-text:#A32B21;
+  /* 숫자 배지(오른쪽 패널 아이콘 줄) */
+  --badge:#B4441A;
+  --text-on-badge:#FFFFFF;
   --control:#8E8E88;
   --focus:#F26B3A;
   --tabbar:#EFEFEC;
@@ -77,6 +83,11 @@
   --danger:#EE7B70;
   --success:#67BD8B;
   --success-soft:#1F3328;
+  --success-text:#67BD8B;
+  --danger-soft:#3A1F1C;
+  --danger-text:#EE7B70;
+  --badge:#F5895F;
+  --text-on-badge:#1C1C1B;
   --control:#6E6E68;
   --focus:#F5895F;
   --tabbar:#141413;
@@ -111,6 +122,11 @@
     --danger:#EE7B70;
     --success:#67BD8B;
     --success-soft:#1F3328;
+  --success-text:#67BD8B;
+  --danger-soft:#3A1F1C;
+  --danger-text:#EE7B70;
+  --badge:#F5895F;
+  --text-on-badge:#1C1C1B;
     --control:#6E6E68;
     --focus:#F5895F;
     --tabbar:#141413;

@@ -11,7 +11,6 @@
   let query = $state("");
   let folded = $state<Record<string, boolean>>({});
   let menu = $state<string | null>(null);
-  let sharing = $state<string | null>(null);
   let editing = $state<string | null>(null);
   let editText = $state("");
 
@@ -93,11 +92,6 @@
         onclick={() => (ui.settingsPage = key)}><Icon name={key} />{label}</button>
     {/each}
   </nav>
-  {#if sharing}
-    {#await import("./ShareBox.svelte") then m}
-      <m.default id={sharing} onclose={() => (sharing = null)} />
-    {/await}
-  {/if}
   <div class="side-bottom">
     <div class="ver"><span data-testid="version">{ui.version ? `Moru ${ui.version}` : "Moru"}</span></div>
   </div>
@@ -134,7 +128,7 @@
               {#if menu === r.id}
                 <div class="menu" role="menu">
                   <button type="button" role="menuitem" onclick={() => startRename(r)}>이름 바꾸기</button>
-                  <button type="button" role="menuitem" onclick={() => { menu = null; sharing = r.id; }}>결과 공유</button>
+                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.share(r.id); }}>결과 공유</button>
                   <button type="button" role="menuitem" onclick={() => exportChat(r.id)}>내보내기</button>
                   <button type="button" role="menuitem" onclick={() => reveal(r.id)}>폴더 열기</button>
                   <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(`'${r.title}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.`, "지우기", "그만두기")) ui.remove(r.id); }}>대화 지우기</button>
@@ -151,7 +145,7 @@
     <div class="ver">
       <span data-testid="version">{ui.version ? `Moru ${ui.version}` : "Moru"}</span>
       <button class="btn ghost gear" type="button" onclick={() => ui.openSettings()}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <Icon name="gear" size={14} />
         설정
       </button>
     </div>
@@ -233,7 +227,6 @@
   .side-bottom { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: 8px; }
   .ver { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 0; color: var(--text-3); font-size: var(--fs-small); }
   .gear { display: flex; align-items: center; gap: 6px; padding: 6px 8px; }
-  .gear svg { width: 14px; height: 14px; }
   .update {
     margin-top: 6px; padding: 7px 10px; border: 1px solid var(--accent); border-radius: var(--r-md);
     background: var(--accent-soft); color: var(--accent-text); font-weight: 600; font-size: var(--fs-small); cursor: pointer;

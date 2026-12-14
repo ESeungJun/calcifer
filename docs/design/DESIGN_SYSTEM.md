@@ -9,6 +9,8 @@
 - 글자 크기 토큰: `--fs-title` 22 · `--fs-window` 16 · `--fs-section` 14 · `--fs-body` 13 · `--fs-small` 12 · `--fs-tiny` 11(px, 견본 1절 글자 단계와 같음). 화면 코드는 px 대신 이 변수를 써요.
 - 어두운 값은 tokens.css 두 곳(어둡게 고정·컴퓨터 설정 따라가기)에 같게 적고, `ui/src/tokens.test.ts` 가 둘이 같은지 봐요.
 - 글자 대비: 두 테마 모두 견본 1절 표의 12쌍이 WCAG AA(4.5:1)를 넘어요(2026-12-14 계산).
+- 작은 글자 짝(11px 굵게): 배지 `--text-on-badge`/`--badge`, 상태 꼬리표 `--success-text`/`--success-soft`·`--danger-text`/`--danger-soft`·`--accent-text`/`--accent-soft` 도 두 테마에서 AA 를 넘어요. `ui/src/tokens.test.ts` 가 계산해서 막아요. 화면 코드에서 `color-mix` 로 옅은 바탕을 만들지 않고 이 토큰을 써요.
+- 확정 시안과 달라진 곳(2026-12-14 사용자 요청): 대화 위쪽 버튼 줄(폴더 칩·결과 공유·답변 복사·내보내기)을 없앴어요. 결과 공유·내보내기·폴더 열기는 왼쪽 대화 줄 ⋯ 메뉴, 결과 공유는 변경 요약 카드에도, 답 복사는 말풍선마다 있어요. 오른쪽 패널은 292px 로 넓히고 위쪽 아이콘 줄로 파일 · 저장 기록 · 검토 요청 칸을 바꿔요. 1100px 미만 창에서는 탭 줄 끝 아이콘으로 대화 위에 덮어 열어요.
 - 한국어 줄바꿈: `body { word-break: keep-all }`(`ui/src/base.css`), 제목은 `text-wrap: balance`, 본문 끝 줄은 `text-wrap: pretty`. 긴 경로만 `overflow-wrap: anywhere`.
 
 | 컴포넌트 | 상태 | 견본 위치 | 토큰 |
@@ -21,6 +23,8 @@
 | 말풍선 | 내 요청(오른쪽), AI 답(왼쪽, 마크다운 표) | 2절 「말풍선·작업 내역·카드」 | `--bubble` `--ai-bubble` |
 | 작업 내역 | 접힘(한 줄 요약), 펼침 | 같은 곳 | `--border` `--text-2` |
 | 카드 | 변경 확인(강조), 변경 요약('새 파일'·'바뀐 파일' 꼬리표) | 같은 곳 | `--accent-soft` `--accent-text` `--surface-selected` |
+| 오른쪽 패널 | 아이콘 줄(고른 칸 `--surface-selected`, 숫자 배지), 칸 제목 줄(아이콘 버튼, 다시 불러오는 동안 돎), 좁은 창에서 덮어 열기 | 앱 캡처(`~/Documents/검토요청/moru/2026-12-14_2.0-전체-기능/`) | `--badge` `--text-on-badge` `--surface-selected` `--border-strong` |
+| 저장 기록·검토 요청 | 불러오는 중, 오류, 기록 없음, 목록(안 올림·갈래 합침 꼬리표), 열림·합쳐짐·닫힘·초안 꼬리표, 명령 복사 상자 | 같은 곳 | `--accent-soft` `--accent-text` `--success-soft` `--success-text` `--danger-soft` `--danger-text` |
 | 사용량 막대 | 보통, 80% 넘음(주황), 확인 못 함(안내) | 2절 「사용량 막대·안내」 | `--success` `--accent` `--surface-hover` |
 
 ---

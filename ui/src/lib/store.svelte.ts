@@ -38,6 +38,24 @@ class Ui {
   settingsPage = $state("general");
   /** 새 버전(있으면) */
   update = $state<{ version: string; url: string } | null>(null);
+  /** 결과 공유 창을 띄운 대화(목록 ⋯ 메뉴, 변경 요약 카드에서 연다) */
+  sharing = $state<string | null>(null);
+  /** 좁은 창(1100px 미만)에서 덮어 연 오른쪽 패널. 넓은 창의 열림은 prefs.files_open 에 남긴다 */
+  panelNarrow = $state(false);
+
+  share(id: string) {
+    this.sharing = id;
+  }
+
+  /** 오른쪽 패널이 보이는지(창 너비에 따라 다른 값을 본다) */
+  panelShown(width: number): boolean {
+    return width >= 1100 ? (this.prefs.files_open ?? true) : this.panelNarrow;
+  }
+
+  setPanel(width: number, open: boolean) {
+    if (width >= 1100) this.setPref("files_open", open);
+    else this.panelNarrow = open;
+  }
   /** 창 안 확인 상자(웹뷰 confirm 대신) */
   asking = $state<{ text: string; yes: string; no: string; resolve: (v: boolean) => void } | null>(null);
   /** 마지막으로 본 대화(설정에서 점검 결과를 받을 곳) */

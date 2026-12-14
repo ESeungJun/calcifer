@@ -22,7 +22,7 @@
   const tick = $derived(ui.ticks[id] ?? 0);
   const turns = $derived(conv ? group(conv.messages) : []);
   const busy = $derived(!!conv?.live);
-  const showFiles = $derived(width >= 1100 && (ui.prefs.files_open ?? true));
+  const showFiles = $derived(ui.panelShown(width));
 
   async function load() {
     try {
@@ -116,14 +116,14 @@
         onsend={send} onstop={() => api.stop(id)} />
     </div>
     {#if showFiles}
-      <RightPanel {id} marks={conv.marks} {tick} onclose={() => ui.setPref("files_open", false)} />
+      <RightPanel {id} marks={conv.marks} {tick} overlay={width < 1100} onclose={() => ui.setPanel(width, false)} />
     {/if}
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}
 {/if}
 
 <style>
-  .body { flex: 1; display: flex; min-height: 0; }
+  .body { flex: 1; display: flex; min-height: 0; position: relative; }
   .center { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   .warn { margin: 12px 28px 8px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--r-md); color: var(--danger); font-size: var(--fs-small); }
   .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }

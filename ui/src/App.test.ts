@@ -67,3 +67,16 @@ test("한글 조합 중 Enter 는 보내지 않는다", async () => {
   await tick();
   expect(sent).toEqual([]);
 });
+
+test("왼쪽 목록 ⋯ 메뉴의 '결과 공유'가 대화 목록을 보는 중에도 공유 창을 연다(2회차 리뷰)", async () => {
+  const row = { id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" };
+  mockIPC((cmd) => {
+    if (cmd === "list") return [row];
+    if (cmd === "share_list") return { files: [], skipped: 0, truncated: false };
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "메뉴판 메뉴" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: "결과 공유" }));
+  expect(await screen.findByRole("dialog", { name: "결과 공유" })).toBeTruthy();
+});

@@ -47,6 +47,11 @@
     <b>git 이 없어요</b>
     <p>저장 기록을 보려면 이 컴퓨터에 git 이 있어야 해요. macOS 는 터미널에서 <code>xcode-select --install</code> 로 설치해요.</p>
   </div>
+{:else if summary.state === "unsafe"}
+  <div class="empty">
+    <b>안전을 위해 저장 기록을 읽지 않았어요</b>
+    <p>이 폴더의 git 설정에 프로그램을 실행하는 항목이 있어요. 남에게 받은 폴더라면 내용을 확인한 뒤 터미널에서 직접 살펴봐 주세요.</p>
+  </div>
 {:else if summary.state === "not_repo"}
   <div class="empty">
     <b>이 폴더는 저장 기록을 쓰지 않아요</b>

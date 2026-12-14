@@ -63,7 +63,7 @@ export type Commit = {
   files: number; insertions: number; deletions: number; merge: boolean; pushed: boolean;
 };
 export type GitSummary = {
-  state: "ok" | "no_git" | "not_repo" | "empty";
+  state: "ok" | "no_git" | "not_repo" | "empty" | "unsafe";
   branch: string | null; upstream: string | null; ahead: number; behind: number;
   changed: GitChange[]; commits: Commit[]; web: string | null;
 };

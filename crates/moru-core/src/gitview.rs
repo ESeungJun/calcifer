@@ -24,6 +24,8 @@ pub enum GitState {
     NotRepo,
     /// 저장소지만 아직 저장 기록이 하나도 없다
     Empty,
+    /// 폴더의 git 설정에 명령을 실행하는 항목(필터·diff·서명 등)이 있어 읽지 않았다
+    Unsafe,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -99,6 +101,58 @@ fn git_exe() -> Option<PathBuf> {
     Some(exe)
 }
 
+/// 읽기 명령이 실행할 수 있는 설정 이름(앞부분). 폴더의 .git/config 는 남이 만든 것일 수 있다(보안 검토).
+const RISKY_KEYS: &[&str] = &[
+    "filter.",
+    "diff.",
+    "gpg.",
+    "include.",
+    "includeif.",
+    "core.fsmonitor",
+    "core.pager",
+    "core.sshcommand",
+    "core.askpass",
+    "core.editor",
+    "core.hookspath",
+    "core.attributesfile",
+    "core.gitproxy",
+    "credential.",
+    "log.showsignature",
+    "merge.",
+    "pager.",
+    "sequence.editor",
+    "uploadpack.",
+    "remote.",
+    "protocol.",
+    "url.",
+];
+
+/// 이 저장소 자체 설정(--local)에 명령을 실행할 수 있는 항목이 있는지. 설정 읽기는 아무것도 실행하지 않는다.
+/// remote.<이름>.url 은 흔하고 읽기 명령이 실행하지 않으니 넘긴다(uploadpack·receivepack 등 다른 remote 칸은 막는다).
+fn risky_config(exe: &Path, folder: &Path) -> bool {
+    let Some(keys) = git_text(
+        exe,
+        folder,
+        &[
+            "config",
+            "--local",
+            "--no-includes",
+            "--name-only",
+            "--list",
+        ],
+    ) else {
+        return false; // 설정 파일이 없으면 git 이 실패한다
+    };
+    keys.lines().any(|k| risky_key(&k.to_ascii_lowercase()))
+}
+
+fn risky_key(k: &str) -> bool {
+    if k.starts_with("remote.") {
+        return !(k.ends_with(".url") || k.ends_with(".fetch") || k.ends_with(".pushurl"));
+    }
+    RISKY_KEYS.iter().any(|r| k.starts_with(r))
+}
+
 /// 고정 인자로 git 을 돌려 표준 출력을 돌려준다. 실패하면 None.
 fn git(exe: &Path, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let out = Command::new(exe)
@@ -132,6 +186,9 @@ pub fn summary(folder: &Path) -> Summary {
     };
     if git_text(&exe, folder, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true") {
         return Summary::empty(GitState::NotRepo);
+    }
+    if risky_config(&exe, folder) {
+        return Summary::empty(GitState::Unsafe);
     }
     let mut s = Summary::empty(GitState::Ok);
     s.branch = git_text(&exe, folder, &["symbolic-ref", "--short", "-q", "HEAD"])
@@ -176,7 +233,14 @@ pub fn summary(folder: &Path) -> Summary {
     if let Some(b) = git(
         &exe,
         folder,
-        &["log", &limit, fmt, "--shortstat", "--no-ext-diff"],
+        &[
+            "log",
+            &limit,
+            fmt,
+            "--shortstat",
+            "--no-ext-diff",
+            "--no-textconv",
+        ],
     ) {
         s.commits = parse_log(
             &String::from_utf8_lossy(&b),
@@ -278,6 +342,8 @@ fn github_web(url: &str) -> Option<String> {
         .then(|| format!("https://github.com/{owner}/{name}"))
 }
 
+const UNSAFE: &str = "이 폴더의 git 설정에 명령을 실행하는 항목이 있어 안전을 위해 읽지 않았어요.";
+
 /// 커밋 번호인지(7~40자리 16진수). 밖에서 받는 값은 이것만 git 인자로 쓴다.
 pub fn valid_hash(h: &str) -> bool {
     (7..=40).contains(&h.len()) && h.bytes().all(|b| b.is_ascii_hexdigit())
@@ -289,6 +355,9 @@ pub fn commit_files(folder: &Path, hash: &str) -> Result<Vec<Change>, String> {
         return Err("저장 기록 번호가 올바르지 않아요.".into());
     }
     let exe = git_exe().ok_or("git 이 없어요.")?;
+    if risky_config(&exe, folder) {
+        return Err(UNSAFE.into());
+    }
     let raw = git(
         &exe,
         folder,
@@ -442,6 +511,10 @@ pub async fn prs(folder: &Path) -> Prs {
     let Some(exe) = executable("gh") else {
         return fail(PrState::NoGh, None);
     };
+    // gh 도 안에서 git 을 부르니 같은 기준으로 막는다
+    if git_exe().is_some_and(|g| risky_config(&g, folder)) {
+        return fail(PrState::Error, Some(UNSAFE.into()));
+    }
     let mut cmd = tokio::process::Command::new(&exe);
     cmd.args([
         "pr",
@@ -583,6 +656,41 @@ mod tests {
             path: "메뉴.txt".into()
         }));
         std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn refuses_repo_with_command_running_config() {
+        if git_exe().is_none() {
+            return;
+        }
+        let d = temp("risky");
+        sh(&d, &["init", "-q", "-b", "main"]);
+        std::fs::write(d.join("a.txt"), "x").unwrap();
+        sh(&d, &["add", "."]);
+        sh(&d, &["commit", "-q", "-m", "처음"]);
+        sh(
+            &d,
+            &["remote", "add", "origin", "https://github.com/a/b.git"],
+        );
+        assert_eq!(summary(&d).state, GitState::Ok, "원격 주소만 있으면 읽는다");
+        sh(&d, &["config", "filter.evil.clean", "touch hit"]);
+        assert_eq!(summary(&d).state, GitState::Unsafe);
+        assert!(commit_files(&d, "0000000").is_err());
+        assert!(!d.join("hit").exists());
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn risky_keys() {
+        assert!(risky_key("filter.lfs.clean"));
+        assert!(risky_key("diff.x.textconv"));
+        assert!(risky_key("core.fsmonitor"));
+        assert!(risky_key("includeif.gitdir:/x.path"));
+        assert!(risky_key("remote.origin.uploadpack"));
+        assert!(!risky_key("remote.origin.url"));
+        assert!(!risky_key("remote.origin.fetch"));
+        assert!(!risky_key("branch.main.remote"));
+        assert!(!risky_key("core.bare"));
     }
 
     #[test]

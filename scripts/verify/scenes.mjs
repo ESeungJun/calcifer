@@ -143,6 +143,17 @@ export const scenes = [
       return t;
     })(),
   },
+  // 보기 단추(#120 P1-3): AI 가 고를 것을 물은 마지막 답
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "대화-보기" : "대화-보기-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    conversations: thread(
+      view("answer", "답변", "어떤 말투가 좋을까요?", {
+        html: "<p>소개 글을 두 가지 말투로 다듬을 수 있어요. 어떤 말투가 좋을까요?</p>",
+        choices: ["따뜻하고 다정한 말투", "짧고 단정한 말투", "두 가지 다 보여 줘"],
+      }),
+    ),
+  })),
   {
     name: "설정-일반",
     prefs: { theme: "light", tabs: ["settings"] },

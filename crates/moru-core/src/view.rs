@@ -44,6 +44,52 @@ pub struct View {
     /// 내 요청의 판 수(1이면 판 없음)와 지금 보이는 판(0부터)
     pub versions: usize,
     pub at: usize,
+    /// AI 가 고르라고 낸 보기(답 끝 `MORU_CHOICES` 목록, #120 P1-3). 화면이 단추로 보인다
+    pub choices: Vec<String>,
+}
+
+/// 답 끝 보기 목록의 표식(engine::CHOICE_GUIDE 가 쓰게 한다)
+pub const CHOICE_MARK: &str = "MORU_CHOICES";
+const MAX_CHOICES: usize = 6;
+const CHOICE_CHARS: usize = 80;
+
+/// 답에서 보기 목록(표식 줄과 바로 뒤 목록 줄)을 떼어 낸다. 표식이 없거나 보기가 둘 미만이면 그대로.
+pub fn take_choices(body: &str) -> (String, Vec<String>) {
+    let lines: Vec<&str> = body.lines().collect();
+    let is_mark = |l: &str| {
+        l.trim()
+            .trim_matches(|c| matches!(c, '`' | '*' | '_' | ':'))
+            == CHOICE_MARK
+    };
+    let Some(at) = lines.iter().rposition(|l| is_mark(l)) else {
+        return (body.to_string(), vec![]);
+    };
+    let mut choices = vec![];
+    let mut end = at + 1;
+    while end < lines.len() {
+        let l = lines[end].trim();
+        let item = l
+            .strip_prefix("- ")
+            .or_else(|| l.strip_prefix("* "))
+            .or_else(|| {
+                let (n, rest) = l.split_once(". ")?;
+                n.chars().all(|c| c.is_ascii_digit()).then_some(rest)
+            });
+        match item {
+            Some(t) if !t.trim().is_empty() => {
+                choices.push(t.trim().chars().take(CHOICE_CHARS).collect())
+            }
+            _ if l.is_empty() && choices.is_empty() => {}
+            _ => break,
+        }
+        end += 1;
+    }
+    if choices.len() < 2 {
+        return (body.to_string(), vec![]);
+    }
+    choices.truncate(MAX_CHOICES);
+    let rest: Vec<&str> = lines[..at].iter().chain(&lines[end..]).copied().collect();
+    (rest.join("\n").trim_end().to_string(), choices)
 }
 
 fn file_ref(p: &str) -> FileRef {
@@ -75,6 +121,7 @@ fn base(kind: &'static str, m: &Message) -> View {
         index: 0,
         versions: 1,
         at: 0,
+        choices: vec![],
     }
 }
 
@@ -100,7 +147,10 @@ pub fn view(m: &Message) -> View {
     match t {
         run::ANSWER => {
             let mut v = base("answer", m);
-            v.html = Some(markdown::render(&m.body));
+            let (body, choices) = take_choices(&m.body);
+            v.html = Some(markdown::render(&body));
+            v.body = body;
+            v.choices = choices;
             v
         }
         run::PLAN => {
@@ -211,5 +261,24 @@ mod tests {
         let h = v.html.unwrap();
         assert!(h.contains("<strong>굵게</strong>"), "{h}");
         assert!(!h.contains("<script"), "{h}");
+    }
+
+    #[test]
+    fn choices_are_taken_off_the_answer() {
+        let (body, c) = take_choices(
+            "어느 쪽이 좋을까요?\n\nMORU_CHOICES\n- 따뜻한 말투\n- 짧고 단정한 말투\n2. 둘 다 써 보기",
+        );
+        assert_eq!(body, "어느 쪽이 좋을까요?");
+        assert_eq!(c, ["따뜻한 말투", "짧고 단정한 말투", "둘 다 써 보기"]);
+        // 표식 뒤 목록이 끝나면 뒷글은 남겨요. 꾸밈 기호가 붙어도 알아봐요
+        let (body, c) =
+            take_choices("고르세요\n**MORU_CHOICES**\n- 가\n- 나\n\n더 궁금하면 물어보세요");
+        assert_eq!(
+            (body.as_str(), c.len()),
+            ("고르세요\n\n더 궁금하면 물어보세요", 2)
+        );
+        // 보기가 하나뿐이거나 표식이 없으면 그대로
+        assert_eq!(take_choices("MORU_CHOICES\n- 하나").1.len(), 0);
+        assert_eq!(take_choices("- 가\n- 나").0, "- 가\n- 나");
     }
 }

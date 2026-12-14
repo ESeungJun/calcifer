@@ -445,3 +445,20 @@ test("생각 글은 작업 내역에 첫 줄만 접혀 있고, 일하는 중인 
   expect(helpers.parentElement!.textContent).toContain("writer: 비교표 초안");
   expect(helpers.parentElement!.textContent, "끝난 도우미는 빠져요").not.toContain("가격 찾기");
 });
+
+test("AI 가 낸 보기는 마지막 답 아래 단추로 보이고, 누르면 그 말을 그대로 보낸다(이슈 120 P1-3)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  const mine = { ...view("mine", "소개 글 다듬어 줘"), index: 0 };
+  const answer = { ...view("answer", "어떤 말투가 좋을까요?", "<p>어떤 말투가 좋을까요?</p>"), index: 1, choices: ["따뜻한 말투", "짧고 단정한 말투"] };
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개", status: "idle", meta: "", updated: 0, live: null }];
+    if (cmd === "conversation") return chat("a", "소개", [mine, answer]);
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "소개" }));
+  const group = await screen.findByRole("group", { name: "보기" });
+  await fireEvent.click(within(group).getByRole("button", { name: "짧고 단정한 말투" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "send")?.args.input).toMatchObject({ id: "a", text: "짧고 단정한 말투", files: [] }));
+});

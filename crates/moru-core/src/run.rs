@@ -754,7 +754,12 @@ impl Moru {
         } else {
             String::new()
         };
-        let prompt = format!("{}{memory}\n{}{ctx}{guide}", Role::Chat.prompt(), ask.taste);
+        let prompt = format!(
+            "{}\n{}{memory}\n{}{ctx}{guide}",
+            Role::Chat.prompt(),
+            engine::CHOICE_GUIDE,
+            ask.taste
+        );
         let answer = match self
             .stage(ask, Role::Chat, folder, prompt, "요청 확인")
             .await

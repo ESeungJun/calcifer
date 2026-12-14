@@ -2,6 +2,7 @@
 
 mod commands;
 mod extras;
+mod notify;
 mod settings;
 
 use std::sync::Arc;
@@ -78,7 +79,14 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(true) = event {
+                notify::on_focus(window.app_handle());
+            }
+        })
         .setup(|app| {
+            app.manage(notify::Notified::default());
             #[cfg(all(target_os = "macos", debug_assertions))]
             dev_dock_icon();
             // 예전 기록 폴더(MoruStudio) 옮기기는 켤 때 한 번만 한다.
@@ -136,6 +144,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             commands::list,
+            notify::notify_test,
             commands::conversation,
             commands::set_open,
             commands::pick_folder,

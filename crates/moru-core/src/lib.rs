@@ -10,6 +10,7 @@ pub mod gitview;
 pub mod markdown;
 pub mod mcpprobe;
 pub mod memory;
+pub mod notice;
 pub mod paths;
 pub mod run;
 pub mod share;

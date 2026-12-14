@@ -200,3 +200,22 @@ test("설정은 새 창 없이 대화 자리에 페이지로 열리고 왼쪽 �
   expect(screen.queryByRole("navigation", { name: "대화 목록" })).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("알림 설정: 설정 › 일반에 알림 스위치 두 개와 시험 알림 단추가 있고, 끄면 저장한다(이슈 122)", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    return cmd === "list" ? [] : undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start"));
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  const done = await screen.findByRole("switch", { name: "답이 끝나면 알림" });
+  expect(screen.getByRole("switch", { name: "확인이 필요하면 알림" })).toBeTruthy();
+  await fireEvent.click(done);
+  await tick();
+  expect(calls.some((c) => c.cmd === "set_pref" && JSON.stringify(c.args).includes("notify_done"))).toBe(true);
+  await fireEvent.click(screen.getByRole("button", { name: "시험 알림 보내기" }));
+  await tick();
+  expect(calls.some((c) => c.cmd === "notify_test")).toBe(true);
+});

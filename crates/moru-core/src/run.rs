@@ -471,6 +471,10 @@ impl Moru {
             me.emit(&ask.id, "live");
             me.emit(&ask.id, "messages");
             me.emit(&ask.id, "list");
+            // 컴퓨터 알림(#122). 사용자가 직접 멈춘 것은 알리지 않는다
+            if !stopped {
+                me.emit(&ask.id, "done");
+            }
         });
         Ok(())
     }
@@ -718,6 +722,8 @@ impl Moru {
         remembered(self);
         self.emit(&ask.id, "live");
         self.emit(&ask.id, "list");
+        // 컴퓨터 알림(#122): 확인해 줘야 AI 가 이어서 일한다
+        self.emit(&ask.id, "ask");
         let approved = !stop.is_stopped() && rx.await.unwrap_or(false);
         if !approved {
             if let Some(s) = pending {

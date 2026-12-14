@@ -83,6 +83,10 @@ export type Prefs = {
   tabs?: string[];
   extensions?: boolean;
   files_open?: boolean;
+  /** 답이 끝나면 컴퓨터 알림(기본 켬, #122) */
+  notify_done?: boolean;
+  /** 변경 확인이 필요하면 컴퓨터 알림(기본 켬, #122) */
+  notify_ask?: boolean;
 };
 export type Note = { text: string; at: string; by: "ai" | "me" };
 export type MemoryView = { on: boolean; items: Note[]; notice: string };
@@ -155,6 +159,7 @@ export const api = {
   memoryClear: () => invoke<void>("memory_clear"),
   memoryTurn: (on: boolean) => invoke<void>("memory_turn", { on }),
   usage: () => invoke<UsageView>("usage_get"),
+  notifyTest: () => invoke<void>("notify_test"),
   usageRefresh: (service: ServiceId) => invoke<Limits[]>("usage_refresh", { service }),
   links: () => invoke<LinkView[]>("links_get"),
   linkAdd: (text: string) => invoke<string[]>("link_add", { text }),

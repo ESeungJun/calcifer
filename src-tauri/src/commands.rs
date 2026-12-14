@@ -19,7 +19,24 @@ pub struct AppSink(pub AppHandle);
 
 impl Sink for AppSink {
     fn send(&self, event: Event) {
-        let _ = self.0.emit("run", event);
+        // 알림·Dock 숫자는 대화 기록 잠금을 다시 잡으므로, 엔진이 잠금을 쥔 채 알려도 막히지 않게
+        // 따로 돌린다(#122)
+        match event.kind {
+            // 컴퓨터 알림으로만 쓰고 화면에는 보내지 않는다
+            "done" | "ask" => {
+                let app = self.0.clone();
+                tauri::async_runtime::spawn(async move {
+                    crate::notify::on_event(&app, &event.id, event.kind)
+                });
+            }
+            kind => {
+                if kind == "list" {
+                    let app = self.0.clone();
+                    tauri::async_runtime::spawn(async move { crate::notify::refresh_badge(&app) });
+                }
+                let _ = self.0.emit("run", event);
+            }
+        }
     }
 }
 
@@ -340,7 +357,9 @@ pub fn set_pref(core: State<Core>, key: String, value: Value) -> Result<(), Stri
         "tabs" => value
             .as_array()
             .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
-        "extensions" | "files_open" | "usage_auto" => value.is_boolean(),
+        "extensions" | "files_open" | "usage_auto" | "notify_done" | "notify_ask" => {
+            value.is_boolean()
+        }
         _ => false,
     };
     if !ok {

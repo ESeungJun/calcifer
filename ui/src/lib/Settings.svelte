@@ -260,6 +260,31 @@
         </div>
       </div>
 
+      <div class="sec"><div class="st"><h3>알림</h3></div></div>
+      <div class="card">
+        <div class="r">
+          <div class="txt">
+            <div class="name">답이 끝나면 알림</div>
+            <div class="sub">Moru 창을 보고 있지 않을 때 답이 오거나 실패하면 컴퓨터 알림으로 알려 드려요.</div>
+          </div>
+          <Switch label="답이 끝나면 알림" checked={ui.prefs.notify_done ?? true} onchange={(v) => ui.setPref("notify_done", v)} />
+        </div>
+        <div class="r">
+          <div class="txt">
+            <div class="name">확인이 필요하면 알림</div>
+            <div class="sub">'변경 시작'을 눌러 주셔야 AI 가 이어서 일해요. 그때 알려 드려요.</div>
+          </div>
+          <Switch label="확인이 필요하면 알림" checked={ui.prefs.notify_ask ?? true} onchange={(v) => ui.setPref("notify_ask", v)} />
+        </div>
+        <div class="r">
+          <div class="txt">
+            <div class="name">알림이 오는지 보기</div>
+            <div class="sub">알림이 안 오면 시스템 설정의 알림에서 Moru 를 허용해 주세요. 알림을 누르면 그 대화가 열려요.</div>
+          </div>
+          <button class="btn" type="button" onclick={() => act(() => api.notifyTest(), "시험 알림을 보냈어요.")}>시험 알림 보내기</button>
+        </div>
+      </div>
+
       <div class="sec"><div class="st"><h3>스킬·에이전트</h3></div></div>
       <div class="card">
         <div class="r">

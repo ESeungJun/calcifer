@@ -726,6 +726,8 @@ impl Moru {
             self.push(&ask.id, Message::new(NOTE, "파일을 바꾸지 않았어요."));
             return true;
         }
+        // 진행 시간은 '변경 시작'을 누른 때부터 센다. 확인을 기다린 시간까지 세면 몇십 분으로 보인다(#108)
+        self.update_live(&ask.id, |l| l.started = now_secs());
         // 폴더 잠금부터: 다른 대화가 같은 폴더를 바꾸는 중이면 기다린다.
         // 사본 정리·횟수·등록은 잠금을 얻은 뒤에 해서, 기다리다 중지하거나 다른 대화가 도는 동안 그 대화 사본을 지우지 않는다(코드 리뷰)
         let id = ask.id.clone();

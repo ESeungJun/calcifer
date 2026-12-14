@@ -29,14 +29,11 @@
 
 ---
 
-## 1.x 파이썬 판 (개발 중단, 2.0 출시 때 지움)
+## 1.x 파이썬 판 (2.0 출시 때 지움, #108)
 
-- 토큰 원본: [`theme.py`](../../theme.py) (색·글자·간격·모서리, Qt 스타일시트)
-- 눈으로 보는 견본: [견본.html](견본.html) (theme.py 에서 `python scripts/design/build_swatch.py` 로 생성)
-- 화면 캡처: `QT_QPA_PLATFORM=offscreen python scripts/design/screens.py docs/design/screens 화면`
-- 아이콘 원본: [`assets/moru.svg`](../../assets/moru.svg) → `python scripts/design/make_icons.py` 가 `moru.png`·`Moru.icns`·`Moru.ico` 생성
-
-값을 바꿀 때는 **theme.py → 견본(build_swatch.py) → 이 문서** 순서로 함께 고쳐요. 화면 코드(`studio.py`)에는 색 값을 쓰지 않아요(`scripts/harness/check-tokens.sh`, RULES.md 2번).
+- 1.x 토큰 원본 `theme.py` 와 견본·캡처·아이콘 스크립트(`scripts/design/*.py`)는 지웠어요. `v1.1.3` 태그에 그대로 있어요.
+- [견본.html](견본.html) 은 1.x 견본 기록으로만 남겨요. 지금 견본은 [견본_2.0.html](견본_2.0.html) 이에요.
+- 앱 아이콘 원본은 [`assets/moru.svg`](../../assets/moru.svg), 2.0 아이콘은 `src-tauri/icons/` 에 있어요.
 
 ## 방향
 - 흰 배경, 따뜻한 옅은 회색, 강조색은 **불꽃(ember)** 하나. 주 버튼은 강조색이 아니라 짙은 먹색(primary)으로 두고, 강조색은 로고 불꽃·변경 계획 카드·진행 중 글자에만 써요.

@@ -61,7 +61,7 @@ The app speaks Korean, because that is who it is for first.
 | | |
 |---|---|
 | Mac | Open the dmg and drag Moru into Applications. Apple silicon (M1–M4) or Intel: check  menu → About This Mac. |
-| Windows | Unzip and run `Moru\Moru.exe`. It is not signed yet, so if SmartScreen stops it, click **More info → Run anyway**. |
+| Windows | Unzip and install with `Moru-setup.exe`. It is not signed yet, so if SmartScreen stops it, click **More info → Run anyway**. |
 
 You need Claude Code or Codex CLI installed and signed in. Moru does not create AI accounts or install the CLI for you.
 Development requests call the AI several times, so they use your plan's quota or cost money.
@@ -69,23 +69,23 @@ Back up important files before you start: stopping a run does not undo files tha
 
 ## Built with
 
-Python and PySide6 (Qt), packaged with PyInstaller. Mac builds are signed and notarized in GitHub Actions.
+The engine is Rust, the window is Tauri 2, and the screens are Svelte 5 + TypeScript. Mac builds are signed and notarized in GitHub Actions. Conversation history from 1.x (Python) opens as is in 2.0.
 
 Built together with Claude Code.
 
 ## Development
 
-Use a Python 3.13 virtual environment.
+You need Rust (stable), Node 24 and pnpm.
 
 ```sh
-python -m pip install -r requirements.txt
-python -m unittest
-python moru.pyw
+pnpm install
+pnpm tauri dev          # development window
+cargo test --workspace  # engine tests
+pnpm test && pnpm check # screen tests and type check
 ```
 
 Build on each OS separately. Signed releases follow [docs/배포.md](docs/배포.md).
 Project docs (Korean): [contributing](AGENTS.md) · [product goals](docs/기획서.md) · [structure](docs/설계서.md) · [handoff notes](docs/HANDOFF.md).
-README screenshots come from `scripts/design/readme_shots.py` with fake data.
 
 ## Branches
 

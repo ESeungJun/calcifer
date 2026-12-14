@@ -8,8 +8,7 @@
 # 예:
 # src/styles/tokens.css                 # 토큰 원본
 # src/legacy/*                          # 기준선, 이슈 #12
-theme.py  # 토큰 원본(docs/design/DESIGN_SYSTEM.md)
-docs/design/견본.html  # theme.py 에서 생성(build_swatch.py)
+docs/design/견본.html  # 1.x 견본(theme.py 에서 만들던 기록, 2.0 견본은 견본_2.0.html)
 scripts/design/zoom.html  # keel 공용 이미지 확대 스크립트 사본
 docs/design/시안/3단_화면.html  # 시안: 토큰 값을 옮겨 적은 정적 html(#22·#23·#24)
 docs/design/시안/2.0_화면.html  # 시안: 2.0 토큰 후보를 CSS 변수로 적은 정적 html(#100). 확정되면 새 판 토큰 원본으로 옮김

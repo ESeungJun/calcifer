@@ -194,6 +194,7 @@
                   <button type="button" role="menuitem" onclick={() => startRename(r)}>이름 바꾸기</button>
                   <button type="button" role="menuitem" onclick={() => { menu = null; ui.share(r.id); }}>결과 공유</button>
                   <button type="button" role="menuitem" onclick={() => exportChat(r.id)}>내보내기</button>
+                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.guiding = r.id; }}>폴더 지침</button>
                   <button type="button" role="menuitem" onclick={() => reveal(r.id)}>폴더 열기</button>
                   <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(`'${r.title}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.`, "지우기", "그만두기")) ui.remove(r.id); }}>대화 지우기</button>
                 </div>

@@ -136,6 +136,7 @@
     <b title={view === "files" ? ui.row(id)?.folder : undefined}>{view === "files" ? folderName : TITLE[view]}</b>
     <div class="acts">
       {#if view === "files"}
+        <button class="ib" type="button" title="폴더 지침" aria-label="폴더 지침" onclick={() => (ui.guiding = id)}><Icon name="guide" size={15} /></button>
         <button class="ib" type="button" title="폴더 열기" aria-label="폴더 열기" onclick={() => api.reveal(id).catch((e) => ui.say(errText(e), true))}><Icon name="folder" size={15} /></button>
       {/if}
       {#if view === "history" && summary?.web}

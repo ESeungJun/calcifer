@@ -267,6 +267,7 @@ pub fn send(
         guide: input.guide,
         readonly: input.readonly,
         taste: String::new(),
+        folder_note: String::new(),
         remember: false,
         read_links: Default::default(),
         write_links: Default::default(),

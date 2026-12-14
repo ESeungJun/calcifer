@@ -4,7 +4,7 @@ use crate::commands::Core;
 use moru_core::connections::{self, Book as Links};
 use moru_core::memory::{self, Book, By};
 use moru_core::run::{AfterChange, Ask, LinkSet, Remember};
-use moru_core::{attach, extensions, mcpprobe};
+use moru_core::{attach, extensions, folders, mcpprobe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -79,15 +79,27 @@ pub fn prepare(
     memory: &Memory,
     mut ask: Ask,
 ) -> (Ask, Option<Remember>, Option<AfterChange>) {
+    // 이 폴더 설정(이슈 137): 지침은 모든 단계에, 기억 범위는 기억 고르기·더하기에
+    let folder = core
+        .store
+        .lock()
+        .unwrap()
+        .get(&ask.id)
+        .map(|s| s.folder.clone());
+    let fg = folder
+        .as_deref()
+        .map(|f| folders::Guides::open(folders::path(&core.base)).get(f))
+        .unwrap_or_default();
+    if let Some(f) = folder.as_deref() {
+        ask.folder_note = folders::prompt(Path::new(f), &fg);
+    }
+    // '이 폴더 기억만 따로'면 그 폴더 기억만 쓰고, 새로 배운 것도 그 폴더에만 둔다
+    let scope = folder.filter(|_| fg.own_memory);
     {
         let book = memory.lock().unwrap();
         // 스킬 추천·점검 요청에서는 취향을 새로 기억하지 않는다(1.x 와 같음)
         ask.remember = book.on && ask.guide.is_empty();
-        ask.taste = if book.on {
-            book.prompt()
-        } else {
-            String::new()
-        };
+        ask.taste = book.prompt_for(scope.as_deref(), fg.own_memory);
     }
     let (read, write) = links(core, ask.service);
     ask.read_links = read;
@@ -97,7 +109,7 @@ pub fn prepare(
         let mut b = m.lock().unwrap();
         notes
             .iter()
-            .filter_map(|n| b.add(n, By::Ai, None))
+            .filter_map(|n| b.add_in(n, By::Ai, None, scope.as_deref()))
             .collect()
     });
     // 스킬·에이전트: 변경 전 거치는 폴더 상태를 적어 두고, 변경 뒤 새로 생긴 것만 .claude/ 로 옮긴다.

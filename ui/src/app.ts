@@ -108,7 +108,8 @@ export type Prefs = {
   web?: boolean;
   files_open?: boolean;
 };
-export type Note = { text: string; at: string; by: "ai" | "me" };
+/** 기억 하나. folder 가 있으면 그 폴더에서만 쓰는 기억(이슈 137) */
+export type Note = { text: string; at: string; by: "ai" | "me"; folder?: string };
 export type MemoryView = { on: boolean; items: Note[]; notice: string };
 export type Window = { name: string; used: number; resets_at: number | null };
 export type Limits = { service: string; at: number; windows: Window[] };
@@ -126,6 +127,9 @@ export type ExtItem = {
 };
 export type Candidate = { rel: string; size: number; secret: boolean; why: "name" | "content" | null };
 export type Candidates = { files: Candidate[]; cut: boolean; partial: boolean };
+/** 이 폴더 지침(이슈 137) */
+export type FolderGuide = { guide: string; keep: string[]; refs: string[]; own_memory: boolean };
+export type FolderView = { folder: string; folder_name: string; guide: FolderGuide; preview: string };
 export type Update = { version: string; url: string };
 export type SendInput = {
   id: string;
@@ -200,6 +204,8 @@ export const api = {
   extCheckup: (folder: string | null) => invoke<string>("ext_checkup", { folder }),
   extAdvise: () => invoke<string>("ext_advise"),
   shareList: (id: string) => invoke<Candidates>("share_list", { id }),
+  folderGuide: (id: string) => invoke<FolderView>("folder_guide_get", { id }),
+  setFolderGuide: (id: string, guide: FolderGuide) => invoke<FolderView>("folder_guide_set", { id, guide }),
   shareZip: (id: string, rels: string[]) => invoke<string | null>("share_zip", { id, rels }),
   updateCheck: () => invoke<Update | null>("update_check"),
 };

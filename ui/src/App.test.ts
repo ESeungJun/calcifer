@@ -463,3 +463,35 @@ test("AI 가 낸 보기는 마지막 답 아래 단추로 보이고, 누르면 �
   await fireEvent.click(within(group).getByRole("button", { name: "짧고 단정한 말투" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "send")?.args.input).toMatchObject({ id: "a", text: "짧고 단정한 말투", files: [] }));
 });
+
+test("대화 메뉴의 '폴더 지침'에서 지침·지킬 것·참고 파일·기억 범위를 고치고 저장하면 미리 보기대로 보낸다(이슈 137)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  const saved = { guide: "", keep: [], refs: ["자료/가격표.md"], own_memory: false };
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개", status: "idle", meta: "", updated: 0, live: null }];
+    if (cmd === "folder_guide_get") return { folder: "/x/카페", folder_name: "카페", guide: saved, preview: "" };
+    if (cmd === "share_list") return { files: [{ rel: "자료/메뉴.md", size: 10, secret: false, why: null }, { rel: ".env", size: 5, secret: true, why: "name" }], cut: false, partial: false };
+    if (cmd === "folder_guide_set") return { folder: "/x/카페", folder_name: "카페", guide: (args as { guide: unknown }).guide, preview: "" };
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "소개 메뉴" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: "폴더 지침" }));
+  const box = await screen.findByRole("dialog", { name: "폴더 지침" });
+  await waitFor(() => expect(within(box).getByText("자료/가격표.md")).toBeTruthy());
+  await fireEvent.input(within(box).getByRole("textbox", { name: /이 폴더 지침/ }), { target: { value: "존댓말로 써 주세요" } });
+  await fireEvent.input(within(box).getByRole("textbox", { name: /항상 지킬 것/ }), { target: { value: "- 가격은 원 단위로\n\n이모지 없이" } });
+  await fireEvent.click(within(box).getByRole("button", { name: "＋ 파일 고르기" }));
+  await fireEvent.click(await within(box).findByRole("button", { name: "자료/메뉴.md" }));
+  expect(within(box).queryByRole("button", { name: ".env" }), "비밀값 파일은 고를 수 없어요").toBeNull();
+  await fireEvent.click(within(box).getByRole("radio", { name: /이 폴더 기억만 따로/ }));
+  expect(box.querySelector(".preview pre")!.textContent).toContain("- 이모지 없이");
+  await fireEvent.click(within(box).getByRole("button", { name: "저장" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.cmd === "folder_guide_set")?.args).toEqual({
+      id: "a",
+      guide: { guide: "존댓말로 써 주세요", keep: ["가격은 원 단위로", "이모지 없이"], refs: ["자료/가격표.md", "자료/메뉴.md"], own_memory: true },
+    }),
+  );
+});

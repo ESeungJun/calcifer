@@ -139,6 +139,8 @@ pub struct Ask {
     pub readonly: bool,
     /// 기억한 취향(답변 단계에만 붙는다)
     pub taste: String,
+    /// 이 폴더 지침(folders::prompt, #137). 모든 단계 요청 맨 앞에 붙는다
+    pub folder_note: String,
     /// 답에서 새 취향을 받을지
     pub remember: bool,
     pub read_links: LinkSet,
@@ -657,6 +659,12 @@ impl Moru {
             &ask.write_links
         } else {
             &ask.read_links
+        };
+        // 이 폴더 지침은 모든 단계 맨 앞에(이슈 137)
+        let prompt = if ask.folder_note.is_empty() {
+            prompt
+        } else {
+            format!("{}{prompt}", ask.folder_note)
         };
         let mut req = StageRequest {
             service: ask.service,
@@ -1212,6 +1220,7 @@ mod tests {
             guide: String::new(),
             readonly: true,
             taste: String::new(),
+            folder_note: String::new(),
             remember: false,
             read_links: Default::default(),
             write_links: Default::default(),

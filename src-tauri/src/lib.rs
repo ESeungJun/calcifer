@@ -191,6 +191,8 @@ pub fn run() {
             settings::ext_checkup,
             settings::ext_advise,
             settings::share_list,
+            settings::folder_guide_get,
+            settings::folder_guide_set,
             settings::share_zip,
             settings::update_check,
         ])

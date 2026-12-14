@@ -375,7 +375,7 @@
                 <button class="btn" type="button" onclick={() => saveEdit(i)}>저장</button>
                 <button class="btn ghost" type="button" onclick={() => (editing = null)}>취소</button>
               {:else}
-                <div class="txt"><div class="name plain">{it.text}</div><div class="sub">{it.by === "me" ? "직접 적음" : "대화에서 기억함"}</div></div>
+                <div class="txt"><div class="name plain">{it.text}</div><div class="sub">{it.by === "me" ? "직접 적음" : "대화에서 기억함"}{#if it.folder}<br />'{it.folder.split(/[\\/]/).filter(Boolean).at(-1)}' 폴더에서만{/if}</div></div>
                 <button class="ib" type="button" aria-label="고치기" title="고치기" onclick={() => { editing = i; editText = it.text; }}><Icon name="edit" /></button>
                 <button class="ib danger" type="button" aria-label="지우기" title="지우기" onclick={() => act(async () => { await api.memoryRemove(i); await loadMemory(); })}><Icon name="trash" /></button>
               {/if}

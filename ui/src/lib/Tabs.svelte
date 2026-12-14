@@ -6,6 +6,9 @@
   import { SETTINGS, START, ui } from "./store.svelte";
 
   let bar = $state<HTMLDivElement>();
+  let width = $state(1280);
+  // 오른쪽 패널을 접어 두었을 때 다시 여는 단추(대화 탭에서만, 패널이 보이는 너비일 때)
+  const canOpenPanel = $derived(width >= 1100 && ui.active !== SETTINGS && ui.active !== START && !!ui.active && ui.prefs.files_open === false);
 
   function label(key: string): string {
     if (key === SETTINGS) return "설정";
@@ -49,6 +52,8 @@
   }
 </script>
 
+<svelte:window bind:innerWidth={width} />
+
 <div class="tabs" role="tablist" aria-label="열린 대화" bind:this={bar} onwheel={wheel}>
   {#each ui.tabs as k (k)}
     {@const st = k === SETTINGS || k === START ? "idle" : (ui.row(k)?.status ?? "idle")}
@@ -71,6 +76,11 @@
   <button class="plus" type="button" title="새 대화 (⌘N)" aria-label="새 대화" onclick={() => ui.newChat()}>
     <Icon name="plus" size={15} />
   </button>
+  {#if canOpenPanel}
+    <button class="panel" type="button" title="오른쪽 패널 열기" aria-label="오른쪽 패널 열기" onclick={() => ui.setPref("files_open", true)}>
+      <Icon name="panel" size={16} />
+    </button>
+  {/if}
 </div>
 
 <style>
@@ -103,6 +113,10 @@
     width: 30px; height: 30px; flex: none; margin-left: 2px; display: grid; place-items: center;
     color: var(--text-3); border-radius: var(--r-md); border: 0; background: none; cursor: pointer;
   }
-  .plus:hover { background: var(--surface-hover); color: var(--text-1); }
+  .plus:hover, .panel:hover { background: var(--surface-hover); color: var(--text-1); }
+  .panel {
+    width: 30px; height: 30px; flex: none; margin-left: auto; position: sticky; right: 0; display: grid; place-items: center;
+    color: var(--text-3); border-radius: var(--r-md); border: 0; background: var(--bg); cursor: pointer;
+  }
   @media (prefers-reduced-motion: reduce) { .tab, .x { transition: none; } }
 </style>

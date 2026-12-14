@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 대화 한 개: 위쪽 줄(폴더·결과 공유·답 복사·내보내기), 말풍선 목록, 입력창, 오른쪽 파일 패널.
+  // 대화 한 개: 말풍선 목록, 입력창, 오른쪽 패널. 공유·내보내기는 왼쪽 목록 ⋯ 메뉴, 답 복사는 말풍선마다(2026-12-14 사용자: 위쪽 버튼 줄은 필요 없음).
   import { api, errText, type Conversation, type ServiceId } from "../app";
   import AiTurn from "./AiTurn.svelte";
   import Composer from "./Composer.svelte";
@@ -15,7 +15,6 @@
   let missing = $state(false);
   let thread: HTMLDivElement | undefined = $state();
   let reverting = $state(false);
-  let sharing = $state(false);
   let width = $state(1280);
   let composer: Composer | undefined = $state();
   let stick = true;
@@ -72,26 +71,6 @@
     }
   }
 
-  async function copyLast() {
-    const last = conv?.messages.findLast((m) => m.kind === "answer");
-    if (!last) return ui.say("복사할 답이 아직 없어요.", true);
-    try {
-      await navigator.clipboard.writeText(last.body);
-      ui.say("마지막 답을 복사했어요.");
-    } catch {
-      ui.say("복사하지 못했어요.", true);
-    }
-  }
-
-  async function exportChat() {
-    try {
-      const p = await api.exportChat(id);
-      if (p) ui.say(`내보냈어요: ${p}`);
-    } catch (e) {
-      ui.say(errText(e), true);
-    }
-  }
-
   async function chooseFolder() {
     const f = await api.pickFolder().catch(() => null);
     if (f) ui.startIn(f);
@@ -105,19 +84,6 @@
 {:else if conv}
   <div class="body">
     <div class="center">
-      <div class="bar">
-        <button class="chip" type="button" title={conv.folder} onclick={() => api.reveal(id).catch((e) => ui.say(errText(e), true))}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5a1 1 0 0 1 1-1h3.6l1.4 1.5h6a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
-          {conv.folder_name}
-        </button>
-        <span class="sp"></span>
-        <button class="btn ghost" type="button" onclick={() => (sharing = true)}>결과 공유</button>
-        <button class="btn ghost" type="button" onclick={copyLast}>답변 복사</button>
-        <button class="btn ghost" type="button" onclick={exportChat}>내보내기</button>
-        {#if width >= 1100 && !showFiles}
-          <button class="btn ghost" type="button" onclick={() => ui.setPref("files_open", true)} title="오른쪽 패널 열기">‹ 패널</button>
-        {/if}
-      </div>
       {#if !conv.folder_ok}
         <div class="warn" role="alert">
           폴더를 찾지 못했어요. 옮겼거나 지웠다면 폴더를 다시 골라 새 대화를 시작해 주세요.
@@ -154,33 +120,14 @@
     {/if}
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}
-  {#if sharing}
-    {#await import("./ShareBox.svelte") then m}
-      <m.default {id} onclose={() => (sharing = false)} />
-    {/await}
-  {/if}
 {/if}
 
 <style>
   .body { flex: 1; display: flex; min-height: 0; }
   .center { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  .bar { display: flex; align-items: center; gap: 4px; padding: 12px 28px 8px; }
-  .chip {
-    border: 1px solid var(--border); border-radius: 16px; padding: 6px 12px; font-size: var(--fs-small); font-weight: 500;
-    display: flex; gap: 6px; align-items: center; background: none; cursor: pointer; max-width: 320px;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
-  .chip:hover { background: var(--surface-hover); }
-  .chip svg { width: 14px; height: 14px; flex: none; color: var(--text-3); }
-  .sp { flex: 1; }
-  .btn.ghost {
-    font-size: var(--fs-small); background: transparent; border: 1px solid transparent; color: var(--text-2);
-    border-radius: var(--r-md); padding: 7px 10px; cursor: pointer;
-  }
-  .btn.ghost:hover { background: var(--surface-hover); }
-  .warn { margin: 0 28px 8px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--r-md); color: var(--danger); font-size: var(--fs-small); }
+  .warn { margin: 12px 28px 8px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--r-md); color: var(--danger); font-size: var(--fs-small); }
   .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
-  .thread { flex: 1; overflow-y: auto; padding: 8px 28px 16px; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+  .thread { flex: 1; overflow-y: auto; padding: 20px 28px 16px; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
   .hello { margin: auto; max-width: 460px; text-align: center; color: var(--text-2); }
   .hello h2 { margin: 0 0 8px; font-size: var(--fs-window); color: var(--text-1); text-wrap: balance; }
   .hello p { margin: 0; text-wrap: pretty; }

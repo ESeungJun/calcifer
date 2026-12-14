@@ -2,7 +2,7 @@
   // 왼쪽: 새 대화, 대화 검색, 폴더별 대화 묶음(상태 아이콘, #96), 아래쪽 설정.
   // 설정 탭을 보면 이 패널 자체가 설정 메뉴로 바뀐다(#103 작업 중 요청).
   import logo from "../assets/moru.svg";
-  import type { Row, Status } from "../app";
+  import { api, errText, type Row, type Status } from "../app";
   import StatusIcon from "./StatusIcon.svelte";
   import Icon from "./Icon.svelte";
   import UsageBar from "./UsageBar.svelte";
@@ -11,6 +11,7 @@
   let query = $state("");
   let folded = $state<Record<string, boolean>>({});
   let menu = $state<string | null>(null);
+  let sharing = $state<string | null>(null);
   let editing = $state<string | null>(null);
   let editText = $state("");
 
@@ -30,6 +31,21 @@
     }
     return [...map.entries()].map(([folder, rows]) => ({ folder, name: rows[0].folder_name, rows }));
   });
+
+  async function exportChat(id: string) {
+    menu = null;
+    try {
+      const p = await api.exportChat(id);
+      if (p) ui.say(`내보냈어요: ${p}`);
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
+
+  function reveal(id: string) {
+    menu = null;
+    api.reveal(id).catch((e) => ui.say(errText(e), true));
+  }
 
   function startRename(r: Row) {
     menu = null;
@@ -77,6 +93,11 @@
         onclick={() => (ui.settingsPage = key)}><Icon name={key} />{label}</button>
     {/each}
   </nav>
+  {#if sharing}
+    {#await import("./ShareBox.svelte") then m}
+      <m.default id={sharing} onclose={() => (sharing = null)} />
+    {/await}
+  {/if}
   <div class="side-bottom">
     <div class="ver"><span data-testid="version">{ui.version ? `Moru ${ui.version}` : "Moru"}</span></div>
   </div>
@@ -113,6 +134,9 @@
               {#if menu === r.id}
                 <div class="menu" role="menu">
                   <button type="button" role="menuitem" onclick={() => startRename(r)}>이름 바꾸기</button>
+                  <button type="button" role="menuitem" onclick={() => { menu = null; sharing = r.id; }}>결과 공유</button>
+                  <button type="button" role="menuitem" onclick={() => exportChat(r.id)}>내보내기</button>
+                  <button type="button" role="menuitem" onclick={() => reveal(r.id)}>폴더 열기</button>
                   <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(`'${r.title}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.`, "지우기", "그만두기")) ui.remove(r.id); }}>대화 지우기</button>
                 </div>
               {/if}

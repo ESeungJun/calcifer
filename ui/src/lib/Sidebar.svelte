@@ -150,7 +150,7 @@
   <div class="section">폴더별 대화</div>
   <nav class="chats" aria-label="대화 목록">
     {#if !groups.length}
-      <p class="empty">{query ? "찾는 대화가 없어요." : "아직 대화가 없어요. ＋ 새 대화로 시작해 보세요."}</p>
+      <p class="empty">{query ? "찾는 대화가 없어요." : "아직 대화가 없어요."}</p>
     {/if}
     {#each groups as g (g.folder)}
       <div class="group" title={g.folder}>

@@ -58,11 +58,12 @@
 
   /** 입력창에 글을 넣고 끝에 커서를 둔다(예시 요청, 이슈 172). 보내지는 않는다 */
   export function fill(t: string) {
-    text = t;
+    // 쓰던 글이 있으면 덮지 않고 아래에 붙인다(사용자 리뷰)
+    text = text.trim() ? `${text.trimEnd()}\n${t}` : t;
     changed();
     queueMicrotask(() => {
       box?.focus();
-      box?.setSelectionRange(t.length, t.length);
+      box?.setSelectionRange(text.length, text.length);
     });
   }
 

@@ -91,8 +91,8 @@ class Ui {
       this.prefs = {};
     }
     this.applyTheme();
-    await this.refresh();
-    this.loaded = true;
+    // 목록을 못 읽었으면 '처음 쓰는 사람'으로 보지 않는다(사용자 리뷰)
+    this.loaded = await this.refresh();
     const ids = new Set(this.rows.map((r) => r.id));
     this.tabs = (this.prefs.tabs ?? []).filter((t) => ids.has(t) || t === SETTINGS);
     if (this.tabs.length) this.select(this.tabs[0]);
@@ -156,11 +156,14 @@ class Ui {
     }
   }
 
-  async refresh() {
+  /** 목록을 다시 받는다. 받았으면 true */
+  async refresh(): Promise<boolean> {
     try {
       this.rows = (await api.list()) ?? [];
+      return true;
     } catch {
       // 목록을 못 읽으면 지난 목록을 그대로 둔다
+      return false;
     }
   }
 

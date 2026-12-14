@@ -59,6 +59,11 @@ fn folder_name(f: &str) -> String {
 /// 왼쪽 목록(최근 대화가 앞).
 #[tauri::command]
 pub fn list(core: State<Core>) -> Vec<Row> {
+    rows(&core)
+}
+
+/// list 명령 본문. 화면 밖 캡처용 장면 만들기(scene.rs)도 같은 함수를 쓴다.
+pub(crate) fn rows(core: &Moru) -> Vec<Row> {
     let st = core.store.lock().unwrap();
     st.sessions
         .iter()
@@ -89,10 +94,15 @@ pub struct Conversation {
 
 #[tauri::command]
 pub fn conversation(core: State<Core>, id: String) -> Result<Conversation, String> {
+    chat(&core, &id)
+}
+
+/// conversation 명령 본문(scene.rs 도 씀).
+pub(crate) fn chat(core: &Moru, id: &str) -> Result<Conversation, String> {
     let (s, live) = {
         let st = core.store.lock().unwrap();
-        let s = st.get(&id).cloned().ok_or("대화를 찾지 못했어요.")?;
-        (s, core.live(&id))
+        let s = st.get(id).cloned().ok_or("대화를 찾지 못했어요.")?;
+        (s, core.live(id))
     };
     Ok(Conversation {
         id: s.id.clone(),
@@ -104,7 +114,7 @@ pub fn conversation(core: State<Core>, id: String) -> Result<Conversation, Strin
         attaching: s.attaching(),
         messages: s.messages.iter().map(view::view).collect(),
         live,
-        can_revert: core.last_change(&id).is_some(),
+        can_revert: core.last_change(id).is_some(),
         marks: s.marks(),
     })
 }

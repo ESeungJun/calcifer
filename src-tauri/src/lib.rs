@@ -3,6 +3,8 @@
 mod commands;
 mod extras;
 mod notify;
+/// 화면 밖 캡처용 장면 자료(examples/scene_dump.rs 가 씀)
+pub mod scene;
 mod settings;
 
 use std::sync::Arc;

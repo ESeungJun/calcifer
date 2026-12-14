@@ -21,7 +21,8 @@ export type Row = {
   updated: number;
   live: RowLive | null;
 };
-export type Activity = { kind: string; detail: string };
+/** 작업 내역 한 줄. 하위 에이전트는 호출 번호(id)와 끝났는지(done)를 함께 든다(#132) */
+export type Activity = { kind: string; detail: string; id?: string; done?: boolean };
 export type StageLog = {
   stage: string;
   seconds: number;

@@ -32,6 +32,15 @@
     }
   }
 
+  /** 생각 글의 첫 줄(접힌 줄·진행 줄에 보임) */
+  function firstLine(t: string): string {
+    // 요약된 생각은 '**제목**'·'# 제목' 줄로 시작하기도 해서 꾸밈 기호를 벗긴다
+    const line = t.split("\n").find((l) => l.trim())?.trim() ?? "";
+    return line.replace(/^#+\s*/, "").replace(/^\*\*(.*)\*\*$/, "$1").replace(/^[*_]+|[*_]+$/g, "");
+  }
+  /** 아직 일하는 하위 에이전트(이슈 132) */
+  const agents = $derived(live?.activities.filter((a) => a.kind === "에이전트" && !a.done) ?? []);
+
   const scheduled = $derived(ui.resume[id] ?? null);
   /** 한도 카드가 있으면 오류 카드는 따로 띄우지 않고, 원문은 한도 카드의 '자세히'에 접는다 */
   const hasLimit = $derived(turn.shown.some((x) => x.kind === "limit"));
@@ -100,7 +109,15 @@
               {#each turn.stages as st, i}
                 {#if st.log}
                   {#each st.log.items as it}
-                    <div class="it"><span class="k">{it.kind}</span><code>{it.detail}</code></div>
+                    {#if it.kind === "생각"}
+                      <!-- AI 가 생각한 글은 길어서 첫 줄만 보이고 눌러 펼친다(이슈 132) -->
+                      <details class="it think">
+                        <summary><span class="k">생각</span><span class="first">{firstLine(it.detail)}</span></summary>
+                        <p>{it.detail}</p>
+                      </details>
+                    {:else}
+                      <div class="it"><span class="k">{it.kind}</span><code>{it.detail}</code></div>
+                    {/if}
                   {/each}
                   {#if st.log.denied.length}
                     <div class="it"><span class="k">막힘</span><span>{st.log.denied.join(", ")} 사용을 막았어요. 파일은 바뀌지 않았어요.</span></div>
@@ -238,11 +255,24 @@
             <span>{live.steps ? `${live.step}/${live.steps} ` : ""}{live.stage} 중</span>
             {#if live.activities.length}
               {@const a = live.activities[live.activities.length - 1]}
-              <span class="steps">{a.kind} <code>{a.detail}</code></span>
+              {#if a.kind === "생각"}
+                <span class="steps">생각하는 중 <span class="first">{firstLine(a.detail)}</span></span>
+              {:else}
+                <span class="steps">{a.kind} <code>{a.detail}</code></span>
+              {/if}
             {/if}
             <span class="steps" aria-hidden="true">{seconds(Math.max(0, Math.round(now - live.started)))}</span>
           {/if}
         </div>
+        {#if live.status === "running" && agents.length}
+          <!-- 일을 나눠 맡은 하위 에이전트 중 아직 일하는 것(이슈 132) -->
+          <div class="agents">
+            <b>일하는 도우미 {agents.length}</b>
+            <ul>
+              {#each agents as a}<li>{a.detail || "도우미"}</li>{/each}
+            </ul>
+          </div>
+        {/if}
       {/if}
     </div>
   </div>
@@ -306,5 +336,15 @@
   .note.memory { color: var(--success); }
   .running { display: flex; align-items: center; gap: 8px; color: var(--accent-text); font-size: var(--fs-small); flex-wrap: wrap; }
   .steps { color: var(--text-3); }
+  .first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 46ch; display: inline-block; vertical-align: bottom; }
+  .it.think { display: block; }
+  .think[open] .first { display: none; }
+  .think summary { display: flex; gap: 8px; align-items: baseline; cursor: pointer; list-style: none; }
+  .think summary::-webkit-details-marker { display: none; }
+  .think .first { flex: 1; max-width: none; color: var(--text-2); }
+  .think p { margin: -1.4em 0 2px 72px; white-space: pre-line; color: var(--text-2); word-break: keep-all; overflow-wrap: anywhere; }
+  .agents { font-size: var(--fs-small); color: var(--text-2); padding-left: 24px; }
+  .agents b { font-weight: 600; }
+  .agents ul { margin: 2px 0 0; padding-left: 18px; }
   .next { margin: 8px 0 0; color: var(--text-2); font-size: var(--fs-small); }
 </style>

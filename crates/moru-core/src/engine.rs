@@ -635,8 +635,11 @@ fn short(path: &str, folder: &Path) -> String {
     std::iter::once(folder.to_path_buf())
         .chain(real)
         .find_map(|f| {
-            path.strip_prefix(&f.display().to_string())
-                .map(|r| r.trim_start_matches(['/', '\\']).to_string())
+            // 글자 앞부분이 아니라 경로 단위로 자른다(/w 폴더에서 /wx/a.txt 를 x/a.txt 로 줄이지 않게, 코드 리뷰)
+            Path::new(path)
+                .strip_prefix(&f)
+                .ok()
+                .map(|r| r.display().to_string())
                 .filter(|r| !r.is_empty())
         })
         .unwrap_or_else(|| path.to_string())
@@ -994,6 +997,18 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn short_cuts_by_path_not_by_letters() {
+        let f = Path::new("/w");
+        assert_eq!(short("/w/a.txt", f), "a.txt");
+        assert_eq!(
+            short("/wx/a.txt", f),
+            "/wx/a.txt",
+            "이름이 겹치는 옆 폴더는 그대로"
+        );
+        assert_eq!(short("/w", f), "/w");
+    }
 
     fn req(role: Role, ext: bool) -> StageRequest {
         StageRequest {

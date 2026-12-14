@@ -170,6 +170,13 @@
   }
 
   let wish = $state("");
+  /** 말풍선 아래 표시할 모델 이름(입력창과 같은 목록에서 찾는다) */
+  async function modelLabel(): Promise<string> {
+    const service = ui.prefs.service ?? "Claude Code";
+    const list = await api.models(service).catch(() => []);
+    return list.find((m) => m.value === (ui.prefs.model ?? null))?.label ?? "기본 모델";
+  }
+
   async function advise() {
     const id = ui.lastChat;
     const text = wish.trim();
@@ -177,7 +184,7 @@
     if (!id) return ui.say("결과를 받을 대화를 먼저 열어 주세요.", true);
     await act(async () => {
       const guide = await api.extAdvise();
-      await api.send({ id, text, service: ui.prefs.service ?? "Claude Code", model: ui.prefs.model ?? null, model_label: "기본 모델", effort: ui.prefs.effort ?? "자동", files: [], guide, readonly: false });
+      await api.send({ id, text, service: ui.prefs.service ?? "Claude Code", model: ui.prefs.model ?? null, model_label: await modelLabel(), effort: ui.prefs.effort ?? "자동", files: [], guide, readonly: false });
       wish = "";
       ui.open(id);
     });
@@ -188,7 +195,7 @@
     if (!id) return ui.say("점검 결과를 받을 대화를 먼저 열어 주세요.", true);
     await act(async () => {
       const guide = await api.extCheckup(folder);
-      await api.send({ id, text: "스킬·에이전트를 점검해 주세요.", service: ui.prefs.service ?? "Claude Code", model: ui.prefs.model ?? null, model_label: "기본 모델", effort: ui.prefs.effort ?? "자동", files: [], guide, readonly: true });
+      await api.send({ id, text: "스킬·에이전트를 점검해 주세요.", service: ui.prefs.service ?? "Claude Code", model: ui.prefs.model ?? null, model_label: await modelLabel(), effort: ui.prefs.effort ?? "자동", files: [], guide, readonly: true });
       ui.open(id);
     });
   }

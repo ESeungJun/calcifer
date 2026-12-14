@@ -387,4 +387,27 @@ mod tests {
         assert!((s.week_cost - 1.5).abs() < 1e-9);
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    #[test]
+    fn broken_usage_file_starts_from_zero() {
+        // 사용량 기록이 깨져도 앱이 멈추지 않고 0부터 다시 센다(#97)
+        let dir = std::env::temp_dir().join(format!("moru-usage-broken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("usage.json"), "{깨짐").unwrap();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+        assert_eq!(summary_on(&dir, today).today, 0);
+        let u = Usage {
+            input: 7,
+            output: 3,
+            ..Default::default()
+        };
+        record_on(&dir, "2026-12-14", ServiceId::Claude, &u);
+        assert_eq!(
+            summary_on(&dir, today).today,
+            10,
+            "다음 기록부터 다시 쌓여요"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

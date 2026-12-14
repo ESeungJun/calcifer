@@ -1,13 +1,21 @@
 import { afterEach, expect, test } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/svelte";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/svelte";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import App from "./App.svelte";
 import Composer from "./lib/Composer.svelte";
 import GitReviews from "./lib/GitReviews.svelte";
+import { ui } from "./lib/store.svelte";
 
 afterEach(() => {
   cleanup();
   clearMocks();
+  // 화면 상태 저장소는 모듈 하나라 앞 시험에서 연 탭·설정이 다음 시험에 남는다
+  ui.tabs = [];
+  ui.active = null;
+  ui.lastChat = null;
+  ui.startFolder = null;
+  ui.settingsPage = "general";
+  ui.rows = [];
 });
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -117,4 +125,78 @@ test("검토 요청 칸은 gh 가 없거나 로그인 안 됐을 때 이유와 �
   render(GitReviews, { props: { prs: { state: "logged_out", items: [], detail: null }, branch: "main" } });
   expect(screen.getByText("GitHub 에 로그인해 주세요")).toBeTruthy();
   expect(screen.getByText(/gh auth login/)).toBeTruthy();
+});
+
+// 2.0 판 완료 기준(#94·#99): 1.x 화면 시험(test_screen)이 하던 확인을 옮겼어요
+function view(kind: string, body: string, html: string | null = null) {
+  return { kind, title: "", body, html, meta: "", files: [], log: null, head: "", changes: [], more: "" };
+}
+function chat(id: string, title: string, messages: unknown[]) {
+  return {
+    id, folder: "/x/카페", folder_name: "카페", folder_ok: true, title, draft: "", attaching: [],
+    messages, live: null, can_revert: false, marks: [[], []],
+  };
+}
+
+test("AI 답은 왼쪽 말풍선에 서식대로 보이고 마크다운 기호가 글자로 남지 않는다(이슈 94)", async () => {
+  const answer = view(
+    "answer",
+    "**오늘** 메뉴\n|이름|\n|---|\n|라떼|",
+    "<p><strong>오늘</strong> 메뉴</p><table><thead><tr><th>이름</th></tr></thead><tbody><tr><td>라떼</td></tr></tbody></table>",
+  );
+  mockIPC((cmd) => {
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" }];
+    if (cmd === "conversation") return chat("a", "메뉴판", [view("mine", "표로 정리해 줘"), answer]);
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "메뉴판" }));
+  const cell = await screen.findByText("라떼");
+  const bubble = cell.closest(".ai");
+  expect(bubble, "AI 답은 .ai 말풍선 안에 있어요").toBeTruthy();
+  expect(bubble!.querySelector("table")).toBeTruthy();
+  expect(bubble!.querySelector("strong")?.textContent).toBe("오늘");
+  expect(document.body.textContent).not.toContain("**");
+  expect(document.body.textContent).not.toContain("|---|");
+  expect(screen.getByText("표로 정리해 줘").closest(".ai"), "내 요청은 AI 말풍선이 아니에요").toBeNull();
+});
+
+test("대화를 열면 위쪽 탭이 생기고 눌러 오가고 닫을 수 있다(이슈 99)", async () => {
+  const rows = [
+    { id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" },
+    { id: "b", folder: "/x/카페", folder_name: "카페", title: "가격표", status: "idle" },
+  ];
+  mockIPC((cmd, args) => {
+    if (cmd === "list") return rows;
+    if (cmd === "conversation") {
+      const id = (args as { id: string }).id;
+      return chat(id, id === "a" ? "메뉴판" : "가격표", []);
+    }
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "메뉴판" }));
+  await tick();
+  await fireEvent.click(screen.getByRole("button", { name: "가격표" }));
+  await tick();
+  const titles = () => screen.getAllByRole("tab").map((t) => t.getAttribute("title"));
+  expect(titles()).toEqual(expect.arrayContaining(["메뉴판", "가격표"]));
+  expect(screen.getByRole("tab", { selected: true }).getAttribute("title")).toBe("가격표");
+  await fireEvent.click(screen.getAllByRole("tab").find((t) => t.getAttribute("title") === "메뉴판")!);
+  await tick();
+  expect(screen.getByRole("tab", { selected: true }).getAttribute("title")).toBe("메뉴판");
+  await fireEvent.click(screen.getByRole("button", { name: "가격표 탭 닫기" }));
+  await tick();
+  expect(titles()).not.toContain("가격표");
+});
+
+test("설정은 새 창 없이 대화 자리에 페이지로 열리고 왼쪽 패널이 설정 메뉴로 바뀐다(이슈 99)", async () => {
+  mockIPC((cmd) => (cmd === "list" ? [] : undefined));
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start")); // 첫 불러오기가 시작 화면을 연 뒤에 누른다
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await tick();
+  expect(await screen.findByRole("navigation", { name: "설정 메뉴" })).toBeTruthy();
+  expect(screen.queryByRole("navigation", { name: "대화 목록" })).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

@@ -25,6 +25,7 @@
 | 3 | 기능 지도의 코드·확인 스크립트·시나리오가 실제로 있다 | qa-check | `scripts/harness/check-map.sh` | `scripts/harness/tests/check-map.test.sh` | 지도는 `docs/기능지도.md`, 확인 스크립트는 `scripts/verify/` |
 | 8 | 화면 시험은 뒤 작업을 시간으로 기다리고, 작업 중인 창은 닫지 않는다 | 리뷰 2026-12-13 #54·#67 | `test_kit.py` | `test_screen.py` | 공통 도우미 `idle`(시간으로 기다림)·`settle`·`close`(15초 안에 끝나지 않으면 닫지 않고 바로 실패, #74). 시험 파일에 대기 반복을 직접 쓰지 않는다. test_screen Helpers.test_close_refuses_busy 가 지킨다 |
 | 7 | 화면 글자가 잘리거나 위젯이 창 밖으로 나가지 않는다(메인 창 세 크기·대화상자) | 사용자 2026-12-13 #49 | `test_layout.py` | `test_layout.py` | 새 창·대화상자를 만들면 `test_layout.Layout` 에 상태를 더한다. 대화상자는 창 높이가 그 폭에서 필요한 높이 이상인지도 본다(#73). 새 대화상자는 `fitbox.FitDialog` 를 이어받는다. 검사기 자체는 test_detector_catches_squeezed_button 이 지킨다 |
+| 9 | AI 답은 마크다운 변환기(`markdown.rs`)를 거친 HTML 만 화면에 넣는다(원문 HTML 을 그리지 않음) | 설계서 S6 | 글 | | 2.0(#100) P0 에서 `cargo test` 와 화면 린트로 옮김. 1~6번도 P0 에서 Rust 판 장치로 바꿔 적는다(설계서 「구조 규칙 (2.0)」) |
 
 ## 실수 기록
 

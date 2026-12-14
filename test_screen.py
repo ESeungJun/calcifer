@@ -1649,3 +1649,75 @@ class Extensions(unittest.TestCase):
         self.assertTrue((place/".claude"/"skills"/"made"/"SKILL.md").is_file())
         self.assertFalse((place/".claude"/"skills"/"planted").exists())
         w.close()
+
+
+class EnterKey(unittest.TestCase):
+    """입력창 Enter 는 보내기, Shift+Enter 는 줄바꿈, 한글 조합 중 Enter 는 확정만(#95)."""
+
+    def setUp(self):
+        self.app = QApplication.instance() or QApplication([])
+        self.tmp = tempfile.TemporaryDirectory()
+        self.folder = Path(self.tmp.name)/"가게"
+        self.folder.mkdir()
+        self.w = Studio(Path(self.tmp.name)/"t.json")
+        with patch.object(QFileDialog, "getExistingDirectory", return_value=str(self.folder)):
+            self.w.choose()
+        self.sent = []
+
+        def fake_request(*args, **kw):
+            self.sent.append(args[3])
+            return True
+        self.patch = patch("engine.request", fake_request)
+        self.patch.start()
+
+    def tearDown(self):
+        close(self.w)
+        self.patch.stop()
+        self.tmp.cleanup()
+
+    def press(self, key, mods=None):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        QTest.keyClick(self.w.entry, key, mods if mods is not None else Qt.NoModifier)
+
+    def test_enter_sends(self):
+        from PySide6.QtCore import Qt
+        self.w.entry.setPlainText("메뉴판 만들어 줘")
+        self.press(Qt.Key_Return)
+        idle(lambda: not self.w.busy)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("메뉴판 만들어 줘", self.sent[0])
+        self.assertEqual(self.w.entry.toPlainText(), "")
+        # 숫자판 Enter 도 보내요
+        self.w.entry.setPlainText("하나 더")
+        self.press(Qt.Key_Enter, Qt.KeypadModifier)
+        idle(lambda: not self.w.busy)
+        self.assertEqual(len(self.sent), 2)
+
+    def test_shift_enter_newline(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QTextCursor
+        self.w.entry.setPlainText("첫 줄")
+        self.w.entry.moveCursor(QTextCursor.End)
+        self.press(Qt.Key_Return, Qt.ShiftModifier)
+        self.w.entry.insertPlainText("둘째 줄")
+        self.assertEqual(self.w.entry.toPlainText(), "첫 줄\n둘째 줄")
+        self.assertFalse(self.sent)
+        self.assertFalse(self.w.busy)
+
+    def test_enter_while_composing(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QInputMethodEvent, QTextCursor
+        self.w.entry.setPlainText("안녕")
+        self.w.entry.moveCursor(QTextCursor.End)
+        QApplication.sendEvent(self.w.entry, QInputMethodEvent("하", []))  # 조합 중인 글자
+        self.press(Qt.Key_Return)
+        self.assertFalse(self.sent)
+        done = QInputMethodEvent("", [])
+        done.setCommitString("하")
+        QApplication.sendEvent(self.w.entry, done)  # 확정
+        self.assertFalse(self.w.entry.composing)
+        self.press(Qt.Key_Return)
+        idle(lambda: not self.w.busy)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("안녕하", self.sent[0])

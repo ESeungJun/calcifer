@@ -530,8 +530,10 @@ class Studio(QWidget):
         compose.addWidget(self.tray)
         self.entry = attachui.Entry()
         self.entry.setFixedHeight(60)
-        self.entry.setPlaceholderText("하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.")
+        self.entry.setPlaceholderText("하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.\n"
+                                      "Enter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요.")
         self.entry.files.connect(self.attach_files)
+        self.entry.send.connect(self.submit)  # Enter 로 보내기(#95)
         self.entry.image.connect(self.attach_image)
         compose.addWidget(self.entry)
         bar = box(None, True, gap=2)
@@ -547,15 +549,14 @@ class Studio(QWidget):
         self.model.setMaxVisibleItems(24)  # 계열별 최신·버전을 스크롤 없이 한 번에(#87)
         self.effort = choice(bar, list(ai.EFFORT), "생각할 시간")
         bar.addStretch()
-        shortcut = "⌘+Return" if sys.platform == "darwin" else "Ctrl+Enter"
         self.send = button(bar, "↑", self.submit, "send")
-        self.send.setToolTip(f"보내기 ({shortcut})")
+        self.send.setToolTip("보내기 (Enter)")
         self.send.setAccessibleName("보내기")
         self.stop_button = button(bar, "■", self.cancel, "stop")
         self.stop_button.setToolTip("중지")
         self.stop_button.setAccessibleName("중지")
         self.stop_button.hide()
-        QShortcut(QKeySequence("Ctrl+Return"), self, activated=self.submit)
+        QShortcut(QKeySequence("Ctrl+Return"), self, activated=self.submit)  # 예전 단축키(⌘+Return)도 그대로
         return frame
 
     def status(self, text, detail="", state=""):

@@ -42,9 +42,33 @@ def size_text(path):
 
 
 class Entry(QPlainTextEdit):
-    """입력창. 파일을 끌어다 놓거나 사진·파일을 붙여넣으면 글 대신 첨부로 받는다."""
+    """입력창. 파일을 끌어다 놓거나 사진·파일을 붙여넣으면 글 대신 첨부로 받는다.
+    Enter 는 보내기(send), Shift+Enter 는 줄바꿈(#95). 한글처럼 글자를 조합하는 중의 Enter 는 확정만 한다."""
     files = Signal(list)  # 파일 경로들
     image = Signal(QImage)  # 붙여넣은 사진(화면 캡처 등)
+    send = Signal()
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.composing = False  # 입력기가 아직 확정하지 않은 글자(preedit)가 있는지
+
+    def inputMethodEvent(self, event):
+        self.composing = bool(event.preeditString())
+        super().inputMethodEvent(event)
+
+    def keyPressEvent(self, event):
+        enter = event.key() in (Qt.Key_Return, Qt.Key_Enter)
+        plain = not (event.modifiers() & ~Qt.KeypadModifier)  # 숫자판 Enter 도 그냥 Enter 로 본다
+        if enter and plain:
+            event.accept()
+            if not self.composing:  # 조합 중이면 확정은 입력기에 맡기고 보내지도 줄을 바꾸지도 않는다
+                self.send.emit()
+            return
+        if enter and event.modifiers() & Qt.ShiftModifier:
+            self.insertPlainText("\n")  # Shift+Enter 가 줄 나눔(U+2028)으로 들어가지 않게 줄바꿈으로 넣는다
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def canInsertFromMimeData(self, source):
         return source.hasUrls() or source.hasImage() or super().canInsertFromMimeData(source)

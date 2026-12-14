@@ -1,0 +1,136 @@
+//! 보내기 전에 붙이는 것: 첨부 보관, 기억한 취향, 도구 연결, 스킬·에이전트 설치. 엔진 모듈을 엮기만 한다.
+
+use crate::commands::Core;
+use moru_core::connections::{self, Book as Links};
+use moru_core::memory::{self, Book, By};
+use moru_core::run::{AfterChange, Ask, LinkSet, Remember};
+use moru_core::{attach, extensions, mcpprobe};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+/// 기억(memory.json). 앱 상태로 하나만 둔다.
+pub type Memory = Arc<Mutex<Book>>;
+
+pub struct Kept {
+    pub files: Vec<(PathBuf, bool)>,
+    pub dirs: Vec<PathBuf>,
+    pub note: String,
+}
+
+/// 첨부를 앱 데이터 폴더(attachments/<id>/)에 보관한다(원본이 옮겨져도 대화에서 보이게).
+pub fn keep_files(core: &Core, files: &[String]) -> Result<Kept, String> {
+    if files.is_empty() {
+        return Ok(Kept {
+            files: vec![],
+            dirs: vec![],
+            note: String::new(),
+        });
+    }
+    let (ok, problems) = attach::check(files, 0);
+    if let Some(p) = problems.first() {
+        return Err(p.clone());
+    }
+    let kept = attach::keep(&ok, &core.base.join(attach::FOLDER))
+        .map_err(|e| format!("첨부를 보관하지 못해 보내지 않았어요. ({e})"))?;
+    Ok(Kept {
+        files: kept
+            .iter()
+            .map(|p| (PathBuf::from(p), attach::is_image(p)))
+            .collect(),
+        dirs: attach::dirs(&kept).into_iter().map(PathBuf::from).collect(),
+        note: attach::describe(&kept),
+    })
+}
+
+/// 켜진 도구 연결을 단계에 넘길 꼴로(읽기 단계·쓰기 단계).
+fn links(core: &Core, service: moru_core::engine::ServiceId) -> (LinkSet, LinkSet) {
+    let book = Links::open(core.base.join("connections.json"));
+    let items: Vec<connections::Connection> = book.items.clone();
+    let paths: Vec<PathBuf> = connections::commands(&items)
+        .iter()
+        .filter_map(|c| mcpprobe::find_program(c))
+        .filter_map(|p| p.parent().map(Path::to_path_buf))
+        .collect();
+    let make = |write: bool| {
+        let usable: Vec<connections::Connection> = connections::usable(&items, write)
+            .into_iter()
+            .cloned()
+            .collect();
+        let (args, env) = match service {
+            moru_core::engine::ServiceId::Claude => connections::for_claude(&usable, write),
+            moru_core::engine::ServiceId::Codex => connections::for_codex(&usable, write),
+        };
+        LinkSet {
+            args,
+            env,
+            paths: if usable.is_empty() {
+                vec![]
+            } else {
+                paths.clone()
+            },
+        }
+    };
+    (make(false), make(true))
+}
+
+/// 기억·연결·설치를 붙인다.
+pub fn prepare(
+    core: &Core,
+    memory: &Memory,
+    mut ask: Ask,
+) -> (Ask, Option<Remember>, Option<AfterChange>) {
+    {
+        let book = memory.lock().unwrap();
+        // 스킬 추천·점검 요청에서는 취향을 새로 기억하지 않는다(1.x 와 같음)
+        ask.remember = book.on && ask.guide.is_empty();
+        ask.taste = if book.on {
+            book.prompt()
+        } else {
+            String::new()
+        };
+    }
+    let (read, write) = links(core, ask.service);
+    ask.read_links = read;
+    ask.write_links = write;
+    let m = Arc::clone(memory);
+    let remember: Remember = Arc::new(move |notes: &[String]| {
+        let mut b = m.lock().unwrap();
+        notes
+            .iter()
+            .filter_map(|n| b.add(n, By::Ai, None))
+            .collect()
+    });
+    // 스킬·에이전트: 변경 전 거치는 폴더 상태를 적어 두고, 변경 뒤 새로 생긴 것만 .claude/ 로 옮긴다.
+    // 사용자가 설정의 '만들기'로 보낸 요청(ADVISE 안내)일 때만 설치한다. 보통 요청에서 AI 가(또는 폴더 속 글이)
+    // moru-new 에 만든 것이 다음 요청부터 쓰이는 스킬로 자리 잡지 않게 하려는 것이다(보안 검토).
+    let after: Option<AfterChange> = if ask.extensions && ask.guide == moru_core::engine::ADVISE {
+        let folder = core
+            .store
+            .lock()
+            .unwrap()
+            .get(&ask.id)
+            .map(|s| PathBuf::from(&s.folder));
+        folder.map(|f| {
+            let before = extensions::staged(&f);
+            Arc::new(move |folder: &Path| {
+                let (done, left) = extensions::install(folder, &before);
+                let mut lines = vec![];
+                if !done.is_empty() {
+                    lines.push(format!("이 폴더에 설치했어요: {}", done.join(", ")));
+                }
+                if !left.is_empty() {
+                    lines.push(format!("설치하지 않고 남겨 뒀어요: {}", left.join(", ")));
+                }
+                (!lines.is_empty()).then(|| lines.join("\n"))
+            }) as AfterChange
+        })
+    } else {
+        None
+    };
+    (ask, Some(remember), after)
+}
+
+/// 답 끝 기억 표식 줄 떼기(엔진에 넘긴다).
+pub fn take_notes(answer: &str) -> (String, Vec<String>) {
+    memory::take(answer)
+}

@@ -20,3 +20,27 @@ test("어두운 토큰 두 벌이 같다", () => {
   expect(Object.keys(fixed).length).toBeGreaterThan(20);
   expect(system).toEqual(fixed);
 });
+
+// 이번에 더한 작은 글자 짝(배지·상태 꼬리표, 11px 굵게)은 두 테마 모두 AA(4.5:1)를 넘어야 한다
+function lum(hex: string): number {
+  const c = hex.replace("#", "").match(/../g)!.map((h) => parseInt(h, 16) / 255);
+  const [r, g, b] = c.map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function ratio(a: string, b: string): number {
+  const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+}
+test("배지·상태 꼬리표 글자 대비가 AA 를 넘는다", () => {
+  const pairs: [string, string][] = [
+    ["--text-on-badge", "--badge"],
+    ["--success-text", "--success-soft"],
+    ["--danger-text", "--danger-soft"],
+    ["--accent-text", "--accent-soft"],
+  ];
+  for (const theme of [block(":root {"), block(':root[data-theme="dark"]')]) {
+    for (const [fg, bg] of pairs) {
+      expect(ratio(theme[fg], theme[bg]), `${fg} / ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});

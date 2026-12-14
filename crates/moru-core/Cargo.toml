@@ -6,6 +6,23 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["process", "sync", "time", "rt", "rt-multi-thread", "macros", "io-util"] }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+regex = "1"
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+shlex = "1"
+html-escape = "0.2"
+base64 = "0.22"
+trash = "5"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 

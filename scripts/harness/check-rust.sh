@@ -3,11 +3,11 @@
 #   S1: 엔진(crates/moru-core)은 tauri 에 기대지 않는다.
 #       Cargo.toml 의 모든 표기(tauri = …, tauri.workspace, [dependencies.tauri], package = "tauri")와
 #       cargo 가 있으면 `cargo tree` 로 간접 의존까지, 코드의 tauri:: 사용을 본다.
-#   S2: 프로세스(process::Command)는 crates/moru-core/src/engine·mcpprobe(파일 또는 폴더)와 엔진 통합 시험(tests/)에서만.
+#   S2: 프로세스(process::Command)는 crates/moru-core/src/engine·mcpprobe·gitview(파일 또는 폴더)와 엔진 통합 시험(tests/)에서만.
 #       별칭 가져오기(use … Command as X)도 process::Command 낱말로 잡는다. shell 플러그인 의존은 어디서든 금지.
 # 주석(//, /* */)은 보지 않고, 문자열 속 // 는 주석으로 보지 않는다. 실패하면 파일:줄 + Fix 를 출력하고 1로 끝난다.
 core=crates/moru-core
-allowed='^crates/moru-core/(src/(engine|mcpprobe)(\.rs|/.*)|tests/.*)$'
+allowed='^crates/moru-core/(src/(engine|mcpprobe|gitview)(\.rs|/.*)|tests/.*)$'
 bad=0
 say() { echo "[check-rust] $*"; }
 
@@ -56,7 +56,7 @@ while IFS= read -r f; do
     hits=$(clean "$f" | grep -nE 'process::Command|Command::new[[:space:]]*\(')
     if [ -n "$hits" ]; then
       printf '%s\n' "$hits" | sed "s#^#[check-rust] $f:#"
-      say "engine·mcpprobe 밖에서 프로세스를 다뤄요(S2). Fix: engine 의 함수로 옮겨 권한 인자를 한 곳에서 보게 하세요."
+      say "engine·mcpprobe·gitview 밖에서 프로세스를 다뤄요(S2). Fix: engine 의 함수로 옮겨 권한 인자를 한 곳에서 보게 하세요."
       bad=1
     fi
   fi

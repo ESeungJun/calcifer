@@ -1,0 +1,176 @@
+<script lang="ts" module>
+  /** 초기화까지 남은 시간(짧게): "2시간 3분", "2일 10시간", "12분" */
+  export function leftShort(at: number | null, now: number): string {
+    if (!at) return "";
+    const s = Math.max(0, Math.round(at - now));
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    if (d) return `${d}일 ${h}시간`;
+    if (h) return `${h}시간 ${m}분`;
+    return `${m}분`;
+  }
+  /** 몇 분 전에 받은 값인지 */
+  export function agoShort(at: number, now: number): string {
+    const s = Math.max(0, now - at);
+    if (s < 60) return "방금 받음";
+    if (s < 3600) return `${Math.floor(s / 60)}분 전에 받음`;
+    return `${Math.floor(s / 3600)}시간 전에 받음`;
+  }
+</script>
+
+<script lang="ts">
+  // 왼쪽 아래 늘 보이는 사용량 줄. 서비스마다 아이콘과 5시간 사용 %를 보이고, 누르면 서비스별 요약·자세히를 펼친다.
+  import type { ServiceId, Window } from "../app";
+  import Icon from "./Icon.svelte";
+  import ServiceIcon from "./ServiceIcon.svelte";
+  import { ui } from "./store.svelte";
+
+  let open = $state(false);
+  let detail = $state<ServiceId | null>(null);
+  let box = $state<HTMLDivElement>();
+
+  const key = (id: ServiceId) => (id === "Codex" ? "codex" : "claude");
+  const kind = (id: ServiceId) => (id === "Codex" ? "codex" : "claude") as "claude" | "codex";
+  const limitOf = (id: ServiceId) => ui.limits.find((l) => l.service === key(id));
+  /** 대표 값: 5시간 칸, 없으면 첫 칸 */
+  const main = (id: ServiceId): Window | undefined => {
+    const w = limitOf(id)?.windows ?? [];
+    return w.find((x) => x.name === "5시간") ?? w[0];
+  };
+  // 확정 시안: 평소 초록, 80% 를 넘으면 주황
+  const tone = (used: number) => (used >= 80 ? "warn" : "ok");
+
+  $effect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => { if (box && !box.contains(e.target as Node)) open = false; };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") open = false; };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
+  });
+</script>
+
+<div class="wrap" bind:this={box}>
+  <button class="bar" type="button" aria-expanded={open} aria-haspopup="dialog" onclick={() => { open = !open; detail = null; }}
+    title="요금제 사용량">
+    <span class="lbl">사용</span>
+    {#each ui.services as sv (sv.id)}
+      {@const w = main(sv.id)}
+      <span class="svc">
+        <ServiceIcon kind={kind(sv.id)} size={16} />
+        {#if w}<b class={tone(w.used)}>{Math.round(w.used)}<small>%</small></b>{:else}<span class="dash">–</span>{/if}
+      </span>
+    {/each}
+    {#if ui.refreshingUsage}<span class="spin" aria-label="받는 중"><Icon name="refresh" size={13} /></span>{/if}
+  </button>
+
+  {#if open}
+    <div class="pop" role="dialog" aria-label="요금제 사용량">
+      {#if detail}
+        {@const lim = limitOf(detail)}
+        {@const sv = ui.services.find((s) => s.id === detail)}
+        <div class="head">
+          <button class="ib" type="button" aria-label="뒤로" onclick={() => (detail = null)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg></button>
+          <ServiceIcon kind={kind(detail)} size={20} /><b>{sv?.name}</b>
+          <span class="when">{lim ? agoShort(lim.at, ui.now) : ""}</span>
+          <button class="ib" type="button" aria-label="새로 받기" disabled={!!ui.refreshingUsage} onclick={() => ui.refreshUsage(detail!)}><Icon name="refresh" size={14} /></button>
+        </div>
+        <div class="list">
+          {#each lim?.windows ?? [] as w (w.name)}
+            <div class="win">
+              <div class="wrow"><b>{w.name}</b><b>{Math.round(w.used)}%</b></div>
+              <div class="meter"><i class={tone(w.used)} style="width:{Math.min(100, w.used)}%"></i></div>
+              {#if w.resets_at}<div class="reset">{leftShort(w.resets_at, ui.now)} 후 초기화</div>{/if}
+            </div>
+          {:else}
+            <p class="empty">아직 받은 값이 없어요. ↻ 를 누르면 가장 작은 모델로 짧은 요청을 한 번 보내 받아요.</p>
+          {/each}
+        </div>
+      {:else}
+        <div class="head">
+          <b>사용량</b><span class="when">요금제 한도</span>
+        </div>
+        <div class="list">
+          {#each ui.services as sv (sv.id)}
+            {@const w = main(sv.id)}
+            <button class="row" type="button" onclick={() => (detail = sv.id)}>
+              <ServiceIcon kind={kind(sv.id)} size={22} />
+              <span class="name">{sv.name}</span>
+              {#if w}
+                <span class="left">{leftShort(w.resets_at, ui.now)}</span>
+                <span class="mini"><i class={tone(w.used)} style="width:{Math.min(100, w.used)}%"></i></span>
+                <b class="pct">{Math.round(w.used)}%</b>
+              {:else}
+                <span class="left">값 없음</span>
+              {/if}
+              <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
+            </button>
+          {/each}
+        </div>
+        <button class="foot" type="button" onclick={() => { open = false; ui.openSettings("usage"); }}>
+          사용량 자세히 보기<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
+        </button>
+      {/if}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .wrap { position: relative; }
+  .bar {
+    width: 100%; display: flex; align-items: center; gap: 12px; padding: 7px 8px; border: 0; border-radius: var(--r-md);
+    background: none; cursor: pointer; color: var(--text-2); font-size: var(--fs-small);
+  }
+  .bar:hover, .bar[aria-expanded="true"] { background: var(--surface-hover); }
+  .bar:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .lbl { color: var(--text-3); }
+  .svc { display: inline-flex; align-items: center; gap: 5px; }
+  .svc b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-1); }
+  .svc b small { font-size: var(--fs-tiny); font-weight: 500; color: var(--text-3); }
+  .svc b.warn { color: var(--accent-text); }
+  .dash { color: var(--text-3); }
+  .spin { display: inline-grid; margin-left: auto; color: var(--text-3); animation: sp 1s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+  .pop {
+    position: absolute; left: 0; bottom: calc(100% + 6px); width: 340px; z-index: 30;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl);
+    border-color: var(--border-strong); overflow: hidden;
+  }
+  .head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; }
+  .head b { font-weight: 650; }
+  .when { color: var(--text-3); font-size: var(--fs-small); margin-left: auto; }
+  .list { display: flex; flex-direction: column; padding: 0 6px 6px; }
+  .row {
+    display: flex; align-items: center; gap: 10px; padding: 10px; border: 0; background: none; border-radius: var(--r-md);
+    cursor: pointer; text-align: left; color: var(--text-1); font-size: var(--fs-body);
+  }
+  .row:hover { background: var(--surface-hover); }
+  .name { flex: 1; min-width: 0; font-weight: 600; }
+  .left { color: var(--text-3); font-size: var(--fs-small); white-space: nowrap; }
+  .mini { width: 56px; height: 5px; border-radius: 3px; background: var(--surface-hover); overflow: hidden; flex: none; }
+  .mini i, .meter i { display: block; height: 100%; border-radius: 3px; }
+  .pct { width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+  i.ok { background: var(--success); }
+  i.warn { background: var(--accent); }
+  i.bad { background: var(--danger); }
+  .chev { width: 14px; height: 14px; flex: none; fill: none; stroke: var(--text-3); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .win { padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+  .wrow { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-small); color: var(--text-2); }
+  .wrow b { color: var(--text-1); }
+  .reset { color: var(--text-3); font-size: var(--fs-tiny); }
+  .meter { height: 6px; border-radius: 3px; background: var(--surface-hover); overflow: hidden; }
+  .empty { margin: 4px 10px 10px; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; word-break: keep-all; }
+  .foot {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border: 0;
+    border-top: 1px solid var(--border); background: none; cursor: pointer; color: var(--text-1); font-size: var(--fs-small);
+  }
+  .foot:hover { background: var(--surface-hover); }
+  .ib {
+    width: 26px; height: 26px; display: grid; place-items: center; border: 0; background: none; border-radius: var(--r-sm);
+    color: var(--text-2); cursor: pointer; flex: none;
+  }
+  .ib:hover { background: var(--surface-hover); }
+  .ib:disabled { opacity: .5; cursor: default; }
+  .ib svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+</style>

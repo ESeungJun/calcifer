@@ -1,0 +1,47 @@
+<script lang="ts">
+  // 대화 안 사진 미리보기. Rust 가 그 대화 폴더·첨부 보관 폴더 안의 사진만 data: 주소로 준다.
+  import { api, type FileRef } from "../app";
+
+  let { id, file, size = 120 }: { id: string; file: FileRef; size?: number } = $props();
+  let src = $state<string | null>(null);
+  let big = $state(false);
+
+  $effect(() => {
+    src = null;
+    if (file.image) api.image(id, file.path).then((s) => (src = s)).catch(() => (src = null));
+  });
+
+  function open() {
+    if (file.image && src) big = true;
+    else api.openFile(id, file.path).catch(() => {});
+  }
+</script>
+
+<button class="thumb" type="button" onclick={open} title={file.name} style="--size:{size}px">
+  {#if src}
+    <img {src} alt={file.name} />
+  {:else}
+    <span class="name">{file.name}</span>
+  {/if}
+</button>
+
+{#if big && src}
+  <div class="zoom" role="dialog" aria-label="{file.name} 크게 보기" tabindex="-1"
+    onclick={() => (big = false)} onkeydown={(e) => e.key === "Escape" && (big = false)}>
+    <img {src} alt={file.name} />
+  </div>
+{/if}
+
+<style>
+  .thumb {
+    width: var(--size); height: var(--size); padding: 0; border: 1px solid var(--border); border-radius: var(--r-md);
+    background: var(--surface-hover); overflow: hidden; cursor: zoom-in; display: grid; place-items: center;
+  }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .name { font-size: var(--fs-tiny); color: var(--text-2); padding: 6px; overflow-wrap: anywhere; }
+  .zoom {
+    position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; cursor: zoom-out;
+    background: color-mix(in srgb, var(--text-1) 70%, transparent);
+  }
+  .zoom img { max-width: 92vw; max-height: 92vh; border-radius: var(--r-md); }
+</style>

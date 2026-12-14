@@ -1,0 +1,1217 @@
+//! 대화별 실행. 설계서 「실행 구조」.
+//!
+//! - [`Moru`] 가 기록(sessions.json)·화면 설정·지금 도는 실행([`Run`])을 함께 쥔다.
+//! - 보내기는 tokio 작업 하나를 띄우고 바로 돌아온다. 같은 대화에서 다시 보내기는 끝날 때까지 막는다.
+//! - 변경 확인은 대화 안 카드로 묻고 `oneshot` 을 기다린다. 앱을 끄면 "그대로 두기"로 끝난다.
+//! - 쓰는 단계와 되돌리기는 폴더 잠금([`FolderLocks`])을 잡는다. 다른 대화가 같은 폴더를 쓰면 기다린다.
+//! - 화면에는 작은 알림([`Event`])만 보내고, 화면은 필요한 내용을 다시 읽는다.
+
+use crate::engine::{self, Activity, Role, ServiceId, StageRequest, Stop, Usage};
+use crate::snapshot::{self, Snapshot};
+use crate::store::{Message, Prefs, Session, Store};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+use tokio::sync::{Notify, oneshot};
+
+pub const MINE: &str = "나";
+pub const ANSWER: &str = "답변";
+pub const PLAN: &str = "변경 계획";
+pub const NOTE: &str = "안내";
+pub const LOG: &str = "작업 내역";
+pub const SUMMARY: &str = "변경 요약";
+pub const REVERT: &str = "되돌리기";
+pub const FAILED: &str = "요청 확인 실패";
+pub const REMEMBERED: &str = "기억했어요: ";
+const CONTEXT_CHARS: usize = 10_000;
+const REPORT_CHARS: usize = 5_000;
+
+/// 화면에 보이는 대화 상태(#96).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Idle,
+    Running,
+    /// 변경 확인 대기(물음표)
+    Waiting,
+    /// 같은 폴더를 다른 대화가 쓰는 중
+    Queued,
+    /// 끝났고 아직 안 봄(초록 체크)
+    Unread,
+    Failed,
+}
+
+/// 지금 도는 실행의 화면용 상태.
+#[derive(Clone, Debug, Serialize)]
+pub struct Live {
+    pub status: Status,
+    /// 지금 단계 이름("요청 확인", "구현" …)
+    pub stage: String,
+    /// 단계 번호(1부터)와 전체 단계 수. 질문만 할 때는 0
+    pub step: usize,
+    pub steps: usize,
+    /// 지금 단계에서 쓴 도구
+    pub activities: Vec<Activity>,
+    /// 확인 카드에 붙일 말(사본을 못 만들었을 때 등)
+    pub note: String,
+    /// 변경 단계 이름들(확인 카드에 보임)
+    pub plan: Vec<String>,
+    pub started: u64,
+}
+
+impl Live {
+    fn new() -> Self {
+        Live {
+            status: Status::Running,
+            stage: "요청 확인".into(),
+            step: 0,
+            steps: 0,
+            activities: vec![],
+            note: String::new(),
+            plan: vec![],
+            started: now_secs(),
+        }
+    }
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+struct Run {
+    stop: Stop,
+    confirm: Option<oneshot::Sender<bool>>,
+    live: Live,
+}
+
+/// 화면으로 보내는 알림. kind: "live"(진행 상태), "messages"(대화 내용), "list"(목록), "usage"(요금제 한도 새 값).
+#[derive(Clone, Debug, Serialize)]
+pub struct Event {
+    pub id: String,
+    pub kind: &'static str,
+}
+
+pub trait Sink: Send + Sync + 'static {
+    fn send(&self, event: Event);
+}
+
+/// 도구 연결 한 벌(connections 가 만든다).
+#[derive(Clone, Debug, Default)]
+pub struct LinkSet {
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub paths: Vec<PathBuf>,
+}
+
+/// 보내기 요청.
+#[derive(Clone, Debug)]
+pub struct Ask {
+    pub id: String,
+    pub text: String,
+    pub service: ServiceId,
+    pub model: Option<String>,
+    /// 말풍선 아래 보일 이름("Opus 5.5", "기본 모델")
+    pub model_label: String,
+    pub effort: String,
+    /// 보관한 첨부(경로, 사진인지)
+    pub files: Vec<(PathBuf, bool)>,
+    /// 첨부 사본 폴더
+    pub dirs: Vec<PathBuf>,
+    /// 첨부 안내 글(attach::describe)
+    pub files_note: String,
+    /// 이번 요청에만 붙는 안내(ADVISE·CHECKUP)
+    pub guide: String,
+    /// 답을 받기만 하고 바꾸지 않는다(스킬·에이전트 점검)
+    pub readonly: bool,
+    /// 기억한 취향(답변 단계에만 붙는다)
+    pub taste: String,
+    /// 답에서 새 취향을 받을지
+    pub remember: bool,
+    pub read_links: LinkSet,
+    pub write_links: LinkSet,
+    pub extensions: bool,
+}
+
+/// 답에서 받은 기억 줄을 저장하고 저장된 글을 돌려준다(memory 가 맡는다).
+pub type Remember = Arc<dyn Fn(&[String]) -> Vec<String> + Send + Sync>;
+/// 답 끝 기억 표식 줄을 떼어 (답, 기억 줄)로(memory::take).
+pub type TakeNotes = fn(&str) -> (String, Vec<String>);
+/// 승인한 변경이 끝난 뒤 폴더에서 할 일(스킬 설치 등). 대화에 남길 안내를 돌려준다.
+pub type AfterChange = Arc<dyn Fn(&Path) -> Option<String> + Send + Sync>;
+
+/// 같은 폴더(또는 서로 안에 든 폴더)를 쓰는 대화를 한 번에 하나로.
+#[derive(Default)]
+pub struct FolderLocks {
+    held: Mutex<Vec<(PathBuf, String)>>,
+    notify: Notify,
+}
+
+fn norm(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
+impl FolderLocks {
+    fn try_take(&self, folder: &Path, id: &str) -> bool {
+        let mut held = self.held.lock().unwrap();
+        let f = norm(folder);
+        if held
+            .iter()
+            .any(|(p, who)| who != id && snapshot::same_place(p, &f))
+        {
+            return false;
+        }
+        held.push((f, id.to_string()));
+        true
+    }
+    /// 잠금을 잡을 때까지 기다린다. `waiting` 은 처음 막혔을 때 한 번 부른다.
+    pub async fn take(
+        &self,
+        folder: &Path,
+        id: &str,
+        mut waiting: impl FnMut(),
+        stop: &Stop,
+    ) -> bool {
+        let mut told = false;
+        loop {
+            let n = self.notify.notified();
+            if self.try_take(folder, id) {
+                return true;
+            }
+            if stop.is_stopped() {
+                return false;
+            }
+            if !told {
+                waiting();
+                told = true;
+            }
+            tokio::select! { _ = n => {}, _ = stop.wait() => {} }
+        }
+    }
+    pub fn release(&self, id: &str) {
+        self.held.lock().unwrap().retain(|(_, who)| who != id);
+        self.notify.notify_waiters();
+    }
+}
+
+/// 엔진 전체 상태. 앱은 이것 하나를 들고 명령에서 부른다.
+pub struct Moru {
+    pub base: PathBuf,
+    pub store: Mutex<Store>,
+    pub prefs: Mutex<Prefs>,
+    runs: Mutex<HashMap<String, Run>>,
+    locks: FolderLocks,
+    open: Mutex<Option<String>>,
+    sink: Box<dyn Sink>,
+    pub take_notes: TakeNotes,
+    /// 실행을 띄울 런타임. 부르는 쪽 스레드의 맥락에 기대지 않게 들고 있다(Tauri 의 동기 명령은 런타임 밖에서 돈다, 코드 리뷰)
+    rt: tokio::runtime::Handle,
+    /// 폴더를 바꾼 기록(번호, 폴더). 확인 전에 뜬 사본이 그사이 다른 대화의 변경으로 낡았는지 본다(코드 리뷰)
+    writes: Mutex<(u64, Vec<(u64, PathBuf)>)>,
+}
+
+/// 단계 계획: 0 이면 답만, 아니면 설계·구현(+세 번째마다 유지보수)·보안 검토(1.x plan).
+pub fn plan(number: i64) -> Vec<Role> {
+    if number == 0 {
+        return vec![Role::Chat];
+    }
+    let mut v = vec![Role::Design, Role::Build];
+    if number % 3 == 0 {
+        v.push(Role::Care);
+    }
+    v.push(Role::Check);
+    v
+}
+
+/// 이전 기록 → 요청 맥락(1.x 와 같은 꼴). 작업 내역과 기억 안내 줄은 넣지 않는다.
+pub fn context(messages: &[Message], text: &str, files_note: &str) -> String {
+    let lines: Vec<String> = messages
+        .iter()
+        .filter(|m| m.title != LOG && !(m.title == NOTE && m.body.starts_with(REMEMBERED)))
+        .map(|m| {
+            let names: Vec<String> = m
+                .files
+                .iter()
+                .filter_map(|f| {
+                    Path::new(f)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                })
+                .collect();
+            let att = if names.is_empty() {
+                String::new()
+            } else {
+                format!(" (첨부: {})", names.join(", "))
+            };
+            format!("{} {}{att}", m.title, m.body)
+        })
+        .collect();
+    let joined = lines.join("\n");
+    let cut = joined
+        .char_indices()
+        .rev()
+        .nth(CONTEXT_CHARS - 1)
+        .map(|(i, _)| i)
+        .unwrap_or(0);
+    format!(
+        "이전 기록\n{}\n현재 요청\n{text}{files_note}",
+        &joined[cut..]
+    )
+}
+
+/// 작업 내역 한 단계(기록에는 JSON 으로 남긴다).
+#[derive(Clone, Debug, Serialize, serde::Deserialize, Default)]
+pub struct StageLog {
+    pub stage: String,
+    pub seconds: u64,
+    pub tokens: u64,
+    pub cost: f64,
+    pub items: Vec<Activity>,
+    pub denied: Vec<String>,
+    pub failed: bool,
+}
+
+impl Moru {
+    pub fn new(base: PathBuf, sink: Box<dyn Sink>, rt: tokio::runtime::Handle) -> Moru {
+        let store = Store::open(base.join("sessions.json"));
+        let prefs = Prefs::open(base.join("ui.json"));
+        Moru {
+            base,
+            store: Mutex::new(store),
+            prefs: Mutex::new(prefs),
+            runs: Mutex::new(HashMap::new()),
+            locks: FolderLocks::default(),
+            open: Mutex::new(None),
+            sink,
+            take_notes: |a| (a.to_string(), vec![]),
+            rt,
+            writes: Mutex::new((0, vec![])),
+        }
+    }
+
+    pub fn snapshots(&self) -> PathBuf {
+        self.base.join("snapshots")
+    }
+
+    fn emit(&self, id: &str, kind: &'static str) {
+        self.sink.send(Event {
+            id: id.to_string(),
+            kind,
+        });
+    }
+
+    /// 화면이 지금 보는 대화. 열면 새 답·실패 표시를 지운다.
+    pub fn set_open(&self, id: Option<String>) {
+        if let Some(i) = &id {
+            let mut st = self.store.lock().unwrap();
+            if let Some(s) = st.get_mut(i)
+                && s.status().is_some()
+            {
+                s.set_status(None);
+                let _ = st.save();
+                drop(st);
+                self.emit(i, "list");
+            }
+        }
+        *self.open.lock().unwrap() = id;
+    }
+
+    pub fn live(&self, id: &str) -> Option<Live> {
+        self.runs.lock().unwrap().get(id).map(|r| r.live.clone())
+    }
+
+    /// 목록에 보일 상태: 도는 중이면 그 상태, 아니면 기록에 남은 새 답·실패.
+    pub fn status_of(&self, s: &Session) -> Status {
+        if let Some(l) = self.live(&s.id) {
+            return l.status;
+        }
+        match s.status() {
+            Some("unread") => Status::Unread,
+            Some("failed") => Status::Failed,
+            _ => Status::Idle,
+        }
+    }
+
+    /// 지금까지 폴더를 바꾼 횟수(사본을 뜰 때 적어 둔다).
+    fn write_mark(&self) -> u64 {
+        self.writes.lock().unwrap().0
+    }
+
+    /// 이 폴더를 바꿨다고 적는다(쓰는 단계·되돌리기가 끝날 때).
+    fn wrote(&self, folder: &Path) {
+        let mut w = self.writes.lock().unwrap();
+        w.0 += 1;
+        let n = w.0;
+        w.1.push((n, folder.to_path_buf()));
+        if w.1.len() > 200 {
+            w.1.remove(0);
+        }
+    }
+
+    /// mark 뒤에 같은 폴더(안팎 포함)를 바꾼 적이 있는지.
+    fn wrote_since(&self, folder: &Path, mark: u64) -> bool {
+        let w = self.writes.lock().unwrap();
+        // 기록이 잘려 나갔으면 바뀐 것으로 본다
+        if w.1.first().is_some_and(|(n, _)| *n > mark + 1) && w.0 > mark {
+            return true;
+        }
+        w.1.iter()
+            .any(|(n, p)| *n > mark && snapshot::same_place(p, folder))
+    }
+
+    pub fn is_running(&self, id: &str) -> bool {
+        self.runs.lock().unwrap().contains_key(id)
+    }
+
+    fn update_live(&self, id: &str, f: impl FnOnce(&mut Live)) {
+        if let Some(r) = self.runs.lock().unwrap().get_mut(id) {
+            f(&mut r.live);
+        }
+        self.emit(id, "live");
+    }
+
+    fn push(&self, id: &str, msg: Message) {
+        let mut st = self.store.lock().unwrap();
+        if let Some(s) = st.get_mut(id) {
+            s.messages.push(msg);
+        }
+        let _ = st.save();
+        drop(st);
+        self.emit(id, "messages");
+    }
+
+    fn with_session<T>(&self, id: &str, f: impl FnOnce(&mut Session) -> T) -> Option<T> {
+        let mut st = self.store.lock().unwrap();
+        let out = st.get_mut(id).map(f);
+        let _ = st.save();
+        out
+    }
+
+    /// 중지. 확인을 기다리던 중이면 "그대로 두기".
+    pub fn stop(&self, id: &str) {
+        if let Some(r) = self.runs.lock().unwrap().get_mut(id) {
+            r.stop.cancel();
+            if let Some(tx) = r.confirm.take() {
+                let _ = tx.send(false);
+            }
+        }
+    }
+
+    /// 변경 확인 카드의 답.
+    pub fn confirm(&self, id: &str, yes: bool) -> bool {
+        let tx = self
+            .runs
+            .lock()
+            .unwrap()
+            .get_mut(id)
+            .and_then(|r| r.confirm.take());
+        tx.map(|t| t.send(yes).is_ok()).unwrap_or(false)
+    }
+
+    /// 보내기. 이미 도는 대화면 Err.
+    pub fn submit(
+        self: &Arc<Self>,
+        ask: Ask,
+        remember: Option<Remember>,
+        after: Option<AfterChange>,
+    ) -> Result<(), String> {
+        let id = ask.id.clone();
+        // 자리부터 잡는다. 도는 중인 대화에 보내면 말풍선·초안·첨부를 건드리기 전에 막는다(코드 리뷰)
+        {
+            let mut runs = self.runs.lock().unwrap();
+            if runs.contains_key(&id) {
+                return Err("이 대화는 아직 일하는 중이에요.".into());
+            }
+            runs.insert(
+                id.clone(),
+                Run {
+                    stop: Stop::new(),
+                    confirm: None,
+                    live: Live::new(),
+                },
+            );
+        }
+        let recorded = self.record_ask(&ask);
+        let (folder, number, ctx) = match recorded {
+            Ok(v) => v,
+            Err(e) => {
+                self.runs.lock().unwrap().remove(&id);
+                return Err(e);
+            }
+        };
+        self.emit(&id, "messages");
+        self.emit(&id, "list");
+        let me = Arc::clone(self);
+        self.rt.spawn(async move {
+            let ok = me
+                .request(&ask, &folder, number, ctx, remember, after)
+                .await;
+            me.locks.release(&ask.id);
+            let stopped = me
+                .runs
+                .lock()
+                .unwrap()
+                .get(&ask.id)
+                .map(|r| r.stop.is_stopped())
+                .unwrap_or(false);
+            me.runs.lock().unwrap().remove(&ask.id);
+            let open = me.open.lock().unwrap().clone();
+            let status = if !ok && !stopped {
+                Some("failed")
+            } else if open.as_deref() != Some(ask.id.as_str()) {
+                Some("unread")
+            } else {
+                None
+            };
+            me.with_session(&ask.id, |s| s.set_status(status));
+            me.emit(&ask.id, "live");
+            me.emit(&ask.id, "messages");
+            me.emit(&ask.id, "list");
+        });
+        Ok(())
+    }
+
+    /// 내 말풍선을 기록하고 초안·첨부를 비운다. (폴더, 단계 번호, 맥락)
+    fn record_ask(&self, ask: &Ask) -> Result<(PathBuf, i64, String), String> {
+        let id = ask.id.clone();
+        let (folder, number, ctx) = {
+            let mut st = self.store.lock().unwrap();
+            let Some(s) = st.get(&id) else {
+                return Err("대화를 찾지 못했어요.".into());
+            };
+            let folder = PathBuf::from(&s.folder);
+            if !folder.is_dir() {
+                return Err(
+                    "폴더를 찾지 못했어요. 폴더가 옮겨졌거나 지워졌는지 확인해 주세요.".into(),
+                );
+            }
+            let fstr = s.folder.clone();
+            let number = 1 + st
+                .sessions
+                .iter()
+                .filter(|x| x.folder == fstr)
+                .map(|x| x.count)
+                .sum::<i64>();
+            let s = st.get_mut(&id).expect("있음");
+            let ctx = context(&s.messages, &ask.text, &ask.files_note);
+            if s.messages.is_empty() {
+                s.title = ask
+                    .text
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(32)
+                    .collect();
+                if s.title.trim().is_empty() {
+                    s.title = "새 대화".into();
+                }
+            }
+            let svc = engine::service(ask.service).name;
+            let title = format!(
+                "{MINE}   ·   {svc}   /   {}   /   {}",
+                ask.model_label, ask.effort
+            );
+            let files: Vec<String> = ask
+                .files
+                .iter()
+                .map(|(p, _)| p.display().to_string())
+                .collect();
+            s.messages
+                .push(Message::new(title, ask.text.clone()).with_files(files));
+            s.draft.clear();
+            s.set_attaching(&[]);
+            s.set_status(None);
+            st.save()
+                .map_err(|e| format!("대화 기록을 저장하지 못했어요: {e}"))?;
+            (folder, number, ctx)
+        };
+        Ok((folder, number, ctx))
+    }
+
+    fn stop_of(&self, id: &str) -> Stop {
+        self.runs
+            .lock()
+            .unwrap()
+            .get(id)
+            .map(|r| r.stop.clone())
+            .unwrap_or_default()
+    }
+
+    async fn stage(
+        &self,
+        ask: &Ask,
+        role: Role,
+        folder: &Path,
+        prompt: String,
+        label: &str,
+    ) -> Result<engine::StageResult, String> {
+        let stop = self.stop_of(&ask.id);
+        let links = if role.writes() {
+            &ask.write_links
+        } else {
+            &ask.read_links
+        };
+        let req = StageRequest {
+            service: ask.service,
+            role,
+            folder: folder.to_path_buf(),
+            model: ask.model.clone(),
+            effort: engine::effort_value(&ask.effort),
+            prompt,
+            files: ask.files.clone(),
+            dirs: ask.dirs.clone(),
+            link_args: links.args.clone(),
+            link_env: links.env.clone(),
+            link_paths: links.paths.clone(),
+            extensions: ask.extensions,
+        };
+        let started = Instant::now();
+        let mut items: Vec<Activity> = vec![];
+        let id = ask.id.clone();
+        let result = {
+            let mut on = |a: Activity| {
+                items.push(a.clone());
+                self.update_live(&id, |l| l.activities.push(a));
+            };
+            engine::run_stage(&req, &stop, &mut on).await
+        };
+        let mut log = StageLog {
+            stage: label.to_string(),
+            seconds: started.elapsed().as_secs(),
+            items,
+            ..Default::default()
+        };
+        match &result {
+            Ok(r) => {
+                log.tokens = r.usage.total();
+                log.cost = r.usage.cost;
+                log.denied = r.denied.clone();
+                crate::usage::record(&self.base, ask.service, &r.usage);
+                if !r.limits.is_empty() {
+                    crate::usage::save_limits(&self.base, ask.service, &r.limits);
+                    // 화면 아래 사용량 줄이 바로 바뀌게 알린다
+                    self.emit(&ask.id, "usage");
+                }
+            }
+            Err(_) => log.failed = true,
+        }
+        let body = serde_json::to_string(&log).unwrap_or_default();
+        self.push(&ask.id, Message::new(LOG, body));
+        self.update_live(&ask.id, |l| l.activities.clear());
+        let r = result?;
+        if !r.denied.is_empty() && role.writes() {
+            return Err(format!(
+                "일부 변경이 거부됐어요({}). 실제로 바뀐 파일을 확인해 주세요.\n\n{}",
+                r.denied.join(", "),
+                r.text
+            ));
+        }
+        Ok(r)
+    }
+
+    async fn request(
+        &self,
+        ask: &Ask,
+        folder: &Path,
+        number: i64,
+        ctx: String,
+        remember: Option<Remember>,
+        after: Option<AfterChange>,
+    ) -> bool {
+        let guide = if ask.guide.is_empty() {
+            String::new()
+        } else {
+            format!("\n{}", ask.guide)
+        };
+        let memory = if ask.remember {
+            format!("\n{}", engine::MEMORY_GUIDE)
+        } else {
+            String::new()
+        };
+        let prompt = format!("{}{memory}\n{}{ctx}{guide}", Role::Chat.prompt(), ask.taste);
+        let answer = match self
+            .stage(ask, Role::Chat, folder, prompt, "요청 확인")
+            .await
+        {
+            Ok(r) => r.text,
+            Err(e) => {
+                self.push(&ask.id, Message::new(FAILED, engine::explain(&e)));
+                return false;
+            }
+        };
+        let (answer, notes) = (self.take_notes)(&answer);
+        let remembered = |me: &Moru| {
+            if ask.remember
+                && let Some(f) = &remember
+            {
+                for saved in f(&notes) {
+                    me.push(
+                        &ask.id,
+                        Message::new(
+                            NOTE,
+                            format!(
+                                "{REMEMBERED}{saved}\n설정 → 기억에서 고치거나 지울 수 있어요."
+                            ),
+                        ),
+                    );
+                }
+            }
+        };
+        let trimmed = answer.trim();
+        let (first, rest) = trimmed.split_once('\n').unwrap_or((trimmed, ""));
+        if first.trim() != "MORU_EDIT" || ask.readonly {
+            let shown = if first.trim() == "MORU_EDIT" {
+                rest.trim()
+            } else {
+                trimmed
+            };
+            if !shown.is_empty() {
+                self.push(&ask.id, Message::new(ANSWER, shown));
+            }
+            remembered(self);
+            return true;
+        }
+        let proposal = if rest.trim().is_empty() {
+            "구체적인 계획이 없어요. 요청을 더 자세히 적어 주세요.".to_string()
+        } else {
+            rest.trim().to_string()
+        };
+        // 사본은 확인을 묻기 전에 떠 둔다(1.x 와 같음). 사용자 폴더 밖 앱 데이터 폴더에 둔다
+        let stop = self.stop_of(&ask.id);
+        self.update_live(&ask.id, |l| l.stage = "사본 보관 중".into());
+        let mark = self.write_mark();
+        let base = self.snapshots();
+        let f2 = folder.to_path_buf();
+        let s2 = stop.clone();
+        let taken =
+            tokio::task::spawn_blocking(move || snapshot::take(&f2, &base, &|| s2.is_stopped()))
+                .await
+                .unwrap_or_else(|e| Err(snapshot::SnapError::Io(e.to_string())));
+        let (pending, note) = match taken {
+            Ok(s) => (Some(s), String::new()),
+            Err(snapshot::SnapError::Cancelled) => (None, String::new()),
+            Err(snapshot::SnapError::TooBig(why)) => (
+                None,
+                format!("{why}. 너무 커서 이번 변경은 되돌릴 수 없어요."),
+            ),
+            Err(e) => (
+                None,
+                format!("변경 전 사본을 만들지 못해 이번 변경은 되돌릴 수 없어요. ({e})"),
+            ),
+        };
+        let stages = plan(number);
+        let names: Vec<String> = stages.iter().map(|r| r.name().to_string()).collect();
+        let (tx, rx) = oneshot::channel();
+        if let Some(r) = self.runs.lock().unwrap().get_mut(&ask.id) {
+            r.confirm = Some(tx);
+            r.live.status = Status::Waiting;
+            r.live.stage = "확인 기다림".into();
+            r.live.note = note;
+            r.live.plan = names.clone();
+        }
+        self.push(&ask.id, Message::new(PLAN, proposal.clone()));
+        remembered(self);
+        self.emit(&ask.id, "live");
+        self.emit(&ask.id, "list");
+        let approved = !stop.is_stopped() && rx.await.unwrap_or(false);
+        if !approved {
+            if let Some(s) = pending {
+                s.discard();
+            }
+            self.push(&ask.id, Message::new(NOTE, "파일을 바꾸지 않았어요."));
+            return true;
+        }
+        // 폴더 잠금부터: 다른 대화가 같은 폴더를 바꾸는 중이면 기다린다.
+        // 사본 정리·횟수·등록은 잠금을 얻은 뒤에 해서, 기다리다 중지하거나 다른 대화가 도는 동안 그 대화 사본을 지우지 않는다(코드 리뷰)
+        let id = ask.id.clone();
+        let got = self
+            .locks
+            .take(
+                folder,
+                &id,
+                || {
+                    self.update_live(&id, |l| {
+                        l.status = Status::Queued;
+                        l.stage = "폴더 차례 기다림".into();
+                    })
+                },
+                &stop,
+            )
+            .await;
+        if !got {
+            if let Some(s) = pending {
+                s.discard();
+            }
+            self.push(
+                &ask.id,
+                Message::new(NOTE, "중지했어요. 파일은 바꾸지 않았어요."),
+            );
+            return true;
+        }
+        // 확인을 기다리는 사이 다른 대화가 이 폴더를 바꿨으면 그 사본은 낡았으니 지금 상태로 다시 뜬다
+        let mut pending = pending;
+        if pending.is_some() && self.wrote_since(folder, mark) {
+            if let Some(old) = pending.take() {
+                old.discard();
+            }
+            self.update_live(&ask.id, |l| {
+                l.status = Status::Running;
+                l.stage = "사본 보관 중".into();
+            });
+            let base = self.snapshots();
+            let f2 = folder.to_path_buf();
+            let s2 = stop.clone();
+            pending = tokio::task::spawn_blocking(move || {
+                snapshot::take(&f2, &base, &|| s2.is_stopped())
+            })
+            .await
+            .ok()
+            .and_then(Result::ok);
+        }
+        // 같은 폴더의 다른 대화 사본은 이번 변경 전 상태가 아니게 되므로 지운다(1.x remember)
+        {
+            let mut st = self.store.lock().unwrap();
+            for s in st.sessions.iter_mut() {
+                if let Some((place, _)) = s.snapshot()
+                    && snapshot::same_place(Path::new(&s.folder), folder)
+                {
+                    Snapshot::new(PathBuf::from(&s.folder), PathBuf::from(place)).discard();
+                    s.set_snapshot(None);
+                }
+            }
+            if let Some(s) = st.get_mut(&ask.id) {
+                s.count += 1;
+                if let Some(snap) = &pending {
+                    s.set_snapshot(Some((snap.place.display().to_string(), false)));
+                }
+            }
+            let _ = st.save();
+        }
+        let ok = self
+            .workflow(
+                ask,
+                folder,
+                &stages,
+                format!("{ctx}\n승인된 계획\n{proposal}"),
+            )
+            .await;
+        self.wrote(folder);
+        if let Some(f) = &after
+            && let Some(n) = f(folder)
+        {
+            self.push(&ask.id, Message::new(NOTE, n));
+        }
+        self.summarize(&ask.id, folder);
+        ok
+    }
+
+    async fn workflow(&self, ask: &Ask, folder: &Path, stages: &[Role], mut ctx: String) -> bool {
+        let mut failure = false;
+        let mut writing = false;
+        let total = stages.len();
+        for (i, role) in stages.iter().enumerate() {
+            if failure && (*role != Role::Check || !writing) {
+                continue;
+            }
+            let stop = self.stop_of(&ask.id);
+            if stop.is_stopped() && *role != Role::Check {
+                failure = true;
+                continue;
+            }
+            self.update_live(&ask.id, |l| {
+                l.status = Status::Running;
+                l.stage = role.name().into();
+                l.step = i + 1;
+                l.steps = total;
+            });
+            writing |= role.writes();
+            let prompt = format!("{}\n{}\n{ctx}", engine::COMMON, role.prompt());
+            // 중지해도 보안 검토는 이미 바뀐 파일을 보도록 따로 돈다(1.x 와 같음)
+            let result = if *role == Role::Check && stop.is_stopped() {
+                Err(engine::STOPPED.to_string())
+            } else {
+                self.stage(ask, *role, folder, prompt, role.name())
+                    .await
+                    .map(|r| r.text)
+            };
+            let text = match result {
+                Ok(t) => t,
+                Err(e) => {
+                    failure = true;
+                    engine::explain(&e)
+                }
+            };
+            self.push(&ask.id, Message::new(role.name(), text.clone()));
+            let cut = text
+                .char_indices()
+                .rev()
+                .nth(REPORT_CHARS - 1)
+                .map(|(i, _)| i)
+                .unwrap_or(0);
+            ctx.push_str(&format!("\n{} 보고서\n{}", role.name(), &text[cut..]));
+        }
+        !failure
+    }
+
+    /// 승인한 변경이 끝나면(완료·실패·중지) 무엇이 바뀌었는지 남긴다.
+    fn summarize(&self, id: &str, folder: &Path) {
+        let snap = {
+            let st = self.store.lock().unwrap();
+            st.get(id)
+                .and_then(|s| s.snapshot())
+                .map(|(p, _)| Snapshot::new(folder.to_path_buf(), PathBuf::from(p)))
+        };
+        let (body, files, marks) = match snap.filter(|s| s.exists()) {
+            None => (
+                "변경 전 사본이 없어서 바뀐 파일 목록을 보여 드릴 수 없어요.".to_string(),
+                vec![],
+                None,
+            ),
+            Some(s) => match s.diff() {
+                Err(e) => (
+                    format!("바뀐 파일을 비교하지 못했어요. ({e})"),
+                    vec![],
+                    None,
+                ),
+                Ok(c) => {
+                    let previews: Vec<String> = c
+                        .added
+                        .iter()
+                        .chain(c.modified.iter())
+                        .filter(|r| previewable(r))
+                        .take(6)
+                        .map(|r| folder.join(r).display().to_string())
+                        .collect();
+                    let empty = c.is_empty();
+                    let body = c.summary();
+                    (
+                        body,
+                        previews,
+                        if empty {
+                            Some((vec![], vec![]))
+                        } else {
+                            Some((c.added, c.modified))
+                        },
+                    )
+                }
+            },
+        };
+        self.with_session(id, |s| {
+            if let Some((a, m)) = marks.clone() {
+                let nothing = a.is_empty() && m.is_empty();
+                s.set_marks(Some((a, m)));
+                if nothing && let Some((p, _)) = s.snapshot() {
+                    s.set_snapshot(Some((p, true))); // 되돌릴 것이 없다
+                }
+            }
+        });
+        self.push(id, Message::new(SUMMARY, body).with_files(files));
+    }
+
+    /// 되돌릴 수 있는 사본.
+    pub fn last_change(&self, id: &str) -> Option<Snapshot> {
+        let st = self.store.lock().unwrap();
+        let s = st.get(id)?;
+        let (place, restored) = s.snapshot()?;
+        if restored {
+            return None;
+        }
+        let snap = Snapshot::new(PathBuf::from(&s.folder), PathBuf::from(place));
+        snap.exists().then_some(snap)
+    }
+
+    /// 되돌리기 전 고를 목록.
+    pub fn revert_preview(&self, id: &str) -> Result<snapshot::Changes, String> {
+        let snap = self.last_change(id).ok_or("되돌릴 변경이 없어요.")?;
+        snap.diff()
+            .map_err(|e| format!("바뀐 파일을 비교하지 못했어요. ({e})"))
+    }
+
+    /// 되돌리기. only 가 있으면 그 파일만.
+    pub async fn revert(&self, id: &str, only: Option<Vec<String>>) -> Result<String, String> {
+        if self.is_running(id) {
+            return Err("이 대화가 일하는 중이라 되돌릴 수 없어요.".into());
+        }
+        let snap = self.last_change(id).ok_or("되돌릴 변경이 없어요.")?;
+        // 다른 대화가 이 폴더를 바꾸는 중이면 기다리지 않고 알려 준다. 열쇠는 부를 때마다 달라 같은 되돌리기 두 번도 막는다(코드 리뷰)
+        let key = format!("revert:{id}:{}", uuid::Uuid::new_v4());
+        if !self.locks.try_take(&snap.folder, &key) {
+            return Err("다른 대화가 이 폴더를 바꾸는 중이에요. 끝난 뒤 다시 눌러 주세요.".into());
+        }
+        let s2 = Snapshot::new(snap.folder.clone(), snap.place.clone());
+        let o2 = only.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let n = s2.restore(o2.as_deref())?;
+            let left = s2.diff()?;
+            Ok::<_, std::io::Error>((n, left))
+        })
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r.map_err(|e| e.to_string()));
+        self.wrote(&snap.folder);
+        self.locks.release(&key);
+        let (count, left) = result.map_err(|e| format!("되돌리지 못했어요. ({e})"))?;
+        let partial = only.is_some() && !left.is_empty();
+        let body = if partial {
+            format!("고른 파일 {count}개를 변경 전으로 되돌렸어요. 나머지 변경은 그대로예요.")
+        } else {
+            format!("변경 전으로 되돌렸어요. 파일 {count}개를 원래대로 돌렸어요.")
+        };
+        self.with_session(id, |s| {
+            if partial {
+                s.set_marks(Some((left.added.clone(), left.modified.clone())));
+            } else {
+                s.set_marks(None);
+                if let Some((p, _)) = s.snapshot() {
+                    s.set_snapshot(Some((p, true)));
+                }
+            }
+        });
+        self.push(id, Message::new(REVERT, body.clone()));
+        Ok(body)
+    }
+
+    /// 새 대화(폴더) 맨 앞에 넣고 id 를 돌려준다.
+    pub fn create(&self, folder: &Path) -> Result<String, String> {
+        if !folder.is_dir() {
+            return Err("폴더를 찾지 못했어요.".into());
+        }
+        let s = Session::new(folder.display().to_string());
+        let id = s.id.clone();
+        let mut st = self.store.lock().unwrap();
+        st.sessions.insert(0, s);
+        st.save()
+            .map_err(|e| format!("대화 기록을 저장하지 못했어요: {e}"))?;
+        drop(st);
+        self.emit(&id, "list");
+        Ok(id)
+    }
+
+    /// 대화 지우기(도는 중이면 거절). 그 대화의 사본도 지운다.
+    pub fn remove(&self, id: &str) -> Result<(), String> {
+        if self.is_running(id) {
+            return Err("일하는 중인 대화는 지울 수 없어요. 먼저 중지해 주세요.".into());
+        }
+        let mut st = self.store.lock().unwrap();
+        if let Some(s) = st.get(id)
+            && let Some((place, _)) = s.snapshot()
+        {
+            Snapshot::new(PathBuf::from(&s.folder), PathBuf::from(place)).discard();
+        }
+        st.sessions.retain(|s| s.id != id);
+        st.save().map_err(|e| e.to_string())?;
+        drop(st);
+        self.emit(id, "list");
+        Ok(())
+    }
+
+    pub fn rename(&self, id: &str, title: &str) -> Result<(), String> {
+        let t: String = title.trim().chars().take(80).collect();
+        if t.is_empty() {
+            return Err("이름을 적어 주세요.".into());
+        }
+        self.with_session(id, |s| s.title = t)
+            .ok_or("대화를 찾지 못했어요.")?;
+        self.emit(id, "list");
+        Ok(())
+    }
+
+    pub fn save_draft(&self, id: &str, draft: &str) {
+        self.with_session(id, |s| s.draft = draft.to_string());
+    }
+
+    /// 앱을 켤 때: 남은 사본 정리(기록을 다 읽었을 때만).
+    pub fn prune(&self) {
+        let st = self.store.lock().unwrap();
+        if st.broken {
+            return;
+        }
+        let keep: Vec<PathBuf> = st
+            .sessions
+            .iter()
+            .filter_map(|s| s.snapshot())
+            .map(|(p, _)| PathBuf::from(p))
+            .collect();
+        drop(st);
+        snapshot::prune(&self.snapshots(), &keep);
+    }
+}
+
+/// 변경 요약에서 바로 볼 수 있는 파일(사진·html).
+pub fn previewable(rel: &str) -> bool {
+    let low = rel.to_lowercase();
+    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".html", ".htm"]
+        .iter()
+        .any(|e| low.ends_with(e))
+}
+
+/// 사용량 합계 보조(화면용).
+pub fn usage_total(u: &Usage) -> u64 {
+    u.total()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Quiet;
+    impl Sink for Quiet {
+        fn send(&self, _: Event) {}
+    }
+
+    fn ask(id: &str) -> Ask {
+        Ask {
+            id: id.into(),
+            text: "안녕".into(),
+            service: crate::engine::ServiceId::Claude,
+            model: None,
+            model_label: "기본 모델".into(),
+            effort: "자동".into(),
+            files: vec![],
+            dirs: vec![],
+            files_note: String::new(),
+            guide: String::new(),
+            readonly: true,
+            taste: String::new(),
+            remember: false,
+            read_links: Default::default(),
+            write_links: Default::default(),
+            extensions: false,
+        }
+    }
+
+    /// 확인을 기다리는 사이 같은 폴더(안팎 포함)를 바꿨는지 가린다.
+    #[test]
+    fn writes_since_mark_cover_nested_folders() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let a = base.join("가게");
+        let b = base.join("다른");
+        std::fs::create_dir_all(a.join("안")).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let moru = Moru::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let mark = moru.write_mark();
+        assert!(!moru.wrote_since(&a, mark));
+        moru.wrote(&b);
+        assert!(!moru.wrote_since(&a, mark), "다른 폴더 변경은 상관없다");
+        moru.wrote(&a.join("안"));
+        assert!(
+            moru.wrote_since(&a, mark),
+            "안쪽 폴더 변경도 낡은 사본으로 본다"
+        );
+        assert!(!moru.wrote_since(&a, moru.write_mark()));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 일하는 중인 대화에 또 보내면 말풍선·초안을 건드리지 않고 거절한다.
+    /// 런타임 밖 스레드(Tauri 동기 명령)에서 불러도 패닉 없이 돌아온다.
+    #[test]
+    fn busy_send_is_refused_before_recording_outside_runtime() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let moru = Arc::new(Moru::new(
+            base.clone(),
+            Box::new(Quiet),
+            rt.handle().clone(),
+        ));
+        let id = moru.create(&folder).unwrap();
+        moru.with_session(&id, |s| s.draft = "쓰던 글".into());
+        moru.runs.lock().unwrap().insert(
+            id.clone(),
+            Run {
+                stop: Stop::new(),
+                confirm: None,
+                live: Live::new(),
+            },
+        );
+        assert!(moru.submit(ask(&id), None, None).is_err());
+        let st = moru.store.lock().unwrap();
+        let s = st.get(&id).unwrap();
+        assert!(s.messages.is_empty(), "말풍선을 남기지 않는다");
+        assert_eq!(s.draft, "쓰던 글", "초안을 지우지 않는다");
+        drop(st);
+        // 없는 대화는 자리를 잡았다가 풀어 준다
+        assert!(moru.submit(ask("없음"), None, None).is_err());
+        assert!(!moru.is_running("없음"));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn plan_like_1x() {
+        assert_eq!(plan(0), vec![Role::Chat]);
+        assert_eq!(plan(1), vec![Role::Design, Role::Build, Role::Check]);
+        assert_eq!(
+            plan(3),
+            vec![Role::Design, Role::Build, Role::Care, Role::Check]
+        );
+    }
+
+    #[test]
+    fn context_skips_logs_and_memory_notes() {
+        let m = vec![
+            Message::new("나   ·   Claude Code", "안녕").with_files(vec!["/a/사진.png".into()]),
+            Message::new(LOG, "{\"stage\":\"x\"}"),
+            Message::new(NOTE, format!("{REMEMBERED}짧게")),
+            Message::new(ANSWER, "반가워요"),
+        ];
+        let c = context(&m, "다음 질문", "");
+        assert!(
+            c.starts_with("이전 기록\n나   ·   Claude Code 안녕 (첨부: 사진.png)\n답변 반가워요")
+        );
+        assert!(c.ends_with("현재 요청\n다음 질문"));
+        assert!(!c.contains("stage"));
+        assert!(!c.contains("짧게"));
+    }
+
+    #[test]
+    fn context_keeps_last_chars() {
+        let m = vec![Message::new(ANSWER, "가".repeat(20_000))];
+        let c = context(&m, "q", "");
+        assert!(c.chars().count() < 10_100);
+    }
+
+    #[tokio::test]
+    async fn folder_locks_wait_for_each_other() {
+        let dir = std::env::temp_dir().join(format!("moru-locks-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("in")).unwrap();
+        let locks = Arc::new(FolderLocks::default());
+        let stop = Stop::new();
+        assert!(locks.take(&dir, "a", || {}, &stop).await);
+        // 안에 든 폴더도 같은 잠금
+        assert!(!locks.try_take(&dir.join("in"), "b"));
+        let l2 = Arc::clone(&locks);
+        let d2 = dir.join("in");
+        let waited = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let w2 = Arc::clone(&waited);
+        let h = tokio::spawn(async move {
+            let s = Stop::new();
+            l2.take(
+                &d2,
+                "b",
+                || w2.store(true, std::sync::atomic::Ordering::SeqCst),
+                &s,
+            )
+            .await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(waited.load(std::sync::atomic::Ordering::SeqCst));
+        locks.release("a");
+        assert!(h.await.unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

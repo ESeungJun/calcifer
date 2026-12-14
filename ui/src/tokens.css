@@ -27,9 +27,20 @@
   --danger:#C2362B;
   --success:#2F7D4F;
   --success-soft:#EAF4EE;
+  --success-text:#24633E;
+  --danger-soft:#FBECEA;
+  --danger-text:#A32B21;
+  /* 숫자 배지(오른쪽 패널 아이콘 줄) */
+  --badge:#B4441A;
+  --text-on-badge:#FFFFFF;
   --control:#8E8E88;
   --focus:#F26B3A;
   --tabbar:#EFEFEC;
+  /* AI 서비스 아바타(그 차례에 쓴 서비스) */
+  --claude:#D97757;
+  --claude-soft:#FBEDE7;
+  --codex-fg:#FFFFFF;
+  --codex-bg:#10100F;
   --r-xs:4px;
   --r-sm:6px;
   --r-md:8px;
@@ -46,6 +57,10 @@
 }
 
 :root[data-theme="dark"] {
+  --claude:#E08A6D;
+  --claude-soft:#3A2419;
+  --codex-fg:#10100F;
+  --codex-bg:#EFEFEC;
   --bg:#1A1A19;
   --sidebar:#141413;
   --surface:#232322;
@@ -68,6 +83,11 @@
   --danger:#EE7B70;
   --success:#67BD8B;
   --success-soft:#1F3328;
+  --success-text:#67BD8B;
+  --danger-soft:#3A1F1C;
+  --danger-text:#EE7B70;
+  --badge:#F5895F;
+  --text-on-badge:#1C1C1B;
   --control:#6E6E68;
   --focus:#F5895F;
   --tabbar:#141413;
@@ -76,6 +96,10 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    --claude:#E08A6D;
+    --claude-soft:#3A2419;
+    --codex-fg:#10100F;
+    --codex-bg:#EFEFEC;
     --bg:#1A1A19;
     --sidebar:#141413;
     --surface:#232322;
@@ -98,6 +122,11 @@
     --danger:#EE7B70;
     --success:#67BD8B;
     --success-soft:#1F3328;
+  --success-text:#67BD8B;
+  --danger-soft:#3A1F1C;
+  --danger-text:#EE7B70;
+  --badge:#F5895F;
+  --text-on-badge:#1C1C1B;
     --control:#6E6E68;
     --focus:#F5895F;
     --tabbar:#141413;

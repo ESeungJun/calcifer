@@ -1,12 +1,15 @@
 import { afterEach, expect, test } from "vitest";
-import { render, screen, cleanup } from "@testing-library/svelte";
+import { render, screen, cleanup, fireEvent } from "@testing-library/svelte";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import App from "./App.svelte";
+import Composer from "./lib/Composer.svelte";
 
 afterEach(() => {
   cleanup();
   clearMocks();
 });
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
 
 test("Rust 가 알려 준 버전을 왼쪽 아래에 보인다", async () => {
   mockIPC((cmd) => (cmd === "app_info" ? { version: "2.0.0", data_dir: null } : undefined));
@@ -14,12 +17,80 @@ test("Rust 가 알려 준 버전을 왼쪽 아래에 보인다", async () => {
   expect(await screen.findByText("Moru 2.0.0")).toBeTruthy();
 });
 
-test("Rust 명령이 실패해도 창은 뜬다", async () => {
+test("대화가 없으면 폴더를 고르는 시작 화면이 뜬다(명령이 실패해도)", async () => {
   mockIPC(() => {
     throw new Error("없음");
   });
   render(App);
-  expect(screen.getByText("무엇을 도와드릴까요?")).toBeTruthy();
-  await new Promise((r) => setTimeout(r, 0)); // 실패한 명령의 처리가 끝나기를 기다림
-  expect(screen.getByTestId("version").textContent).toBe("Moru");
+  expect(await screen.findByText("어느 폴더에서 일할까요?")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "폴더 고르기" })).toBeTruthy();
+});
+
+function composer(sent: string[]) {
+  mockIPC((cmd) => {
+    if (cmd === "readiness") return "ready";
+    if (cmd === "models") return [{ label: "기본 모델", value: null }];
+    return undefined;
+  });
+  render(Composer, {
+    id: "a",
+    busy: false,
+    onsend: async (text: string) => {
+      sent.push(text);
+      return true;
+    },
+    onstop: () => {},
+  });
+  return screen.getByLabelText("요청 입력") as HTMLTextAreaElement;
+}
+
+test("Enter 로 보내고 Shift+Enter 는 줄을 바꾼다(#95)", async () => {
+  const sent: string[] = [];
+  const box = composer(sent);
+  await tick();
+  await fireEvent.input(box, { target: { value: "메뉴판 만들어 줘" } });
+  await fireEvent.keyDown(box, { key: "Enter", shiftKey: true });
+  expect(sent).toEqual([]);
+  await fireEvent.keyDown(box, { key: "Enter" });
+  await tick();
+  expect(sent).toEqual(["메뉴판 만들어 줘"]);
+  expect(box.value).toBe("");
+});
+
+test("한글 조합 중 Enter 는 보내지 않는다", async () => {
+  const sent: string[] = [];
+  const box = composer(sent);
+  await tick();
+  await fireEvent.input(box, { target: { value: "안녕" } });
+  await fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+  await fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
+  await tick();
+  expect(sent).toEqual([]);
+});
+
+test("왼쪽 목록 ⋯ 메뉴의 '결과 공유'가 대화 목록을 보는 중에도 공유 창을 연다(2회차 리뷰)", async () => {
+  const row = { id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" };
+  mockIPC((cmd) => {
+    if (cmd === "list") return [row];
+    if (cmd === "share_list") return { files: [], skipped: 0, truncated: false };
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "메뉴판 메뉴" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: "결과 공유" }));
+  expect(await screen.findByRole("dialog", { name: "결과 공유" })).toBeTruthy();
+});
+
+test("설정을 열면 칠해진 탭도 '설정' 하나뿐이다(새 대화 탭이 함께 있어도)", async () => {
+  const row = { id: "a", folder: "/x/카페", folder_name: "카페", title: "새 대화", status: "idle" };
+  mockIPC((cmd) => (cmd === "list" ? [row] : undefined));
+  render(App);
+  await screen.findByRole("button", { name: "새 대화 메뉴" });
+  await fireEvent.click(screen.getByTitle("새 대화 (⌘N)"));
+  await tick();
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await tick();
+  const on = [...document.querySelectorAll(".tab.on")].map((t) => t.textContent?.trim());
+  expect(on).toEqual(["설정"]);
+  expect(screen.getByRole("tab", { selected: true }).textContent).toContain("설정");
 });

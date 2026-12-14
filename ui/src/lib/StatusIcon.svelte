@@ -1,0 +1,51 @@
+<script lang="ts">
+  // 대화 상태 아이콘(#96): 진행·확인 기다림(물음표)·새 답(초록 체크)·실패. 시안 2.0 의 ICON 과 같은 모양.
+  import type { Status } from "../app";
+
+  let { status }: { status: Status | "none" } = $props();
+  const TIP: Record<string, string> = {
+    running: "요청을 처리하는 중이에요",
+    queued: "같은 폴더를 쓰는 다른 대화가 끝나기를 기다려요",
+    waiting: "변경을 시작할지 확인해 주세요",
+    unread: "새 답이 왔어요. 열면 사라져요",
+    failed: "끝나지 못했어요. 열어서 이유를 봐 주세요",
+  };
+</script>
+
+<!-- 상태가 없으면 자리도 차지하지 않는다(이슈 103 작업 중 요청) -->
+{#if TIP[status]}
+<span class="ico" title={TIP[status]} role="img" aria-label={TIP[status]}>
+  {#if status === "running" || status === "queued"}
+    <svg class="spin" class:slow={status === "queued"} viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2" />
+      <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" />
+    </svg>
+  {:else if status === "waiting"}
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4" />
+      <path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" fill="none" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round" />
+      <circle cx="8" cy="11.6" r=".8" fill="var(--accent-text)" />
+    </svg>
+  {:else if status === "unread"}
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="7" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.4" />
+      <path d="M5 8.2l2 2 4-4.2" fill="none" stroke="var(--success)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  {:else if status === "failed"}
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="7" fill="none" stroke="var(--danger)" stroke-width="1.4" />
+      <path d="M8 4.5v4.2" stroke="var(--danger)" stroke-width="1.6" stroke-linecap="round" />
+      <circle cx="8" cy="11.3" r=".9" fill="var(--danger)" />
+    </svg>
+  {/if}
+</span>
+{/if}
+
+<style>
+  .ico { width: 14px; height: 14px; flex: none; display: inline-grid; place-items: center; }
+  svg { width: 14px; height: 14px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin { animation: spin 1s linear infinite; transform-origin: 50% 50%; }
+  .spin.slow { animation-duration: 2.4s; }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+</style>

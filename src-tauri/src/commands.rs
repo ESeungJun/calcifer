@@ -1,0 +1,553 @@
+//! 화면이 부르는 명령. 엔진(moru-core)을 부르기만 한다(설계서 S1).
+//! 경로를 받는 명령은 그 대화 폴더·첨부 보관 폴더 안인지 엔진 함수로 확인한다(신뢰 경계).
+
+use moru_core::engine::{self, Readiness, ServiceId};
+use moru_core::run::{Ask, Event, Live, Moru, Sink, Status};
+use moru_core::{files, gitview, view};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, State};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+pub type Core = Arc<Moru>;
+
+/// 엔진 알림을 화면 이벤트("run")로.
+pub struct AppSink(pub AppHandle);
+
+impl Sink for AppSink {
+    fn send(&self, event: Event) {
+        let _ = self.0.emit("run", event);
+    }
+}
+
+#[derive(Serialize)]
+pub struct Row {
+    id: String,
+    folder: String,
+    folder_name: String,
+    title: String,
+    status: Status,
+}
+
+fn folder_name(f: &str) -> String {
+    Path::new(f)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| f.to_string())
+}
+
+/// 왼쪽 목록(최근 대화가 앞).
+#[tauri::command]
+pub fn list(core: State<Core>) -> Vec<Row> {
+    let st = core.store.lock().unwrap();
+    st.sessions
+        .iter()
+        .map(|s| Row {
+            id: s.id.clone(),
+            folder: s.folder.clone(),
+            folder_name: folder_name(&s.folder),
+            title: s.title.clone(),
+            status: core.status_of(s),
+        })
+        .collect()
+}
+
+#[derive(Serialize)]
+pub struct Conversation {
+    id: String,
+    folder: String,
+    folder_name: String,
+    folder_ok: bool,
+    title: String,
+    draft: String,
+    attaching: Vec<String>,
+    messages: Vec<view::View>,
+    live: Option<Live>,
+    can_revert: bool,
+    marks: (Vec<String>, Vec<String>),
+}
+
+#[tauri::command]
+pub fn conversation(core: State<Core>, id: String) -> Result<Conversation, String> {
+    let (s, live) = {
+        let st = core.store.lock().unwrap();
+        let s = st.get(&id).cloned().ok_or("대화를 찾지 못했어요.")?;
+        (s, core.live(&id))
+    };
+    Ok(Conversation {
+        id: s.id.clone(),
+        folder_ok: Path::new(&s.folder).is_dir(),
+        folder_name: folder_name(&s.folder),
+        folder: s.folder.clone(),
+        title: s.title.clone(),
+        draft: s.draft.clone(),
+        attaching: s.attaching(),
+        messages: s.messages.iter().map(view::view).collect(),
+        live,
+        can_revert: core.last_change(&id).is_some(),
+        marks: s.marks(),
+    })
+}
+
+#[tauri::command]
+pub fn set_open(core: State<Core>, id: Option<String>) {
+    core.set_open(id);
+}
+
+#[tauri::command]
+pub async fn pick_folder(app: AppHandle) -> Option<String> {
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("작업할 폴더 고르기")
+            .blocking_pick_folder()
+    })
+    .await
+    .ok()
+    .flatten();
+    picked
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string())
+}
+
+/// 문서/Moru/<이름> 에 새 폴더를 만든다. 같은 이름이 있으면 뒤에 번호.
+#[tauri::command]
+pub fn make_folder(name: String) -> Result<String, String> {
+    let home = std::env::home_dir().ok_or("홈 폴더를 찾지 못했어요.")?;
+    let clean: String = name
+        .chars()
+        .filter(|c| {
+            !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') && !c.is_control()
+        })
+        .take(24)
+        .collect::<String>()
+        .trim()
+        .trim_matches('.')
+        .to_string();
+    let clean = if clean.is_empty() {
+        "새 작업".to_string()
+    } else {
+        clean
+    };
+    let root = home.join("Documents").join("Moru");
+    let mut target = root.join(&clean);
+    let mut n = 2;
+    while target.exists() {
+        target = root.join(format!("{clean} {n}"));
+        n += 1;
+    }
+    std::fs::create_dir_all(&target).map_err(|e| format!("폴더를 만들지 못했어요: {e}"))?;
+    Ok(target.display().to_string())
+}
+
+#[tauri::command]
+pub fn create(core: State<Core>, folder: String) -> Result<String, String> {
+    core.create(Path::new(&folder))
+}
+
+#[tauri::command]
+pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String> {
+    core.rename(&id, &title)
+}
+
+#[tauri::command]
+pub fn remove(core: State<Core>, id: String) -> Result<(), String> {
+    core.remove(&id)
+}
+
+#[tauri::command]
+pub fn save_draft(core: State<Core>, id: String, draft: String) {
+    core.save_draft(&id, &draft);
+}
+
+#[derive(Deserialize)]
+pub struct SendInput {
+    id: String,
+    text: String,
+    service: ServiceId,
+    model: Option<String>,
+    model_label: String,
+    effort: String,
+    #[serde(default)]
+    files: Vec<String>,
+    #[serde(default)]
+    guide: String,
+    #[serde(default)]
+    readonly: bool,
+}
+
+#[tauri::command]
+pub fn send(
+    core: State<Core>,
+    memory: State<crate::extras::Memory>,
+    input: SendInput,
+) -> Result<(), String> {
+    let text = input.text.trim().to_string();
+    if text.is_empty() {
+        return Err("보낼 글을 적어 주세요.".into());
+    }
+    let extensions = core
+        .prefs
+        .lock()
+        .unwrap()
+        .data
+        .get("extensions")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let kept = crate::extras::keep_files(&core, &input.files)?;
+    let ask = Ask {
+        id: input.id,
+        text,
+        service: input.service,
+        model: input.model.filter(|m| !m.is_empty()),
+        model_label: input.model_label,
+        effort: input.effort,
+        files: kept.files,
+        dirs: kept.dirs,
+        files_note: kept.note,
+        guide: input.guide,
+        readonly: input.readonly,
+        taste: String::new(),
+        remember: false,
+        read_links: Default::default(),
+        write_links: Default::default(),
+        extensions,
+    };
+    let (ask, remember, after) = crate::extras::prepare(&core, &memory, ask);
+    core.submit(ask, remember, after)
+}
+
+#[tauri::command]
+pub fn stop(core: State<Core>, id: String) {
+    core.stop(&id);
+}
+
+#[tauri::command]
+pub fn confirm(core: State<Core>, id: String, yes: bool) -> bool {
+    core.confirm(&id, yes)
+}
+
+#[tauri::command]
+pub fn revert_preview(
+    core: State<Core>,
+    id: String,
+) -> Result<moru_core::snapshot::Changes, String> {
+    core.revert_preview(&id)
+}
+
+#[tauri::command]
+pub async fn revert(
+    core: State<'_, Core>,
+    id: String,
+    only: Option<Vec<String>>,
+) -> Result<String, String> {
+    let c = core.inner().clone();
+    c.revert(&id, only).await
+}
+
+#[tauri::command]
+pub async fn readiness(service: ServiceId) -> Readiness {
+    engine::readiness(service).await
+}
+
+#[derive(Serialize)]
+pub struct Choice {
+    label: String,
+    value: Option<String>,
+}
+
+#[tauri::command]
+pub fn models(service: ServiceId) -> Vec<Choice> {
+    let mut out = vec![Choice {
+        label: "기본 모델".into(),
+        value: None,
+    }];
+    match service {
+        ServiceId::Claude => out.extend(engine::CLAUDE_MODELS.iter().map(|(l, v)| Choice {
+            label: (*l).into(),
+            value: Some((*v).into()),
+        })),
+        ServiceId::Codex => {
+            if let Some(home) = std::env::home_dir() {
+                out.extend(engine::codex_models(&home).into_iter().map(|m| Choice {
+                    label: m.clone(),
+                    value: Some(m),
+                }));
+            }
+        }
+    }
+    out
+}
+
+#[derive(Serialize)]
+pub struct ServiceInfo {
+    id: ServiceId,
+    name: &'static str,
+    login: &'static str,
+    guide: &'static str,
+}
+
+#[tauri::command]
+pub fn services() -> Vec<ServiceInfo> {
+    engine::SERVICES
+        .iter()
+        .map(|s| ServiceInfo {
+            id: s.id,
+            name: s.name,
+            login: s.login,
+            guide: s.guide,
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn efforts() -> Vec<&'static str> {
+    engine::EFFORTS.iter().map(|(n, _)| *n).collect()
+}
+
+/// 화면 설정 읽기(테마·고른 서비스·열린 탭 등 작은 값).
+#[tauri::command]
+pub fn prefs(core: State<Core>) -> Value {
+    let p = core.prefs.lock().unwrap();
+    let mut out = json!({});
+    for k in [
+        "theme",
+        "service",
+        "model",
+        "effort",
+        "tabs",
+        "extensions",
+        "files_open",
+    ] {
+        if let Some(v) = p.data.get(k) {
+            out[k] = v.clone();
+        }
+    }
+    out
+}
+
+/// 화면 설정 한 칸 쓰기. 정해진 칸만 받는다.
+#[tauri::command]
+pub fn set_pref(core: State<Core>, key: String, value: Value) -> Result<(), String> {
+    let ok = match key.as_str() {
+        "theme" => value
+            .as_str()
+            .is_some_and(|v| matches!(v, "system" | "light" | "dark")),
+        "service" | "model" | "effort" => value.is_string() || value.is_null(),
+        "tabs" => value
+            .as_array()
+            .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
+        "extensions" | "files_open" | "usage_auto" => value.is_boolean(),
+        _ => false,
+    };
+    if !ok {
+        return Err("저장할 수 없는 설정이에요.".into());
+    }
+    let mut p = core.prefs.lock().unwrap();
+    p.data.insert(key, value);
+    if p.save() {
+        Ok(())
+    } else {
+        Err("설정을 저장하지 못했어요.".into())
+    }
+}
+
+fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
+    let st = core.store.lock().unwrap();
+    st.get(id)
+        .map(|s| PathBuf::from(&s.folder))
+        .ok_or_else(|| "대화를 찾지 못했어요.".into())
+}
+
+fn roots(core: &Core, id: &str) -> Vec<PathBuf> {
+    let mut r = vec![core.base.join("attachments")];
+    if let Ok(f) = folder_of(core, id) {
+        r.push(f);
+    }
+    r
+}
+
+#[tauri::command]
+pub fn tree(core: State<Core>, id: String) -> Result<Vec<files::Node>, String> {
+    let f = folder_of(&core, &id)?;
+    Ok(files::tree(&f))
+}
+
+/// 저장 기록(git) 요약: 갈래·올림 상태·저장 안 한 변경·최근 기록(이슈 111). 읽기만 한다.
+#[tauri::command]
+pub async fn git_summary(core: State<'_, Core>, id: String) -> Result<gitview::Summary, String> {
+    let f = folder_of(&core, &id)?;
+    tauri::async_runtime::spawn_blocking(move || gitview::summary(&f))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// 저장 기록 하나에서 바뀐 파일. hash 는 엔진이 16진수인지 검사한다.
+#[tauri::command]
+pub async fn git_commit_files(
+    core: State<'_, Core>,
+    id: String,
+    hash: String,
+) -> Result<Vec<gitview::Change>, String> {
+    let f = folder_of(&core, &id)?;
+    tauri::async_runtime::spawn_blocking(move || gitview::commit_files(&f, &hash))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// 검토 요청(PR) 목록. gh 가 없거나 로그인 전이면 그 상태를 돌려준다.
+#[tauri::command]
+pub async fn git_prs(core: State<'_, Core>, id: String) -> Result<gitview::Prs, String> {
+    let f = folder_of(&core, &id)?;
+    Ok(gitview::prs(&f).await)
+}
+
+/// 사진 미리보기(data: 주소).
+#[tauri::command]
+pub fn image(core: State<Core>, id: String, path: String) -> Option<String> {
+    files::data_url(Path::new(&path), &roots(&core, &id))
+}
+
+/// 파일을 기본 앱으로 연다. 실행되는 파일은 화면이 먼저 묻고 `sure` 를 보낸다.
+#[tauri::command]
+pub fn open_file(
+    app: AppHandle,
+    core: State<Core>,
+    id: String,
+    path: String,
+    sure: bool,
+) -> Result<(), String> {
+    let p = resolve(&core, &id, &path)?;
+    if files::runnable(&p) && !sure {
+        return Err("runnable".into());
+    }
+    app.opener()
+        .open_path(p.display().to_string(), None::<&str>)
+        .map_err(|e| format!("열지 못했어요: {e}"))
+}
+
+/// Finder(탐색기)에서 보기. path 가 없으면 대화 폴더.
+#[tauri::command]
+pub fn reveal(
+    app: AppHandle,
+    core: State<Core>,
+    id: String,
+    path: Option<String>,
+) -> Result<(), String> {
+    let p = match path {
+        Some(p) => resolve(&core, &id, &p)?,
+        None => folder_of(&core, &id)?,
+    };
+    app.opener()
+        .reveal_item_in_dir(&p)
+        .map_err(|e| format!("열지 못했어요: {e}"))
+}
+
+/// 대화 폴더 기준 상대 경로나 절대 경로를 허용된 폴더 안의 실제 경로로.
+fn resolve(core: &Core, id: &str, path: &str) -> Result<PathBuf, String> {
+    let folder = folder_of(core, id)?;
+    let p = if Path::new(path).is_absolute() {
+        PathBuf::from(path)
+    } else {
+        folder.join(path)
+    };
+    if !files::inside(&p, &roots(core, id)) {
+        return Err("이 대화 폴더 밖의 파일은 열 수 없어요.".into());
+    }
+    Ok(p)
+}
+
+/// 바깥 주소 열기(https·http 만).
+#[tauri::command]
+pub fn open_url(app: AppHandle, url: String) -> Result<(), String> {
+    let low = url.to_lowercase();
+    if !(low.starts_with("https://") || low.starts_with("http://")) {
+        return Err("열 수 없는 주소예요.".into());
+    }
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// 대화 내보내기(마크다운 파일).
+#[tauri::command]
+pub async fn export(
+    app: AppHandle,
+    core: State<'_, Core>,
+    id: String,
+) -> Result<Option<String>, String> {
+    let (title, text) = {
+        let st = core.store.lock().unwrap();
+        let s = st.get(&id).ok_or("대화를 찾지 못했어요.")?;
+        let mut out = format!("# {}\n\n폴더: {}\n", s.title, s.folder);
+        for m in &s.messages {
+            let v = view::view(m);
+            if v.kind == "log" {
+                continue;
+            }
+            let head = if v.kind == "mine" {
+                format!("나 ({})", v.meta)
+            } else {
+                m.title.clone()
+            };
+            out.push_str(&format!("\n## {head}\n\n{}\n", m.body));
+            for f in &m.files {
+                out.push_str(&format!("\n- 첨부: {f}\n"));
+            }
+        }
+        (s.title.clone(), out)
+    };
+    let name = format!(
+        "{}.md",
+        title
+            .chars()
+            .filter(|c| !"/\\:*?\"<>|".contains(*c))
+            .collect::<String>()
+    );
+    let target = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("대화 내보내기")
+            .set_file_name(name)
+            .add_filter("마크다운", &["md"])
+            .blocking_save_file()
+    })
+    .await
+    .ok()
+    .flatten()
+    .and_then(|p| p.into_path().ok());
+    let Some(t) = target else { return Ok(None) };
+    std::fs::write(&t, text).map_err(|e| format!("저장하지 못했어요: {e}"))?;
+    Ok(Some(t.display().to_string()))
+}
+
+/// 첨부 고르기(파일 선택 창).
+#[tauri::command]
+pub async fn pick_files(app: AppHandle) -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("첨부할 파일 고르기")
+            .blocking_pick_files()
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_default()
+    .into_iter()
+    .filter_map(|p| p.into_path().ok())
+    .map(|p| p.display().to_string())
+    .collect()
+}
+
+#[tauri::command]
+pub fn set_attaching(core: State<Core>, id: String, files: Vec<String>) {
+    let mut st = core.store.lock().unwrap();
+    if let Some(s) = st.get_mut(&id) {
+        s.set_attaching(&files);
+    }
+    let _ = st.save();
+}

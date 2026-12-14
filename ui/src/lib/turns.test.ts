@@ -1,0 +1,48 @@
+import { expect, test } from "vitest";
+import type { View } from "../app";
+import { group, summary } from "./turns";
+
+const v = (kind: View["kind"], title = "", extra: Partial<View> = {}): View => ({
+  kind, title, body: title, html: null, meta: "", files: [], log: null, head: "", changes: [], more: "", ...extra,
+});
+const log = (stage: string, failed = false) =>
+  v("log", "작업 내역", { log: { stage, seconds: 10, tokens: 5, cost: 0, items: [{ kind: "읽기", detail: "a.txt" }], denied: [], failed } });
+
+test("시스템 기록은 작업 내역으로 접고 사람이 볼 것만 밖에 둔다(#99)", () => {
+  const turns = group([
+    v("mine", "요청"),
+    log("요청 확인"),
+    v("plan", "변경 계획"),
+    log("구현"),
+    v("report", "구현"),
+    log("보안 검토"),
+    v("report", "보안 검토"),
+    v("summary", "변경 요약"),
+  ]);
+  expect(turns).toHaveLength(1);
+  const ai = turns[0].ai;
+  expect(ai.stages.map((s) => s.log?.stage)).toEqual(["요청 확인", "구현", "보안 검토"]);
+  expect(ai.stages[1].report?.title).toBe("구현");
+  // 밖: 계획, 구현 결과 보고, 변경 요약 — 보안 검토 보고서는 접힌 쪽에만
+  expect(ai.shown.map((s) => s.title)).toEqual(["변경 계획", "결과 보고", "변경 요약"]);
+});
+
+test("실패한 단계 보고서는 오류 카드로 밖에 보인다", () => {
+  const turns = group([v("mine", "요청"), log("설계", true), v("report", "설계")]);
+  expect(turns[0].ai.shown[0].kind).toBe("error");
+});
+
+test("접힌 줄 요약", () => {
+  const s = summary([{ log: log("구현").log, report: null }, { log: log("보안 검토").log, report: null }]);
+  expect(s).toBe("구현 → 보안 검토 끝, 읽은 파일 2개 (20초)");
+});
+
+import { serviceOf } from "./ServiceIcon.svelte";
+
+test("AI 아바타는 그 차례에 쓴 서비스 아이콘을 고른다", () => {
+  expect(serviceOf("Codex, gpt-5.5, 자동", "Claude Code")).toBe("codex");
+  expect(serviceOf("Claude Code, Opus 5.5, 깊게", "Codex")).toBe("claude");
+  // 내 요청 줄이 없으면(답만 있는 옛 기록) 고른 서비스를 따른다
+  expect(serviceOf(undefined, "Codex")).toBe("codex");
+  expect(serviceOf("", "Claude Code")).toBe("claude");
+});

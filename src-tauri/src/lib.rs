@@ -149,6 +149,7 @@ pub fn run() {
             commands::send,
             commands::stop,
             commands::switch_version,
+            commands::search,
             commands::confirm,
             commands::revert_preview,
             commands::revert,

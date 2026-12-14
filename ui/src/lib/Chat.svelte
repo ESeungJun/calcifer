@@ -19,6 +19,8 @@
   let width = $state(1280);
   let composer: Composer | undefined = $state();
   let stick = true;
+  /** 검색에서 찾아 온 내 요청 자리(잠깐 테두리) */
+  let flash = $state<number | null>(null);
   /** 고치는 중인 내 요청 자리와 글 */
   let editing = $state<number | null>(null);
   let editText = $state("");
@@ -34,13 +36,30 @@
   const lastMine = $derived(conv ? (conv.messages.findLast((m) => m.kind === "mine")?.index ?? -1) : -1);
   const showFiles = $derived(ui.panelShown(width));
 
+  // 검색에서 연 대화(#120 P1-7): 맞은 글이 든 차례의 내 요청으로 스크롤하고 잠깐 표시한다.
+  // 이미 열려 있던 대화여도 찾아갈 자리가 바뀌면 다시 움직인다
+  $effect(() => {
+    const f = ui.focus;
+    if (!f || f.id !== id || !conv) return;
+    ui.focus = null;
+    stick = false;
+    const at = conv.messages.findLast((m) => m.kind === "mine" && m.index <= f.index)?.index ?? f.index;
+    setTimeout(() => {
+      const el = thread?.querySelector<HTMLElement>(`[data-index="${at}"]`);
+      if (!el) return;
+      el.scrollIntoView?.({ block: "center" });
+      flash = at;
+      setTimeout(() => (flash = null), 1600);
+    });
+  });
+
   async function load() {
     try {
       const c = await api.conversation(id);
       stick = !thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
       conv = c;
       missing = false;
-      if (stick) queueMicrotask(() => thread && (thread.scrollTop = thread.scrollHeight));
+      if (stick && ui.focus?.id !== id) queueMicrotask(() => thread && (thread.scrollTop = thread.scrollHeight));
     } catch {
       missing = true;
     }
@@ -173,7 +192,7 @@
           {#if t.mine}
             {@const m = t.mine}
             {@const paths = m.files.map((f) => f.path)}
-            <div class="mine" class:lastm={m.index === lastMine}>
+            <div class="mine" class:lastm={m.index === lastMine} class:flash={flash === m.index} data-index={m.index}>
               {#if editing === m.index}
                 <!-- svelte-ignore a11y_autofocus -->
                 <textarea class="edit" aria-label="고칠 요청" bind:value={editText} autofocus rows="3"
@@ -266,4 +285,5 @@
   .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
   .btn:disabled { opacity: .5; cursor: default; }
   .gone { margin: auto; color: var(--text-2); }
+  .mine.flash .b { outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color .3s; }
 </style>

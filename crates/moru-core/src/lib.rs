@@ -12,6 +12,7 @@ pub mod mcpprobe;
 pub mod memory;
 pub mod paths;
 pub mod run;
+pub mod search;
 pub mod share;
 pub mod snapshot;
 pub mod store;

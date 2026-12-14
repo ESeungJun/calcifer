@@ -286,6 +286,13 @@ pub fn switch_version(core: State<Core>, id: String, index: usize, k: usize) -> 
     core.switch_version(&id, index, k)
 }
 
+/// 대화 내용 검색(#120 P1-7). 대화마다 처음 맞은 자리와 미리보기.
+#[tauri::command]
+pub fn search(core: State<Core>, query: String) -> Vec<moru_core::search::Hit> {
+    let st = core.store.lock().unwrap();
+    moru_core::search::search(&st.sessions, &query)
+}
+
 #[tauri::command]
 pub fn stop(core: State<Core>, id: String) {
     core.stop(&id);

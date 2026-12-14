@@ -6,6 +6,8 @@ export type Status = "idle" | "running" | "waiting" | "queued" | "unread" | "fai
 export type ServiceId = "Claude Code" | "Codex";
 export type Readiness = "ready" | "missing" | "logged_out" | "unknown";
 
+/** 대화 내용 검색 결과(#120 P1-7): 대화마다 처음 맞은 자리와 미리보기 */
+export type Hit = { id: string; index: number; snippet: string; count: number };
 export type RowLive = { stage: string; step: number; steps: number; started: number };
 export type Row = {
   id: string;
@@ -152,6 +154,7 @@ export const api = {
   send: (input: SendInput) => invoke<void>("send", { input }),
   stop: (id: string) => invoke<void>("stop", { id }),
   switchVersion: (id: string, index: number, k: number) => invoke<void>("switch_version", { id, index, k }),
+  search: (query: string) => invoke<Hit[]>("search", { query }),
   confirm: (id: string, yes: boolean) => invoke<boolean>("confirm", { id, yes }),
   revertPreview: (id: string) => invoke<Changes>("revert_preview", { id }),
   revert: (id: string, only: string[] | null) => invoke<string>("revert", { id, only }),

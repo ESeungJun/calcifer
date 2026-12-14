@@ -1,0 +1,99 @@
+/*
+  Moru 2.0 디자인 토큰 원본(설계서 S4). 값은 확정 시안 docs/design/시안/2.0_화면.html 에서 옮겼어요.
+  화면 코드는 색·모서리를 이 변수로만 써요(scripts/harness/check-tokens.sh).
+  밝게가 기본, html 에 data-theme="dark" 를 붙이면 어둡게. 컴퓨터 설정 따라가기는 아래 미디어 쿼리.
+*/
+:root {
+  --bg:#FFFFFF;
+  --sidebar:#F6F6F4;
+  --surface:#FFFFFF;
+  --surface-hover:#EFEFEC;
+  --surface-selected:#E8E8E4;
+  --bubble:#EFEFEC;
+  --ai-bubble:#FAFAF9;
+  --border:#E2E2DE;
+  --border-strong:#D3D3CE;
+  --text-1:#1C1C1B;
+  --text-2:#575752;
+  --text-3:#6A6A64;
+  --text-on-primary:#FFFFFF;
+  --primary:#1C1C1B;
+  --primary-hover:#2F2F2D;
+  --primary-disabled:#D3D3CE;
+  --accent:#F26B3A;
+  --accent-text:#B4441A;
+  --accent-soft:#FDF1EC;
+  --danger:#C2362B;
+  --success:#2F7D4F;
+  --success-soft:#EAF4EE;
+  --control:#8E8E88;
+  --focus:#F26B3A;
+  --tabbar:#EFEFEC;
+  --r-xs:4px;
+  --r-sm:6px;
+  --r-md:8px;
+  --r-lg:12px;
+  --r-xl:16px;
+  --font:"Pretendard","Apple SD Gothic Neo","SF Pro Text","Segoe UI","Malgun Gothic",sans-serif;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg:#1A1A19;
+  --sidebar:#141413;
+  --surface:#232322;
+  --surface-hover:#2A2A28;
+  --surface-selected:#3A3A37;
+  --bubble:#2A2A28;
+  --ai-bubble:#232322;
+  --border:#3A3A37;
+  --border-strong:#4A4A46;
+  --text-1:#EFEFEC;
+  --text-2:#B4B4AE;
+  --text-3:#96968F;
+  --text-on-primary:#1C1C1B;
+  --primary:#EFEFEC;
+  --primary-hover:#FFFFFF;
+  --primary-disabled:#4A4A46;
+  --accent:#F26B3A;
+  --accent-text:#F5895F;
+  --accent-soft:#3A2419;
+  --danger:#EE7B70;
+  --success:#67BD8B;
+  --success-soft:#1F3328;
+  --control:#6E6E68;
+  --focus:#F5895F;
+  --tabbar:#141413;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg:#1A1A19;
+    --sidebar:#141413;
+    --surface:#232322;
+    --surface-hover:#2A2A28;
+    --surface-selected:#3A3A37;
+    --bubble:#2A2A28;
+    --ai-bubble:#232322;
+    --border:#3A3A37;
+    --border-strong:#4A4A46;
+    --text-1:#EFEFEC;
+    --text-2:#B4B4AE;
+    --text-3:#96968F;
+    --text-on-primary:#1C1C1B;
+    --primary:#EFEFEC;
+    --primary-hover:#FFFFFF;
+    --primary-disabled:#4A4A46;
+    --accent:#F26B3A;
+    --accent-text:#F5895F;
+    --accent-soft:#3A2419;
+    --danger:#EE7B70;
+    --success:#67BD8B;
+    --success-soft:#1F3328;
+    --control:#6E6E68;
+    --focus:#F5895F;
+    --tabbar:#141413;
+    color-scheme: dark;
+  }
+}

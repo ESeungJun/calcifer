@@ -125,25 +125,35 @@ const RISKY_KEYS: &[&str] = &[
     "remote.",
     "protocol.",
     "url.",
+    "extensions.worktreeconfig",
 ];
 
-/// 이 저장소 자체 설정(--local)에 명령을 실행할 수 있는 항목이 있는지. 설정 읽기는 아무것도 실행하지 않는다.
+/// 저장소 폴더가 넣을 수 있는 설정(local·worktree 범위. system·global·unknown(개발 도구 기본값)·command(이 앱의 -c)는 사용자 기기 것)에 명령을 실행할 수 있는 항목이 있는지.
+/// 설정 목록 읽기는 아무것도 실행하지 않는다. 목록을 못 읽으면 위험한 쪽으로 본다(보안 검토).
 /// remote.<이름>.url 은 흔하고 읽기 명령이 실행하지 않으니 넘긴다(uploadpack·receivepack 등 다른 remote 칸은 막는다).
 fn risky_config(exe: &Path, folder: &Path) -> bool {
-    let Some(keys) = git_text(
+    let Some(list) = git_text(
         exe,
         folder,
         &[
             "config",
-            "--local",
-            "--no-includes",
-            "--name-only",
             "--list",
+            "--show-scope",
+            "--name-only",
+            "--no-includes",
         ],
     ) else {
-        return false; // 설정 파일이 없으면 git 이 실패한다
+        return true;
     };
-    keys.lines().any(|k| risky_key(&k.to_ascii_lowercase()))
+    risky_listing(&list)
+}
+
+/// `scope<TAB>name` 줄 목록에서 저장소 쪽 설정만 본다.
+fn risky_listing(list: &str) -> bool {
+    list.lines().any(|line| {
+        let (scope, key) = line.split_once('\t').unwrap_or(("local", line));
+        matches!(scope, "local" | "worktree") && risky_key(&key.to_ascii_lowercase())
+    })
 }
 
 fn risky_key(k: &str) -> bool {
@@ -678,6 +688,19 @@ mod tests {
         assert!(commit_files(&d, "0000000").is_err());
         assert!(!d.join("hit").exists());
         std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn listing_checks_every_repo_scope() {
+        assert!(risky_listing("worktree\tfilter.x.clean"));
+        assert!(risky_listing("local\textensions.worktreeconfig"));
+        assert!(
+            !risky_listing("command\tcore.fsmonitor"),
+            "이 앱이 -c 로 넘긴 값"
+        );
+        assert!(!risky_listing(
+            "global\tfilter.lfs.clean\nsystem\tcredential.helper\nlocal\tremote.origin.url"
+        ));
     }
 
     #[test]

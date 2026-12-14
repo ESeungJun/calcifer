@@ -175,13 +175,16 @@ importers:
     devDependencies:
       '@sveltejs/vite-plugin-svelte':
         specifier: ^7.1.2
-        version: 7.3.3(svelte@5.61.0)(vite@8.4.2)
+        version: 7.3.3(svelte@5.61.0)(vite@8.4.2(@types/node@26.6.12))
       '@tauri-apps/cli':
         specifier: ^2
         version: 2.13.1
       '@testing-library/svelte':
         specifier: ^5
-        version: 5.4.2(svelte@5.61.0)(vite@8.4.2)(vitest@4.1.12(jsdom@26.1.0)(vite@8.4.2))
+        version: 5.4.2(svelte@5.61.0)(vite@8.4.2(@types/node@26.6.12))(vitest@4.1.12(@types/node@26.6.12)(jsdom@26.1.0)(vite@8.4.2(@types/node@26.6.12)))
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
       jsdom:
         specifier: ^26
         version: 26.1.0
@@ -196,10 +199,10 @@ importers:
         version: 6.0.3
       vite:
         specifier: ^8.0.16
-        version: 8.4.2
+        version: 8.4.2(@types/node@26.6.12)
       vitest:
         specifier: ^4
-        version: 4.1.12(jsdom@26.1.0)(vite@8.4.2)
+        version: 4.1.12(@types/node@26.6.12)(jsdom@26.1.0)(vite@8.4.2(@types/node@26.6.12))
 
 packages:
 
@@ -504,6 +507,9 @@ packages:
 
   '@types/estree@1.0.11':
     resolution: {integrity: sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg==}
+
+  '@types/node@26.6.12':
+    resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
 
   '@vitest/expect@4.1.12':
     resolution: {integrity: sha512-vFlTt+YEu9WBpNjdGayNmlMVzrWPi1+sv853/7t2FU7hpO5gAFBKHzQmkCq5Xjpr+evegF2994LQT3hF3mRlqQ==}
@@ -919,6 +925,9 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
+  undici-types@8.9.0:
+    resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
+
   vite@8.4.2:
     resolution: {integrity: sha512-d4dCHvfwICKgIMhjM/z7jeDck0b8i/Wx+gXXKNPeJ/kWiwssd8b0euHVSV1AXPJfnT/WcTIaxsueWBemexUpzw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -1180,12 +1189,12 @@ snapshots:
 
   '@sveltejs/load-config@0.2.4': {}
 
-  '@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.0)(vite@8.4.2)':
+  '@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.0)(vite@8.4.2(@types/node@26.6.12))':
     dependencies:
       obug: 3.0.0
       svelte: 5.61.0
-      vite: 8.4.2
-      vitefu: 1.1.4(vite@8.4.2)
+      vite: 8.4.2(@types/node@26.6.12)
+      vitefu: 1.1.4(vite@8.4.2(@types/node@26.6.12))
 
   '@tauri-apps/api@2.13.0': {}
 
@@ -1255,14 +1264,14 @@ snapshots:
     dependencies:
       svelte: 5.61.0
 
-  '@testing-library/svelte@5.4.2(svelte@5.61.0)(vite@8.4.2)(vitest@4.1.12(jsdom@26.1.0)(vite@8.4.2))':
+  '@testing-library/svelte@5.4.2(svelte@5.61.0)(vite@8.4.2(@types/node@26.6.12))(vitest@4.1.12(@types/node@26.6.12)(jsdom@26.1.0)(vite@8.4.2(@types/node@26.6.12)))':
     dependencies:
       '@testing-library/dom': 10.4.2
       '@testing-library/svelte-core': 1.1.3(svelte@5.61.0)
       svelte: 5.61.0
     optionalDependencies:
-      vite: 8.4.2
-      vitest: 4.1.12(jsdom@26.1.0)(vite@8.4.2)
+      vite: 8.4.2(@types/node@26.6.12)
+      vitest: 4.1.12(@types/node@26.6.12)(jsdom@26.1.0)(vite@8.4.2(@types/node@26.6.12))
 
   '@types/aria-query@5.0.4': {}
 
@@ -1275,6 +1284,10 @@ snapshots:
 
   '@types/estree@1.0.11': {}
 
+  '@types/node@26.6.12':
+    dependencies:
+      undici-types: 8.9.0
+
   '@vitest/expect@4.1.12':
     dependencies:
       '@standard-schema/spec': 1.1.0
@@ -1284,13 +1297,13 @@ snapshots:
       chai: 6.3.0
       tinyrainbow: 3.2.1
 
-  '@vitest/mocker@4.1.12(vite@8.4.2)':
+  '@vitest/mocker@4.1.12(vite@8.4.2(@types/node@26.6.12))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 8.4.2
+      vite: 8.4.2(@types/node@26.6.12)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -1654,7 +1667,9 @@ snapshots:
 
   typescript@6.0.3: {}
 
-  vite@8.4.2:
+  undici-types@8.9.0: {}
+
+  vite@8.4.2(@types/node@26.6.12):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -1662,17 +1677,18 @@ snapshots:
       rolldown: 1.4.0
       tinyglobby: 0.2.17
     optionalDependencies:
+      '@types/node': 26.6.12
       fsevents: 2.3.3
       napi-windows-process-start-time: 0.1.0
 
-  vitefu@1.1.4(vite@8.4.2):
+  vitefu@1.1.4(vite@8.4.2(@types/node@26.6.12)):
     optionalDependencies:
-      vite: 8.4.2
+      vite: 8.4.2(@types/node@26.6.12)
 
-  vitest@4.1.12(jsdom@26.1.0)(vite@8.4.2):
+  vitest@4.1.12(@types/node@26.6.12)(jsdom@26.1.0)(vite@8.4.2(@types/node@26.6.12)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@8.4.2)
+      '@vitest/mocker': 4.1.12(vite@8.4.2(@types/node@26.6.12))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -1689,9 +1705,10 @@ snapshots:
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.2.1
-      vite: 8.4.2
+      vite: 8.4.2(@types/node@26.6.12)
       why-is-node-running: 2.3.0
     optionalDependencies:
+      '@types/node': 26.6.12
       jsdom: 26.1.0
     transitivePeerDependencies:
       - msw

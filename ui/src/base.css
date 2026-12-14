@@ -4,7 +4,7 @@ html, body, #app { height: 100%; margin: 0; }
 body {
   background: var(--bg);
   color: var(--text-1);
-  font: 13px/1.55 var(--font);
+  font: var(--fs-body)/1.55 var(--font);
   word-break: keep-all;
   -webkit-font-smoothing: antialiased;
 }

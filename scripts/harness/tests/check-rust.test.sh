@@ -32,5 +32,32 @@ check "engine.rs·mcpprobe.rs 는 허용(S2)" 'run >/dev/null'
 reset; put crates/moru-core/src/store.rs '// Command::new 는 engine.rs 에서만\n'
 check "주석은 보지 않음" 'run >/dev/null'
 
+reset; put crates/moru-core/src/store.rs 'use std::process::Command as Cmd;\nlet c = Cmd::new("claude");\n'
+check "별칭으로 가져와도 잡음(S2)" '! run >/dev/null'
+
+reset; put crates/moru-core/src/store.rs 'let u = "https://x"; let c = std::process::Command::new("claude");\n'
+check "같은 줄 문자열 속 // 뒤도 봄(S2)" '! run >/dev/null'
+
+reset; put src-tauri/Cargo.toml '[dependencies]\ntauri-plugin-shell = "2"\n'
+check "shell 플러그인 의존을 잡음(S2)" '! run >/dev/null'
+
+reset; put crates/moru-core/Cargo.toml '[package]\nname = "moru-core"\n\n[dependencies]\ntauri.workspace = true\n'
+check "tauri.workspace 표기도 잡음(S1)" '! run >/dev/null'
+
+reset; put crates/moru-core/Cargo.toml '[package]\nname = "moru-core"\n\n[dependencies.tauri]\nversion = "2"\n'
+check "[dependencies.tauri] 표도 잡음(S1)" '! run >/dev/null'
+
+reset; put crates/moru-core/Cargo.toml '[package]\nname = "moru-core"\n\n[dependencies]\nui = { package = "tauri", version = "2" }\n'
+check "package = \"tauri\" 이름 바꾸기도 잡음(S1)" '! run >/dev/null'
+
+reset; put crates/moru-core/src/store.rs '/* 예: Command::new("claude") */\nlet s = "tauri::Manager 는 쓰지 않음";\n'
+check "블록 주석·문자열은 보지 않음" 'run >/dev/null'
+
+reset; put crates/moru-core/src/engine/run.rs 'let c = tokio::process::Command::new(bin);\n'
+check "engine/ 하위 모듈은 허용(S2)" 'run >/dev/null'
+
+reset; put crates/moru-core/tests/fake_cli.rs 'let c = std::process::Command::new(fake);\n'
+check "엔진 통합 시험(tests/)은 허용(S2)" 'run >/dev/null'
+
 echo "check-rust 시험: 통과 $pass, 실패 $fail"
 [ "$fail" -eq 0 ]

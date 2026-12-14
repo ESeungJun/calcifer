@@ -32,7 +32,7 @@
     width: 236px; flex: none; display: flex; flex-direction: column; gap: 8px;
     padding: 16px 12px 12px; background: var(--sidebar); border-right: 1px solid var(--border);
   }
-  .brand { display: flex; align-items: center; gap: 8px; padding: 0 6px 12px; font-weight: 700; font-size: 16px; }
+  .brand { display: flex; align-items: center; gap: 8px; padding: 0 6px 12px; font-weight: 700; font-size: var(--fs-window); }
   .logo { position: relative; width: 22px; height: 22px; border-radius: var(--r-sm); background: var(--primary); }
   .logo::after {
     content: ""; position: absolute; right: 4px; top: 4px; width: 5px; height: 5px;
@@ -40,15 +40,15 @@
   }
   .btn {
     padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--r-md);
-    background: var(--surface); font-weight: 500; font-size: 12px; cursor: pointer;
+    background: var(--surface); font-weight: 500; font-size: var(--fs-small); cursor: pointer;
   }
   .btn:disabled { color: var(--text-3); cursor: default; }
-  .empty-list { flex: 1; padding: 8px 6px; color: var(--text-3); font-size: 12px; }
-  .ver { padding: 6px 6px 0; border-top: 1px solid var(--border); color: var(--text-3); font-size: 12px; }
+  .empty-list { flex: 1; padding: 8px 6px; color: var(--text-3); font-size: var(--fs-small); }
+  .ver { padding: 6px 6px 0; border-top: 1px solid var(--border); color: var(--text-3); font-size: var(--fs-small); }
   .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   /* 탭 줄은 대화 영역과 면 색·아래 선으로 나눈다(#99) */
   .tabs { height: 42px; flex: none; background: var(--tabbar); border-bottom: 1px solid var(--border); }
   .welcome { margin: auto; max-width: 480px; padding: 24px; text-align: center; }
-  .welcome h1 { margin: 0 0 8px; font-size: 22px; text-wrap: balance; }
+  .welcome h1 { margin: 0 0 8px; font-size: var(--fs-title); text-wrap: balance; }
   .welcome p { margin: 0; color: var(--text-2); text-wrap: pretty; }
 </style>

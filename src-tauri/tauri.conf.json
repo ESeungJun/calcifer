@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Moru",
-  "version": "2.0.0",
+  "version": "../package.json",
   "identifier": "io.github.eseungjun.moru",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -10,23 +10,19 @@
     "frontendDist": "../ui-dist"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "Moru",
-        "width": 1280,
-        "height": 800,
-        "minWidth": 890,
-        "minHeight": 600
-      }
-    ],
+    "windows": [],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'",
+      "freezePrototype": true
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg", "nsis"],
+    "targets": [
+      "app",
+      "dmg",
+      "nsis"
+    ],
     "category": "DeveloperTool",
     "shortDescription": "비개발자를 위한 AI 작업 도구",
     "icon": [

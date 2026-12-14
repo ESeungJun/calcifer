@@ -3,9 +3,11 @@
 ## 2.0 (Rust + Tauri 2, #100)
 
 - 토큰 원본: [`ui/src/tokens.css`](../../ui/src/tokens.css) (CSS 변수, 확정 시안 [2.0_화면.html](시안/2.0_화면.html) 에서 옮김)
-- 눈으로 보는 견본: [견본_2.0.html](견본_2.0.html) 세 장. 토큰 파일을 그대로 불러와 그려서 값이 어긋나지 않아요(이 파일에 색 값 없음). 1 Foundations(색 25개·글자 대비·모서리·글자 단계), 2 Components(상태별), 3 Screens(확정 시안)
+- 눈으로 보는 견본: [견본_2.0.html](견본_2.0.html) 세 장. 1·2절은 토큰 파일을 그대로 불러와 그려서 값이 어긋나지 않아요(이 파일에 색 값 없음). 3절은 확정 시안을 그대로 띄워요. 1 Foundations(색 25개·글자 대비·모서리·글자 단계), 2 Components(상태별), 3 Screens(확정 시안)
 - 테마: 기본은 컴퓨터 설정을 따르고, `<html data-theme="light|dark">` 로 고정해요.
 - 값을 바꿀 때는 **tokens.css → 견본 캡처로 확인 → 이 문서** 순서. 화면 코드(`ui/src/**/*.svelte`)에는 색 값을 쓰지 않아요(`check-tokens.sh`, RULES.md 2번).
+- 글자 크기 토큰: `--fs-title` 22 · `--fs-window` 16 · `--fs-section` 14 · `--fs-body` 13 · `--fs-small` 12 · `--fs-tiny` 11(px, 견본 1절 글자 단계와 같음). 화면 코드는 px 대신 이 변수를 써요.
+- 어두운 값은 tokens.css 두 곳(어둡게 고정·컴퓨터 설정 따라가기)에 같게 적고, `ui/src/tokens.test.ts` 가 둘이 같은지 봐요.
 - 글자 대비: 두 테마 모두 견본 1절 표의 12쌍이 WCAG AA(4.5:1)를 넘어요(2026-12-14 계산).
 - 한국어 줄바꿈: `body { word-break: keep-all }`(`ui/src/base.css`), 제목은 `text-wrap: balance`, 본문 끝 줄은 `text-wrap: pretty`. 긴 경로만 `overflow-wrap: anywhere`.
 

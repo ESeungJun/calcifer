@@ -74,6 +74,13 @@ fn changed_count(exe: &Path, folder: &Path) -> Option<usize> {
     Some(super::parse_status(&raw).len())
 }
 
+/// 경로 비교용: 한글 자모 조합(NFC)과 대소문자를 맞춘다. macOS·Windows 는 둘 다 같은 파일로 보므로
+/// 어느 기기에서든 넓게(겹친다고) 본다(자동 보안 검사).
+fn fold(path: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    path.nfc().collect::<String>().to_lowercase()
+}
+
 /// 작업 폴더를 range 의 상태로 바꾸기 전에: 기록에서 빼 둔(무시된) 파일·폴더가 덮이거나 지워지는지.
 /// git 은 무시된 파일을 버려도 되는 것으로 보고 말없이 덮는다. 그렇게 사라진 파일은 어디에도 남지 않는다(코드 리뷰).
 pub(super) fn ignored_guard(exe: &Path, folder: &Path, diff: &[&str]) -> Result<(), String> {
@@ -94,7 +101,7 @@ pub(super) fn ignored_guard(exe: &Path, folder: &Path, diff: &[&str]) -> Result<
     let ignored: Vec<String> = ignored
         .split(|b| *b == 0)
         .filter(|p| !p.is_empty())
-        .map(|p| String::from_utf8_lossy(p).trim_end_matches('/').to_string())
+        .map(|p| fold(String::from_utf8_lossy(p).trim_end_matches('/')))
         .collect();
     if ignored.is_empty() {
         return Ok(());
@@ -112,7 +119,7 @@ pub(super) fn ignored_guard(exe: &Path, folder: &Path, diff: &[&str]) -> Result<
     let changed = run_git(exe, folder, &args, false).ok_or("바뀔 파일을 읽지 못했어요.")?;
     let mut hit: Vec<String> = vec![];
     for c in changed.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-        let c = String::from_utf8_lossy(c);
+        let c = fold(&String::from_utf8_lossy(c));
         for ig in &ignored {
             let overlap = c == ig.as_str()
                 || c.starts_with(&format!("{ig}/"))
@@ -657,6 +664,11 @@ mod tests {
         switch(&d, "main").unwrap();
         drop(&d, &long).unwrap();
         assert!(tidy_name("v1.2").is_ok());
+        assert_eq!(
+            fold("Cache/한글"),
+            fold("cache/\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}"),
+            "대소문자·자모 조합이 달라도 같은 경로"
+        );
         std::fs::remove_dir_all(&d).ok();
     }
 

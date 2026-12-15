@@ -102,6 +102,11 @@ pub struct Keeper {
     quitting: AtomicBool,
     /// 끝낼지 묻는 창이 떠 있다. ⌘Q 를 또 눌러도 하나만 띄운다
     asking: AtomicBool,
+    /// 처음 숨김 안내가 떠 있다. 이때 끝내기를 누르면 물음을 겹쳐 띄우지 않고 안내 뒤로 미룬다
+    /// (한 창에 시트 두 개를 겹치면 안내가 따로 된 창으로 남았다)
+    hinting: AtomicBool,
+    /// 안내가 떠 있는 동안 끝내기를 눌렀다. '알겠어요' 뒤에 물음을 띄운다
+    quit_after_hint: AtomicBool,
 }
 
 fn mode(app: &AppHandle) -> CloseMode {
@@ -221,6 +226,7 @@ fn hide(app: &AppHandle) {
         hide_now(app);
         return;
     };
+    app.state::<Keeper>().hinting.store(true, Ordering::SeqCst);
     let handle = app.clone();
     app.dialog()
         .message(text.1)
@@ -231,9 +237,14 @@ fn hide(app: &AppHandle) {
         .show(move |_| {
             let h = handle.clone();
             let _ = handle.run_on_main_thread(move || {
-                // 안내가 떠 있는 동안 끝내기를 눌렀으면 그 물음이 같은 창에 줄 서 있다: 창을 숨기지 않는다
                 let k = h.state::<Keeper>();
-                if k.asking.load(Ordering::SeqCst) || k.quitting.load(Ordering::SeqCst) {
+                k.hinting.store(false, Ordering::SeqCst);
+                // 안내가 떠 있는 동안 끝내기를 눌렀으면 창을 숨기지 않고 이제 묻는다
+                if k.quit_after_hint.swap(false, Ordering::SeqCst) {
+                    request_quit(&h);
+                    return;
+                }
+                if k.quitting.load(Ordering::SeqCst) {
                     return;
                 }
                 hide_now(&h);
@@ -303,9 +314,13 @@ pub fn request_quit(app: &AppHandle) {
         quit(app);
         return;
     }
+    let keeper = app.state::<Keeper>();
+    if keeper.hinting.load(Ordering::SeqCst) {
+        keeper.quit_after_hint.store(true, Ordering::SeqCst);
+        return;
+    }
     // 창을 보이고 그 위에 묻는다: 창에 붙은 물음은 앱과 함께 사라지고, 무엇이 일하는지도 보인다.
     show_now(app);
-    let keeper = app.state::<Keeper>();
     if keeper.asking.swap(true, Ordering::SeqCst) {
         return;
     }

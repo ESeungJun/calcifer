@@ -75,7 +75,9 @@
   async function push() {
     if (!summary) return;
     const n = summary.ahead;
-    const what = summary.upstream ? `기록 ${n}개를 GitHub 에 올릴까요?` : `'${summary.branch}' 갈래를 GitHub 에 처음 올릴까요?`;
+    // 어디로 올라가는지 보여 준다(주인/이름)
+    const where = summary.web ? `GitHub(${summary.web.replace("https://github.com/", "")})` : "GitHub";
+    const what = summary.upstream ? `기록 ${n}개를 ${where} 에 올릴까요?` : `'${summary.branch}' 갈래를 ${where} 에 처음 올릴까요?`;
     if (await confirm(`${what}\n저장소를 볼 수 있는 사람은 올린 기록과 파일을 모두 볼 수 있어요.`, "올리기", "그만두기")) run("push", () => api.gitSync(id, "push"));
   }
 

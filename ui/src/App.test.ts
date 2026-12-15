@@ -851,7 +851,7 @@ test("열린 검토 요청은 검사 신호등을 보여 주고, 실패하면 AI
     if (cmd === "git_pr_checks") return { state: "fail", items: [{ name: "rust", bucket: "fail", link: null }] };
     if (cmd === "git_pr_merge") return "#3 을 합쳤어요.";
   });
-  const pr = { number: 3, title: "메뉴", state: "OPEN" as const, draft: false, author: "나", updated_at: "2026-12-15T00:00:00Z", url: "https://github.com/a/b/pull/3", head: "시험", base: "main" };
+  const pr = { number: 3, title: "메뉴", state: "OPEN" as const, draft: false, author: "나", updated_at: "2026-12-15T00:00:00Z", url: "https://github.com/a/b/pull/3", head: "시험", base: "main", head_oid: "abc1234" };
   render(GitReviews, { props: { id: "a", prs: { state: "ok", items: [pr], detail: null }, summary: gitSum({ branch: "시험", upstream: "origin/시험" }) } });
   await screen.findByText("검사 실패");
   await fireEvent.click(screen.getByRole("button", { name: "AI 에게 고쳐 달라고 하기" }));

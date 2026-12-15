@@ -87,7 +87,7 @@
     const c = checks[p.number];
     const warn = c === "error" || !c ? "검사 결과를 읽지 못했어요." : c.state === "fail" ? "검사가 실패한 채로 합쳐요." : c.state === "pending" ? "검사가 아직 끝나지 않았어요." : "";
     const ok = await confirm(`#${p.number} '${p.title}' 을 '${p.base}' 갈래에 합칠까요?${warn ? `\n${warn}` : ""}\n바꾼 기록이 한 기록으로 묶여 들어가요.`, "합치기", "그만두기");
-    if (ok) act("merge" + p.number, () => api.gitPrMerge(id, p.number));
+    if (ok) act("merge" + p.number, () => api.gitPrMerge(id, p.number, p.head_oid));
   }
 
   function askFix(p: Pr) {

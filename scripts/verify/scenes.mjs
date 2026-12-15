@@ -137,9 +137,9 @@ export const scenes = [
     mocks: {
       git_summary: { ...gitBase, branch: "새-메뉴판", upstream: "origin/새-메뉴판", ahead: 0, behind: 0, changed: [] },
       git_prs: { state: "ok", detail: null, items: [
-        { number: 12, title: "메뉴판에 계절 메뉴 더하기", state: "OPEN", draft: false, author: "나", updated_at: new Date(Date.now() - 3600e3).toISOString(), url: "https://github.com/a/b/pull/12", head: "새-메뉴판", base: "main" },
-        { number: 11, title: "가격표 글자 키우기", state: "OPEN", draft: false, author: "나", updated_at: new Date(Date.now() - 86400e3).toISOString(), url: "https://github.com/a/b/pull/11", head: "글자", base: "main" },
-        { number: 9, title: "첫 화면 사진 바꾸기", state: "MERGED", draft: false, author: "나", updated_at: new Date(Date.now() - 3 * 86400e3).toISOString(), url: "https://github.com/a/b/pull/9", head: "사진", base: "main" },
+        { number: 12, title: "메뉴판에 계절 메뉴 더하기", state: "OPEN", draft: false, author: "나", updated_at: new Date(Date.now() - 3600e3).toISOString(), url: "https://github.com/a/b/pull/12", head: "새-메뉴판", base: "main", head_oid: "1a2b3c4d" },
+        { number: 11, title: "가격표 글자 키우기", state: "OPEN", draft: false, author: "나", updated_at: new Date(Date.now() - 86400e3).toISOString(), url: "https://github.com/a/b/pull/11", head: "글자", base: "main", head_oid: "2b3c4d5e" },
+        { number: 9, title: "첫 화면 사진 바꾸기", state: "MERGED", draft: false, author: "나", updated_at: new Date(Date.now() - 3 * 86400e3).toISOString(), url: "https://github.com/a/b/pull/9", head: "사진", base: "main", head_oid: "3c4d5e6f" },
       ] },
       git_pr_checks: { state: "fail", items: [{ name: "검사", bucket: "fail", link: "https://github.com/a/b/actions" }] },
     },

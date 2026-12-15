@@ -130,6 +130,8 @@ export type Checks = { state: "pass" | "fail" | "pending" | "none"; items: { nam
 export type Pr = {
   number: number; title: string; state: "OPEN" | "MERGED" | "CLOSED"; draft: boolean;
   author: string; updated_at: string; url: string; head: string; base: string;
+  /** 요청 갈래의 맨 끝 기록. 합칠 때 이 기록일 때만 합친다 */
+  head_oid: string;
 };
 export type Prs = { state: "ok" | "no_gh" | "logged_out" | "no_remote" | "unsafe" | "timeout" | "error"; items: Pr[]; detail: string | null };
 export type Changes = { added: string[]; modified: string[]; removed: string[] };
@@ -233,7 +235,7 @@ export const api = {
   gitSync: (id: string, kind: "fetch" | "push" | "pull") => invoke<string>("git_sync", { id, kind }),
   gitPrCreate: (id: string, title: string, body: string) => invoke<string>("git_pr_create", { id, title, body }),
   gitPrChecks: (id: string, number: number) => invoke<Checks>("git_pr_checks", { id, number }),
-  gitPrMerge: (id: string, number: number) => invoke<string>("git_pr_merge", { id, number }),
+  gitPrMerge: (id: string, number: number, head: string) => invoke<string>("git_pr_merge", { id, number, head }),
   image: (id: string, path: string) => invoke<string | null>("image", { id, path }),
   openFile: (id: string, path: string, sure = false) => invoke<void>("open_file", { id, path, sure }),
   reveal: (id: string, path: string | null = null) => invoke<void>("reveal", { id, path }),

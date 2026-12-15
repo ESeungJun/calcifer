@@ -44,10 +44,46 @@ pub(super) fn ready(folder: &Path) -> Result<PathBuf, String> {
     if !same(Path::new(&top), folder) {
         return Err(NOT_TOP.into());
     }
+    if !own_repo(&exe, folder) {
+        return Err(
+            "이 폴더의 기록이 폴더 밖 저장소를 가리키고 있어 안전을 위해 바꾸지 않았어요.".into(),
+        );
+    }
     if risky_config(&exe, folder) {
         return Err(UNSAFE.into());
     }
     Ok(exe)
+}
+
+/// 기록 저장소가 이 폴더 것인지. .git 파일(gitdir:)·링크·commondir 로 남의 저장소를 가리키면
+/// 그 저장소에 기록을 남기고 올리게 된다(보안 리뷰, 이슈 154). 연결된 작업 폴더(worktree)는
+/// 그 저장소가 이 폴더를 되가리킬 때만 받는다. 남의 저장소에는 그 되가리킴을 만들어 둘 수 없다.
+fn own_repo(exe: &Path, folder: &Path) -> bool {
+    let dot = folder.join(".git");
+    let Ok(meta) = std::fs::symlink_metadata(&dot) else {
+        return false;
+    };
+    let canon = |p: &str| Path::new(p).canonicalize().ok();
+    let Some(git_dir) =
+        git_text(exe, folder, &["rev-parse", "--absolute-git-dir"]).and_then(|p| canon(&p))
+    else {
+        return false;
+    };
+    if meta.is_dir() {
+        let common = git_text(
+            exe,
+            folder,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )
+        .and_then(|p| canon(&p));
+        return dot.canonicalize().ok().as_ref() == Some(&git_dir)
+            && common.as_ref() == Some(&git_dir);
+    }
+    if meta.is_file() {
+        let back = std::fs::read_to_string(git_dir.join("gitdir")).unwrap_or_default();
+        return canon(back.trim()).is_some() && canon(back.trim()) == dot.canonicalize().ok();
+    }
+    false
 }
 
 fn same(a: &Path, b: &Path) -> bool {
@@ -263,7 +299,8 @@ pub fn start(folder: &Path) -> Result<String, String> {
         return Err("홈 폴더나 디스크 맨 위는 기록을 시작하지 않아요. 일하는 폴더를 따로 만들어 열어 주세요.".into());
     }
     let dot_git = real.join(".git");
-    if dot_git.exists() {
+    // 가리키는 곳이 없는 링크도 있는 것으로 본다(exists 는 false 라 폴더 밖에 저장소를 만들게 된다, 보안 리뷰)
+    if std::fs::symlink_metadata(&dot_git).is_ok() {
         return Err("이 폴더의 .git 이 망가져 있어 시작하지 않았어요.".into());
     }
     if !ok(&exe, &real, &["init", "-q"]) {
@@ -279,7 +316,13 @@ pub fn start(folder: &Path) -> Result<String, String> {
         return Err("기록을 시작하지 못했어요.".into());
     }
     let ignore = real.join(".gitignore");
-    let made_ignore = !ignore.exists() && std::fs::write(&ignore, DEFAULT_IGNORE).is_ok();
+    // 새로 만들 때만 쓴다. create_new 는 링크를 따라가지 않는다(보안 리뷰)
+    let made_ignore = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&ignore)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, DEFAULT_IGNORE.as_bytes()))
+        .is_ok();
     // 지금 만든 것만 치운다(실패하거나 너무 넓을 때)
     let undo = |why: String| -> Result<String, String> {
         let _ = std::fs::remove_dir_all(&dot_git);
@@ -670,6 +713,39 @@ mod tests {
             "대소문자·자모 조합이 달라도 같은 경로"
         );
         std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn foreign_git_dirs_are_refused() {
+        if git_exe().is_none() {
+            return;
+        }
+        let victim = temp("victim");
+        write(&victim, "a.txt", "1\n");
+        start(&victim).unwrap();
+        let before = summary(&victim).commits.len();
+        // .git 파일이 폴더 밖 저장소를 가리키면 기록을 남기지 않는다
+        let evil = temp("evil");
+        write(
+            &evil,
+            ".git",
+            &format!("gitdir: {}\n", victim.join(".git").display()),
+        );
+        write(&evil, "p.txt", "x");
+        assert!(record(&evil, "남의 저장소에").is_err());
+        assert_eq!(summary(&victim).commits.len(), before);
+        // 가리키는 곳이 없는 .git 링크는 따라가지 않는다
+        #[cfg(unix)]
+        {
+            let lonely = temp("lonely");
+            let outside = lonely.with_extension("outside");
+            std::os::unix::fs::symlink(&outside, lonely.join(".git")).unwrap();
+            assert!(start(&lonely).is_err());
+            assert!(!outside.exists());
+            std::fs::remove_dir_all(&lonely).ok();
+        }
+        std::fs::remove_dir_all(&victim).ok();
+        std::fs::remove_dir_all(&evil).ok();
     }
 
     #[test]

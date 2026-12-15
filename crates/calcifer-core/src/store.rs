@@ -298,6 +298,21 @@ impl Session {
         }
     }
 
+    /// 기록을 남기지 않는 대화(이슈 136). 기록 파일에 쓰지 않고, 탭을 닫거나 앱을 끄면 사라진다.
+    pub fn secret(&self) -> bool {
+        self.extra
+            .get("secret")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+    pub fn set_secret(&mut self, on: bool) {
+        if on {
+            self.extra.insert("secret".into(), Value::Bool(true));
+        } else {
+            self.extra.remove("secret");
+        }
+    }
+
     /// 대화 목록 상태: "unread"·"failed" 만 기록에 남긴다(설계서 「실행 구조」).
     pub fn status(&self) -> Option<&str> {
         self.extra.get("status").and_then(Value::as_str)
@@ -611,7 +626,9 @@ impl Store {
     }
 
     pub fn save(&self) -> std::io::Result<()> {
-        let text = serde_json::to_string(&self.sessions).map_err(std::io::Error::other)?;
+        // 기록을 남기지 않는 대화는 파일에 쓰지 않는다(이슈 136)
+        let kept: Vec<&Session> = self.sessions.iter().filter(|s| !s.secret()).collect();
+        let text = serde_json::to_string(&kept).map_err(std::io::Error::other)?;
         write_atomic(&self.path, &text, false)
     }
 
@@ -804,6 +821,30 @@ mod tests {
         assert_eq!(s.snapshot_msg(), None, "다른 사본이면 자리를 지워요");
         s.set_points(vec![]);
         assert!(s.points().is_empty() && s.extra.get("earlier").is_none());
+    }
+
+    /// 기록을 남기지 않는 대화(이슈 136)는 기록 파일에 쓰지 않아요. 다시 열면 보통 대화만 남아요
+    #[test]
+    fn secret_sessions_are_not_written() {
+        let dir = temp("secret");
+        let db = dir.join("sessions.json");
+        let mut store = Store::open(&db);
+        let mut hidden = Session::new("/a".to_string());
+        hidden.set_secret(true);
+        hidden.messages.push(Message::new("답변", "비밀 답"));
+        store.sessions.push(hidden);
+        store.sessions.push(Session::new("/b".to_string()));
+        store.save().unwrap();
+        let text = fs::read_to_string(&db).unwrap();
+        assert!(!text.contains("비밀 답") && !text.contains("secret"));
+        let again = Store::open(&db);
+        assert_eq!(again.sessions.len(), 1);
+        assert_eq!(again.sessions[0].folder, "/b");
+        let mut s = Session::new("/c".to_string());
+        s.set_secret(true);
+        s.set_secret(false);
+        assert!(!s.secret() && s.extra.get("secret").is_none());
+        fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

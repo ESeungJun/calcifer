@@ -248,6 +248,18 @@ class Ui {
   close(key: string) {
     const i = this.tabs.indexOf(key);
     if (i < 0) return;
+    // 기록을 남기지 않는 대화는 탭을 닫으면 지운다(이슈 136). 지우지 못하면(일하는 중) 탭을 남긴다
+    if (this.row(key)?.secret) {
+      void this.remove(key);
+      return;
+    }
+    this.dropTab(key);
+  }
+
+  /** 탭만 닫는다(대화는 그대로) */
+  private dropTab(key: string) {
+    const i = this.tabs.indexOf(key);
+    if (i < 0) return;
     this.tabs = this.tabs.filter((t) => t !== key);
     this.saveTabs();
     if (this.active === key) {
@@ -261,9 +273,9 @@ class Ui {
   }
 
   /** 폴더를 골라(또는 받은 폴더로) 새 대화를 만들고 연다 */
-  async startIn(folder: string) {
+  async startIn(folder: string, secret = false) {
     try {
-      const id = await api.create(folder);
+      const id = await api.create(folder, secret);
       await this.refresh();
       this.open(id);
       return id;
@@ -281,7 +293,7 @@ class Ui {
     this.cancelResume(id);
     try {
       await api.remove(id);
-      this.close(id);
+      this.dropTab(id);
       await this.refresh();
     } catch (e) {
       this.say(errText(e), true);

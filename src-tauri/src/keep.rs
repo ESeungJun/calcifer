@@ -61,6 +61,16 @@ pub fn status_text(running: usize, waiting: usize) -> String {
     }
 }
 
+/// 앱 상태를 맞출 때 보는 것: (일하는 수, 확인 기다리는 수, 창 숨김, 닫기 방식).
+type Seen = (usize, usize, bool, CloseMode);
+
+/// 지난번과 같아 맞출 일이 없는지. 잠자기 막기도 이미 원하는 대로(일하는 대화가 확인 기다림보다 많고
+/// 설정이 켜져 있을 때만 잡음)여야 한다.
+pub fn nothing_to_do(last: Option<Seen>, now: Seen, awake_held: bool, awake_on: bool) -> bool {
+    let (n, w, _, _) = now;
+    last == Some(now) && awake_held == (n > w && awake_on)
+}
+
 /// 끝내기 전에 물을 말.
 pub fn quit_question(running: usize) -> String {
     format!("{running}개 대화가 아직 일하는 중이에요. 끝내면 하던 일이 멈춰요.")
@@ -84,13 +94,19 @@ pub struct Keeper {
     status: OnceLock<MenuItem<tauri::Wry>>,
     /// 잠자기 막기. 메인 스레드에서만 잡고 놓는다
     awake: Mutex<Option<keepawake::KeepAwake>>,
-    /// 마지막으로 맞춘 (일하는 수, 확인 기다리는 수). 같으면 다시 맞추지 않는다
-    last: Mutex<Option<(usize, usize)>>,
+    /// 마지막으로 맞춘 (일하는 수, 확인 기다리는 수, 숨김, 닫기 방식). 같으면 다시 맞추지 않는다.
+    /// 숨김·방식도 넣는다: 수는 그대로인데 숨겼거나 방식을 바꿨을 때 저절로 끝내기를 다시 봐야 한다
+    last: Mutex<Option<Seen>>,
     hidden: AtomicBool,
     /// 사용자가 끝내기를 골랐다. 이 뒤의 창 닫기는 막지 않는다
     quitting: AtomicBool,
     /// 끝낼지 묻는 창이 떠 있다. ⌘Q 를 또 눌러도 하나만 띄운다
     asking: AtomicBool,
+    /// 처음 숨김 안내가 떠 있다. 이때 끝내기를 누르면 물음을 겹쳐 띄우지 않고 안내 뒤로 미룬다
+    /// (한 창에 시트 두 개를 겹치면 안내가 따로 된 창으로 남았다)
+    hinting: AtomicBool,
+    /// 안내가 떠 있는 동안 끝내기를 눌렀다. '알겠어요' 뒤에 물음을 띄운다
+    quit_after_hint: AtomicBool,
 }
 
 fn mode(app: &AppHandle) -> CloseMode {
@@ -210,6 +226,7 @@ fn hide(app: &AppHandle) {
         hide_now(app);
         return;
     };
+    app.state::<Keeper>().hinting.store(true, Ordering::SeqCst);
     let handle = app.clone();
     app.dialog()
         .message(text.1)
@@ -219,7 +236,19 @@ fn hide(app: &AppHandle) {
         .parent(&window)
         .show(move |_| {
             let h = handle.clone();
-            let _ = handle.run_on_main_thread(move || hide_now(&h));
+            let _ = handle.run_on_main_thread(move || {
+                let k = h.state::<Keeper>();
+                k.hinting.store(false, Ordering::SeqCst);
+                // 안내가 떠 있는 동안 끝내기를 눌렀으면 창을 숨기지 않고 이제 묻는다
+                if k.quit_after_hint.swap(false, Ordering::SeqCst) {
+                    request_quit(&h);
+                    return;
+                }
+                if k.quitting.load(Ordering::SeqCst) {
+                    return;
+                }
+                hide_now(&h);
+            });
         });
 }
 
@@ -285,9 +314,13 @@ pub fn request_quit(app: &AppHandle) {
         quit(app);
         return;
     }
+    let keeper = app.state::<Keeper>();
+    if keeper.hinting.load(Ordering::SeqCst) {
+        keeper.quit_after_hint.store(true, Ordering::SeqCst);
+        return;
+    }
     // 창을 보이고 그 위에 묻는다: 창에 붙은 물음은 앱과 함께 사라지고, 무엇이 일하는지도 보인다.
     show_now(app);
-    let keeper = app.state::<Keeper>();
     if keeper.asking.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -362,12 +395,15 @@ fn apply(app: &AppHandle) {
     let n = running(app);
     let w = app.state::<Core>().waiting();
     let awake_wanted = awake_on(app);
+    let hidden = keeper.hidden.load(Ordering::SeqCst);
+    let close = mode(app);
     {
         let mut last = keeper.last.lock().unwrap();
-        let same = *last == Some((n, w));
-        *last = Some((n, w));
-        // 진행 알림은 자주 온다. 수가 같고 잠자기 설정대로면 할 일이 없다
-        if same && keeper.awake.lock().unwrap().is_some() == (n > w && awake_wanted) {
+        let now = (n, w, hidden, close);
+        let before = last.replace(now);
+        // 진행 알림은 자주 온다. 같고 잠자기 설정대로면 할 일이 없다
+        let held = keeper.awake.lock().unwrap().is_some();
+        if nothing_to_do(before, now, held, awake_wanted) {
             return;
         }
     }
@@ -390,8 +426,7 @@ fn apply(app: &AppHandle) {
         *awake = None;
     }
     drop(awake);
-    let hidden = keeper.hidden.load(Ordering::SeqCst);
-    if quit_when_idle(mode(app), hidden, n) {
+    if quit_when_idle(close, hidden, n) {
         let handle = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(IDLE_QUIT_DELAY).await;
@@ -438,6 +473,38 @@ mod tests {
             status_text(3, 1),
             "3개 대화가 일하는 중이에요(확인 기다림 1개)"
         );
+    }
+
+    #[test]
+    fn 수가_같아도_숨기거나_방식을_바꾸면_다시_맞춘다() {
+        let a = CloseMode::Auto;
+        // 안내가 떠 있는 동안 일이 끝나 (0,0,안숨김) 으로 맞춘 뒤 '알겠어요'로 숨기면 저절로 끝내기를 다시 봐야 한다
+        assert!(!nothing_to_do(
+            Some((0, 0, false, a)),
+            (0, 0, true, a),
+            false,
+            true
+        ));
+        assert!(!nothing_to_do(
+            Some((0, 0, true, CloseMode::Tray)),
+            (0, 0, true, a),
+            false,
+            true
+        ));
+        // 진행 알림처럼 아무것도 안 바뀌면 건너뛴다
+        assert!(nothing_to_do(
+            Some((1, 0, true, a)),
+            (1, 0, true, a),
+            true,
+            true
+        ));
+        // 잠자기 막기가 원하는 대로가 아니면 다시 맞춘다
+        assert!(!nothing_to_do(
+            Some((1, 0, true, a)),
+            (1, 0, true, a),
+            false,
+            true
+        ));
     }
 
     #[test]

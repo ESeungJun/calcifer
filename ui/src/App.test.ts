@@ -733,6 +733,7 @@ test("변경 계획의 명령은 쉬운 설명과 함께 보이고, 따로 체�
   render(AiTurn, { id: "a", turn: { stages: [], shown: [plan] }, live, last: true, folderName: "카페", onrevert: () => {} } as any);
   expect(screen.getByText("실행할 명령 1개")).toBeTruthy();
   expect(screen.getByText("잘 되는지 확인해요")).toBeTruthy();
+  expect(screen.getByText(/인터넷은 쓸 수 있어요/), "이슈 214: 설치·내려받기를 막지 않는다고 알린다").toBeTruthy();
   const box = screen.getByRole("checkbox", { name: "이 명령을 실행해도 돼요" }) as HTMLInputElement;
   expect(box.checked, "기본은 실행 허락 안 함").toBe(false);
   expect(screen.getByRole("button", { name: "명령 없이 시작" })).toBeTruthy();

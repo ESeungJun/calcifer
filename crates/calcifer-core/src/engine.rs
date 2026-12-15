@@ -813,14 +813,36 @@ const TOOL_DIRS: &[&str] = &[
     "~/go/pkg/mod",
 ];
 
-/// 명령 단계의 읽기 허락: 대화 폴더(홈 안이어도 열리게 절대 경로로)와 확인 도구 폴더
+/// 의존성을 설치할 때 꾸러미 관리자가 내려받은 것을 쌓는 곳(#214). 명령이 읽고 쓸 수 있게 연다.
+/// 설정·로그인 정보(`~/.npmrc`·`~/.yarnrc` 등)가 든 폴더 전체가 아니라 캐시·로그 폴더만 연다
+pub const CACHE_DIRS: &[&str] = &[
+    "~/.npm/_cacache",
+    "~/.npm/_logs",
+    "~/Library/pnpm/store",
+    "~/Library/Caches/pnpm",
+    "~/Library/Caches/Yarn",
+    "~/.bun/install/cache",
+];
+
+/// 명령 단계의 읽기 허락: 대화 폴더(홈 안이어도 열리게 절대 경로로)와 확인 도구 폴더, 꾸러미 캐시
 fn read_allowed(folder: &Path) -> Vec<String> {
     let folder = folder
         .canonicalize()
         .unwrap_or_else(|_| folder.to_path_buf());
     let mut v = vec![folder.display().to_string()];
-    v.extend(TOOL_DIRS.iter().map(|s| s.to_string()));
+    v.extend(TOOL_DIRS.iter().chain(CACHE_DIRS).map(|s| s.to_string()));
+    dedup_keep_order(&mut v);
     v
+}
+
+/// `~/` 로 시작하는 경로를 홈 아래 실제 경로로(Codex 설정은 절대 경로만 받는다)
+fn home_paths(dirs: &[&str]) -> Vec<PathBuf> {
+    let Some(home) = std::env::home_dir() else {
+        return vec![];
+    };
+    dirs.iter()
+        .filter_map(|d| d.strip_prefix("~/").map(|r| home.join(r)))
+        .collect()
 }
 
 /// Calcifer 데이터 폴더(연결 토큰·대화 기록·첨부 사본). 옮기지 않고 남은 예전 이름 폴더(`Moru`·`MoruStudio`)도
@@ -903,7 +925,7 @@ pub fn web_on(req: &StageRequest) -> bool {
 /// 변경 계획에 지울 파일을 따로 적게 하는 안내(이슈 140). 화면이 이 목록만 따로 확인받고, 허락한 것은 끝난 뒤 Calcifer 가 지운다
 pub const DELETE_GUIDE: &str = "CALCIFER_EDIT 계획에 파일을 지우거나 옮기거나 이름을 바꾸는 일이 있으면, 계획 맨 끝에 CALCIFER_DELETE 한 줄과 그 아래 지울(옮기기 전) 파일 경로를 '- 경로' 로 한 줄에 하나씩 적으세요. 경로는 이 폴더 기준으로 쓰고, 지울 파일이 없으면 이 표식을 쓰지 마세요. 옮기기·이름 바꾸기는 새 파일을 만들고 옛 파일을 이 목록에 적으면 돼요. 사용자가 허락하면 바꾸기가 끝난 뒤 Calcifer 가 지워요.";
 /// 변경 계획에 돌릴 명령을 따로 적게 하는 안내(이슈 150). 화면이 쉬운 설명과 함께 따로 확인받고, 허락한 명령만 만들기 단계에서 열린다
-pub const RUN_GUIDE: &str = "만든 것이 잘 되는지 확인할 명령(시험·형식 확인 등)이 있으면, CALCIFER_EDIT 계획 맨 끝에 CALCIFER_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 받는 명령은 확인용 꼴뿐이에요: npm·pnpm·yarn·bun 의 test 와 run 스크립트, node --test 나 node 파일, python3 파일이나 python3 -m pytest·unittest·json.tool, pytest·mypy·flake8·tsc·ruff check, cargo test·check·build·clippy, go test·vet·build, git status·diff·log·show, ./스크립트, ls·cat·head·tail·wc·diff. 명령은 꼭 백틱으로 감싸고, 하나씩 따로 쓰고 &&·;·|·>·*·따옴표로 잇지 말고, 이 폴더 밖 경로(~ · / · ..)를 쓰지 마세요. 파일 지우기·옮기기는 명령 대신 CALCIFER_DELETE 목록에 적으세요. 설치·내려받기·서버 띄우기·코드를 바로 실행하는 옵션(-c·-e)은 받지 않아요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓸 수 없어요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
+pub const RUN_GUIDE: &str = "만든 것이 잘 되는지 확인할 명령(시험·형식 확인 등)이 있으면, CALCIFER_EDIT 계획 맨 끝에 CALCIFER_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 받는 명령은 확인용 꼴뿐이에요: npm·pnpm·yarn·bun 의 test 와 run 스크립트, node --test 나 node 파일, python3 파일이나 python3 -m pytest·unittest·json.tool, pytest·mypy·flake8·tsc·ruff check, cargo test·check·build·clippy, go test·vet·build, git status·diff·log·show, ./스크립트, ls·cat·head·tail·wc·diff. 명령은 꼭 백틱으로 감싸고, 하나씩 따로 쓰고 &&·;·|·>·*·따옴표로 잇지 말고, 이 폴더 밖 경로(~ · / · ..)를 쓰지 마세요. 파일 지우기·옮기기는 명령 대신 CALCIFER_DELETE 목록에 적으세요. 의존성 설치는 npm·pnpm·yarn·bun 의 install·ci·add 로 받아요(전역 설치 -g 는 빼고). 서버 띄우기·코드를 바로 실행하는 옵션(-c·-e)은 받지 않아요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓸 수 있어요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
 /// 질문 단계에서 사용자가 고를 것을 물을 때 쓰는 보기 목록 안내(#120 P1-3). 화면이 단추로 보인다
 pub const CHOICE_GUIDE: &str = "사용자에게 둘 이상 중 하나를 고르게 물을 때만, 답 맨 끝에 CALCIFER_CHOICES 한 줄과 그 아래 '- 보기' 줄을 2~6개 적으세요. 보기는 사용자가 그대로 보낼 짧은 말(40자 안쪽)로 쓰고, 그 밖에는 이 표식을 쓰지 마세요.";
 
@@ -984,17 +1006,20 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
             // autoAllowBashIfSandboxed 를 끄지 않으면 샌드박스 안 명령은 허락 목록과 상관없이 모두 허락된다(보안 검토)
             // 비밀이 흔히 있는 곳은 명령이 읽지 못하게 한다(읽은 내용이 AI 답으로 나가지 않게)
             // failIfUnavailable: 샌드박스를 못 켜면 명령을 샌드박스 없이 돌리지 않고 실패한다
-            // allowedDomains 를 비워 둬 인터넷 주소는 묻지 않고 막는다
+            // allowedDomains "*": 모든 주소로 나갈 수 있다(#214, 사용자 결정 2026-12-15: 의존성 설치·내려받기를 막지 않는다).
+            // 폴더 밖 쓰기·홈 읽기·비밀 읽기 막기와 우회 거절은 그대로다
             serde_json::json!({
                 "enabled": true,
                 "failIfUnavailable": true,
                 "allowUnsandboxedCommands": false,
                 "autoAllowBashIfSandboxed": false,
-                "network": {"allowedDomains": []},
+                "network": {"allowedDomains": ["*"]},
                 // 첨부 사본이 Calcifer 데이터 폴더 안이라 쓰기도 막는다(--add-dir 이어도 명령이 덮어쓰지 못하게)
                 "filesystem": {
                     "denyRead": std::iter::once(HOME.to_string()).chain(secret_dirs()).collect::<Vec<_>>(),
                     "allowRead": read_allowed(&req.folder),
+                    // 의존성 설치가 꾸러미 캐시에 쓸 수 있게(#214)
+                    "allowWrite": CACHE_DIRS,
                     "denyWrite": app_data_dirs()
                 }
             }),
@@ -1084,6 +1109,28 @@ pub fn codex_args(req: &StageRequest) -> Vec<String> {
     // 나머지 단계와 꺼 둔 때는 끈다(#127)
     let web = if web_on(req) { "cached" } else { "disabled" };
     a.extend(["-c".into(), format!("web_search=\"{web}\"")]);
+    // 확인 명령을 허락한 쓰기 단계는 Claude 와 같게 인터넷과 꾸러미 캐시 쓰기를 연다(#214)
+    if !commands_on(req).is_empty() {
+        a.extend([
+            "-c".into(),
+            "sandbox_workspace_write.network_access=true".into(),
+        ]);
+        // 없는 폴더는 넘기지 않는다(쓰기 허락 목록이 없는 경로를 가리키지 않게)
+        let roots: Vec<String> = home_paths(CACHE_DIRS)
+            .iter()
+            .filter(|p| p.is_dir())
+            .map(|p| format!("{:?}", p.display().to_string()))
+            .collect();
+        if !roots.is_empty() {
+            a.extend([
+                "-c".into(),
+                format!(
+                    "sandbox_workspace_write.writable_roots=[{}]",
+                    roots.join(",")
+                ),
+            ]);
+        }
+    }
     if let Some(m) = &req.model {
         a.extend(["-m".into(), m.clone()]);
     }
@@ -1826,7 +1873,23 @@ mod tests {
         assert_eq!(linked(vec![]), (2, 1), "명령이 없으면 연결은 그대로");
         assert_eq!(
             s["sandbox"]["network"]["allowedDomains"],
-            serde_json::json!([])
+            serde_json::json!(["*"]),
+            "#214: 의존성 설치·내려받기는 막지 않아요"
+        );
+        let write: Vec<&str> = fs["allowWrite"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert!(write.contains(&"~/.npm/_cacache"), "npm 캐시에 쓸 수 있게");
+        assert!(
+            !write.iter().any(|w| *w == "~/" || *w == "~/.npm"),
+            "설정·로그인 파일이 든 폴더 전체는 열지 않아요"
+        );
+        assert!(
+            allow.contains(&"~/.npm/_cacache"),
+            "캐시는 읽기도 돼야 해요"
         );
         assert_eq!(
             after(&a, "--permission-mode"),
@@ -1867,6 +1930,26 @@ mod tests {
         assert_eq!(a.last().unwrap(), "-");
         r.role = Role::Care;
         assert_eq!(after(&codex_args(&r), "-s"), "workspace-write");
+        let net = |a: &[String]| {
+            a.iter()
+                .any(|x| x == "sandbox_workspace_write.network_access=true")
+        };
+        assert!(
+            !net(&codex_args(&r)),
+            "명령을 허락하지 않으면 인터넷은 닫힌 채"
+        );
+        // #214: 확인 명령을 허락한 쓰기 단계는 인터넷과 꾸러미 캐시 쓰기를 연다
+        r.commands = vec!["npm install".into()];
+        let a = codex_args(&r);
+        assert_eq!(net(&a), COMMANDS_OK);
+        // 캐시 폴더가 있는 컴퓨터에서만 붙는다. 붙으면 절대 경로만
+        if let Some(w) = a
+            .iter()
+            .find(|x| x.starts_with("sandbox_workspace_write.writable_roots="))
+        {
+            assert!(w.contains("=[\"/"), "절대 경로만: {w}");
+            assert!(!w.contains('~'));
+        }
     }
 
     #[test]

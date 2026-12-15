@@ -264,6 +264,17 @@ fn safe_shape(c: &str) -> bool {
     let head = match *first {
         "npm" | "pnpm" | "yarn" | "bun" => match w(0) {
             "test" => 1,
+            // 의존성 설치(#214). 전역 설치는 폴더 밖에 쓰므로 받지 않는다(샌드박스도 막지만 카드에 올리지 않게)
+            "install" | "i" | "ci" | "add" => {
+                let global = rest.iter().any(|a| {
+                    let a = a.to_ascii_lowercase();
+                    a == "-g" || a == "--global" || a.starts_with("--location") || a == "global"
+                });
+                if global {
+                    return false;
+                }
+                1
+            }
             "run" if !w(1).is_empty() && !w(1).starts_with('-') => {
                 let script = w(1).to_ascii_lowercase();
                 // 끝나지 않는 서버 스크립트는 받지 않는다
@@ -812,6 +823,14 @@ mod tests {
             "npm run lint",
             "node --test",
             "ls src",
+            // #214: 의존성 설치
+            "npm install",
+            "npm ci",
+            "pnpm install",
+            "pnpm add react",
+            "yarn add -D vite",
+            "bun install",
+            "npm install --save-dev typescript",
         ] {
             assert!(simple_cmd(ok), "받아야 함: {ok}");
         }
@@ -820,7 +839,14 @@ mod tests {
             "/bin/rm old.html",
             "git reset --hard",
             "git checkout .",
-            "npm install",
+            "npm install -g serve",
+            "npm i --global serve",
+            "pnpm add -g serve",
+            "yarn global add serve",
+            "npm install --location=global serve",
+            "npm install --prefix ../x",
+            "npm install ../other",
+            "pnpm add file:/etc",
             "pip install requests",
             "npx linkinator index.html",
             "curl https://example.com",

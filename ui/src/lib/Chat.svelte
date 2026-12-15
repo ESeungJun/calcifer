@@ -144,6 +144,29 @@
     }
   });
 
+  // 이 부분으로 묻기(이슈 135): AI 답에서 글을 고르면 그 옆에 단추를 띄워 인용으로 입력창에 넣는다
+  let quote = $state<{ text: string; x: number; y: number } | null>(null);
+  function selected() {
+    const sel = window.getSelection();
+    const t = sel?.toString().trim() ?? "";
+    const node = sel?.anchorNode;
+    const el = node instanceof Element ? node : node?.parentElement;
+    if (!sel || sel.isCollapsed || !t || !el?.closest(".ai") || !thread) {
+      quote = null;
+      return;
+    }
+    const r = sel.getRangeAt(0).getBoundingClientRect?.() ?? { left: 0, bottom: 0 };
+    const box = thread.getBoundingClientRect();
+    quote = { text: t.slice(0, 2000), x: Math.max(8, r.left - box.left), y: r.bottom - box.top + thread.scrollTop + 6 };
+  }
+  function askQuote() {
+    if (!quote || !composer) return;
+    const lines = quote.text.split("\n").map((l) => `> ${l}`).join("\n");
+    composer.fill(`${lines}\n`);
+    quote = null;
+    window.getSelection()?.removeAllRanges();
+  }
+
   async function choose(text: string) {
     const meta = composer?.current();
     if (!meta || busy || choosing) return; // 두 번 빨리 눌러도 한 번만 보낸다
@@ -246,7 +269,12 @@
         <!-- 기록을 남기지 않는 대화(이슈 136): 무엇이 다른지 늘 보이게 -->
         <div class="secret" role="note">기록을 남기지 않는 대화예요. 기억에도 쓰지 않고, 탭을 닫거나 앱을 끄면 사라져요.</div>
       {/if}
-      <div class="thread" bind:this={thread}>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="thread" bind:this={thread} onmouseup={selected} onkeyup={selected} onscroll={() => (quote = null)}>
+        {#if quote}
+          <button class="quote" type="button" style="left:{quote.x}px; top:{quote.y}px"
+            onmousedown={(e) => e.preventDefault()} onclick={askQuote}>이 부분으로 묻기</button>
+        {/if}
         {#if !conv.messages.length && !conv.live}
           <div class="hello">
             <h2>'{conv.folder_name}' 폴더에서 무엇을 할까요?</h2>
@@ -357,7 +385,9 @@
   .locked .link { background: none; border: 0; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: inherit; }
   .warn { margin: 12px 28px 8px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--r-md); color: var(--danger); font-size: var(--fs-small); }
   .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
-  .thread { flex: 1; overflow-y: auto; padding: 20px 28px 16px; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+  .thread { position: relative; flex: 1; overflow-y: auto; padding: 20px 28px 16px; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+  .quote { position: absolute; z-index: 4; padding: 5px 10px; border: 1px solid var(--primary); border-radius: var(--r-md); background: var(--primary); color: var(--text-on-primary); font: inherit; font-size: var(--fs-small); cursor: pointer; white-space: nowrap; }
+  .quote:hover { background: var(--primary-hover); }
   .hello { margin: auto; max-width: 460px; text-align: center; color: var(--text-2); }
   .hello h2 { margin: 0 0 8px; font-size: var(--fs-window); color: var(--text-1); text-wrap: balance; }
   .hello p { margin: 0; text-wrap: pretty; }

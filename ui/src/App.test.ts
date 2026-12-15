@@ -1180,3 +1180,43 @@ test("기록 남기지 않기를 켜고 폴더를 고르면 기록 없는 대화
   await waitFor(() => expect(calls.some((c) => c.cmd === "remove" && c.args.id === "s1")).toBe(true));
   await waitFor(() => expect(ui.tabs.includes("s1")).toBe(false));
 });
+
+test("입력창에 @ 를 치면 폴더 파일을 골라 '@경로'로 넣고, Enter 는 보내지 않고 고르기에 쓴다(이슈 135)", async () => {
+  const sent: string[] = [];
+  mockIPC((cmd) => {
+    if (cmd === "readiness") return "ready";
+    if (cmd === "models") return [{ label: "기본 모델", value: null }];
+    if (cmd === "tree") return [
+      { name: "메뉴.md", rel: "메뉴.md", dir: false, depth: 0 },
+      { name: "자료", rel: "자료", dir: true, depth: 0 },
+      { name: "가격 표.csv", rel: "자료/가격 표.csv", dir: false, depth: 1 },
+    ];
+    return undefined;
+  });
+  render(Composer, { id: "a", busy: false, onsend: async (t: string) => (sent.push(t), true), onstop: () => {} });
+  const box = screen.getByLabelText("요청 입력") as HTMLTextAreaElement;
+  box.value = "이거 봐 줘 @가";
+  box.setSelectionRange(box.value.length, box.value.length);
+  await fireEvent.input(box);
+  const list = await screen.findByRole("listbox", { name: "이 폴더 파일" });
+  expect(within(list).getAllByRole("option")).toHaveLength(1);
+  await fireEvent.keyDown(box, { key: "Enter" });
+  expect(sent).toEqual([]);
+  expect(box.value).toBe('이거 봐 줘 @"자료/가격 표.csv" ');
+  expect(screen.queryByRole("listbox")).toBeNull();
+  box.value = "@없는";
+  box.setSelectionRange(box.value.length, box.value.length);
+  await fireEvent.input(box);
+  expect(await screen.findByText("맞는 파일이 없어요.")).toBeTruthy();
+  await fireEvent.keyDown(box, { key: "Escape" });
+  expect(screen.queryByText("맞는 파일이 없어요.")).toBeNull();
+});
+
+test("파일 보기의 '이 파일로 묻기'는 입력창에 '@경로'를 넣어 달라고 한다(이슈 135)", async () => {
+  const { default: FileView } = await import("./lib/FileView.svelte");
+  mockIPC((cmd) => (cmd === "file_peek" ? { kind: "text", text: "가격", html: null, cut: false } : undefined));
+  render(FileView, { id: "a", node: { name: "메뉴.md", rel: "메뉴.md", dir: false, depth: 0 }, tick: 0, onback: () => {}, onopen: () => {} });
+  await fireEvent.click(screen.getByRole("button", { name: "이 파일로 묻기" }));
+  expect(ui.filling).toEqual({ id: "a", text: "@메뉴.md " });
+  ui.filling = null;
+});

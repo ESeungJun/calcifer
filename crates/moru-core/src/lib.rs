@@ -12,6 +12,7 @@ pub mod install;
 pub mod markdown;
 pub mod mcpprobe;
 pub mod memory;
+pub mod office;
 pub mod paths;
 pub mod run;
 pub mod search;

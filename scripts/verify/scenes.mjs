@@ -97,6 +97,21 @@ function runThread() {
   return t;
 }
 
+// 첨부 읽음 표시(이슈 139): 첨부 셋 중 둘만 AI 가 열어 본 대화
+const A = "/Users/me/Library/Application Support/Moru/attachments/a1/";
+function readThread() {
+  const file = (name, read, unreadable = false) => ({ path: A + name, name, image: name.endsWith(".png"), page: false, read, unreadable });
+  const mine = { ...mine0, body: "이 자료로 다음 주 메뉴 안내문을 만들어 줘", index: 0,
+    files: [file("메뉴판 2026.docx", true), file("가격표.xlsx", true), file("매장 사진.png", false), file("작년 안내문.hwp", false, true)] };
+  const log = view("log", "작업 내역", "", { log: { stage: "요청 확인", seconds: 4, tokens: 1200, cost: 0, denied: [], failed: false,
+    items: [{ kind: "읽기", detail: A + "메뉴판 2026.docx.글.txt" }, { kind: "읽기", detail: A + "가격표.xlsx.글.txt" }],
+    read: [A + "메뉴판 2026.docx", A + "가격표.xlsx"] } });
+  const answer = view("answer", "답변", "", { html: "<p>메뉴판과 가격표를 읽었어요. 다음 주 안내문 초안이에요.</p>" });
+  const msgs = [mine, log, answer].map((m, i) => ({ ...m, index: i }));
+  // 보내기 전 칩: 한글 파일에 'AI 가 못 읽어요'
+  return { [ids[0]]: { ...conv0, messages: msgs, live: null, can_revert: false, attaching: ["/Users/me/Downloads/행사 기획.hwp", "/Users/me/Downloads/사진.png"] } };
+}
+
 export const scenes = [
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "계획-명령" : "계획-명령-다크",
@@ -109,6 +124,11 @@ export const scenes = [
     prefs: { theme, tabs: [ids[0]] },
     list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
     conversations: planThread(),
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "첨부-읽음" : "첨부-읽음-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    conversations: readThread(),
   })),
   // 첫 실행(이슈 172): 대화가 하나도 없는 시작 화면과, 폴더를 고른 뒤 빈 대화
   ...["light", "dark"].map((theme) => ({

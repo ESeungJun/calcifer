@@ -2076,6 +2076,7 @@ dependencies = [
  "html-escape",
  "libc",
  "pulldown-cmark",
+ "quick-xml",
  "regex",
  "serde",
  "serde_json",

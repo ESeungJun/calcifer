@@ -338,6 +338,42 @@ pub async fn run_setup(
     }
 }
 
+/// 문서 만들기 도우미(파이썬 코드 `code`)를 `folder` 에서 돌리고 `input` 을 표준 입력으로 준다(이슈 139).
+/// `-I -B` 로 사용자 환경·이 폴더의 모듈을 읽지 않고 캐시도 쓰지 않는다. 오래 걸리면 끝낸다. 실패하면 도우미가 쓴 까닭
+pub async fn run_python(
+    python: &Path,
+    code: &str,
+    input: &[u8],
+    folder: &Path,
+) -> Result<Vec<u8>, String> {
+    use tokio::io::AsyncWriteExt;
+    let mut cmd = Command::new(python);
+    cmd.args(["-I", "-B", "-c", code])
+        .current_dir(folder)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(input).await.map_err(|e| e.to_string())?;
+    }
+    let out = tokio::time::timeout(Duration::from_secs(60), child.wait_with_output())
+        .await
+        .map_err(|_| "시간이 너무 오래 걸렸어요".to_string())?
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        return Ok(out.stdout);
+    }
+    let why = String::from_utf8_lossy(&out.stderr);
+    let last = why
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("");
+    Err(last.chars().take(200).collect())
+}
+
 /// 서비스 명령을 표준 입출력을 연 채로 띄운다(로그인, 이슈 124).
 pub fn spawn_piped(exe: &Path, args: &[&str]) -> std::io::Result<tokio::process::Child> {
     let mut cmd = command(exe);
@@ -534,7 +570,7 @@ pub fn kill_tree(pid: u32) {
 }
 
 /// AI 가 쓴 도구 한 줄(작업 내역).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Activity {
     /// 읽기·찾기·쓰기·고치기·스킬·에이전트·명령·연결·생각 같은 짧은 이름
     pub kind: String,
@@ -545,6 +581,15 @@ pub struct Activity {
     /// 그 도구가 끝났는지(#132)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub done: bool,
+    /// 자르기 전 도구 입력(읽은 파일 경로·명령 원문). 첨부를 읽었는지 일하는 중에 정하는 데만 쓰고 저장하지 않는다(이슈 139)
+    #[serde(skip)]
+    pub raw: String,
+    /// 도구 호출 번호(끝남 알림과 짝짓기용, 저장하지 않음)
+    #[serde(skip)]
+    pub call: String,
+    /// 도구가 실패했는지(끝남 알림·Codex 명령 결과, 저장하지 않음)
+    #[serde(skip)]
+    pub failed: bool,
 }
 
 /// 작업 내역 종류: AI 가 생각한 글(#132). 줄에는 접어서 보인다
@@ -561,9 +606,13 @@ impl Activity {
         Self {
             kind: kind.into(),
             detail: detail.into(),
-            id: String::new(),
-            done: false,
+            ..Self::default()
         }
+    }
+
+    fn with_raw(mut self, raw: impl Into<String>) -> Self {
+        self.raw = raw.into();
+        self
     }
 
     fn think(text: &str) -> Option<Self> {
@@ -578,9 +627,11 @@ impl Activity {
         Some(Self::new(THINK, s))
     }
 
-    fn finished(id: &str) -> Self {
+    fn finished(id: &str, failed: bool) -> Self {
         Self {
             id: id.into(),
+            call: id.into(),
+            failed,
             ..Self::new(DONE, "")
         }
     }
@@ -971,14 +1022,15 @@ fn short(path: &str, folder: &Path) -> String {
 pub fn claude_activity(name: &str, input: &serde_json::Value, folder: &Path) -> Activity {
     let s = |k: &str| input[k].as_str().unwrap_or("").to_string();
     match name {
-        "Read" => Activity::new("읽기", short(&s("file_path"), folder)),
+        "Read" => Activity::new("읽기", short(&s("file_path"), folder)).with_raw(s("file_path")),
         "Glob" => Activity::new("찾기", s("pattern")),
         "Grep" => Activity::new("찾기", format!("'{}'", s("pattern"))),
         "Write" => Activity::new("쓰기", short(&s("file_path"), folder)),
         "Edit" | "MultiEdit" => Activity::new("고치기", short(&s("file_path"), folder)),
         "Skill" => Activity::new("스킬", s("skill")),
         "WebSearch" => Activity::new("웹 검색", format!("'{}'", s("query"))),
-        "Bash" => Activity::new("명령", s("command").chars().take(120).collect::<String>()),
+        "Bash" => Activity::new("명령", s("command").chars().take(120).collect::<String>())
+            .with_raw(s("command")),
         "Agent" | "Task" => {
             let who = s("subagent_type");
             let what = s("description");
@@ -1025,6 +1077,7 @@ pub fn claude_line(
                             if a.kind == AGENT && c["input"]["run_in_background"] != true {
                                 a.id = c["id"].as_str().unwrap_or("").to_string();
                             }
+                            a.call = c["id"].as_str().unwrap_or("").to_string();
                             on(a);
                         }
                         // 생각 글(#132). 하위 에이전트의 생각은 너무 많아 남기지 않는다
@@ -1043,7 +1096,10 @@ pub fn claude_line(
         Some("user") => {
             for c in e["message"]["content"].as_array().into_iter().flatten() {
                 if let (true, Some(id)) = (c["type"] == "tool_result", c["tool_use_id"].as_str()) {
-                    on(Activity::finished(id));
+                    on(Activity::finished(
+                        id,
+                        c["is_error"].as_bool().unwrap_or(false),
+                    ));
                 }
             }
             None
@@ -1165,15 +1221,16 @@ pub fn codex_line(
                     ));
                 }
             }
-            Some("command_execution") => on(Activity::new(
-                "명령",
-                item["command"]
-                    .as_str()
-                    .unwrap_or("")
-                    .chars()
-                    .take(120)
-                    .collect::<String>(),
-            )),
+            Some("command_execution") => {
+                let cmd = item["command"].as_str().unwrap_or("");
+                let mut a =
+                    Activity::new("명령", cmd.chars().take(120).collect::<String>()).with_raw(cmd);
+                // 끝난 명령만 오므로 결과를 바로 단다(실패한 읽기는 읽음으로 치지 않게, 이슈 139)
+                // 끝 코드가 0 이고 실패·거절이 아닐 때만 성공으로 본다(끝 코드가 없거나 거절되면 실패)
+                a.failed = item["exit_code"].as_i64() != Some(0)
+                    || matches!(item["status"].as_str(), Some("failed" | "declined"));
+                on(a)
+            }
             Some("reasoning") => {
                 if let Some(a) = Activity::think(item["text"].as_str().unwrap_or("")) {
                     on(a);
@@ -1463,6 +1520,30 @@ mod tests {
         );
         assert_eq!((seen[1].kind.as_str(), seen[1].id.as_str()), (AGENT, "t1"));
         assert_eq!((seen[2].kind.as_str(), seen[2].id.as_str()), (DONE, "t1"));
+        assert_eq!(seen[1].call, "t1", "끝남과 짝지을 호출 번호");
+        assert!(!seen[2].failed);
+        // 실패한 도구 결과는 실패로 알린다(실패한 첨부 읽기는 읽음으로 치지 않게, 이슈 139)
+        let bad = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"없음"}]}}"#;
+        claude_line(bad, Path::new("/w"), &mut |a| seen.push(a));
+        assert!(seen.last().unwrap().failed);
+        // Codex 명령은 끝난 뒤에 오므로 결과를 바로 단다. 원문은 자르지 않는다
+        let long = format!("cat '/a/{}.txt'", "가".repeat(200));
+        for (code, failed) in [(0, false), (1, true)] {
+            let line = serde_json::json!({"type": "item.completed", "item": {"type": "command_execution", "command": long, "exit_code": code}}).to_string();
+            let mut got = vec![];
+            codex_line(
+                &line,
+                Path::new("/w"),
+                &mut String::new(),
+                &mut Usage::default(),
+                &mut |a| got.push(a),
+            );
+            assert_eq!(
+                (got[0].raw.as_str(), got[0].failed),
+                (long.as_str(), failed)
+            );
+            assert_eq!(got[0].detail.chars().count(), 120);
+        }
         // 뒤에서 도는 에이전트는 끝남을 따지지 않아요(호출 번호 없음)
         let bg = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t9","name":"Agent","input":{"description":"오래 걸리는 조사","run_in_background":true}}]}}"#;
         let mut got_bg = vec![];
@@ -1659,7 +1740,11 @@ mod tests {
         );
         let bad = r#"{"type":"result","is_error":true,"result":"Not logged in"}"#;
         assert!(claude_line(bad, folder, &mut on).unwrap().is_err());
-        assert_eq!(seen[0], Activity::new("읽기", "src/a.txt"));
+        // 첨부 읽음 판정용으로 자르기 전 경로를 함께 담는다(저장하지 않음, 이슈 139)
+        assert_eq!(
+            seen[0],
+            Activity::new("읽기", "src/a.txt").with_raw("/w/src/a.txt")
+        );
         assert_eq!(seen[1], Activity::new("스킬", "hello"));
         assert_eq!(seen[2], Activity::new("에이전트", "writer: 파일 만들기"));
         assert_eq!(seen[3], Activity::new("연결", "notion search"));

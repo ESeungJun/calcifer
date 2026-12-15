@@ -401,7 +401,7 @@ fn hold_awake() -> Option<keepawake::KeepAwake> {
         .idle(true)
         .reason(AWAKE_REASON)
         .app_name("Calcifer")
-        .app_reverse_domain("io.github.eseungjun.moru")
+        .app_reverse_domain("io.github.eseungjun.calcifer")
         .create()
         .ok()
 }

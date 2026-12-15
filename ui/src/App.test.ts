@@ -789,6 +789,9 @@ test("알림 설정: 설정 › 일반에 알림 스위치 두 개와 시험 알
   await fireEvent.click(done);
   await tick();
   expect(calls.some((c) => c.cmd === "set_pref" && JSON.stringify(c.args).includes("notify_done"))).toBe(true);
+  await fireEvent.click(screen.getByRole("switch", { name: "알림에 대화 이름 보이기" }));
+  await tick();
+  expect(calls.some((c) => c.cmd === "set_pref" && JSON.stringify(c.args).includes("notify_name"))).toBe(true);
   await fireEvent.click(screen.getByRole("button", { name: "시험 알림 보내기" }));
   await tick();
   expect(calls.some((c) => c.cmd === "notify_test")).toBe(true);

@@ -27,6 +27,7 @@ fn prefs(core: &Core) -> NoticePrefs {
     NoticePrefs {
         done: on("notify_done"),
         ask: on("notify_ask"),
+        name: on("notify_name"),
     }
 }
 

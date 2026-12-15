@@ -307,6 +307,13 @@
         </div>
         <div class="r">
           <div class="txt">
+            <div class="name">알림에 대화 이름 보이기</div>
+            <div class="sub">대화 이름은 처음 보낸 요청 글이라 잠금 화면에도 보일 수 있어요. 끄면 'Calcifer'로만 알려 드려요.</div>
+          </div>
+          <Switch label="알림에 대화 이름 보이기" checked={ui.prefs.notify_name ?? true} onchange={(v) => ui.setPref("notify_name", v)} />
+        </div>
+        <div class="r">
+          <div class="txt">
             <div class="name">알림이 오는지 보기</div>
             <div class="sub">알림이 안 오면 시스템 설정의 알림에서 Calcifer 를 허용해 주세요. 알림을 누르면 그 대화가 열려요.</div>
           </div>

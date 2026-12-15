@@ -150,6 +150,8 @@ export type Prefs = {
   notify_done?: boolean;
   /** 변경 확인이 필요하면 컴퓨터 알림(기본 켬, #122) */
   notify_ask?: boolean;
+  /** 알림 제목에 대화 이름 보이기(기본 켬). 끄면 제목이 Calcifer */
+  notify_name?: boolean;
 };
 /** 기억 하나. folder 가 있으면 그 폴더에서만 쓰는 기억(이슈 137) */
 export type Note = { text: string; at: string; by: "ai" | "me"; folder?: string };

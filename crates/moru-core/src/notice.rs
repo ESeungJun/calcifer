@@ -2,7 +2,7 @@
 
 use crate::run::Status;
 
-/// 알림 한 개. 제목은 대화 이름, 본문은 사용자가 할 일.
+/// 알림 한 개. 제목은 대화 이름(끄면 Calcifer), 본문은 사용자가 할 일.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Notice {
     pub title: String,
@@ -14,6 +14,8 @@ pub struct Notice {
 pub struct NoticePrefs {
     pub done: bool,
     pub ask: bool,
+    /// 알림 제목에 대화 이름을 보일지. 이름은 기본으로 첫 요청 글이라 잠금 화면에 보일 수 있다
+    pub name: bool,
 }
 
 /// 엔진이 알린 일(`kind`: "done" 끝남 · "ask" 확인 필요)로 알림을 정한다.
@@ -36,7 +38,8 @@ pub fn notice(
         "done" if prefs.done => "답이 왔어요.",
         _ => return None,
     };
-    let mut title: String = title.trim().chars().take(40).collect();
+    let shown = if prefs.name { title } else { "" };
+    let mut title: String = shown.trim().chars().take(40).collect();
     if title.is_empty() {
         title = "Calcifer".into();
     }
@@ -61,6 +64,7 @@ mod tests {
     const ON: NoticePrefs = NoticePrefs {
         done: true,
         ask: true,
+        name: true,
     };
 
     #[test]
@@ -84,16 +88,10 @@ mod tests {
 
     #[test]
     fn notice_respects_switches_and_long_titles() {
-        let off_done = NoticePrefs {
-            done: false,
-            ask: true,
-        };
+        let off_done = NoticePrefs { done: false, ..ON };
         assert_eq!(notice("done", "a", Status::Unread, false, off_done), None);
         assert!(notice("ask", "a", Status::Waiting, false, off_done).is_some());
-        let off_ask = NoticePrefs {
-            done: true,
-            ask: false,
-        };
+        let off_ask = NoticePrefs { ask: false, ..ON };
         assert_eq!(notice("ask", "a", Status::Waiting, false, off_ask), None);
         let long = "가".repeat(60);
         assert_eq!(
@@ -110,6 +108,21 @@ mod tests {
                 .title,
             "Calcifer"
         );
+    }
+
+    #[test]
+    fn notice_hides_conversation_name_when_switched_off() {
+        let no_name = NoticePrefs { name: false, ..ON };
+        let n = notice(
+            "done",
+            "고객 계약서 금액 정리",
+            Status::Unread,
+            false,
+            no_name,
+        )
+        .unwrap();
+        assert_eq!(n.title, "Calcifer");
+        assert_eq!(n.body, "답이 왔어요.");
     }
 
     #[test]

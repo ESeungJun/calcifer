@@ -2,14 +2,14 @@
 //! - 창 이름은 "preview". capabilities 에 넣지 않아 권한이 없고, 주소가 앱 밖(http)이라 앱 명령도 막힌다.
 //! - 이 컴퓨터 안 주소(127.0.0.1·localhost·[::1])만 머문다. 바깥 사이트·앱 자체 주소·파일 주소·data: 로는
 //!   옮겨 가지 않는다. 페이지 내용이 바깥으로 나가는 길을 막으려는 것(서버 응답의 CSP 와 짝).
-//! - 페이지에 넣은 도구줄(pick.js)이 moru-pick:// · moru-open:// 로 이동하려 하면 여기서 막고 내용을 받는다.
+//! - 페이지에 넣은 도구줄(pick.js)이 calcifer-pick:// · calcifer-open:// 로 이동하려 하면 여기서 막고 내용을 받는다.
 //!   도구줄만 아는 열쇠(앱을 켤 때 만듦)가 맞고, 미리보기 창이 앞에 있고, 1초에 한 번일 때만 받는다.
 //! - 열쇠는 겹겹 방어의 한 겹이다: 도구줄이 페이지 안에 있어 페이지 스크립트가 이동을 엿보면 열쇠를 볼 수 있다(#193 ③).
 //!   그래서 열쇠를 알아도 얻는 게 없게 한다. '브라우저로 열기'는 페이지가 보낸 값을 쓰지 않고 창의 지금 주소를 원래 파일
 //!   (file://)로 되돌려 연다(브라우저가 다른 로컬 파일 읽기를 막는다, #193 ②). '고르기'는 입력칸에 넣기만 하고 보내기는 사용자다.
 
 use crate::commands::{Core, folder_of, resolve};
-use moru_core::preview::{Previews, pick_note};
+use calcifer_core::preview::{Previews, pick_note};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tauri::webview::NewWindowResponse;
@@ -78,8 +78,8 @@ fn decide(url: &Url, dev: bool) -> Go {
     let app_host =
         crate::is_app_url(url, dev) || url.host_str().is_some_and(|h| h.ends_with(".localhost"));
     match url.scheme() {
-        "moru-pick" => Go::Pick,
-        "moru-open" => Go::Open,
+        "calcifer-pick" => Go::Pick,
+        "calcifer-open" => Go::Open,
         "http" | "https" if loopback(url) && !app_host => Go::Stay,
         // 출처 확인은 route 가 한다(Owner::origin)
         // 페이지 안 틀(srcdoc)과 페이지가 만든 blob 은 그 페이지 규칙(CSP)을 따른다. data: 는 규칙이 없어 막는다
@@ -312,14 +312,14 @@ mod tests {
         for ok in ["about:blank", "about:srcdoc", "blob:http://127.0.0.1:9/x"] {
             assert_eq!(decide(&u(ok), false), Go::Stay, "{ok}");
         }
-        assert_eq!(decide(&u("moru-pick://x?d=1"), false), Go::Pick);
+        assert_eq!(decide(&u("calcifer-pick://x?d=1"), false), Go::Pick);
     }
 
     #[test]
     fn tool_messages_need_the_key() {
         let v = message(
             &u(&format!(
-                "moru-pick://x?d={}",
+                "calcifer-pick://x?d={}",
                 enc(r#"{"k":"K","tag":"h1"}"#)
             )),
             "K",
@@ -327,12 +327,12 @@ mod tests {
         .unwrap();
         assert_eq!(v["tag"], "h1");
         // 페이지가 꾸며 보낸 요청(열쇠 없음·틀림)은 버린다
-        let forged = format!("moru-pick://x?d={}", enc(r#"{"tag":"h1"}"#));
+        let forged = format!("calcifer-pick://x?d={}", enc(r#"{"tag":"h1"}"#));
         assert!(message(&u(&forged), "K").is_none());
-        let wrong = format!("moru-pick://x?d={}", enc(r#"{"k":"X"}"#));
+        let wrong = format!("calcifer-pick://x?d={}", enc(r#"{"k":"X"}"#));
         assert!(message(&u(&wrong), "K").is_none());
-        assert!(message(&u("moru-pick://x?d=not-json"), "K").is_none());
-        let big = format!("moru-pick://x?d={}", "a".repeat(9000));
+        assert!(message(&u("calcifer-pick://x?d=not-json"), "K").is_none());
+        let big = format!("calcifer-pick://x?d={}", "a".repeat(9000));
         assert!(message(&u(&big), "K").is_none());
     }
 

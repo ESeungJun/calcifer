@@ -6,6 +6,7 @@ import AiTurn from "./lib/AiTurn.svelte";
 import Composer from "./lib/Composer.svelte";
 import GitReviews from "./lib/GitReviews.svelte";
 import GitHistory from "./lib/GitHistory.svelte";
+import RightPanel from "./lib/RightPanel.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -933,4 +934,16 @@ test("받기가 갈라져 안 되면 정해 둔 문장으로만 AI 에게 맡기
   ui.answer(true);
   await waitFor(() => expect(ui.toast?.text).toContain("하지 못했어요"));
   expect(screen.queryByRole("button", { name: "AI 에게 맡기기" })).toBeNull();
+});
+
+test("오른쪽 패널: 앱 이름이 Moru 이던 때 저장한 칸도 기억하고, 바꾸면 새 키에 남긴다(이슈 183)", async () => {
+  localStorage.clear();
+  localStorage.setItem("moru.panel", "history");
+  mockIPC((cmd) => (cmd === "tree" ? [] : null));
+  render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
+  const tab = await screen.findByRole("tab", { name: "저장 기록(커밋)" });
+  expect(tab.getAttribute("aria-selected")).toBe("true");
+  await fireEvent.click(screen.getByRole("tab", { name: "파일" }));
+  expect(localStorage.getItem("calcifer.panel")).toBe("files");
+  localStorage.clear();
 });

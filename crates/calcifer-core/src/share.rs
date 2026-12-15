@@ -467,7 +467,8 @@ mod tests {
 
     /// 1.x 시험과 같은 대화 폴더(`가게`)를 만든다.
     fn setup(name: &str) -> (Temp, PathBuf) {
-        let tmp = std::env::temp_dir().join(format!("moru-share-{name}-{}", std::process::id()));
+        let tmp =
+            std::env::temp_dir().join(format!("calcifer-share-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         let folder = tmp.join("가게");
         for (rel, text) in [

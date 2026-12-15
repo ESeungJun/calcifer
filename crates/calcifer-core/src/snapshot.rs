@@ -636,8 +636,8 @@ mod tests {
     struct Temp(PathBuf);
     impl Temp {
         fn new(name: &str) -> Temp {
-            let dir =
-                std::env::temp_dir().join(format!("moru-snapshot-{name}-{}", std::process::id()));
+            let dir = std::env::temp_dir()
+                .join(format!("calcifer-snapshot-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             Temp(dir)

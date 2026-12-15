@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// 끈 것을 옮겨 두는 폴더 이름.
+/// 앱 이름이 Moru 이던 때부터 사용자 폴더에 꺼 둔 것이 이 이름으로 있어서 그대로 둔다(#183)
 pub const OFF: &str = "moru-off";
 /// 만들기 전 추천(#45)으로 AI 가 만든 것을 잠시 두는 곳. Claude Code 는 `.claude` 에 직접 못 쓴다.
 pub const STAGE: &str = "calcifer-new";
@@ -779,7 +780,8 @@ mod tests {
     struct Temp(PathBuf);
     impl Temp {
         fn new(name: &str) -> Temp {
-            let dir = std::env::temp_dir().join(format!("moru-ext-{name}-{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("calcifer-ext-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             Temp(dir)

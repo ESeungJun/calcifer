@@ -1,13 +1,13 @@
 #!/bin/bash
 # Rust 구조 규칙 검사(docs/RULES.md 10·11번, 설계서 「구조 규칙 (2.0)」 S1·S2). 저장소 루트에서 실행한다.
-#   S1: 엔진(crates/moru-core)은 tauri 에 기대지 않는다.
+#   S1: 엔진(crates/calcifer-core)은 tauri 에 기대지 않는다.
 #       Cargo.toml 의 모든 표기(tauri = …, tauri.workspace, [dependencies.tauri], package = "tauri")와
 #       cargo 가 있으면 `cargo tree` 로 간접 의존까지, 코드의 tauri:: 사용을 본다.
-#   S2: 프로세스(process::Command)는 crates/moru-core/src/engine·mcpprobe·gitview(파일 또는 폴더)와 엔진 통합 시험(tests/)에서만.
+#   S2: 프로세스(process::Command)는 crates/calcifer-core/src/engine·mcpprobe·gitview(파일 또는 폴더)와 엔진 통합 시험(tests/)에서만.
 #       별칭 가져오기(use … Command as X)도 process::Command 낱말로 잡는다. shell 플러그인 의존은 어디서든 금지.
 # 주석(//, /* */)은 보지 않고, 문자열 속 // 는 주석으로 보지 않는다. 실패하면 파일:줄 + Fix 를 출력하고 1로 끝난다.
-core=crates/moru-core
-allowed='^crates/moru-core/(src/(engine|mcpprobe|gitview)(\.rs|/.*)|tests/.*)$'
+core=crates/calcifer-core
+allowed='^crates/calcifer-core/(src/(engine|mcpprobe|gitview)(\.rs|/.*)|tests/.*)$'
 bad=0
 say() { echo "[check-rust] $*"; }
 
@@ -35,8 +35,8 @@ if [ -f "$core/Cargo.toml" ]; then
     say "엔진이 tauri 에 기대요(S1). Fix: 화면 일은 src-tauri 로 옮기고 엔진은 콜백·채널로 알리세요."
     bad=1
   elif [ -f Cargo.lock ] && command -v cargo >/dev/null && cargo metadata --no-deps --format-version 1 >/dev/null 2>&1; then
-    if cargo tree -p moru-core -e normal,build --prefix none 2>/dev/null | grep -qE '^tauri( |-)'; then
-      cargo tree -p moru-core -e normal,build -i tauri 2>/dev/null | head -5 | sed 's#^#[check-rust] #'
+    if cargo tree -p calcifer-core -e normal,build --prefix none 2>/dev/null | grep -qE '^tauri( |-)'; then
+      cargo tree -p calcifer-core -e normal,build -i tauri 2>/dev/null | head -5 | sed 's#^#[check-rust] #'
       say "엔진이 다른 크레이트를 거쳐 tauri 에 기대요(S1). Fix: 그 의존을 src-tauri 쪽으로 옮기세요."
       bad=1
     fi

@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn tree_skips_hidden_and_heavy_folders() {
-        let d = std::env::temp_dir().join(format!("moru-tree-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("calcifer-tree-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         for p in ["b/c.txt", "a.txt", ".git/x", "node_modules/y", ".hidden"] {
             let f = d.join(p);
@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn preview_only_inside_allowed_roots() {
-        let d = std::env::temp_dir().join(format!("moru-prev-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("calcifer-prev-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("ok")).unwrap();
         std::fs::write(d.join("ok/a.png"), [137, 80, 78, 71]).unwrap();
@@ -198,7 +198,7 @@ mod open_tests {
 
     #[test]
     fn exec_bit_and_links_are_runnable() {
-        let dir = std::env::temp_dir().join(format!("moru-open-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calcifer-open-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let script = dir.join("run.sh");

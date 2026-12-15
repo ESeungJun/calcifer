@@ -673,7 +673,8 @@ mod tests {
             ok("/9.9.9/manifest.json", manifest.to_string().as_bytes()),
             ok(&format!("/9.9.9/{platform}/{name}"), bin),
         ]);
-        let dir = std::env::temp_dir().join(format!("moru-install-{}-{tag}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("calcifer-install-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         (base, dir)
     }

@@ -28,8 +28,10 @@
   });
 
   type View = "files" | "history" | "reviews";
-  const KEY = "moru.panel";
-  let view = $state<View>((localStorage.getItem(KEY) as View) || "files");
+  // 앱 이름이 Moru 이던 때 저장한 키도 읽는다(#183)
+  const KEY = "calcifer.panel";
+  const saved = localStorage.getItem(KEY) ?? localStorage.getItem("moru.panel");
+  let view = $state<View>(saved === "history" || saved === "reviews" ? saved : "files");
   let summary = $state<GitSummary | null>(null);
   let prs = $state<Prs | null>(null);
   let tablist: HTMLElement | undefined = $state();

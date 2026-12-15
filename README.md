@@ -14,7 +14,7 @@ Pick a folder, say what you want in plain words, check the plan, and decide whet
   <sub>Mac: signed and notarized · Windows: not code-signed yet · <a href="https://github.com/ESeungJun/calcifer/releases">All releases</a></sub>
 </p>
 
-<p align="center"><img src="docs/images/hero.png" width="100%" alt="Calcifer: a conversation about a café menu web page, a change plan, a change summary, and the changed files on the right"></p>
+<p align="center"><img src="docs/images/hero.png" width="100%" alt="Calcifer: a request to polish the café introduction, and a change plan that lists the check commands it wants to run and waits for approval"></p>
 
 ---
 
@@ -44,15 +44,15 @@ The app speaks Korean, because that is who it is for first.
 
 **Connect tools by pasting** — Copy the setup a site gives you (JSON, an `npx …` command or an address), paste it, and fill in only the key. Calcifer tries the connection before saving and shows what it can do.
 
-<p align="center"><img src="docs/images/connect.png" width="560" alt="Tool connection window: a pasted Notion setup is recognised and only the key field is left to fill in"></p>
+<p align="center"><img src="docs/images/connect.png" width="720" alt="Settings, Tool connections: a box to paste a setup, a Notion connection with three tools, and a Google Drive connection with only the key left to fill in"></p>
 
 **Check skills and agents** — See the skills and agents Claude Code already has, with plain-language notes on what might stop the AI from using them. Describe something you want to make, and Calcifer suggests whether it should be a skill, an agent, a tool connection or an automation script.
 
-<p align="center"><img src="docs/images/skills.png" width="560" alt="Skills and agents window: two skills with a note on the one missing a description, and a box to describe what to make next"></p>
+<p align="center"><img src="docs/images/skills.png" width="720" alt="Settings, Skills and agents: a box to describe what to make, and two skills and an agent with a note on the one missing a description"></p>
 
 **Gets to know you** — Say "keep explanations short from now on" and Calcifer remembers it for the next requests. See, edit, delete or turn off memories in Settings. They stay on this computer and go only to the AI service you chose.
 
-<p align="center"><img src="docs/images/memory.png" width="440" alt="Settings window: theme, the memory switch and two remembered preferences"></p>
+<p align="center"><img src="docs/images/memory.png" width="720" alt="Settings, Memory: the memory switch and two remembered preferences you can edit or delete"></p>
 
 **Share only the result** — Zip just the files you choose. Conversations and personal settings are left out by default.
 

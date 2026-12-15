@@ -1861,17 +1861,17 @@ mod tests {
         let b = base.join("다른");
         std::fs::create_dir_all(a.join("안")).unwrap();
         std::fs::create_dir_all(&b).unwrap();
-        let moru = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
-        let mark = moru.write_mark();
-        assert!(!moru.wrote_since(&a, mark));
-        moru.wrote(&b);
-        assert!(!moru.wrote_since(&a, mark), "다른 폴더 변경은 상관없다");
-        moru.wrote(&a.join("안"));
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let mark = calcifer.write_mark();
+        assert!(!calcifer.wrote_since(&a, mark));
+        calcifer.wrote(&b);
+        assert!(!calcifer.wrote_since(&a, mark), "다른 폴더 변경은 상관없다");
+        calcifer.wrote(&a.join("안"));
         assert!(
-            moru.wrote_since(&a, mark),
+            calcifer.wrote_since(&a, mark),
             "안쪽 폴더 변경도 낡은 사본으로 본다"
         );
-        assert!(!moru.wrote_since(&a, moru.write_mark()));
+        assert!(!calcifer.wrote_since(&a, calcifer.write_mark()));
         std::fs::remove_dir_all(&base).ok();
     }
 
@@ -1887,14 +1887,14 @@ mod tests {
             .join(uuid::Uuid::new_v4().to_string());
         let folder = base.join("가게");
         std::fs::create_dir_all(&folder).unwrap();
-        let moru = Arc::new(Calcifer::new(
+        let calcifer = Arc::new(Calcifer::new(
             base.clone(),
             Box::new(Quiet),
             rt.handle().clone(),
         ));
-        let id = moru.create(&folder).unwrap();
-        moru.with_session(&id, |s| s.draft = "쓰던 글".into());
-        moru.runs.lock().unwrap().insert(
+        let id = calcifer.create(&folder).unwrap();
+        calcifer.with_session(&id, |s| s.draft = "쓰던 글".into());
+        calcifer.runs.lock().unwrap().insert(
             id.clone(),
             Run {
                 stop: Stop::new(),
@@ -1902,15 +1902,15 @@ mod tests {
                 live: Live::new(),
             },
         );
-        assert!(moru.submit(ask(&id), None, None).is_err());
-        let st = moru.store.lock().unwrap();
+        assert!(calcifer.submit(ask(&id), None, None).is_err());
+        let st = calcifer.store.lock().unwrap();
         let s = st.get(&id).unwrap();
         assert!(s.messages.is_empty(), "말풍선을 남기지 않는다");
         assert_eq!(s.draft, "쓰던 글", "초안을 지우지 않는다");
         drop(st);
         // 없는 대화는 자리를 잡았다가 풀어 준다
-        assert!(moru.submit(ask("없음"), None, None).is_err());
-        assert!(!moru.is_running("없음"));
+        assert!(calcifer.submit(ask("없음"), None, None).is_err());
+        assert!(!calcifer.is_running("없음"));
         std::fs::remove_dir_all(&base).ok();
     }
 
@@ -1925,9 +1925,9 @@ mod tests {
             .join(uuid::Uuid::new_v4().to_string());
         let folder = base.join("가게");
         std::fs::create_dir_all(&folder).unwrap();
-        let moru = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
-        let id = moru.create(&folder).unwrap();
-        moru.runs.lock().unwrap().insert(
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let id = calcifer.create(&folder).unwrap();
+        calcifer.runs.lock().unwrap().insert(
             id.clone(),
             Run {
                 stop: Stop::new(),
@@ -1936,48 +1936,50 @@ mod tests {
             },
         );
         let err = rt
-            .block_on(moru.folder_job(&folder.join("안"), true, || Ok(())))
+            .block_on(calcifer.folder_job(&folder.join("안"), true, || Ok(())))
             .unwrap_err();
         assert!(err.contains("AI 가"), "{err}");
-        moru.runs.lock().unwrap().remove(&id);
+        calcifer.runs.lock().unwrap().remove(&id);
 
         let snap = |restored| {
-            moru.with_session(&id, |s| s.set_snapshot(Some(("사본".into(), restored))));
+            calcifer.with_session(&id, |s| s.set_snapshot(Some(("사본".into(), restored))));
         };
         snap(false);
-        rt.block_on(moru.folder_job(&folder, false, || Ok(())))
+        rt.block_on(calcifer.folder_job(&folder, false, || Ok(())))
             .unwrap();
         assert_eq!(
-            moru.with_session(&id, |s| s.snapshot()).flatten(),
+            calcifer.with_session(&id, |s| s.snapshot()).flatten(),
             Some(("사본".into(), false)),
             "기록 남기기는 되돌리기를 그대로 둔다"
         );
-        rt.block_on(moru.folder_job(&folder, true, || Ok(())))
+        rt.block_on(calcifer.folder_job(&folder, true, || Ok(())))
             .unwrap();
         assert_eq!(
-            moru.with_session(&id, |s| s.snapshot()).flatten(),
+            calcifer.with_session(&id, |s| s.snapshot()).flatten(),
             Some(("사본".into(), true)),
             "파일을 바꾸면 예전 되돌리기를 내린다"
         );
         // 실패하거나 하는 일이 패닉해도 잠금을 놓는다
         snap(false);
         assert!(
-            rt.block_on(moru.folder_job(&folder, true, || Err::<(), _>("실패".into())))
+            rt.block_on(calcifer.folder_job(&folder, true, || Err::<(), _>("실패".into())))
                 .is_err()
         );
         assert_eq!(
-            moru.with_session(&id, |s| s.snapshot()).flatten(),
+            calcifer.with_session(&id, |s| s.snapshot()).flatten(),
             Some(("사본".into(), false)),
             "실패하면 그대로"
         );
         assert!(
-            rt.block_on(moru.folder_job(&folder, false, || -> Result<(), String> {
-                panic!("시험")
-            }))
+            rt.block_on(
+                calcifer.folder_job(&folder, false, || -> Result<(), String> {
+                    panic!("시험")
+                })
+            )
             .is_err()
         );
         assert!(
-            rt.block_on(moru.folder_job(&folder, false, || Ok(())))
+            rt.block_on(calcifer.folder_job(&folder, false, || Ok(())))
                 .is_ok(),
             "잠금이 풀려 있다"
         );
@@ -2020,7 +2022,7 @@ mod tests {
 
     #[tokio::test]
     async fn folder_locks_wait_for_each_other() {
-        let dir = std::env::temp_dir().join(format!("moru-locks-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calcifer-locks-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("in")).unwrap();
         let locks = Arc::new(FolderLocks::default());
         let stop = Stop::new();
@@ -2079,7 +2081,7 @@ mod tests {
 
     #[test]
     fn delete_allowed_stays_inside_the_folder() {
-        let root = std::env::temp_dir().join(format!("moru-del-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("calcifer-del-{}", std::process::id()));
         let folder = root.join("f");
         std::fs::create_dir_all(folder.join("사진")).unwrap();
         std::fs::write(folder.join("옛.txt"), "x").unwrap();

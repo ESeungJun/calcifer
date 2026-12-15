@@ -849,7 +849,8 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("moru-probe-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("calcifer-probe-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -1072,7 +1073,7 @@ for line in sys.stdin:
             assert_eq!(find_in(&exe.to_string_lossy(), &[]), Some(exe));
             assert!(find_program("sh").is_some());
         }
-        assert_eq!(find_program("없는-프로그램-moru"), None);
+        assert_eq!(find_program("없는-프로그램-calcifer"), None);
         assert_eq!(find_program(""), None);
         std::fs::remove_dir_all(home).unwrap();
     }

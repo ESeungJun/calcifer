@@ -1,5 +1,5 @@
 // 미리보기 창에 넣는 도구줄(이슈 141). 이 컴퓨터 안 주소(127.0.0.1·localhost)의 맨 위 문서에서만 돈다.
-// 앱 명령은 부르지 않는다(이 창에는 권한이 없음). 고른 곳은 moru-pick:// 로 이동을 시도해 알리고,
+// 앱 명령은 부르지 않는다(이 창에는 권한이 없음). 고른 곳은 calcifer-pick:// 로 이동을 시도해 알리고,
 // Rust 의 on_navigation 이 그 이동을 막고 내용을 메인 창 입력칸으로 넘긴다.
 // - 요청에는 앱이 켤 때 넣은 열쇠(KEY)를 싣는다. 페이지 스크립트는 이 함수 안쪽 변수를 읽지 못해 요청을 꾸밀 수 없다.
 // - 문서 시작에 돌므로, 페이지가 바꿔치기하기 전의 내장 함수를 먼저 잡아 둔다.
@@ -14,12 +14,12 @@
   const on = EventTarget.prototype.addEventListener;
   const listen = (t, ev, f, opt) => on.call(t, ev, f, opt);
 
-  // 도구줄 요청(moru-…://)은 Navigation API 의 navigate 이벤트로 페이지에 주소(열쇠 포함)가 보인다(보안 검사).
+  // 도구줄 요청(calcifer-…://)은 Navigation API 의 navigate 이벤트로 페이지에 주소(열쇠 포함)가 보인다(보안 검사).
   // 문서 시작에 가장 먼저 손잡이를 걸어, 그 이동이면 뒤에 걸린 페이지 손잡이(onnavigate 포함)가 받지 못하게 한다
   if (window.navigation) {
     const stop = Event.prototype.stopImmediatePropagation;
     listen(window.navigation, "navigate", (e) => {
-      if (/^moru-/.test(String(e.destination?.url))) stop.call(e);
+      if (/^calcifer-/.test(String(e.destination?.url))) stop.call(e);
     });
   }
 
@@ -29,7 +29,7 @@
   const send = (kind, pairs) => {
     let body = field("k", KEY);
     for (const [k, v] of pairs) body = body + "," + field(k, v);
-    location.href = "moru-" + kind + "://x?d=" + enc("{" + body + "}");
+    location.href = "calcifer-" + kind + "://x?d=" + enc("{" + body + "}");
   };
 
   const css = `
@@ -148,7 +148,7 @@
   // ---------- 도구줄 그리기 ----------
 
   function start() {
-    host = document.createElement("moru-preview-tools");
+    host = document.createElement("calcifer-preview-tools");
     host.style.cssText = "all:initial;position:fixed;right:16px;bottom:16px;z-index:2147483647";
     const root = attach.call(host, { mode: "closed" });
     root.innerHTML = `<style>${css}</style>
@@ -169,7 +169,7 @@
           </div>
         </form>
       </div>`;
-    box = document.createElement("moru-preview-mark");
+    box = document.createElement("calcifer-preview-mark");
     box.style.cssText =
       "all:initial;position:fixed;pointer-events:none;z-index:2147483646;border:2px solid #c2552b;background:rgba(194,85,43,.12);border-radius:3px;display:none";
     document.documentElement.append(box, host);

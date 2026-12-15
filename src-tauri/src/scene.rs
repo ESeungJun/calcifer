@@ -3,7 +3,7 @@
 //! 기록 속 개인 경로는 `hide` 로 바꿔, 저장소에 커밋해도 되게 한다.
 use std::path::Path;
 
-use moru_core::run::{Calcifer, Event, Sink};
+use calcifer_core::run::{Calcifer, Event, Sink};
 use serde_json::{Map, Value, json};
 
 use crate::commands;

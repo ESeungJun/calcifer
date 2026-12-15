@@ -24,8 +24,8 @@
 | 첨부 읽음 표시(이슈 139) | 내 요청 첨부 썸네일 아래 바탕 없는 작은 글(간격 xs 4): 읽음·안 읽음·못 읽는 형식. 그 아래 할 일 안내(간격 sm 8). 썸네일 버튼이 `aria-describedby` 로 읽음 글을 가리킴 | 시안 없음(꼬리표보다 가벼운 표시라 바탕을 두지 않음) | `--fs-tiny` `--success-text`(읽음) `--text-2`(안 읽음·안내) `--danger-text`(못 읽는 형식) |
 | 작업 내역 | 접힘(한 줄 요약), 펼침 | 같은 곳 | `--border` `--text-2` |
 | 카드 | 변경 확인(강조), 변경 요약('새 파일'·'바뀐 파일' 꼬리표) | 같은 곳 | `--accent-soft` `--accent-text` `--surface-selected` |
-| 오른쪽 패널 | 아이콘 줄(고른 칸 `--surface-selected`, 숫자 배지), 칸 제목 줄(아이콘 버튼, 다시 불러오는 동안 돎), 좁은 창에서 덮어 열기 | 앱 캡처(`~/Documents/검토요청/moru/2026-12-14_2.0-전체-기능/`) | `--badge` `--text-on-badge` `--surface-selected` `--border-strong` |
-| 파일 종류 아이콘 | 폴더(닫힘·열림), 그림·문서·표·발표·PDF·영상·소리·압축·코드·웹페이지·설정 자료·일반 파일(18px, 종이 모양 바탕에 안쪽 그림만 다름). 확장자로 고름(`ui/src/lib/filekind.ts`, #185) | 앱 캡처(`~/Documents/검토요청/moru/2026-12-15_파일목록-아이콘/`) | 기본 `--text-3`, 폴더 `--accent-text`, 표 `--success-text`, PDF `--danger-text` |
+| 오른쪽 패널 | 아이콘 줄(고른 칸 `--surface-selected`, 숫자 배지), 칸 제목 줄(아이콘 버튼, 다시 불러오는 동안 돎), 좁은 창에서 덮어 열기 | 앱 캡처(`~/Documents/검토요청/calcifer/2026-12-14_2.0-전체-기능/`) | `--badge` `--text-on-badge` `--surface-selected` `--border-strong` |
+| 파일 종류 아이콘 | 폴더(닫힘·열림), 그림·문서·표·발표·PDF·영상·소리·압축·코드·웹페이지·설정 자료·일반 파일(18px, 종이 모양 바탕에 안쪽 그림만 다름). 확장자로 고름(`ui/src/lib/filekind.ts`, #185) | 앱 캡처(`~/Documents/검토요청/calcifer/2026-12-15_파일목록-아이콘/`) | 기본 `--text-3`, 폴더 `--accent-text`, 표 `--success-text`, PDF `--danger-text` |
 | 저장 기록·검토 요청 | 불러오는 중, 오류, 기록 없음, 목록(안 올림·갈래 합침 꼬리표), 열림·합쳐짐·닫힘·초안 꼬리표, 명령 복사 상자 | 같은 곳 | `--accent-soft` `--accent-text` `--success-soft` `--success-text` `--danger-soft` `--danger-text` |
 | 사용량 막대 | 보통, 80% 넘음(주황), 확인 못 함(안내) | 2절 「사용량 막대·안내」 | `--success` `--accent` `--surface-hover` |
 
@@ -65,9 +65,9 @@
 
 | 컴포넌트 | 이름 | 상태 | 견본 |
 |---|---|---|---|
-| 체크 상자·라디오 | `QCheckBox::indicator`, 목록 안 체크 `QAbstractItemView::indicator`(같은 모양), `QRadioButton::indicator`. 체크 표시 `assets/check.svg`(색은 `text-on-control`, `test_theme` 이 맞는지 봐요) | 기본(`control` 테두리, surface 바탕, 모서리 xs 4)·호버/포커스(`focus` 테두리, 포커스 때는 이름 글자도 `accent-text` 라 켜진 상자에서도 보임)·선택(`control-on` 채움 + 흰 체크)·비활성(border 테두리, surface-hover 바탕)·선택+비활성(`control` 채움 + 흰 체크) | 견본 "체크 상자", "라디오", `~/Documents/검토요청/moru/2026-12-13_톤맞추기/` |
+| 체크 상자·라디오 | `QCheckBox::indicator`, 목록 안 체크 `QAbstractItemView::indicator`(같은 모양), `QRadioButton::indicator`. 체크 표시 `assets/check.svg`(색은 `text-on-control`, `test_theme` 이 맞는지 봐요) | 기본(`control` 테두리, surface 바탕, 모서리 xs 4)·호버/포커스(`focus` 테두리, 포커스 때는 이름 글자도 `accent-text` 라 켜진 상자에서도 보임)·선택(`control-on` 채움 + 흰 체크)·비활성(border 테두리, surface-hover 바탕)·선택+비활성(`control` 채움 + 흰 체크) | 견본 "체크 상자", "라디오", `~/Documents/검토요청/calcifer/2026-12-13_톤맞추기/` |
 | 여러 줄 입력·목록 틀 | `QPlainTextEdit`, `QTextEdit`, `QListWidget`, `QTreeWidget`, `QTreeView` 공통 | surface 바탕, `border` 테두리, 모서리 md 8. 여러 줄 입력 포커스는 `focus`. 목록 포커스는 `border-strong` 으로만 살짝 진해지고(창을 열자마자 큰 상자에 진한 선이 생기지 않게), 체크 목록(`#shareList`·`#revertList`·`#linkList`)은 지금 있는 줄에 surface-hover 배경을 깔아요. 목록에서 고른 줄의 점선 포커스 사각형은 없앰(`QAbstractItemView {outline:0}`). 대화 목록 `#chats`·파일 트리 `#fileTree` 는 틀 없음. 주 화면 입력창 `#composer` 는 늘 포커스가 있어서 포커스 테두리를 따로 두지 않고 기본 틀(border, 모서리 xl) 그대로예요 | 견본 "여러 줄 입력" |
-| 설정 창 | `settingsbox.SettingsBox`(`#dialogTitle`, `#sectionTitle`, `#muted`, 구분선 `#divider`, 기억 목록 `#memoryList`(칸 사이 선, 두 번 눌러 고치기)) | 화면 테마 세 가지(고르면 바로 바뀜) · 기억 없음 안내·기억 있음·고치기 거절 안내(`#muted`) | `~/Documents/검토요청/moru/2026-12-13_테마/`, `~/Documents/검토요청/moru/2026-12-13_기억/` |
+| 설정 창 | `settingsbox.SettingsBox`(`#dialogTitle`, `#sectionTitle`, `#muted`, 구분선 `#divider`, 기억 목록 `#memoryList`(칸 사이 선, 두 번 눌러 고치기)) | 화면 테마 세 가지(고르면 바로 바뀜) · 기억 없음 안내·기억 있음·고치기 거절 안내(`#muted`) | `~/Documents/검토요청/calcifer/2026-12-13_테마/`, `~/Documents/검토요청/calcifer/2026-12-13_기억/` |
 
 ## 글자
 
@@ -102,8 +102,8 @@
 | 첨부 | `#clip`(＋ 30px 원), `#tray`·`#trayThumb`(56px, ✕ `#remove`), `#fileChip`(`#ext` 종류 글자·`#chipName`·크기), `#thumb`(대화 안 148×104), `#viewer`(크게 보기) | 기본·호버, 사진 못 읽으면 칩 | 시안 `시안/3단_화면.html` |
 | 강조 버튼 | `#primary` | 기본·호버·비활성 | 공유 창 '파일 n개 zip 으로 저장' |
 | 결과 공유 창 | `sharebox.ShareBox`(`#shareTitle`, 체크 목록 `#shareList`, `#muted` 안내) | 비밀값 파일은 기본 해제·이유 표시, 고른 게 없으면 저장 꺼짐 | SC-07 캡처 |
-| 스킬·에이전트 창 | `extbox.ExtBox`(`#dialogTitle`, 목록 `#extList`(칸 사이 선), `#sectionTitle`, `#primary` 추천 버튼, `#muted` 안내) | 빈 목록·고칠 점 있는 것 위·꺼 둠 표시·응답 중(AI 버튼 꺼짐) | `~/Documents/검토요청/moru/2026-12-13_스킬에이전트/` |
-| 도구 연결 창 | `connectbox.ConnectBox`(`#dialogTitle`, 목록 `#linkList`, `#sectionTitle`, 붙여넣기 `#pasteBox`, 알아본 연결 카드 `#linkCard`·`#cardTitle`, 구분선 `#divider`) | 빈 목록·붙여 넣고 열쇠 채우기(채우기 전 저장 꺼짐)·확인 중·저장 뒤·확인 실패(이유 표시, '확인 없이 저장') | SC-08 캡처, `~/Documents/검토요청/moru/2026-12-13_도구연결/` |
+| 스킬·에이전트 창 | `extbox.ExtBox`(`#dialogTitle`, 목록 `#extList`(칸 사이 선), `#sectionTitle`, `#primary` 추천 버튼, `#muted` 안내) | 빈 목록·고칠 점 있는 것 위·꺼 둠 표시·응답 중(AI 버튼 꺼짐) | `~/Documents/검토요청/calcifer/2026-12-13_스킬에이전트/` |
+| 도구 연결 창 | `connectbox.ConnectBox`(`#dialogTitle`, 목록 `#linkList`, `#sectionTitle`, 붙여넣기 `#pasteBox`, 알아본 연결 카드 `#linkCard`·`#cardTitle`, 구분선 `#divider`) | 빈 목록·붙여 넣고 열쇠 채우기(채우기 전 저장 꺼짐)·확인 중·저장 뒤·확인 실패(이유 표시, '확인 없이 저장') | SC-08 캡처, `~/Documents/검토요청/calcifer/2026-12-13_도구연결/` |
 | 되돌리기 확인 창 | `filepanel.RevertBox`(QMessageBox + 체크 목록 `#revertList`) | 파일마다 체크(처음엔 모두), 하나도 안 고르면 되돌리기 버튼 꺼짐 | SC-05 캡처 |
 | 파일 패널 | `#files`·`#fileTree`·`#filesRail`·`#filesFold`, 표시는 `filepanel.Marks` | 펼침(252px)·접힌 막대(40px, 바뀐 파일 있으면 점·accent-text)·'새로'(accent-soft/accent-text)·'고침'(surface-hover/text-2)·변경 든 폴더 점(accent)·제외 폴더 흐림(text-3) | 시안 `시안/3단_화면.html` |
 | 대화 목록 행 | `#chats::item` (QTreeWidget) | 기본·호버·선택. 폴더 묶음 머리는 굵게, 대화 수·＋는 text-3, 고를 수 없고 누르면 접힘 | "대화 목록 행", 시안 `시안/3단_화면.html` |

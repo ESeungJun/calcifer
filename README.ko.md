@@ -14,7 +14,7 @@
   <sub>Mac: 서명·공증 완료 · Windows: 아직 서명 전 · <a href="https://github.com/ESeungJun/calcifer/releases">모든 릴리스</a></sub>
 </p>
 
-<p align="center"><img src="docs/images/hero.png" width="100%" alt="Calcifer: 카페 메뉴판 웹페이지 대화, 변경 계획과 변경 요약, 오른쪽에 바뀐 파일 목록"></p>
+<p align="center"><img src="docs/images/hero.png" width="100%" alt="Calcifer: 가게 소개 글을 다듬어 달라는 요청과, 확인할 명령을 적고 승인을 기다리는 변경 계획"></p>
 
 ---
 
@@ -43,15 +43,15 @@ Calcifer 는 AI 코딩 작업 도구의 익숙한 틀(왼쪽 대화 목록, 가�
 
 **붙여 넣기로 도구 연결** — 사이트가 알려 준 설정(JSON, `npx …` 명령, 주소)을 그대로 붙여 넣고 열쇠 칸만 채웁니다. 저장하기 전에 직접 켜 보고 할 수 있는 일을 보여 줍니다.
 
-<p align="center"><img src="docs/images/connect.png" width="560" alt="도구 연결 창: 붙여 넣은 노션 설정을 알아보고 열쇠 칸만 남겨 둔 모습"></p>
+<p align="center"><img src="docs/images/connect.png" width="720" alt="설정 › 도구 연결: 설정을 붙여 넣는 칸, 도구 3개가 확인된 노션 연결, 열쇠 칸만 남은 구글 드라이브 연결"></p>
 
 **스킬·에이전트 점검** — Claude Code 에 깔린 스킬·에이전트를 보여 주고, AI 가 쓰지 못할 만한 곳을 쉬운 말로 알려 줍니다. 만들고 싶은 일을 적으면 스킬·에이전트·도구 연결·자동 작업 중 무엇으로 만들지 추천합니다.
 
-<p align="center"><img src="docs/images/skills.png" width="560" alt="스킬·에이전트 창: 설명이 빠진 스킬에 고칠 점을 붙인 목록과 만들고 싶은 일을 적는 칸"></p>
+<p align="center"><img src="docs/images/skills.png" width="720" alt="설정 › 스킬·에이전트: 만들고 싶은 일을 적는 칸과, 설명이 빠진 스킬에 고칠 점을 붙인 목록"></p>
 
 **쓸수록 맞춰짐** — "앞으로 설명은 짧게 해 줘"처럼 말하면 기억해 다음 요청부터 반영합니다. 기억한 것은 설정에서 보고, 고치고, 지우거나 끌 수 있습니다. 기억은 이 컴퓨터에만 저장되고 요청할 때 고른 AI 서비스에만 함께 보내집니다.
 
-<p align="center"><img src="docs/images/memory.png" width="440" alt="설정 창: 화면 테마, 기억 켜기, 기억한 취향 두 개"></p>
+<p align="center"><img src="docs/images/memory.png" width="720" alt="설정 › 기억: 취향 기억하기 스위치와 고치거나 지울 수 있는 기억한 취향 두 개"></p>
 
 **결과만 공유** — 고른 파일만 zip 으로 묶습니다. 대화와 개인 설정은 기본으로 빠집니다.
 

@@ -4,8 +4,8 @@
 
 #![cfg(unix)]
 
-use moru_core::engine::ServiceId;
-use moru_core::run::{Ask, Calcifer, Event, Sink, Status};
+use calcifer_core::engine::ServiceId;
+use calcifer_core::run::{Ask, Calcifer, Event, Sink, Status};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -106,7 +106,7 @@ fn setup_with(
     sink: Box<dyn Sink>,
 ) -> (Arc<Calcifer>, PathBuf, Vec<PathBuf>) {
     fake_path();
-    let root = std::env::temp_dir().join(format!("moru-fake-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("calcifer-fake-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let base = root.join("data");
     std::fs::create_dir_all(&base).unwrap();
@@ -119,8 +119,8 @@ fn setup_with(
             d
         })
         .collect();
-    let moru = Arc::new(Calcifer::new(base, sink, tokio::runtime::Handle::current()));
-    (moru, root, dirs)
+    let calcifer = Arc::new(Calcifer::new(base, sink, tokio::runtime::Handle::current()));
+    (calcifer, root, dirs)
 }
 
 fn ask(id: &str, text: &str) -> Ask {
@@ -171,22 +171,24 @@ fn untouched(folder: &Path) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn approval_declined_keeps_files() {
-    let (moru, root, dirs) = setup("decline", &["가게"]);
+    let (calcifer, root, dirs) = setup("decline", &["가게"]);
     let folder = &dirs[0];
-    let id = moru.create(folder).unwrap();
-    moru.submit(ask(&id, "메뉴를 고쳐 줘"), None, None).unwrap();
+    let id = calcifer.create(folder).unwrap();
+    calcifer
+        .submit(ask(&id, "메뉴를 고쳐 줘"), None, None)
+        .unwrap();
     assert!(
-        until(Duration::from_secs(20), || moru
+        until(Duration::from_secs(20), || calcifer
             .live(&id)
             .is_some_and(|l| l.status == Status::Waiting))
         .await,
         "변경 계획 확인을 기다려야 해요"
     );
     untouched(folder);
-    assert!(moru.confirm(&id, false, false, false));
-    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+    assert!(calcifer.confirm(&id, false, false, false));
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
     untouched(folder);
-    let msgs = moru
+    let msgs = calcifer
         .store
         .lock()
         .unwrap()
@@ -200,7 +202,7 @@ async fn approval_declined_keeps_files() {
         "거절 안내가 남아야 해요"
     );
     // 목록 줄의 지난 시각(#118): 끝난 대화에는 마지막 활동 시각이 남아요
-    let updated = moru.store.lock().unwrap().get(&id).unwrap().updated();
+    let updated = calcifer.store.lock().unwrap().get(&id).unwrap().updated();
     assert!(
         updated > 1_700_000_000,
         "끝난 시각이 기록돼야 해요: {updated}"
@@ -211,23 +213,25 @@ async fn approval_declined_keeps_files() {
 #[tokio::test(flavor = "multi_thread")]
 async fn approval_accepted_writes_files() {
     let lists = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let (moru, root, dirs) = setup_with("accept", &["가게"], Box::new(Lists(lists.clone())));
+    let (calcifer, root, dirs) = setup_with("accept", &["가게"], Box::new(Lists(lists.clone())));
     let folder = &dirs[0];
-    let id = moru.create(folder).unwrap();
-    moru.submit(ask(&id, "메뉴를 고쳐 줘"), None, None).unwrap();
+    let id = calcifer.create(folder).unwrap();
+    calcifer
+        .submit(ask(&id, "메뉴를 고쳐 줘"), None, None)
+        .unwrap();
     assert!(
-        until(Duration::from_secs(20), || moru
+        until(Duration::from_secs(20), || calcifer
             .live(&id)
             .is_some_and(|l| l.status == Status::Waiting))
         .await
     );
     // 확인을 오래 기다려도 진행 시간은 '변경 시작'을 누른 때부터 센다(#108 시나리오에서 22분으로 보임)
-    let asked = moru.live(&id).unwrap().started;
+    let asked = calcifer.live(&id).unwrap().started;
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let before = lists.load(std::sync::atomic::Ordering::SeqCst);
-    assert!(moru.confirm(&id, true, false, false));
+    assert!(calcifer.confirm(&id, true, false, false));
     assert!(
-        until(Duration::from_secs(10), || moru.live(&id).is_some_and(
+        until(Duration::from_secs(10), || calcifer.live(&id).is_some_and(
             |l| l.status == Status::Running && l.started > asked
         ))
         .await,
@@ -235,13 +239,13 @@ async fn approval_accepted_writes_files() {
     );
     // 승인 뒤 변경이 도는 동안 목록 알림이 와야 앱이 잠자기 막기를 다시 잡는다(코드 리뷰 2회차 #155)
     assert!(
-        until(Duration::from_secs(5), || moru.waiting() == 0
-            && moru.is_running(&id)
+        until(Duration::from_secs(5), || calcifer.waiting() == 0
+            && calcifer.is_running(&id)
             && lists.load(std::sync::atomic::Ordering::SeqCst) > before)
         .await,
         "승인하면 변경이 끝나기 전에 목록을 다시 알려야 해요"
     );
-    assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
     assert!(
         folder.join("바뀜.txt").exists(),
         "승인하면 쓰기 단계가 돌아요"
@@ -251,26 +255,26 @@ async fn approval_accepted_writes_files() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn concurrent_runs_in_different_folders() {
-    let (moru, root, dirs) = setup("concurrent", &["가게", "카페"]);
-    let a = moru.create(&dirs[0]).unwrap();
-    let b = moru.create(&dirs[1]).unwrap();
+    let (calcifer, root, dirs) = setup("concurrent", &["가게", "카페"]);
+    let a = calcifer.create(&dirs[0]).unwrap();
+    let b = calcifer.create(&dirs[1]).unwrap();
     // 이 컴퓨터에서 하나만 돌 때 걸리는 시간을 먼저 잰다(느린 컴퓨터에서도 같은 기준이 되게)
     let one = Instant::now();
-    moru.submit(ask(&a, "안녕"), None, None).unwrap();
-    assert!(until(Duration::from_secs(20), || !moru.is_running(&a)).await);
+    calcifer.submit(ask(&a, "안녕"), None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&a)).await);
     let one = one.elapsed();
     let start = Instant::now();
-    moru.submit(ask(&a, "안녕"), None, None).unwrap();
-    moru.submit(ask(&b, "안녕"), None, None).unwrap();
+    calcifer.submit(ask(&a, "안녕"), None, None).unwrap();
+    calcifer.submit(ask(&b, "안녕"), None, None).unwrap();
     assert!(
-        until(Duration::from_secs(5), || moru.is_running(&a)
-            && moru.is_running(&b))
+        until(Duration::from_secs(5), || calcifer.is_running(&a)
+            && calcifer.is_running(&b))
         .await,
         "두 대화가 함께 돌아야 해요"
     );
     assert!(
-        until(Duration::from_secs(20), || !moru.is_running(&a)
-            && !moru.is_running(&b))
+        until(Duration::from_secs(20), || !calcifer.is_running(&a)
+            && !calcifer.is_running(&b))
         .await
     );
     // 차례로 돌았다면 하나 도는 시간의 두 배쯤 걸린다. 동시에 돌면 1.6배 안에 끝난다
@@ -281,7 +285,14 @@ async fn concurrent_runs_in_different_folders() {
         start.elapsed()
     );
     for id in [&a, &b] {
-        let msgs = moru.store.lock().unwrap().get(id).unwrap().messages.clone();
+        let msgs = calcifer
+            .store
+            .lock()
+            .unwrap()
+            .get(id)
+            .unwrap()
+            .messages
+            .clone();
         assert!(
             msgs.iter().any(|m| m.body == "답이에요"),
             "{id} 답이 남아야 해요"
@@ -293,24 +304,31 @@ async fn concurrent_runs_in_different_folders() {
 /// 앱을 끝낼 때(#155): 일하던 대화가 멈추고 답이 남지 않아요.
 #[tokio::test(flavor = "multi_thread")]
 async fn shutdown_stops_running_conversations() {
-    let (moru, root, dirs) = setup("shutdown", &["가게"]);
-    let a = moru.create(&dirs[0]).unwrap();
-    moru.submit(ask(&a, "안녕"), None, None).unwrap();
-    assert!(until(Duration::from_secs(5), || moru.running() == 1).await);
+    let (calcifer, root, dirs) = setup("shutdown", &["가게"]);
+    let a = calcifer.create(&dirs[0]).unwrap();
+    calcifer.submit(ask(&a, "안녕"), None, None).unwrap();
+    assert!(until(Duration::from_secs(5), || calcifer.running() == 1).await);
     // 가짜 CLI 가 뜰 틈
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let m = Arc::clone(&moru);
+    let m = Arc::clone(&calcifer);
     let start = Instant::now();
     tokio::task::spawn_blocking(move || m.shutdown(Duration::from_secs(2)))
         .await
         .unwrap();
-    assert_eq!(moru.running(), 0, "멈춘 뒤에는 일하는 대화가 없어요");
+    assert_eq!(calcifer.running(), 0, "멈춘 뒤에는 일하는 대화가 없어요");
     assert!(
         start.elapsed() < Duration::from_millis(900),
         "가짜 CLI 가 1초 자기 전에 끝나요: {:?}",
         start.elapsed()
     );
-    let msgs = moru.store.lock().unwrap().get(&a).unwrap().messages.clone();
+    let msgs = calcifer
+        .store
+        .lock()
+        .unwrap()
+        .get(&a)
+        .unwrap()
+        .messages
+        .clone();
     assert!(
         !msgs.iter().any(|m| m.body == "답이에요"),
         "멈춘 대화에는 답이 남지 않아요"
@@ -321,9 +339,9 @@ async fn shutdown_stops_running_conversations() {
 #[tokio::test(flavor = "multi_thread")]
 async fn shutdown_kills_children_that_ignore_sigterm() {
     // 우두머리(가짜 CLI)는 SIGTERM 에 바로 끝나고 자식은 무시할 때도 묶음이 남지 않아야 한다(보안 리뷰 2회차 #155)
-    let (moru, root, dirs) = setup("shutdown-child", &["가게"]);
-    let a = moru.create(&dirs[0]).unwrap();
-    moru.submit(ask(&a, "버텨 줘"), None, None).unwrap();
+    let (calcifer, root, dirs) = setup("shutdown-child", &["가게"]);
+    let a = calcifer.create(&dirs[0]).unwrap();
+    calcifer.submit(ask(&a, "버텨 줘"), None, None).unwrap();
     let pid_file = dirs[0].join("버팀.pid");
     assert!(until(Duration::from_secs(5), || pid_file.exists()).await);
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -335,7 +353,7 @@ async fn shutdown_kills_children_that_ignore_sigterm() {
     // 안전: 신호 0 은 살아 있는지만 본다
     let alive = || unsafe { libc::kill(child, 0) } == 0;
     assert!(alive(), "자식이 떠 있어야 해요");
-    let m = Arc::clone(&moru);
+    let m = Arc::clone(&calcifer);
     tokio::task::spawn_blocking(move || m.shutdown(Duration::from_secs(2)))
         .await
         .unwrap();
@@ -348,11 +366,11 @@ async fn shutdown_kills_children_that_ignore_sigterm() {
 #[tokio::test(flavor = "multi_thread")]
 async fn resend_keeps_earlier_version_and_switches_back() {
     // 다시 보내면 앞 판(요청과 답)은 이전 판으로 남고, ‹ 1/2 › 로 다시 볼 수 있다(#129)
-    let (moru, root, dirs) = setup("resend", &["가게"]);
-    let id = moru.create(&dirs[0]).unwrap();
-    moru.submit(ask(&id, "안녕"), None, None).unwrap();
-    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
-    let first = moru
+    let (calcifer, root, dirs) = setup("resend", &["가게"]);
+    let id = calcifer.create(&dirs[0]).unwrap();
+    calcifer.submit(ask(&id, "안녕"), None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    let first = calcifer
         .store
         .lock()
         .unwrap()
@@ -363,19 +381,19 @@ async fn resend_keeps_earlier_version_and_switches_back() {
     assert!(first.len() >= 2, "요청과 답이 있어요");
     let mut again = ask(&id, "반가워");
     // 자리 글이 다르면 거절한다(판을 바꾼 뒤 낡은 자리로 보내지 않게)
-    again.rewind = Some(moru_core::run::Rewind {
+    again.rewind = Some(calcifer_core::run::Rewind {
         index: 0,
         body: Some("다른 글".into()),
     });
-    assert!(moru.submit(again.clone(), None, None).is_err());
-    assert!(!moru.is_running(&id), "거절하면 자리를 비워요");
-    again.rewind = Some(moru_core::run::Rewind {
+    assert!(calcifer.submit(again.clone(), None, None).is_err());
+    assert!(!calcifer.is_running(&id), "거절하면 자리를 비워요");
+    again.rewind = Some(calcifer_core::run::Rewind {
         index: 0,
         body: Some(first[0].body.clone()),
     });
-    moru.submit(again, None, None).unwrap();
-    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
-    let now = moru
+    calcifer.submit(again, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    let now = calcifer
         .store
         .lock()
         .unwrap()
@@ -389,8 +407,8 @@ async fn resend_keeps_earlier_version_and_switches_back() {
     assert_eq!(now[0].versions[0].mine.body, "안녕");
     assert_eq!(now[0].versions[0].after, first[1..].to_vec());
     // 앞 판으로 바꾸면 옛 요청과 옛 답이 보이고, 새 판은 이전 판으로 간다
-    moru.switch_version(&id, 0, 0).unwrap();
-    let back = moru
+    calcifer.switch_version(&id, 0, 0).unwrap();
+    let back = calcifer
         .store
         .lock()
         .unwrap()
@@ -403,30 +421,34 @@ async fn resend_keeps_earlier_version_and_switches_back() {
     assert_eq!((back[0].at, back[0].versions.len()), (0, 1));
     assert_eq!(back[0].versions[0].mine.body, "반가워");
     // 없는 판·요청이 아닌 자리는 거절하고 기록은 그대로
-    assert!(moru.switch_version(&id, 0, 5).is_err());
-    assert!(moru.switch_version(&id, 1, 0).is_err());
-    assert_eq!(moru.store.lock().unwrap().get(&id).unwrap().messages, back);
+    assert!(calcifer.switch_version(&id, 0, 5).is_err());
+    assert!(calcifer.switch_version(&id, 1, 0).is_err());
+    assert_eq!(
+        calcifer.store.lock().unwrap().get(&id).unwrap().messages,
+        back
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 
 /// 계획에 적은 파일도 따로 허락해야 지울 수 있고, 계획에 없던 파일은 지워도 되살린다(이슈 140)
 async fn tidy(name: &str, allow: bool) -> (PathBuf, PathBuf, Vec<String>) {
-    let (moru, root, dirs) = setup(name, &["가게"]);
+    let (calcifer, root, dirs) = setup(name, &["가게"]);
     let folder = dirs[0].clone();
     std::fs::write(folder.join("옛.txt"), "옛").unwrap();
     std::fs::write(folder.join("남길.txt"), "남김").unwrap();
-    let id = moru.create(&folder).unwrap();
-    moru.submit(ask(&id, "옛 파일을 정리해 줘"), None, None)
+    let id = calcifer.create(&folder).unwrap();
+    calcifer
+        .submit(ask(&id, "옛 파일을 정리해 줘"), None, None)
         .unwrap();
     assert!(
-        until(Duration::from_secs(20), || moru
+        until(Duration::from_secs(20), || calcifer
             .live(&id)
             .is_some_and(|l| l.status == Status::Waiting))
         .await
     );
-    assert!(moru.confirm(&id, true, allow, false));
-    assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
-    let notes = moru
+    assert!(calcifer.confirm(&id, true, allow, false));
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+    let notes = calcifer
         .store
         .lock()
         .unwrap()
@@ -476,15 +498,15 @@ async fn deleting_needs_its_own_approval() {
 /// 읽기만 폴더에서는 바꾸자는 답이 와도 확인을 묻지 않고 까닭만 알린다(이슈 140)
 #[tokio::test(flavor = "multi_thread")]
 async fn locked_folder_never_asks_to_change() {
-    let (moru, root, dirs) = setup("locked", &["가게"]);
+    let (calcifer, root, dirs) = setup("locked", &["가게"]);
     let folder = &dirs[0];
-    let id = moru.create(folder).unwrap();
+    let id = calcifer.create(folder).unwrap();
     let mut a = ask(&id, "메뉴를 고쳐 줘");
     a.readonly = true;
     a.locked = true;
-    moru.submit(a, None, None).unwrap();
-    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
-    let last = moru
+    calcifer.submit(a, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    let last = calcifer
         .store
         .lock()
         .unwrap()
@@ -495,7 +517,7 @@ async fn locked_folder_never_asks_to_change() {
         .unwrap()
         .body
         .clone();
-    assert_eq!(last, moru_core::run::LOCKED_NOTE);
+    assert_eq!(last, calcifer_core::run::LOCKED_NOTE);
     untouched(folder);
     std::fs::remove_dir_all(&root).ok();
 }
@@ -503,15 +525,15 @@ async fn locked_folder_never_asks_to_change() {
 /// 믿고 맡기기면 확인을 묻지 않고 바로 바꾸고, 지울 파일이 있으면 그때는 묻는다(이슈 149)
 #[tokio::test(flavor = "multi_thread")]
 async fn trust_mode_skips_the_question_unless_deleting() {
-    let (moru, root, dirs) = setup("trust", &["가게"]);
+    let (calcifer, root, dirs) = setup("trust", &["가게"]);
     let folder = &dirs[0];
-    let id = moru.create(folder).unwrap();
+    let id = calcifer.create(folder).unwrap();
     let mut a = ask(&id, "메뉴를 고쳐 줘");
     a.trust = true;
-    moru.submit(a, None, None).unwrap();
-    assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
+    calcifer.submit(a, None, None).unwrap();
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
     assert!(folder.join("바뀜.txt").exists(), "묻지 않고 바꿨어요");
-    let notes: Vec<String> = moru
+    let notes: Vec<String> = calcifer
         .store
         .lock()
         .unwrap()
@@ -521,42 +543,42 @@ async fn trust_mode_skips_the_question_unless_deleting() {
         .iter()
         .map(|m| m.body.clone())
         .collect();
-    assert!(notes.iter().any(|n| n == moru_core::run::TRUST_NOTE));
+    assert!(notes.iter().any(|n| n == calcifer_core::run::TRUST_NOTE));
 
     std::fs::write(folder.join("옛.txt"), "옛").unwrap();
     let mut a = ask(&id, "옛 파일을 정리해 줘");
     a.trust = true;
-    moru.submit(a, None, None).unwrap();
+    calcifer.submit(a, None, None).unwrap();
     assert!(
-        until(Duration::from_secs(20), || moru
+        until(Duration::from_secs(20), || calcifer
             .live(&id)
             .is_some_and(|l| l.status == Status::Waiting))
         .await,
         "지울 파일이 있으면 물어요"
     );
-    assert!(moru.confirm(&id, false, false, false));
-    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+    assert!(calcifer.confirm(&id, false, false, false));
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
 
     // 이슈 150: 돌릴 명령이 있어도 믿고 맡기기는 묻는다(명령 실행 동의는 따로)
     let mut a = ask(&id, "명령시험 페이지 만들어 줘");
     a.trust = true;
-    moru.submit(a, None, None).unwrap();
+    calcifer.submit(a, None, None).unwrap();
     assert!(
-        until(Duration::from_secs(20), || moru
+        until(Duration::from_secs(20), || calcifer
             .live(&id)
             .is_some_and(|l| l.status == Status::Waiting))
         .await,
         "명령이 있으면 물어요"
     );
-    assert!(moru.confirm(&id, false, false, false));
-    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+    assert!(calcifer.confirm(&id, false, false, false));
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
     std::fs::remove_dir_all(&root).ok();
 }
 
 /// 이슈 124: 로그인 명령의 주소·코드 질문을 화면에 알리고, 붙여 넣은 코드를 넘겨 성공을 받는다(실계정 없이 가짜 claude).
 #[tokio::test(flavor = "multi_thread")]
 async fn login_reports_url_asks_again_on_wrong_code_and_succeeds() {
-    use moru_core::install::{LoginCtl, LoginEvent, login};
+    use calcifer_core::install::{LoginCtl, LoginEvent, login};
     fake_path();
     let seen = Arc::new(std::sync::Mutex::new(Vec::<LoginEvent>::new()));
     let (tx, rx) = tokio::sync::mpsc::channel(4);
@@ -591,7 +613,7 @@ async fn login_reports_url_asks_again_on_wrong_code_and_succeeds() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn login_can_be_cancelled() {
-    use moru_core::install::{LoginCtl, LoginEvent, login};
+    use calcifer_core::install::{LoginCtl, LoginEvent, login};
     fake_path();
     let (tx, rx) = tokio::sync::mpsc::channel(4);
     let tx2 = tx.clone();
@@ -609,20 +631,21 @@ async fn login_can_be_cancelled() {
 #[tokio::test(flavor = "multi_thread")]
 async fn commands_need_their_own_approval() {
     for allow in [true, false] {
-        let (moru, root, dirs) = setup(if allow { "run-yes" } else { "run-no" }, &["가게"]);
+        let (calcifer, root, dirs) = setup(if allow { "run-yes" } else { "run-no" }, &["가게"]);
         let folder = dirs[0].clone();
-        let id = moru.create(&folder).unwrap();
-        moru.submit(ask(&id, "명령시험 페이지 만들어 줘"), None, None)
+        let id = calcifer.create(&folder).unwrap();
+        calcifer
+            .submit(ask(&id, "명령시험 페이지 만들어 줘"), None, None)
             .unwrap();
         assert!(
-            until(Duration::from_secs(20), || moru
+            until(Duration::from_secs(20), || calcifer
                 .live(&id)
                 .is_some_and(|l| l.status == Status::Waiting))
             .await
         );
-        assert!(moru.confirm(&id, true, false, allow));
-        assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
-        let notes: Vec<String> = moru
+        assert!(calcifer.confirm(&id, true, false, allow));
+        assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+        let notes: Vec<String> = calcifer
             .store
             .lock()
             .unwrap()

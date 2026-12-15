@@ -429,6 +429,54 @@ export const scenes = [
       }),
     ),
   })),
+  // README 캡처(#183): 설정 › 기억 · 도구 연결 · 스킬·에이전트(가짜 자료)
+  ...[
+    ["설정-기억", "기억", {
+      memory_get: {
+        on: true,
+        notice: "",
+        items: [
+          { text: "설명은 짧게, 비유를 하나 섞어서", at: "2026-12-14T10:00:00+09:00", by: "ai" },
+          { text: "표는 줄글보다 표로 보여 주기", at: "2026-12-15T09:30:00+09:00", by: "me" },
+        ],
+      },
+    }],
+    ["설정-도구연결", "도구 연결", {
+      links_get: [
+        {
+          name: "notion", kind: "Notion", summary: "노션 페이지를 읽고 써요", enabled: true, source: "붙여 넣은 설정", transport: "stdio",
+          tools: [
+            { name: "search", description: "페이지 찾기", read_only: true },
+            { name: "fetch", description: "페이지 읽기", read_only: true },
+            { name: "create-pages", description: "새 페이지 만들기", read_only: false },
+          ],
+          read_tools: ["search", "fetch"], missing: [], values: ["ntn_••••"], unusual: false, needs_ok: false, program: "npx",
+        },
+        {
+          name: "drive", kind: "Google Drive", summary: "드라이브 파일을 찾고 읽어요", enabled: true, source: "붙여 넣은 설정", transport: "http",
+          tools: [], read_tools: [], missing: [{ place: "header", key: "Authorization", label: "열쇠", path: false }], values: [], unusual: false, needs_ok: false, program: "",
+        },
+      ],
+    }],
+    ["설정-스킬", "스킬·에이전트", {
+      ext_list: {
+        unread: [],
+        items: [
+          { kind: "스킬", name: "menu-price", description: "메뉴판 가격을 원 단위로 맞추고 표로 정리할 때 써요", path: "/Users/me/.claude/skills/menu-price/SKILL.md", scope: "모든 폴더", on: true, problems: [], linked: false },
+          { kind: "스킬", name: "weekly-report", description: "", path: "/Users/me/.claude/skills/weekly-report/SKILL.md", scope: "모든 폴더", on: true, problems: ["언제 쓰는지 알려 주는 설명이 없어 AI 가 잘 꺼내 쓰지 못해요"], linked: false },
+          { kind: "에이전트", name: "proofreader", description: "손님에게 보내는 글의 맞춤법과 말투를 살펴요", path: "/Users/me/카페/.claude/agents/proofreader.md", scope: "이 폴더", on: true, problems: [], linked: false },
+        ],
+      },
+    }],
+  ].map(([name, label, mocks]) => ({
+    name,
+    prefs: { theme: "light", tabs: ["settings"] },
+    mocks,
+    act: async (page) => {
+      await page.getByRole("button", { name: label, exact: true }).click();
+      await page.waitForTimeout(300);
+    },
+  })),
   // 웹 검색 켜기·끄기(#127): 설정 › 일반 아래쪽
   {
     name: "설정-웹검색",

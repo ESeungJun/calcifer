@@ -4,8 +4,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-use moru_core::store::{Prefs, Store};
-use moru_core::update;
+use calcifer_core::store::{Prefs, Store};
+use calcifer_core::update;
 use serde_json::Value;
 
 fn fixture(name: &str) -> PathBuf {

@@ -666,7 +666,7 @@ mod tests {
     }
 
     /// 실제 GitHub 으로 올리기 → 검토 요청 만들기 → 신호등 → 합치기 → 받기(이슈 154).
-    /// 빈 저장소 주소를 CALCIFER_LIVE_URL 로 주고 `cargo test -p moru-core live_github -- --ignored` 로 돌린다.
+    /// 빈 저장소 주소를 CALCIFER_LIVE_URL 로 주고 `cargo test -p calcifer-core live_github -- --ignored` 로 돌린다.
     #[test]
     #[ignore]
     fn live_github_flow() {

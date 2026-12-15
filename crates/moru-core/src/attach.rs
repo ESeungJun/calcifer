@@ -403,7 +403,7 @@ mod tests {
     #[test]
     fn paths_like_1x() {
         let base = Path::new("/x");
-        assert_eq!(folder(base), base.join("Moru/attachments"));
-        assert_eq!(crate::memory::path(base), base.join("Moru/memory.json"));
+        assert_eq!(folder(base), base.join("Calcifer/attachments"));
+        assert_eq!(crate::memory::path(base), base.join("Calcifer/memory.json"));
     }
 }

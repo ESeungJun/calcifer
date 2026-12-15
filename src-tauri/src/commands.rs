@@ -2,7 +2,7 @@
 //! 경로를 받는 명령은 그 대화 폴더·첨부 보관 폴더 안인지 엔진 함수로 확인한다(신뢰 경계).
 
 use moru_core::engine::{self, Readiness, ServiceId};
-use moru_core::run::{Ask, Event, Live, MINE, Moru, Sink, Status};
+use moru_core::run::{Ask, Calcifer, Event, Live, MINE, Sink, Status};
 use moru_core::{files, gitview, view};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-pub type Core = Arc<Moru>;
+pub type Core = Arc<Calcifer>;
 
 /// 엔진 알림을 화면 이벤트("run")로.
 pub struct AppSink(pub AppHandle);
@@ -71,7 +71,7 @@ pub fn list(core: State<Core>) -> Vec<Row> {
 }
 
 /// list 명령 본문. 화면 밖 캡처용 장면 만들기(scene.rs)도 같은 함수를 쓴다.
-pub(crate) fn rows(core: &Moru) -> Vec<Row> {
+pub(crate) fn rows(core: &Calcifer) -> Vec<Row> {
     let st = core.store.lock().unwrap();
     st.sessions
         .iter()
@@ -114,7 +114,7 @@ pub fn conversation(core: State<Core>, id: String) -> Result<Conversation, Strin
 }
 
 /// conversation 명령 본문(scene.rs 도 씀).
-pub(crate) fn chat(core: &Moru, id: &str) -> Result<Conversation, String> {
+pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
     let (s, live) = {
         let st = core.store.lock().unwrap();
         let s = st.get(id).cloned().ok_or("대화를 찾지 못했어요.")?;
@@ -167,7 +167,7 @@ pub async fn pick_folder(app: AppHandle) -> Option<String> {
         .map(|p| p.display().to_string())
 }
 
-/// 문서/Moru/<이름> 에 새 폴더를 만든다. 같은 이름이 있으면 뒤에 번호.
+/// 문서/Calcifer/<이름> 에 새 폴더를 만든다. 같은 이름이 있으면 뒤에 번호.
 #[tauri::command]
 pub fn make_folder(name: String) -> Result<String, String> {
     let home = std::env::home_dir().ok_or("홈 폴더를 찾지 못했어요.")?;
@@ -186,7 +186,7 @@ pub fn make_folder(name: String) -> Result<String, String> {
     } else {
         clean
     };
-    let root = home.join("Documents").join("Moru");
+    let root = home.join("Documents").join("Calcifer");
     let mut target = root.join(&clean);
     let mut n = 2;
     while target.exists() {

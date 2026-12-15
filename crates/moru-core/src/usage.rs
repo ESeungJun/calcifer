@@ -1,4 +1,4 @@
-//! Moru 로 쓴 양(#97). 단계마다 CLI 결과의 토큰·추정 비용을 날짜별로 usage.json 에 쌓는다.
+//! Calcifer 로 쓴 양(#97). 단계마다 CLI 결과의 토큰·추정 비용을 날짜별로 usage.json 에 쌓는다.
 //! 요금제 한도(5시간·주간 %)는 CLI 가 단계 중에 알려 주는 값(Claude Code `rate_limit_event`,
 //! Codex `rate_limits`)을 limits.json 에 마지막 값으로 남긴다. 열쇠·토큰은 읽지 않는다(설계서 「사용량」).
 

@@ -231,7 +231,7 @@
         </div>
         <label class="opt check">
           <input type="checkbox" bind:checked={readonly} /> <b>읽기만 하기</b>
-          <span class="sub">AI 가 파일을 바꾸지 않고 답만 해요. AI 가 바꾸자고 해도 Moru 가 막아요.</span>
+          <span class="sub">AI 가 파일을 바꾸지 않고 답만 해요. AI 가 바꾸자고 해도 Calcifer 가 막아요.</span>
         </label>
         <fieldset class="field" disabled={!memoryOn}>
           <legend><b>기억 범위</b></legend>

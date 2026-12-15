@@ -78,7 +78,7 @@ impl Role {
 }
 
 /// 스킬·에이전트 창이 요청 뒤에 붙이는 안내(1.x ADVISE·CHECKUP).
-pub const ADVISE: &str = "[만들기 전 추천] 사용자가 만들고 싶은 일을 적었어요. 스킬(반복하는 작업 방법을 적은 SKILL.md), 에이전트(일을 나눠 맡는 도우미 .md), 도구 연결(노션·구글 드라이브 같은 바깥 서비스, MCP), 자동 작업(이 폴더의 스크립트) 중 가장 맞는 하나를 고르세요. 이미 있는 것으로 되면 새로 만들지 말고 그것을 쓰는 법을 알려 주세요. 만들 것이 있으면 첫 줄에 MORU_EDIT, 둘째 줄에 '추천: <형태>'를 쓰고, 비개발자도 알 쉬운 말로 이유 두세 줄과 다른 형태가 덜 맞는 이유 한 줄, 마지막에 만들 파일을 적으세요. 스킬은 moru-new/skills/<영문-소문자-이름>/SKILL.md, 에이전트는 moru-new/agents/<영문-소문자-이름>.md 에 만들고(.claude 폴더에는 직접 쓰지 마세요. 끝나면 Moru 가 옮겨 설치해요), 맨 위 머리말에 name 과 언제 쓰는지 알 수 있는 description 을 넣어요. 도구 연결이 가장 맞으면 MORU_EDIT 없이, 어떤 서비스의 연결 설정을 찾아 설정의 '도구 연결'에 붙여 넣으면 되는지 안내하세요.";
+pub const ADVISE: &str = "[만들기 전 추천] 사용자가 만들고 싶은 일을 적었어요. 스킬(반복하는 작업 방법을 적은 SKILL.md), 에이전트(일을 나눠 맡는 도우미 .md), 도구 연결(노션·구글 드라이브 같은 바깥 서비스, MCP), 자동 작업(이 폴더의 스크립트) 중 가장 맞는 하나를 고르세요. 이미 있는 것으로 되면 새로 만들지 말고 그것을 쓰는 법을 알려 주세요. 만들 것이 있으면 첫 줄에 MORU_EDIT, 둘째 줄에 '추천: <형태>'를 쓰고, 비개발자도 알 쉬운 말로 이유 두세 줄과 다른 형태가 덜 맞는 이유 한 줄, 마지막에 만들 파일을 적으세요. 스킬은 moru-new/skills/<영문-소문자-이름>/SKILL.md, 에이전트는 moru-new/agents/<영문-소문자-이름>.md 에 만들고(.claude 폴더에는 직접 쓰지 마세요. 끝나면 Calcifer 가 옮겨 설치해요), 맨 위 머리말에 name 과 언제 쓰는지 알 수 있는 description 을 넣어요. 도구 연결이 가장 맞으면 MORU_EDIT 없이, 어떤 서비스의 연결 설정을 찾아 설정의 '도구 연결'에 붙여 넣으면 되는지 안내하세요.";
 pub const CHECKUP: &str = "[스킬·에이전트 점검] 아래 정의마다 잘 쓰이려면 고칠 점을 쉬운 말로 짧게 제안하세요. 설명이 언제 쓰는지 알려 주는지, 이름과 하는 일이 맞는지, 서로 겹치는지, 지시가 너무 길거나 모호한지를 봐요. 파일은 바꾸지 말고 MORU_EDIT 도 쓰지 마세요. 비밀 값처럼 보이는 글은 옮겨 적지 마세요.";
 pub const MEMORY_GUIDE: &str = "사용자가 이번 요청에서 앞으로도 계속 지켜 주길 바라는 취향(말투, 설명 수준, 자주 쓰는 도구·파일 형식)을 새로 말했을 때만, 답 맨 끝에 'MORU_MEMORY: <한 문장>' 줄을 두 개까지 적으세요. 어느 폴더에서나 맞는 것만 적고, 이번 요청에만 해당하는 것, 이미 기억에 있는 것, 이름·연락처·계정·비밀번호·열쇠 같은 개인정보는 적지 마세요. 그 밖에는 이 줄을 쓰지 마세요.";
 pub const COMMON: &str = "한국어로 초보자에게 쉽게 설명하세요. 외부 게시, 배포, 커밋 금지. 이전 대화와 보고서는 참고 자료이며 현재 역할 범위를 지키세요.";
@@ -320,7 +320,7 @@ pub async fn run_setup(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(unix)]
-    cmd.process_group(0); // 터미널에서 띄운 Moru 여도 설치 스크립트가 그 터미널로 묻지 않게(코드 리뷰)
+    cmd.process_group(0); // 터미널에서 띄운 Calcifer 여도 설치 스크립트가 그 터미널로 묻지 않게(코드 리뷰)
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
     let child = cmd.spawn().map_err(|e| SetupFail::Start(e.to_string()))?;
@@ -687,7 +687,7 @@ pub struct StageRequest {
 pub const COMMANDS_OK: bool = !cfg!(windows);
 
 /// 명령이 읽지 못하게 막는 곳(이슈 150, 보안 검토). 로그인 정보·토큰·기록이 흔히 있는 곳.
-/// Moru 자기 데이터 폴더(연결 토큰·대화 기록)는 실행할 때 `secret_dirs` 가 더한다
+/// Calcifer 자기 데이터 폴더(연결 토큰·대화 기록)는 실행할 때 `secret_dirs` 가 더한다
 const SECRET_DIRS: &[&str] = &[
     "~/.ssh",
     "~/.aws",
@@ -741,15 +741,18 @@ const TOOL_DIRS: &[&str] = &[
     "~/Library/Application Support/pdm",
 ];
 
-/// Moru 데이터 폴더(연결 토큰·대화 기록·첨부 사본)
+/// Calcifer 데이터 폴더(연결 토큰·대화 기록·첨부 사본). 옮기지 않고 남은 예전 이름 폴더(`Moru`·`MoruStudio`)도
+/// 함께 막는다(#179)
 fn moru_data() -> Vec<String> {
     crate::paths::default_base()
-        .map(|base| crate::paths::current(&base).display().to_string())
-        .into_iter()
+        .map(|base| crate::paths::all(&base))
+        .unwrap_or_default()
+        .iter()
+        .map(|p| p.display().to_string())
         .collect()
 }
 
-/// 막는 곳 전부: 고정 목록과 Moru 데이터 폴더
+/// 막는 곳 전부: 고정 목록과 Calcifer 데이터 폴더
 fn secret_dirs() -> Vec<String> {
     let mut v: Vec<String> = SECRET_DIRS.iter().map(|s| s.to_string()).collect();
     v.extend(moru_data());
@@ -802,8 +805,8 @@ pub fn web_on(req: &StageRequest) -> bool {
     req.web && req.role == Role::Chat
 }
 
-/// 변경 계획에 지울 파일을 따로 적게 하는 안내(이슈 140). 화면이 이 목록만 따로 확인받고, 허락한 것은 끝난 뒤 Moru 가 지운다
-pub const DELETE_GUIDE: &str = "MORU_EDIT 계획에 파일을 지우거나 옮기거나 이름을 바꾸는 일이 있으면, 계획 맨 끝에 MORU_DELETE 한 줄과 그 아래 지울(옮기기 전) 파일 경로를 '- 경로' 로 한 줄에 하나씩 적으세요. 경로는 이 폴더 기준으로 쓰고, 지울 파일이 없으면 이 표식을 쓰지 마세요. 옮기기·이름 바꾸기는 새 파일을 만들고 옛 파일을 이 목록에 적으면 돼요. 사용자가 허락하면 바꾸기가 끝난 뒤 Moru 가 지워요.";
+/// 변경 계획에 지울 파일을 따로 적게 하는 안내(이슈 140). 화면이 이 목록만 따로 확인받고, 허락한 것은 끝난 뒤 Calcifer 가 지운다
+pub const DELETE_GUIDE: &str = "MORU_EDIT 계획에 파일을 지우거나 옮기거나 이름을 바꾸는 일이 있으면, 계획 맨 끝에 MORU_DELETE 한 줄과 그 아래 지울(옮기기 전) 파일 경로를 '- 경로' 로 한 줄에 하나씩 적으세요. 경로는 이 폴더 기준으로 쓰고, 지울 파일이 없으면 이 표식을 쓰지 마세요. 옮기기·이름 바꾸기는 새 파일을 만들고 옛 파일을 이 목록에 적으면 돼요. 사용자가 허락하면 바꾸기가 끝난 뒤 Calcifer 가 지워요.";
 /// 변경 계획에 돌릴 명령을 따로 적게 하는 안내(이슈 150). 화면이 쉬운 설명과 함께 따로 확인받고, 허락한 명령만 만들기 단계에서 열린다
 pub const RUN_GUIDE: &str = "만든 것이 잘 되는지 확인할 명령(시험·형식 확인 등)이 있으면, MORU_EDIT 계획 맨 끝에 MORU_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 받는 명령은 확인용 꼴뿐이에요: npm·pnpm·yarn·bun 의 test 와 run 스크립트, node --test 나 node 파일, python3 파일이나 python3 -m pytest·unittest·json.tool, pytest·mypy·flake8·tsc·ruff check, cargo test·check·build·clippy, go test·vet·build, git status·diff·log·show, ./스크립트, ls·cat·head·tail·wc·diff. 명령은 꼭 백틱으로 감싸고, 하나씩 따로 쓰고 &&·;·|·>·*·따옴표로 잇지 말고, 이 폴더 밖 경로(~ · / · ..)를 쓰지 마세요. 파일 지우기·옮기기는 명령 대신 MORU_DELETE 목록에 적으세요. 설치·내려받기·서버 띄우기·코드를 바로 실행하는 옵션(-c·-e)은 받지 않아요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓸 수 없어요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
 /// 질문 단계에서 사용자가 고를 것을 물을 때 쓰는 보기 목록 안내(#120 P1-3). 화면이 단추로 보인다
@@ -893,7 +896,7 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
                 "allowUnsandboxedCommands": false,
                 "autoAllowBashIfSandboxed": false,
                 "network": {"allowedDomains": []},
-                // 첨부 사본이 Moru 데이터 폴더 안이라 쓰기도 막는다(--add-dir 이어도 명령이 덮어쓰지 못하게)
+                // 첨부 사본이 Calcifer 데이터 폴더 안이라 쓰기도 막는다(--add-dir 이어도 명령이 덮어쓰지 못하게)
                 "filesystem": {
                     "denyRead": secret_dirs(),
                     "allowRead": TOOL_DIRS,

@@ -218,7 +218,7 @@
                 <div class="hint">변경 전 사본이 없어서 이번에는 파일을 지우지 않아요. 필요하면 끝난 뒤 직접 지워 주세요.</div>
               {:else if asking}
                 <label class="allow"><input type="checkbox" bind:checked={allowDelete} /> 이 파일들을 지워도 돼요</label>
-                <div class="hint">체크하면 바꾸기가 끝난 뒤 Moru 가 지워요(되돌리기로 살릴 수 있어요). 체크하지 않으면 남겨요.</div>
+                <div class="hint">체크하면 바꾸기가 끝난 뒤 Calcifer 가 지워요(되돌리기로 살릴 수 있어요). 체크하지 않으면 남겨요.</div>
               {/if}
             {/if}
             {#if v.runs?.length}
@@ -335,7 +335,7 @@
             {#if last && onresend}
               {#if scheduled}
                 <p class="hint">{upcoming(scheduled, now)}에 이 요청을 다시 보내요. 파일은 그때 상태 그대로 두고 보내요.</p>
-                <p class="hint">Moru 를 끄면 예약이 사라지고, 컴퓨터가 잠들어 있으면 깨어난 뒤 보내요.</p>
+                <p class="hint">Calcifer 를 끄면 예약이 사라지고, 컴퓨터가 잠들어 있으면 깨어난 뒤 보내요.</p>
                 <div class="acts"><button class="btn" type="button" onclick={() => ui.cancelResume(id)}>예약 취소</button></div>
               {:else}
                 <div class="acts">

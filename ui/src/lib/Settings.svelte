@@ -15,7 +15,7 @@
   const title = $derived(SETTINGS_PAGES.find(([k]) => k === ui.settingsPage)?.[1] ?? "설정");
   const LEAD: Record<string, string> = {
     general: "AI 서비스 연결 상태와 새 요청의 기본값을 정해요.",
-    screen: "Moru 의 모양을 정해요.",
+    screen: "Calcifer 의 모양을 정해요.",
     usage: "서비스별 요금제 사용량이에요. AI 가 답할 때 함께 알려 주는 값이에요.",
     memory: "답의 말투·형식을 맞추려고 기억하는 취향이에요. 개인정보·비밀값은 기억하지 않고, 이 컴퓨터에만 저장돼요.",
     links: "노션·구글 드라이브 같은 바깥 서비스를 AI 가 쓰게 연결해요. 열쇠 값은 이 컴퓨터에만 저장되고 화면에는 가려서 보여요.",
@@ -215,7 +215,7 @@
 
     {#if ui.settingsPage === "general"}
       <div class="sec">
-        <div class="st"><h3>AI 서비스</h3><p>Moru 는 이 컴퓨터에 설치한 AI 프로그램으로 일해요.</p></div>
+        <div class="st"><h3>AI 서비스</h3><p>Calcifer 는 이 컴퓨터에 설치한 AI 프로그램으로 일해요.</p></div>
         <button class="btn" type="button" onclick={recheck}><Icon name="refresh" />다시 확인</button>
       </div>
       <div class="card">
@@ -493,7 +493,7 @@
         <div class="r">
           <span class="ibox"><Icon name="about" size={18} /></span>
           <div class="txt">
-            <div class="name">Moru {ui.version}{#if !ui.update}<span class="pill ok"><Icon name="check" size={12} />최신</span>{/if}</div>
+            <div class="name">Calcifer {ui.version}{#if !ui.update}<span class="pill ok"><Icon name="check" size={12} />최신</span>{/if}</div>
             <div class="sub">{ui.update ? `새 버전 ${ui.update.version} 이 나왔어요.` : "새 버전은 하루에 한 번 확인해요."}</div>
           </div>
           {#if ui.update}
@@ -507,7 +507,7 @@
           <div class="txt"><div class="name">기록 폴더</div><div class="sub">대화 기록·기억·연결 설정은 이 컴퓨터의 이 폴더에만 저장돼요.</div><code class="mono">{dataDir ?? ""}</code></div>
         </div>
       </div>
-      <div class="sec"><div class="st"><h3>Moru 가 일하는 순서</h3></div></div>
+      <div class="sec"><div class="st"><h3>Calcifer 가 일하는 순서</h3></div></div>
       <ol class="card steps">
         {#each WORKFLOW as [head, text], i}
           <li class="r"><span class="no" aria-hidden="true">{i + 1}</span><div class="txt"><div class="name">{head}</div><div class="sub">{text}</div></div></li>

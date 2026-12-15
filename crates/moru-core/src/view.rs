@@ -740,13 +740,13 @@ mod tests {
         assert!(touches(&format!("head -5 {};", p(&memo)), &memo));
         // 띄어쓰기를 역슬래시로 쓰거나 홈을 ~ 로 줄인 명령(맥 첨부 폴더는 Application Support 아래)
         let home = d.join("집");
-        let spaced = home.join("Library/Application Support/Moru/a1/메모.txt");
+        let spaced = home.join("Library/Application Support/Calcifer/a1/메모.txt");
         fs::create_dir_all(spaced.parent().unwrap()).unwrap();
         fs::write(&spaced, "x").unwrap();
         let esc = p(&spaced).replace(' ', "\\ ");
         assert!(touches_from(&format!("cat {esc}"), &spaced, Some(&home)));
         assert!(touches_from(
-            "cat ~/Library/Application\\ Support/Moru/a1/메모.txt",
+            "cat ~/Library/Application\\ Support/Calcifer/a1/메모.txt",
             &spaced,
             Some(&home)
         ));

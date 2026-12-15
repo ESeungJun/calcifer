@@ -571,7 +571,7 @@ pub struct Lock {
 
 #[derive(Debug)]
 pub enum LockError {
-    /// 다른 Moru 가 기록을 쓰고 있다(그 프로세스 번호).
+    /// 다른 Calcifer 가 기록을 쓰고 있다(그 프로세스 번호).
     Held(u32),
     Io(std::io::Error),
 }
@@ -600,7 +600,7 @@ impl Lock {
         let exe = std::env::current_exe()
             .ok()
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
-            .unwrap_or_else(|| "Moru".into());
+            .unwrap_or_else(|| "Calcifer".into());
         let host = hostname();
         for _ in 0..2 {
             match fs::OpenOptions::new()
@@ -742,14 +742,14 @@ mod tests {
         // 살아 있는 다른 프로세스(부모 셸 같은 pid 1)가 잡은 잠금
         fs::write(
             format!("{}.lock", db.display()),
-            format!("1\nMoru\n{}\n", hostname()),
+            format!("1\nCalcifer\n{}\n", hostname()),
         )
         .unwrap();
         assert!(matches!(Lock::acquire(&db), Err(LockError::Held(1))));
         // 죽은 프로세스의 잠금은 오래된 것으로 보고 가져온다
         fs::write(
             format!("{}.lock", db.display()),
-            format!("999999\nMoru\n{}\n", hostname()),
+            format!("999999\nCalcifer\n{}\n", hostname()),
         )
         .unwrap();
         let lock = Lock::acquire(&db).unwrap();

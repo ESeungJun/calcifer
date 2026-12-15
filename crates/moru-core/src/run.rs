@@ -1,6 +1,6 @@
 //! 대화별 실행. 설계서 「실행 구조」.
 //!
-//! - [`Moru`] 가 기록(sessions.json)·화면 설정·지금 도는 실행([`Run`])을 함께 쥔다.
+//! - [`Calcifer`] 가 기록(sessions.json)·화면 설정·지금 도는 실행([`Run`])을 함께 쥔다.
 //! - 보내기는 tokio 작업 하나를 띄우고 바로 돌아온다. 같은 대화에서 다시 보내기는 끝날 때까지 막는다.
 //! - 변경 확인은 대화 안 카드로 묻고 `oneshot` 을 기다린다. 앱을 끄면 "그대로 두기"로 끝난다.
 //! - 쓰는 단계와 되돌리기는 폴더 잠금([`FolderLocks`])을 잡는다. 다른 대화가 같은 폴더를 쓰면 기다린다.
@@ -232,7 +232,7 @@ impl FolderLocks {
 }
 
 /// 엔진 전체 상태. 앱은 이것 하나를 들고 명령에서 부른다.
-pub struct Moru {
+pub struct Calcifer {
     pub base: PathBuf,
     pub store: Mutex<Store>,
     pub prefs: Mutex<Prefs>,
@@ -344,11 +344,11 @@ pub struct StageLog {
     pub read: Option<Vec<String>>,
 }
 
-impl Moru {
-    pub fn new(base: PathBuf, sink: Box<dyn Sink>, rt: tokio::runtime::Handle) -> Moru {
+impl Calcifer {
+    pub fn new(base: PathBuf, sink: Box<dyn Sink>, rt: tokio::runtime::Handle) -> Calcifer {
         let store = Store::open(base.join("sessions.json"));
         let prefs = Prefs::open(base.join("ui.json"));
-        Moru {
+        Calcifer {
             base,
             store: Mutex::new(store),
             prefs: Mutex::new(prefs),
@@ -854,7 +854,7 @@ impl Moru {
             }
         };
         let (answer, notes) = (self.take_notes)(&answer);
-        let remembered = |me: &Moru| {
+        let remembered = |me: &Calcifer| {
             if ask.remember
                 && let Some(f) = &remember
             {
@@ -1084,12 +1084,12 @@ impl Moru {
         };
         let unchecked = pending.is_none() && !listed.is_empty() && !answer.delete;
         let allowed: Vec<String> = if answer.delete { listed } else { vec![] };
-        // 지우기는 AI 가 하지 않는다. 허락한 것은 끝난 뒤 Moru 가 지운다(어느 AI 든 같게, 코드 리뷰)
+        // 지우기는 AI 가 하지 않는다. 허락한 것은 끝난 뒤 Calcifer 가 지운다(어느 AI 든 같게, 코드 리뷰)
         let rule = if allowed.is_empty() {
             "파일을 지우거나 옮기거나 이름을 바꾸지 마세요.".to_string()
         } else {
             format!(
-                "파일을 지우거나 옮기거나 이름을 바꾸지 마세요. 사용자가 지워도 된다고 한 파일({})은 끝난 뒤 Moru 가 지워요.",
+                "파일을 지우거나 옮기거나 이름을 바꾸지 마세요. 사용자가 지워도 된다고 한 파일({})은 끝난 뒤 Calcifer 가 지워요.",
                 allowed.join(", ")
             )
         };
@@ -1128,7 +1128,7 @@ impl Moru {
                     Message::new(NOTE, format!("지운 파일을 확인하지 못했어요. ({e})")),
                 ),
             }
-            // 허락한 파일은 되살리기 뒤에 Moru 가 지운다(사본이 있어 되돌리기로 살릴 수 있다)
+            // 허락한 파일은 되살리기 뒤에 Calcifer 가 지운다(사본이 있어 되돌리기로 살릴 수 있다)
             if !allowed.is_empty() {
                 let f2 = folder.to_path_buf();
                 let keep = allowed.clone();
@@ -1253,7 +1253,7 @@ impl Moru {
                 }
             };
             self.push(&ask.id, Message::new(role.name(), text.clone()));
-            // 쓰는 단계가 남긴 문서 명세로 Moru 가 파일을 만든다(이슈 139). 중지했으면 만들지 않고 명세만 치운다
+            // 쓰는 단계가 남긴 문서 명세로 Calcifer 가 파일을 만든다(이슈 139). 중지했으면 만들지 않고 명세만 치운다
             if role.writes() {
                 let made = if stop.is_stopped() {
                     crate::office::clear_specs(folder);
@@ -1503,7 +1503,7 @@ pub fn unapproved(removed: &[String], allowed: &[String]) -> Vec<String> {
 pub const NO_COMMANDS_NOTE: &str =
     "이 컴퓨터에서는 명령을 안전하게 실행할 수 없어서 명령 없이 파일만 바꿔요.";
 
-impl Moru {
+impl Calcifer {
     /// 문서 만들기 안내(이슈 139). 도우미를 돌릴 수 있으면 명세 쓰는 법을(계획에는 만들 파일만), 아니면 대신 만들 것을 알린다
     fn make_guide(plan: bool) -> String {
         crate::office::make_guide(crate::office::python().is_some(), plan)
@@ -1569,7 +1569,7 @@ pub fn blocked_note(blocked: &[String]) -> String {
     )
 }
 
-/// 허락받은 지울 파일을 Moru 가 지운다(이슈 140). AI 는 지우지 않게 하고, 사본이 있을 때만 부른다.
+/// 허락받은 지울 파일을 Calcifer 가 지운다(이슈 140). AI 는 지우지 않게 하고, 사본이 있을 때만 부른다.
 /// `known` 은 사본에 든 파일이다. 그 안에 든 일반 파일로만 이루어진 경로만 지워서 되돌리기로 반드시 살릴 수 있게 한다
 /// (링크·사본에서 빠지는 폴더(.git 등)·UTF-8 이 아닌 이름이 섞이면 건너뜀, 보안 검토).
 /// 폴더 밖을 가리키는 경로(.. · 절대 경로 · 바깥으로 가는 링크)도 건너뛴다. 돌려주는 값: 지운 경로
@@ -1734,7 +1734,7 @@ mod tests {
         let b = base.join("다른");
         std::fs::create_dir_all(a.join("안")).unwrap();
         std::fs::create_dir_all(&b).unwrap();
-        let moru = Moru::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let moru = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
         let mark = moru.write_mark();
         assert!(!moru.wrote_since(&a, mark));
         moru.wrote(&b);
@@ -1760,7 +1760,7 @@ mod tests {
             .join(uuid::Uuid::new_v4().to_string());
         let folder = base.join("가게");
         std::fs::create_dir_all(&folder).unwrap();
-        let moru = Arc::new(Moru::new(
+        let moru = Arc::new(Calcifer::new(
             base.clone(),
             Box::new(Quiet),
             rt.handle().clone(),

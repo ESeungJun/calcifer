@@ -3,7 +3,7 @@
 //! 사용량을 조금 쓰고, 이 컴퓨터에 Claude Code 가 설치·로그인돼 있어야 한다.
 
 use moru_core::engine::ServiceId;
-use moru_core::run::{Ask, Event, Moru, Sink};
+use moru_core::run::{Ask, Calcifer, Event, Sink};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -24,7 +24,7 @@ async fn claude_answers_a_question_end_to_end() {
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("메뉴.txt"), "아메리카노 3000원\n라테 3500원\n").unwrap();
     let events = Arc::new(Mutex::new(vec![]));
-    let moru = Arc::new(Moru::new(
+    let moru = Arc::new(Calcifer::new(
         base.clone(),
         Box::new(Log(events.clone())),
         tokio::runtime::Handle::current(),
@@ -101,7 +101,7 @@ async fn claude_changes_files_after_confirm_and_reverts() {
     std::fs::create_dir_all(&base).unwrap();
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("메뉴.txt"), "아메리카노 3000원\n").unwrap();
-    let moru = Arc::new(Moru::new(
+    let moru = Arc::new(Calcifer::new(
         base.clone(),
         Box::new(Log(Arc::new(Mutex::new(vec![])))),
         tokio::runtime::Handle::current(),

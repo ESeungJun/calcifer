@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Moru",
+  "productName": "Calcifer",
   "version": "../package.json",
-  "identifier": "io.github.eseungjun.moru",
+  "identifier": "io.github.eseungjun.calcifer",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",

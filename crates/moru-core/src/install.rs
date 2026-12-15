@@ -400,7 +400,7 @@ pub async fn install(
     }
     if engine::executable(s.exe).is_none() {
         return Err(format!(
-            "설치는 끝났지만 {} 를 찾지 못했어요. Moru 를 다시 열어 주세요.",
+            "설치는 끝났지만 {} 를 찾지 못했어요. Calcifer 를 다시 열어 주세요.",
             s.name
         )
         .into());

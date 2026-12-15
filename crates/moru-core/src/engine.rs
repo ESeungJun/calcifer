@@ -780,6 +780,19 @@ fn moru_data() -> Vec<String> {
         .collect()
 }
 
+/// 미리보기 서버가 내주지 않는 곳(이슈 141): 명령이 못 읽는 곳과 같은 목록을 실제 경로로 펼친다.
+pub fn secret_paths() -> Vec<PathBuf> {
+    let home = std::env::home_dir();
+    secret_dirs()
+        .into_iter()
+        .filter_map(|d| match d.strip_prefix("~/") {
+            Some(rest) => home.as_ref().map(|h| h.join(rest)),
+            None => Some(PathBuf::from(d)),
+        })
+        .map(|p| p.canonicalize().unwrap_or(p))
+        .collect()
+}
+
 /// 막는 곳 전부: 고정 목록과 Calcifer 데이터 폴더
 fn secret_dirs() -> Vec<String> {
     let mut v: Vec<String> = SECRET_DIRS.iter().map(|s| s.to_string()).collect();

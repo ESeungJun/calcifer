@@ -774,3 +774,30 @@ test("검토 결과 카드의 '모두 고쳐 달라고 하기'는 고칠 것을 
   await fireEvent.click(screen.getByRole("button", { name: "모두 고쳐 달라고 하기" }));
   expect(picked[0]).toBe("검토에서 나온 고칠 것을 고쳐 줘.\n- 비밀번호를 글자로 저장해요\n- 오류 문구에 경로가 보여요");
 });
+
+test("만든 웹페이지는 미리보기 창으로 열고, 거기서 고른 곳은 입력칸에 넣기만 한다(이슈 141)", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  const page = { path: "/x/카페/index.html", name: "index.html", image: false, page: true, read: false, unreadable: false };
+  const summary = { ...view("summary", "새 파일 1개"), index: 1, head: "새 파일 1개", files: [page] };
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개 페이지", status: "idle" }];
+    if (cmd === "conversation") return chat("a", "소개 페이지", [view("mine", "가게 소개 페이지 만들어 줘"), summary]);
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "소개 페이지" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "index.html 미리보기" }));
+  expect(calls.filter((c) => c.cmd === "page_preview").map((c) => c.args)).toEqual([{ id: "a", path: "/x/카페/index.html" }]);
+  expect(calls.some((c) => c.cmd === "open_file"), "기본 브라우저로 바로 열지 않아요").toBe(false);
+
+  ui.onPick({ id: "a", text: "미리보기에서 고른 부분을 고쳐 줘.\n- 바꿀 것: 글자 크게" });
+  const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+  await waitFor(() => expect(box.value).toContain("- 바꿀 것: 글자 크게"));
+  expect(calls.some((c) => c.cmd === "send"), "보내기는 사용자가 해요").toBe(false);
+  // 두 번째로 고른 곳은 머리말 없이 항목만 붙는다(사용자 리뷰)
+  ui.onPick({ id: "a", text: "미리보기에서 고른 부분을 고쳐 줘.\n- 바꿀 것: 색 바꾸기" });
+  await waitFor(() => expect(box.value).toContain("- 바꿀 것: 색 바꾸기"));
+  expect(box.value.split("미리보기에서 고른 부분을 고쳐 줘.").length).toBe(2);
+});
+

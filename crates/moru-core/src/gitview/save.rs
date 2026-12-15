@@ -70,7 +70,70 @@ fn changed_count(exe: &Path, folder: &Path) -> Option<usize> {
         ],
         false,
     )?;
-    Some(raw.split(|b| *b == 0).filter(|p| p.len() > 3).count())
+    // 이름을 바꾼 파일을 하나로 센다(코드 리뷰)
+    Some(super::parse_status(&raw).len())
+}
+
+/// 작업 폴더를 range 의 상태로 바꾸기 전에: 기록에서 빼 둔(무시된) 파일·폴더가 덮이거나 지워지는지.
+/// git 은 무시된 파일을 버려도 되는 것으로 보고 말없이 덮는다. 그렇게 사라진 파일은 어디에도 남지 않는다(코드 리뷰).
+pub(super) fn ignored_guard(exe: &Path, folder: &Path, diff: &[&str]) -> Result<(), String> {
+    let ignored = run_git(
+        exe,
+        folder,
+        &[
+            "ls-files",
+            "-z",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+        ],
+        false,
+    )
+    .ok_or("지금 상태를 읽지 못했어요.")?;
+    let ignored: Vec<String> = ignored
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| String::from_utf8_lossy(p).trim_end_matches('/').to_string())
+        .collect();
+    if ignored.is_empty() {
+        return Ok(());
+    }
+    let mut args = vec![
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--name-only",
+        "-z",
+    ];
+    args.extend_from_slice(diff);
+    args.push("--");
+    let changed = run_git(exe, folder, &args, false).ok_or("바뀔 파일을 읽지 못했어요.")?;
+    let mut hit: Vec<String> = vec![];
+    for c in changed.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+        let c = String::from_utf8_lossy(c);
+        for ig in &ignored {
+            let overlap = c == ig.as_str()
+                || c.starts_with(&format!("{ig}/"))
+                || ig.starts_with(&format!("{c}/"));
+            if overlap && !hit.contains(ig) {
+                hit.push(ig.clone());
+            }
+        }
+    }
+    if hit.is_empty() {
+        return Ok(());
+    }
+    let names = hit.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
+    let more = if hit.len() > 3 {
+        format!(" 외 {}개", hit.len() - 3)
+    } else {
+        String::new()
+    };
+    Err(format!(
+        "기록에서 빼 둔 파일이 덮이거나 지워질 수 있어서 하지 않았어요: {names}{more}. 그 파일을 다른 곳에 옮겨 둔 뒤 다시 해 주세요."
+    ))
 }
 
 pub(super) fn clean(exe: &Path, folder: &Path) -> Result<(), String> {
@@ -142,14 +205,14 @@ pub fn tidy_message(message: &str, files: usize) -> String {
     }
 }
 
-/// 갈래 이름 다듬기와 검사. 띄어쓰기는 '-' 로 바꾸고, 글자·숫자·'-'·'_'·'/' 만 받는다.
+/// 새 갈래 이름 다듬기와 검사. 띄어쓰기는 '-' 로 바꾸고, 글자·숫자·'-'·'_'·'.'·'/' 만 받는다.
 pub fn tidy_name(name: &str) -> Result<String, String> {
     let n = name.split_whitespace().collect::<Vec<_>>().join("-");
     let bad = "갈래 이름은 글자·숫자·'-'·'_' 로 40자까지 써 주세요.";
     if n.is_empty() || n.chars().count() > NAME_LIMIT {
         return Err(bad.into());
     }
-    let chars_ok = n.chars().all(|c| c.is_alphanumeric() || "-_/".contains(c));
+    let chars_ok = n.chars().all(|c| c.is_alphanumeric() || "-_./".contains(c));
     let shape_ok = !n.starts_with(['-', '.', '/'])
         && !n.ends_with(['/', '.'])
         && !n.contains("..")
@@ -169,12 +232,16 @@ fn has_branch(exe: &Path, folder: &Path, name: &str) -> bool {
 }
 
 /// 이미 있는 갈래 이름인지 검사해 돌려준다(목록에서 고른 이름만 받는다).
+/// 도구·AI 가 만든 긴 이름이나 '.' 이 든 이름도 받는다. 글자·길이 제한은 새로 만들 때만 쓴다(코드 리뷰).
 fn existing(exe: &Path, folder: &Path, name: &str) -> Result<String, String> {
-    let n = tidy_name(name)?;
-    if n != name || !has_branch(exe, folder, &n) {
+    let shape = !name.is_empty() && !name.starts_with('-') && name.len() <= 250;
+    if !shape
+        || git_text(exe, folder, &["check-ref-format", "--branch", name]).as_deref() != Some(name)
+        || !has_branch(exe, folder, name)
+    {
         return Err("그 갈래를 찾지 못했어요. 다시 불러온 뒤 골라 주세요.".into());
     }
-    Ok(n)
+    Ok(name.to_string())
 }
 
 /// 기록 시작: 저장소를 만들고 지금 파일을 첫 기록으로 남긴다.
@@ -196,6 +263,14 @@ pub fn start(folder: &Path) -> Result<String, String> {
         return Err("기록을 시작하지 못했어요.".into());
     }
     let _ = wgit(&exe, &real, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+    // 비밀 값·설치 폴더는 이 폴더의 .gitignore 와 상관없이 늘 뺀다(.gitignore 가 이미 있어도, 코드 리뷰)
+    let exclude = real.join(".git").join("info").join("exclude");
+    let _ = std::fs::create_dir_all(real.join(".git").join("info"));
+    let old = std::fs::read_to_string(&exclude).unwrap_or_default();
+    if std::fs::write(&exclude, format!("{old}\n{DEFAULT_IGNORE}")).is_err() {
+        let _ = std::fs::remove_dir_all(&dot_git);
+        return Err("기록을 시작하지 못했어요.".into());
+    }
     let ignore = real.join(".gitignore");
     let made_ignore = !ignore.exists() && std::fs::write(&ignore, DEFAULT_IGNORE).is_ok();
     // 지금 만든 것만 치운다(실패하거나 너무 넓을 때)
@@ -294,10 +369,16 @@ pub fn restore(folder: &Path, hash: &str) -> Result<String, String> {
         git_text(&exe, folder, &["log", "-1", "--format=%s", &full, "--"]).unwrap_or_default();
     let subject: String = subject.chars().take(60).collect();
     let short_hash: String = full.chars().take(7).collect();
+    ignored_guard(&exe, folder, &["HEAD", &full])?;
     // 작업 폴더와 기록 준비 칸을 그 기록 그대로 바꾼다. 그 기록에 없는 파일은 지운다(기록에 남은 파일만)
     if !ok(&exe, folder, &["read-tree", "--reset", "-u", &full]) {
-        let _ = wgit(&exe, folder, &["read-tree", "--reset", "-u", "HEAD"]);
-        return Err("그때 상태로 바꾸지 못했어요. 아무것도 바꾸지 않았어요.".into());
+        return Err(
+            if ok(&exe, folder, &["read-tree", "--reset", "-u", "HEAD"]) {
+                "그때 상태로 바꾸지 못했어요. 아무것도 바꾸지 않았어요.".into()
+            } else {
+                "그때 상태로 바꾸다 멈췄어요. 폴더 일부가 바뀌었을 수 있어요. 저장 기록 칸을 다시 불러와 확인해 주세요.".to_string()
+            },
+        );
     }
     let msg = format!("돌아가기: {short_hash} ({subject}) 상태로");
     if !commit(&exe, folder, &msg, false) {
@@ -339,6 +420,8 @@ pub fn switch(folder: &Path, name: &str) -> Result<String, String> {
         return Err("이미 그 갈래예요.".into());
     }
     clean(&exe, folder)?;
+    let target = format!("refs/heads/{n}");
+    ignored_guard(&exe, folder, &["HEAD", &target])?;
     if !ok(&exe, folder, &["checkout", "-q", &n, "--"]) {
         return Err("갈래를 바꾸지 못했어요.".into());
     }
@@ -365,6 +448,8 @@ pub fn merge(folder: &Path, name: &str) -> Result<String, String> {
     }
     let msg = format!("'{n}' 시도를 합침");
     let target = format!("refs/heads/{n}");
+    let both = format!("HEAD...{target}");
+    ignored_guard(&exe, folder, &[&both])?;
     let mut args = who(&exe, folder);
     args.extend(
         [
@@ -381,7 +466,13 @@ pub fn merge(folder: &Path, name: &str) -> Result<String, String> {
     );
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     if !ok(&exe, folder, &refs) {
+        // 부딪혀서 멈췄는지(MERGE_HEAD 가 남음), 다른 이유(시간 초과·잠금)인지 나눠 알린다(코드 리뷰)
+        let conflict =
+            git_text(&exe, folder, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_some();
         let _ = wgit(&exe, folder, &["merge", "--abort"]);
+        if !conflict {
+            return Err("합치지 못하고 멈췄어요. 저장 기록 칸을 다시 불러와 확인해 주세요.".into());
+        }
         return Err(format!(
             "두 갈래가 같은 곳을 서로 다르게 바꿔서 합치지 못했어요. 아무것도 바꾸지 않았어요. AI 에게 \"'{n}' 갈래를 '{into}' 에 합쳐 줘\"라고 하면 하나씩 맞춰 줘요."
         ));
@@ -531,6 +622,41 @@ mod tests {
         );
         drop(&d, "새-메뉴").unwrap();
         assert!(switch(&d, "없는갈래").is_err());
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn ignored_files_are_never_overwritten_and_tool_branches_work() {
+        if git_exe().is_none() {
+            return;
+        }
+        let d = temp("ignored");
+        // .gitignore 가 이미 있어도 .env 는 빠진다
+        write(&d, ".gitignore", "dist/\n");
+        write(&d, ".env", "KEY=첫\n");
+        write(&d, "a.txt", "1\n");
+        start(&d).unwrap();
+        let exe = git_exe().unwrap();
+        assert!(!git_text(&exe, &d, &["ls-files"]).unwrap().contains(".env"));
+        // 'cache' 가 파일이던 기록으로 돌아가면 지금 무시된 cache/ 폴더가 지워진다 → 막는다
+        write(&d, "cache", "파일");
+        record(&d, "cache 파일").unwrap();
+        let with_file = summary(&d).commits[0].hash.clone();
+        std::fs::remove_file(d.join("cache")).unwrap();
+        write(&d, ".gitignore", "dist/\ncache/\n");
+        record(&d, "cache 를 폴더로").unwrap();
+        std::fs::create_dir_all(d.join("cache")).unwrap();
+        write(&d.join("cache"), "data.db", "소중함");
+        let err = restore(&d, &with_file).unwrap_err();
+        assert!(err.contains("cache"), "{err}");
+        assert!(d.join("cache/data.db").exists());
+        // 도구가 만든 '.' 이 든 긴 갈래도 옮기고 지울 수 있다
+        let long = format!("release-1.2/{}", "x".repeat(50));
+        assert!(git_text(&exe, &d, &["branch", &long]).is_some());
+        switch(&d, &long).unwrap();
+        switch(&d, "main").unwrap();
+        drop(&d, &long).unwrap();
+        assert!(tidy_name("v1.2").is_ok());
         std::fs::remove_dir_all(&d).ok();
     }
 

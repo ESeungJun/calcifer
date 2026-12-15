@@ -36,6 +36,17 @@
     handoff = null;
   });
 
+  // 확인 창이 떠 있는 동안에도 단추를 막는다(두 번 눌러 확인 약속이 남지 않게, 코드 리뷰)
+  async function confirm(text: string, yes: string, no: string): Promise<boolean> {
+    if (working) return false;
+    working = "asking";
+    try {
+      return await ui.ask(text, yes, no);
+    } finally {
+      working = null;
+    }
+  }
+
   // 앱이 하지 않는 일을 AI 에게 넘길 때 넣는 문장. 오류 글(원격이 보낸 글이 섞일 수 있음)에서 뽑지 않고, 정해 둔 실패에만 정해 둔 문장을 쓴다(자동 보안 검사)
   function handoffFor(what: string, text: string): string | null {
     if (what === "pull" && text.includes("그대로 받을 수 없어요")) return "GitHub 기록을 받아서 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.";
@@ -66,17 +77,17 @@
     if (!summary) return;
     const n = summary.ahead;
     const what = summary.upstream ? `기록 ${n}개를 GitHub 에 올릴까요?` : `'${summary.branch}' 갈래를 GitHub 에 처음 올릴까요?`;
-    if (await ui.ask(`${what}\n저장소를 볼 수 있는 사람은 올린 기록과 파일을 모두 볼 수 있어요.`, "올리기", "그만두기")) run("push", () => api.gitSync(id, "push"));
+    if (await confirm(`${what}\n저장소를 볼 수 있는 사람은 올린 기록과 파일을 모두 볼 수 있어요.`, "올리기", "그만두기")) run("push", () => api.gitSync(id, "push"));
   }
 
   async function pull() {
     if (!summary) return;
     if (summary.changed.length) return ui.say("기록에 안 남긴 변경이 있어요. 먼저 기록을 남긴 뒤 받아 주세요.", true);
-    if (await ui.ask(`GitHub 의 기록 ${summary.behind}개를 받을까요?\n폴더 파일이 GitHub 의 상태로 바뀌어요.`, "받기", "그만두기")) run("pull", () => api.gitSync(id, "pull"));
+    if (await confirm(`GitHub 의 기록 ${summary.behind}개를 받을까요?\n폴더 파일이 GitHub 의 상태로 바뀌어요.`, "받기", "그만두기")) run("pull", () => api.gitSync(id, "pull"));
   }
 
   async function startLog() {
-    const ok = await ui.ask(
+    const ok = await confirm(
       "이 폴더의 지금 파일을 첫 기록으로 남기고, 그 뒤로 언제 무엇을 바꿨는지 남겨요.\n비밀 파일(.env)과 설치 폴더(node_modules)는 빼요. 폴더 안에 숨김 폴더 .git 이 생겨요.",
       "기록 시작",
       "그만두기",
@@ -109,7 +120,7 @@
       n("modified") && `그때 내용으로 바뀌는 파일 ${n("modified")}개`,
       n("deleted") && `사라지는 파일 ${n("deleted")}개`,
     ].filter(Boolean);
-    const ok = await ui.ask(
+    const ok = await confirm(
       `'${subject}' 때 상태로 돌아갈까요?\n${parts.join(", ")}.\n지금까지의 기록은 지우지 않아서, 다시 지금 상태로 돌아올 수 있어요.`,
       "돌아가기",
       "그만두기",
@@ -130,9 +141,9 @@
   async function branchAct(kind: "switch" | "merge" | "drop", name: string, only: number) {
     if (kind === "drop") {
       const lose = only ? `\n합치지 않은 기록 ${only}개도 함께 사라져요.` : "";
-      if (!(await ui.ask(`'${name}' 갈래를 지울까요?${lose}`, "지우기", "그만두기"))) return;
+      if (!(await confirm(`'${name}' 갈래를 지울까요?${lose}`, "지우기", "그만두기"))) return;
     }
-    if (kind === "merge" && !(await ui.ask(`'${name}' 의 기록 ${only}개를 '${summary?.branch}' 갈래에 합칠까요?`, "합치기", "그만두기"))) return;
+    if (kind === "merge" && !(await confirm(`'${name}' 의 기록 ${only}개를 '${summary?.branch}' 갈래에 합칠까요?`, "합치기", "그만두기"))) return;
     run(kind + name, () => api.gitBranch(id, kind, name));
   }
 

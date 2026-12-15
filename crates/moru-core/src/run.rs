@@ -339,6 +339,9 @@ pub struct StageLog {
     pub items: Vec<Activity>,
     pub denied: Vec<String>,
     pub failed: bool,
+    /// 이 단계에서 AI 가 읽어 낸 첨부(원본 경로, 이슈 139). 첨부가 없던 단계·예전 기록은 None
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<Vec<String>>,
 }
 
 impl Moru {
@@ -712,8 +715,33 @@ impl Moru {
         let started = Instant::now();
         let mut items: Vec<Activity> = vec![];
         let id = ask.id.clone();
+        // 첨부를 읽었는지는 자르기 전 도구 입력과 도구 결과로 일하는 중에 정한다(이슈 139, 코드 리뷰).
+        // 결과가 따로 오는 도구는 성공한 것만, 결과가 함께 오는 명령(Codex)은 실패하지 않은 것만 읽음으로 친다
+        let attached: Vec<&Path> = ask.files.iter().map(|(p, _)| p.as_path()).collect();
+        let mut waiting: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut read: std::collections::BTreeSet<usize> = Default::default();
         let result = {
             let mut on = |a: Activity| {
+                if a.kind == engine::DONE {
+                    if let Some(hit) = waiting.remove(&a.call)
+                        && !a.failed
+                    {
+                        read.extend(hit);
+                    }
+                } else if !a.raw.is_empty() {
+                    let hit: Vec<usize> = (0..attached.len())
+                        .filter(|&i| view::touches(&a.raw, attached[i]))
+                        .collect();
+                    if !hit.is_empty() {
+                        if a.call.is_empty() {
+                            if !a.failed {
+                                read.extend(hit);
+                            }
+                        } else {
+                            waiting.insert(a.call.clone(), hit);
+                        }
+                    }
+                }
                 // 끝남 알림은 줄로 남기지 않고 같은 호출의 줄을 끝남으로 바꾼다(#132)
                 if a.kind == engine::DONE {
                     // 맞는 하위 에이전트 줄이 있을 때만 화면을 새로 고친다(다른 도구 결과마다 알리지 않게)
@@ -737,6 +765,11 @@ impl Moru {
             stage: label.to_string(),
             seconds: started.elapsed().as_secs(),
             items,
+            read: (!attached.is_empty()).then(|| {
+                read.iter()
+                    .map(|&i| attached[i].display().to_string())
+                    .collect()
+            }),
             ..Default::default()
         };
         match &result {
@@ -800,7 +833,7 @@ impl Moru {
                 "\n{}\n{}\n{}",
                 engine::DELETE_GUIDE,
                 engine::RUN_GUIDE,
-                self.make_guide()
+                Self::make_guide(true)
             )
         };
         let prompt = format!(
@@ -1182,13 +1215,17 @@ impl Moru {
                 l.steps = total;
             });
             writing |= role.writes();
+            // 앱이 꺼지며 남은 명세(다른 요청 것일 수 있음)로 문서를 만들지 않게 쓰는 단계 전에 치운다(이슈 139)
+            if role.writes() {
+                crate::office::clear_specs(folder);
+            }
             // 명령 지시는 명령이 열리는 쓰는 단계에만 허락 목록을 준다. 읽는 단계에는 명령을 돌리지 말라고만 한다(코드 리뷰)
             let allowed: &[String] = if role.writes() { &ask.commands } else { &[] };
-            // 명령이 열리는 단계에는 문서 만들기 도우미 쓰는 법도 다시 준다(계획이 그 스크립트를 적었을 수 있어서, 이슈 139)
-            let make = if allowed.is_empty() {
-                String::new()
+            // 쓰는 단계에는 엑셀·워드 같은 문서를 명세로 남기는 법을 준다(이슈 139). 명령 허락과 상관없다
+            let make = if role.writes() {
+                format!("\n{}", Self::make_guide(false))
             } else {
-                format!("\n{}", self.make_guide())
+                String::new()
             };
             let prompt = format!(
                 "{}\n{}\n{ctx}\n{}{make}",
@@ -1216,6 +1253,18 @@ impl Moru {
                 }
             };
             self.push(&ask.id, Message::new(role.name(), text.clone()));
+            // 쓰는 단계가 남긴 문서 명세로 Moru 가 파일을 만든다(이슈 139). 중지했으면 만들지 않고 명세만 치운다
+            if role.writes() {
+                let made = if stop.is_stopped() {
+                    crate::office::clear_specs(folder);
+                    vec![]
+                } else {
+                    crate::office::make_docs(folder, &stop).await
+                };
+                if let Some(n) = made_note(&made) {
+                    self.push(&ask.id, Message::new(NOTE, n));
+                }
+            }
             let cut = text
                 .char_indices()
                 .rev()
@@ -1455,13 +1504,38 @@ pub const NO_COMMANDS_NOTE: &str =
     "이 컴퓨터에서는 명령을 안전하게 실행할 수 없어서 명령 없이 파일만 바꿔요.";
 
 impl Moru {
-    /// 문서 만들기 안내(이슈 139). 명령과 파이썬을 쓸 수 있으면 도우미를 깔고 쓰는 법을, 아니면 대신 만들 것을 알린다
-    fn make_guide(&self) -> String {
-        let tools = (engine::COMMANDS_OK && crate::office::python_ready())
-            .then(|| crate::office::install_helper(&self.base).ok())
-            .flatten();
-        crate::office::make_guide(tools.as_deref())
+    /// 문서 만들기 안내(이슈 139). 도우미를 돌릴 수 있으면 명세 쓰는 법을(계획에는 만들 파일만), 아니면 대신 만들 것을 알린다
+    fn make_guide(plan: bool) -> String {
+        crate::office::make_guide(crate::office::python().is_some(), plan)
     }
+}
+
+/// 문서를 만든 결과 안내(이슈 139). 만든 것과 못 만든 것(까닭)을 한 줄로
+pub fn made_note(made: &[crate::office::Made]) -> Option<String> {
+    let ok: Vec<&str> = made
+        .iter()
+        .filter(|m| m.error.is_none())
+        .map(|m| m.file.as_str())
+        .collect();
+    let bad: Vec<String> = made
+        .iter()
+        .filter_map(|m| m.error.as_ref().map(|e| format!("'{}'({e})", m.file)))
+        .collect();
+    let mut parts = vec![];
+    if !ok.is_empty() {
+        parts.push(format!(
+            "문서 {}개를 만들었어요: {}.",
+            ok.len(),
+            ok.join(", ")
+        ));
+    }
+    if !bad.is_empty() {
+        parts.push(format!(
+            "{} 는 만들지 못했어요. 다시 요청해 주세요.",
+            bad.join(", ")
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// 단계 프롬프트에 붙이는 명령 규칙(이슈 150). 허락한 명령이 없으면 명령을 돌리지 말라고 한다(셸이 있는 Codex 에 필요).
@@ -1590,6 +1664,30 @@ pub fn usage_total(u: &Usage) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn made_note_lists_made_and_failed_documents() {
+        use crate::office::Made;
+        assert_eq!(made_note(&[]), None);
+        let made = [
+            Made {
+                file: "표.xlsx".into(),
+                error: None,
+            },
+            Made {
+                file: "글.pdf".into(),
+                error: None,
+            },
+            Made {
+                file: "../밖.docx".into(),
+                error: Some("이 폴더 밖에는 만들 수 없어요".into()),
+            },
+        ];
+        assert_eq!(
+            made_note(&made).unwrap(),
+            "문서 2개를 만들었어요: 표.xlsx, 글.pdf. '../밖.docx'(이 폴더 밖에는 만들 수 없어요) 는 만들지 못했어요. 다시 요청해 주세요."
+        );
+    }
 
     struct Quiet;
     impl Sink for Quiet {

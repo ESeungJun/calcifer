@@ -6,6 +6,7 @@ use crate::markdown;
 use crate::run::{self, StageLog};
 use crate::store::Message;
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::Path;
 
 #[derive(Clone, Debug, Serialize)]
@@ -17,6 +18,9 @@ pub struct FileRef {
     /// 내 요청의 첨부를 AI 가 열어 봤는지(이슈 139). 그 요청의 일이 끝나기 전에는 비운다
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read: Option<bool>,
+    /// 내 요청의 첨부가 AI 가 못 읽는 형식인지(이슈 139). 한글·옛 오피스 형식이나 글 사본을 못 만든 파일
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unreadable: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -400,18 +404,82 @@ fn file_ref(p: &str) -> FileRef {
         image: crate::files::is_image(path),
         page: low.ends_with(".html") || low.ends_with(".htm"),
         read: None,
+        unreadable: false,
     }
 }
 
-/// 첨부를 AI 가 열어 봤는지 채운다(이슈 139). 내 요청 뒤, 다음 내 요청 전까지의 작업 내역에서 그 첨부의 경로나
-/// 글 사본 경로가 나오면 읽음이다. 명령 줄은 120자에서 잘리므로 파일 이름으로도 본다. Codex 는 사진을 요청과 함께
-/// 받으므로(-i) 늘 읽음이다. 작업 내역이 없거나 `running`(마지막 요청의 일이 도는 중)이면 비운다.
+/// 도구 입력 원문(`raw`: 읽은 파일 경로나 명령 원문)이 첨부 `file` 의 내용을 읽는지(이슈 139).
+/// 글 사본이 있는 오피스 파일은 사본을 읽어야 친다(원본은 AI 가 못 읽는다). AI 가 못 읽는 형식은 늘 거짓이다.
+/// 전체 경로가 나오거나, 첨부 폴더 경로와 파일 이름이 함께 나오면(폴더로 옮겨 가서 이름만 쓴 명령) 읽은 것으로 본다.
+/// 이름만 같은 작업 폴더 파일은 치지 않는다(맥은 한글 이름을 두 가지로 적을 수 있어 NFC 로 맞춰 본다)
+pub fn touches(raw: &str, file: &Path) -> bool {
+    touches_from(raw, file, std::env::home_dir().as_deref())
+}
+
+/// `touches` 의 몸통. 명령은 띄어쓰기를 `\ ` 로 쓰거나 홈을 `~/` 로 줄여 쓰므로(맥 첨부 폴더는
+/// `Application Support` 아래) 펼친 뒤 맞춰 본다. 이름 뒤가 이어지는 글자면(data.csv.bak) 치지 않는다
+fn touches_from(raw: &str, file: &Path, home: Option<&Path>) -> bool {
+    use unicode_normalization::UnicodeNormalization;
+    let side = crate::office::sidecar(file);
+    let target = if side.exists() {
+        side
+    } else if crate::office::unreadable(file) {
+        return false;
+    } else {
+        file.to_path_buf()
+    };
+    let nfc = |s: &str| -> String { s.nfc().collect() };
+    let mut raw = nfc(raw).replace("\\ ", " ");
+    if let Some(h) = home {
+        let h = format!("{}/", nfc(&h.display().to_string()).trim_end_matches('/'));
+        raw = raw
+            .replace(" ~/", &format!(" {h}"))
+            .replace("'~/", &format!("'{h}"))
+            .replace("\"~/", &format!("\"{h}"));
+        if let Some(rest) = raw.strip_prefix("~/") {
+            raw = format!("{h}{rest}");
+        }
+    }
+    // 맞은 자리 바로 뒤가 끝·공백·따옴표·명령 구분 글자여야 그 파일이다
+    let ends = |at: usize| {
+        raw[at..].chars().next().is_none_or(|c| {
+            c.is_whitespace() || matches!(c, '\'' | '"' | ';' | '|' | '&' | ')' | '>' | '<')
+        })
+    };
+    let full = nfc(&target.display().to_string());
+    if raw.match_indices(&full).any(|(i, m)| ends(i + m.len())) {
+        return true;
+    }
+    let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
+        return false;
+    };
+    let (dir, name) = (
+        nfc(&dir.display().to_string()),
+        nfc(&name.to_string_lossy()),
+    );
+    !dir.is_empty()
+        && raw.contains(&dir)
+        && raw.match_indices(&name).any(|(i, m)| {
+            raw[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| matches!(c, '/' | ' ' | '\'' | '"' | '='))
+                && ends(i + m.len())
+        })
+}
+
+/// 내 요청의 첨부에 읽음 표시를 채운다(이슈 139). 그 요청 뒤 작업 내역들이 일하는 중에 남긴 '읽어 낸 첨부'를 모은다.
+/// Codex 는 사진을 요청과 함께 받으므로(-i) 늘 읽음이다. 마지막 요청의 일이 도는 중(`running`)이거나, 실패·중지로
+/// 끝났거나(답이 없음), 판정을 남기기 전의 예전 기록이면 비운다. 못 읽는 형식인지는 늘 채운다
 pub fn mark_reads(views: &mut [View], running: bool) {
     let mines: Vec<usize> = (0..views.len())
         .filter(|&i| views[i].kind == "mine")
         .collect();
     for (n, &i) in mines.iter().enumerate() {
         let end = mines.get(n + 1).copied().unwrap_or(views.len());
+        for f in &mut views[i].files {
+            f.unreadable = crate::office::unreadable(Path::new(&f.path));
+        }
         if views[i].files.is_empty() || (running && end == views.len()) {
             continue;
         }
@@ -419,27 +487,18 @@ pub fn mark_reads(views: &mut [View], running: bool) {
             .iter()
             .filter_map(|v| v.log.as_ref())
             .collect();
-        if logs.is_empty() {
+        if logs.iter().any(|l| l.failed) || !logs.iter().any(|l| l.read.is_some()) {
             continue;
         }
-        let seen: Vec<(String, String)> = logs
+        let seen: HashSet<String> = logs
             .iter()
-            .flat_map(|l| l.items.iter().map(|a| (a.kind.clone(), a.detail.clone())))
+            .filter_map(|l| l.read.as_ref())
+            .flatten()
+            .cloned()
             .collect();
         let codex = views[i].meta.starts_with("Codex");
         for f in &mut views[i].files {
-            let side = crate::office::sidecar(Path::new(&f.path));
-            let side_name = side
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let side = side.display().to_string();
-            let hit = seen.iter().any(|(kind, d)| {
-                d.contains(&f.path)
-                    || d.contains(&side)
-                    || (kind == "명령" && (d.contains(&f.name) || d.contains(&side_name)))
-            });
-            f.read = Some(hit || (codex && f.image));
+            f.read = Some(seen.contains(&f.path) || (codex && f.image));
         }
     }
 }
@@ -570,10 +629,10 @@ pub fn view(m: &Message) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn attachments_are_marked_read_only_after_the_turn_logs() {
-        use crate::engine::Activity;
         let dir = "/m/attachments/a1/";
         let mine = |meta: &str| {
             let mut v = view(
@@ -581,50 +640,120 @@ mod tests {
                     format!("{dir}표.xlsx"),
                     format!("{dir}사진.png"),
                     format!("{dir}메모.txt"),
+                    format!("{dir}보고서.hwp"),
                 ]),
             );
             v.meta = meta.into();
             v
         };
-        let log = |items: Vec<Activity>| {
+        let log = |read: Option<Vec<&str>>, failed: bool| {
             let body = serde_json::to_string(&StageLog {
-                items,
+                read: read.map(|r| r.iter().map(|n| format!("{dir}{n}")).collect()),
+                failed,
                 ..Default::default()
             })
             .unwrap();
             view(&Message::new(run::LOG, body))
         };
         let reads = |vs: &[View]| vs[0].files.iter().map(|f| f.read).collect::<Vec<_>>();
-        // 글 사본을 읽었으면 엑셀은 읽음, 명령에 이름이 나온 글 파일도 읽음, 사진은 안 읽음
+        // 일하는 중에 남긴 읽은 첨부만 읽음이다. 한글 파일은 못 읽는 형식으로 늘 표시한다
         let mut vs = vec![
             mine("Claude Code"),
-            log(vec![
-                Activity {
-                    kind: "읽기".into(),
-                    detail: format!("{dir}표.xlsx.글.txt"),
-                    ..Default::default()
-                },
-                Activity {
-                    kind: "명령".into(),
-                    detail: "wc -l 메모.txt".into(),
-                    ..Default::default()
-                },
-            ]),
+            log(Some(vec!["메모.txt"]), false),
+            log(Some(vec!["표.xlsx"]), false),
         ];
         mark_reads(&mut vs, false);
-        assert_eq!(reads(&vs), vec![Some(true), Some(false), Some(true)]);
-        // 도는 중인 마지막 요청과, 아직 작업 내역이 없는 요청은 비운다
-        let mut vs = vec![mine("Claude Code"), log(vec![])];
-        mark_reads(&mut vs, true);
-        assert_eq!(reads(&vs), vec![None, None, None]);
-        let mut vs = vec![mine("Claude Code")];
-        mark_reads(&mut vs, false);
-        assert_eq!(reads(&vs), vec![None, None, None]);
+        assert_eq!(
+            reads(&vs),
+            vec![Some(true), Some(false), Some(true), Some(false)]
+        );
+        let unreadable: Vec<bool> = vs[0].files.iter().map(|f| f.unreadable).collect();
+        assert_eq!(
+            unreadable,
+            vec![true, false, false, true],
+            "사본이 없는 엑셀·한글 파일"
+        );
+        // 도는 중인 마지막 요청, 작업 내역이 없는 요청, 예전 기록, 실패·중지한 요청은 비운다
+        for (mut vs, running) in [
+            (vec![mine("Claude Code"), log(Some(vec![]), false)], true),
+            (vec![mine("Claude Code")], false),
+            (vec![mine("Claude Code"), log(None, false)], false),
+            (
+                vec![
+                    mine("Claude Code"),
+                    log(Some(vec!["메모.txt"]), false),
+                    log(Some(vec![]), true),
+                ],
+                false,
+            ),
+        ] {
+            mark_reads(&mut vs, running);
+            assert_eq!(reads(&vs), vec![None; 4]);
+            assert!(vs[0].files[3].unreadable);
+        }
         // 앞 요청은 도는 중이어도 채운다. Codex 는 사진을 요청과 함께 받는다
-        let mut vs = vec![mine("Codex, 기본 모델"), log(vec![]), mine("Claude Code")];
+        let mut vs = vec![
+            mine("Codex, 기본 모델"),
+            log(Some(vec![]), false),
+            mine("Claude Code"),
+        ];
         mark_reads(&mut vs, true);
-        assert_eq!(reads(&vs), vec![Some(false), Some(true), Some(false)]);
+        assert_eq!(
+            reads(&vs),
+            vec![Some(false), Some(true), Some(false), Some(false)]
+        );
         assert_eq!(vs[2].files[0].read, None);
+    }
+
+    #[test]
+    fn touches_needs_the_attachment_path_not_just_a_name() {
+        let d = std::env::temp_dir().join(format!("moru-touch-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        let memo = d.join("a.csv");
+        let sheet = d.join("표.xlsx");
+        fs::write(&memo, "x").unwrap();
+        fs::write(&sheet, "x").unwrap();
+        fs::write(crate::office::sidecar(&sheet), "글").unwrap();
+        let p = |f: &Path| f.display().to_string();
+        assert!(touches(&p(&memo), &memo));
+        assert!(touches(&format!("cat '{}'", p(&memo)), &memo));
+        assert!(touches(
+            &format!("cd {} && sed -n 1,50p a.csv", p(&d)),
+            &memo
+        ));
+        assert!(
+            !touches("python3 make.py data.csv", &memo),
+            "이름 끝만 같은 다른 파일"
+        );
+        assert!(!touches("cat a.csv", &memo), "작업 폴더의 같은 이름 파일");
+        assert!(
+            !touches(&p(&sheet), &sheet),
+            "사본이 있으면 원본 읽기는 치지 않는다"
+        );
+        assert!(touches(&p(&crate::office::sidecar(&sheet)), &sheet));
+        assert!(!touches(&p(&d.join("보고서.hwp")), &d.join("보고서.hwp")));
+        assert!(
+            !touches(&format!("cat {}.bak", p(&memo)), &memo),
+            "뒤에 글자가 붙은 다른 파일"
+        );
+        assert!(touches(&format!("head -5 {};", p(&memo)), &memo));
+        // 띄어쓰기를 역슬래시로 쓰거나 홈을 ~ 로 줄인 명령(맥 첨부 폴더는 Application Support 아래)
+        let home = d.join("집");
+        let spaced = home.join("Library/Application Support/Moru/a1/메모.txt");
+        fs::create_dir_all(spaced.parent().unwrap()).unwrap();
+        fs::write(&spaced, "x").unwrap();
+        let esc = p(&spaced).replace(' ', "\\ ");
+        assert!(touches_from(&format!("cat {esc}"), &spaced, Some(&home)));
+        assert!(touches_from(
+            "cat ~/Library/Application\\ Support/Moru/a1/메모.txt",
+            &spaced,
+            Some(&home)
+        ));
+        // 맥이 한글 이름을 풀어 쓴(NFD) 경로로 와도 같은 파일
+        use unicode_normalization::UnicodeNormalization;
+        let nfd: String = p(&crate::office::sidecar(&sheet)).nfd().collect();
+        assert!(touches(&nfd, &sheet));
     }
 
     #[test]
@@ -638,7 +767,6 @@ mod tests {
             "cargo test",
             "git status",
             "python3 검사.py",
-            "python3 .moru-만들기.py",
             "go test ./...",
             "python3 -m pytest tests",
             "npm run lint",

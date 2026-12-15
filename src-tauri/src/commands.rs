@@ -239,10 +239,11 @@ pub struct SendInput {
     rewind_body: Option<String>,
 }
 
+/// 첨부 보관(오피스 파일의 글 사본 만들기 포함)이 시간이 걸릴 수 있어 화면 스레드 밖에서 돈다(async, 이슈 139)
 #[tauri::command]
-pub fn send(
-    core: State<Core>,
-    memory: State<crate::extras::Memory>,
+pub async fn send(
+    core: State<'_, Core>,
+    memory: State<'_, crate::extras::Memory>,
     input: SendInput,
 ) -> Result<(), String> {
     let text = input.text.trim().to_string();

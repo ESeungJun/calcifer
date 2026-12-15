@@ -1,16 +1,19 @@
 # -*- coding: utf-8 -*-
 """Moru 문서 만들기 도우미(이슈 139). 파이썬 표준 라이브러리만 쓴다(인터넷이 막혀 패키지를 깔 수 없다).
 
-    import sys; sys.path.insert(0, "<Moru 도우미 폴더>"); import moru_docs
-    moru_docs.excel("가격표.xlsx", {"메뉴": [["이름", "가격"], ["라떼", 4500]]})
-    moru_docs.word("안내문.docx", [("h1", "제목"), ("p", "글"), ("li", "목록 한 줄"), ("table", [["이름", "가격"], ["라떼", 4500]])])
-    moru_docs.slides("발표.pptx", [{"title": "제목", "lines": ["줄 하나", "줄 둘"]}])
-    moru_docs.pdf("안내문.pdf", [("h1", "제목"), ("p", "글")])   # word 와 같은 목록, A4, 한글 가능
+Moru 가 `python3 -I -B -c "<이 파일>\n_main()"` 로 돌리고, 표준 입력으로 JSON 명세를 준다. AI 가 쓴 코드는 돌지 않는다.
+    {"target": "<Moru 가 확인한 절대 경로>", "file": "가격표.xlsx", "sheets": [{"name": "메뉴", "rows": [["이름", "가격"], ["라떼", 4500]]}]}
+    {"target": ..., "file": "안내문.docx", "blocks": [["h1", "제목"], ["p", "글"], ["li", "목록 한 줄"], ["table", [["이름", "가격"]]]]}
+    {"target": ..., "file": "발표.pptx", "slides": [{"title": "제목", "lines": ["줄 하나"]}]}
+    {"target": ..., "file": "안내문.pdf", "blocks": [...]}   # 워드와 같은 목록, A4, 한글 가능
 
-표의 첫 줄은 머리줄로 굵게 보인다. 만든 파일 경로를 돌려준다.
+표의 첫 줄은 머리줄로 굵게 보인다. 실패하면 까닭 한 줄을 표준 오류에 쓰고 1 로 끝난다.
 """
+import json
+import math
 import os
 import sys
+import tempfile
 import zipfile
 from xml.sax.saxutils import escape as _esc
 
@@ -24,10 +27,15 @@ def _x(value):
     return _esc(text, {'"': "&quot;"})
 
 
+def _ready(path):
+    """경로면 폴더를 만들어 둔다. 열린 파일(_main 이 만든 임시 파일)이면 그대로 쓴다"""
+    if not hasattr(path, "write"):
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    return path
+
+
 def _zip(path, parts):
-    folder = os.path.dirname(os.path.abspath(path))
-    os.makedirs(folder, exist_ok=True)
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(_ready(path), "w", zipfile.ZIP_DEFLATED) as z:
         for name, body in parts:
             z.writestr(name, body)
     return path
@@ -95,6 +103,9 @@ def excel(path, sheets):
             cells = []
             for c, value in enumerate(row):
                 if value is None or value == "":
+                    continue
+                # 숫자가 아닌 숫자(NaN·무한)는 엑셀이 복구 창을 띄우므로 빈 칸으로 둔다
+                if isinstance(value, float) and not math.isfinite(value):
                     continue
                 ref = "%s%d" % (_col(c), r)
                 style = ' s="1"' if r == 1 else ""
@@ -234,7 +245,7 @@ def _box(sid, name, x, y, cx, cy, paras):
 
 
 def _ppara(text, size, bold=False, bullet=False):
-    ppr = ('<a:pPr marL="285750" indent="-285750"><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>' if bullet
+    ppr = ('<a:pPr marL="228600" indent="-228600"><a:buFont typeface="Arial"/><a:buChar char="•"/></a:pPr>' if bullet
            else "<a:pPr><a:buNone/></a:pPr>")
     run = ('<a:r><a:rPr lang="ko-KR" sz="%d" b="%d"><a:latin typeface="Arial"/><a:ea typeface="%s"/></a:rPr>'
            '<a:t>%s</a:t></a:r>') % (size, 1 if bold else 0, _KO, _x(text))
@@ -272,13 +283,23 @@ def slides(path, pages):
             [("/ppt/presentation.xml", pml + "presentation.main+xml"),
              ("/ppt/slideMasters/slideMaster1.xml", pml + "slideMaster+xml"),
              ("/ppt/slideLayouts/slideLayout1.xml", pml + "slideLayout+xml"),
-             ("/ppt/theme/theme1.xml", "application/vnd.openxmlformats-officedocument.theme+xml")]
+             ("/ppt/theme/theme1.xml", "application/vnd.openxmlformats-officedocument.theme+xml"),
+             ("/ppt/presProps.xml", pml + "presProps+xml"),
+             ("/ppt/viewProps.xml", pml + "viewProps+xml"),
+             ("/ppt/tableStyles.xml", pml + "tableStyles+xml")]
             + [("/ppt/slides/slide%d.xml" % i, pml + "slide+xml") for i in range(1, n + 1)])),
         ("_rels/.rels", _rels([("rId1", "officeDocument", "ppt/presentation.xml")])),
         ("ppt/presentation.xml", pres),
         ("ppt/_rels/presentation.xml.rels", _rels([("rId1", "slideMaster", "slideMasters/slideMaster1.xml"),
                                                    ("rId2", "theme", "theme/theme1.xml")]
-                                                  + [("rId%d" % (i + 2), "slide", "slides/slide%d.xml" % i) for i in range(1, n + 1)])),
+                                                  + [("rId%d" % (i + 2), "slide", "slides/slide%d.xml" % i) for i in range(1, n + 1)]
+                                                  + [("rId%d" % (n + 3), "presProps", "presProps.xml"),
+                                                     ("rId%d" % (n + 4), "viewProps", "viewProps.xml"),
+                                                     ("rId%d" % (n + 5), "tableStyles", "tableStyles.xml")])),
+        ("ppt/presProps.xml", _HEAD + "<p:presentationPr %s/>" % _NS),
+        ("ppt/viewProps.xml", _HEAD + "<p:viewPr %s/>" % _NS),
+        ("ppt/tableStyles.xml", _HEAD + '<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+                                         'def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>'),
         ("ppt/slideMasters/slideMaster1.xml", master),
         ("ppt/slideMasters/_rels/slideMaster1.xml.rels", _rels([("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"),
                                                                 ("rId2", "theme", "../theme/theme1.xml")])),
@@ -299,8 +320,10 @@ def _unit(c):
 
 
 def _wrap(text, size, width):
+    # 바꿔 그릴 글자로 먼저 바꿔야 줄 폭이 맞는다(예: ™ 한 글자 → (TM) 네 글자)
+    text = _plain(str(text))
     lines = []
-    for raw in str(text).split("\n"):
+    for raw in text.split("\n"):
         line, w, last_space = "", 0.0, -1
         for c in raw:
             cw = _unit(c) * size
@@ -321,8 +344,33 @@ def _wrap(text, size, width):
     return lines
 
 
+# 한국어 PDF 글꼴은 영문·한글·한자만 믿을 수 있다. 그 밖의 기호(·・―□ 등)는 글꼴 목록에 있어도
+# PDF 프로그램이 엉뚱한 글자로 그리는 일이 있어(미리보기에서 ·가 ∬로) 비슷한 영문 글자로 바꾼다. 없으면 ?
+_SWAP = {"✓": "V", "✔": "V", "✗": "X", "✘": "X", "☐": "[ ]", "☑": "[V]", "☒": "[X]", "□": "[ ]", "■": "[V]",
+         "©": "(c)", "®": "(R)", "™": "(TM)", "–": "-", "—": "-", "―": "-", "─": "-", "•": "-", "·": "-", "…": "...",
+         "‘": "'", "’": "'", "“": '"', "”": '"', "×": "x", "₩": "W", "￦": "W", "℃": "C", "→": "->", "←": "<-",
+         "\u00a0": " ", "\u3000": " ", "\t": "    "}
+
+
+def _drawable(c):
+    o = ord(c)
+    if 0xAC00 <= o <= 0xD7A3 or 0x3131 <= o <= 0x318E or 0x4E00 <= o <= 0x9FFF:
+        try:
+            c.encode("euc_kr")
+            return True
+        except UnicodeEncodeError:
+            return False
+    return 32 <= o < 127
+
+
+def _plain(text):
+    """PDF 글꼴로 그릴 수 있는 글자만 남긴다(줄바꿈은 그대로)"""
+    return "".join(c if c == "\n" or _drawable(c) else _SWAP.get(c, "?") for c in text)
+
+
 def _hex(text):
-    return "".join("%04X" % (ord(c) if ord(c) <= 0xFFFF else 0x3F) for c in text)
+    text = _plain(text)
+    return "".join("%04X" % ord(c) for c in text)
 
 
 def pdf(path, blocks):
@@ -350,13 +398,13 @@ def pdf(path, blocks):
             y -= 4
             put(value, 15, gap=0.4)
         elif kind == "li":
-            put(value, 11, indent=12, gap=0.2, first="• ")
+            put(value, 11, indent=12, gap=0.2, first="- ")
         elif kind == "table":
             rows = _rows(value)
             for r, row in enumerate(rows):
                 put("    ".join("" if c is None else str(c) for c in row), 10, gap=0.1)
                 if r == 0 and len(rows) > 1:
-                    put("─" * int(width / 10), 10, gap=0.1)
+                    put("-" * int(width / 5.5), 10, gap=0.1)
             y -= 6
         else:
             put(value, 11, gap=0.6)
@@ -388,8 +436,53 @@ def pdf(path, blocks):
     out += ("xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)).encode("ascii")
     out += "".join("%010d 00000 n \n" % o for o in offsets).encode("ascii")
     out += ("trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)).encode("ascii")
-    folder = os.path.dirname(os.path.abspath(path))
-    os.makedirs(folder, exist_ok=True)
-    with open(path, "wb") as f:
-        f.write(bytes(out))
+    if hasattr(_ready(path), "write"):
+        path.write(bytes(out))
+    else:
+        with open(path, "wb") as f:
+            f.write(bytes(out))
     return path
+
+
+# ---------------------------------------------------------------- Moru 가 부르는 곳
+
+def _main():
+    """표준 입력의 명세로 문서 하나를 만든다. 같은 폴더의 임시 파일에 쓴 뒤 바꿔 넣어 반쯤 쓴 파일이 남지 않게 한다."""
+    spec = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    target = spec["target"]
+    ext = os.path.splitext(target)[1].lower()
+    # 임시 파일은 이름을 미리 알 수 없게, 링크를 따라가지 않고 새로 만든다(mkstemp: O_CREAT|O_EXCL).
+    # 정해진 이름이면 AI 가 그 이름으로 폴더 밖을 가리키는 링크를 미리 두어 밖의 파일을 덮어쓰게 할 수 있다
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), prefix=".moru-만드는중-", suffix=ext)
+    try:
+        with os.fdopen(fd, "w+b") as out:
+            _build(out, ext, spec)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, target)
+    except Exception as e:  # 까닭을 한 줄로 알리고 끝낸다
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        sys.stderr.buffer.write(("%s: %s\n" % (type(e).__name__, e)).encode("utf-8"))
+        sys.exit(1)
+
+
+def _build(out, ext, spec):
+    """명세를 열린 파일 out 에 쓴다"""
+    if ext == ".xlsx":
+        sheets = spec.get("sheets") or []
+        if isinstance(sheets, dict):
+            items = list(sheets.items())
+        else:
+            items = [(s.get("name") or "시트%d" % i, s.get("rows") or []) if isinstance(s, dict) else ("시트%d" % i, s)
+                     for i, s in enumerate(sheets, 1)]
+        excel(out, items)
+    elif ext == ".docx":
+        word(out, spec.get("blocks") or [])
+    elif ext == ".pdf":
+        pdf(out, spec.get("blocks") or [])
+    elif ext == ".pptx":
+        slides(out, spec.get("slides") or [])
+    else:
+        raise ValueError("모르는 형식 " + ext)

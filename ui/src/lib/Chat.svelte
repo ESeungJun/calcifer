@@ -246,16 +246,21 @@
                 <div class="b">{m.body}</div>
               {/if}
               {#if m.files.length}
+                {@const unread = m.files.filter((f) => f.read === false && !f.unreadable)}
                 <div class="thumbs">
-                  {#each m.files as f}
+                  {#each m.files as f, k}
+                    {@const tag = f.unreadable ? "못 읽는 형식" : f.read === undefined ? "" : f.read ? "읽음" : "안 읽음"}
                     <div class="att">
-                      <Thumb {id} file={f} size={88} />
-                      {#if f.read !== undefined}<span class="read" class:no={!f.read}>{f.read ? "읽음" : "안 읽음"}</span>{/if}
+                      <Thumb {id} file={f} size={88} describedby={tag ? `rd-${m.index}-${k}` : undefined} />
+                      {#if tag}<span id="rd-{m.index}-{k}" class="read" class:no={f.read === false} class:bad={f.unreadable}>{tag}</span>{/if}
                     </div>
                   {/each}
                 </div>
-                {#if m.files.some((f) => f.read === false)}
-                  <p class="ehint">안 읽은 첨부는 답에 쓰이지 않았을 수 있어요.</p>
+                {#if m.files.some((f) => f.unreadable)}
+                  <p class="ehint rhint">AI 가 못 읽는 형식이 있어요. PDF 나 docx 로 저장해 다시 첨부해 주세요.</p>
+                {/if}
+                {#if unread.length}
+                  <p class="ehint rhint">안 읽은 첨부가 있어요. 그 파일도 보고 답하게 하려면 '{unread[0].name}도 읽어 줘'라고 보내 주세요.</p>
                 {/if}
               {/if}
               {#if editing !== m.index}
@@ -324,9 +329,10 @@
     white-space: pre-wrap; overflow-wrap: anywhere;
   }
   .thumbs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-  .att { display: grid; justify-items: center; gap: 2px; }
+  .att { display: grid; justify-items: center; gap: 4px; }
   .read { font-size: var(--fs-tiny); color: var(--success-text); }
-  .read.no { color: var(--text-3); }
+  .read.no { color: var(--text-2); }
+  .read.bad { color: var(--danger-text); }
   .macts { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
   .macts.small { gap: 12px; min-height: 20px; }
   .link { border: 0; background: none; padding: 0; color: var(--text-3); cursor: pointer; font-size: var(--fs-small); }
@@ -337,6 +343,8 @@
   .mine:hover .macts.small .link, .mine:focus-within .macts.small .link { opacity: 1; }
   .arrow:disabled { color: var(--text-3); cursor: default; }
   .ehint { margin: 0; font-size: var(--fs-tiny); color: var(--text-3); text-align: right; word-break: keep-all; }
+  /* 첨부 안내는 썸네일 아래 상태 글과 떨어뜨리고(간격 sm), 할 일을 알리니 한 단계 진하게 */
+  .rhint { margin-top: 4px; color: var(--text-2); }
   .edit {
     width: min(560px, 70vw); box-sizing: border-box; resize: vertical; font: inherit; color: var(--text-1);
     background: var(--surface); border: 1px solid var(--accent); border-radius: var(--r-lg); padding: 10px 12px;

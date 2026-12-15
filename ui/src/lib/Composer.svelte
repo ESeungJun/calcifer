@@ -1,7 +1,7 @@
 <script lang="ts">
   // 입력창: Enter 로 보내기(#95, 한글 조합 중에는 무시), Shift+Enter 줄바꿈, 첨부, 서비스·모델·생각할 시간, 중지.
   import ServiceSetup from "./ServiceSetup.svelte";
-  import { api, errText, type Choice, type Readiness, type ServiceId } from "../app";
+  import { api, errText, UNREADABLE, type Choice, type Readiness, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
   import Icon from "./Icon.svelte";
 
@@ -137,6 +137,8 @@
   }
 
   const name = (p: string) => p.split(/[\\/]/).pop() ?? p;
+  // AI 가 내용을 못 읽는 형식은 보내기 전에 알려 준다(이슈 139). 보낸 뒤에는 엔진이 사본까지 보고 다시 정한다
+  const noRead = (p: string) => UNREADABLE.includes(p.split(".").pop()?.toLowerCase() ?? "");
 </script>
 
 {#if ready === "missing" || ready === "logged_out"}
@@ -150,7 +152,11 @@
   {#if files.length}
     <div class="chips">
       {#each files as f (f)}
-        <span class="chip" title={f}><span class="nm">{name(f)}</span><button type="button" aria-label="{name(f)} 첨부 빼기" onclick={() => drop(f)}>✕</button></span>
+        <span class="chip" title={noRead(f) ? `${f}\nAI 가 이 형식은 내용을 못 읽어요. PDF 나 docx 로 저장해 첨부해 주세요.` : f}>
+          <span class="nm">{name(f)}</span>
+          {#if noRead(f)}<span class="warn">AI 가 못 읽어요</span>{/if}
+          <button type="button" aria-label="{name(f)} 첨부 빼기" onclick={() => drop(f)}>✕</button>
+        </span>
       {/each}
     </div>
   {/if}
@@ -197,6 +203,7 @@
     white-space: nowrap;
   }
   .chip .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .chip .warn { flex: none; font-size: var(--fs-tiny); color: var(--danger-text); }
   .chip button {
     flex: none; width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 50%;
     background: none; color: var(--text-3); cursor: pointer; font-size: var(--fs-tiny);

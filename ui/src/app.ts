@@ -87,6 +87,8 @@ export type Conversation = {
   messages: View[];
   live: Live | null;
   can_revert: boolean;
+  /** '변경 되돌리기'를 붙일 요약 메시지 자리, 없으면 null(#211 리뷰). 예전 장면 자료에는 없을 수 있다 */
+  last_card?: number | null;
   /** 앞선 변경 시점으로 되돌릴 수 있는 변경 요약 자리(이슈 210). 예전 장면 자료에는 없을 수 있다 */
   earlier?: number[];
   marks: [string[], string[]];

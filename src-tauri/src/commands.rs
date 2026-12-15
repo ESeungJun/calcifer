@@ -128,6 +128,8 @@ pub struct Conversation {
     messages: Vec<view::View>,
     live: Option<Live>,
     can_revert: bool,
+    /// '변경 되돌리기'·'바뀐 내용 보기'를 붙일 요약 메시지 자리(#211 리뷰)
+    last_card: Option<usize>,
     /// 앞선 변경 시점으로 되돌릴 수 있는 변경 요약 메시지 자리(이슈 210)
     earlier: Vec<usize>,
     marks: (Vec<String>, Vec<String>),
@@ -169,6 +171,7 @@ pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
         messages,
         live,
         can_revert: core.last_change(id).is_some(),
+        last_card: core.last_card(id),
         earlier: core.earlier_points(id),
         marks: s.marks(),
         queued: core.queued(id),

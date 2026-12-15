@@ -11,13 +11,15 @@
   import { seconds, summary, tokens, type AiTurn } from "./turns";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean; folderName: string;
     service?: "claude" | "codex";
     onrevert: () => void;
     /** 바뀐 내용 보기(이슈 206). 없으면 단추를 숨긴다 */
     onchanges?: () => void;
+    /** '변경 되돌리기'를 붙일 요약 메시지 자리(#211 리뷰). 없으면 이 차례의 마지막 요약 카드 */
+    revertAt?: number | null;
     /** 앞선 변경 시점으로 되돌릴 수 있는 요약 메시지 자리(이슈 210) */
     earlier?: number[];
     /** 그 요약의 변경 전으로 되돌리기(이슈 210) */
@@ -313,7 +315,7 @@
               {#if i === lastSummary}
                 <button class="btn" type="button" onclick={() => ui.share(id)}>결과 공유</button>
               {/if}
-              {#if canRevert && i === lastSummary}
+              {#if canRevert && (revertAt === undefined ? i === lastSummary : v.index === revertAt)}
                 {#if onchanges}<button class="btn" type="button" onclick={onchanges}>바뀐 내용 보기</button>{/if}
                 <button class="btn" type="button" onclick={onrevert}>변경 되돌리기</button>
               {:else if onrevertto && earlier.includes(v.index)}

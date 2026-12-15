@@ -631,6 +631,11 @@ fn take_within(
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
+            // 사본 파일은 만든 뒤 고치지 않는다. 대소문자만 다른 두 이름이 한 자리로 겹치면(폴더는 가리고 사본 자리는 가리지 않을 때)
+            // 이미 있는 자리가 앞 사본과 하드 링크일 수 있으니, 덮어쓰지 않고 링크를 끊은 뒤 새로 만든다(#211 보안 리뷰).
+            if fs::symlink_metadata(&target).is_ok() {
+                fs::remove_file(&target)?;
+            }
             let meta = fs::metadata(&source)?;
             let stamp = (meta.len(), mtime_ns(&meta)?);
             let linked = match (prev, before.get(p)) {

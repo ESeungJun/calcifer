@@ -47,8 +47,11 @@
 
   const tick = $derived(ui.ticks[id] ?? 0);
   const turns = $derived(conv ? group(conv.messages) : []);
-  // '변경 되돌리기'는 마지막 변경을 되돌리므로 마지막 요약이 있는 차례에만 보인다. 앞 차례는 '이 변경 전으로 되돌리기'(이슈 210)
-  const revertTurn = $derived(turns.findLastIndex((t) => t.ai.shown.some((v) => v.kind === "summary")));
+  // '변경 되돌리기'는 마지막 변경을 되돌리므로 그 변경의 요약 카드에만 붙인다(엔진이 자리를 알려 줌, #211 리뷰).
+  // 자리를 주지 않는 예전 자료면 마지막 요약 카드. 앞 카드는 '이 변경 전으로 되돌리기'(이슈 210)
+  const revertAt = $derived(
+    conv?.last_card !== undefined ? conv.last_card : (conv?.messages.findLast((m) => m.kind === "summary")?.index ?? null),
+  );
   const busy = $derived(!!conv?.live);
   /** 마지막 내 요청 자리: 그 요청의 고치기·다시 보내기는 늘 보이고, 앞 요청들은 말풍선에 올렸을 때만 보인다 */
   const lastMine = $derived(conv ? (conv.messages.findLast((m) => m.kind === "mine")?.index ?? -1) : -1);
@@ -315,7 +318,7 @@
             </div>
           {/if}
           <AiTurn {id} turn={t.ai} live={i === turns.length - 1 ? conv.live : null} last={i === turns.length - 1}
-            canRevert={i === revertTurn && conv.can_revert && !busy} folderName={conv.folder_name} onrevert={() => (reverting = true)} onchanges={() => (viewingChanges = true)}
+            canRevert={conv.can_revert && !busy} {revertAt} folderName={conv.folder_name} onrevert={() => (reverting = true)} onchanges={() => (viewingChanges = true)}
             earlier={busy ? [] : (conv.earlier ?? [])} onrevertto={(msg: number) => (revertingTo = msg)}
             onresend={t.mine && !busy ? () => t.mine && resend(t.mine.index, t.mine.body, t.mine.files.map((f) => f.path)) : undefined}
             onlater={t.mine ? (at: number) => t.mine && ui.resumeAt(id, at, { index: t.mine.index, text: t.mine.body, files: t.mine.files.map((f) => f.path), body: t.mine.body }) : undefined}

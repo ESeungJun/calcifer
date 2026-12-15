@@ -935,3 +935,81 @@ async fn other_change_drops_history() {
     assert_eq!(points(&calcifer, &b).len(), 1);
     std::fs::remove_dir_all(&root).ok();
 }
+
+/// 두 번 바꾼 뒤 두 번째 요청을 다시 보내면 두 번째 변경 카드가 사라지므로 '변경 되돌리기'를 붙일 카드도 없어요.
+/// 첫 카드는 '이 변경 전으로 되돌리기'만 남아요(#211 리뷰).
+#[tokio::test(flavor = "multi_thread")]
+async fn resend_unlinks_last_change_card() {
+    let (calcifer, root, dirs) = setup("resend-card", &["가게"]);
+    let a = calcifer.create(&dirs[0]).unwrap();
+    change(&calcifer, &a).await;
+    change(&calcifer, &a).await;
+    let msgs = calcifer
+        .store
+        .lock()
+        .unwrap()
+        .get(&a)
+        .unwrap()
+        .messages
+        .clone();
+    let cards: Vec<usize> = msgs
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.title == "변경 요약")
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(
+        calcifer.last_card(&a),
+        cards.last().copied(),
+        "마지막 변경 카드"
+    );
+    let mine2 = msgs
+        .iter()
+        .rposition(|m| m.title.starts_with("나"))
+        .unwrap();
+    let mut again = ask(&a, "안녕");
+    again.rewind = Some(calcifer_core::run::Rewind {
+        index: mine2,
+        body: Some(msgs[mine2].body.clone()),
+    });
+    calcifer.submit(again, None, None).unwrap();
+    // 앞 맥락에 '고쳐'가 있어 가짜가 계획을 내므로 확인 카드에서 '그대로 두기'
+    assert!(
+        until(Duration::from_secs(30), || calcifer
+            .confirm(&a, false, false, false))
+        .await
+    );
+    assert!(until(Duration::from_secs(30), || !calcifer.is_running(&a)).await);
+    assert!(
+        calcifer.last_change(&a).is_some(),
+        "두 번째 변경은 아직 되돌릴 수 있어요"
+    );
+    assert_eq!(
+        calcifer.last_card(&a),
+        None,
+        "그 카드가 사라져 단추를 붙이지 않아요"
+    );
+    assert_eq!(calcifer.earlier_points(&a), vec![cards[0]]);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 앱이 폴더 파일을 바꾸면 사본을 모두 내리고, 앞선 사본 폴더는 지워요(#211 리뷰).
+#[tokio::test(flavor = "multi_thread")]
+async fn folder_job_drops_earlier_points_from_disk() {
+    let (calcifer, root, dirs) = setup("retire-points", &["가게"]);
+    let a = calcifer.create(&dirs[0]).unwrap();
+    for _ in 0..3 {
+        change(&calcifer, &a).await;
+    }
+    calcifer
+        .folder_job(&dirs[0], true, || Ok::<_, String>(()))
+        .await
+        .unwrap();
+    calcifer.prune();
+    let snaps = std::fs::read_dir(calcifer.snapshots()).unwrap().count();
+    assert_eq!(snaps, 1, "마지막 사본만 내린 표시로 남아요");
+    assert!(calcifer.earlier_points(&a).is_empty());
+    assert!(calcifer.last_change(&a).is_none());
+    assert_eq!(calcifer.last_card(&a), None);
+    std::fs::remove_dir_all(&root).ok();
+}

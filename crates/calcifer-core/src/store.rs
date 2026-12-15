@@ -365,6 +365,20 @@ impl Session {
             };
         }
     }
+    /// 마지막 사본의 요약 카드가 판 바꾸기·다시 보내기로 사라졌는지(#211 리뷰).
+    /// 옛 기록은 자리(`msg`)도 이 표시도 없어 마지막 요약 카드를 쓴다
+    pub fn snapshot_unlinked(&self) -> bool {
+        self.extra
+            .get("snapshot")
+            .and_then(|v| v.get("unlinked"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    }
+    pub fn set_snapshot_unlinked(&mut self) {
+        if let Some(Value::Object(o)) = self.extra.get_mut("snapshot") {
+            o.insert("unlinked".into(), Value::Bool(true));
+        }
+    }
     /// 마지막 변경까지 모든 변경 사본(오래된 것부터)
     pub fn points(&self) -> Vec<Point> {
         let mut all = self.earlier();
@@ -393,16 +407,18 @@ impl Session {
     pub fn set_snapshot(&mut self, info: Option<(String, bool)>) {
         match info {
             Some((place, restored)) => {
-                // 같은 사본의 표시만 바꾸면 요약 메시지 자리는 그대로 둔다(이슈 210)
-                let msg = self
-                    .snapshot()
-                    .filter(|(p, _)| *p == place)
-                    .and_then(|_| self.snapshot_msg());
+                // 같은 사본의 표시만 바꾸면 요약 메시지 자리(끊긴 표시 포함)는 그대로 둔다(이슈 210)
+                let same = self.snapshot().is_some_and(|(p, _)| p == place);
+                let msg = self.snapshot_msg().filter(|_| same);
+                let unlinked = same && self.snapshot_unlinked();
                 self.extra.insert(
                     "snapshot".into(),
                     serde_json::json!({"place": place, "restored": restored}),
                 );
                 self.set_snapshot_msg(msg);
+                if unlinked {
+                    self.set_snapshot_unlinked();
+                }
             }
             None => {
                 self.extra.remove("snapshot");

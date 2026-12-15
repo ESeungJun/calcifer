@@ -203,6 +203,14 @@ fn norm(p: &Path) -> PathBuf {
 }
 
 impl FolderLocks {
+    /// 이름이 `prefix` 로 시작하는 잠금이 있는지(되돌리는 중인 대화 찾기)
+    fn held_by(&self, prefix: &str) -> bool {
+        self.held
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, who)| who.starts_with(prefix))
+    }
     fn try_take(&self, folder: &Path, id: &str) -> bool {
         let mut held = self.held.lock().unwrap();
         let f = norm(folder);
@@ -1134,22 +1142,35 @@ impl Calcifer {
         }
         // 같은 폴더의 다른 대화 사본은 이번 변경 전 상태가 아니게 되므로 모두 지운다(1.x remember).
         // 이 대화는 이번 사본을 쌓는다(앞선 변경 시점으로 되돌리기, 이슈 210). 이번 사본이 없으면 앞 사본도 버린다
-        {
+        let (gone, told) = {
             let mut st = self.store.lock().unwrap();
+            let mut gone = Vec::new();
+            let mut told = Vec::new();
             for s in st.sessions.iter_mut() {
                 if snapshot::same_place(Path::new(&s.folder), folder)
                     && (s.id != ask.id || pending.is_none())
                 {
-                    discard_points(s);
+                    let lost = discard_points(s);
+                    if !lost.is_empty() && s.id != ask.id {
+                        told.push(s.id.clone());
+                    }
+                    gone.extend(lost);
                 }
             }
             if let Some(s) = st.get_mut(&ask.id) {
                 s.count += 1;
                 if let Some(snap) = &pending {
-                    push_point(s, snap.place.display().to_string());
+                    gone.extend(push_point(s, snap.place.display().to_string()));
                 }
             }
             let _ = st.save();
+            (gone, told)
+        };
+        // 사본 폴더 지우기는 파일이 많으면 오래 걸려 store 잠금 밖에서(#211 리뷰)
+        let _ = tokio::task::spawn_blocking(move || discard_all(gone)).await;
+        // 사본을 잃은 다른 대화 화면이 단추를 내리게 알린다(#211 리뷰)
+        for other in told {
+            self.emit(&other, "live");
         }
         // 지워도 되는 파일: 계획 끝 목록 중 사용자가 따로 허락한 것만(이슈 140, 목록은 위에서 뗌)
         // 고른 결과를 기록에 남긴다(나중에 대화를 다시 봐도 지웠는지 남겼는지 알게)
@@ -1482,6 +1503,21 @@ impl Calcifer {
         snap.exists().then_some(snap)
     }
 
+    /// '변경 되돌리기'·'바뀐 내용 보기'를 붙일 요약 메시지 자리(#211 리뷰). 마지막 변경을 되돌릴 수 없거나
+    /// 그 카드가 판 바꾸기·다시 보내기로 사라졌으면 없다. 자리를 모르는 옛 기록은 마지막 요약 카드
+    pub fn last_card(&self, id: &str) -> Option<usize> {
+        self.last_change(id)?;
+        let st = self.store.lock().unwrap();
+        let s = st.get(id)?;
+        if let Some(m) = s.snapshot_msg() {
+            return Some(m);
+        }
+        if s.snapshot_unlinked() {
+            return None;
+        }
+        s.messages.iter().rposition(|m| m.title == SUMMARY)
+    }
+
     /// 되돌리기 전 고를 목록.
     pub fn revert_preview(&self, id: &str) -> Result<snapshot::Changes, String> {
         let snap = self.last_change(id).ok_or("되돌릴 변경이 없어요.")?;
@@ -1537,24 +1573,26 @@ impl Calcifer {
                     .collect()
             };
             for id in ids {
-                // 앞선 변경 사본도 모두 내린다: 바뀌기 전 폴더 기준이라 되돌리면 다른 갈래 파일을 덮는다
+                // 앞선 변경 사본도 모두 내린다: 바뀌기 전 폴더 기준이라 되돌리면 다른 갈래 파일을 덮는다.
+                // 마지막 사본만 내린 표시로 남기고(1.x 와 같음) 앞선 사본은 쓸 데가 없어 지운다(#211 리뷰)
                 let stale = self.with_session(&id, |s| {
-                    let points = s.points();
-                    let live = points.iter().any(|p| !p.restored);
-                    if live {
-                        s.set_points(
-                            points
-                                .into_iter()
-                                .map(|p| crate::store::Point {
-                                    restored: true,
-                                    ..p
-                                })
-                                .collect(),
-                        );
+                    let mut points = s.points();
+                    if !points.iter().any(|p| !p.restored) {
+                        return None;
                     }
-                    live
+                    let last = points.pop().map(|p| crate::store::Point {
+                        restored: true,
+                        ..p
+                    });
+                    let gone: Vec<Snapshot> = points
+                        .into_iter()
+                        .map(|p| Snapshot::new(PathBuf::from(&s.folder), PathBuf::from(p.place)))
+                        .collect();
+                    s.set_points(last.into_iter().collect());
+                    Some(gone)
                 });
-                if stale == Some(true) {
+                if let Some(Some(gone)) = stale {
+                    let _ = tokio::task::spawn_blocking(move || discard_all(gone)).await;
                     // 대화 화면이 다시 읽어 '되돌리기' 단추를 내린다
                     self.emit(&id, "live");
                 }
@@ -1658,17 +1696,25 @@ impl Calcifer {
         self.locks.release(&key);
         let count = result.map_err(|e| format!("되돌리지 못했어요. ({e})"))?;
         let place = snap.place.display().to_string();
-        self.with_session(id, |s| {
-            let mut points = s.points();
-            if let Some(k) = points.iter().position(|p| p.place == place) {
-                for later in points.drain(k + 1..) {
-                    Snapshot::new(PathBuf::from(&s.folder), PathBuf::from(later.place)).discard();
+        let gone = self
+            .with_session(id, |s| {
+                let mut points = s.points();
+                let mut gone = Vec::new();
+                if let Some(k) = points.iter().position(|p| p.place == place) {
+                    gone = points
+                        .drain(k + 1..)
+                        .map(|later| {
+                            Snapshot::new(PathBuf::from(&s.folder), PathBuf::from(later.place))
+                        })
+                        .collect();
+                    points[k].restored = true;
+                    s.set_points(points);
                 }
-                points[k].restored = true;
-                s.set_points(points);
-            }
-            s.set_marks(None);
-        });
+                s.set_marks(None);
+                gone
+            })
+            .unwrap_or_default();
+        let _ = tokio::task::spawn_blocking(move || discard_all(gone)).await;
         let body = format!(
             "앞선 변경 전으로 되돌렸어요. 변경 {undo}개를 되돌려 파일 {count}개를 원래대로 돌렸어요."
         );
@@ -1697,15 +1743,21 @@ impl Calcifer {
         if self.is_running(id) {
             return Err("일하는 중인 대화는 지울 수 없어요. 먼저 중지해 주세요.".into());
         }
+        // 되돌리는 동안 사본을 지우면 치워 둔 지금 파일(undone)까지 사라진다(#211 보안 리뷰)
+        if self.locks.held_by(&format!("revert:{id}:")) {
+            return Err("이 대화의 변경을 되돌리는 중이에요. 끝난 뒤 다시 지워 주세요.".into());
+        }
         // 멈춰 둔 대기열도 같이 버린다(이슈 208)
         self.queue.lock().unwrap().remove(id);
         let mut st = self.store.lock().unwrap();
-        if let Some(s) = st.get_mut(id) {
-            discard_points(s);
-        }
+        let gone = st.get_mut(id).map(discard_points).unwrap_or_default();
         st.sessions.retain(|s| s.id != id);
         st.save().map_err(|e| e.to_string())?;
         drop(st);
+        // 동기 명령이라 사본 폴더는 뒤에서 지운다(파일이 많으면 오래 걸림, #211 리뷰)
+        if !gone.is_empty() {
+            self.rt.spawn_blocking(move || discard_all(gone));
+        }
         self.emit(id, "list");
         Ok(())
     }
@@ -1746,17 +1798,31 @@ impl Calcifer {
 pub const POINTS_MAX: usize = 5;
 
 /// 대화의 변경 사본을 모두 지운다.
-fn discard_points(s: &mut Session) {
-    for p in s.points() {
-        Snapshot::new(PathBuf::from(&s.folder), PathBuf::from(&p.place)).discard();
-    }
+#[must_use = "돌려준 사본은 store 잠금 밖에서 discard_all 로 지운다"]
+fn discard_points(s: &mut Session) -> Vec<Snapshot> {
+    let gone = s
+        .points()
+        .into_iter()
+        .map(|p| Snapshot::new(PathBuf::from(&s.folder), PathBuf::from(p.place)))
+        .collect();
     s.set_points(vec![]);
+    gone
+}
+
+/// 사본 폴더를 지운다. 파일이 많으면 오래 걸리니 store 잠금 밖에서 부른다
+fn discard_all(snaps: Vec<Snapshot>) {
+    for snap in snaps {
+        snap.discard();
+    }
 }
 
 /// 판을 바꾸거나 다시 보내 `index` 뒤 기록이 옮겨지면, 그 뒤 요약을 가리키던 사본의 카드 연결을 끊는다.
 /// 사본(폴더 상태)은 그대로 두지만, 같은 자리에 온 다른 요약 카드에 엉뚱한 단추가 붙지 않게 한다(이슈 210)
 fn unlink_points_from(s: &mut Session, index: usize) {
     let points = s.points();
+    let last_gone = points
+        .last()
+        .is_some_and(|p| p.msg.is_some_and(|m| m >= index));
     if points.iter().any(|p| p.msg.is_some_and(|m| m >= index)) {
         s.set_points(
             points
@@ -1768,15 +1834,23 @@ fn unlink_points_from(s: &mut Session, index: usize) {
                 .collect(),
         );
     }
+    if last_gone {
+        s.set_snapshot_unlinked();
+    }
 }
 
 /// 새 변경 사본을 쌓는다. 되돌린(쓸모없어진) 사본은 버리고, 한도를 넘으면 오래된 것부터 지운다.
-fn push_point(s: &mut Session, place: String) {
+#[must_use = "돌려준 사본은 store 잠금 밖에서 discard_all 로 지운다"]
+fn push_point(s: &mut Session, place: String) -> Vec<Snapshot> {
     let mut keep = Vec::new();
+    let mut gone = Vec::new();
     for p in s.points() {
         if p.restored || p.place == place {
             if p.place != place {
-                Snapshot::new(PathBuf::from(&s.folder), PathBuf::from(&p.place)).discard();
+                gone.push(Snapshot::new(
+                    PathBuf::from(&s.folder),
+                    PathBuf::from(&p.place),
+                ));
             }
         } else {
             keep.push(p);
@@ -1789,9 +1863,13 @@ fn push_point(s: &mut Session, place: String) {
     });
     while keep.len() > POINTS_MAX {
         let old = keep.remove(0);
-        Snapshot::new(PathBuf::from(&s.folder), PathBuf::from(&old.place)).discard();
+        gone.push(Snapshot::new(
+            PathBuf::from(&s.folder),
+            PathBuf::from(&old.place),
+        ));
     }
     s.set_points(keep);
+    gone
 }
 
 /// 되살린 파일 안내. 경로는 줄마다 하나씩, 5개가 넘으면 줄인다
@@ -2071,6 +2149,30 @@ mod tests {
             "안쪽 폴더 변경도 낡은 사본으로 본다"
         );
         assert!(!calcifer.wrote_since(&a, calcifer.write_mark()));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 되돌리는 동안에는 그 대화를 지우지 않는다(사본과 치워 둔 파일이 같이 사라지지 않게, #211)
+    #[test]
+    fn remove_waits_while_reverting() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let id = calcifer.create(&folder).unwrap();
+        let key = format!("revert:{id}:시험");
+        assert!(calcifer.locks.try_take(&folder, &key));
+        assert!(
+            calcifer.remove(&id).is_err(),
+            "되돌리는 중에는 지우지 않아요"
+        );
+        calcifer.locks.release(&key);
+        assert!(calcifer.remove(&id).is_ok());
         std::fs::remove_dir_all(&base).ok();
     }
 

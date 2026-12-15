@@ -1131,3 +1131,18 @@ test("앞선 변경: 앞 요약 카드에 '이 변경 전으로 되돌리기'가
   await waitFor(() => expect(closed).toBe(1));
   expect(calls.find((c) => c.cmd === "revert_to")?.args).toEqual({ id: "a", msg: 3 });
 });
+
+test("변경 되돌리기는 엔진이 알려 준 카드 자리에만 붙는다(다시 보내기 뒤 엉뚱한 카드에 붙지 않게, PR 211 리뷰)", async () => {
+  const summary = { ...view("summary", ""), title: "변경 요약", head: "바뀐 파일 1개", changes: [{ tag: "mod", path: "메뉴.md" }], index: 2 };
+  const props = (revertAt: number | null) => ({ id: "a", turn: { stages: [], shown: [summary] }, last: true, canRevert: true, revertAt, earlier: [2], folderName: "메뉴", onrevert: () => {}, onchanges: () => {}, onrevertto: () => {} });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(AiTurn, props(2) as any);
+  expect(screen.getByRole("button", { name: "변경 되돌리기" })).toBeTruthy();
+  cleanup();
+  // 마지막 변경 카드가 사라졌으면(null) 이 카드는 앞선 변경 되돌리기만
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(AiTurn, props(null) as any);
+  expect(screen.queryByRole("button", { name: "변경 되돌리기" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "바뀐 내용 보기" })).toBeNull();
+  expect(screen.getByRole("button", { name: "이 변경 전으로 되돌리기" })).toBeTruthy();
+});

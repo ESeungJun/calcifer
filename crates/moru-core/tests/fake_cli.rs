@@ -29,16 +29,24 @@ if [ "$1" = auth ] && [ "$2" = login ]; then
 fi
 prompt=$(cat)
 write=no
-for a in "$@"; do [ "$a" = "acceptEdits" ] && write=yes; done
+# 쓰는 단계: 도구 목록에 Edit 가 있다(명령을 연 단계는 acceptEdits 대신 dontAsk 라서 권한 모드로는 못 가린다)
+for a in "$@"; do case "$a" in *Edit*) write=yes ;; esac; done
 sleep 1
 if [ "$write" = yes ]; then
   echo "가짜가 바꿈" > "바뀜.txt"
   # 지우기 시험: AI 가 지시를 어기고 계획에 없던 파일을 지운다(계획의 파일은 Moru 가 지운다)
   case "$prompt" in *정리해*) rm -f "남길.txt" ;; esac
   text="바꿨어요"
+  # 명령 시험(이슈 150): 받은 인자를 남기고, 허락 밖 명령 하나가 막혔다고 알린다
+  case "$prompt" in *명령시험*)
+    printf '%s\n' "$@" > "인자.txt"
+    printf '{"type":"result","is_error":false,"result":"%s","usage":{"input_tokens":1,"output_tokens":1},"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"curl x"}}]}\n' "$text"
+    exit 0 ;;
+  esac
 else
   case "$prompt" in
     *정리해*) text='MORU_EDIT\n옛 파일을 지울게요\nMORU_DELETE\n- 옛.txt' ;;
+    *명령시험*) text='MORU_EDIT\n페이지를 만들어요\nMORU_RUN\n- `npm test` — 잘 되는지 확인해요' ;;
     *고쳐*) text='MORU_EDIT\n바뀜.txt 를 새로 만들어요' ;;
     *) text='답이에요' ;;
   esac
@@ -115,6 +123,7 @@ fn ask(id: &str, text: &str) -> Ask {
         folder_note: String::new(),
         locked: false,
         trust: false,
+        commands: vec![],
         rewind: None,
     }
 }
@@ -152,7 +161,7 @@ async fn approval_declined_keeps_files() {
         "변경 계획 확인을 기다려야 해요"
     );
     untouched(folder);
-    assert!(moru.confirm(&id, false, false));
+    assert!(moru.confirm(&id, false, false, false));
     assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
     untouched(folder);
     let msgs = moru
@@ -192,7 +201,7 @@ async fn approval_accepted_writes_files() {
     // 확인을 오래 기다려도 진행 시간은 '변경 시작'을 누른 때부터 센다(#108 시나리오에서 22분으로 보임)
     let asked = moru.live(&id).unwrap().started;
     tokio::time::sleep(Duration::from_millis(1100)).await;
-    assert!(moru.confirm(&id, true, false));
+    assert!(moru.confirm(&id, true, false, false));
     assert!(
         until(Duration::from_secs(10), || moru.live(&id).is_some_and(
             |l| l.status == Status::Running && l.started > asked
@@ -322,7 +331,7 @@ async fn tidy(name: &str, allow: bool) -> (PathBuf, PathBuf, Vec<String>) {
             .is_some_and(|l| l.status == Status::Waiting))
         .await
     );
-    assert!(moru.confirm(&id, true, allow));
+    assert!(moru.confirm(&id, true, allow, false));
     assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
     let notes = moru
         .store
@@ -432,7 +441,21 @@ async fn trust_mode_skips_the_question_unless_deleting() {
         .await,
         "지울 파일이 있으면 물어요"
     );
-    assert!(moru.confirm(&id, false, false));
+    assert!(moru.confirm(&id, false, false, false));
+    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+
+    // 이슈 150: 돌릴 명령이 있어도 믿고 맡기기는 묻는다(명령 실행 동의는 따로)
+    let mut a = ask(&id, "명령시험 페이지 만들어 줘");
+    a.trust = true;
+    moru.submit(a, None, None).unwrap();
+    assert!(
+        until(Duration::from_secs(20), || moru
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await,
+        "명령이 있으면 물어요"
+    );
+    assert!(moru.confirm(&id, false, false, false));
     assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
     std::fs::remove_dir_all(&root).ok();
 }
@@ -487,4 +510,70 @@ async fn login_can_be_cancelled() {
     .await;
     drop(tx);
     assert!(!ok);
+}
+
+/// 계획에 적은 명령은 따로 허락해야 만들기 단계에서 열리고, 허락 밖 명령이 막히면 실패 대신 알린다(이슈 150)
+#[tokio::test(flavor = "multi_thread")]
+async fn commands_need_their_own_approval() {
+    for allow in [true, false] {
+        let (moru, root, dirs) = setup(if allow { "run-yes" } else { "run-no" }, &["가게"]);
+        let folder = dirs[0].clone();
+        let id = moru.create(&folder).unwrap();
+        moru.submit(ask(&id, "명령시험 페이지 만들어 줘"), None, None)
+            .unwrap();
+        assert!(
+            until(Duration::from_secs(20), || moru
+                .live(&id)
+                .is_some_and(|l| l.status == Status::Waiting))
+            .await
+        );
+        assert!(moru.confirm(&id, true, false, allow));
+        assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
+        let notes: Vec<String> = moru
+            .store
+            .lock()
+            .unwrap()
+            .get(&id)
+            .unwrap()
+            .messages
+            .iter()
+            .map(|m| m.body.clone())
+            .collect();
+        let args = std::fs::read_to_string(folder.join("인자.txt")).unwrap_or_default();
+        if allow {
+            assert!(
+                args.contains("Bash(npm test)"),
+                "허락한 명령만 열려요: {args}"
+            );
+            assert!(
+                notes
+                    .iter()
+                    .any(|n| n.contains("명령 1개를 실행해도 된다고 했어요"))
+            );
+            assert!(
+                args.contains("dontAsk") && args.contains("--restricted"),
+                "명령을 연 단계는 rm·mv 자동 허락 없이, 사용자 설정 없이: {args}"
+            );
+            assert_eq!(
+                notes
+                    .iter()
+                    .filter(|n| n.contains("허락하지 않은 명령은 막았어요: 'curl x'"))
+                    .count(),
+                1,
+                "막힌 명령을 한 번 알려요: {notes:?}"
+            );
+            assert!(
+                !notes.iter().any(|n| n.contains("일부 변경이 거부됐어요")),
+                "명령이 막혀도 실패로 끝내지 않아요"
+            );
+        } else {
+            assert!(!args.contains("Bash"), "허락하지 않으면 명령을 열지 않아요");
+            assert!(
+                notes
+                    .iter()
+                    .any(|n| n.contains("명령 1개는 실행하지 않기로 했어요"))
+            );
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
 }

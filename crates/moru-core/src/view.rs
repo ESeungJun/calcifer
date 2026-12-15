@@ -48,6 +48,10 @@ pub struct View {
     pub choices: Vec<String>,
     /// 변경 계획이 지우겠다고 한 파일(계획 끝 `MORU_DELETE` 목록, 이슈 140). 화면이 따로 확인받는다
     pub deletes: Vec<String>,
+    /// 변경 계획이 돌리겠다고 한 명령(계획 끝 `MORU_RUN` 목록, 이슈 150). 화면이 쉬운 설명과 함께 따로 확인받는다
+    pub runs: Vec<RunCmd>,
+    /// 안전을 위해 카드에서 뺀 명령 수(이어 붙인 명령·지우기·설치·서버 띄우기 등)
+    pub runs_dropped: usize,
     /// 보안 검토가 꼽은 고칠 것(보고서 끝 `MORU_FIX` 목록, 이슈 149). 화면이 검토 결과 카드로 보인다
     pub fixes: Vec<String>,
     /// 목록이 길어 카드에 못 실은 고칠 것 수(보고서에서 본다)
@@ -193,6 +197,162 @@ pub fn take_deletes(body: &str) -> (String, Vec<String>) {
     (rest.join("\n").trim_end().to_string(), files)
 }
 
+/// 변경 계획 끝 '돌릴 명령' 목록의 표식(engine::RUN_GUIDE 가 쓰게 한다, 이슈 150)
+pub const RUN_MARK: &str = "MORU_RUN";
+const MAX_RUNS: usize = 8;
+const RUN_CHARS: usize = 200;
+
+/// AI 가 돌리겠다고 한 명령 하나와 쉬운 설명
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RunCmd {
+    pub cmd: String,
+    pub why: String,
+}
+
+/// 허락 규칙 `Bash(명령)` 에 그대로 넣을 수 있는 단순한 명령인지.
+/// 잇기(`&&` `;` `|`)·바꿔 넣기(`$(` 백틱)·넘기기(`>` `<`)·와일드카드(`*`)·괄호·쉼표가 든 명령은
+/// 허락 규칙이 뜻과 다르게 넓어지거나 나뉘므로 받지 않는다(그런 일은 명령을 나눠 적게 한다)
+pub fn simple_cmd(c: &str) -> bool {
+    !c.is_empty()
+        && c.chars().count() <= RUN_CHARS
+        // 보이는 글자만: ASCII 출력 문자와 한글 같은 글자·숫자. 방향 바꾸기·폭 없는 글자·제어 문자는 받지 않는다(보안 검토)
+        && c.chars().all(|ch| (' '..='~').contains(&ch) || (!ch.is_ascii() && ch.is_alphanumeric()))
+        && !c.chars().any(|ch| {
+            matches!(
+                ch,
+                ';' | '|' | '&' | '`' | '$' | '>' | '<' | '*' | '(' | ')' | ',' | '\\' | '"' | '\''
+            )
+        })
+        && safe_shape(c)
+}
+
+/// 만든 것을 확인하는 명령 꼴만 받는다(허용 목록, 이슈 150 보안 검토). 거절할 낱말을 늘리는 방식은
+/// `git -C x reset`·`node -p`·붙여 쓴 옵션처럼 빈틈이 계속 생겨서, 프로그램과 그 바로 뒤 낱말을 정해 둔 꼴만 연다.
+/// 지우기·설치·인터넷·서버·셸은 목록에 없어서 받지 않는다. 시험 스크립트(`npm test`·`python3 x.py`)는 AI 가 만든
+/// 코드를 돌릴 수 있지만 그것이 이 기능의 목적이고, 샌드박스가 폴더 밖 쓰기·인터넷·비밀 읽기를 막는다
+fn safe_shape(c: &str) -> bool {
+    let words: Vec<&str> = c.split_whitespace().collect();
+    let Some((first, rest)) = words.split_first() else {
+        return false;
+    };
+    let w = |i: usize| rest.get(i).copied().unwrap_or("");
+    // 머리 뒤에 오는 낱말: 이 폴더 안 경로나 옵션만(폴더 밖 경로·바로 실행할 코드 옵션 없이)
+    let args_ok = |from: usize| rest.iter().skip(from).all(|a| plain_arg(a));
+    let head = match *first {
+        "npm" | "pnpm" | "yarn" | "bun" => match w(0) {
+            "test" => 1,
+            "run" if !w(1).is_empty() && !w(1).starts_with('-') => {
+                let script = w(1).to_ascii_lowercase();
+                // 끝나지 않는 서버 스크립트는 받지 않는다
+                if ["start", "dev", "serve", "watch", "preview"].contains(&script.as_str()) {
+                    return false;
+                }
+                2
+            }
+            _ => return false,
+        },
+        "node" => match w(0) {
+            "--test" => 1,
+            f if script_file(f, &[".js", ".mjs", ".cjs"]) => 1,
+            _ => return false,
+        },
+        "python" | "python3" => match w(0) {
+            "-m" if [
+                "pytest",
+                "unittest",
+                "json.tool",
+                "py_compile",
+                "compileall",
+                "doctest",
+            ]
+            .contains(&w(1)) =>
+            {
+                2
+            }
+            f if script_file(f, &[".py"]) => 1,
+            _ => return false,
+        },
+        "pytest" | "mypy" | "flake8" | "tsc" | "ls" | "cat" | "head" | "tail" | "wc" | "diff"
+        | "file" => 0,
+        "ruff" if w(0) == "check" => 1,
+        "cargo" if ["test", "check", "build", "clippy"].contains(&w(0)) => 1,
+        "go" if ["test", "vet", "build"].contains(&w(0)) => 1,
+        "swift" | "dotnet" | "mvn" if w(0) == "test" => 1,
+        "git" if ["status", "diff", "log", "show"].contains(&w(0)) => 1,
+        // 이 폴더 안 스크립트(./check.sh, ./gradlew)
+        s if s.starts_with("./") && plain_arg(s) => 0,
+        _ => return false,
+    };
+    args_ok(head)
+}
+
+/// 명령 머리 뒤에 와도 되는 낱말: 폴더 밖 경로(`/` `~` `..`)가 아니고, 코드를 바로 실행하는 옵션이 아닌 것
+fn plain_arg(a: &str) -> bool {
+    let lower = a.to_ascii_lowercase();
+    let eval = [
+        "-c", "-e", "-p", "--eval", "--print", "-exec", "-execdir", "-delete", "-ok", "--exec",
+    ]
+    .iter()
+    .any(|f| lower == *f || lower.starts_with(&format!("{f}=")));
+    // 옵션 값(--opt=/x, -I/x)과 목록(a:b,c)까지 나눠 본다: 어느 조각도 폴더 밖 경로면 안 된다(보안 검토)
+    // 경로 조각 하나라도 ..(위 폴더)면 밖으로 본다
+    let outside = |p: &str| p.starts_with(['/', '~']) || p.split('/').any(|seg| seg == "..");
+    let joined = a.starts_with('-')
+        && outside(
+            a.trim_start_matches('-')
+                .trim_start_matches(|c: char| c.is_ascii_alphabetic()),
+        );
+    // @파일(응답 파일)은 다른 파일의 내용을 인자로 읽어 와 무엇이 넘어갈지 알 수 없어 받지 않는다
+    !eval && !joined && !a.starts_with('@') && !a.split(['=', ':', ',']).any(outside)
+}
+
+/// 이 폴더 안 스크립트 파일(정해 둔 확장자, 옵션이 아님)
+fn script_file(f: &str, exts: &[&str]) -> bool {
+    !f.starts_with('-') && plain_arg(f) && exts.iter().any(|e| f.to_ascii_lowercase().ends_with(e))
+}
+
+/// 변경 계획에서 돌릴 명령 목록을 떼어 낸다. 줄 꼴은 "`명령` — 쉬운 설명".
+/// 돌려주는 값: (남은 본문, 카드에 실을 명령, 안전을 위해 뺀 명령 수). 뺀 것도 세어 말없이 사라지지 않게 한다(리뷰).
+/// 명령을 안전하게 돌릴 수 없는 컴퓨터(`engine::COMMANDS_OK` 가 거짓)면 모두 뺀다
+pub fn take_runs(body: &str) -> (String, Vec<RunCmd>, usize) {
+    let lines: Vec<&str> = body.lines().collect();
+    let Some((at, last, picked)) = marked_list(&lines, RUN_MARK) else {
+        return (body.to_string(), vec![], 0);
+    };
+    let mut runs: Vec<RunCmd> = vec![];
+    let mut dropped = 0;
+    for p in &picked {
+        let p = p.trim();
+        // 백틱으로 감싼 앞부분이 명령, 나머지가 설명. 백틱이 없으면 어디까지가 명령인지 알 수 없어 받지 않는다
+        let Some((cmd, why)) = p.strip_prefix('`').and_then(|r| r.split_once('`')) else {
+            dropped += 1;
+            continue;
+        };
+        let cmd = cmd.trim();
+        let why = why
+            .trim()
+            .trim_start_matches(['—', '–', '-', ':', ' '])
+            .trim();
+        if runs.iter().any(|r| r.cmd == cmd) {
+            continue;
+        }
+        if crate::engine::COMMANDS_OK && simple_cmd(cmd) && runs.len() < MAX_RUNS {
+            runs.push(RunCmd {
+                cmd: cmd.to_string(),
+                why: why.chars().take(RUN_CHARS).collect(),
+            });
+        } else {
+            dropped += 1;
+        }
+    }
+    let rest: Vec<&str> = lines[..at]
+        .iter()
+        .chain(&lines[last + 1..])
+        .copied()
+        .collect();
+    (rest.join("\n").trim_end().to_string(), runs, dropped)
+}
+
 /// 보안 검토 보고서 끝 '고칠 것' 목록의 표식(engine Role::Check 가 쓰게 한다, 이슈 149)
 pub const FIX_MARK: &str = "MORU_FIX";
 const MAX_FIXES: usize = 5;
@@ -256,8 +416,10 @@ fn base(kind: &'static str, m: &Message) -> View {
         at: 0,
         choices: vec![],
         deletes: vec![],
+        runs: vec![],
         fixes: vec![],
         fixes_left: 0,
+        runs_dropped: 0,
     }
 }
 
@@ -292,9 +454,12 @@ pub fn view(m: &Message) -> View {
         run::PLAN => {
             let mut v = base("plan", m);
             let (body, deletes) = take_deletes(&m.body);
+            let (body, runs, dropped) = take_runs(&body);
             v.html = Some(markdown::render(&body));
             v.body = body;
             v.deletes = deletes;
+            v.runs = runs;
+            v.runs_dropped = dropped;
             v
         }
         run::LOG => {
@@ -362,6 +527,75 @@ mod tests {
     use super::*;
 
     #[test]
+    fn simple_cmd_takes_only_safe_folder_commands() {
+        for ok in [
+            "npm test",
+            "node --test",
+            "python3 -m json.tool menu.json",
+            "pnpm run test",
+            "./check.sh",
+            "cargo test",
+            "git status",
+            "python3 검사.py",
+            "go test ./...",
+            "python3 -m pytest tests",
+            "npm run lint",
+            "node --test",
+            "ls src",
+        ] {
+            assert!(simple_cmd(ok), "받아야 함: {ok}");
+        }
+        for bad in [
+            "rm old.html",
+            "/bin/rm old.html",
+            "git reset --hard",
+            "git checkout .",
+            "npm install",
+            "pip install requests",
+            "npx linkinator index.html",
+            "curl https://example.com",
+            "python3 -m http.server 8000",
+            "npm start",
+            "pnpm run dev",
+            "sh -c ls",
+            "bash run.sh",
+            "node -e 1",
+            "find . -delete",
+            "cat ~/.ssh/id_rsa",
+            "cat ../secret",
+            "NODE_OPTIONS=x npm test",
+            "echo 'hi'",
+            "npm test\u{202e}",
+            "npm\u{200b} test",
+            "npm\u{a0}test",
+            "git -C x reset --hard",
+            "git -C . status",
+            "git branch -D main",
+            "printenv",
+            "pytest --rootdir=/etc",
+            "pytest -o cache_dir=~/x",
+            "tsc -p/etc/x",
+            "ls a:/etc",
+            "tsc -I../x",
+            "pytest -o../x",
+            "tsc @args.txt",
+            "npm --prefix x install",
+            "node -p 1",
+            "node --eval=1",
+            "python3 -c print",
+            "python3 -m pip install x",
+            "python3 -m http.server",
+            "make",
+            "ls ../../",
+            "cat a/../../b",
+            "./../x.sh",
+            "ruby a.rb",
+        ] {
+            assert!(!simple_cmd(bad), "빼야 함: {bad}");
+        }
+    }
+
+    #[test]
     fn sorts_messages_into_kinds() {
         let k = |t: &str, b: &str| view(&Message::new(t, b)).kind;
         assert_eq!(
@@ -422,6 +656,36 @@ mod tests {
             "따옴표·./·역슬래시를 맞추고 겹친 것은 하나로"
         );
         assert_eq!(take_deletes("지울 파일 없음").1.len(), 0);
+        // 명령 목록(이슈 150): 설명을 떼고, 잇기·넘기기·와일드카드·백틱 없는 줄은 빼고 센다
+        let (body, r, dropped) = take_runs(
+            "페이지를 만들게요.\nMORU_RUN\n- `npm test` — 잘 도는지 확인해요\n- `rm -rf / ; echo` — 나쁨\n- `ls *` — 넓음\n- `cat a > b`\n- node --test — 백틱 없음",
+        );
+        assert_eq!(body, "페이지를 만들게요.");
+        assert_eq!(
+            r,
+            vec![RunCmd {
+                cmd: "npm test".into(),
+                why: "잘 도는지 확인해요".into()
+            }]
+        );
+        assert_eq!(dropped, 4, "뺀 명령도 센다(말없이 사라지지 않게)");
+        // 명령 목록이 지울 파일 목록보다 먼저 와도 둘 다 떼어진다
+        let both = view(&Message::new(
+            run::PLAN,
+            "고칠게요\nMORU_RUN\n- `node --test` — 확인\nMORU_DELETE\n- a.txt",
+        ));
+        assert_eq!(
+            (both.deletes.len(), both.runs.len(), both.body.as_str()),
+            (1, 1, "고칠게요")
+        );
+        let both = view(&Message::new(
+            run::PLAN,
+            "고칠게요\nMORU_DELETE\n- a.txt\nMORU_RUN\n- `npm test` — 확인",
+        ));
+        assert_eq!(
+            (both.deletes.len(), both.runs.len(), both.body.as_str()),
+            (1, 1, "고칠게요")
+        );
         // 코드 블록 안 표식은 인용이라 그대로
         let quoted = "```\nMORU_DELETE\n- a\n```";
         assert_eq!(take_deletes(quoted), (quoted.into(), vec![]));

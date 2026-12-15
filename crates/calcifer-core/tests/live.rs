@@ -17,19 +17,19 @@ impl Sink for Log {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn claude_answers_a_question_end_to_end() {
-    let root = std::env::temp_dir().join(format!("moru-live-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("calcifer-live-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (base, folder) = (root.join("data"), root.join("가게"));
     std::fs::create_dir_all(&base).unwrap();
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("메뉴.txt"), "아메리카노 3000원\n라테 3500원\n").unwrap();
     let events = Arc::new(Mutex::new(vec![]));
-    let moru = Arc::new(Calcifer::new(
+    let calcifer = Arc::new(Calcifer::new(
         base.clone(),
         Box::new(Log(events.clone())),
         tokio::runtime::Handle::current(),
     ));
-    let id = moru.create(&folder).unwrap();
+    let id = calcifer.create(&folder).unwrap();
     let ask = Ask {
         id: id.clone(),
         text: "메뉴.txt 에서 라테 값만 숫자로 알려 줘. 파일은 바꾸지 마.".into(),
@@ -54,14 +54,14 @@ async fn claude_answers_a_question_end_to_end() {
         commands: vec![],
         rewind: None,
     };
-    moru.submit(ask, None, None).unwrap();
+    calcifer.submit(ask, None, None).unwrap();
     for _ in 0..240 {
-        if !moru.is_running(&id) {
+        if !calcifer.is_running(&id) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    let store = moru.store.lock().unwrap();
+    let store = calcifer.store.lock().unwrap();
     let s = store.get(&id).unwrap();
     for m in &s.messages {
         println!(
@@ -95,18 +95,18 @@ async fn claude_answers_a_question_end_to_end() {
 #[ignore]
 async fn claude_changes_files_after_confirm_and_reverts() {
     use calcifer_core::run::Status;
-    let root = std::env::temp_dir().join(format!("moru-live-edit-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("calcifer-live-edit-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (base, folder) = (root.join("data"), root.join("가게"));
     std::fs::create_dir_all(&base).unwrap();
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("메뉴.txt"), "아메리카노 3000원\n").unwrap();
-    let moru = Arc::new(Calcifer::new(
+    let calcifer = Arc::new(Calcifer::new(
         base.clone(),
         Box::new(Log(Arc::new(Mutex::new(vec![])))),
         tokio::runtime::Handle::current(),
     ));
-    let id = moru.create(&folder).unwrap();
+    let id = calcifer.create(&folder).unwrap();
     let ask = Ask {
         id: id.clone(),
         text: "인사.txt 파일을 새로 만들고 안에 '어서 오세요' 한 줄만 써 줘.".into(),
@@ -131,15 +131,18 @@ async fn claude_changes_files_after_confirm_and_reverts() {
         commands: vec![],
         rewind: None,
     };
-    moru.submit(ask, None, None).unwrap();
+    calcifer.submit(ask, None, None).unwrap();
     // 계획을 보여 주고 확인을 기다릴 때까지
     let mut asked = false;
     for _ in 0..240 {
-        if moru.live(&id).is_some_and(|l| l.status == Status::Waiting) {
+        if calcifer
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting)
+        {
             asked = true;
             break;
         }
-        if !moru.is_running(&id) {
+        if !calcifer.is_running(&id) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -149,15 +152,15 @@ async fn claude_changes_files_after_confirm_and_reverts() {
         !folder.join("인사.txt").exists(),
         "확인 전에는 파일을 바꾸지 않아요"
     );
-    assert!(moru.confirm(&id, true, false, false));
+    assert!(calcifer.confirm(&id, true, false, false));
     for _ in 0..1200 {
-        if !moru.is_running(&id) {
+        if !calcifer.is_running(&id) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
     {
-        let store = moru.store.lock().unwrap();
+        let store = calcifer.store.lock().unwrap();
         for m in &store.get(&id).unwrap().messages {
             println!(
                 "[{}] {}",
@@ -172,9 +175,9 @@ async fn claude_changes_files_after_confirm_and_reverts() {
     }
     let made = std::fs::read_to_string(folder.join("인사.txt")).expect("인사.txt 가 생겨야 해요");
     assert!(made.contains("어서 오세요"), "{made}");
-    let changes = moru.revert_preview(&id).unwrap();
+    let changes = calcifer.revert_preview(&id).unwrap();
     assert_eq!(changes.added, vec!["인사.txt".to_string()]);
-    let msg = moru.revert(&id, None).await.unwrap();
+    let msg = calcifer.revert(&id, None).await.unwrap();
     println!("되돌리기: {msg}");
     assert!(
         !folder.join("인사.txt").exists(),

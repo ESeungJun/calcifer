@@ -241,7 +241,8 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("moru-folders-{name}-{}", std::process::id()));
+        let d =
+            std::env::temp_dir().join(format!("calcifer-folders-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("docs")).unwrap();
         std::fs::write(d.join("docs/가격표.md"), "라테 5000").unwrap();
@@ -333,7 +334,8 @@ mod tests {
 
     #[test]
     fn missing_refs_are_dropped_and_links_out_refused() {
-        let root = std::env::temp_dir().join(format!("moru-folders-miss-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("calcifer-folders-miss-{}", std::process::id()));
         let folder = root.join("가게");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("있음.md"), "a").unwrap();

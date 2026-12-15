@@ -747,7 +747,7 @@ mod tests {
 
     #[test]
     fn touches_needs_the_attachment_path_not_just_a_name() {
-        let d = std::env::temp_dir().join(format!("moru-touch-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("calcifer-touch-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         let memo = d.join("a.csv");

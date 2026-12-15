@@ -927,7 +927,7 @@ mod tests {
             return;
         }
         // 저장소 안에서 시험이 돌면 상위 저장소를 찾으므로, 저장소 밖 폴더를 만든다
-        let d = std::env::temp_dir().join(format!("moru-gitview-{}", uuid::Uuid::new_v4()));
+        let d = std::env::temp_dir().join(format!("calcifer-gitview-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&d).unwrap();
         let s = summary(&d);
         std::fs::remove_dir_all(&d).ok();

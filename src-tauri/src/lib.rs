@@ -138,13 +138,13 @@ pub fn run() {
             }
             let book = calcifer_core::memory::Book::open(data.join(calcifer_core::memory::FILE));
             app.manage(Arc::new(std::sync::Mutex::new(book)) as extras::Memory);
-            let mut moru = calcifer_core::run::Calcifer::new(
+            let mut calcifer = calcifer_core::run::Calcifer::new(
                 data,
                 Box::new(commands::AppSink(app.handle().clone())),
                 tauri::async_runtime::handle().inner().clone(),
             );
-            moru.take_notes = extras::take_notes;
-            let core = Arc::new(moru);
+            calcifer.take_notes = extras::take_notes;
+            let core = Arc::new(calcifer);
             core.prune();
             app.manage(core);
             keep::setup(app.handle());

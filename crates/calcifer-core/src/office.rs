@@ -1104,7 +1104,7 @@ mod tests {
     }
 
     fn dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("moru-office-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("calcifer-office-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d

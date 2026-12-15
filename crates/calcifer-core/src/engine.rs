@@ -825,7 +825,7 @@ fn read_allowed(folder: &Path) -> Vec<String> {
 
 /// Calcifer 데이터 폴더(연결 토큰·대화 기록·첨부 사본). 옮기지 않고 남은 예전 이름 폴더(`Moru`·`MoruStudio`)도
 /// 함께 막는다(#179)
-fn moru_data() -> Vec<String> {
+fn app_data_dirs() -> Vec<String> {
     crate::paths::default_base()
         .map(|base| crate::paths::all(&base))
         .unwrap_or_default()
@@ -850,7 +850,7 @@ pub fn secret_paths() -> Vec<PathBuf> {
 /// 막는 곳 전부: 고정 목록과 Calcifer 데이터 폴더
 fn secret_dirs() -> Vec<String> {
     let mut v: Vec<String> = SECRET_DIRS.iter().map(|s| s.to_string()).collect();
-    v.extend(moru_data());
+    v.extend(app_data_dirs());
     v
 }
 
@@ -995,7 +995,7 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
                 "filesystem": {
                     "denyRead": std::iter::once(HOME.to_string()).chain(secret_dirs()).collect::<Vec<_>>(),
                     "allowRead": read_allowed(&req.folder),
-                    "denyWrite": moru_data()
+                    "denyWrite": app_data_dirs()
                 }
             }),
         );
@@ -1499,7 +1499,7 @@ mod tests {
 
     #[test]
     fn risky_project_settings_are_not_loaded() {
-        let dir = std::env::temp_dir().join(format!("moru-settings-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calcifer-settings-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".claude")).unwrap();
         assert!(project_settings_safe(&dir), "설정 파일이 없으면 안전");

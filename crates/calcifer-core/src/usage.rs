@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn reset_time_from_error_or_full_window() {
-        let base = std::env::temp_dir().join(format!("moru-reset-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("calcifer-reset-{}", std::process::id()));
         std::fs::create_dir_all(&base).unwrap();
         let now = 1_797_000_000;
         // 오류 글에 시각이 있으면 그것
@@ -372,7 +372,7 @@ mod tests {
 
     #[test]
     fn keeps_last_limits_per_service() {
-        let dir = std::env::temp_dir().join(format!("moru-limits-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calcifer-limits-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let w = vec![Window {
@@ -417,7 +417,8 @@ mod tests {
             .is_empty()
         );
         // 저장 파일이 깨졌거나 한 서비스 칸만 깨져도 나머지는 읽고, 다음 저장이 파일을 되살린다
-        let dir = std::env::temp_dir().join(format!("moru-limits-broken-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("calcifer-limits-broken-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("limits.json"), "{깨짐").unwrap();
@@ -445,7 +446,7 @@ mod tests {
         let line = r#"{"type":"rate_limit_event","session_id":"s-secret","rate_limit_info":{"accountUuid":"acc-secret","oauthToken":"sk-ant-oat01-secret","email":"a@b.c","unifiedWindows":{"five_hour":{"utilization":0.4,"resetsAt":100,"token":"tok-secret"}}}}"#;
         let w = windows_in(ServiceId::Claude, line);
         assert_eq!(w.len(), 1);
-        let dir = std::env::temp_dir().join(format!("moru-limits-leak-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calcifer-limits-leak-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         save_limits(&dir, ServiceId::Claude, &w);
@@ -458,7 +459,7 @@ mod tests {
 
     #[test]
     fn adds_by_day_and_sums_week() {
-        let dir = std::env::temp_dir().join(format!("moru-usage-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("calcifer-usage-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let u = Usage {
@@ -481,7 +482,8 @@ mod tests {
     #[test]
     fn broken_usage_file_starts_from_zero() {
         // 사용량 기록이 깨져도 앱이 멈추지 않고 0부터 다시 센다(#97)
-        let dir = std::env::temp_dir().join(format!("moru-usage-broken-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("calcifer-usage-broken-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("usage.json"), "{깨짐").unwrap();

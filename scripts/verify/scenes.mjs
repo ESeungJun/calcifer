@@ -129,6 +129,18 @@ const pageMocks = {
   ],
 };
 
+// 파일 목록 아이콘(이슈 185): 여러 종류가 섞인 폴더
+const kindTree = (() => {
+  const f = (rel, depth, dir = false) => ({ name: rel.split("/").pop(), rel, dir, depth });
+  return [
+    f("assets", 0, true), f("assets/logo.svg", 1), f("assets/매장 사진.png", 1), f("assets/앱아이콘.icns", 1),
+    f("자료", 0, true), f("자료/가격표.xlsx", 1), f("자료/메뉴판 2026.docx", 1), f("자료/작년 안내문.hwp", 1),
+    f("자료/소개 발표.pptx", 1), f("자료/계약서.pdf", 1), f("자료/홍보 영상.mp4", 1), f("자료/배경음.mp3", 1), f("자료/예전 자료.zip", 1),
+    f("src", 0, true), f("src/main.rs", 1), f("src/도구.py", 1), f("src/app.ts", 1),
+    f("index.html", 0), f("style.css", 0), f("package.json", 0), f("README.md", 0), f("메모.txt", 0), f("LICENSE", 0),
+  ];
+})();
+
 export const scenes = [
   // 웹페이지 미리보기(이슈 141)
   ...["light", "dark"].map((theme) => ({
@@ -136,6 +148,12 @@ export const scenes = [
     prefs: { theme, tabs: [ids[0]] },
     conversations: pageThread(),
     mocks: pageMocks,
+  })),
+  // 파일 목록 아이콘(이슈 185)
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "파일목록" : "파일목록-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    mocks: { tree: kindTree },
   })),
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "계획-명령" : "계획-명령-다크",

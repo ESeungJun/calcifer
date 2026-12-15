@@ -56,6 +56,8 @@ export type View = {
   deletes?: string[];
   /** 변경 계획이 돌리겠다고 한 명령과 쉬운 설명(이슈 150) */
   runs?: { cmd: string; why: string }[];
+  /** 안전을 위해 카드에서 뺀 명령 수 */
+  runs_dropped?: number;
   /** 보안 검토가 꼽은 고칠 것(이슈 149) */
   fixes?: string[];
   /** 목록이 길어 카드에 못 실은 고칠 것 수 */

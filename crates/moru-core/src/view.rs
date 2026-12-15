@@ -50,6 +50,8 @@ pub struct View {
     pub deletes: Vec<String>,
     /// 변경 계획이 돌리겠다고 한 명령(계획 끝 `MORU_RUN` 목록, 이슈 150). 화면이 쉬운 설명과 함께 따로 확인받는다
     pub runs: Vec<RunCmd>,
+    /// 안전을 위해 카드에서 뺀 명령 수(이어 붙인 명령·지우기·설치·서버 띄우기 등)
+    pub runs_dropped: usize,
     /// 보안 검토가 꼽은 고칠 것(보고서 끝 `MORU_FIX` 목록, 이슈 149). 화면이 검토 결과 카드로 보인다
     pub fixes: Vec<String>,
     /// 목록이 길어 카드에 못 실은 고칠 것 수(보고서에서 본다)
@@ -213,38 +215,215 @@ pub struct RunCmd {
 pub fn simple_cmd(c: &str) -> bool {
     !c.is_empty()
         && c.chars().count() <= RUN_CHARS
+        // 보이는 글자만: ASCII 출력 문자와 한글 같은 글자·숫자. 방향 바꾸기·폭 없는 글자·제어 문자는 받지 않는다(보안 검토)
+        && c.chars().all(|ch| (' '..='~').contains(&ch) || (!ch.is_ascii() && ch.is_alphanumeric()))
         && !c.chars().any(|ch| {
-            ch.is_control()
-                || matches!(
-                    ch,
-                    ';' | '|' | '&' | '`' | '$' | '>' | '<' | '*' | '(' | ')' | ',' | '\\'
-                )
+            matches!(
+                ch,
+                ';' | '|' | '&' | '`' | '$' | '>' | '<' | '*' | '(' | ')' | ',' | '\\' | '"' | '\''
+            )
         })
+        && safe_shape(c)
 }
 
-/// 변경 계획에서 돌릴 명령 목록을 떼어 낸다. 줄 꼴은 "`명령` — 쉬운 설명". 단순하지 않은 명령은 뺀다.
-pub fn take_runs(body: &str) -> (String, Vec<RunCmd>) {
+/// 셸·코드 바로 실행, 지우기·옮기기, 설치·내려받기·인터넷, 끝나지 않는 서버, 폴더 밖 경로가 아닌지(이슈 150, 리뷰).
+/// 허락 규칙이 넓어지지 않아도 이런 명령은 카드의 '이 폴더 안에서 확인만' 약속과 맞지 않아 받지 않는다
+fn safe_shape(c: &str) -> bool {
+    let words: Vec<&str> = c.split_whitespace().collect();
+    let Some(first) = words.first() else {
+        return false;
+    };
+    // 절대 경로·홈 경로로 부르는 프로그램, 환경 변수 붙이기(A=b 명령)는 받지 않는다
+    if first.starts_with(['/', '~']) || first.contains('=') || first.contains("..") {
+        return false;
+    }
+    let name = first
+        .rsplit('/')
+        .next()
+        .unwrap_or(first)
+        .to_ascii_lowercase();
+    let sub = words
+        .get(1)
+        .map(|w| w.to_ascii_lowercase())
+        .unwrap_or_default();
+    const NEVER: &[&str] = &[
+        // 셸·다른 명령 실행
+        "sh",
+        "bash",
+        "zsh",
+        "fish",
+        "dash",
+        "ksh",
+        "csh",
+        "tcsh",
+        "env",
+        "xargs",
+        "eval",
+        "exec",
+        "source",
+        ".",
+        "sudo",
+        "su",
+        "doas",
+        "osascript",
+        "open",
+        "nohup",
+        "timeout",
+        "nice",
+        "time",
+        "watch",
+        "command",
+        "builtin",
+        "powershell",
+        "pwsh",
+        "cmd",
+        // 지우기·옮기기(지울 파일은 MORU_DELETE 로 따로 묻는다)
+        "rm",
+        "rmdir",
+        "mv",
+        "unlink",
+        "shred",
+        "truncate",
+        "dd",
+        // 인터넷·설치
+        "curl",
+        "wget",
+        "ssh",
+        "scp",
+        "sftp",
+        "rsync",
+        "nc",
+        "ftp",
+        "telnet",
+        "brew",
+        "apt",
+        "apt-get",
+        "yum",
+        "dnf",
+        "port",
+        "winget",
+        "choco",
+        "npx",
+        "pnpx",
+        "bunx",
+        // 끝나지 않는 서버
+        "serve",
+        "http-server",
+        "live-server",
+    ];
+    if NEVER.contains(&name.as_str()) {
+        return false;
+    }
+    let pkg = matches!(name.as_str(), "npm" | "pnpm" | "yarn" | "bun");
+    let pkg_bad = [
+        "install",
+        "i",
+        "add",
+        "ci",
+        "update",
+        "up",
+        "upgrade",
+        "remove",
+        "rm",
+        "uninstall",
+        "publish",
+        "exec",
+        "dlx",
+        "x",
+        "create",
+        "init",
+        "link",
+        "start",
+        "dev",
+        "serve",
+        "watch",
+    ];
+    if pkg && pkg_bad.contains(&sub.as_str()) {
+        return false;
+    }
+    if pkg && sub == "run" {
+        let script = words
+            .get(2)
+            .map(|w| w.to_ascii_lowercase())
+            .unwrap_or_default();
+        if ["start", "dev", "serve", "watch", "preview"].contains(&script.as_str()) {
+            return false;
+        }
+    }
+    if matches!(name.as_str(), "pip" | "pip3" | "cargo" | "gem" | "go")
+        && ["install", "uninstall", "get", "publish"].contains(&sub.as_str())
+    {
+        return false;
+    }
+    if name == "git"
+        && [
+            "push",
+            "pull",
+            "fetch",
+            "clone",
+            "reset",
+            "checkout",
+            "clean",
+            "restore",
+            "rm",
+            "mv",
+            "rebase",
+            "switch",
+            "stash",
+            "submodule",
+            "remote",
+            "config",
+        ]
+        .contains(&sub.as_str())
+    {
+        return false;
+    }
+    words.iter().skip(1).all(|w| {
+        let w = w.to_ascii_lowercase();
+        // 바로 실행하는 코드·찾아서 실행·지우기
+        !matches!(
+            w.as_str(),
+            "-c" | "-e" | "--eval" | "-exec" | "-execdir" | "-delete" | "-ok" | "--exec" | "pip"
+                | "http.server" | "--watch"
+        )
+            // 폴더 밖 경로
+            && !w.starts_with(['/', '~'])
+            && !w.contains("..")
+    })
+}
+
+/// 변경 계획에서 돌릴 명령 목록을 떼어 낸다. 줄 꼴은 "`명령` — 쉬운 설명".
+/// 돌려주는 값: (남은 본문, 카드에 실을 명령, 안전을 위해 뺀 명령 수). 뺀 것도 세어 말없이 사라지지 않게 한다(리뷰).
+/// 명령을 안전하게 돌릴 수 없는 컴퓨터(`engine::COMMANDS_OK` 가 거짓)면 모두 뺀다
+pub fn take_runs(body: &str) -> (String, Vec<RunCmd>, usize) {
     let lines: Vec<&str> = body.lines().collect();
     let Some((at, last, picked)) = marked_list(&lines, RUN_MARK) else {
-        return (body.to_string(), vec![]);
+        return (body.to_string(), vec![], 0);
     };
     let mut runs: Vec<RunCmd> = vec![];
+    let mut dropped = 0;
     for p in &picked {
         let p = p.trim();
-        // 백틱으로 감싼 앞부분이 명령, 나머지가 설명. 백틱이 없으면 줄 전체를 명령으로 본다
-        let (cmd, why) = match p.strip_prefix('`').and_then(|r| r.split_once('`')) {
-            Some((c, rest)) => (c.trim(), rest),
-            None => (p, ""),
+        // 백틱으로 감싼 앞부분이 명령, 나머지가 설명. 백틱이 없으면 어디까지가 명령인지 알 수 없어 받지 않는다
+        let Some((cmd, why)) = p.strip_prefix('`').and_then(|r| r.split_once('`')) else {
+            dropped += 1;
+            continue;
         };
+        let cmd = cmd.trim();
         let why = why
             .trim()
             .trim_start_matches(['—', '–', '-', ':', ' '])
             .trim();
-        if simple_cmd(cmd) && runs.len() < MAX_RUNS && !runs.iter().any(|r| r.cmd == cmd) {
+        if runs.iter().any(|r| r.cmd == cmd) {
+            continue;
+        }
+        if crate::engine::COMMANDS_OK && simple_cmd(cmd) && runs.len() < MAX_RUNS {
             runs.push(RunCmd {
                 cmd: cmd.to_string(),
                 why: why.chars().take(RUN_CHARS).collect(),
             });
+        } else {
+            dropped += 1;
         }
     }
     let rest: Vec<&str> = lines[..at]
@@ -252,7 +431,7 @@ pub fn take_runs(body: &str) -> (String, Vec<RunCmd>) {
         .chain(&lines[last + 1..])
         .copied()
         .collect();
-    (rest.join("\n").trim_end().to_string(), runs)
+    (rest.join("\n").trim_end().to_string(), runs, dropped)
 }
 
 /// 보안 검토 보고서 끝 '고칠 것' 목록의 표식(engine Role::Check 가 쓰게 한다, 이슈 149)
@@ -321,6 +500,7 @@ fn base(kind: &'static str, m: &Message) -> View {
         runs: vec![],
         fixes: vec![],
         fixes_left: 0,
+        runs_dropped: 0,
     }
 }
 
@@ -355,11 +535,12 @@ pub fn view(m: &Message) -> View {
         run::PLAN => {
             let mut v = base("plan", m);
             let (body, deletes) = take_deletes(&m.body);
-            let (body, runs) = take_runs(&body);
+            let (body, runs, dropped) = take_runs(&body);
             v.html = Some(markdown::render(&body));
             v.body = body;
             v.deletes = deletes;
             v.runs = runs;
+            v.runs_dropped = dropped;
             v
         }
         run::LOG => {
@@ -427,6 +608,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn simple_cmd_takes_only_safe_folder_commands() {
+        for ok in [
+            "npm test",
+            "node --test",
+            "python3 -m json.tool menu.json",
+            "pnpm run test",
+            "./check.sh",
+            "cargo test",
+            "git status",
+            "python3 검사.py",
+        ] {
+            assert!(simple_cmd(ok), "받아야 함: {ok}");
+        }
+        for bad in [
+            "rm old.html",
+            "/bin/rm old.html",
+            "git reset --hard",
+            "git checkout .",
+            "npm install",
+            "pip install requests",
+            "npx linkinator index.html",
+            "curl https://example.com",
+            "python3 -m http.server 8000",
+            "npm start",
+            "pnpm run dev",
+            "sh -c ls",
+            "bash run.sh",
+            "node -e 1",
+            "find . -delete",
+            "cat ~/.ssh/id_rsa",
+            "cat ../secret",
+            "NODE_OPTIONS=x npm test",
+            "echo 'hi'",
+            "npm test\u{202e}",
+            "npm\u{200b} test",
+            "npm\u{a0}test",
+        ] {
+            assert!(!simple_cmd(bad), "빼야 함: {bad}");
+        }
+    }
+
+    #[test]
     fn sorts_messages_into_kinds() {
         let k = |t: &str, b: &str| view(&Message::new(t, b)).kind;
         assert_eq!(
@@ -487,23 +710,27 @@ mod tests {
             "따옴표·./·역슬래시를 맞추고 겹친 것은 하나로"
         );
         assert_eq!(take_deletes("지울 파일 없음").1.len(), 0);
-        // 명령 목록(이슈 150): 설명을 떼고, 잇기·넘기기·와일드카드가 든 명령은 뺀다
-        let (body, r) = take_runs(
-            "페이지를 만들게요.\nMORU_RUN\n- `npm test` — 잘 도는지 확인해요\n- `rm -rf / ; echo` — 나쁨\n- `ls *` — 넓음\n- `cat a > b`\n- python3 -m http.server",
+        // 명령 목록(이슈 150): 설명을 떼고, 잇기·넘기기·와일드카드·백틱 없는 줄은 빼고 센다
+        let (body, r, dropped) = take_runs(
+            "페이지를 만들게요.\nMORU_RUN\n- `npm test` — 잘 도는지 확인해요\n- `rm -rf / ; echo` — 나쁨\n- `ls *` — 넓음\n- `cat a > b`\n- node --test — 백틱 없음",
         );
         assert_eq!(body, "페이지를 만들게요.");
         assert_eq!(
             r,
-            vec![
-                RunCmd {
-                    cmd: "npm test".into(),
-                    why: "잘 도는지 확인해요".into()
-                },
-                RunCmd {
-                    cmd: "python3 -m http.server".into(),
-                    why: "".into()
-                },
-            ]
+            vec![RunCmd {
+                cmd: "npm test".into(),
+                why: "잘 도는지 확인해요".into()
+            }]
+        );
+        assert_eq!(dropped, 4, "뺀 명령도 센다(말없이 사라지지 않게)");
+        // 명령 목록이 지울 파일 목록보다 먼저 와도 둘 다 떼어진다
+        let both = view(&Message::new(
+            run::PLAN,
+            "고칠게요\nMORU_RUN\n- `node --test` — 확인\nMORU_DELETE\n- a.txt",
+        ));
+        assert_eq!(
+            (both.deletes.len(), both.runs.len(), both.body.as_str()),
+            (1, 1, "고칠게요")
         );
         let both = view(&Message::new(
             run::PLAN,

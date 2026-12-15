@@ -632,22 +632,55 @@ pub struct StageRequest {
     pub commands: Vec<String>,
 }
 
-/// 명령이 읽지 못하게 막는 곳(이슈 150, 보안 검토)
+/// 명령을 안전하게 돌릴 수 있는 컴퓨터인지(이슈 150). Claude Code 샌드박스는 macOS·Linux 에만 있어서 Windows 에서는 명령을 열지 않는다
+pub const COMMANDS_OK: bool = !cfg!(windows);
+
+/// 명령이 읽지 못하게 막는 곳(이슈 150, 보안 검토). 로그인 정보·토큰·기록이 흔히 있는 곳.
+/// Moru 자기 데이터 폴더(연결 토큰·대화 기록)는 실행할 때 `secret_dirs` 가 더한다
 const SECRET_DIRS: &[&str] = &[
     "~/.ssh",
     "~/.aws",
+    "~/.azure",
     "~/.gnupg",
     "~/.kube",
     "~/.docker",
     "~/.netrc",
     "~/.npmrc",
-    "~/.config/gh",
+    "~/.yarnrc",
+    "~/.pypirc",
+    "~/.git-credentials",
+    "~/.config",
+    "~/.codex",
+    "~/.claude",
+    "~/.claude.json",
+    "~/.gem/credentials",
+    "~/.cargo/credentials",
+    "~/.cargo/credentials.toml",
+    "~/.gradle/gradle.properties",
+    "~/.m2/settings.xml",
+    "~/.zsh_history",
+    "~/.bash_history",
+    "~/.python_history",
+    "~/.node_repl_history",
     "~/Library/Keychains",
+    "~/Library/Cookies",
+    "~/Library/Application Support",
+    "~/Library/Mail",
+    "~/Library/Messages",
 ];
+
+/// 막는 곳 전부: 고정 목록과 Moru 데이터 폴더
+fn secret_dirs() -> Vec<String> {
+    let mut v: Vec<String> = SECRET_DIRS.iter().map(|s| s.to_string()).collect();
+    if let Some(base) = crate::paths::default_base() {
+        v.push(crate::paths::current(&base).display().to_string());
+    }
+    v
+}
 
 /// 쓰는 단계에서 열 명령. 쓰지 않는 단계나 단순하지 않은 명령은 열지 않는다(이슈 150)
 pub fn commands_on(req: &StageRequest) -> Vec<&str> {
-    if !req.role.writes() {
+    if !COMMANDS_OK || !req.role.writes() {
         return vec![];
     }
     req.commands
@@ -655,6 +688,12 @@ pub fn commands_on(req: &StageRequest) -> Vec<&str> {
         .map(String::as_str)
         .filter(|c| crate::view::simple_cmd(c))
         .collect()
+}
+
+/// 처음 나온 순서를 지키며 겹친 것을 뺀다(이웃하지 않은 중복도)
+pub fn dedup_keep_order(v: &mut Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    v.retain(|x| seen.insert(x.clone()));
 }
 
 /// 이미 있는 --allowedTools 목록에 더한다(목록을 두 번 넘기지 않게)
@@ -678,7 +717,7 @@ pub fn web_on(req: &StageRequest) -> bool {
 /// 변경 계획에 지울 파일을 따로 적게 하는 안내(이슈 140). 화면이 이 목록만 따로 확인받고, 허락한 것은 끝난 뒤 Moru 가 지운다
 pub const DELETE_GUIDE: &str = "MORU_EDIT 계획에 파일을 지우거나 옮기거나 이름을 바꾸는 일이 있으면, 계획 맨 끝에 MORU_DELETE 한 줄과 그 아래 지울(옮기기 전) 파일 경로를 '- 경로' 로 한 줄에 하나씩 적으세요. 경로는 이 폴더 기준으로 쓰고, 지울 파일이 없으면 이 표식을 쓰지 마세요. 옮기기·이름 바꾸기는 새 파일을 만들고 옛 파일을 이 목록에 적으면 돼요. 사용자가 허락하면 바꾸기가 끝난 뒤 Moru 가 지워요.";
 /// 변경 계획에 돌릴 명령을 따로 적게 하는 안내(이슈 150). 화면이 쉬운 설명과 함께 따로 확인받고, 허락한 명령만 만들기 단계에서 열린다
-pub const RUN_GUIDE: &str = "바꾸는 동안이나 다 만든 뒤 명령을 실행해야 하면(띄워 보기·시험·확인 등), MORU_EDIT 계획 맨 끝에 MORU_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 명령은 하나씩 따로 쓰고 &&·;·|·>·* 로 잇지 마세요. 서버 띄우기처럼 스스로 끝나지 않는 명령이나 설치(인터넷이 필요한 명령)는 쓰지 마세요. 만든 것이 잘 되는지 확인할 명령이 있으면 함께 적으세요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓰지 못해요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
+pub const RUN_GUIDE: &str = "만든 것이 잘 되는지 확인할 명령(시험·형식 확인 등)이 있으면, MORU_EDIT 계획 맨 끝에 MORU_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 명령은 꼭 백틱으로 감싸고, 하나씩 따로 쓰고 &&·;·|·>·*·따옴표로 잇지 마세요. 이 폴더 밖 경로(~ · / · ..)를 쓰지 마세요. 파일 지우기·옮기기(rm·mv 등)는 명령 대신 MORU_DELETE 목록에 적으세요. 설치·내려받기(npm install·pip install·npx·curl 등), 서버 띄우기처럼 스스로 끝나지 않는 명령, sh -c·node -e 처럼 코드를 바로 실행하는 명령은 받지 않아요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓸 수 없어요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
 /// 질문 단계에서 사용자가 고를 것을 물을 때 쓰는 보기 목록 안내(#120 P1-3). 화면이 단추로 보인다
 pub const CHOICE_GUIDE: &str = "사용자에게 둘 이상 중 하나를 고르게 물을 때만, 답 맨 끝에 MORU_CHOICES 한 줄과 그 아래 '- 보기' 줄을 2~6개 적으세요. 보기는 사용자가 그대로 보낼 짧은 말(40자 안쪽)로 쓰고, 그 밖에는 이 표식을 쓰지 마세요.";
 
@@ -731,8 +770,12 @@ pub fn project_settings_safe(folder: &Path) -> bool {
 /// Claude Code 인자(프롬프트는 표준 입력으로). 시험에서 확인할 수 있게 따로 둔다.
 pub fn claude_args(req: &StageRequest) -> Vec<String> {
     let write = req.role.writes();
+    let commands = commands_on(req);
+    // 명령을 연 단계는 사용자 설정을 읽지 않는다(--restricted): 사용자가 전역으로 허락해 둔 Bash 규칙·샌드박스 예외·허용 도메인이
+    // 섞여 카드에서 허락하지 않은 명령이 도는 것을 막는다(보안 검토). 이 단계에서는 스킬·에이전트를 쓰지 않는다
+    let extensions = req.extensions && commands.is_empty();
     let mut tools = String::from("Read,Glob,Grep");
-    if req.extensions {
+    if extensions {
         tools.push_str(",Agent,Skill");
     }
     if web_on(req) {
@@ -741,13 +784,12 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
     if write {
         tools.push_str(",Edit,Write");
     }
-    let commands = commands_on(req);
     if !commands.is_empty() {
         tools.push_str(",Bash");
     }
     // 명령을 열면 OS 샌드박스로 돌린다: 이 폴더(와 임시 폴더) 밖은 쓰지 못하고, 우회(dangerouslyDisableSandbox)도 받지 않는다(이슈 150)
     let mut settings = serde_json::Map::new();
-    if req.extensions {
+    if extensions {
         settings.insert("disableAllHooks".into(), true.into());
     }
     if !commands.is_empty() {
@@ -755,16 +797,20 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
             "sandbox".into(),
             // autoAllowBashIfSandboxed 를 끄지 않으면 샌드박스 안 명령은 허락 목록과 상관없이 모두 허락된다(보안 검토)
             // 비밀이 흔히 있는 곳은 명령이 읽지 못하게 한다(읽은 내용이 AI 답으로 나가지 않게)
+            // failIfUnavailable: 샌드박스를 못 켜면 명령을 샌드박스 없이 돌리지 않고 실패한다
+            // allowedDomains 를 비워 둬 인터넷 주소는 묻지 않고 막는다
             serde_json::json!({
                 "enabled": true,
+                "failIfUnavailable": true,
                 "allowUnsandboxedCommands": false,
                 "autoAllowBashIfSandboxed": false,
-                "filesystem": {"denyRead": SECRET_DIRS}
+                "network": {"allowedDomains": []},
+                "filesystem": {"denyRead": secret_dirs()}
             }),
         );
     }
     let mut a: Vec<String> = vec!["-p".into()];
-    if req.extensions {
+    if extensions {
         // --restricted 는 사용자·프로젝트 스킬과 에이전트를 아예 불러오지 않는다(2026-12-14 실계정 확인).
         // 설정 출처를 열어 스킬·에이전트를 불러오고, 사용자 훅은 끈다. 도구는 --tools 로만 열어
         // 하위 에이전트도 같은 제한을 받는다("Write is disabled for this session, in subagents as well").
@@ -791,7 +837,14 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
         "--tools".into(),
         tools,
         "--permission-mode".into(),
-        if write { "acceptEdits" } else { "dontAsk" }.into(),
+        // acceptEdits 는 폴더 안 rm·mv·cp·sed 를 허락 목록과 상관없이 자동 허락한다(공식 문서). 명령을 연 단계는
+        // dontAsk 로 돌리고 파일 고치기는 이 폴더 안(Edit(./**))만 따로 허락한다(보안 검토)
+        if write && commands.is_empty() {
+            "acceptEdits"
+        } else {
+            "dontAsk"
+        }
+        .into(),
         "--output-format".into(),
         "stream-json".into(),
         "--verbose".into(),
@@ -810,7 +863,10 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
         // WebSearch 는 허락이 필요한 도구라 dontAsk 에서는 미리 허락해 둬야 쓴다.
         allow(&mut a, "WebSearch");
     }
-    // 허락한 명령만 정확히 그 글자로 연다. 나머지 명령은 acceptEdits 에서 묻지 않고 거부된다(blocked 로 알림)
+    // 허락한 명령만 정확히 그 글자로 연다. 나머지 명령은 dontAsk 에서 묻지 않고 거부된다(blocked 로 알림)
+    if !commands.is_empty() {
+        allow(&mut a, "Edit(./**)");
+    }
     for c in commands {
         allow(&mut a, &format!("Bash({c})"));
     }
@@ -880,6 +936,7 @@ pub fn claude_activity(name: &str, input: &serde_json::Value, folder: &Path) -> 
         "Edit" | "MultiEdit" => Activity::new("고치기", short(&s("file_path"), folder)),
         "Skill" => Activity::new("스킬", s("skill")),
         "WebSearch" => Activity::new("웹 검색", format!("'{}'", s("query"))),
+        "Bash" => Activity::new("명령", s("command").chars().take(120).collect::<String>()),
         "Agent" | "Task" => {
             let who = s("subagent_type");
             let what = s("description");
@@ -983,10 +1040,13 @@ pub fn claude_line(
                 .filter(|d| name(d) == "Bash")
                 .map(|d| {
                     let c = d["tool_input"]["command"].as_str().unwrap_or("명령");
-                    c.chars().filter(|ch| !ch.is_control()).take(120).collect()
+                    c.chars()
+                        .filter(|ch| !ch.is_control())
+                        .take(120)
+                        .collect::<String>()
                 })
                 .collect();
-            blocked.dedup();
+            dedup_keep_order(&mut blocked);
             Some(Ok(StageResult {
                 text,
                 usage,
@@ -1459,8 +1519,8 @@ mod tests {
         assert!(after(&a, "--tools").ends_with(",Bash"));
         assert_eq!(
             after(&a, "--allowedTools"),
-            "Bash(npm test)",
-            "단순하지 않은 명령은 열지 않아요"
+            "Edit(./**),Bash(npm test)",
+            "파일 고치기는 이 폴더 안만, 단순하지 않은 명령은 열지 않아요"
         );
         let s: serde_json::Value = serde_json::from_str(after(&a, "--settings")).unwrap();
         assert_eq!(s["sandbox"]["enabled"], true);
@@ -1477,6 +1537,19 @@ mod tests {
                 .any(|v| v == "~/.ssh")
         );
         assert!(a.iter().any(|x| x == "--restricted"));
+        assert_eq!(
+            s["sandbox"]["failIfUnavailable"], true,
+            "샌드박스를 못 켜면 명령 없이"
+        );
+        assert_eq!(
+            s["sandbox"]["network"]["allowedDomains"],
+            serde_json::json!([])
+        );
+        assert_eq!(
+            after(&a, "--permission-mode"),
+            "dontAsk",
+            "acceptEdits 가 rm·mv 를 자동 허락하지 않게"
+        );
         let mut r = req(Role::Chat, false);
         r.commands = vec!["npm test".into()];
         let a = claude_args(&r);
@@ -1485,17 +1558,18 @@ mod tests {
             "읽는 단계는 명령을 열지 않아요"
         );
         assert!(!a.iter().any(|x| x == "--settings"));
+        // 스킬·에이전트를 켰어도 명령을 연 단계는 사용자 설정(전역 Bash 허락·샌드박스 예외)을 읽지 않는다(보안 검토)
         let mut e = req(Role::Build, true);
         e.commands = vec!["npm test".into()];
-        let s: serde_json::Value =
-            serde_json::from_str(after(&claude_args(&e), "--settings")).unwrap();
-        assert_eq!(
-            (
-                s["disableAllHooks"].as_bool(),
-                s["sandbox"]["enabled"].as_bool()
-            ),
-            (Some(true), Some(true))
-        );
+        let a = claude_args(&e);
+        assert!(a.iter().any(|x| x == "--restricted"));
+        assert!(!a.iter().any(|x| x == "--setting-sources"));
+        assert!(!after(&a, "--tools").contains("Skill"));
+        let s: serde_json::Value = serde_json::from_str(after(&a, "--settings")).unwrap();
+        assert_eq!(s["sandbox"]["enabled"], true);
+        // 명령이 없으면 그대로 스킬·에이전트를 켠다
+        let plain = claude_args(&req(Role::Build, true));
+        assert!(plain.iter().any(|x| x == "--setting-sources"));
     }
 
     #[test]

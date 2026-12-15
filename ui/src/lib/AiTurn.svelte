@@ -79,6 +79,15 @@
   let allowDelete = $state(false);
   /** 계획에 적힌 명령을 돌려도 되는지(이슈 150). 기본은 허락하지 않음 */
   let allowRun = $state(false);
+  /** 시작 단추 이름: 허락하지 않은 것(지우기·명령)을 단추에서도 알 수 있게(리뷰) */
+  function startLabel(v: View): string {
+    const noDelete = !!v.deletes?.length && !allowDelete;
+    const noRun = !!v.runs?.length && !allowRun;
+    if (noDelete && noRun) return "지우기·명령 없이 시작";
+    if (noDelete) return "지우지 않고 시작";
+    if (noRun) return "명령 없이 시작";
+    return "변경 시작";
+  }
   /** 검토 결과 카드에서 펼친 보고서(이슈 149) */
   let openReview = $state<number | null>(null);
   /** 검토가 꼽은 고칠 것을 그대로 고쳐 달라는 요청 글 */
@@ -191,6 +200,9 @@
             <div class="role"><StatusIcon status={asking ? "waiting" : "none"} />변경 계획{asking ? ", 확인해 주세요" : ""}</div>
             <div class="lead">'{folderName}' 폴더의 파일을 바꿀게요.</div>
             {#if v.html}<Markdown html={v.html} />{/if}
+            {#if asking && ui.prefs.confirm === "trust" && (v.deletes?.length || v.runs?.length)}
+              <div class="hint">믿고 맡기기여도 {v.deletes?.length && v.runs?.length ? "지우기·명령은" : v.deletes?.length ? "파일을 지울 때는" : "명령을 실행할 때는"} 꼭 여쭤봐요.</div>
+            {/if}
             {#if v.deletes?.length}
               <!-- 지울 파일(이슈 140): 5개까지 보이고 나머지는 접는다. 체크 줄은 목록 밖에 둬서 늘 보이게 -->
               <div class="dels" class:done={!asking}>
@@ -205,26 +217,34 @@
               {#if asking && live?.note}
                 <div class="hint">변경 전 사본이 없어서 이번에는 파일을 지우지 않아요. 필요하면 끝난 뒤 직접 지워 주세요.</div>
               {:else if asking}
-                {#if ui.prefs.confirm === "trust"}<div class="hint">믿고 맡기기여도 파일을 지울 때는 꼭 여쭤봐요.</div>{/if}
                 <label class="allow"><input type="checkbox" bind:checked={allowDelete} /> 이 파일들을 지워도 돼요</label>
                 <div class="hint">체크하면 바꾸기가 끝난 뒤 Moru 가 지워요(되돌리기로 살릴 수 있어요). 체크하지 않으면 남겨요.</div>
               {/if}
             {/if}
             {#if v.runs?.length}
-              <!-- 실행할 명령(이슈 150): 무엇을 하는지 쉬운 말을 먼저, 명령은 작게. 허락은 지우기와 따로 -->
+              <!-- 실행할 명령(이슈 150): 무엇을 하는지 쉬운 말을 먼저, 실제 명령도 같은 크기로. 허락은 지우기와 따로 -->
               <div class="runs" class:done={!asking}>
                 <div class="rh">실행할 명령 {v.runs.length}개</div>
                 <ul>
                   {#each v.runs as r (r.cmd)}
-                    <li><span class="why">{r.why || "설명 없음"}</span><code>{r.cmd}</code></li>
+                    <li><span class="why">{r.why || "무엇을 하는지 설명이 없어요. 모르면 체크하지 마세요."}</span><code>{r.cmd}</code></li>
                   {/each}
                 </ul>
+                {#if v.runs_dropped}<div class="hint">안전을 위해 뺀 명령 {v.runs_dropped}개는 실행하지 않아요(지우기·설치·서버 띄우기·이어 붙인 명령 등).</div>{/if}
               </div>
               {#if asking}
-                {#if ui.prefs.confirm === "trust"}<div class="hint">믿고 맡기기여도 명령을 실행할 때는 꼭 여쭤봐요.</div>{/if}
-                <label class="allow"><input type="checkbox" bind:checked={allowRun} /> 이 명령을 실행해도 돼요</label>
-                <div class="hint">명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓰지 않아요. 목록에 없는 명령은 막아요. 체크하지 않으면 명령 없이 파일만 바꿔요.</div>
+                <label class="allow"><input type="checkbox" bind:checked={allowRun} /> {v.runs.length > 1 ? "이 명령들을" : "이 명령을"} 실행해도 돼요</label>
+                <div class="hint">
+                  {#if service === "codex"}
+                    Codex 는 명령을 하나하나 막지 못해요. 목록은 AI 에게 지시로 전하고, 이 폴더 밖 파일 바꾸기와 인터넷만 막혀요. 체크하지 않으면 명령을 실행하지 말라고 전해요.
+                  {:else}
+                    명령은 AI 가 이번에 만든 코드를 실행할 수 있어요. 그래도 이 폴더 밖 파일은 바꾸지 못하고 인터넷도 쓸 수 없어요. 목록에 없는 명령은 막아요. 체크하지 않으면 확인 명령 없이 파일만 바꿔요.
+                  {/if}
+                  {#if live?.note}변경 전 사본이 없어서 명령이 바꾼 것도 되돌릴 수 없어요.{/if}
+                </div>
               {/if}
+            {:else if v.runs_dropped}
+              <div class="hint">계획에 있던 명령 {v.runs_dropped}개는 안전을 위해 실행하지 않아요(지우기·설치·서버 띄우기·이어 붙인 명령 등).</div>
             {/if}
             {#if asking && live}
               <div class="hint">
@@ -232,7 +252,7 @@
                 {live.note || "바꾸기 전 사본을 보관해서 끝난 뒤 되돌릴 수 있어요."}
               </div>
               <div class="acts">
-                <button class="btn primary" type="button" disabled={answering !== null} onclick={() => answer(true)}>{answering === true ? "시작하는 중" : v.deletes?.length && !allowDelete ? "지우지 않고 시작" : v.runs?.length && !allowRun ? "명령 없이 시작" : "변경 시작"}</button>
+                <button class="btn primary" type="button" disabled={answering !== null} onclick={() => answer(true)}>{answering === true ? "시작하는 중" : startLabel(v)}</button>
                 <button class="btn" type="button" disabled={answering !== null} onclick={() => answer(false)}>그대로 두기</button>
               </div>
             {/if}
@@ -434,7 +454,7 @@
   .runs ul { margin: 4px 0 0; padding-left: 18px; }
   .runs li { margin: 4px 0; font-size: var(--fs-small); word-break: keep-all; }
   .runs .why { display: block; color: var(--text-1); }
-  .runs code { display: block; color: var(--text-3); font: var(--fs-tiny)/1.5 "SF Mono", Menlo, monospace; overflow-wrap: anywhere; min-width: 5em; }
+  .runs code { display: block; color: var(--text-1); font: var(--fs-small)/1.5 "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; min-width: 5em; }
   .allow { display: flex; gap: 6px; align-items: center; margin-top: 8px; cursor: pointer; font-weight: 500; }
   .allow input { accent-color: var(--accent); }
   .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }

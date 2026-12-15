@@ -29,7 +29,8 @@ if [ "$1" = auth ] && [ "$2" = login ]; then
 fi
 prompt=$(cat)
 write=no
-for a in "$@"; do [ "$a" = "acceptEdits" ] && write=yes; done
+# 쓰는 단계: 도구 목록에 Edit 가 있다(명령을 연 단계는 acceptEdits 대신 dontAsk 라서 권한 모드로는 못 가린다)
+for a in "$@"; do case "$a" in *Edit*) write=yes ;; esac; done
 sleep 1
 if [ "$write" = yes ]; then
   echo "가짜가 바꿈" > "바뀜.txt"
@@ -442,6 +443,20 @@ async fn trust_mode_skips_the_question_unless_deleting() {
     );
     assert!(moru.confirm(&id, false, false, false));
     assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+
+    // 이슈 150: 돌릴 명령이 있어도 믿고 맡기기는 묻는다(명령 실행 동의는 따로)
+    let mut a = ask(&id, "명령시험 페이지 만들어 줘");
+    a.trust = true;
+    moru.submit(a, None, None).unwrap();
+    assert!(
+        until(Duration::from_secs(20), || moru
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await,
+        "명령이 있으면 물어요"
+    );
+    assert!(moru.confirm(&id, false, false, false));
+    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -536,10 +551,16 @@ async fn commands_need_their_own_approval() {
                     .any(|n| n.contains("명령 1개를 실행해도 된다고 했어요"))
             );
             assert!(
+                args.contains("dontAsk") && args.contains("--restricted"),
+                "명령을 연 단계는 rm·mv 자동 허락 없이, 사용자 설정 없이: {args}"
+            );
+            assert_eq!(
                 notes
                     .iter()
-                    .any(|n| n.contains("허락하지 않은 명령은 막았어요: `curl x`")),
-                "막힌 명령을 알려요: {notes:?}"
+                    .filter(|n| n.contains("허락하지 않은 명령은 막았어요: 'curl x'"))
+                    .count(),
+                1,
+                "막힌 명령을 한 번 알려요: {notes:?}"
             );
             assert!(
                 !notes.iter().any(|n| n.contains("일부 변경이 거부됐어요")),

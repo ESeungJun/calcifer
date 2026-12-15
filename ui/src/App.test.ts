@@ -697,6 +697,20 @@ test("변경 계획의 명령은 쉬운 설명과 함께 보이고, 따로 체�
   await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: false, run: true }));
 });
 
+test("지울 파일과 명령이 함께 있으면 단추가 허락하지 않은 것을 알려 주고, 뺀 명령 수와 Codex 안내가 보인다(이슈 150)", async () => {
+  mockIPC((cmd) => (cmd === "confirm" ? true : undefined));
+  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
+  const plan = { ...view("plan", "고칠게요", "<p>고칠게요</p>"), index: 1, deletes: ["옛.txt"], runs: [{ cmd: "node --test", why: "" }], runs_dropped: 2 };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(AiTurn, { id: "a", turn: { stages: [], shown: [plan] }, live, last: true, folderName: "카페", service: "codex", onrevert: () => {} } as any);
+  expect(screen.getByRole("button", { name: "지우기·명령 없이 시작" })).toBeTruthy();
+  expect(screen.getByText(/뺀 명령 2개/)).toBeTruthy();
+  expect(screen.getByText(/설명이 없어요/)).toBeTruthy();
+  expect(screen.getByText(/Codex 는 명령을 하나하나 막지 못해요/), "Codex 에는 막는다고 약속하지 않음").toBeTruthy();
+  await fireEvent.click(screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }));
+  expect(screen.getByRole("button", { name: "명령 없이 시작" })).toBeTruthy();
+});
+
 test("다시 보내기로 같은 자리에 새 계획이 오면 '지워도 돼요' 체크가 다시 꺼진다(이슈 140)", async () => {
   const plan = (body: string, deletes: string[]) => ({ ...view("plan", body, `<p>${body}</p>`), index: 1, deletes });
   const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };

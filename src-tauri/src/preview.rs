@@ -147,20 +147,25 @@ fn same_origin(app: &AppHandle, url: &Url) -> bool {
 
 /// 이 대화의 미리보기 창이 열려 있으면 다시 읽는다. AI 가 파일을 바꾼 뒤 옛 화면이 남지 않게(사용자 리뷰).
 pub fn refresh(app: &AppHandle, id: &str) {
-    if *app.state::<Owner>().id.lock().unwrap() == id
-        && let Some(w) = app.get_webview_window(LABEL)
-    {
+    if let Some(w) = owned_window(app, id) {
         let _ = w.reload();
     }
 }
 
 /// 이 대화의 미리보기 창을 닫는다(대화를 지울 때). 고른 곳을 받을 대화가 없어지기 때문이다(사용자 리뷰).
 pub fn forget(app: &AppHandle, id: &str) {
-    if *app.state::<Owner>().id.lock().unwrap() == id
-        && let Some(w) = app.get_webview_window(LABEL)
-    {
+    if let Some(w) = owned_window(app, id) {
         let _ = w.destroy();
     }
+}
+
+/// 그 대화가 연 미리보기 창. 주인 잠금은 비교한 뒤 바로 놓는다(창 함수가 이동 손잡이를 불러 같은 잠금을 잡아도 멈추지 않게).
+fn owned_window(app: &AppHandle, id: &str) -> Option<tauri::WebviewWindow> {
+    let owner = app.state::<Owner>().id.lock().unwrap().clone();
+    if owner != id {
+        return None;
+    }
+    app.get_webview_window(LABEL)
 }
 
 /// 창 제목: 어느 대화의 어느 페이지인지(창이 하나라 다른 대화에서 열면 바뀐다, 사용자 리뷰).

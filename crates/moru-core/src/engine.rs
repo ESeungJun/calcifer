@@ -345,13 +345,13 @@ pub async fn run_python(
     code: &str,
     input: &[u8],
     folder: &Path,
-) -> Result<(), String> {
+) -> Result<Vec<u8>, String> {
     use tokio::io::AsyncWriteExt;
     let mut cmd = Command::new(python);
     cmd.args(["-I", "-B", "-c", code])
         .current_dir(folder)
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
@@ -363,7 +363,7 @@ pub async fn run_python(
         .map_err(|_| "시간이 너무 오래 걸렸어요".to_string())?
         .map_err(|e| e.to_string())?;
     if out.status.success() {
-        return Ok(());
+        return Ok(out.stdout);
     }
     let why = String::from_utf8_lossy(&out.stderr);
     let last = why

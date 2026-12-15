@@ -2,18 +2,19 @@
 """Moru 문서 만들기 도우미(이슈 139). 파이썬 표준 라이브러리만 쓴다(인터넷이 막혀 패키지를 깔 수 없다).
 
 Moru 가 `python3 -I -B -c "<이 파일>\n_main()"` 로 돌리고, 표준 입력으로 JSON 명세를 준다. AI 가 쓴 코드는 돌지 않는다.
-    {"target": "<Moru 가 확인한 절대 경로>", "file": "가격표.xlsx", "sheets": [{"name": "메뉴", "rows": [["이름", "가격"], ["라떼", 4500]]}]}
-    {"target": ..., "file": "안내문.docx", "blocks": [["h1", "제목"], ["p", "글"], ["li", "목록 한 줄"], ["table", [["이름", "가격"]]]]}
-    {"target": ..., "file": "발표.pptx", "slides": [{"title": "제목", "lines": ["줄 하나"]}]}
-    {"target": ..., "file": "안내문.pdf", "blocks": [...]}   # 워드와 같은 목록, A4, 한글 가능
+만든 문서는 표준 출력으로 돌려주고, Moru 가 작업 폴더에 둔다. kind 는 Moru 가 확인한 형식이다.
+    {"kind": "xlsx", "file": "가격표.xlsx", "sheets": [{"name": "메뉴", "rows": [["이름", "가격"], ["라떼", 4500]]}]}
+    {"kind": "docx", "file": "안내문.docx", "blocks": [["h1", "제목"], ["p", "글"], ["li", "목록 한 줄"], ["table", [["이름", "가격"]]]]}
+    {"kind": "pptx", "file": "발표.pptx", "slides": [{"title": "제목", "lines": ["줄 하나"]}]}
+    {"kind": "pdf", "file": "안내문.pdf", "blocks": [...]}   # 워드와 같은 목록, A4, 한글 가능
 
 표의 첫 줄은 머리줄로 굵게 보인다. 실패하면 까닭 한 줄을 표준 오류에 쓰고 1 로 끝난다.
 """
+import io
 import json
 import math
 import os
 import sys
-import tempfile
 import zipfile
 from xml.sax.saxutils import escape as _esc
 
@@ -447,25 +448,17 @@ def pdf(path, blocks):
 # ---------------------------------------------------------------- Moru 가 부르는 곳
 
 def _main():
-    """표준 입력의 명세로 문서 하나를 만든다. 같은 폴더의 임시 파일에 쓴 뒤 바꿔 넣어 반쯤 쓴 파일이 남지 않게 한다."""
+    """표준 입력의 명세로 문서 하나를 만들어 그 내용을 표준 출력으로 돌려준다. 파일은 쓰지 않는다:
+    어디에 둘지는 Moru 가 링크를 따라가지 않고 작업 폴더 안에서 정한다(경로를 넘기면 확인과 쓰기 사이에 바꿔치기될 수 있다)"""
     spec = json.loads(sys.stdin.buffer.read().decode("utf-8"))
-    target = spec["target"]
-    ext = os.path.splitext(target)[1].lower()
-    # 임시 파일은 이름을 미리 알 수 없게, 링크를 따라가지 않고 새로 만든다(mkstemp: O_CREAT|O_EXCL).
-    # 정해진 이름이면 AI 가 그 이름으로 폴더 밖을 가리키는 링크를 미리 두어 밖의 파일을 덮어쓰게 할 수 있다
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), prefix=".moru-만드는중-", suffix=ext)
+    ext = "." + str(spec.get("kind", "")).lower()
+    out = io.BytesIO()
     try:
-        with os.fdopen(fd, "w+b") as out:
-            _build(out, ext, spec)
-        os.chmod(tmp, 0o644)
-        os.replace(tmp, target)
+        _build(out, ext, spec)
     except Exception as e:  # 까닭을 한 줄로 알리고 끝낸다
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
         sys.stderr.buffer.write(("%s: %s\n" % (type(e).__name__, e)).encode("utf-8"))
         sys.exit(1)
+    sys.stdout.buffer.write(out.getvalue())
 
 
 def _build(out, ext, spec):

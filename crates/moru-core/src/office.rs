@@ -13,6 +13,7 @@ use quick_xml::XmlVersion;
 use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::reader::Reader;
 use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -197,21 +198,30 @@ async fn make_one(folder: &Path, spec: &Path, python: Option<&Path>) -> Made {
     let Some(python) = python else {
         return fail(file, "이 컴퓨터에 파일 만들기 도구가 없어요");
     };
-    let target = match target(folder, &file) {
+    let (dirs, name) = match plan(&file) {
         Ok(t) => t,
         Err(why) => return fail(file, why),
     };
-    json["target"] = target.display().to_string().into();
+    json["kind"] = Path::new(&name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default()
+        .into();
     let input = serde_json::to_vec(&json).unwrap_or_default();
     let code = format!("{HELPER}\n_main()\n");
-    match crate::engine::run_python(python, &code, &input, folder).await {
-        Ok(()) => Made { file, error: None },
-        Err(e) => fail(file, &format!("만들다가 멈췄어요({e})")),
+    let bytes = match crate::engine::run_python(python, &code, &input, folder).await {
+        Ok(b) if !b.is_empty() => b,
+        Ok(_) => return fail(file, "만든 내용이 비어 있어요"),
+        Err(e) => return fail(file, &format!("만들다가 멈췄어요({e})")),
+    };
+    match put_file(folder, &dirs, &name, &bytes) {
+        Ok(_) => Made { file, error: None },
+        Err(why) => fail(file, why),
     }
 }
 
-/// 명세의 `file` 을 이 폴더 안의 경로로 바꾼다. 폴더 밖·링크·모르는 형식은 거절하고, 없는 하위 폴더는 만든다
-fn target(folder: &Path, file: &str) -> Result<PathBuf, &'static str> {
+/// 명세의 `file` 을 검사해 하위 폴더 이름들과 파일 이름으로 나눈다. 폴더 밖·모르는 형식·`.git` 은 거절한다(아직 만들지 않음)
+fn plan(file: &str) -> Result<(Vec<OsString>, OsString), &'static str> {
     let rel = Path::new(file);
     let ext = rel
         .extension()
@@ -223,26 +233,126 @@ fn target(folder: &Path, file: &str) -> Result<PathBuf, &'static str> {
     let mut parts = vec![];
     for c in rel.components() {
         match c {
-            Component::Normal(p) => parts.push(p),
+            Component::Normal(p) => parts.push(p.to_os_string()),
             Component::CurDir => {}
             _ => return Err("이 폴더 밖에는 만들 수 없어요"),
         }
     }
-    let Some((name, dirs)) = parts.split_last() else {
+    let Some(name) = parts.pop() else {
         return Err("만들 파일 이름이 없어요");
     };
-    if dirs.len() > 16 {
+    if parts.len() > 16 {
         return Err("폴더가 너무 깊어요");
     }
     // 맥 기본 디스크는 대소문자를 가리지 않아 `.GIT`·`.MORU-MAKE` 도 같은 폴더다. 하위 폴더의 `.git` 도 막는다
-    if dirs.iter().any(|d| {
+    if parts.iter().any(|d| {
         let d = d.to_string_lossy();
         d.eq_ignore_ascii_case(MAKE_DIR) || d.eq_ignore_ascii_case(".git")
     }) {
         return Err("그 폴더에는 만들 수 없어요");
     }
+    Ok((parts, name))
+}
+
+/// 만든 내용을 작업 폴더 안에 둔다. 폴더를 한 단계씩 링크를 따라가지 않고 열어(openat·O_NOFOLLOW) 그 안에서
+/// 임시 파일을 새로 만들어 쓰고 바꿔 넣는다. 경로 문자열로 다시 찾지 않으므로 검사 뒤에 누가 폴더를 링크로
+/// 바꿔 끼워도 밖에 쓰지 않는다. 없는 하위 폴더는 만들고, 같은 이름의 링크·폴더가 있으면 거절한다
+#[cfg(unix)]
+fn put_file(
+    folder: &Path,
+    dirs: &[OsString],
+    name: &OsStr,
+    bytes: &[u8],
+) -> Result<PathBuf, &'static str> {
+    use std::ffi::CString;
+    use std::io::Write;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    let root = fs::canonicalize(folder).map_err(|_| "작업 폴더를 찾지 못했어요")?;
+    let c = |s: &OsStr| CString::new(s.as_bytes()).map_err(|_| "이름에 쓸 수 없는 글자가 있어요");
+    let open_dir = |at: libc::c_int, s: &CString| -> Option<OwnedFd> {
+        // SAFETY: s 는 NUL 로 끝나는 이름이고, 돌려받은 fd 는 OwnedFd 가 맡아 닫는다
+        let fd = unsafe {
+            libc::openat(
+                at,
+                s.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
+    };
+    let mut dir =
+        open_dir(libc::AT_FDCWD, &c(root.as_os_str())?).ok_or("작업 폴더를 찾지 못했어요")?;
+    for d in dirs {
+        let cd = c(d)?;
+        dir = match open_dir(dir.as_raw_fd(), &cd) {
+            Some(next) => next,
+            None => {
+                // 없으면 만든다. 링크·파일이 있으면 만들기가 실패하고 다시 열기도 실패한다(O_NOFOLLOW)
+                // SAFETY: dir 은 열린 폴더, cd 는 NUL 로 끝나는 이름
+                unsafe { libc::mkdirat(dir.as_raw_fd(), cd.as_ptr(), 0o755) };
+                open_dir(dir.as_raw_fd(), &cd).ok_or("이 폴더 밖에는 만들 수 없어요")?
+            }
+        };
+    }
+    let cn = c(name)?;
+    // SAFETY: 0 으로 채운 stat 은 올바른 값이고, fstatat 이 채운다
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    let found = unsafe {
+        libc::fstatat(
+            dir.as_raw_fd(),
+            cn.as_ptr(),
+            &mut st,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    } == 0;
+    if found && (st.st_mode as u32 & libc::S_IFMT as u32) != libc::S_IFREG as u32 {
+        return Err("같은 이름의 링크나 폴더가 있어요");
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|t| t.as_nanos())
+        .unwrap_or_default();
+    let mut tmp = OsString::from(format!(".moru-만드는중-{}-{stamp}-", std::process::id()));
+    tmp.push(name);
+    let ct = c(&tmp)?;
+    // SAFETY: 새 이름으로만 만든다(O_EXCL). 링크가 있으면 실패한다
+    let fd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            ct.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            0o644 as libc::c_uint,
+        )
+    };
+    if fd < 0 {
+        return Err("파일을 만들지 못했어요");
+    }
+    let mut f = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    let wrote = f.write_all(bytes).and_then(|_| f.sync_all()).is_ok();
+    drop(f);
+    // SAFETY: 같은 열린 폴더 안에서 이름만 바꾼다
+    let moved = wrote
+        && unsafe { libc::renameat(dir.as_raw_fd(), ct.as_ptr(), dir.as_raw_fd(), cn.as_ptr()) }
+            == 0;
+    if !moved {
+        unsafe { libc::unlinkat(dir.as_raw_fd(), ct.as_ptr(), 0) };
+        return Err("파일을 쓰지 못했어요");
+    }
+    let mut at = root;
+    at.extend(dirs);
+    Ok(at.join(name))
+}
+
+/// 링크를 따라가지 않는 열기가 없는 곳(Windows 는 파이썬을 쓰지 않아 실제로는 오지 않는다)
+#[cfg(not(unix))]
+fn put_file(
+    folder: &Path,
+    dirs: &[OsString],
+    name: &OsStr,
+    bytes: &[u8],
+) -> Result<PathBuf, &'static str> {
     let mut at = fs::canonicalize(folder).map_err(|_| "작업 폴더를 찾지 못했어요")?;
-    // 링크는 따라가지 않는다: 진짜 폴더만 지나가서 결과가 늘 작업 폴더 안에 있게
     for d in dirs {
         at.push(d);
         match fs::symlink_metadata(&at) {
@@ -255,6 +365,7 @@ fn target(folder: &Path, file: &str) -> Result<PathBuf, &'static str> {
     if fs::symlink_metadata(&at).is_ok_and(|m| !m.is_file()) {
         return Err("같은 이름의 링크나 폴더가 있어요");
     }
+    fs::write(&at, bytes).map_err(|_| "파일을 쓰지 못했어요")?;
     Ok(at)
 }
 
@@ -1310,6 +1421,10 @@ mod tests {
 
     #[test]
     fn targets_stay_inside_the_folder() {
+        let put = |d: &Path, file: &str| {
+            plan(file).and_then(|(dirs, name)| put_file(d, &dirs, &name, b"x"))
+        };
+        let target = put;
         let d = dir("target");
         let root = fs::canonicalize(&d).unwrap();
         assert_eq!(target(&d, "표.xlsx").unwrap(), root.join("표.xlsx"));
@@ -1318,6 +1433,11 @@ mod tests {
             root.join("새 폴더/글.PDF")
         );
         assert!(root.join("새 폴더").is_dir(), "없는 하위 폴더는 만든다");
+        assert_eq!(fs::read(root.join("표.xlsx")).unwrap(), b"x");
+        assert!(
+            target(&d, "표.xlsx").is_ok(),
+            "같은 이름 파일은 바꿔 넣는다"
+        );
         for bad in [
             "../밖.xlsx",
             "/tmp/밖.xlsx",

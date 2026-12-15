@@ -172,6 +172,7 @@ export type Candidates = { files: Candidate[]; cut: boolean; partial: boolean };
 export type FolderGuide = { guide: string; keep: string[]; refs: string[]; own_memory: boolean; readonly?: boolean };
 export type FolderView = { folder: string; folder_name: string; guide: FolderGuide; preview: string; missing: string[] };
 export type Update = { version: string; url: string };
+/** 개발 서버(이슈 141): label 은 실행할 명령, script 는 package.json 에 적힌 내용 */
 export type SendInput = {
   id: string;
   text: string;
@@ -232,6 +233,8 @@ export const api = {
     invoke<string>("git_branch", { id, kind, name }),
   image: (id: string, path: string) => invoke<string | null>("image", { id, path }),
   openFile: (id: string, path: string, sure = false) => invoke<void>("open_file", { id, path, sure }),
+  /** 미리보기 창을 연다. 실행해서 보는 웹앱 폴더면 알림 글을 돌려준다 */
+  pagePreview: (id: string, path: string) => invoke<string | null>("page_preview", { id, path }),
   reveal: (id: string, path: string | null = null) => invoke<void>("reveal", { id, path }),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
   exportChat: (id: string) => invoke<string | null>("export", { id }),

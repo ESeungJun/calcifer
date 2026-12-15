@@ -103,7 +103,8 @@ struct Run {
     live: Live,
 }
 
-/// 화면으로 보내는 알림. kind: "live"(진행 상태), "messages"(대화 내용), "list"(목록), "usage"(요금제 한도 새 값).
+/// 화면으로 보내는 알림. kind: "live"(진행 상태), "messages"(대화 내용), "list"(목록), "usage"(요금제 한도 새 값),
+/// "changed"(이번 요청이 폴더 파일을 바꿈. 앱이 그 대화의 미리보기 창을 새로 고친다, 이슈 141).
 #[derive(Clone, Debug, Serialize)]
 pub struct Event {
     pub id: String,
@@ -1394,7 +1395,13 @@ impl Calcifer {
                 }
             }
         });
+        let changed = marks
+            .as_ref()
+            .is_some_and(|(a, m)| !a.is_empty() || !m.is_empty());
         self.push(id, Message::new(SUMMARY, body).with_files(files));
+        if changed {
+            self.emit(id, "changed");
+        }
     }
 
     /// 되돌릴 수 있는 사본.

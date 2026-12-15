@@ -23,6 +23,9 @@ impl Sink for AppSink {
         if event.kind == "list" {
             crate::keep::refresh(&self.0);
         }
+        if event.kind == "changed" {
+            crate::preview::refresh(&self.0, &event.id);
+        }
         let _ = self.0.emit("run", event);
     }
 }
@@ -212,8 +215,10 @@ pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String
 }
 
 #[tauri::command]
-pub fn remove(core: State<Core>, id: String) -> Result<(), String> {
-    core.remove(&id)
+pub fn remove(app: AppHandle, core: State<Core>, id: String) -> Result<(), String> {
+    core.remove(&id)?;
+    crate::preview::forget(&app, &id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -477,7 +482,7 @@ pub fn set_pref(
     }
 }
 
-fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
+pub(crate) fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
     let st = core.store.lock().unwrap();
     st.get(id)
         .map(|s| PathBuf::from(&s.folder))
@@ -638,7 +643,7 @@ pub fn reveal(
 }
 
 /// 대화 폴더 기준 상대 경로나 절대 경로를 허용된 폴더 안의 실제 경로로.
-fn resolve(core: &Core, id: &str, path: &str) -> Result<PathBuf, String> {
+pub(crate) fn resolve(core: &Core, id: &str, path: &str) -> Result<PathBuf, String> {
     let folder = folder_of(core, id)?;
     let p = if Path::new(path).is_absolute() {
         PathBuf::from(path)

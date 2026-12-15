@@ -66,6 +66,11 @@
     saveTimer = setTimeout(() => api.saveDraft(at, v).catch(() => {}), 500);
   }
 
+  /** 지금 입력창 글 */
+  export function typed() {
+    return text;
+  }
+
   /** 입력창에 글을 넣고 끝에 커서를 둔다(예시 요청, 이슈 172). 보내지는 않는다 */
   export function fill(t: string) {
     // 쓰던 글이 있으면 덮지 않고 아래에 붙인다(사용자 리뷰)

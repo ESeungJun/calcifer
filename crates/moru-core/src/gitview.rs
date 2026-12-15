@@ -235,6 +235,10 @@ fn run_git(exe: &Path, folder: &Path, args: &[&str], write: bool) -> Option<Vec<
             "merge.verifySignatures=false",
             "gc.auto=0",
             "maintenance.auto=false",
+            // 하위 저장소(submodule)로 내려가지 않는다. 그쪽 설정은 검사하지 않았다(자동 보안 검사, 이슈 153)
+            "submodule.recurse=false",
+            "fetch.recurseSubmodules=false",
+            "push.recurseSubmodules=no",
         ] {
             cmd.args(["-c", c]);
         }

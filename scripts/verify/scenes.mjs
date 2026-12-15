@@ -218,6 +218,36 @@ export const scenes = [
     conversations: pageThread(),
     mocks: pageMocks,
   })),
+  // 앞선 변경 시점으로 되돌리기(이슈 210): 세 번 고친 대화. 앞 두 요약 카드에 '이 변경 전으로 되돌리기'
+  ...["light", "dark", "box"].map((theme) => ({
+    name: { light: "앞선변경", dark: "앞선변경-다크", box: "앞선변경-확인" }[theme],
+    prefs: { theme: theme === "dark" ? "dark" : "light", tabs: [ids[0]] },
+    conversations: (() => {
+      const sum = (head, path) => view("summary", "변경 요약", "", { head, changes: [{ tag: "mod", path }], files: [] });
+      const ask = (body) => ({ ...mine0, body });
+      const c = thread(
+        view("answer", "답변", "", { html: "<p>소개 글을 짧게 다듬었어요.</p>" }),
+        sum("바뀐 파일 1개", "소개.md"),
+        ask("가격표도 넣어 줘"),
+        view("answer", "답변", "", { html: "<p>가격표를 더했어요.</p>" }),
+        sum("바뀐 파일 1개", "메뉴.md"),
+        ask("사진은 가로로 두 장씩 놓아 줘"),
+        view("answer", "답변", "", { html: "<p>사진 배치를 바꿨어요.</p>" }),
+        sum("바뀐 파일 1개", "index.html"),
+      );
+      c[ids[0]].can_revert = true;
+      c[ids[0]].earlier = [2, 5];
+      return c;
+    })(),
+    mocks: {
+      revert_to_preview: { changes: { added: ["가격표.csv"], modified: ["메뉴.md", "index.html"], removed: [] }, undo: 2 },
+    },
+    act: async (page) => {
+      if (theme !== "box") return;
+      await page.getByRole("button", { name: "이 변경 전으로 되돌리기" }).nth(1).click();
+      await page.getByText(/그 뒤 변경까지/).waitFor();
+    },
+  })),
   // 바뀐 내용 전후 보기(이슈 206): 마지막 변경 요약 카드, 되돌릴 수 있는 상태
   ...["light", "dark", "card"].map((theme) => ({
     name: { light: "바뀐내용", dark: "바뀐내용-다크", card: "바뀐내용-카드" }[theme],

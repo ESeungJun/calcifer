@@ -11,6 +11,7 @@ import FilePanel from "./lib/FilePanel.svelte";
 import ChangesBox from "./lib/ChangesBox.svelte";
 import RevertBox from "./lib/RevertBox.svelte";
 import QueueStrip from "./lib/QueueStrip.svelte";
+import RevertToBox from "./lib/RevertToBox.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -1096,4 +1097,37 @@ test("대기열: 맡겨 둔 요청을 빼고, 멈춘 대기열은 '지금 보내
   expect(screen.getByText(/맡겨 둔 요청을 보내지 않았어요/)).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "지금 보내기" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "queue_resume")).toBe(true));
+});
+
+test("앞선 변경: 앞 요약 카드에 '이 변경 전으로 되돌리기'가 보이고, 확인 창이 함께 되돌릴 변경 수와 파일을 보여 준다(이슈 210)", async () => {
+  const summary = (index: number) => ({ ...view("summary", ""), title: "변경 요약", head: "바뀐 파일 1개", changes: [{ tag: "mod", path: "메뉴.md" }], index });
+  const picked: number[] = [];
+  const props = { id: "a", turn: { stages: [], shown: [summary(3)] }, last: false, canRevert: false, earlier: [3], folderName: "메뉴", onrevert: () => {}, onrevertto: (m: number) => picked.push(m) };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const turn = render(AiTurn, props as any);
+  expect(screen.queryByRole("button", { name: "변경 되돌리기" })).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "이 변경 전으로 되돌리기" }));
+  expect(picked).toEqual([3]);
+  // 되돌릴 수 없는 카드(목록에 없음)에는 단추가 없다
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await turn.rerender({ ...props, earlier: [] } as any);
+  expect(screen.queryByRole("button", { name: "이 변경 전으로 되돌리기" })).toBeNull();
+  cleanup();
+
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "revert_to_preview") return { changes: { added: ["가격표.csv"], modified: ["메뉴.md"], removed: ["옛 메뉴.md"] }, undo: 3 };
+    if (cmd === "revert_to") return "앞선 변경 전으로 되돌렸어요.";
+    return null;
+  });
+  let closed = 0;
+  render(RevertToBox, { props: { id: "a", msg: 3, onclose: () => closed++ } });
+  expect(await screen.findByText(/그 뒤 변경까지 3개를 모두 되돌려요/)).toBeTruthy();
+  expect(screen.getByText("그때 내용으로 돌아가는 파일 (2개)")).toBeTruthy();
+  expect(screen.getByText("그 뒤에 생겨 치워 둘 파일 (1개)")).toBeTruthy();
+  expect(screen.getByText("옛 메뉴.md")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "되돌리기" }));
+  await waitFor(() => expect(closed).toBe(1));
+  expect(calls.find((c) => c.cmd === "revert_to")?.args).toEqual({ id: "a", msg: 3 });
 });

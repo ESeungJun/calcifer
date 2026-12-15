@@ -128,6 +128,8 @@ pub struct Conversation {
     messages: Vec<view::View>,
     live: Option<Live>,
     can_revert: bool,
+    /// 앞선 변경 시점으로 되돌릴 수 있는 변경 요약 메시지 자리(이슈 210)
+    earlier: Vec<usize>,
     marks: (Vec<String>, Vec<String>),
     /// 일하는 중에 맡겨 둔 다음 요청(이슈 208)
     queued: calcifer_core::run::QueueView,
@@ -167,6 +169,7 @@ pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
         messages,
         live,
         can_revert: core.last_change(id).is_some(),
+        earlier: core.earlier_points(id),
         marks: s.marks(),
         queued: core.queued(id),
     })
@@ -387,6 +390,34 @@ pub async fn revert(
 ) -> Result<String, String> {
     let c = core.inner().clone();
     c.revert(&id, only).await
+}
+
+/// 앞선 변경 시점으로 되돌리기 전 확인(이슈 210): 바뀔 파일과 함께 되돌릴 변경 수. 폴더 비교라 따로 돈다.
+#[tauri::command]
+pub async fn revert_to_preview(
+    core: State<'_, Core>,
+    id: String,
+    msg: usize,
+) -> Result<RevertTo, String> {
+    let c = core.inner().clone();
+    let (changes, undo) =
+        tauri::async_runtime::spawn_blocking(move || c.revert_to_preview(&id, msg))
+            .await
+            .map_err(|e| e.to_string())??;
+    Ok(RevertTo { changes, undo })
+}
+
+#[derive(Serialize)]
+pub struct RevertTo {
+    changes: calcifer_core::snapshot::Changes,
+    undo: usize,
+}
+
+/// 앞선 변경 시점으로 되돌리기(이슈 210).
+#[tauri::command]
+pub async fn revert_to(core: State<'_, Core>, id: String, msg: usize) -> Result<String, String> {
+    let c = core.inner().clone();
+    c.revert_to(&id, msg).await
 }
 
 #[tauri::command]

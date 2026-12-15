@@ -5,6 +5,7 @@
   import Composer from "./Composer.svelte";
   import RightPanel from "./RightPanel.svelte";
   import RevertBox from "./RevertBox.svelte";
+  import RevertToBox from "./RevertToBox.svelte";
   import ChangesBox from "./ChangesBox.svelte";
   import QueueStrip from "./QueueStrip.svelte";
   import ResendBox from "./ResendBox.svelte";
@@ -28,6 +29,8 @@
   let missing = $state(false);
   let thread: HTMLDivElement | undefined = $state();
   let reverting = $state(false);
+  /** 앞선 변경 시점으로 되돌릴 요약 자리(이슈 210) */
+  let revertingTo = $state<number | null>(null);
   let viewingChanges = $state(false);
   let width = $state(1280);
   let composer: Composer | undefined = $state();
@@ -44,6 +47,8 @@
 
   const tick = $derived(ui.ticks[id] ?? 0);
   const turns = $derived(conv ? group(conv.messages) : []);
+  // '변경 되돌리기'는 마지막 변경을 되돌리므로 마지막 요약이 있는 차례에만 보인다. 앞 차례는 '이 변경 전으로 되돌리기'(이슈 210)
+  const revertTurn = $derived(turns.findLastIndex((t) => t.ai.shown.some((v) => v.kind === "summary")));
   const busy = $derived(!!conv?.live);
   /** 마지막 내 요청 자리: 그 요청의 고치기·다시 보내기는 늘 보이고, 앞 요청들은 말풍선에 올렸을 때만 보인다 */
   const lastMine = $derived(conv ? (conv.messages.findLast((m) => m.kind === "mine")?.index ?? -1) : -1);
@@ -310,7 +315,8 @@
             </div>
           {/if}
           <AiTurn {id} turn={t.ai} live={i === turns.length - 1 ? conv.live : null} last={i === turns.length - 1}
-            canRevert={conv.can_revert && !busy} folderName={conv.folder_name} onrevert={() => (reverting = true)} onchanges={() => (viewingChanges = true)}
+            canRevert={i === revertTurn && conv.can_revert && !busy} folderName={conv.folder_name} onrevert={() => (reverting = true)} onchanges={() => (viewingChanges = true)}
+            earlier={busy ? [] : (conv.earlier ?? [])} onrevertto={(msg: number) => (revertingTo = msg)}
             onresend={t.mine && !busy ? () => t.mine && resend(t.mine.index, t.mine.body, t.mine.files.map((f) => f.path)) : undefined}
             onlater={t.mine ? (at: number) => t.mine && ui.resumeAt(id, at, { index: t.mine.index, text: t.mine.body, files: t.mine.files.map((f) => f.path), body: t.mine.body }) : undefined}
             onpick={busy || choosing ? undefined : choose}
@@ -332,6 +338,7 @@
     {/if}
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}
+  {#if revertingTo !== null}<RevertToBox {id} msg={revertingTo} onclose={() => (revertingTo = null)} />{/if}
   {#if viewingChanges}<ChangesBox {id} onclose={() => (viewingChanges = false)} onrevert={() => ((viewingChanges = false), (reverting = true))} />{/if}
   {#if pending}<ResendBox hides={pending.hides} changes={pending.changes} files={pending.changed} canRevert={!!conv.can_revert} onpick={pick} />{/if}
 {/if}

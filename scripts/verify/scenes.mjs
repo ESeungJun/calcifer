@@ -112,6 +112,39 @@ function readThread() {
   return { [ids[0]]: { ...conv0, messages: msgs, live: null, can_revert: false, attaching: ["/Users/me/Downloads/행사 기획.hwp", "/Users/me/Downloads/사진.png"] } };
 }
 
+// 저장 기록 쓰기(이슈 153): 기록 시작 전, 남길 변경과 시도 갈래가 있는 폴더
+const now = Math.floor(Date.now() / 1000);
+const gitCommit = (hash, subject, ago) => ({ hash: hash.repeat(40).slice(0, 40), short: hash.repeat(7).slice(0, 7), subject, author: "나", at: now - ago, files: 2, insertions: 5, deletions: 1, merge: false, pushed: false });
+const gitBase = {
+  state: "ok", branch: "main", upstream: null, ahead: 0, behind: 0, web: null,
+  changed: [{ kind: "modified", path: "메뉴판.html" }, { kind: "untracked", path: "가격표.xlsx" }],
+  commits: [gitCommit("c", "가격 고침", 600), gitCommit("b", "메뉴 사진 더함", 7200), gitCommit("a", "기록 시작", 86400)],
+  branches: [{ name: "main", current: true, only: 0 }, { name: "새-메뉴판", current: false, only: 2 }],
+};
+const openHistory = async (page) => {
+  // 좁은 창은 패널이 접혀 있어 먼저 연다
+  if (!(await page.locator("#rp-tab-history").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
+  await page.locator("#rp-tab-history").click();
+  await page.waitForTimeout(150);
+};
+
+// 만든 웹페이지 미리보기(이슈 141): 변경 요약에 index.html, 폴더에 개발 서버 스크립트가 있는 package.json
+function pageThread() {
+  const F = "/Users/me/카페/";
+  const page = (name) => ({ path: F + name, name, image: false, page: true, read: false, unreadable: false });
+  return thread(
+    view("answer", "답변", "", { html: "<p>가게 소개 페이지를 만들었어요. 미리보기로 열어 보고 고칠 곳을 눌러 알려 주세요.</p>" }),
+    view("summary", "변경 요약", "", { head: "새 파일 2개", changes: [{ tag: "new", path: "index.html" }, { tag: "new", path: "style.css" }], files: [page("index.html")] }),
+  );
+}
+const pageMocks = {
+  tree: [
+    { name: "index.html", rel: "index.html", dir: false, depth: 0 },
+    { name: "package.json", rel: "package.json", dir: false, depth: 0 },
+    { name: "style.css", rel: "style.css", dir: false, depth: 0 },
+  ],
+};
+
 // 파일 목록 아이콘(이슈 185): 여러 종류가 섞인 폴더
 const kindTree = (() => {
   const f = (rel, depth, dir = false) => ({ name: rel.split("/").pop(), rel, dir, depth });
@@ -125,6 +158,46 @@ const kindTree = (() => {
 })();
 
 export const scenes = [
+  // 저장 기록 쓰기(이슈 153)
+  {
+    name: "저장기록-시작",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: { git_summary: { ...gitBase, state: "not_repo", branch: null, changed: [], commits: [], branches: [] } },
+    act: openHistory,
+  },
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "저장기록-쓰기" : "저장기록-쓰기-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    mocks: { git_summary: gitBase },
+    act: async (page) => {
+      await openHistory(page);
+      await page.getByRole("button", { name: /메뉴 사진 더함/ }).click();
+      await page.waitForTimeout(150);
+    },
+  })),
+  {
+    name: "저장기록-돌아가기",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: {
+      git_summary: { ...gitBase, changed: [] },
+      git_commit_files: [{ kind: "added", path: "사진/라테.png" }, { kind: "modified", path: "메뉴판.html" }],
+      git_restore_preview: [{ kind: "deleted", path: "사진/라테.png" }, { kind: "modified", path: "메뉴판.html" }, { kind: "modified", path: "가격표.md" }],
+    },
+    act: async (page) => {
+      await openHistory(page);
+      await page.getByRole("button", { name: /메뉴 사진 더함/ }).click();
+      const back = page.getByRole("button", { name: "이때로 돌아가기" });
+      if (await back.count()) await back.click();
+      await page.waitForTimeout(200);
+    },
+  },
+  // 웹페이지 미리보기(이슈 141)
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "웹페이지-미리보기" : "웹페이지-미리보기-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    conversations: pageThread(),
+    mocks: pageMocks,
+  })),
   // 파일 목록 아이콘(이슈 185)
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "파일목록" : "파일목록-다크",

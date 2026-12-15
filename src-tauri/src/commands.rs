@@ -36,6 +36,10 @@ impl Sink for AppSink {
                     let app = self.0.clone();
                     tauri::async_runtime::spawn(async move { crate::notify::refresh_badge(&app) });
                 }
+                // AI 가 파일을 바꾸면 열린 미리보기 창을 다시 읽는다(#141)
+                if kind == "changed" {
+                    crate::preview::refresh(&self.0, &event.id);
+                }
                 let _ = self.0.emit("run", event);
             }
         }
@@ -227,8 +231,10 @@ pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String
 }
 
 #[tauri::command]
-pub fn remove(core: State<Core>, id: String) -> Result<(), String> {
-    core.remove(&id)
+pub fn remove(app: AppHandle, core: State<Core>, id: String) -> Result<(), String> {
+    core.remove(&id)?;
+    crate::preview::forget(&app, &id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -496,7 +502,7 @@ pub fn set_pref(
     }
 }
 
-fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
+pub(crate) fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
     let st = core.store.lock().unwrap();
     st.get(id)
         .map(|s| PathBuf::from(&s.folder))
@@ -537,6 +543,75 @@ pub async fn git_commit_files(
     tauri::async_runtime::spawn_blocking(move || gitview::commit_files(&f, &hash))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// 저장 기록 쓰기(이슈 153). 엔진이 그 폴더에서 AI 가 일하는 중인지 보고 폴더 잠금을 쥔 채 돈다.
+async fn git_job(
+    core: &Core,
+    id: &str,
+    job: impl FnOnce(&Path) -> Result<String, String> + Send + 'static,
+) -> Result<String, String> {
+    let f = folder_of(core, id)?;
+    let g = f.clone();
+    core.folder_job(&f, move || job(&g)).await
+}
+
+/// 기록 시작: 이 폴더의 지금 파일을 첫 기록으로 남긴다.
+#[tauri::command]
+pub async fn git_start(core: State<'_, Core>, id: String) -> Result<String, String> {
+    git_job(&core, &id, gitview::save::start).await
+}
+
+/// 지금 상태를 기록으로 남긴다. message 가 비면 바뀐 파일 수로 설명한다.
+#[tauri::command]
+pub async fn git_record(
+    core: State<'_, Core>,
+    id: String,
+    message: String,
+) -> Result<String, String> {
+    git_job(&core, &id, move |f| gitview::save::record(f, &message)).await
+}
+
+/// 그 기록 상태로 돌아가면 바뀌는 파일(읽기만).
+#[tauri::command]
+pub async fn git_restore_preview(
+    core: State<'_, Core>,
+    id: String,
+    hash: String,
+) -> Result<Vec<gitview::Change>, String> {
+    let f = folder_of(&core, &id)?;
+    tauri::async_runtime::spawn_blocking(move || gitview::save::restore_preview(&f, &hash))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// 그 기록 상태로 돌아간다(새 기록으로 남김).
+#[tauri::command]
+pub async fn git_restore(
+    core: State<'_, Core>,
+    id: String,
+    hash: String,
+) -> Result<String, String> {
+    git_job(&core, &id, move |f| gitview::save::restore(f, &hash)).await
+}
+
+/// 시도 갈래: kind 는 new(새 시도)·switch(옮기기)·merge(지금 갈래에 합치기)·drop(지우기).
+#[tauri::command]
+pub async fn git_branch(
+    core: State<'_, Core>,
+    id: String,
+    kind: String,
+    name: String,
+) -> Result<String, String> {
+    use gitview::save;
+    let job: fn(&Path, &str) -> Result<String, String> = match kind.as_str() {
+        "new" => save::new_try,
+        "switch" => save::switch,
+        "merge" => save::merge,
+        "drop" => save::drop,
+        _ => return Err("알 수 없는 갈래 일이에요.".into()),
+    };
+    git_job(&core, &id, move |f| job(f, &name)).await
 }
 
 /// 검토 요청(PR) 목록. gh 가 없거나 로그인 전이면 그 상태를 돌려준다.
@@ -588,7 +663,7 @@ pub fn reveal(
 }
 
 /// 대화 폴더 기준 상대 경로나 절대 경로를 허용된 폴더 안의 실제 경로로.
-fn resolve(core: &Core, id: &str, path: &str) -> Result<PathBuf, String> {
+pub(crate) fn resolve(core: &Core, id: &str, path: &str) -> Result<PathBuf, String> {
     let folder = folder_of(core, id)?;
     let p = if Path::new(path).is_absolute() {
         PathBuf::from(path)

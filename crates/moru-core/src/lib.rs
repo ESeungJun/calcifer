@@ -15,6 +15,7 @@ pub mod memory;
 pub mod notice;
 pub mod office;
 pub mod paths;
+pub mod preview;
 pub mod run;
 pub mod search;
 pub mod share;

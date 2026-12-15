@@ -760,14 +760,68 @@ const SECRET_DIRS: &[&str] = &[
     "~/Library/Messages",
 ];
 
-/// 막은 곳 안에서 확인 도구가 깔리는 곳만 다시 연다(좁은 allowRead 가 넓은 denyRead 안을 연다, 공식 문서).
-/// Application Support 를 통째로 막으면 그 아래 깔린 Poetry·fnm 같은 도구로 도는 시험이 실패한다(2회차 리뷰 실측)
+/// 명령 단계는 홈 폴더 읽기를 통째로 막는다(#189). 목록에 없는 비밀(~/.pgpass·~/.s3cfg 등)도 새로 생기는 대로 막힌다
+const HOME: &str = "~/";
+
+/// 막은 홈 안에서 확인 명령(npm test·pytest·cargo test 등)이 돌려면 꼭 읽어야 하는 곳만 다시 연다.
+/// 좁은 allowRead 가 넓은 denyRead 안을 연다. 정확한 경로로 막은 비밀(`SECRET_DIRS`)은 이 안이어도 막힌 채다(공식 문서).
+/// 설정·로그인 정보가 같이 있는 폴더 전체가 아니라 실행 파일·도구 묶음·내려받은 꾸러미·가상 환경 폴더만 연다
 const TOOL_DIRS: &[&str] = &[
-    "~/Library/Application Support/pypoetry",
-    "~/Library/Application Support/fnm",
-    "~/Library/Application Support/hatch",
-    "~/Library/Application Support/pdm",
+    // 실행 파일
+    "~/.local/bin",
+    "~/bin",
+    // 버전 관리 도구(asdf·mise)가 까는 곳
+    "~/.asdf/installs",
+    "~/.asdf/shims",
+    "~/.local/share/mise/installs",
+    "~/.local/share/mise/shims",
+    // Node
+    "~/.nvm/versions",
+    "~/.volta/bin",
+    "~/.volta/tools",
+    "~/.bun/bin",
+    "~/.deno/bin",
+    "~/.npm/_cacache",
+    "~/.npm/_npx",
+    "~/Library/pnpm",
+    "~/Library/Caches/pnpm",
+    "~/Library/Application Support/fnm/node-versions",
+    "~/.local/state/fnm_multishells",
+    // Rust
+    "~/.rustup/toolchains",
+    "~/.rustup/settings.toml",
+    "~/.cargo/bin",
+    "~/.cargo/registry",
+    "~/.cargo/git",
+    // Python
+    "~/.pyenv/versions",
+    "~/.pyenv/shims",
+    "~/.local/pipx/venvs",
+    "~/.local/share/uv/python",
+    "~/.cache/uv",
+    "~/Library/Caches/pip",
+    "~/Library/Caches/pypoetry/virtualenvs",
+    "~/Library/Application Support/pypoetry/venv",
+    "~/Library/Application Support/hatch/env",
+    "~/Library/Application Support/pdm/venvs",
+    "~/.virtualenvs",
+    // JVM·Go
+    "~/.gradle/caches",
+    "~/.gradle/wrapper",
+    "~/.m2/repository",
+    "~/go/bin",
+    "~/go/pkg/mod",
 ];
+
+/// 명령 단계의 읽기 허락: 대화 폴더(홈 안이어도 열리게 절대 경로로)와 확인 도구 폴더
+fn read_allowed(folder: &Path) -> Vec<String> {
+    let folder = folder
+        .canonicalize()
+        .unwrap_or_else(|_| folder.to_path_buf());
+    let mut v = vec![folder.display().to_string()];
+    v.extend(TOOL_DIRS.iter().map(|s| s.to_string()));
+    v
+}
 
 /// Calcifer 데이터 폴더(연결 토큰·대화 기록·첨부 사본). 옮기지 않고 남은 예전 이름 폴더(`Moru`·`MoruStudio`)도
 /// 함께 막는다(#179)
@@ -777,6 +831,19 @@ fn moru_data() -> Vec<String> {
         .unwrap_or_default()
         .iter()
         .map(|p| p.display().to_string())
+        .collect()
+}
+
+/// 미리보기 서버가 내주지 않는 곳(이슈 141): 명령이 못 읽는 곳과 같은 목록을 실제 경로로 펼친다.
+pub fn secret_paths() -> Vec<PathBuf> {
+    let home = std::env::home_dir();
+    secret_dirs()
+        .into_iter()
+        .filter_map(|d| match d.strip_prefix("~/") {
+            Some(rest) => home.as_ref().map(|h| h.join(rest)),
+            None => Some(PathBuf::from(d)),
+        })
+        .map(|p| p.canonicalize().unwrap_or(p))
         .collect()
 }
 
@@ -926,8 +993,8 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
                 "network": {"allowedDomains": []},
                 // 첨부 사본이 Calcifer 데이터 폴더 안이라 쓰기도 막는다(--add-dir 이어도 명령이 덮어쓰지 못하게)
                 "filesystem": {
-                    "denyRead": secret_dirs(),
-                    "allowRead": TOOL_DIRS,
+                    "denyRead": std::iter::once(HOME.to_string()).chain(secret_dirs()).collect::<Vec<_>>(),
+                    "allowRead": read_allowed(&req.folder),
                     "denyWrite": moru_data()
                 }
             }),
@@ -1666,6 +1733,36 @@ mod tests {
     }
 
     #[test]
+    fn tool_dirs_never_reopen_secrets_or_settings() {
+        // #189: 다시 여는 곳은 비밀 경로와 같거나 그 위가 아니고, 설정 폴더 전체(pypoetry·pdm·hatch 등)가 아니다
+        for t in TOOL_DIRS {
+            let t = t.trim_end_matches('/');
+            assert_ne!(t, "~", "홈 전체를 다시 열지 않아요");
+            for s in SECRET_DIRS {
+                assert!(
+                    !(*s == t || s.starts_with(&format!("{t}/"))),
+                    "{t} 가 비밀 {s} 를 다시 열어요"
+                );
+            }
+            for whole in [
+                "~/Library/Application Support/pypoetry",
+                "~/Library/Application Support/pdm",
+                "~/Library/Application Support/hatch",
+                "~/Library/Application Support/fnm",
+                "~/.cargo",
+                "~/.npm",
+                "~/.gradle",
+                "~/.m2",
+            ] {
+                assert_ne!(
+                    t, whole,
+                    "{whole} 는 설정·로그인 파일이 같이 있어 통째로 열지 않아요"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn approved_commands_open_only_in_writing_stages_and_sandboxed() {
         let mut w = req(Role::Build, false);
         w.commands = vec!["npm test".into(), "ls * ; rm x".into()];
@@ -1696,6 +1793,26 @@ mod tests {
             "샌드박스를 못 켜면 명령 없이"
         );
         assert!(s["sandbox"]["filesystem"]["denyWrite"].is_array());
+        // #189: 홈 전체를 막고, 대화 폴더와 도구 폴더만 다시 연다
+        let fs = &s["sandbox"]["filesystem"];
+        let deny: Vec<&str> = fs["denyRead"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert!(deny.contains(&"~/"), "목록 밖 비밀도 막히게 홈 전체");
+        assert!(
+            deny.contains(&"~/.ssh"),
+            "정확한 비밀 경로는 다시 연 폴더 안이어도 막힌 채"
+        );
+        let allow: Vec<&str> = fs["allowRead"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert_eq!(allow[0], "/w", "대화 폴더는 읽혀야 해요");
         // 명령을 연 단계는 연결 도구를 떼어 낸다(열쇠가 명령에 물려지지 않게)
         let linked = |cmds: Vec<String>| {
             let mut r = req(Role::Build, false);

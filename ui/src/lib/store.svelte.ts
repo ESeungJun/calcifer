@@ -70,6 +70,8 @@ class Ui {
   asking = $state<{ text: string; yes: string; no: string; resolve: (v: boolean) => void } | null>(null);
   /** 마지막으로 본 대화(설정에서 점검 결과를 받을 곳) */
   lastChat = $state<string | null>(null);
+  /** 미리보기 창에서 고른 곳(이슈 141). 그 대화의 입력칸이 받아 넣고 비운다 */
+  picked = $state<{ id: string; text: string } | null>(null);
   /** 서비스별 요금제 한도(왼쪽 아래 사용량 줄·설정 › 사용량이 함께 쓴다) */
   limits = $state<Limits[]>([]);
   /** 서비스별 설치·로그인 진행(이슈 124). 화면 부품이 다시 생겨도 이어 보이게 여기에 둔다 */
@@ -107,6 +109,7 @@ class Ui {
       await listen<string>("open-chat", (e) => {
         if (this.rows.some((r) => r.id === e.payload)) this.open(e.payload);
       });
+      await listen<{ id: string; text: string }>("page-pick", (e) => this.onPick(e.payload));
     } catch {
       // 시험(mockIPC)에서는 이벤트가 없다
     }
@@ -200,6 +203,13 @@ class Ui {
     const isChat = key !== SETTINGS && key !== START;
     if (isChat) this.lastChat = key;
     api.setOpen(isChat ? key : null).catch(() => {});
+  }
+
+  /** 미리보기에서 고른 곳: 그 대화를 앞으로 가져오고 입력칸에 넣게 한다(보내지는 않음) */
+  onPick(p: { id: string; text: string }) {
+    if (!this.row(p.id)) return;
+    this.open(p.id);
+    this.picked = p;
   }
 
   open(id: string) {

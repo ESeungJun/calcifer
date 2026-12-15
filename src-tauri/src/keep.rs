@@ -204,7 +204,10 @@ fn show_now(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
-        let _ = window.set_focus();
+        // 화면 밖 확인 모드에서는 앞으로 가져오지 않는다(사용자 키보드를 뺏지 않게)
+        if !crate::offscreen() {
+            let _ = window.set_focus();
+        }
     }
     let Some(keeper) = app.try_state::<Keeper>() else {
         return;
@@ -365,6 +368,25 @@ fn quit(app: &AppHandle) {
 /// 숨긴 채로 일이 다 끝났으면 Calcifer 끝내기를 맞춘다.
 /// 늘 다음 차례로 미룬다: 메인 스레드에서 불려도 그 자리에서 돌지 않아, 엔진이 잠금을 쥔 채
 /// 알림을 보내도 멈추지 않는다(코드 리뷰 #155).
+/// 메인 창을 숨겼고 미리보기 창도 보이지 않는지. 미리보기를 보고 있으면 저절로 끝내지 않는다(#184 코드 리뷰).
+fn nothing_shown(app: &AppHandle) -> bool {
+    let hidden = app
+        .try_state::<Keeper>()
+        .is_some_and(|k| k.hidden.load(Ordering::SeqCst));
+    let preview = app
+        .get_webview_window(crate::preview::LABEL)
+        .is_some_and(|w| w.is_visible().unwrap_or(false));
+    hidden && !preview
+}
+
+/// 일하는 수가 그대로여도 다시 맞춘다(보이는 창이 바뀌었을 때).
+pub fn recheck(app: &AppHandle) {
+    if let Some(k) = app.try_state::<Keeper>() {
+        *k.last.lock().unwrap() = None;
+    }
+    refresh(app);
+}
+
 pub fn refresh(app: &AppHandle) {
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -395,7 +417,8 @@ fn apply(app: &AppHandle) {
     let n = running(app);
     let w = app.state::<Core>().waiting();
     let awake_wanted = awake_on(app);
-    let hidden = keeper.hidden.load(Ordering::SeqCst);
+    // 메인 창만이 아니라 미리보기 창까지 안 보일 때를 '숨김'으로 본다(#184)
+    let hidden = nothing_shown(app);
     let close = mode(app);
     {
         let mut last = keeper.last.lock().unwrap();
@@ -432,13 +455,8 @@ fn apply(app: &AppHandle) {
             tokio::time::sleep(IDLE_QUIT_DELAY).await;
             let again = handle.clone();
             let _ = handle.run_on_main_thread(move || {
-                let k = again.state::<Keeper>();
                 // 그사이 창을 다시 열었거나 새 일이 시작됐으면 끝내지 않는다
-                if quit_when_idle(
-                    mode(&again),
-                    k.hidden.load(Ordering::SeqCst),
-                    running(&again),
-                ) {
+                if quit_when_idle(mode(&again), nothing_shown(&again), running(&again)) {
                     quit(&again);
                 }
             });

@@ -127,8 +127,6 @@ const pageMocks = {
     { name: "package.json", rel: "package.json", dir: false, depth: 0 },
     { name: "style.css", rel: "style.css", dir: false, depth: 0 },
   ],
-  dev_plan: { label: "npm run dev", script: "vite" },
-  dev_status: null, // 켠 적 없음
 };
 
 export const scenes = [

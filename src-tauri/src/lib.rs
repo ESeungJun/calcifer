@@ -119,7 +119,8 @@ pub fn run() {
             app.manage(setup::Setups::default());
             app.manage(moru_core::preview::Previews::default());
             app.manage(preview::Owner::default());
-            let dev = cfg!(debug_assertions);
+            // Tauri 가 개발 주소를 앱 안 주소로 보는 기준(cfg(dev))과 맞춘다(보안 리뷰)
+            let dev = tauri::is_dev();
             let nav = app.handle().clone();
             let popup = app.handle().clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -208,22 +209,18 @@ pub fn run() {
             settings::share_zip,
             settings::update_check,
             preview::page_preview,
-            preview::dev_plan,
-            preview::dev_start,
-            preview::dev_status,
-            preview::dev_stop,
-            preview::dev_open,
         ])
-        .build(tauri::generate_context!())
-        .expect("Moru 창을 띄우지 못했어요")
-        .run(|app, event| {
-            // 앱을 끄면 미리보기용으로 켠 개발 서버도 끈다(이슈 141)
-            if let tauri::RunEvent::Exit = event
-                && let Some(p) = app.try_state::<moru_core::preview::Previews>()
+        // 메인 창을 닫으면 미리보기 창도 닫는다. 남아 있으면 앱이 꺼지지 않고 메인 창을 다시 띄울 길도 없다(코드 리뷰)
+        .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(event, tauri::WindowEvent::Destroyed)
+                && let Some(p) = window.app_handle().get_webview_window(preview::LABEL)
             {
-                p.stop_all();
+                let _ = p.destroy();
             }
-        });
+        })
+        .run(tauri::generate_context!())
+        .expect("Moru 창을 띄우지 못했어요");
 }
 
 #[cfg(test)]

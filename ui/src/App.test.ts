@@ -4,7 +4,6 @@ import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import App from "./App.svelte";
 import AiTurn from "./lib/AiTurn.svelte";
 import Composer from "./lib/Composer.svelte";
-import DevServerBox from "./lib/DevServerBox.svelte";
 import GitReviews from "./lib/GitReviews.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type SetupState } from "./app";
@@ -796,33 +795,9 @@ test("만든 웹페이지는 미리보기 창으로 열고, 거기서 고른 곳
   const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
   await waitFor(() => expect(box.value).toContain("- 바꿀 것: 글자 크게"));
   expect(calls.some((c) => c.cmd === "send"), "보내기는 사용자가 해요").toBe(false);
+  // 두 번째로 고른 곳은 머리말 없이 항목만 붙는다(사용자 리뷰)
+  ui.onPick({ id: "a", text: "미리보기에서 고른 부분을 고쳐 줘.\n- 바꿀 것: 색 바꾸기" });
+  await waitFor(() => expect(box.value).toContain("- 바꿀 것: 색 바꾸기"));
+  expect(box.value.split("미리보기에서 고른 부분을 고쳐 줘.").length).toBe(2);
 });
 
-test("웹페이지 실행 상자는 실행할 명령을 먼저 보이고, 켜면 주소와 미리보기·끄기를 준다(이슈 141)", async () => {
-  const calls: string[] = [];
-  mockIPC((cmd) => {
-    calls.push(cmd);
-    if (cmd === "dev_plan") return { label: "npm run dev", script: "vite" };
-    if (cmd === "dev_status") return null;
-    if (cmd === "dev_start") return { state: "running", url: "http://localhost:5173/", label: "npm run dev", log: [] };
-    return undefined;
-  });
-  render(DevServerBox, { props: { id: "a", tick: 0 } });
-  expect(await screen.findByText("npm run dev")).toBeTruthy();
-  expect(screen.getByText("(vite)")).toBeTruthy();
-  expect(calls, "누르기 전에는 켜지 않아요").not.toContain("dev_start");
-  await fireEvent.click(screen.getByRole("button", { name: "켜기" }));
-  expect(await screen.findByText("http://localhost:5173/")).toBeTruthy();
-  await fireEvent.click(screen.getByRole("button", { name: "미리보기 열기" }));
-  await fireEvent.click(screen.getByRole("button", { name: "끄기" }));
-  expect(calls.filter((c) => c.startsWith("dev_") && c !== "dev_status" && c !== "dev_plan")).toEqual(["dev_start", "dev_open", "dev_stop"]);
-  expect(await screen.findByRole("button", { name: "켜기" })).toBeTruthy();
-});
-
-test("폴더에 개발 서버가 없으면 웹페이지 실행 상자를 보이지 않는다(이슈 141)", async () => {
-  mockIPC((cmd) => (cmd === "dev_plan" ? null : undefined));
-  render(DevServerBox, { props: { id: "a", tick: 0 } });
-  await tick();
-  await tick();
-  expect(screen.queryByText("웹페이지 실행")).toBeNull();
-});

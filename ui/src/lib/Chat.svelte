@@ -51,7 +51,9 @@
     const p = ui.picked;
     if (!p || p.id !== id || !composer) return;
     ui.picked = null;
-    composer.fill(p.text);
+    // 여러 곳을 고르면 첫 줄(머리말)은 한 번만 둔다(사용자 리뷰)
+    const [head, ...rest] = p.text.split("\n");
+    composer.fill(composer.typed().includes(head) ? rest.join("\n") : p.text);
   });
 
   // 검색에서 연 대화(#120 P1-7): 맞은 글이 든 차례의 내 요청으로 스크롤하고 잠깐 표시한다.

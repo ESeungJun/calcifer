@@ -123,7 +123,8 @@
   // 만든 웹페이지는 Moru 미리보기 창에 띄운다(이슈 141). 창 안 도구줄에 '브라우저로 열기'가 있다
   async function openPage(path: string) {
     try {
-      await api.pagePreview(id, path);
+      const note = await api.pagePreview(id, path);
+      if (note) ui.say(note);
     } catch (e) {
       ui.say(errText(e), true);
     }

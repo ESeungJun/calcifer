@@ -547,31 +547,6 @@ impl Stop {
     }
 }
 
-/// 미리보기용 개발 서버(이슈 141). 사용자가 실행할 명령을 보고 '켜기'를 눌렀을 때만 부른다.
-/// 새 프로세스 묶음으로 띄워 끌 때(kill_tree) 자식 프로세스까지 끝낸다. 브라우저를 스스로 열지 않게 한다.
-pub fn start_dev(
-    folder: &Path,
-    program: &str,
-    args: &[String],
-) -> std::io::Result<tokio::process::Child> {
-    let exe = executable(program).ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            format!("{program} 을(를) 찾지 못했어요. Node.js 를 설치한 뒤 다시 켜 주세요."),
-        )
-    })?;
-    let mut cmd = command(&exe);
-    cmd.args(args)
-        .current_dir(folder)
-        .env("BROWSER", "none")
-        .env("NO_COLOR", "1")
-        .env("FORCE_COLOR", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    cmd.spawn()
-}
-
 /// 프로세스 묶음 끝내기.
 pub fn kill_tree(pid: u32) {
     #[cfg(unix)]
@@ -771,6 +746,19 @@ fn moru_data() -> Vec<String> {
     crate::paths::default_base()
         .map(|base| crate::paths::current(&base).display().to_string())
         .into_iter()
+        .collect()
+}
+
+/// 미리보기 서버가 내주지 않는 곳(이슈 141): 명령이 못 읽는 곳과 같은 목록을 실제 경로로 펼친다.
+pub fn secret_paths() -> Vec<PathBuf> {
+    let home = std::env::home_dir();
+    secret_dirs()
+        .into_iter()
+        .filter_map(|d| match d.strip_prefix("~/") {
+            Some(rest) => home.as_ref().map(|h| h.join(rest)),
+            None => Some(PathBuf::from(d)),
+        })
+        .map(|p| p.canonicalize().unwrap_or(p))
         .collect()
 }
 

@@ -26,6 +26,8 @@ const HEAD_WAIT: Duration = Duration::from_secs(10);
 /// 미리보기 페이지가 지킬 규칙. 내용은 이 폴더(self)에서만 읽고 보낸다.
 /// 많이 쓰는 글꼴·라이브러리 배포처만 읽기를 열어 둔다(요청에 내용을 실어 보낼 곳이 아님).
 /// connect-src·img-src·form-action 은 self 뿐이라 fetch·이미지 주소·폼으로 밖에 보내지 못한다.
+/// 봉인된 상자가 아니라 겹겹 방어의 한 겹이다: 창 이동 막기·새 창 막기·WebRTC 끄기(src-tauri/src/preview.rs)와 짝이다.
+/// 배포처 스크립트 주소에 내용을 실어 보낼 수는 있으나 그 기록을 페이지 작성자가 볼 수 있는 곳이 아니다.
 pub const CSP: &str = "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; \
 script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://cdn.tailwindcss.com; \
 style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; \

@@ -14,8 +14,13 @@
   const on = EventTarget.prototype.addEventListener;
   const listen = (t, ev, f, opt) => on.call(t, ev, f, opt);
 
-  const send = (kind, data) => {
-    location.href = `moru-${kind}://x?d=${enc(json({ ...data, k: KEY }))}`;
+  // 열쇠가 든 메시지는 객체를 거치지 않고 글자로 직접 잇는다. JSON.stringify 에 객체를 넘기면 페이지가 심은
+  // Object.prototype.toJSON 이 그 객체(열쇠 포함)를 받는다(보안 검사). 문자열은 toJSON 을 부르지 않는다
+  const field = (k, v) => json(k) + ":" + json(typeof v === "string" ? v : "");
+  const send = (kind, pairs) => {
+    let body = field("k", KEY);
+    for (const [k, v] of pairs) body = body + "," + field(k, v);
+    location.href = "moru-" + kind + "://x?d=" + enc("{" + body + "}");
   };
 
   const css = `
@@ -88,7 +93,7 @@
   };
   // 고르는 동안 페이지의 누르기 동작을 막는다
   const hold = (e) => {
-    if (fence(e) || !picking) return;
+    if (fence(e) || !picking || !e.isTrusted) return;
     e.preventDefault();
     e.stopImmediatePropagation();
   };
@@ -105,11 +110,12 @@
   }, true);
   listen(window, "click", (e) => {
     if (ours(e)) {
-      ui?.press(e);
+      // 페이지가 만든 가짜 클릭으로 도구줄 동작을 일으키지 못하게 사람 입력만 받는다(보안 검사)
+      if (e.isTrusted) ui?.press(e);
       e.stopImmediatePropagation();
       return;
     }
-    if (picking) {
+    if (picking && e.isTrusted) {
       e.preventDefault();
       e.stopImmediatePropagation();
       ui?.choose(e.target);
@@ -201,13 +207,14 @@
       const a = el?.closest?.("[data-a]")?.dataset.a;
       if (a === "pick") setPicking(!picking);
       else if (a === "reload") location.reload();
-      else if (a === "open") send("open", { url: location.href });
+      else if (a === "open") send("open", [["url", location.href]]);
       else if (a === "cancel") reset();
     };
     listen(ask, "submit", (e) => {
       e.preventDefault();
+      if (!e.isTrusted) return;
       if (!chosen) return reset();
-      send("pick", { page: location.pathname, tag: chosen.localName, sel: selector(chosen), text: textOf(chosen), want: input.value });
+      send("pick", [["page", location.pathname], ["tag", chosen.localName], ["sel", selector(chosen)], ["text", textOf(chosen)], ["want", input.value]]);
       reset();
       say("Moru 입력칸에 넣었어요. 확인하고 보내 주세요.", 4000);
     });

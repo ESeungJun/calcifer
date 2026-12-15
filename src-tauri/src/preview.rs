@@ -16,6 +16,12 @@ use tauri_plugin_opener::OpenerExt;
 
 pub const LABEL: &str = "preview";
 const TOOLS: &str = include_str!("pick.js");
+/// 모든 틀에서 WebRTC 를 끈다. STUN·TURN 연결은 CSP 의 connect-src 를 거치지 않아 바깥으로 내용을 보낼 수 있다(보안 검사)
+const NO_RTC: &str = r#"(() => {
+  for (const k of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "RTCIceCandidate", "RTCSessionDescription", "RTCRtpSender", "RTCRtpReceiver"]) {
+    try { Object.defineProperty(window, k, { value: undefined, writable: false, configurable: false }); } catch (_) {}
+  }
+})();"#;
 /// 도구줄에 넣는 열쇠. 페이지 스크립트는 도구줄 안쪽 변수를 읽을 수 없다
 static KEY: LazyLock<String> = LazyLock::new(|| uuid::Uuid::new_v4().simple().to_string());
 /// 도구줄 요청 사이 최소 간격
@@ -26,6 +32,8 @@ const GAP: Duration = Duration::from_secs(1);
 pub struct Owner {
     id: Mutex<String>,
     last: Mutex<Option<Instant>>,
+    /// 지금 미리보기 중인 출처. 창은 이 출처 밖으로 옮겨 가지 않는다(다른 폴더 서버·이 컴퓨터의 다른 서비스로 못 감)
+    origin: Mutex<Option<String>>,
 }
 
 impl Owner {
@@ -71,6 +79,7 @@ fn decide(url: &Url, dev: bool) -> Go {
         "moru-pick" => Go::Pick,
         "moru-open" => Go::Open,
         "http" | "https" if loopback(url) && !app_host => Go::Stay,
+        // 출처 확인은 route 가 한다(Owner::origin)
         // 페이지 안 틀(srcdoc)과 페이지가 만든 blob 은 그 페이지 규칙(CSP)을 따른다. data: 는 규칙이 없어 막는다
         "about" | "blob" => Go::Stay,
         _ => Go::Block,
@@ -122,9 +131,18 @@ fn route(app: &AppHandle, url: &Url) -> bool {
             }
             false
         }
-        Go::Stay => true,
+        Go::Stay => same_origin(app, url),
         Go::Block => false,
     }
+}
+
+/// http 이동은 지금 미리보기 중인 출처 안에서만. about:·blob: 은 그 페이지 규칙을 따르므로 둔다.
+fn same_origin(app: &AppHandle, url: &Url) -> bool {
+    if !matches!(url.scheme(), "http" | "https") {
+        return true;
+    }
+    let want = app.state::<Owner>().origin.lock().unwrap().clone();
+    want.is_some_and(|o| o == url.origin().ascii_serialization())
 }
 
 /// 미리보기 창을 열거나, 열려 있으면 그 주소로 옮기고 앞으로 가져온다.
@@ -135,7 +153,9 @@ fn show(app: &AppHandle, id: &str, url: &str) -> Result<(), String> {
     if decide(&target, tauri::is_dev()) != Go::Stay || !loopback(&target) {
         return Err("이 컴퓨터 안 주소만 미리 볼 수 있어요.".into());
     }
-    *app.state::<Owner>().id.lock().unwrap() = id.to_string();
+    let owner = app.state::<Owner>();
+    *owner.id.lock().unwrap() = id.to_string();
+    *owner.origin.lock().unwrap() = Some(target.origin().ascii_serialization());
     if let Some(w) = app.get_webview_window(LABEL) {
         w.navigate(target)
             .map_err(|e| format!("미리보기 창을 옮기지 못했어요: {e}"))?;
@@ -148,6 +168,7 @@ fn show(app: &AppHandle, id: &str, url: &str) -> Result<(), String> {
         .title("미리보기")
         .inner_size(1100.0, 760.0)
         .min_inner_size(420.0, 360.0)
+        .initialization_script_for_all_frames(NO_RTC)
         .initialization_script(TOOLS.replace("__MORU_KEY__", &KEY))
         .on_navigation(move |u| route(&nav, u))
         // 새 창(window.open·target=_blank)은 열지 않는다. 바깥으로 내용을 실어 보내는 길이 된다

@@ -58,15 +58,33 @@ pub(super) fn remote_name(exe: &Path, folder: &Path, branch: Option<&str>) -> Op
 /// 폴더 설정의 pushurl 이 다른 서버를 가리키거나, 원격 이름 대신 경로를 적어 둔 경우를 막는다(보안 리뷰, 이슈 154).
 /// 돌려주는 값은 화면에 보여 줄 '주인/이름'.
 pub(super) fn dest(exe: &Path, folder: &Path, remote: &str) -> Result<String, String> {
-    let fetch_url = git_text(exe, folder, &["remote", "get-url", "--", remote]).ok_or(NO_REMOTE)?;
-    let push_url =
-        git_text(exe, folder, &["remote", "get-url", "--push", "--", remote]).ok_or(NO_REMOTE)?;
+    // 주소가 여러 개 적혀 있으면 git 은 모두에 올린다. 전부 같은 저장소여야 한다(자동 보안 검사)
+    let all = |push: bool| -> Vec<String> {
+        let mut args = vec!["remote", "get-url", "--all"];
+        if push {
+            args.push("--push");
+        }
+        args.extend(["--", remote]);
+        git_text(exe, folder, &args)
+            .map(|t| {
+                t.lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let urls: Vec<String> = all(false).into_iter().chain(all(true)).collect();
+    let Some(first) = urls.first().cloned() else {
+        return Err(NO_REMOTE.into());
+    };
     // 시험은 이 컴퓨터의 빈 저장소를 원격으로 쓴다
-    if cfg!(test) && fetch_url.starts_with('/') && fetch_url == push_url {
-        return Ok(fetch_url);
+    if cfg!(test) && first.starts_with('/') && urls.iter().all(|u| *u == first) {
+        return Ok(first);
     }
-    let web = super::github_web(&fetch_url);
-    if web.is_none() || web != super::github_web(&push_url) {
+    let web = super::github_web(&first);
+    if web.is_none() || urls.iter().any(|u| super::github_web(u) != web) {
         return Err(
             "GitHub 저장소 주소로 이어진 원격만 올리고 받아요. 이 폴더의 원격 주소가 GitHub 이 아니거나, 올리는 주소가 받는 주소와 달라요."
                 .into(),
@@ -174,6 +192,8 @@ fn fetch_into_remotes(exe: &Path, folder: &Path, remote: &str) -> Result<(), Str
             "--no-tags",
             "--no-recurse-submodules",
             "--no-write-fetch-head",
+            // 폴더 설정의 갈래 규칙을 덤으로 적용하지 않는다(받은 갈래로 내 갈래를 덮는 길, 자동 보안 검사)
+            "--refmap=",
             remote,
             &spec,
         ],

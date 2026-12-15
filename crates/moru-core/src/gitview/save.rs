@@ -80,8 +80,24 @@ fn own_repo(exe: &Path, folder: &Path) -> bool {
             && common.as_ref() == Some(&git_dir);
     }
     if meta.is_file() {
+        // 진짜 연결된 작업 폴더는 정보가 원래 저장소의 worktrees/ 아래에 있다. 폴더 안에 가짜 정보를 만들고
+        // commondir 로 남의 저장소를 가리키는 길을 막는다(자동 보안 검사)
+        let common = git_text(
+            exe,
+            folder,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )
+        .and_then(|p| canon(&p));
+        let under_worktrees = match (&common, git_dir.parent()) {
+            (Some(c), Some(parent)) => {
+                parent.canonicalize().ok() == c.join("worktrees").canonicalize().ok()
+            }
+            _ => false,
+        };
         let back = std::fs::read_to_string(git_dir.join("gitdir")).unwrap_or_default();
-        return canon(back.trim()).is_some() && canon(back.trim()) == dot.canonicalize().ok();
+        return under_worktrees
+            && canon(back.trim()).is_some()
+            && canon(back.trim()) == dot.canonicalize().ok();
     }
     false
 }
@@ -733,6 +749,43 @@ mod tests {
         );
         write(&evil, "p.txt", "x");
         assert!(record(&evil, "남의 저장소에").is_err());
+        // 폴더 안에 가짜 작업 폴더 정보를 만들고 commondir 로 남의 저장소를 가리켜도 막는다
+        let fake = evil.join("fake");
+        std::fs::create_dir_all(&fake).unwrap();
+        write(
+            &fake,
+            "commondir",
+            &format!("{}\n", victim.join(".git").display()),
+        );
+        write(&fake, "HEAD", "ref: refs/heads/main\n");
+        write(
+            &fake,
+            "gitdir",
+            &format!("{}\n", evil.join(".git").display()),
+        );
+        write(&evil, ".git", &format!("gitdir: {}\n", fake.display()));
+        assert!(record(&evil, "가짜 작업 폴더로").is_err());
+        // 진짜 연결된 작업 폴더는 쓸 수 있다
+        let linked = victim.with_extension("linked");
+        let exe = git_exe().unwrap();
+        assert!(
+            git_text(
+                &exe,
+                &victim,
+                &[
+                    "worktree",
+                    "add",
+                    "-q",
+                    "-b",
+                    "곁",
+                    linked.to_str().unwrap()
+                ]
+            )
+            .is_some()
+        );
+        write(&linked, "b.txt", "2\n");
+        record(&linked, "곁에서").unwrap();
+        std::fs::remove_dir_all(&linked).ok();
         assert_eq!(summary(&victim).commits.len(), before);
         // 가리키는 곳이 없는 .git 링크는 따라가지 않는다
         #[cfg(unix)]

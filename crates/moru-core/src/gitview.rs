@@ -142,11 +142,23 @@ const RISKY_KEYS: &[&str] = &[
     "pager.",
     "sequence.editor",
     "uploadpack.",
+    // 폴더가 정한 프록시·인증서로 GitHub 로그인 정보가 새 나갈 수 있다(보안 리뷰, 이슈 154). 흔한 몇 개만 넘긴다(SAFE_HTTP)
+    "http.",
+    // git-lfs 가 폴더 설정의 프로그램을 실행할 수 있다(보안 리뷰)
+    "lfs.",
     "remote.",
     "protocol.",
     "url.",
     // extensions 는 저장소 형식만 뜻하는 두 개만 넘긴다. partialClone 은 읽기 중에 원격에서 받아 오게 한다(보안 리뷰 2회차)
     "extensions.",
+];
+
+/// http 중 연결 방식만 바꾸고 주소·인증서·프록시는 건드리지 않는 것
+const SAFE_HTTP: &[&str] = &[
+    "http.postbuffer",
+    "http.lowspeedlimit",
+    "http.lowspeedtime",
+    "http.version",
 ];
 
 /// extensions 중 저장소 형식만 뜻해 아무것도 실행하거나 받아 오지 않는 것
@@ -160,7 +172,6 @@ const SAFE_REMOTE_FIELDS: &[&str] = &[
     ".gh-resolved",
     ".tagopt",
     ".prune",
-    ".mirror",
 ];
 
 /// 이 앱 밖(사용자 환경)에서 물려받으면 엉뚱한 저장소·설정을 읽게 하는 변수. git·gh 를 부를 때 지운다
@@ -176,6 +187,10 @@ const INHERITED_GIT_ENV: &[&str] = &[
     "GIT_SSH",
     "GIT_EXTERNAL_DIFF",
     "GIT_ATTR_SOURCE",
+    // 쓰기가 생겨서 엉뚱한 저장소에 쓰게 하는 것도 지운다(보안 리뷰)
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+    "GIT_ALLOW_PROTOCOL",
 ];
 
 /// 저장소 폴더가 넣을 수 있는 설정(local·worktree 범위. system·global·unknown(개발 도구 기본값)·command(이 앱의 -c)는 사용자 기기 것)에 명령을 실행할 수 있는 항목이 있는지.
@@ -195,7 +210,23 @@ fn risky_config(exe: &Path, folder: &Path) -> bool {
     ) else {
         return true;
     };
-    risky_listing(&list)
+    if risky_listing(&list) {
+        return true;
+    }
+    // gh 가 남기는 remote.*.gh-resolved 는 'base' 일 때만 넘긴다. 주인/이름이면 gh 가 다른 저장소를 대상으로 돈다(보안 리뷰)
+    let gh = git_text(
+        exe,
+        folder,
+        &[
+            "config",
+            "--local",
+            "--get-regexp",
+            r"^remote\..*\.gh-resolved$",
+        ],
+    )
+    .unwrap_or_default();
+    gh.lines()
+        .any(|l| l.split_whitespace().nth(1) != Some("base"))
 }
 
 /// `scope<TAB>name` 줄 목록에서 저장소 쪽 설정만 본다.
@@ -210,7 +241,7 @@ fn risky_key(k: &str) -> bool {
     if k.starts_with("remote.") {
         return !SAFE_REMOTE_FIELDS.iter().any(|f| k.ends_with(f));
     }
-    if SAFE_EXTENSIONS.contains(&k) {
+    if SAFE_EXTENSIONS.contains(&k) || SAFE_HTTP.contains(&k) {
         return false;
     }
     RISKY_KEYS.iter().any(|r| k.starts_with(r))
@@ -248,18 +279,16 @@ const NET_TIMEOUT: Duration = Duration::from_secs(180);
 fn run_git_mode(exe: &Path, folder: &Path, args: &[&str], mode: Mode) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new(exe);
     if mode == Mode::Net {
-        // https·ssh 만 쓴다. ext:: 는 명령을 실행하고, 이 컴퓨터의 다른 폴더(file)는 그 폴더 설정으로 git 이 돈다(자동 보안 검사)
-        cmd.args([
-            "-c",
-            "protocol.allow=never",
-            "-c",
-            "protocol.https.allow=always",
-            "-c",
-            "protocol.ssh.allow=always",
-        ]);
-        // 시험은 이 컴퓨터의 빈 저장소를 원격으로 쓴다
-        #[cfg(test)]
-        cmd.args(["-c", "protocol.file.allow=always"]);
+        // https·ssh 만 쓴다. ext:: 는 명령을 실행하고, 이 컴퓨터의 다른 폴더(file)는 그 폴더 훅이 돈다.
+        // 환경 변수가 모든 범위의 설정(전역 protocol.file.allow 포함)을 이긴다(보안 리뷰)
+        cmd.env(
+            "GIT_ALLOW_PROTOCOL",
+            if cfg!(test) {
+                "https:ssh:file"
+            } else {
+                "https:ssh"
+            },
+        );
     }
     if mode != Mode::Read {
         let hooks = format!("core.hooksPath={NO_HOOKS}");
@@ -274,6 +303,9 @@ fn run_git_mode(exe: &Path, folder: &Path, args: &[&str], mode: Mode) -> Result<
             "submodule.recurse=false",
             "fetch.recurseSubmodules=false",
             "push.recurseSubmodules=no",
+            // .git 안을 가리키는 별칭 경로(GIT~1 등)가 든 기록을 펼치지 않는다(보안 리뷰)
+            "core.protectNTFS=true",
+            "core.protectHFS=true",
         ] {
             cmd.args(["-c", c]);
         }
@@ -388,8 +420,13 @@ pub fn summary(folder: &Path) -> Summary {
     )
     .map(|b| parse_status(&b))
     .unwrap_or_default();
-    s.web = git_text(&exe, folder, &["remote", "get-url", "origin"]).and_then(|u| github_web(&u));
     s.remote = sync::remote_name(&exe, folder, s.branch.as_deref());
+    // 화면 주소도 실제로 올리고 받는 원격 기준으로(보안 리뷰)
+    s.web = s
+        .remote
+        .as_deref()
+        .and_then(|r| git_text(&exe, folder, &["remote", "get-url", "--", r]))
+        .and_then(|u| github_web(&u));
     if git_text(&exe, folder, &["rev-parse", "-q", "--verify", "HEAD"]).is_none() {
         s.state = GitState::Empty;
         return s;
@@ -685,6 +722,8 @@ pub struct Pr {
     pub head: String,
     #[serde(rename(deserialize = "baseRefName"))]
     pub base: String,
+    /// 요청 갈래의 맨 끝 기록. 합칠 때 이 기록일 때만 합친다(검사를 본 뒤 새 기록이 올라오면 막음, 이슈 154)
+    pub head_oid: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -711,6 +750,8 @@ struct RawPr {
     head: String,
     #[serde(rename = "baseRefName", default)]
     base: String,
+    #[serde(rename = "headRefOid", default)]
+    head_oid: String,
 }
 
 #[derive(Deserialize)]
@@ -734,6 +775,7 @@ fn parse_prs(json: &str) -> Result<Vec<Pr>, String> {
             url: p.url,
             head: p.head,
             base: p.base,
+            head_oid: p.head_oid,
         })
         .collect())
 }
@@ -787,7 +829,7 @@ pub async fn prs(folder: &Path) -> Prs {
         "--limit",
         "20",
         "--json",
-        "number,title,state,isDraft,author,updatedAt,url,headRefName,baseRefName",
+        "number,title,state,isDraft,author,updatedAt,url,headRefName,baseRefName,headRefOid",
     ]);
     let out = match tokio::time::timeout(Duration::from_secs(15), cmd.output()).await {
         Err(_) => return fail(PrState::Timeout, None),

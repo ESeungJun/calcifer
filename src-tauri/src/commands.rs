@@ -642,9 +642,10 @@ pub async fn git_pr_merge(
     core: State<'_, Core>,
     id: String,
     number: u32,
+    head: String,
 ) -> Result<String, String> {
     let f = folder_of(&core, &id)?;
-    gitview::sync::pr_merge(&f, number).await
+    gitview::sync::pr_merge(&f, number, &head).await
 }
 
 /// 검토 요청(PR) 목록. gh 가 없거나 로그인 전이면 그 상태를 돌려준다.

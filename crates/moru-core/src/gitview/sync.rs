@@ -54,6 +54,30 @@ pub(super) fn remote_name(exe: &Path, folder: &Path, branch: Option<&str>) -> Op
         .map(|r| r.to_string())
 }
 
+/// 올리고 받을 곳을 확인한다: 받는 주소와 올리는 주소가 모두 GitHub 의 같은 저장소여야 한다.
+/// 폴더 설정의 pushurl 이 다른 서버를 가리키거나, 원격 이름 대신 경로를 적어 둔 경우를 막는다(보안 리뷰, 이슈 154).
+/// 돌려주는 값은 화면에 보여 줄 '주인/이름'.
+pub(super) fn dest(exe: &Path, folder: &Path, remote: &str) -> Result<String, String> {
+    let fetch_url = git_text(exe, folder, &["remote", "get-url", "--", remote]).ok_or(NO_REMOTE)?;
+    let push_url =
+        git_text(exe, folder, &["remote", "get-url", "--push", "--", remote]).ok_or(NO_REMOTE)?;
+    // 시험은 이 컴퓨터의 빈 저장소를 원격으로 쓴다
+    if cfg!(test) && fetch_url.starts_with('/') && fetch_url == push_url {
+        return Ok(fetch_url);
+    }
+    let web = super::github_web(&fetch_url);
+    if web.is_none() || web != super::github_web(&push_url) {
+        return Err(
+            "GitHub 저장소 주소로 이어진 원격만 올리고 받아요. 이 폴더의 원격 주소가 GitHub 이 아니거나, 올리는 주소가 받는 주소와 달라요."
+                .into(),
+        );
+    }
+    Ok(web
+        .unwrap_or_default()
+        .trim_start_matches("https://github.com/")
+        .to_string())
+}
+
 /// 지금 갈래가 이어진 원격 갈래(refs/heads/<지금 갈래>). 올리기·받기·검토 요청이 함께 쓴다.
 /// 이름이 다른 갈래(예: origin/main 에서 만든 갈래)나 GitHub 에서 지워진 갈래는 이어지지 않은 것으로 본다.
 /// 그래야 시도 갈래가 main 으로 바로 올라가지 않고, 지워진 뒤에는 처음 올리기로 다시 올린다(코드 리뷰).
@@ -124,14 +148,35 @@ pub fn net_error(stderr: &str) -> String {
     if low.contains("would be overwritten") {
         return "기록에 안 남긴 변경과 겹쳐서 받지 않았어요. 먼저 기록을 남겨 주세요.".into();
     }
+    // 원격 서버가 보낸 글(remote: …)은 앱이 하는 말처럼 보이지 않게 뺀다(보안 리뷰)
     let first = stderr
         .lines()
         .map(str::trim)
-        .find(|l| !l.is_empty())
+        .find(|l| !l.is_empty() && !l.to_lowercase().starts_with("remote:"))
         .unwrap_or("");
     format!(
         "하지 못했어요. ({})",
         first.chars().take(120).collect::<String>()
+    )
+}
+
+/// 원격 갈래를 refs/remotes/<원격>/ 아래로만 받는다. 폴더 설정의 갈래 규칙(remote.*.fetch)은 쓰지 않는다.
+/// 그 규칙이 내 갈래(refs/heads)를 대상으로 하면 --prune 이 내 갈래를 지우거나 덮을 수 있다(보안 리뷰).
+fn fetch_into_remotes(exe: &Path, folder: &Path, remote: &str) -> Result<(), String> {
+    let spec = format!("+refs/heads/*:refs/remotes/{remote}/*");
+    net(
+        exe,
+        folder,
+        &[
+            "fetch",
+            "-q",
+            "--prune",
+            "--no-tags",
+            "--no-recurse-submodules",
+            "--no-write-fetch-head",
+            remote,
+            &spec,
+        ],
     )
 }
 
@@ -146,18 +191,8 @@ pub fn fetch(folder: &Path) -> Result<String, String> {
     let exe = ready(folder)?;
     let branch = current_branch(&exe, folder);
     let remote = remote_name(&exe, folder, branch.as_deref()).ok_or(NO_REMOTE)?;
-    net(
-        &exe,
-        folder,
-        &[
-            "fetch",
-            "-q",
-            "--prune",
-            "--no-tags",
-            "--no-recurse-submodules",
-            &remote,
-        ],
-    )?;
+    dest(&exe, folder, &remote)?;
+    fetch_into_remotes(&exe, folder, &remote)?;
     let behind = branch
         .as_deref()
         .and_then(|b| upstream_ref(&exe, folder, b).map(|_| count(&exe, folder, "HEAD..@{u}")))
@@ -174,6 +209,7 @@ pub fn push(folder: &Path) -> Result<String, String> {
     let exe = ready(folder)?;
     let branch = on_branch(&exe, folder)?;
     let remote = remote_name(&exe, folder, Some(&branch)).ok_or(NO_REMOTE)?;
+    let repo = dest(&exe, folder, &remote)?;
     if git_text(&exe, folder, &["rev-parse", "-q", "--verify", "HEAD"]).is_none() {
         return Err("올릴 기록이 없어요. 먼저 기록을 남겨 주세요.".into());
     }
@@ -189,7 +225,7 @@ pub fn push(folder: &Path) -> Result<String, String> {
                 folder,
                 &["push", "-q", "--no-recurse-submodules", &remote, &spec],
             )?;
-            Ok(format!("기록 {n}개를 GitHub 에 올렸어요."))
+            Ok(format!("기록 {n}개를 GitHub({repo}) 에 올렸어요."))
         }
         None => {
             let spec = format!("refs/heads/{branch}:refs/heads/{branch}");
@@ -205,7 +241,9 @@ pub fn push(folder: &Path) -> Result<String, String> {
                     &spec,
                 ],
             )?;
-            Ok(format!("'{branch}' 갈래를 GitHub 에 처음 올렸어요."))
+            Ok(format!(
+                "'{branch}' 갈래를 GitHub({repo}) 에 처음 올렸어요."
+            ))
         }
     }
 }
@@ -215,21 +253,12 @@ pub fn pull(folder: &Path) -> Result<String, String> {
     let exe = ready(folder)?;
     let branch = on_branch(&exe, folder)?;
     let remote = remote_name(&exe, folder, Some(&branch)).ok_or(NO_REMOTE)?;
+    dest(&exe, folder, &remote)?;
     upstream_ref(&exe, folder, &branch).ok_or(NOT_UP)?;
     clean(&exe, folder)?;
     let before = git_text(&exe, folder, &["rev-parse", "HEAD"]).unwrap_or_default();
     // 받아 와서 무엇이 바뀌는지 본 뒤 이어 붙인다. 기록에서 빼 둔 파일이 덮이면 하지 않는다(코드 리뷰)
-    net(
-        &exe,
-        folder,
-        &[
-            "fetch",
-            "-q",
-            "--no-tags",
-            "--no-recurse-submodules",
-            &remote,
-        ],
-    )?;
+    fetch_into_remotes(&exe, folder, &remote)?;
     super::save::ignored_guard(&exe, folder, &["HEAD", "@{u}"])?;
     run_git_mode(
         &exe,
@@ -337,6 +366,9 @@ fn gh_error(out: &std::process::Output) -> String {
     if low.contains("no commits between") {
         return "기본 갈래와 다른 기록이 없어서 검토 요청을 만들지 않았어요.".into();
     }
+    if low.contains("head branch was modified") || low.contains("match-head-commit") {
+        return "신호등을 본 뒤 새 기록이 올라와서 합치지 않았어요. 목록을 다시 불러와 검사 결과를 확인해 주세요.".into();
+    }
     // 저장소 규칙으로 막힌 것을 부딪힘보다 먼저 본다. gh 는 둘 다 "not mergeable" 로 낼 수 있다(코드 리뷰)
     if [
         "required status check",
@@ -419,15 +451,20 @@ pub async fn pr_checks(folder: &Path, number: u32) -> Result<Checks, String> {
 }
 
 /// 검토 요청을 GitHub 에서 합친다(한 기록으로 묶어서, 저장소가 막아 두었으면 그냥 합치기). 이 컴퓨터 폴더는 바꾸지 않는다.
-pub async fn pr_merge(folder: &Path, number: u32) -> Result<String, String> {
+/// head 는 사용자가 신호등을 본 요청의 맨 끝 기록이다. 그 사이 새 기록이 올라왔으면 GitHub 이 합치지 않는다(보안 리뷰).
+pub async fn pr_merge(folder: &Path, number: u32, head: &str) -> Result<String, String> {
+    if !super::valid_hash(head) {
+        return Err("검토 요청 정보가 오래됐어요. 목록을 다시 불러와 주세요.".into());
+    }
     let n = number.to_string();
-    let mut out = gh(folder, &["pr", "merge", &n, "--squash"]).await?;
+    let m = format!("--match-head-commit={head}");
+    let mut out = gh(folder, &["pr", "merge", &n, "--squash", &m]).await?;
     if !out.status.success()
         && String::from_utf8_lossy(&out.stderr)
             .to_lowercase()
             .contains("not allowed")
     {
-        out = gh(folder, &["pr", "merge", &n, "--merge"]).await?;
+        out = gh(folder, &["pr", "merge", &n, "--merge", &m]).await?;
     }
     if !out.status.success() {
         return Err(gh_error(&out));
@@ -562,6 +599,47 @@ mod tests {
         plain_git(&hub, &["branch", "-D", "feature"]);
         plain_git(&b, &["fetch", "-q", "--prune"]);
         assert!(push(&b).unwrap().contains("처음 올렸어요"));
+        // 폴더 설정의 갈래 규칙이 내 갈래를 대상으로 해도 '새 기록 확인'이 내 갈래를 지우지 않는다
+        plain_git(
+            &b,
+            &[
+                "config",
+                "--add",
+                "remote.origin.fetch",
+                "+refs/heads/nothing/*:refs/heads/*",
+            ],
+        );
+        fetch(&b).unwrap();
+        let exe = git_exe().unwrap();
+        assert!(
+            git_text(
+                &exe,
+                &b,
+                &["rev-parse", "-q", "--verify", "refs/heads/feature"]
+            )
+            .is_some()
+        );
+        assert!(
+            git_text(
+                &exe,
+                &b,
+                &["rev-parse", "-q", "--verify", "refs/heads/main"]
+            )
+            .is_some()
+        );
+        // 올리는 주소가 받는 주소와 다르면 올리지 않는다
+        plain_git(
+            &b,
+            &["config", "remote.origin.pushurl", "/somewhere/else.git"],
+        );
+        assert!(push(&b).unwrap_err().contains("올리는 주소"));
+        plain_git(&b, &["config", "--unset", "remote.origin.pushurl"]);
+        // 폴더가 정한 프록시는 GitHub 로그인 정보를 넘길 수 있어 읽지도 않는다
+        plain_git(&b, &["config", "http.proxy", "http://127.0.0.1:9"]);
+        assert!(fetch(&b).is_err());
+        plain_git(&b, &["config", "--unset", "http.proxy"]);
+        plain_git(&b, &["config", "http.postBuffer", "524288000"]);
+        assert!(fetch(&b).is_ok(), "흔한 연결 설정은 괜찮다");
         for d in [hub, a, b] {
             std::fs::remove_dir_all(d).ok();
         }
@@ -597,7 +675,16 @@ mod tests {
                 .unwrap_err()
                 .contains("이미 있어요")
         );
-        println!("합치기: {}", rt.block_on(pr_merge(&d, number)).unwrap());
+        // 신호등을 본 뒤 기록이 바뀐 것처럼 꾸미면 합치지 않는다
+        let stale = rt
+            .block_on(pr_merge(&d, number, &"0".repeat(40)))
+            .unwrap_err();
+        println!("오래된 기록으로 합치기: {stale}");
+        let head = git_text(&git_exe().unwrap(), &d, &["rev-parse", "HEAD"]).unwrap();
+        println!(
+            "합치기: {}",
+            rt.block_on(pr_merge(&d, number, &head)).unwrap()
+        );
         save::switch(&d, "main").unwrap();
         assert!(fetch(&d).unwrap().contains("1개"));
         println!("받기: {}", pull(&d).unwrap());

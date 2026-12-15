@@ -7,9 +7,16 @@
   import { ui } from "./store.svelte";
   import { ago } from "./time";
 
-  let { id, summary, error = null }: { id: string; summary: GitSummary | null; error?: string | null } = $props();
+  // onchange: 기록을 쓴 뒤(이슈 153) 패널이 저장 기록·파일 목록을 다시 읽게 한다
+  let { id, summary, error = null, onchange = () => {} }:
+    { id: string; summary: GitSummary | null; error?: string | null; onchange?: () => void } = $props();
 
   let showChanged = $state(false);
+  let message = $state("");
+  let tryName = $state("");
+  let naming = $state(false);
+  /** 지금 도는 쓰기(같은 것을 두 번 누르지 않게) */
+  let working = $state<string | null>(null);
   let open = $state<string | null>(null);
   let files = $state<Record<string, GitChange[] | "loading" | "error">>({});
 
@@ -20,7 +27,85 @@
     shownFor = id;
     showChanged = false;
     open = null;
+    message = "";
+    tryName = "";
+    naming = false;
   });
+
+  // 기록 쓰기(이슈 153): 끝나면 알림을 띄우고 패널을 다시 읽는다
+  async function run(what: string, job: () => Promise<string>) {
+    if (working) return;
+    working = what;
+    try {
+      ui.say(await job());
+      onchange();
+    } catch (e) {
+      ui.say(errText(e), true);
+    } finally {
+      working = null;
+    }
+  }
+
+  async function startLog() {
+    const ok = await ui.ask(
+      "이 폴더의 지금 파일을 첫 기록으로 남기고, 그 뒤로 언제 무엇을 바꿨는지 남겨요.\n비밀 파일(.env)과 설치 폴더(node_modules)는 빼요. 폴더 안에 숨김 폴더 .git 이 생겨요.",
+      "기록 시작",
+      "그만두기",
+    );
+    if (ok) run("start", () => api.gitStart(id));
+  }
+
+  function record(e: SubmitEvent) {
+    e.preventDefault();
+    run("record", async () => {
+      const said = await api.gitRecord(id, message);
+      message = "";
+      showChanged = false;
+      return said;
+    });
+  }
+
+  async function goBack(hash: string, subject: string) {
+    if (summary?.changed.length) return ui.say("기록에 안 남긴 변경이 있어요. 먼저 기록을 남긴 뒤 돌아가 주세요.", true);
+    let list: GitChange[];
+    try {
+      list = await api.gitRestorePreview(id, hash);
+    } catch (e) {
+      return ui.say(errText(e), true);
+    }
+    if (!list.length) return ui.say("지금과 같은 상태라 돌아갈 것이 없어요.");
+    const n = (k: string) => list.filter((c) => c.kind === k).length;
+    const parts = [
+      n("added") && `다시 생기는 파일 ${n("added")}개`,
+      n("modified") && `그때 내용으로 바뀌는 파일 ${n("modified")}개`,
+      n("deleted") && `사라지는 파일 ${n("deleted")}개`,
+    ].filter(Boolean);
+    const ok = await ui.ask(
+      `'${subject}' 때 상태로 돌아갈까요?\n${parts.join(", ")}.\n지금까지의 기록은 지우지 않아서, 다시 지금 상태로 돌아올 수 있어요.`,
+      "돌아가기",
+      "그만두기",
+    );
+    if (ok) run("restore", () => api.gitRestore(id, hash));
+  }
+
+  function newTry(e: SubmitEvent) {
+    e.preventDefault();
+    run("new", async () => {
+      const said = await api.gitBranch(id, "new", tryName);
+      tryName = "";
+      naming = false;
+      return said;
+    });
+  }
+
+  async function branchAct(kind: "switch" | "merge" | "drop", name: string, only: number) {
+    if (kind === "drop") {
+      const lose = only ? `\n합치지 않은 기록 ${only}개도 함께 사라져요.` : "";
+      if (!(await ui.ask(`'${name}' 갈래를 지울까요?${lose}`, "지우기", "그만두기"))) return;
+    }
+    if (kind === "merge" && !(await ui.ask(`'${name}' 의 기록 ${only}개를 '${summary?.branch}' 갈래에 합칠까요?`, "합치기", "그만두기"))) return;
+    run(kind + name, () => api.gitBranch(id, kind, name));
+  }
 
   const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
   let copied = $state(false);
@@ -87,7 +172,8 @@
 {:else if summary.state === "not_repo"}
   <div class="empty">
     <b>이 폴더는 변경 기록을 남기지 않고 있어요</b>
-    <p>대화에서 "이 폴더의 변경 기록을 남겨 줘"라고 하면 AI 가 기록을 시작해 줘요. 그 뒤로 언제 무엇을 바꿨는지와 GitHub 검토 요청이 여기에 보여요.</p>
+    <p>기록을 시작하면 언제 무엇을 바꿨는지 남고, 마음에 안 들 때 그때 상태로 돌아갈 수 있어요.</p>
+    <button class="btn primary start" type="button" disabled={!!working} onclick={startLog}>{working === "start" ? "시작하는 중" : "기록 시작"}</button>
   </div>
 {:else}
   <div class="card">
@@ -119,7 +205,45 @@
       {#if summary.changed.length}<svg class="chev" class:on={showChanged} viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>{/if}
     </button>
     {#if showChanged}{@render changeList(summary.changed)}{/if}
+    {#if summary.changed.length && summary.branch}
+      <form class="row rec" onsubmit={record}>
+        <input bind:value={message} maxlength="200" placeholder="바꾼 내용 (비워도 돼요)" aria-label="기록 설명" disabled={!!working} />
+        <button class="btn primary" type="submit" disabled={!!working}>{working === "record" ? "남기는 중" : "기록 남기기"}</button>
+      </form>
+    {/if}
   </div>
+
+  {#if summary.state === "ok"}
+    {@const others = (summary.branches ?? []).filter((b) => !b.current)}
+    <div class="sec"><b>시도 갈래</b>{#if others.length}<span>{others.length}개</span>{/if}</div>
+    <p class="hint">지금 것을 그대로 두고 따로 고쳐 볼 때 써요. 마음에 들면 합치고, 아니면 지우면 돼요.</p>
+    {#if others.length}
+      <ul class="branches">
+        {#each others as b (b.name)}
+          <li>
+            <span class="bname"><Icon name="branch" size={13} /><code title={b.name}>{b.name}</code></span>
+            <span class="bmeta">{b.only ? `지금 갈래에 없는 기록 ${b.only}개` : "지금 갈래에 다 들어 있어요"}</span>
+            <span class="bacts">
+              <button class="link" type="button" disabled={!!working} onclick={() => branchAct("switch", b.name, b.only)}>옮기기</button>
+              {#if b.only && summary.branch}<button class="link" type="button" disabled={!!working} onclick={() => branchAct("merge", b.name, b.only)}>합치기</button>{/if}
+              <button class="link danger" type="button" disabled={!!working} onclick={() => branchAct("drop", b.name, b.only)}>지우기</button>
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if naming}
+      <form class="newtry" onsubmit={newTry}>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input bind:value={tryName} maxlength="40" placeholder="시도 이름 (예: 새 메뉴판)" aria-label="시도 이름" autofocus disabled={!!working}
+          onkeydown={(e) => e.key === "Escape" && (naming = false)} />
+        <button class="btn primary" type="submit" disabled={!!working || !tryName.trim()}>시작</button>
+        <button class="btn" type="button" onclick={() => (naming = false)}>취소</button>
+      </form>
+    {:else if summary.branch}
+      <button class="btn newbtn" type="button" disabled={!!working} onclick={() => (naming = true)}><Icon name="plus" size={13} />새 시도</button>
+    {/if}
+  {/if}
 
   {#if summary.commits.length}
     <div class="sec"><b>최근 기록</b><span>{summary.commits.length}개</span></div>
@@ -151,6 +275,9 @@
               {:else if f}{@render changeList(f)}{/if}
               <div class="acts">
                 <code class="hash" title={c.hash}>{c.short}</code>
+                {#if c !== summary.commits[0] && summary.branch}
+                  <button class="link" type="button" disabled={!!working} onclick={() => goBack(c.hash, c.subject)}>이때로 돌아가기</button>
+                {/if}
                 {#if summary.web && /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(c.hash)}
                   <button class="link" type="button" onclick={() => api.openUrl(`${summary.web}/commit/${c.hash}`).catch((e) => ui.say(errText(e), true))}>
                     GitHub 에서 보기<Icon name="external" size={12} />
@@ -221,5 +348,26 @@
   .hash { color: var(--text-3); font-size: var(--fs-tiny); }
   .link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--accent-text); cursor: pointer; font-size: var(--fs-tiny); padding: 2px 0; }
   .link:hover { text-decoration: underline; }
+  /* 기록 쓰기(이슈 153) */
+  .btn { border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-1); border-radius: var(--r-md); padding: 5px 10px; cursor: pointer; font: inherit; font-size: var(--fs-small); flex: none; display: inline-flex; align-items: center; gap: 4px; }
+  .btn:hover:not(:disabled) { background: var(--surface-hover); }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--text-on-primary); }
+  .btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .start { margin-top: 10px; }
+  .rec { border-top: 1px solid var(--border); flex-wrap: wrap; }
+  .rec input, .newtry input { flex: 1 1 140px; min-width: 0; border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 5px 8px; background: var(--bg); color: var(--text-1); font: inherit; font-size: var(--fs-small); }
+  .hint { margin: 0 4px 8px; color: var(--text-3); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
+  .branches { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .branches li { display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: var(--r-md); }
+  .branches li:hover { background: var(--surface-hover); }
+  .bname { display: flex; align-items: center; gap: 6px; color: var(--text-1); min-width: 0; }
+  .bname code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); }
+  .bmeta { color: var(--text-3); font-size: var(--fs-tiny); padding-left: 19px; }
+  .bacts { display: flex; gap: 12px; padding-left: 19px; }
+  .link.danger { color: var(--danger-text); }
+  .link:disabled { opacity: .55; cursor: default; text-decoration: none; }
+  .newtry { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 4px; }
+  .newbtn { margin: 0 4px; align-self: flex-start; }
   @media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
 </style>

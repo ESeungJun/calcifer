@@ -1358,6 +1358,36 @@ impl Calcifer {
             .map_err(|e| format!("바뀐 파일을 비교하지 못했어요. ({e})"))
     }
 
+    /// 앱이 직접 폴더를 바꾸는 일(저장 기록 쓰기, 이슈 153). 그 폴더에서 AI 가 일하는 중(도는 중·확인 기다림·차례 기다림)이면
+    /// 하지 않고, 하는 동안 폴더 잠금을 쥔다. 끝나면 '이 폴더를 바꿨다'고 적어 낡은 되돌리기 사본을 쓰지 않게 한다.
+    pub async fn folder_job<T: Send + 'static>(
+        &self,
+        folder: &Path,
+        job: impl FnOnce() -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let busy = {
+            let st = self.store.lock().unwrap();
+            st.sessions
+                .iter()
+                .filter(|s| snapshot::same_place(Path::new(&s.folder), folder))
+                .any(|s| self.is_running(&s.id))
+        };
+        if busy {
+            return Err("AI 가 이 폴더에서 일하는 중이에요. 끝난 뒤 다시 해 주세요.".into());
+        }
+        let key = format!("git:{}", uuid::Uuid::new_v4());
+        if !self.locks.try_take(folder, &key) {
+            return Err("다른 대화가 이 폴더를 바꾸는 중이에요. 끝난 뒤 다시 해 주세요.".into());
+        }
+        let result = tokio::task::spawn_blocking(job)
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r);
+        self.wrote(folder);
+        self.locks.release(&key);
+        result
+    }
+
     /// 되돌리기. only 가 있으면 그 파일만.
     pub async fn revert(&self, id: &str, only: Option<Vec<String>>) -> Result<String, String> {
         if self.is_running(id) {

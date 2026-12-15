@@ -166,7 +166,7 @@
     {#if view === "files"}
       <FilePanel {id} {marks} tick={tick + fileTick} />
     {:else if view === "history"}
-      <GitHistory {id} {summary} error={summaryError} />
+      <GitHistory {id} {summary} error={summaryError} onchange={() => { fileTick++; loadSummary(); }} />
     {:else}
       <GitReviews {prs} branch={summary?.branch ?? null} />
     {/if}

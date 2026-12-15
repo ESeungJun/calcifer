@@ -144,6 +144,49 @@ pub fn service(id: ServiceId) -> &'static Service {
     SERVICES.iter().find(|s| s.id == id).expect("서비스 표")
 }
 
+/// 답 말투(이슈 133): 화면 이름과 AI 에게 덧붙이는 말. '보통'은 덧붙이지 않는다.
+pub const TONES: [(&str, &str); 3] = [
+    ("보통", ""),
+    (
+        "짧게",
+        "답은 짧게, 핵심만 서너 줄로 써 주세요. 더 설명할 게 있으면 마지막에 한 줄로 더 알려 줄지 물어봐 주세요.",
+    ),
+    (
+        "쉽게",
+        "답은 처음 배우는 사람에게 말하듯 쉬운 말로 풀어 써 주세요. 전문 용어를 쓰면 바로 뒤 괄호에 뜻을 적어 주세요.",
+    ),
+];
+
+/// 고른 말투에 맞춰 AI 에게 덧붙일 말. 모르는 이름이면 덧붙이지 않는다.
+pub fn tone_guide(name: &str) -> &'static str {
+    TONES
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, g)| *g)
+        .unwrap_or("")
+}
+
+/// 모델을 고를 때 미리 보여 주는 쉬운 설명(이슈 133). 별칭·판 이름 앞부분으로 계열을 알아본다.
+pub fn model_hint(value: &str) -> Option<&'static str> {
+    let family = [
+        (
+            "fable",
+            "가장 똑똑해요. 어려운 일에 좋지만 느리고 사용량이 많이 들어요.",
+        ),
+        ("opus", "아주 똑똑해요. 길고 어려운 작업에 알맞아요."),
+        ("sonnet", "빠르고 똑똑해요. 대부분의 일에 알맞아요."),
+        (
+            "haiku",
+            "가장 빨라요. 짧고 쉬운 일에 좋고 사용량이 적게 들어요.",
+        ),
+    ];
+    let v = value.strip_prefix("claude-").unwrap_or(value);
+    family
+        .iter()
+        .find(|(k, _)| v.starts_with(k))
+        .map(|(_, h)| *h)
+}
+
 /// Claude Code 모델 표(화면 이름, --model 값). 별칭은 그 계열의 최신을 따라간다(1.x CLAUDE_MODELS).
 pub const CLAUDE_MODELS: &[(&str, &str)] = &[
     ("Fable (최신)", "fable"),
@@ -1961,6 +2004,20 @@ mod tests {
         // 이슈 135: '@파일'·'이 부분으로 묻기'가 넣는 글을 AI 가 알아보게
         assert!(COMMON.contains("@경로"));
         assert!(COMMON.contains("'> '"));
+    }
+
+    #[test]
+    fn tones_and_model_hints() {
+        assert_eq!(tone_guide("보통"), "");
+        assert!(tone_guide("짧게").contains("짧게"));
+        assert!(tone_guide("쉽게").contains("쉬운 말"));
+        assert_eq!(tone_guide("없는 말투"), "");
+        // 표의 모든 Claude 모델에 설명이 있다
+        for (_, v) in CLAUDE_MODELS {
+            assert!(model_hint(v).is_some(), "{v} 설명 없음");
+        }
+        assert!(model_hint("haiku").unwrap().contains("빨라요"));
+        assert!(model_hint("gpt-5").is_none());
     }
 
     #[test]

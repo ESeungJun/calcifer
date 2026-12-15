@@ -1258,3 +1258,33 @@ test("'소리로 듣기'는 답의 글자만 한국어로 읽고, 다시 누르�
     vi.unstubAllGlobals();
   }
 });
+test("모델·생각 시간·답 말투를 고르는 동안 무엇이 되는지 쉬운 말로 보여 주고, 말투를 저장한다(이슈 133)", async () => {
+  const saved: [string, unknown][] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "readiness") return "ready";
+    if (cmd === "models") return [
+      { label: "기본 모델", value: null, hint: "서비스가 정한 모델을 써요." },
+      { label: "Haiku (최신)", value: "haiku", hint: "가장 빨라요." },
+    ];
+    if (cmd === "set_pref") saved.push([(args as { key: string }).key, (args as { value: unknown }).value]);
+    return undefined;
+  });
+  render(Composer, { id: "a", busy: false, onsend: async () => true, onstop: () => {} });
+  const modelBox = screen.getByRole("combobox", { name: "모델" });
+  await screen.findByRole("option", { name: "Haiku (최신)" });
+  await fireEvent.focus(modelBox);
+  expect(screen.getByText("서비스가 정한 모델을 써요.")).toBeTruthy();
+  await fireEvent.change(modelBox, { target: { value: "haiku" } });
+  expect(await screen.findByText("가장 빨라요.")).toBeTruthy();
+  await fireEvent.blur(modelBox);
+  expect(screen.queryByText("가장 빨라요.")).toBeNull();
+  const toneBox = screen.getByRole("combobox", { name: "답 말투" });
+  await fireEvent.focus(toneBox);
+  await fireEvent.change(toneBox, { target: { value: "쉽게" } });
+  expect(await screen.findByText(/쉬운 말로 풀어서 답해요/)).toBeTruthy();
+  expect(saved).toContainEqual(["tone", "쉽게"]);
+  await fireEvent.focus(screen.getByRole("combobox", { name: "생각할 시간" }));
+  expect(screen.getByText(/생각할 시간을 정해요/)).toBeTruthy();
+  ui.prefs.model = null;
+  ui.prefs.tone = undefined;
+});

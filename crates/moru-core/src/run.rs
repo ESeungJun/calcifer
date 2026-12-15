@@ -704,6 +704,7 @@ impl Moru {
             web: ask.web,
             commands: ask.commands.clone(),
         };
+        engine::seal_for_commands(&mut req);
         // 웹 검색을 여는 단계면 출처를 적으라는 안내를 붙인다(#127). 여는지는 engine::web_on 한 곳에서 정한다
         if engine::web_on(&req) {
             req.prompt = format!("{}\n\n{}", req.prompt, engine::WEB_NOTE);
@@ -757,8 +758,14 @@ impl Moru {
         self.update_live(&ask.id, |l| l.activities.clear());
         let r = result?;
         if !r.denied.is_empty() && role.writes() {
+            // 이 단계의 막힌 명령은 workflow 가 모으지 못하므로 실패 글에 함께 남긴다(2회차 리뷰)
+            let blocked = if r.blocked.is_empty() {
+                String::new()
+            } else {
+                format!("\n\n{}", blocked_note(&r.blocked))
+            };
             return Err(format!(
-                "일부 변경이 거부됐어요({}). 실제로 바뀐 파일을 확인해 주세요.\n\n{}",
+                "일부 변경이 거부됐어요({}). 실제로 바뀐 파일을 확인해 주세요.{blocked}\n\n{}",
                 r.denied.join(", "),
                 r.text
             ));

@@ -660,22 +660,57 @@ const SECRET_DIRS: &[&str] = &[
     "~/.m2/settings.xml",
     "~/.zsh_history",
     "~/.bash_history",
+    "~/.zshrc",
+    "~/.zshenv",
+    "~/.zprofile",
+    "~/.bashrc",
+    "~/.bash_profile",
+    "~/.profile",
+    "~/.env",
+    "~/.vault-token",
+    "~/.terraform.d",
+    "~/.password-store",
+    "~/.local/share",
+    "~/.mozilla",
     "~/.python_history",
     "~/.node_repl_history",
     "~/Library/Keychains",
     "~/Library/Cookies",
-    "~/Library/Application Support",
+    "~/Library/Application Support/Google",
+    "~/Library/Application Support/Firefox",
+    "~/Library/Application Support/BraveSoftware",
+    "~/Library/Application Support/Microsoft Edge",
+    "~/Library/Application Support/Arc",
+    "~/Library/Application Support/Slack",
+    "~/Library/Application Support/discord",
+    "~/Library/Application Support/1Password",
     "~/Library/Mail",
     "~/Library/Messages",
 ];
 
+/// Moru 데이터 폴더(연결 토큰·대화 기록·첨부 사본)
+fn moru_data() -> Vec<String> {
+    crate::paths::default_base()
+        .map(|base| crate::paths::current(&base).display().to_string())
+        .into_iter()
+        .collect()
+}
+
 /// 막는 곳 전부: 고정 목록과 Moru 데이터 폴더
 fn secret_dirs() -> Vec<String> {
     let mut v: Vec<String> = SECRET_DIRS.iter().map(|s| s.to_string()).collect();
-    if let Some(base) = crate::paths::default_base() {
-        v.push(crate::paths::current(&base).display().to_string());
-    }
+    v.extend(moru_data());
     v
+}
+
+/// 명령을 연 단계에서는 연결 도구를 붙이지 않는다(이슈 150, 2회차 리뷰). 연결 열쇠가 환경 변수로 명령에 물려지고,
+/// 읽은 값을 쓰기 연결 도구로 밖에 보낼 수 있어서다. 명령이 없는 단계는 그대로 둔다
+pub fn seal_for_commands(req: &mut StageRequest) {
+    if !commands_on(req).is_empty() {
+        req.link_args.clear();
+        req.link_env.clear();
+        req.link_paths.clear();
+    }
 }
 
 /// 쓰는 단계에서 열 명령. 쓰지 않는 단계나 단순하지 않은 명령은 열지 않는다(이슈 150)
@@ -717,7 +752,7 @@ pub fn web_on(req: &StageRequest) -> bool {
 /// 변경 계획에 지울 파일을 따로 적게 하는 안내(이슈 140). 화면이 이 목록만 따로 확인받고, 허락한 것은 끝난 뒤 Moru 가 지운다
 pub const DELETE_GUIDE: &str = "MORU_EDIT 계획에 파일을 지우거나 옮기거나 이름을 바꾸는 일이 있으면, 계획 맨 끝에 MORU_DELETE 한 줄과 그 아래 지울(옮기기 전) 파일 경로를 '- 경로' 로 한 줄에 하나씩 적으세요. 경로는 이 폴더 기준으로 쓰고, 지울 파일이 없으면 이 표식을 쓰지 마세요. 옮기기·이름 바꾸기는 새 파일을 만들고 옛 파일을 이 목록에 적으면 돼요. 사용자가 허락하면 바꾸기가 끝난 뒤 Moru 가 지워요.";
 /// 변경 계획에 돌릴 명령을 따로 적게 하는 안내(이슈 150). 화면이 쉬운 설명과 함께 따로 확인받고, 허락한 명령만 만들기 단계에서 열린다
-pub const RUN_GUIDE: &str = "만든 것이 잘 되는지 확인할 명령(시험·형식 확인 등)이 있으면, MORU_EDIT 계획 맨 끝에 MORU_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 명령은 꼭 백틱으로 감싸고, 하나씩 따로 쓰고 &&·;·|·>·*·따옴표로 잇지 마세요. 이 폴더 밖 경로(~ · / · ..)를 쓰지 마세요. 파일 지우기·옮기기(rm·mv 등)는 명령 대신 MORU_DELETE 목록에 적으세요. 설치·내려받기(npm install·pip install·npx·curl 등), 서버 띄우기처럼 스스로 끝나지 않는 명령, sh -c·node -e 처럼 코드를 바로 실행하는 명령은 받지 않아요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓸 수 없어요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
+pub const RUN_GUIDE: &str = "만든 것이 잘 되는지 확인할 명령(시험·형식 확인 등)이 있으면, MORU_EDIT 계획 맨 끝에 MORU_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 받는 명령은 확인용 꼴뿐이에요: npm·pnpm·yarn·bun 의 test 와 run 스크립트, node --test 나 node 파일, python3 파일이나 python3 -m pytest·unittest·json.tool, pytest·mypy·flake8·tsc·ruff check, cargo test·check·build·clippy, go test·vet·build, git status·diff·log·show, ./스크립트, ls·cat·head·tail·wc·diff. 명령은 꼭 백틱으로 감싸고, 하나씩 따로 쓰고 &&·;·|·>·*·따옴표로 잇지 말고, 이 폴더 밖 경로(~ · / · ..)를 쓰지 마세요. 파일 지우기·옮기기는 명령 대신 MORU_DELETE 목록에 적으세요. 설치·내려받기·서버 띄우기·코드를 바로 실행하는 옵션(-c·-e)은 받지 않아요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓸 수 없어요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
 /// 질문 단계에서 사용자가 고를 것을 물을 때 쓰는 보기 목록 안내(#120 P1-3). 화면이 단추로 보인다
 pub const CHOICE_GUIDE: &str = "사용자에게 둘 이상 중 하나를 고르게 물을 때만, 답 맨 끝에 MORU_CHOICES 한 줄과 그 아래 '- 보기' 줄을 2~6개 적으세요. 보기는 사용자가 그대로 보낼 짧은 말(40자 안쪽)로 쓰고, 그 밖에는 이 표식을 쓰지 마세요.";
 
@@ -805,7 +840,8 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
                 "allowUnsandboxedCommands": false,
                 "autoAllowBashIfSandboxed": false,
                 "network": {"allowedDomains": []},
-                "filesystem": {"denyRead": secret_dirs()}
+                // 첨부 사본이 Moru 데이터 폴더 안이라 쓰기도 막는다(--add-dir 이어도 명령이 덮어쓰지 못하게)
+                "filesystem": {"denyRead": secret_dirs(), "denyWrite": moru_data()}
             }),
         );
     }
@@ -1541,6 +1577,18 @@ mod tests {
             s["sandbox"]["failIfUnavailable"], true,
             "샌드박스를 못 켜면 명령 없이"
         );
+        assert!(s["sandbox"]["filesystem"]["denyWrite"].is_array());
+        // 명령을 연 단계는 연결 도구를 떼어 낸다(열쇠가 명령에 물려지지 않게)
+        let linked = |cmds: Vec<String>| {
+            let mut r = req(Role::Build, false);
+            r.link_args = vec!["--mcp-config".into(), "{}".into()];
+            r.link_env = vec![("MORU_KEY_0".into(), "x".into())];
+            r.commands = cmds;
+            seal_for_commands(&mut r);
+            (r.link_args.len(), r.link_env.len())
+        };
+        assert_eq!(linked(vec!["npm test".into()]), (0, 0));
+        assert_eq!(linked(vec![]), (2, 1), "명령이 없으면 연결은 그대로");
         assert_eq!(
             s["sandbox"]["network"]["allowedDomains"],
             serde_json::json!([])

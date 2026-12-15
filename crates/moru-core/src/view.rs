@@ -226,170 +226,80 @@ pub fn simple_cmd(c: &str) -> bool {
         && safe_shape(c)
 }
 
-/// 셸·코드 바로 실행, 지우기·옮기기, 설치·내려받기·인터넷, 끝나지 않는 서버, 폴더 밖 경로가 아닌지(이슈 150, 리뷰).
-/// 허락 규칙이 넓어지지 않아도 이런 명령은 카드의 '이 폴더 안에서 확인만' 약속과 맞지 않아 받지 않는다
+/// 만든 것을 확인하는 명령 꼴만 받는다(허용 목록, 이슈 150 보안 검토). 거절할 낱말을 늘리는 방식은
+/// `git -C x reset`·`node -p`·붙여 쓴 옵션처럼 빈틈이 계속 생겨서, 프로그램과 그 바로 뒤 낱말을 정해 둔 꼴만 연다.
+/// 지우기·설치·인터넷·서버·셸은 목록에 없어서 받지 않는다. 시험 스크립트(`npm test`·`python3 x.py`)는 AI 가 만든
+/// 코드를 돌릴 수 있지만 그것이 이 기능의 목적이고, 샌드박스가 폴더 밖 쓰기·인터넷·비밀 읽기를 막는다
 fn safe_shape(c: &str) -> bool {
     let words: Vec<&str> = c.split_whitespace().collect();
-    let Some(first) = words.first() else {
+    let Some((first, rest)) = words.split_first() else {
         return false;
     };
-    // 절대 경로·홈 경로로 부르는 프로그램, 환경 변수 붙이기(A=b 명령)는 받지 않는다
-    if first.starts_with(['/', '~']) || first.contains('=') || first.contains("..") {
-        return false;
-    }
-    let name = first
-        .rsplit('/')
-        .next()
-        .unwrap_or(first)
-        .to_ascii_lowercase();
-    let sub = words
-        .get(1)
-        .map(|w| w.to_ascii_lowercase())
-        .unwrap_or_default();
-    const NEVER: &[&str] = &[
-        // 셸·다른 명령 실행
-        "sh",
-        "bash",
-        "zsh",
-        "fish",
-        "dash",
-        "ksh",
-        "csh",
-        "tcsh",
-        "env",
-        "xargs",
-        "eval",
-        "exec",
-        "source",
-        ".",
-        "sudo",
-        "su",
-        "doas",
-        "osascript",
-        "open",
-        "nohup",
-        "timeout",
-        "nice",
-        "time",
-        "watch",
-        "command",
-        "builtin",
-        "powershell",
-        "pwsh",
-        "cmd",
-        // 지우기·옮기기(지울 파일은 MORU_DELETE 로 따로 묻는다)
-        "rm",
-        "rmdir",
-        "mv",
-        "unlink",
-        "shred",
-        "truncate",
-        "dd",
-        // 인터넷·설치
-        "curl",
-        "wget",
-        "ssh",
-        "scp",
-        "sftp",
-        "rsync",
-        "nc",
-        "ftp",
-        "telnet",
-        "brew",
-        "apt",
-        "apt-get",
-        "yum",
-        "dnf",
-        "port",
-        "winget",
-        "choco",
-        "npx",
-        "pnpx",
-        "bunx",
-        // 끝나지 않는 서버
-        "serve",
-        "http-server",
-        "live-server",
-    ];
-    if NEVER.contains(&name.as_str()) {
-        return false;
-    }
-    let pkg = matches!(name.as_str(), "npm" | "pnpm" | "yarn" | "bun");
-    let pkg_bad = [
-        "install",
-        "i",
-        "add",
-        "ci",
-        "update",
-        "up",
-        "upgrade",
-        "remove",
-        "rm",
-        "uninstall",
-        "publish",
-        "exec",
-        "dlx",
-        "x",
-        "create",
-        "init",
-        "link",
-        "start",
-        "dev",
-        "serve",
-        "watch",
-    ];
-    if pkg && pkg_bad.contains(&sub.as_str()) {
-        return false;
-    }
-    if pkg && sub == "run" {
-        let script = words
-            .get(2)
-            .map(|w| w.to_ascii_lowercase())
-            .unwrap_or_default();
-        if ["start", "dev", "serve", "watch", "preview"].contains(&script.as_str()) {
-            return false;
-        }
-    }
-    if matches!(name.as_str(), "pip" | "pip3" | "cargo" | "gem" | "go")
-        && ["install", "uninstall", "get", "publish"].contains(&sub.as_str())
-    {
-        return false;
-    }
-    if name == "git"
-        && [
-            "push",
-            "pull",
-            "fetch",
-            "clone",
-            "reset",
-            "checkout",
-            "clean",
-            "restore",
-            "rm",
-            "mv",
-            "rebase",
-            "switch",
-            "stash",
-            "submodule",
-            "remote",
-            "config",
-        ]
-        .contains(&sub.as_str())
-    {
-        return false;
-    }
-    words.iter().skip(1).all(|w| {
-        let w = w.to_ascii_lowercase();
-        // 바로 실행하는 코드·찾아서 실행·지우기
-        !matches!(
-            w.as_str(),
-            "-c" | "-e" | "--eval" | "-exec" | "-execdir" | "-delete" | "-ok" | "--exec" | "pip"
-                | "http.server" | "--watch"
-        )
-            // 폴더 밖 경로
-            && !w.starts_with(['/', '~'])
-            && !w.contains("..")
-    })
+    let w = |i: usize| rest.get(i).copied().unwrap_or("");
+    // 머리 뒤에 오는 낱말: 이 폴더 안 경로나 옵션만(폴더 밖 경로·바로 실행할 코드 옵션 없이)
+    let args_ok = |from: usize| rest.iter().skip(from).all(|a| plain_arg(a));
+    let head = match *first {
+        "npm" | "pnpm" | "yarn" | "bun" => match w(0) {
+            "test" => 1,
+            "run" if !w(1).is_empty() && !w(1).starts_with('-') => {
+                let script = w(1).to_ascii_lowercase();
+                // 끝나지 않는 서버 스크립트는 받지 않는다
+                if ["start", "dev", "serve", "watch", "preview"].contains(&script.as_str()) {
+                    return false;
+                }
+                2
+            }
+            _ => return false,
+        },
+        "node" => match w(0) {
+            "--test" => 1,
+            f if script_file(f, &[".js", ".mjs", ".cjs"]) => 1,
+            _ => return false,
+        },
+        "python" | "python3" => match w(0) {
+            "-m" if [
+                "pytest",
+                "unittest",
+                "json.tool",
+                "py_compile",
+                "compileall",
+                "doctest",
+            ]
+            .contains(&w(1)) =>
+            {
+                2
+            }
+            f if script_file(f, &[".py"]) => 1,
+            _ => return false,
+        },
+        "pytest" | "mypy" | "flake8" | "tsc" | "ls" | "cat" | "head" | "tail" | "wc" | "diff"
+        | "file" => 0,
+        "ruff" if w(0) == "check" => 1,
+        "cargo" if ["test", "check", "build", "clippy"].contains(&w(0)) => 1,
+        "go" if ["test", "vet", "build"].contains(&w(0)) => 1,
+        "swift" | "dotnet" | "mvn" if w(0) == "test" => 1,
+        "git" if ["status", "diff", "log", "show"].contains(&w(0)) => 1,
+        // 이 폴더 안 스크립트(./check.sh, ./gradlew)
+        s if s.starts_with("./") && plain_arg(s) => 0,
+        _ => return false,
+    };
+    args_ok(head)
+}
+
+/// 명령 머리 뒤에 와도 되는 낱말: 폴더 밖 경로(`/` `~` `..`)가 아니고, 코드를 바로 실행하는 옵션이 아닌 것
+fn plain_arg(a: &str) -> bool {
+    let lower = a.to_ascii_lowercase();
+    let eval = [
+        "-c", "-e", "-p", "--eval", "--print", "-exec", "-execdir", "-delete", "-ok", "--exec",
+    ]
+    .iter()
+    .any(|f| lower == *f || lower.starts_with(&format!("{f}=")));
+    !eval && !a.starts_with(['/', '~']) && !a.split(['/', '=', ':']).any(|part| part == "..")
+}
+
+/// 이 폴더 안 스크립트 파일(정해 둔 확장자, 옵션이 아님)
+fn script_file(f: &str, exts: &[&str]) -> bool {
+    !f.starts_with('-') && plain_arg(f) && exts.iter().any(|e| f.to_ascii_lowercase().ends_with(e))
 }
 
 /// 변경 계획에서 돌릴 명령 목록을 떼어 낸다. 줄 꼴은 "`명령` — 쉬운 설명".
@@ -618,6 +528,11 @@ mod tests {
             "cargo test",
             "git status",
             "python3 검사.py",
+            "go test ./...",
+            "python3 -m pytest tests",
+            "npm run lint",
+            "node --test",
+            "ls src",
         ] {
             assert!(simple_cmd(ok), "받아야 함: {ok}");
         }
@@ -644,6 +559,21 @@ mod tests {
             "npm test\u{202e}",
             "npm\u{200b} test",
             "npm\u{a0}test",
+            "git -C x reset --hard",
+            "git -C . status",
+            "git branch -D main",
+            "printenv",
+            "npm --prefix x install",
+            "node -p 1",
+            "node --eval=1",
+            "python3 -c print",
+            "python3 -m pip install x",
+            "python3 -m http.server",
+            "make",
+            "ls ../../",
+            "cat a/../../b",
+            "./../x.sh",
+            "ruby a.rb",
         ] {
             assert!(!simple_cmd(bad), "빼야 함: {bad}");
         }

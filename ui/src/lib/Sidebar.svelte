@@ -1,7 +1,7 @@
 <script lang="ts">
   // 왼쪽: 새 대화, 대화 검색, 폴더별 대화 묶음(상태 아이콘, #96), 아래쪽 설정.
   // 설정 탭을 보면 이 패널 자체가 설정 메뉴로 바뀐다(#103 작업 중 요청).
-  import logo from "../assets/moru.svg";
+  import logo from "../assets/calcifer.svg";
   import { api, errText, type Hit, type Row, type Status } from "../app";
   import StatusIcon from "./StatusIcon.svelte";
   import Icon from "./Icon.svelte";

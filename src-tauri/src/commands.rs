@@ -501,20 +501,22 @@ pub async fn git_commit_files(
 }
 
 /// 저장 기록 쓰기(이슈 153). 엔진이 그 폴더에서 AI 가 일하는 중인지 보고 폴더 잠금을 쥔 채 돈다.
+/// moves: 폴더 파일을 바꾸는 일이면 같은 폴더 대화의 예전 되돌리기를 막는다.
 async fn git_job(
     core: &Core,
     id: &str,
+    moves: bool,
     job: impl FnOnce(&Path) -> Result<String, String> + Send + 'static,
 ) -> Result<String, String> {
     let f = folder_of(core, id)?;
     let g = f.clone();
-    core.folder_job(&f, move || job(&g)).await
+    core.folder_job(&f, moves, move || job(&g)).await
 }
 
 /// 기록 시작: 이 폴더의 지금 파일을 첫 기록으로 남긴다.
 #[tauri::command]
 pub async fn git_start(core: State<'_, Core>, id: String) -> Result<String, String> {
-    git_job(&core, &id, gitview::save::start).await
+    git_job(&core, &id, false, gitview::save::start).await
 }
 
 /// 지금 상태를 기록으로 남긴다. message 가 비면 바뀐 파일 수로 설명한다.
@@ -524,7 +526,10 @@ pub async fn git_record(
     id: String,
     message: String,
 ) -> Result<String, String> {
-    git_job(&core, &id, move |f| gitview::save::record(f, &message)).await
+    git_job(&core, &id, false, move |f| {
+        gitview::save::record(f, &message)
+    })
+    .await
 }
 
 /// 그 기록 상태로 돌아가면 바뀌는 파일(읽기만).
@@ -547,7 +552,7 @@ pub async fn git_restore(
     id: String,
     hash: String,
 ) -> Result<String, String> {
-    git_job(&core, &id, move |f| gitview::save::restore(f, &hash)).await
+    git_job(&core, &id, true, move |f| gitview::save::restore(f, &hash)).await
 }
 
 /// 시도 갈래: kind 는 new(새 시도)·switch(옮기기)·merge(지금 갈래에 합치기)·drop(지우기).
@@ -566,7 +571,8 @@ pub async fn git_branch(
         "drop" => save::drop,
         _ => return Err("알 수 없는 갈래 일이에요.".into()),
     };
-    git_job(&core, &id, move |f| job(f, &name)).await
+    let moves = matches!(kind.as_str(), "switch" | "merge");
+    git_job(&core, &id, moves, move |f| job(f, &name)).await
 }
 
 /// 올리기·받기(이슈 154): kind 는 fetch(새 기록 확인)·push(올리기)·pull(받기). 같은 폴더 AI 와 겹치지 않게 돈다.
@@ -579,7 +585,7 @@ pub async fn git_sync(core: State<'_, Core>, id: String, kind: String) -> Result
         "pull" => sync::pull,
         _ => return Err("알 수 없는 일이에요.".into()),
     };
-    git_job(&core, &id, job).await
+    git_job(&core, &id, kind == "pull", job).await
 }
 
 /// 지금 갈래로 검토 요청 만들기. 만든 요청 주소를 돌려준다.

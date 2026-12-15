@@ -72,10 +72,21 @@
     }
   }
 
+  // 확인 창이 떠 있는 동안에도 단추를 막는다(두 번 눌러 확인 약속이 남지 않게, 코드 리뷰)
+  async function confirm(text: string, yes: string, no: string): Promise<boolean> {
+    if (working) return false;
+    working = "asking";
+    try {
+      return await ui.ask(text, yes, no);
+    } finally {
+      working = null;
+    }
+  }
+
   async function merge(p: Pr) {
     const c = checks[p.number];
     const warn = c === "error" || !c ? "검사 결과를 읽지 못했어요." : c.state === "fail" ? "검사가 실패한 채로 합쳐요." : c.state === "pending" ? "검사가 아직 끝나지 않았어요." : "";
-    const ok = await ui.ask(`#${p.number} '${p.title}' 을 '${p.base}' 갈래에 합칠까요?${warn ? `\n${warn}` : ""}\n바꾼 기록이 한 기록으로 묶여 들어가요.`, "합치기", "그만두기");
+    const ok = await confirm(`#${p.number} '${p.title}' 을 '${p.base}' 갈래에 합칠까요?${warn ? `\n${warn}` : ""}\n바꾼 기록이 한 기록으로 묶여 들어가요.`, "합치기", "그만두기");
     if (ok) act("merge" + p.number, () => api.gitPrMerge(id, p.number));
   }
 
@@ -98,7 +109,7 @@
   }
   async function create(e: SubmitEvent) {
     e.preventDefault();
-    if (!(await ui.ask(`'${branch}' 갈래로 검토 요청을 만들까요?\n저장소를 볼 수 있는 사람이 요청과 바뀐 내용을 볼 수 있어요.`, "만들기", "그만두기"))) return;
+    if (!(await confirm(`'${branch}' 갈래로 검토 요청을 만들까요?\n저장소를 볼 수 있는 사람이 요청과 바뀐 내용을 볼 수 있어요.`, "만들기", "그만두기"))) return;
     act("create", async () => {
       const url = await api.gitPrCreate(id, title, body);
       making = false;

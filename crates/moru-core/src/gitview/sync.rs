@@ -54,12 +54,15 @@ pub(super) fn remote_name(exe: &Path, folder: &Path, branch: Option<&str>) -> Op
         .map(|r| r.to_string())
 }
 
-/// 지금 갈래가 이어진 원격 갈래(refs/heads/…). 없으면 None.
+/// 지금 갈래가 이어진 원격 갈래(refs/heads/<지금 갈래>). 올리기·받기·검토 요청이 함께 쓴다.
+/// 이름이 다른 갈래(예: origin/main 에서 만든 갈래)나 GitHub 에서 지워진 갈래는 이어지지 않은 것으로 본다.
+/// 그래야 시도 갈래가 main 으로 바로 올라가지 않고, 지워진 뒤에는 처음 올리기로 다시 올린다(코드 리뷰).
 fn upstream_ref(exe: &Path, folder: &Path, branch: &str) -> Option<String> {
     let key = format!("branch.{branch}.merge");
-    git_text(exe, folder, &["config", "--get", &key]).filter(|m| {
-        m.starts_with("refs/heads/") && !m.contains("..") && !m.chars().any(char::is_whitespace)
-    })
+    let same = format!("refs/heads/{branch}");
+    git_text(exe, folder, &["config", "--get", &key])
+        .filter(|m| *m == same)
+        .filter(|_| git_text(exe, folder, &["rev-parse", "-q", "--verify", "@{u}"]).is_some())
 }
 
 fn count(exe: &Path, folder: &Path, range: &str) -> u32 {
@@ -89,7 +92,7 @@ pub fn net_error(stderr: &str) -> String {
     if [
         "authentication failed",
         "could not read username",
-        "permission denied",
+        "permission denied (publickey",
         "permission to",
         "403",
         "terminal prompts disabled",
@@ -212,23 +215,29 @@ pub fn pull(folder: &Path) -> Result<String, String> {
     let exe = ready(folder)?;
     let branch = on_branch(&exe, folder)?;
     let remote = remote_name(&exe, folder, Some(&branch)).ok_or(NO_REMOTE)?;
-    let up = upstream_ref(&exe, folder, &branch).ok_or(NOT_UP)?;
+    upstream_ref(&exe, folder, &branch).ok_or(NOT_UP)?;
     clean(&exe, folder)?;
     let before = git_text(&exe, folder, &["rev-parse", "HEAD"]).unwrap_or_default();
+    // 받아 와서 무엇이 바뀌는지 본 뒤 이어 붙인다. 기록에서 빼 둔 파일이 덮이면 하지 않는다(코드 리뷰)
     net(
         &exe,
         folder,
         &[
-            "pull",
+            "fetch",
             "-q",
-            "--ff-only",
-            "--no-rebase",
             "--no-tags",
             "--no-recurse-submodules",
             &remote,
-            &up,
         ],
     )?;
+    super::save::ignored_guard(&exe, folder, &["HEAD", "@{u}"])?;
+    run_git_mode(
+        &exe,
+        folder,
+        &["merge", "-q", "--ff-only", "--no-edit", "@{u}"],
+        Mode::Write,
+    )
+    .map_err(|e| net_error(&e))?;
     let got = if before.is_empty() {
         0
     } else {
@@ -328,14 +337,21 @@ fn gh_error(out: &std::process::Output) -> String {
     if low.contains("no commits between") {
         return "기본 갈래와 다른 기록이 없어서 검토 요청을 만들지 않았어요.".into();
     }
-    if low.contains("not mergeable") || low.contains("merge conflict") {
-        return "기본 갈래와 부딪히는 곳이 있어서 합치지 못했어요. AI 에게 \"기본 갈래를 받아서 부딪히는 곳을 맞춰 줘\"라고 해 주세요.".into();
-    }
-    if low.contains("required status check")
-        || low.contains("protected branch")
-        || low.contains("review required")
+    // 저장소 규칙으로 막힌 것을 부딪힘보다 먼저 본다. gh 는 둘 다 "not mergeable" 로 낼 수 있다(코드 리뷰)
+    if [
+        "required status check",
+        "protected branch",
+        "review required",
+        "policy",
+        "not up to date",
+    ]
+    .iter()
+    .any(|k| low.contains(k))
     {
         return "저장소 규칙(필수 검사·검토) 때문에 아직 합칠 수 없어요. GitHub 페이지에서 무엇이 남았는지 확인해 주세요.".into();
+    }
+    if low.contains("conflict") || low.contains("cleanly") {
+        return "기본 갈래와 부딪히는 곳이 있어서 합치지 못했어요. AI 에게 기본 갈래를 받아서 맞춰 달라고 해 주세요.".into();
     }
     net_error(&err)
 }
@@ -531,6 +547,21 @@ mod tests {
             std::fs::read_to_string(a.join("메뉴.txt")).unwrap(),
             "라테\n녹차\n"
         );
+        // origin/main 에서 만든 갈래(이름이 다른 upstream)는 main 으로 올라가지 않고 같은 이름으로 올라간다
+        plain_git(&b, &["fetch", "-q"]);
+        plain_git(&b, &["checkout", "-q", "-b", "feature", "origin/main"]);
+        std::fs::write(b.join("새.txt"), "x").unwrap();
+        save::record(&b, "새 파일").unwrap();
+        let main_before = git_text(&git_exe().unwrap(), &hub, &["rev-parse", "main"]).unwrap();
+        assert!(push(&b).unwrap().contains("처음 올렸어요"));
+        assert_eq!(
+            git_text(&git_exe().unwrap(), &hub, &["rev-parse", "main"]).unwrap(),
+            main_before
+        );
+        // GitHub 에서 갈래가 지워져도 다시 처음 올리기로 올린다
+        plain_git(&hub, &["branch", "-D", "feature"]);
+        plain_git(&b, &["fetch", "-q", "--prune"]);
+        assert!(push(&b).unwrap().contains("처음 올렸어요"));
         for d in [hub, a, b] {
             std::fs::remove_dir_all(d).ok();
         }

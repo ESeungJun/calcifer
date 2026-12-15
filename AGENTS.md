@@ -5,7 +5,8 @@
 - main은 통합 기준이다. main에 직접 푸시하지 않고 짧은 작업 브랜치에서 PR을 만든다. 서버의 강제 보호 규칙과는 별개인 팀 작업 방식이다.
 - 기능은 feat/주제, 수정은 fix/주제, 문서는 docs/주제, 도구는 chore/주제를 사용한다. 커밋은 한 가지 목적에 집중한다.
 - 시작할 때 git status -sb, git branch --show-current, git log -3 --oneline으로 다른 작업을 확인한다. 기존 변경을 지우거나 다른 도구가 사용 중인 브랜치를 전환하지 않는다.
-- 병렬 개발은 각자 별도 worktree와 브랜치를 쓴다. git fetch origin 후 예를 들어 git worktree add ../moru-restore -b feat/restore origin/main 으로 시작한다.
+- 작업 사본은 `../moru-work` 하나만 둔다. 이슈마다 그 안에서 `git fetch origin` 후 `git switch -c feat/주제 origin/main` 으로 브랜치를 바꿔 가며 쓴다. 메인 `moru` 폴더는 main 으로 개발 버전을 띄워 두는 용도라 브랜치를 바꾸지 않는다.
+- 이슈마다 사본을 새로 만들지 않는다. 사본마다 Rust 빌드 폴더·node_modules 가 따로 생겨 하나에 4~17GB 를 쓴다(2026-12-15 사용자 결정). 동시에 따로 돌려야 하는 일이 있을 때만 사본을 하나 더 만들고, PR 을 머지하면 바로 `git worktree remove` 와 브랜치 삭제로 치운다.
 - 같은 파일을 동시에 수정해야 한다면 담당 범위를 먼저 공유한다. PR에 목적, 변경 파일, 검증 결과, 남은 위험을 기록한다. 검토 후 squash 병합을 권장한다.
 
 ## 완료 기준

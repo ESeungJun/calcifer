@@ -1,5 +1,6 @@
 <script lang="ts">
   // 창 안 설정 페이지(#99). 메뉴는 왼쪽 패널(Sidebar)이 설정 메뉴로 바뀌어 보여 준다.
+  import ServiceSetup from "./ServiceSetup.svelte";
   import {
     api, errText, type Choice, type ExtItem, type LinkView, type MemoryView, type Readiness, type ServiceId,
   } from "../app";
@@ -7,12 +8,23 @@
   import ServiceIcon from "./ServiceIcon.svelte";
   import Switch from "./Switch.svelte";
   import { SETTINGS_PAGES, ui } from "./store.svelte";
+  import { isMac } from "./os";
   import { ago } from "./time";
 
+  // 창을 닫을 때 고른 값마다 무엇이 일어나는지(#155). 아이콘 자리·끝내는 법은 OS 마다 다르다
+  const place = isMac ? "메뉴 막대" : "작업 표시줄 오른쪽 아래";
+  const CLOSE_SUB = {
+    auto: `AI 가 일하는 중이면 ${place}에 남아 끝까지 일하고, 다 끝나면 Calcifer 도 끝나요.`,
+    tray: `일이 없어도 ${place}에 남아요. 완전히 끝내려면 ${isMac ? "⌘Q 를" : "아이콘 메뉴의 '끝내기'를"} 눌러요.`,
+    quit: "바로 끝내요. 일하는 대화가 있으면 먼저 물어봐요.",
+  } as const;
+
+  /** 확인 방식(이슈 149), 기본은 꼼꼼히 */
+  const mode = $derived(ui.prefs.confirm ?? "careful");
   const title = $derived(SETTINGS_PAGES.find(([k]) => k === ui.settingsPage)?.[1] ?? "설정");
   const LEAD: Record<string, string> = {
     general: "AI 서비스 연결 상태와 새 요청의 기본값을 정해요.",
-    screen: "Moru 의 모양을 정해요.",
+    screen: "Calcifer 의 모양을 정해요.",
     usage: "서비스별 요금제 사용량이에요. AI 가 답할 때 함께 알려 주는 값이에요.",
     memory: "답의 말투·형식을 맞추려고 기억하는 취향이에요. 개인정보·비밀값은 기억하지 않고, 이 컴퓨터에만 저장돼요.",
     links: "노션·구글 드라이브 같은 바깥 서비스를 AI 가 쓰게 연결해요. 열쇠 값은 이 컴퓨터에만 저장되고 화면에는 가려서 보여요.",
@@ -166,7 +178,7 @@
   // 사람이 알아야 할 순서만 쉬운 말로(1.x 「일하는 순서」 창, F11). AI 지시문과는 따로 둔다
   const WORKFLOW = [
     ["먼저 읽고 답해요", "질문이면 폴더를 읽기만 하고 답해요. 파일은 바꾸지 않아요."],
-    ["바꿀 일이 있으면 먼저 물어봐요", "무엇을 어떻게 바꿀지 대화 안 카드로 보여 드려요. '변경 시작'을 누르셔야 바꿔요."],
+    ["바꿀 일이 있으면 먼저 물어봐요", "무엇을 어떻게 바꿀지 대화 안 카드로 보여 드리고 '변경 시작'을 누르셔야 바꿔요. 설정 › 일반 › 확인 방식에서 '믿고 맡기기'로 바꾸면 바로 바꿔요."],
     ["바꾸기 전에 사본을 남겨요", "마음에 안 들면 변경 요약 카드의 '변경 되돌리기'로 원래대로 돌릴 수 있어요."],
     ["설계하고, 만들고, 안전한지 살펴봐요", "같은 폴더에서 세 번 바꿀 때마다 한 번은 코드도 정리해요."],
   ] as const;
@@ -212,7 +224,7 @@
 
     {#if ui.settingsPage === "general"}
       <div class="sec">
-        <div class="st"><h3>AI 서비스</h3><p>Moru 는 이 컴퓨터에 설치한 AI 프로그램으로 일해요.</p></div>
+        <div class="st"><h3>AI 서비스</h3><p>Calcifer 는 이 컴퓨터에 설치한 AI 프로그램으로 일해요.</p></div>
         <button class="btn" type="button" onclick={recheck}><Icon name="refresh" />다시 확인</button>
       </div>
       <div class="card">
@@ -221,16 +233,13 @@
           <div class="r">
             <ServiceIcon kind={svcKey(sv.id)} size={32} />
             <div class="txt">
-              <div class="name">{sv.name}<span class="pill {st[1]}">{#if st[1] === "ok"}<Icon name="check" size={12} />{/if}{st[0]}</span></div>
-              <div class="sub">
-                {#if ready[sv.id] === "logged_out"}터미널에서 <code>{sv.login}</code> 를 실행해 로그인해 주세요.
-                {:else if ready[sv.id] === "missing"}설치하면 이 서비스로도 일할 수 있어요.
-                {:else if ready[sv.id] === "ready"}로그인돼 있어요.{:else}확인하는 중이에요.{/if}
-              </div>
+              <div class="name">{sv.name}{#if sv.id === (ui.prefs.service ?? "Claude Code")}<span class="cur">(지금 쓰는 서비스)</span>{/if}<span class="pill {st[1]}">{#if st[1] === "ok"}<Icon name="check" size={12} />{/if}{st[0]}</span></div>
+              {#if ready[sv.id] === "missing" || ready[sv.id] === "logged_out"}
+                <ServiceSetup service={sv.id} ready={ready[sv.id]} recheck={false} onready={(r) => (ready[sv.id] = r)} />
+              {:else}
+                <div class="sub">{ready[sv.id] === "ready" ? "로그인돼 있어요." : "확인하는 중이에요."}</div>
+              {/if}
             </div>
-            {#if ready[sv.id] === "missing" || ready[sv.id] === "logged_out"}
-              <button class="btn" type="button" onclick={() => api.openUrl(sv.guide)}><Icon name="external" />안내 열기</button>
-            {/if}
           </div>
         {:else}
           <div class="empty">AI 서비스 목록을 불러오지 못했어요. '다시 확인'을 눌러 주세요.</div>
@@ -260,12 +269,32 @@
         </div>
       </div>
 
+      <div class="sec"><div class="st"><h3>확인 방식</h3></div></div>
+      <div class="card" id="confirm-mode">
+        <div class="r">
+          <div class="txt">
+            <div class="name">파일을 바꾸기 전에</div>
+            <!-- 고르기 전에 무엇이 되는지 보여 준다(이슈 149) -->
+            <div class="sub" id="confirm-desc">
+              <div class:picked={mode === "careful"}><b>꼼꼼히</b>: 바꾸기 전에 계획을 보여 드리고, '변경 시작'을 누르면 바꿔요.</div>
+              <div class:picked={mode === "trust"}><b>믿고 맡기기</b>: 계획 확인 없이 바로 바꿔요. 잘못 바뀌면 끝난 뒤 '변경 되돌리기'로 돌려요(마지막 변경만). 지울 파일이 있거나 되돌릴 수 없을 때는 물어요.</div>
+            </div>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="확인 방식" aria-describedby="confirm-desc">
+            {#each [["careful", "꼼꼼히"], ["trust", "믿고 맡기기"]] as [v, l]}
+              <button type="button" role="radio" aria-checked={mode === v} class:on={mode === v}
+                onclick={() => ui.setPref("confirm", v as "careful" | "trust")}>{l}</button>
+            {/each}
+          </div>
+        </div>
+      </div>
+
       <div class="sec"><div class="st"><h3>알림</h3></div></div>
       <div class="card">
         <div class="r">
           <div class="txt">
             <div class="name">답이 끝나면 알림</div>
-            <div class="sub">Moru 창을 보고 있지 않을 때 답이 오거나 실패하면 컴퓨터 알림으로 알려 드려요.</div>
+            <div class="sub">Calcifer 창을 보고 있지 않을 때 답이 오거나 실패하면 컴퓨터 알림으로 알려 드려요.</div>
           </div>
           <Switch label="답이 끝나면 알림" checked={ui.prefs.notify_done ?? true} onchange={(v) => ui.setPref("notify_done", v)} />
         </div>
@@ -279,7 +308,7 @@
         <div class="r">
           <div class="txt">
             <div class="name">알림이 오는지 보기</div>
-            <div class="sub">알림이 안 오면 시스템 설정의 알림에서 Moru 를 허용해 주세요. 알림을 누르면 그 대화가 열려요.</div>
+            <div class="sub">알림이 안 오면 시스템 설정의 알림에서 Calcifer 를 허용해 주세요. 알림을 누르면 그 대화가 열려요.</div>
           </div>
           <button class="btn" type="button" onclick={() => act(() => api.notifyTest(), "시험 알림을 보냈어요.")}>시험 알림 보내기</button>
         </div>
@@ -290,9 +319,42 @@
         <div class="r">
           <div class="txt">
             <div class="name">스킬·에이전트 쓰기</div>
-            <div class="sub">컴퓨터와 이 폴더에 깔린 스킬·에이전트를 AI 가 골라 써요. 파일은 '변경 시작'을 누른 뒤에만 바꿔요.</div>
+            <div class="sub">컴퓨터와 이 폴더에 깔린 스킬·에이전트를 AI 가 골라 써요.</div>
           </div>
           <Switch label="스킬·에이전트 쓰기" checked={ui.prefs.extensions ?? true} onchange={(v) => ui.setPref("extensions", v)} />
+        </div>
+      </div>
+
+      <div class="sec"><div class="st"><h3>창을 닫을 때</h3><p>오래 걸리는 일을 맡기고 창을 닫아도 멈추지 않게 해요.</p></div></div>
+      <div class="card">
+        <div class="r wrap">
+          <span class="ibox"><Icon name="window" size={18} /></span>
+          <div class="txt"><div class="name">창을 닫으면</div><div class="sub">{CLOSE_SUB[ui.prefs.close_mode ?? "auto"]}</div></div>
+          <div class="seg" role="radiogroup" aria-label="창을 닫으면">
+            {#each [["auto", "일할 때만 남기"], ["tray", "늘 남기"], ["quit", "바로 끝내기"]] as [v, l]}
+              <button type="button" role="radio" aria-checked={(ui.prefs.close_mode ?? "auto") === v} class:on={(ui.prefs.close_mode ?? "auto") === v}
+                onclick={() => ui.setPref("close_mode", v as "auto" | "tray" | "quit")}>{l}</button>
+            {/each}
+          </div>
+        </div>
+        <div class="r">
+          <span class="ibox"><Icon name="moon" size={18} /></span>
+          <div class="txt">
+            <div class="name">일하는 동안 잠들지 않기</div>
+            <div class="sub">AI 가 일하는 동안 컴퓨터가 잠자기에 들어가지 않게 해요. 화면은 꺼져도 돼요. 노트북 덮개를 닫으면 잠드니 열어 두세요.</div>
+          </div>
+          <Switch label="일하는 동안 잠들지 않기" checked={ui.prefs.keep_awake ?? true} onchange={(v) => ui.setPref("keep_awake", v)} />
+        </div>
+      </div>
+
+      <div class="sec"><div class="st"><h3>웹 검색</h3></div></div>
+      <div class="card" id="web-search">
+        <div class="r">
+          <div class="txt">
+            <div class="name">질문에 답할 때 웹에서 찾아보기</div>
+            <div class="sub">최신 정보가 필요하면 AI 가 웹을 검색하고 답 끝에 출처 링크를 달아요. 검색어는 검색 서비스로 보내지고 작업 내역에 보여요. 파일을 바꾸는 단계에서는 찾지 않아요.</div>
+          </div>
+          <Switch label="질문에 답할 때 웹에서 찾아보기" checked={ui.prefs.web ?? true} onchange={(v) => ui.setPref("web", v)} />
         </div>
       </div>
 
@@ -389,7 +451,7 @@
                 <button class="btn" type="button" onclick={() => saveEdit(i)}>저장</button>
                 <button class="btn ghost" type="button" onclick={() => (editing = null)}>취소</button>
               {:else}
-                <div class="txt"><div class="name plain">{it.text}</div><div class="sub">{it.by === "me" ? "직접 적음" : "대화에서 기억함"}</div></div>
+                <div class="txt"><div class="name plain">{it.text}</div><div class="sub">{it.by === "me" ? "직접 적음" : "대화에서 기억함"}{#if it.folder}<br /><span title={it.folder}>'{it.folder.split(/[\\/]/).filter(Boolean).at(-1)}' 폴더에서만</span>{/if}</div></div>
                 <button class="ib" type="button" aria-label="고치기" title="고치기" onclick={() => { editing = i; editText = it.text; }}><Icon name="edit" /></button>
                 <button class="ib danger" type="button" aria-label="지우기" title="지우기" onclick={() => act(async () => { await api.memoryRemove(i); await loadMemory(); })}><Icon name="trash" /></button>
               {/if}
@@ -487,7 +549,7 @@
         <div class="r">
           <span class="ibox"><Icon name="about" size={18} /></span>
           <div class="txt">
-            <div class="name">Moru {ui.version}{#if !ui.update}<span class="pill ok"><Icon name="check" size={12} />최신</span>{/if}</div>
+            <div class="name">Calcifer {ui.version}{#if !ui.update}<span class="pill ok"><Icon name="check" size={12} />최신</span>{/if}</div>
             <div class="sub">{ui.update ? `새 버전 ${ui.update.version} 이 나왔어요.` : "새 버전은 하루에 한 번 확인해요."}</div>
           </div>
           {#if ui.update}
@@ -501,7 +563,7 @@
           <div class="txt"><div class="name">기록 폴더</div><div class="sub">대화 기록·기억·연결 설정은 이 컴퓨터의 이 폴더에만 저장돼요.</div><code class="mono">{dataDir ?? ""}</code></div>
         </div>
       </div>
-      <div class="sec"><div class="st"><h3>Moru 가 일하는 순서</h3></div></div>
+      <div class="sec"><div class="st"><h3>Calcifer 가 일하는 순서</h3></div></div>
       <ol class="card steps">
         {#each WORKFLOW as [head, text], i}
           <li class="r"><span class="no" aria-hidden="true">{i + 1}</span><div class="txt"><div class="name">{head}</div><div class="sub">{text}</div></div></li>
@@ -541,6 +603,8 @@
   .r { display: flex; align-items: center; gap: 14px; padding: 16px 0; min-height: 40px; }
   .r + .r, .r + .empty, form.r + .r { border-top: 1px solid var(--border); }
   .r.top { align-items: flex-start; }
+  .r.wrap { flex-wrap: wrap; row-gap: 10px; }
+  .r.wrap .txt { flex: 1 1 220px; }
   .acts { flex: none; display: flex; align-items: center; gap: 10px; min-height: 36px; }
   .r.slim { padding: 11px 0; }
   .r.off .ibox { opacity: .5; }
@@ -549,7 +613,7 @@
   .name.plain { font-weight: 400; }
   .sub { color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
   .sub.warn { color: var(--danger); }
-  .sub code, .mono { font: var(--fs-tiny)/1.5 "SF Mono", Menlo, monospace; color: var(--text-2); overflow-wrap: anywhere; word-break: break-all; }
+  .mono { font: var(--fs-tiny)/1.5 "SF Mono", Menlo, monospace; color: var(--text-2); overflow-wrap: anywhere; word-break: break-all; }
   .ibox {
     flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--r-md);
     border: 1px solid var(--border); background: var(--bg); color: var(--text-2);
@@ -586,6 +650,10 @@
   .fill input { flex: 1 1 auto; }
   .end { display: flex; justify-content: flex-end; }
 
+  #confirm-desc { display: block; }
+  #confirm-desc > div { color: var(--text-3); }
+  #confirm-desc > div.picked { color: var(--text-2); }
+  #confirm-desc > div + div { margin-top: 4px; }
   .seg { flex: none; display: flex; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
   .seg button { border: 0; background: none; padding: 7px 12px; cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
   .seg button + button { border-left: 1px solid var(--border); }
@@ -619,4 +687,5 @@
     .r { flex-wrap: wrap; }
     .bar { width: 110px; }
   }
+  .cur { font-weight: 400; color: var(--text-3); font-size: var(--fs-small); }
 </style>

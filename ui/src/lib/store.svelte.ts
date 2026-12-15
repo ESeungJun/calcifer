@@ -1,6 +1,6 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
 import { listen } from "@tauri-apps/api/event";
-import { api, errText, type Limits, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo } from "../app";
+import { api, errText, type Limits, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
 
 export const SETTINGS = "settings";
 export const START = "start";
@@ -23,6 +23,8 @@ type RunEvent = { id: string; kind: "live" | "messages" | "list" | "usage" };
 
 class Ui {
   rows = $state<Row[]>([]);
+  /** 첫 목록을 받았는지. 받기 전 빈 목록을 '처음 쓰는 사람'으로 보지 않게(이슈 172) */
+  loaded = $state(false);
   tabs = $state<string[]>([]);
   active = $state<string | null>(null);
   prefs = $state<Prefs>({});
@@ -32,6 +34,8 @@ class Ui {
   toast = $state<{ text: string; error: boolean } | null>(null);
   /** 대화마다 바뀐 횟수. Chat 이 보고 다시 읽는다 */
   ticks = $state<Record<string, number>>({});
+  /** 검색에서 눌러 연 대화의 그 자리(대화 화면이 그 요청으로 스크롤하고 지운다, #120 P1-7) */
+  focus = $state<{ id: string; index: number } | null>(null);
   /** 대화 내용이 바뀐 때(차례가 끝나거나 확인을 받은 때)만 오르는 수. 진행 중 활동마다 오르는 ticks 와 달리 무거운 읽기(저장 기록)에 쓴다 */
   msgTicks = $state<Record<string, number>>({});
   /** 검토 요청을 받아 둔 것(대화별, 받은 시각). 패널이 대화마다 새로 만들어져도 1분 안에는 다시 받지 않는다 */
@@ -44,6 +48,8 @@ class Ui {
   update = $state<{ version: string; url: string } | null>(null);
   /** 결과 공유 창을 띄운 대화(목록 ⋯ 메뉴, 변경 요약 카드에서 연다) */
   sharing = $state<string | null>(null);
+  /** 폴더 지침 창을 연 대화(이슈 137) */
+  guiding = $state<string | null>(null);
   /** 좁은 창(1100px 미만)에서 덮어 연 오른쪽 패널. 넓은 창의 열림은 prefs.files_open 에 남긴다 */
   panelNarrow = $state(false);
 
@@ -66,6 +72,8 @@ class Ui {
   lastChat = $state<string | null>(null);
   /** 서비스별 요금제 한도(왼쪽 아래 사용량 줄·설정 › 사용량이 함께 쓴다) */
   limits = $state<Limits[]>([]);
+  /** 서비스별 설치·로그인 진행(이슈 124). 화면 부품이 다시 생겨도 이어 보이게 여기에 둔다 */
+  setup = $state<Partial<Record<ServiceId, SetupState>>>({});
   /** 초기화까지 남은 시간을 줄이려고 30초마다 바뀌는 지금 시각(초) */
   now = $state(Math.floor(Date.now() / 1000));
   refreshingUsage = $state<string | null>(null);
@@ -85,7 +93,8 @@ class Ui {
       this.prefs = {};
     }
     this.applyTheme();
-    await this.refresh();
+    // 목록을 못 읽었으면 '처음 쓰는 사람'으로 보지 않는다(사용자 리뷰)
+    this.loaded = await this.refresh();
     const ids = new Set(this.rows.map((r) => r.id));
     this.tabs = (this.prefs.tabs ?? []).filter((t) => ids.has(t) || t === SETTINGS);
     if (this.tabs.length) this.select(this.tabs[0]);
@@ -93,6 +102,7 @@ class Ui {
     else this.openStart();
     try {
       await listen<RunEvent>("run", (e) => this.onEvent(e.payload));
+      await listen<{ service: ServiceId; state: SetupState }>("setup", (e) => this.onSetup(e.payload.service, e.payload.state));
       // 컴퓨터 알림을 보고 돌아오면 그 대화를 연다(#122)
       await listen<string>("open-chat", (e) => {
         if (this.rows.some((r) => r.id === e.payload)) this.open(e.payload);
@@ -153,11 +163,14 @@ class Ui {
     }
   }
 
-  async refresh() {
+  /** 목록을 다시 받는다. 받았으면 true */
+  async refresh(): Promise<boolean> {
     try {
       this.rows = (await api.list()) ?? [];
+      return true;
     } catch {
       // 목록을 못 읽으면 지난 목록을 그대로 둔다
+      return false;
     }
   }
 
@@ -248,6 +261,7 @@ class Ui {
   }
 
   async remove(id: string) {
+    this.cancelResume(id);
     try {
       await api.remove(id);
       this.close(id);
@@ -277,6 +291,58 @@ class Ui {
 
   openUpdate() {
     if (this.update) api.openUrl(this.update.url).catch((e) => this.say(errText(e), true));
+  }
+
+  /** 한도가 풀리면 다시 보내기로 한 대화(대화 → 보낼 시각, 유닉스 초). Calcifer 가 켜져 있는 동안만 기다린다(#120 P1-5) */
+  resume = $state<Record<string, number>>({});
+  private resumeTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+
+  /** 예약은 화면(Chat)이 아니라 여기서 보낸다: 탭을 바꿔 대화 화면이 새로 만들어져도 남게(사용자 리뷰).
+   *  파일은 지금 상태 그대로 두고, 그때 고른 AI·모델·생각할 시간으로 보낸다 */
+  resumeAt(id: string, at: number, job: { index: number; text: string; files: string[]; body: string }) {
+    this.cancelResume(id);
+    this.resume[id] = at;
+    // 풀린 시각에 딱 맞추면 아직 막혀 있을 수 있어 30초 여유를 둔다. setTimeout 최대(약 24일)를 넘지 않게
+    const ms = Math.min(Math.max(0, at * 1000 - Date.now()) + 30_000, 2 ** 31 - 1);
+    this.resumeTimers[id] = setTimeout(() => {
+      delete this.resume[id];
+      delete this.resumeTimers[id];
+      void this.fireResume(id, job);
+    }, ms);
+  }
+
+  private async fireResume(id: string, job: { index: number; text: string; files: string[]; body: string }) {
+    const service = this.prefs.service ?? "Claude Code";
+    const model = this.prefs.model ?? null;
+    let label = "기본 모델";
+    try {
+      label = (await api.models(service)).find((m) => m.value === model)?.label ?? label;
+    } catch {
+      // 모델 이름을 못 읽어도 보내기는 한다
+    }
+    try {
+      await api.send({ id, text: job.text, service, model, model_label: label, effort: this.prefs.effort ?? "자동", files: job.files, rewind: job.index, rewind_body: job.body });
+      this.say("한도가 풀려 예약한 요청을 다시 보냈어요.");
+    } catch (e) {
+      this.say(`예약한 요청을 보내지 못했어요. ${errText(e)}`, true);
+    }
+  }
+
+  /** 예약 지우기. tell 이면 지웠다고 알린다(그 대화에서 다른 요청을 보낼 때) */
+  cancelResume(id: string, tell = false) {
+    const had = id in this.resume;
+    clearTimeout(this.resumeTimers[id]);
+    delete this.resumeTimers[id];
+    delete this.resume[id];
+    if (had && tell) this.say("한도가 풀리면 보내기로 한 예약을 취소했어요.");
+  }
+
+  /** 설치·로그인 진행을 받는다. 늦게 온 것은 버리고, 로그인을 마치면 한 번 알린다(띠가 먼저 닫혀도 놓치지 않게) */
+  onSetup(service: ServiceId, next: SetupState) {
+    const cur = this.setup[service];
+    if (cur && next.seq <= cur.seq) return;
+    this.setup[service] = next;
+    if (cur?.phase === "logging" && next.phase === "idle" && next.job === "login" && !next.failed && !next.cancelled && next.message) this.say(next.message);
   }
 
   say(text: string, error = false) {

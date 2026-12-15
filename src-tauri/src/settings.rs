@@ -5,6 +5,7 @@ use crate::commands::Core;
 use crate::extras::Memory;
 use moru_core::connections::{self, Book as Links, LinkView};
 use moru_core::extensions::{self, Item};
+use moru_core::folders::{self, FolderGuide, Guides};
 use moru_core::memory::{By, Item as Note, Why};
 use moru_core::{mcpprobe, share, update, usage};
 use serde::Serialize;
@@ -14,6 +15,72 @@ use tauri_plugin_dialog::DialogExt;
 
 fn links_book(core: &Core) -> Links {
     Links::open(core.base.join("connections.json"))
+}
+
+// ── 이 폴더 지침(이슈 137) ─────────────────────────────────
+
+#[derive(Serialize)]
+pub struct FolderView {
+    folder: String,
+    folder_name: String,
+    guide: FolderGuide,
+    /// AI 에게 실제로 붙는 글(미리 보기). 비었으면 아무것도 붙지 않는다
+    preview: String,
+    /// 지금 폴더에 없는 참고 파일(저장하면 빠진다)
+    missing: Vec<String>,
+}
+
+fn folder_view(folder: &str, guide: FolderGuide) -> FolderView {
+    FolderView {
+        folder: folder.to_string(),
+        folder_name: Path::new(folder)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| folder.to_string()),
+        preview: folders::prompt(Path::new(folder), &guide),
+        missing: folders::missing(Path::new(folder), &guide),
+        guide,
+    }
+}
+
+fn conv_folder(core: &Core, id: &str) -> Result<String, String> {
+    core.store
+        .lock()
+        .unwrap()
+        .get(id)
+        .map(|s| s.folder.clone())
+        .ok_or_else(|| "대화를 찾지 못했어요.".into())
+}
+
+/// 그 대화 폴더의 설정. 새 요청부터 쓴다.
+#[tauri::command]
+pub fn folder_guide_get(core: State<Core>, id: String) -> Result<FolderView, String> {
+    let folder = conv_folder(&core, &id)?;
+    let g = Guides::open(core.base.join(folders::FILE)).get(&folder);
+    Ok(folder_view(&folder, g))
+}
+
+/// 저장하고 다듬은 값을 돌려준다. 모두 비우면 지운다.
+#[tauri::command]
+pub fn folder_guide_set(
+    core: State<Core>,
+    id: String,
+    guide: FolderGuide,
+) -> Result<FolderView, String> {
+    let folder = conv_folder(&core, &id)?;
+    let saved = Guides::open(core.base.join(folders::FILE)).set(&folder, guide)?;
+    Ok(folder_view(&folder, saved))
+}
+
+/// 저장하지 않고 실제로 붙을 글만 만든다(창의 미리 보기). 저장 때와 같은 오류를 돌려준다.
+#[tauri::command]
+pub fn folder_guide_preview(
+    core: State<Core>,
+    id: String,
+    guide: FolderGuide,
+) -> Result<String, String> {
+    let folder = conv_folder(&core, &id)?;
+    folders::preview(Path::new(&folder), guide)
 }
 
 // ── 기억 ──────────────────────────────────────────────

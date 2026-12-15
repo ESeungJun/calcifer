@@ -3,7 +3,7 @@
 //! 기록 속 개인 경로는 `hide` 로 바꿔, 저장소에 커밋해도 되게 한다.
 use std::path::Path;
 
-use moru_core::run::{Event, Moru, Sink};
+use moru_core::run::{Calcifer, Event, Sink};
 use serde_json::{Map, Value, json};
 
 use crate::commands;
@@ -19,7 +19,7 @@ pub fn dump(data: &Path, hide: &[(String, String)]) -> Result<String, String> {
         .enable_time()
         .build()
         .map_err(|e| e.to_string())?;
-    let core = Moru::new(data.to_path_buf(), Box::new(Quiet), rt.handle().clone());
+    let core = Calcifer::new(data.to_path_buf(), Box::new(Quiet), rt.handle().clone());
     let rows = serde_json::to_value(commands::rows(&core)).map_err(|e| e.to_string())?;
     let mut chats = Map::new();
     for id in rows

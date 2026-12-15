@@ -1,6 +1,8 @@
 //! 대화 기록(sessions.json)과 화면 설정(ui.json). 1.x `store.py` 와 같은 파일을 같은 모양으로 읽고 쓴다.
 //!
 //! - 대화 한 개: `{folder, title, messages, count, draft, ...}`. 메시지는 `[제목, 본문]` 또는 `[제목, 본문, [파일…]]`.
+//! - 내 요청의 다른 판(#129)은 메시지 배열 밖 `versions` 칸에 `{자리: {versions, at}}` 로 둔다. 메시지는 1.x 꼴 그대로라
+//!   1.x 가 읽어도 대화가 빠지지 않는다.
 //! - 2.0 이 더하는 칸(`id`, `status`)과 1.x 가 쓰는 칸(`snapshot`, `marks`, `attaching`)은 모르는 칸과 함께
 //!   그대로 보존한다(1.x 가 다시 읽어도 깨지지 않게).
 //! - 깨진 파일은 옆에 `sessions.broken-<시각>.json` 으로 보관하고 읽은 만큼으로 시작한다.
@@ -10,6 +12,7 @@ use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::ser::{SerializeSeq, Serializer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io::Write;
@@ -21,6 +24,115 @@ pub struct Message {
     pub title: String,
     pub body: String,
     pub files: Vec<String>,
+    /// 내 요청에만: 고쳐 보내거나 다시 받기 전의 다른 판들(지금 보이는 판은 빠짐, #129)
+    pub versions: Vec<Version>,
+    /// 지금 보이는 판이 모든 판 중 몇 번째인지(0부터)
+    pub at: usize,
+}
+
+/// 내 요청 한 판: 그때의 요청과 그 뒤 기록 전부.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Version {
+    pub mine: Message,
+    pub after: Vec<Message>,
+}
+
+/// 판 겹침 한도. 앞 요청을 거슬러 다시 보낼 때마다 판 안에 판이 생기는데, 너무 깊으면 JSON 을 읽지 못해
+/// 기록 전체를 잃는다(serde_json 재귀 한도 128). 이보다 깊은 안쪽 판은 지금 보이던 판만 남긴다.
+pub const MAX_NEST: usize = 12;
+
+/// 판 칸 하나(저장 꼴). 쓸 때는 빌려 쓰고, 읽을 때는 가져온다.
+#[derive(Serialize)]
+struct SlotRef<'a> {
+    versions: &'a [Version],
+    at: usize,
+}
+
+#[derive(Deserialize)]
+struct Slot {
+    #[serde(default)]
+    versions: Vec<Version>,
+    #[serde(default)]
+    at: usize,
+}
+
+/// 메시지 목록에서 판이 있는 자리만 뽑는다(저장용).
+fn slots(messages: &[Message]) -> BTreeMap<usize, SlotRef<'_>> {
+    messages
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| !m.versions.is_empty())
+        .map(|(i, m)| {
+            (
+                i,
+                SlotRef {
+                    versions: &m.versions,
+                    at: m.at,
+                },
+            )
+        })
+        .collect()
+}
+
+/// 저장된 판 칸을 메시지에 다시 붙인다. 자리가 없거나 내 요청이 아니어도 대화는 살린다(판만 버림).
+fn attach(messages: &mut [Message], slots: BTreeMap<usize, Slot>) {
+    for (i, s) in slots {
+        if let Some(m) = messages.get_mut(i) {
+            m.at = s.at.min(s.versions.len());
+            m.versions = s.versions;
+        }
+    }
+}
+
+/// 안쪽 판을 `budget` 겹까지만 남긴다. 더 깊은 것은 지금 보이던 판만 남긴다.
+pub fn trim_nest(messages: &mut [Message], budget: usize) {
+    for m in messages.iter_mut().filter(|m| !m.versions.is_empty()) {
+        if budget == 0 {
+            m.versions.clear();
+            m.at = 0;
+        } else {
+            for v in &mut m.versions {
+                trim_nest(&mut v.after, budget - 1);
+            }
+        }
+    }
+}
+
+impl Serialize for Version {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Out<'a> {
+            mine: &'a Message,
+            after: &'a [Message],
+            #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+            versions: BTreeMap<usize, SlotRef<'a>>,
+        }
+        Out {
+            mine: &self.mine,
+            after: &self.after,
+            versions: slots(&self.after),
+        }
+        .serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Version {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct In {
+            mine: Message,
+            #[serde(default)]
+            after: Vec<Message>,
+            #[serde(default)]
+            versions: BTreeMap<usize, Slot>,
+        }
+        let mut v = In::deserialize(d)?;
+        attach(&mut v.after, v.versions);
+        Ok(Version {
+            mine: v.mine,
+            after: v.after,
+        })
+    }
 }
 
 impl Message {
@@ -29,6 +141,8 @@ impl Message {
             title: title.into(),
             body: body.into(),
             files: vec![],
+            versions: vec![],
+            at: 0,
         }
     }
     pub fn with_files(mut self, files: Vec<String>) -> Self {
@@ -39,6 +153,7 @@ impl Message {
 
 impl Serialize for Message {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        // 1.x 와 같은 [제목, 본문(, 파일)] 꼴. 판은 여기 넣지 않고 대화의 versions 칸에 둔다(#129)
         let n = if self.files.is_empty() { 2 } else { 3 };
         let mut seq = s.serialize_seq(Some(n))?;
         seq.serialize_element(&self.title)?;
@@ -69,28 +184,91 @@ impl<'de> Deserialize<'de> for Message {
                 if seq.next_element::<Value>()?.is_some() {
                     return Err(de::Error::invalid_length(4, &self));
                 }
-                Ok(Message { title, body, files })
+                Ok(Message {
+                    title,
+                    body,
+                    files,
+                    versions: vec![],
+                    at: 0,
+                })
             }
         }
         d.deserialize_seq(V)
     }
 }
 
-/// 대화 한 개.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// 대화 한 개. 판(#129)은 메시지에 들고 있다가 저장할 때만 `versions` 칸으로 뺀다.
+#[derive(Clone, Debug)]
 pub struct Session {
-    #[serde(default = "new_id")]
     pub id: String,
     pub folder: String,
     pub title: String,
     pub messages: Vec<Message>,
-    #[serde(default)]
     pub count: i64,
-    #[serde(default)]
     pub draft: String,
     /// snapshot·marks·attaching·status 처럼 그 밖의 칸. 모르는 칸도 그대로 다시 쓴다.
-    #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+impl Serialize for Session {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Out<'a> {
+            id: &'a str,
+            folder: &'a str,
+            title: &'a str,
+            messages: &'a [Message],
+            count: i64,
+            draft: &'a str,
+            #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+            versions: BTreeMap<usize, SlotRef<'a>>,
+            #[serde(flatten)]
+            extra: &'a Map<String, Value>,
+        }
+        Out {
+            id: &self.id,
+            folder: &self.folder,
+            title: &self.title,
+            messages: &self.messages,
+            count: self.count,
+            draft: &self.draft,
+            versions: slots(&self.messages),
+            extra: &self.extra,
+        }
+        .serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Session {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct In {
+            #[serde(default = "new_id")]
+            id: String,
+            folder: String,
+            title: String,
+            messages: Vec<Message>,
+            #[serde(default)]
+            count: i64,
+            #[serde(default)]
+            draft: String,
+            #[serde(default)]
+            versions: BTreeMap<usize, Slot>,
+            #[serde(flatten)]
+            extra: Map<String, Value>,
+        }
+        let mut v = In::deserialize(d)?;
+        attach(&mut v.messages, v.versions);
+        Ok(Session {
+            id: v.id,
+            folder: v.folder,
+            title: v.title,
+            messages: v.messages,
+            count: v.count,
+            draft: v.draft,
+            extra: v.extra,
+        })
+    }
 }
 
 pub fn new_id() -> String {
@@ -129,6 +307,17 @@ impl Session {
             Some(s) => self.extra.insert("status".into(), Value::String(s.into())),
             None => self.extra.remove("status"),
         };
+    }
+
+    /// 마지막으로 요청을 보내거나 답이 끝난 시각(유닉스 초). 1.x 기록처럼 없으면 0.
+    pub fn updated(&self) -> u64 {
+        self.extra
+            .get("updated")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    }
+    pub fn set_updated(&mut self, at: u64) {
+        self.extra.insert("updated".into(), Value::from(at));
     }
 
     /// 마지막 변경 전 사본 `(자리, 되돌렸는지)`.
@@ -240,7 +429,7 @@ fn stamp() -> String {
 }
 
 /// 깨진 파일을 옆에 보관한다. 보관한 이름을 돌려준다.
-fn keep_broken(path: &Path) -> Option<String> {
+pub(crate) fn keep_broken(path: &Path) -> Option<String> {
     let stem = path.file_stem()?.to_string_lossy().to_string();
     let ext = path
         .extension()
@@ -382,7 +571,7 @@ pub struct Lock {
 
 #[derive(Debug)]
 pub enum LockError {
-    /// 다른 Moru 가 기록을 쓰고 있다(그 프로세스 번호).
+    /// 다른 Calcifer 가 기록을 쓰고 있다(그 프로세스 번호).
     Held(u32),
     Io(std::io::Error),
 }
@@ -411,7 +600,7 @@ impl Lock {
         let exe = std::env::current_exe()
             .ok()
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
-            .unwrap_or_else(|| "Moru".into());
+            .unwrap_or_else(|| "Calcifer".into());
         let host = hostname();
         for _ in 0..2 {
             match fs::OpenOptions::new()
@@ -470,6 +659,15 @@ fn hostname() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn message_versions_roundtrip_and_old_shape_stays() {
+        use super::Message;
+        // 메시지는 판이 있어도 1.x 와 같은 꼴, 네 번째 칸은 받지 않는다
+        let plain = Message::new("답변", "안녕");
+        assert_eq!(serde_json::to_string(&plain).unwrap(), r#"["답변","안녕"]"#);
+        assert!(serde_json::from_str::<Message>(r#"["a","b",[],{}]"#).is_err());
+    }
+
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
@@ -544,14 +742,14 @@ mod tests {
         // 살아 있는 다른 프로세스(부모 셸 같은 pid 1)가 잡은 잠금
         fs::write(
             format!("{}.lock", db.display()),
-            format!("1\nMoru\n{}\n", hostname()),
+            format!("1\nCalcifer\n{}\n", hostname()),
         )
         .unwrap();
         assert!(matches!(Lock::acquire(&db), Err(LockError::Held(1))));
         // 죽은 프로세스의 잠금은 오래된 것으로 보고 가져온다
         fs::write(
             format!("{}.lock", db.display()),
-            format!("999999\nMoru\n{}\n", hostname()),
+            format!("999999\nCalcifer\n{}\n", hostname()),
         )
         .unwrap();
         let lock = Lock::acquire(&db).unwrap();
@@ -559,5 +757,79 @@ mod tests {
         drop(lock);
         assert!(!Path::new(&format!("{}.lock", db.display())).exists());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn updated_is_zero_for_1x_and_survives_save() {
+        let dir = temp("updated");
+        let db = dir.join("sessions.json");
+        fs::write(&db, r#"[{"folder":"/a","title":"t","messages":[]}]"#).unwrap();
+        let mut store = Store::open(&db);
+        assert_eq!(store.sessions[0].updated(), 0, "1.x 기록은 시각이 없어요");
+        store.sessions[0].set_updated(1_700_000_000);
+        store.save().unwrap();
+        assert_eq!(Store::open(&db).sessions[0].updated(), 1_700_000_000);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn nested(depth: usize) -> Message {
+        // 판 안에 판이 depth 겹 들어간 내 요청
+        let mut mine = Message::new("나", format!("요청 {depth}"));
+        if depth > 0 {
+            mine.versions = vec![Version {
+                mine: Message::new("나", "옛 요청"),
+                after: vec![Message::new("답변", "옛 답"), nested(depth - 1)],
+            }];
+            mine.at = 1;
+        }
+        mine
+    }
+
+    #[test]
+    fn versions_survive_reopen_and_messages_keep_1x_shape() {
+        // 코드 리뷰: 판이 있는 대화를 저장 → 다시 열면 통째로 빠지던 문제(#129)
+        let dir = temp("versions");
+        let db = dir.join("sessions.json");
+        let mut store = Store::open(&db);
+        let mut s = Session::new("/a");
+        s.messages = vec![
+            Message::new("나", "처음"),
+            Message::new("답변", "답"),
+            nested(3),
+        ];
+        store.sessions.push(s);
+        store.save().unwrap();
+        let raw: Value = serde_json::from_str(&fs::read_to_string(&db).unwrap()).unwrap();
+        let msgs = raw[0]["messages"].as_array().unwrap();
+        assert!(
+            msgs.iter().all(|m| m.as_array().unwrap().len() <= 3),
+            "메시지는 1.x 꼴"
+        );
+        assert!(
+            raw[0]["versions"]["2"].is_object(),
+            "판은 대화의 versions 칸에"
+        );
+        let again = Store::open(&db);
+        assert!(again.notice.is_empty(), "{}", again.notice);
+        assert_eq!(again.sessions.len(), 1);
+        assert_eq!(again.sessions[0].messages[2], nested(3));
+    }
+
+    #[test]
+    fn deep_versions_are_trimmed_so_the_file_stays_readable() {
+        // 코드 리뷰: 판이 25겹을 넘으면 JSON 을 못 읽어 기록 전체를 잃던 문제
+        let mut msgs = vec![nested(40)];
+        trim_nest(&mut msgs, MAX_NEST);
+        let dir = temp("deep");
+        let db = dir.join("sessions.json");
+        let mut store = Store::open(&db);
+        let mut s = Session::new("/a");
+        s.messages = msgs;
+        store.sessions.push(s);
+        store.save().unwrap();
+        let again = Store::open(&db);
+        assert!(again.notice.is_empty(), "{}", again.notice);
+        assert_eq!(again.sessions.len(), 1);
+        assert_eq!(again.sessions[0].messages[0].body, "요청 40");
     }
 }

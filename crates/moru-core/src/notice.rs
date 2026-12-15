@@ -17,7 +17,7 @@ pub struct NoticePrefs {
 }
 
 /// 엔진이 알린 일(`kind`: "done" 끝남 · "ask" 확인 필요)로 알림을 정한다.
-/// Moru 창을 보고 있으면(`focused`) 화면에서 바로 보이므로 띄우지 않는다.
+/// Calcifer 창을 보고 있으면(`focused`) 화면에서 바로 보이므로 띄우지 않는다.
 pub fn notice(
     kind: &str,
     title: &str,
@@ -38,7 +38,7 @@ pub fn notice(
     };
     let mut title: String = title.trim().chars().take(40).collect();
     if title.is_empty() {
-        title = "Moru".into();
+        title = "Calcifer".into();
     }
     Some(Notice {
         title,
@@ -108,7 +108,7 @@ mod tests {
             notice("done", " ", Status::Unread, false, ON)
                 .unwrap()
                 .title,
-            "Moru"
+            "Calcifer"
         );
     }
 

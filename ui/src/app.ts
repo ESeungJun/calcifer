@@ -6,8 +6,23 @@ export type Status = "idle" | "running" | "waiting" | "queued" | "unread" | "fai
 export type ServiceId = "Claude Code" | "Codex";
 export type Readiness = "ready" | "missing" | "logged_out" | "unknown";
 
-export type Row = { id: string; folder: string; folder_name: string; title: string; status: Status };
-export type Activity = { kind: string; detail: string };
+/** 대화 내용 검색 결과(#120 P1-7): 대화마다 처음 맞은 자리와 미리보기 */
+export type Hit = { id: string; index: number; snippet: string; count: number };
+export type RowLive = { stage: string; step: number; steps: number; started: number };
+export type Row = {
+  id: string;
+  folder: string;
+  folder_name: string;
+  title: string;
+  status: Status;
+  /** 마지막 내 요청의 "서비스, 모델, 수준". 요청이 없으면 빈 글자 */
+  meta: string;
+  /** 마지막으로 보내거나 끝난 시각(유닉스 초, 모르면 0) */
+  updated: number;
+  live: RowLive | null;
+};
+/** 작업 내역 한 줄. 하위 에이전트는 호출 번호(id)와 끝났는지(done)를 함께 든다(#132) */
+export type Activity = { kind: string; detail: string; id?: string; done?: boolean };
 export type StageLog = {
   stage: string;
   seconds: number;
@@ -17,10 +32,13 @@ export type StageLog = {
   denied: string[];
   failed: boolean;
 };
-export type FileRef = { path: string; name: string; image: boolean; page: boolean };
+// read: 내 요청의 첨부를 AI 가 열어 봤는지(이슈 139). 일이 끝나기 전에는 없다
+export type FileRef = { path: string; name: string; image: boolean; page: boolean; read?: boolean; unreadable?: boolean };
+/** AI 가 내용을 못 읽는 문서 형식(crates/moru-core/src/office.rs UNREADABLE 과 같게, cargo 시험이 맞춰 봐요) */
+export const UNREADABLE = ["hwp", "hwpx", "xls", "doc", "ppt", "key", "numbers", "pages", "odt", "ods", "odp"];
 export type Change = { tag: "new" | "mod" | "del"; path: string };
 export type View = {
-  kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert";
+  kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert" | "limit" | "review";
   title: string;
   body: string;
   html: string | null;
@@ -30,6 +48,23 @@ export type View = {
   head: string;
   changes: Change[];
   more: string;
+  /** 기록 안 자리(다시 보내기·판 바꾸기) */
+  index: number;
+  /** 내 요청의 판 수(1이면 판 없음)와 지금 보이는 판(0부터) */
+  versions: number;
+  at: number;
+  /** AI 가 고르라고 낸 보기(#120 P1-3). 예전 장면 자료에는 없을 수 있다 */
+  choices?: string[];
+  /** 변경 계획이 지우겠다고 한 파일(이슈 140) */
+  deletes?: string[];
+  /** 변경 계획이 돌리겠다고 한 명령과 쉬운 설명(이슈 150) */
+  runs?: { cmd: string; why: string }[];
+  /** 안전을 위해 카드에서 뺀 명령 수 */
+  runs_dropped?: number;
+  /** 보안 검토가 꼽은 고칠 것(이슈 149) */
+  fixes?: string[];
+  /** 목록이 길어 카드에 못 실은 고칠 것 수 */
+  fixes_left?: number;
 };
 export type Live = {
   status: Status;
@@ -56,6 +91,26 @@ export type Conversation = {
 };
 export type Choice = { label: string; value: string | null };
 export type ServiceInfo = { id: ServiceId; name: string; login: string; guide: string };
+/** 서비스 하나의 설치·로그인 진행(이슈 124). 엔진이 서비스마다 하나만 두고 "setup" 이벤트로 알린다 */
+export type SetupState = {
+  phase: "idle" | "installing" | "logging";
+  step: string;
+  message: string;
+  failed: boolean;
+  cancelled: boolean;
+  detail: string | null;
+  url: string | null;
+  need_code: boolean;
+  code_wrong: boolean;
+  started: number;
+  /** 문구가 나온 일. 화면은 지금 준비 상태와 맞을 때만 문구를 보인다 */
+  job: "install" | "login" | "";
+  /** 갱신 순번(늦게 온 이벤트 버리기) */
+  seq: number;
+};
+export const IDLE_SETUP: SetupState = { phase: "idle", step: "", message: "", failed: false, cancelled: false, detail: null, url: null, need_code: false, code_wrong: false, started: 0, job: "", seq: 0 };
+/** 엔진이 받는 로그인 코드인지(install::code_ok 와 같은 기준) */
+export const codeOk = (c: string) => { const t = c.trim(); return !!t && t.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(t); };
 export type Node = { name: string; rel: string; dir: boolean; depth: number };
 export type GitChange = { kind: "added" | "modified" | "deleted" | "renamed" | "untracked"; path: string };
 export type Commit = {
@@ -76,19 +131,28 @@ export type Changes = { added: string[]; modified: string[]; removed: string[] }
 export type Prefs = {
   /** 사용량을 15분마다 저절로 새로 받기(기본 켬) */
   usage_auto?: boolean;
+  /** 창을 닫을 때: 일하는 중일 때만 남기(기본)·늘 남기·바로 끝내기(#155) */
+  close_mode?: "auto" | "tray" | "quit";
+  /** 일하는 동안 잠들지 않기(기본 켬, #155) */
+  keep_awake?: boolean;
   theme?: "system" | "light" | "dark";
   service?: ServiceId;
   model?: string | null;
   effort?: string;
   tabs?: string[];
   extensions?: boolean;
+  /** 질문 단계 웹 검색(#127), 기본 켬 */
+  web?: boolean;
   files_open?: boolean;
+  /** 확인 방식(이슈 149): 꼼꼼히(계획을 확인받음, 기본) · 믿고 맡기기(바로 바꿈) */
+  confirm?: "careful" | "trust";
   /** 답이 끝나면 컴퓨터 알림(기본 켬, #122) */
   notify_done?: boolean;
   /** 변경 확인이 필요하면 컴퓨터 알림(기본 켬, #122) */
   notify_ask?: boolean;
 };
-export type Note = { text: string; at: string; by: "ai" | "me" };
+/** 기억 하나. folder 가 있으면 그 폴더에서만 쓰는 기억(이슈 137) */
+export type Note = { text: string; at: string; by: "ai" | "me"; folder?: string };
 export type MemoryView = { on: boolean; items: Note[]; notice: string };
 export type Window = { name: string; used: number; resets_at: number | null };
 export type Limits = { service: string; at: number; windows: Window[] };
@@ -106,6 +170,9 @@ export type ExtItem = {
 };
 export type Candidate = { rel: string; size: number; secret: boolean; why: "name" | "content" | null };
 export type Candidates = { files: Candidate[]; cut: boolean; partial: boolean };
+/** 이 폴더 지침(이슈 137) */
+export type FolderGuide = { guide: string; keep: string[]; refs: string[]; own_memory: boolean; readonly?: boolean };
+export type FolderView = { folder: string; folder_name: string; guide: FolderGuide; preview: string; missing: string[] };
 export type Update = { version: string; url: string };
 export type SendInput = {
   id: string;
@@ -117,6 +184,10 @@ export type SendInput = {
   files: string[];
   guide?: string;
   readonly?: boolean;
+  /** 이 자리의 내 요청부터 새 판으로 다시 보낸다(#129) */
+  rewind?: number;
+  /** 그 자리에 있어야 할 요청 글. 다르면 엔진이 거절한다(낡은 자리로 엉뚱한 요청을 밀지 않게) */
+  rewind_body?: string;
 };
 
 export const api = {
@@ -132,10 +203,19 @@ export const api = {
   saveDraft: (id: string, draft: string) => invoke<void>("save_draft", { id, draft }),
   send: (input: SendInput) => invoke<void>("send", { input }),
   stop: (id: string) => invoke<void>("stop", { id }),
-  confirm: (id: string, yes: boolean) => invoke<boolean>("confirm", { id, yes }),
+  switchVersion: (id: string, index: number, k: number) => invoke<void>("switch_version", { id, index, k }),
+  search: (query: string) => invoke<Hit[]>("search", { query }),
+  /** delete: 계획에 적힌 지울 파일까지 허락하는지(이슈 140) */
+  confirm: (id: string, yes: boolean, del = false, run = false) => invoke<boolean>("confirm", { id, yes, delete: del, run }),
   revertPreview: (id: string) => invoke<Changes>("revert_preview", { id }),
   revert: (id: string, only: string[] | null) => invoke<string>("revert", { id, only }),
   readiness: (service: ServiceId) => invoke<Readiness>("readiness", { service }),
+  setupState: (service: ServiceId) => invoke<SetupState>("setup_state", { service }),
+  installService: (service: ServiceId) => invoke<void>("install_service", { service }),
+  installCancel: (service: ServiceId) => invoke<void>("install_cancel", { service }),
+  loginStart: (service: ServiceId) => invoke<void>("login_start", { service }),
+  loginCode: (service: ServiceId, code: string) => invoke<void>("login_code", { service, code }),
+  loginCancel: (service: ServiceId) => invoke<void>("login_cancel", { service }),
   models: (service: ServiceId) => invoke<Choice[]>("models", { service }),
   services: () => invoke<ServiceInfo[]>("services"),
   efforts: () => invoke<string[]>("efforts"),
@@ -175,6 +255,9 @@ export const api = {
   extCheckup: (folder: string | null) => invoke<string>("ext_checkup", { folder }),
   extAdvise: () => invoke<string>("ext_advise"),
   shareList: (id: string) => invoke<Candidates>("share_list", { id }),
+  folderGuide: (id: string) => invoke<FolderView>("folder_guide_get", { id }),
+  setFolderGuide: (id: string, guide: FolderGuide) => invoke<FolderView>("folder_guide_set", { id, guide }),
+  folderGuidePreview: (id: string, guide: FolderGuide) => invoke<string>("folder_guide_preview", { id, guide }),
   shareZip: (id: string, rels: string[]) => invoke<string | null>("share_zip", { id, rels }),
   updateCheck: () => invoke<Update | null>("update_check"),
 };

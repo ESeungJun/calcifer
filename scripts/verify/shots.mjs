@@ -1,5 +1,5 @@
-// 맥북 화면을 쓰지 않고 Moru 화면을 찍는다(#125).
-// Moru 화면 코드를 맥 앱 창과 같은 엔진(WebKit)으로 화면 밖에서 그리고, Tauri 명령은 scenes.mjs 의 자료로 답한다.
+// 맥북 화면을 쓰지 않고 Calcifer 화면을 찍는다(#125).
+// Calcifer 화면 코드를 맥 앱 창과 같은 엔진(WebKit)으로 화면 밖에서 그리고, Tauri 명령은 scenes.mjs 의 자료로 답한다.
 // 웹 지원을 더하는 것이 아니라 확인용 그리기만 한다. OS 창(알림·저장 창)과 엔진 동작은 여기서 보지 않는다.
 //   pnpm shots [장면 이름 일부] [--out 폴더]   기본 폴더: .work/shots/<날짜-시각>
 import { createServer } from "vite";
@@ -45,6 +45,7 @@ function fakeTauri({ data, defaults }) {
       if (cmd === "list") return data.list;
       if (cmd === "conversation") return data.conversations[args.id] ?? Promise.reject("대화를 찾지 못했어요.");
       if (cmd === "prefs") return data.prefs;
+      if (cmd === "search") return data.search;
       if (cmd in defaults) return defaults[cmd];
       if (!/^(set_|save_|memory_|link_|ext_)/.test(cmd)) unknown.push(cmd);
       return null;
@@ -66,7 +67,7 @@ try {
         deviceScaleFactor: 2,
         colorScheme: scene.prefs?.theme === "dark" ? "dark" : "light",
       });
-      await page.addInitScript(fakeTauri, { data: dataFor(scene), defaults });
+      await page.addInitScript(fakeTauri, { data: dataFor(scene), defaults: { ...defaults, ...(scene.mocks ?? {}) } });
       await page.goto(url);
       await page.waitForFunction(() => document.querySelector("main, .app, #app > *"));
       await page.waitForTimeout(400);

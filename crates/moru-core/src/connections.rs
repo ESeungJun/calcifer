@@ -1,7 +1,7 @@
 //! 도구 연결(MCP) 목록(#44). 1.x `connections.py` 를 옮긴 것. 화면을 모른다(설계서 S1, 「도구 연결(MCP)」).
 //!
 //! - [`parse`]: 사이트에서 복사한 글(설정 JSON, `claude mcp add …`, `npx …`, 주소)을 연결로 바꾼다.
-//! - [`Book`]: Moru 전용 `connections.json` 에 저장한다(사용자의 Claude Code 설정은 고치지 않는다).
+//! - [`Book`]: Calcifer 전용 `connections.json` 에 저장한다(사용자의 Claude Code 설정은 고치지 않는다).
 //!   파일 모양은 1.x 와 같아서 2.0 이 1.x 기록을 그대로 읽는다.
 //! - [`from_claude`]: Claude Code 에 이미 있는 연결을 읽기만 한다.
 //! - [`for_claude`]·[`for_codex`]: 켜진 연결을 AI 호출 인자로. 열쇠는 명령줄이 아니라 환경 변수로만 넘긴다.
@@ -33,7 +33,7 @@ static PART: LazyLock<Regex> = LazyLock::new(|| {
 /// 프로그램이 켜지는 방식이나 AI 서비스 자체를 바꾸는 환경 변수: 붙여 넣은 설정으로는 받지 않는다(보안 리뷰 #44).
 pub static RISKY_ENV: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)^(?:PATH|HOME|SHELL|ENV|BASH_ENV|ZDOTDIR|TMPDIR|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|JAVA_TOOL_OPTIONS|DYLD_.*|LD_.*|.*_PROXY|.*_BASE_URL|.*_API_BASE|SSL_CERT_.*|REQUESTS_CA_BUNDLE|CODEX_.*|CLAUDE_.*|ANTHROPIC_.*|OPENAI_.*|MORU_.*)$",
+        r"(?i)^(?:PATH|HOME|SHELL|ENV|BASH_ENV|ZDOTDIR|TMPDIR|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|JAVA_TOOL_OPTIONS|DYLD_.*|LD_.*|.*_PROXY|.*_BASE_URL|.*_API_BASE|SSL_CERT_.*|REQUESTS_CA_BUNDLE|CODEX_.*|CLAUDE_.*|ANTHROPIC_.*|OPENAI_.*|MORU_.*|CALCIFER_.*)$",
     )
     .expect("위험한 환경 변수 규칙")
 });
@@ -1073,7 +1073,7 @@ impl Book {
         self.items.iter().filter(|c| c.enabled).collect()
     }
 
-    /// Claude Code 에 있는 연결 중 아직 Moru 에 없는 것(가져오기 단추에 보일 것).
+    /// Claude Code 에 있는 연결 중 아직 Calcifer 에 없는 것(가져오기 단추에 보일 것).
     pub fn not_yet(&self, found: Vec<Connection>) -> Vec<Connection> {
         let names = self.names();
         found
@@ -1609,7 +1609,7 @@ mod tests {
             before
         );
         assert!(from_claude(Some(&dir.join("없음")), None).is_empty());
-        // 이미 Moru 에 있는 이름은 가져오기 목록에서 빠져요
+        // 이미 Calcifer 에 있는 이름은 가져오기 목록에서 빠져요
         let mut book = Book::open(dir.join("connections.json"));
         book.put(found[0].clone());
         assert_eq!(book.not_yet(found).len(), 1);

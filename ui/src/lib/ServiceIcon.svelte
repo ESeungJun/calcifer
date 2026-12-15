@@ -7,7 +7,7 @@
 </script>
 
 <script lang="ts">
-  // AI 답 옆 아바타: 그 차례에 쓴 서비스의 아이콘(#103 작업 중 요청). Moru 로고는 쓰지 않는다.
+  // AI 답 옆 아바타: 그 차례에 쓴 서비스의 아이콘(#103 작업 중 요청). Calcifer 로고는 쓰지 않는다.
   let { kind, size = 26 }: { kind: "claude" | "codex"; size?: number } = $props();
   const rays = [0, 33, 61, 94, 122, 151, 183, 212, 241, 272, 300, 331];
 </script>

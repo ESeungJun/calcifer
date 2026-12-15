@@ -2,8 +2,8 @@
 # 맥 릴리스 빌드(#39, 2.0 #108): Tauri 빌드 → Developer ID 서명(강화 런타임·타임스탬프) → 앱 공증·staple → dmg 서명·공증·staple.
 #
 # 쓰는 법: mac.sh [build|sign]  (없으면 둘 다)
-#   build  서명 없이 dist/Moru.app 까지. 서명 비밀값이 필요 없다
-#   sign   dist/Moru.app 을 서명·공증하고 dmg 를 만든다
+#   build  서명 없이 dist/Calcifer.app 까지. 서명 비밀값이 필요 없다
+#   sign   dist/Calcifer.app 을 서명·공증하고 dmg 를 만든다
 #   CI 는 두 단계로 나눠 부른다: 빌드 중에는 npm·cargo 의존성 코드(build.rs 등)가 돌므로
 #   서명 인증서·공증 키를 그 환경에 두지 않는다(#108 보안 리뷰).
 #
@@ -15,7 +15,7 @@
 #     NOTARY_ISSUER   발급자 ID
 #   ARCH_NAME       dmg 이름에 붙일 이름(apple-silicon / intel). 없으면 이 맥의 칩으로 정한다
 #
-# 결과: dist/Moru.app, dist/Moru-mac-<ARCH_NAME>.dmg
+# 결과: dist/Calcifer.app, dist/Calcifer-mac-<ARCH_NAME>.dmg
 # 파일 이름에 버전을 넣지 않는다: README 의 releases/latest/download/<파일> 링크와 1.x 의 새 버전 알림이
 # 이름 끝(-mac-apple-silicon.dmg 등)만 보고 찾는다(#56).
 # 서명은 Tauri 에 맡기지 않고 여기서 한다: 1.x 와 같은 순서로 dmg 까지 공증하고, 로컬과 CI 가 같은 길을 쓴다.
@@ -28,14 +28,14 @@ if [ -z "${ARCH_NAME:-}" ]; then
   [ "$(uname -m)" = arm64 ] && ARCH_NAME=apple-silicon || ARCH_NAME=intel
 fi
 ENT=packaging/entitlements.plist
-APP=dist/Moru.app
-DMG="dist/Moru-mac-$ARCH_NAME.dmg"
+APP=dist/Calcifer.app
+DMG="dist/Calcifer-mac-$ARCH_NAME.dmg"
 
 if [ "$MODE" != sign ]; then
-  echo "== 빌드 Moru $VERSION ($ARCH_NAME)"
+  echo "== 빌드 Calcifer $VERSION ($ARCH_NAME)"
   rm -rf dist && mkdir -p dist
   pnpm tauri build --bundles app --no-sign --ci -- --locked
-  cp -R target/release/bundle/macos/Moru.app "$APP"
+  cp -R target/release/bundle/macos/Calcifer.app "$APP"
 fi
 [ "$MODE" = build ] && { echo "빌드 끝: $APP"; exit 0; }
 
@@ -69,9 +69,9 @@ notarize() {  # $1: 올릴 파일(zip·dmg)
 if [ "${SKIP_NOTARIZE:-}" != 1 ]; then
   : "${NOTARY_KEY:?NOTARY_KEY 가 없어요(공증 없이 하려면 SKIP_NOTARIZE=1)}" "${NOTARY_KEY_ID:?}" "${NOTARY_ISSUER:?}"
   echo "== 앱 공증"
-  ditto -c -k --keepParent "$APP" dist/Moru-notarize.zip
-  notarize dist/Moru-notarize.zip
-  rm -f dist/Moru-notarize.zip
+  ditto -c -k --keepParent "$APP" dist/Calcifer-notarize.zip
+  notarize dist/Calcifer-notarize.zip
+  rm -f dist/Calcifer-notarize.zip
   xcrun stapler staple "$APP"
 fi
 
@@ -79,7 +79,7 @@ echo "== dmg"
 stage=$(mktemp -d "${RUNNER_TEMP:-dist}/dmg.XXXXXX")
 cp -R "$APP" "$stage/"
 ln -s /Applications "$stage/Applications"
-hdiutil create -volname "Moru $VERSION" -srcfolder "$stage" -ov -format UDZO "$DMG" >/dev/null
+hdiutil create -volname "Calcifer $VERSION" -srcfolder "$stage" -ov -format UDZO "$DMG" >/dev/null
 rm -rf "$stage"
 codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
 if [ "${SKIP_NOTARIZE:-}" != 1 ]; then

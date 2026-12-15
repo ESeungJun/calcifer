@@ -2,30 +2,39 @@
   "list": [
     {
       "id": "9126c51154a8452489d9a76a854cba99",
-      "folder": "/Users/me/Documents/Moru/메뉴 폴더",
+      "folder": "/Users/me/Documents/Calcifer/메뉴 폴더",
       "folder_name": "메뉴 폴더",
       "title": "가격표 정리",
-      "status": "idle"
+      "status": "idle",
+      "meta": "Claude Code, 기본 모델, 자동",
+      "updated": 0,
+      "live": null
     },
     {
       "id": "679dd9ae81024db28b7bbed90a929e38",
-      "folder": "/Users/me/Documents/Moru/빈 폴더",
+      "folder": "/Users/me/Documents/Calcifer/빈 폴더",
       "folder_name": "빈 폴더",
       "title": "카페 소개 페이지 만들어 줘",
-      "status": "idle"
+      "status": "idle",
+      "meta": "Claude Code, 기본 모델, 자동",
+      "updated": 0,
+      "live": null
     },
     {
       "id": "a664203dd1174e6c846b8f2a07b9429d",
-      "folder": "/Users/me/Documents/Moru/가게 홈페이지",
+      "folder": "/Users/me/Documents/Calcifer/가게 홈페이지",
       "folder_name": "가게 홈페이지",
       "title": "가게 소개 문구를 알려 줘",
-      "status": "idle"
+      "status": "idle",
+      "meta": "Claude Code, 기본 모델, 자동",
+      "updated": 0,
+      "live": null
     }
   ],
   "conversations": {
     "9126c51154a8452489d9a76a854cba99": {
       "id": "9126c51154a8452489d9a76a854cba99",
-      "folder": "/Users/me/Documents/Moru/메뉴 폴더",
+      "folder": "/Users/me/Documents/Calcifer/메뉴 폴더",
       "folder_name": "메뉴 폴더",
       "folder_ok": true,
       "title": "가격표 정리",
@@ -59,7 +68,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/메뉴 폴더"
+                "detail": "/Users/me/Documents/Calcifer/메뉴 폴더"
               }
             ],
             "denied": [],
@@ -120,7 +129,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/메뉴 폴더"
+                "detail": "/Users/me/Documents/Calcifer/메뉴 폴더"
               }
             ],
             "denied": [],
@@ -157,7 +166,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/메뉴 폴더"
+                "detail": "/Users/me/Documents/Calcifer/메뉴 폴더"
               }
             ],
             "denied": [],
@@ -235,7 +244,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/메뉴 폴더"
+                "detail": "/Users/me/Documents/Calcifer/메뉴 폴더"
               }
             ],
             "denied": [],
@@ -265,7 +274,7 @@
           "meta": "",
           "files": [
             {
-              "path": "/Users/me/Documents/Moru/메뉴 폴더/index.html",
+              "path": "/Users/me/Documents/Calcifer/메뉴 폴더/index.html",
               "name": "index.html",
               "image": false,
               "page": true
@@ -312,7 +321,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/메뉴 폴더"
+                "detail": "/Users/me/Documents/Calcifer/메뉴 폴더"
               }
             ],
             "denied": [],
@@ -373,7 +382,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/메뉴 폴더"
+                "detail": "/Users/me/Documents/Calcifer/메뉴 폴더"
               }
             ],
             "denied": [],
@@ -429,7 +438,7 @@
     },
     "679dd9ae81024db28b7bbed90a929e38": {
       "id": "679dd9ae81024db28b7bbed90a929e38",
-      "folder": "/Users/me/Documents/Moru/빈 폴더",
+      "folder": "/Users/me/Documents/Calcifer/빈 폴더",
       "folder_name": "빈 폴더",
       "folder_ok": true,
       "title": "카페 소개 페이지 만들어 줘",
@@ -463,7 +472,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/빈 폴더"
+                "detail": "/Users/me/Documents/Calcifer/빈 폴더"
               }
             ],
             "denied": [],
@@ -524,7 +533,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/빈 폴더"
+                "detail": "/Users/me/Documents/Calcifer/빈 폴더"
               }
             ],
             "denied": [],
@@ -561,7 +570,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/빈 폴더"
+                "detail": "/Users/me/Documents/Calcifer/빈 폴더"
               }
             ],
             "denied": [],
@@ -635,7 +644,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/빈 폴더"
+                "detail": "/Users/me/Documents/Calcifer/빈 폴더"
               }
             ],
             "denied": [],
@@ -665,7 +674,7 @@
           "meta": "",
           "files": [
             {
-              "path": "/Users/me/Documents/Moru/빈 폴더/index.html",
+              "path": "/Users/me/Documents/Calcifer/빈 폴더/index.html",
               "name": "index.html",
               "image": false,
               "page": true
@@ -708,7 +717,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/빈 폴더"
+                "detail": "/Users/me/Documents/Calcifer/빈 폴더"
               }
             ],
             "denied": [],
@@ -806,7 +815,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/빈 폴더"
+                "detail": "/Users/me/Documents/Calcifer/빈 폴더"
               }
             ],
             "denied": [],
@@ -882,7 +891,7 @@
     },
     "a664203dd1174e6c846b8f2a07b9429d": {
       "id": "a664203dd1174e6c846b8f2a07b9429d",
-      "folder": "/Users/me/Documents/Moru/가게 홈페이지",
+      "folder": "/Users/me/Documents/Calcifer/가게 홈페이지",
       "folder_name": "가게 홈페이지",
       "folder_ok": true,
       "title": "가게 소개 문구를 알려 줘",
@@ -916,7 +925,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/가게 홈페이지"
+                "detail": "/Users/me/Documents/Calcifer/가게 홈페이지"
               }
             ],
             "denied": [],
@@ -965,7 +974,7 @@
             "items": [
               {
                 "kind": "읽기",
-                "detail": "/Users/me/Documents/Moru/가게 홈페이지"
+                "detail": "/Users/me/Documents/Calcifer/가게 홈페이지"
               }
             ],
             "denied": [],

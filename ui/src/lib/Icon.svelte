@@ -17,6 +17,7 @@
     edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
     check: "M5 12.5l4.5 4.5L19 7.5",
     warn: "M12 3l10 18H2zM12 10v5M12 18v.5",
+    guide: "M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h10M9 8h5",
     folder: "M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
     keyboard: "M2 6h20v12H2zM6 10h0M10 10h0M14 10h0M18 10h0M7 14h10",
     globe: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM2 12h20M12 2c3 3 4 6.5 4 10s-1 7-4 10c-3-3-4-6.5-4-10s1-7 4-10z",
@@ -24,6 +25,8 @@
     bot: "M5 8h14v11H5zM12 4v4M9 13v1M15 13v1M2 12v3M22 12v3",
     brush: "M18 3l3 3-9.5 9.5-3-3zM8.5 12.5C5 12.5 4 15 4 17c0 1.5-1 2.5-2 3 3.5 1 8 0 8-4z",
     panel: "M3 4h18v16H3zM15 4v16",
+    window: "M3 4h18v16H3zM3 8h18M6 6h0M9 6h0",
+    moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
     key: "M14 10a4 4 0 1 0-1.2 2.8L20 20M17 17l2-2M15 15l2-2",
     download: "M12 4v12M7 11l5 5 5-5M5 20h14",
     files: "M8 3h7l5 5v10a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3v5h5M4 7v13a1 1 0 0 0 1 1h10",
@@ -32,18 +35,22 @@
     branch: "M6 3v12M6 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18 8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM18 8.5c0 5-6 4-11.5 8.5",
     up: "M12 19V5M6 11l6-6 6 6",
     down: "M12 5v14M6 13l6 6 6-6",
+    send: "M12 19V6M6.5 11.5 12 6l5.5 5.5",
+    stop: "M8.5 7.5h7a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z",
   } as const;
   export type IconName = keyof typeof PATHS;
 </script>
 
 <script lang="ts">
-  let { name, size = 16 }: { name: IconName; size?: number } = $props();
+  // filled: 속을 채운 아이콘(중지 네모처럼 작게 써도 또렷해야 할 때)
+  let { name, size = 16, filled = false }: { name: IconName; size?: number; filled?: boolean } = $props();
 </script>
 
-<svg class="i" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+<svg class="i" class:filled width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
   <path d={PATHS[name]} />
 </svg>
 
 <style>
   .i { flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .i.filled { fill: currentColor; }
 </style>

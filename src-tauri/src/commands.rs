@@ -2,7 +2,7 @@
 //! 경로를 받는 명령은 그 대화 폴더·첨부 보관 폴더 안인지 엔진 함수로 확인한다(신뢰 경계).
 
 use moru_core::engine::{self, Readiness, ServiceId};
-use moru_core::run::{Ask, Event, Live, Moru, Sink, Status};
+use moru_core::run::{Ask, Calcifer, Event, Live, MINE, Sink, Status};
 use moru_core::{files, gitview, view};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
-pub type Core = Arc<Moru>;
+pub type Core = Arc<Calcifer>;
 
 /// 엔진 알림을 화면 이벤트("run")로.
 pub struct AppSink(pub AppHandle);
@@ -30,7 +30,9 @@ impl Sink for AppSink {
                 });
             }
             kind => {
+                // 목록이 바뀔 때 일하는 대화 수도 바뀐다(시작·끝): 메뉴 막대·잠자기 맞추기(#155)
                 if kind == "list" {
+                    crate::keep::refresh(&self.0);
                     let app = self.0.clone();
                     tauri::async_runtime::spawn(async move { crate::notify::refresh_badge(&app) });
                 }
@@ -47,6 +49,31 @@ pub struct Row {
     folder_name: String,
     title: String,
     status: Status,
+    /// 마지막 내 요청의 서비스·모델·수준("Claude Code, 기본 모델, 자동"). 요청이 없으면 빈 글자
+    meta: String,
+    /// 마지막으로 요청을 보내거나 답이 끝난 시각(유닉스 초, 모르면 0)
+    updated: u64,
+    /// 도는 중이면 지금 단계(#118 목록 줄 둘째 줄)
+    live: Option<RowLive>,
+}
+
+#[derive(Serialize)]
+pub struct RowLive {
+    stage: String,
+    step: usize,
+    steps: usize,
+    started: u64,
+}
+
+/// 마지막 내 말풍선의 서비스·모델·수준. 목록은 진행 알림마다 다시 읽으므로
+/// 답을 그리지(view::view) 않고 말풍선 제목만 본다.
+fn last_meta(s: &moru_core::store::Session) -> String {
+    s.messages
+        .iter()
+        .rev()
+        .find(|m| m.title.starts_with(MINE) && m.title.contains('·'))
+        .map(|m| view::mine_meta(&m.title))
+        .unwrap_or_default()
 }
 
 fn folder_name(f: &str) -> String {
@@ -63,7 +90,7 @@ pub fn list(core: State<Core>) -> Vec<Row> {
 }
 
 /// list 명령 본문. 화면 밖 캡처용 장면 만들기(scene.rs)도 같은 함수를 쓴다.
-pub(crate) fn rows(core: &Moru) -> Vec<Row> {
+pub(crate) fn rows(core: &Calcifer) -> Vec<Row> {
     let st = core.store.lock().unwrap();
     st.sessions
         .iter()
@@ -73,6 +100,14 @@ pub(crate) fn rows(core: &Moru) -> Vec<Row> {
             folder_name: folder_name(&s.folder),
             title: s.title.clone(),
             status: core.status_of(s),
+            meta: last_meta(s),
+            updated: s.updated(),
+            live: core.live(&s.id).map(|l| RowLive {
+                stage: l.stage,
+                step: l.step,
+                steps: l.steps,
+                started: l.started,
+            }),
         })
         .collect()
 }
@@ -98,12 +133,23 @@ pub fn conversation(core: State<Core>, id: String) -> Result<Conversation, Strin
 }
 
 /// conversation 명령 본문(scene.rs 도 씀).
-pub(crate) fn chat(core: &Moru, id: &str) -> Result<Conversation, String> {
+pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
     let (s, live) = {
         let st = core.store.lock().unwrap();
         let s = st.get(id).cloned().ok_or("대화를 찾지 못했어요.")?;
         (s, core.live(id))
     };
+    let mut messages: Vec<view::View> = s
+        .messages
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let mut v = view::view(m);
+            v.index = i;
+            v
+        })
+        .collect();
+    view::mark_reads(&mut messages, live.is_some());
     Ok(Conversation {
         id: s.id.clone(),
         folder_ok: Path::new(&s.folder).is_dir(),
@@ -112,7 +158,7 @@ pub(crate) fn chat(core: &Moru, id: &str) -> Result<Conversation, String> {
         title: s.title.clone(),
         draft: s.draft.clone(),
         attaching: s.attaching(),
-        messages: s.messages.iter().map(view::view).collect(),
+        messages,
         live,
         can_revert: core.last_change(id).is_some(),
         marks: s.marks(),
@@ -140,7 +186,7 @@ pub async fn pick_folder(app: AppHandle) -> Option<String> {
         .map(|p| p.display().to_string())
 }
 
-/// 문서/Moru/<이름> 에 새 폴더를 만든다. 같은 이름이 있으면 뒤에 번호.
+/// 문서/Calcifer/<이름> 에 새 폴더를 만든다. 같은 이름이 있으면 뒤에 번호.
 #[tauri::command]
 pub fn make_folder(name: String) -> Result<String, String> {
     let home = std::env::home_dir().ok_or("홈 폴더를 찾지 못했어요.")?;
@@ -159,7 +205,7 @@ pub fn make_folder(name: String) -> Result<String, String> {
     } else {
         clean
     };
-    let root = home.join("Documents").join("Moru");
+    let root = home.join("Documents").join("Calcifer");
     let mut target = root.join(&clean);
     let mut n = 2;
     while target.exists() {
@@ -204,26 +250,33 @@ pub struct SendInput {
     guide: String,
     #[serde(default)]
     readonly: bool,
+    /// 이 자리의 내 요청부터 새 판으로 다시 보낸다(다시 보내기·고쳐 보내기, #129)
+    #[serde(default)]
+    rewind: Option<usize>,
+    /// 다시 보낼 자리에 있어야 할 요청 글(다르면 엔진이 거절)
+    #[serde(default)]
+    rewind_body: Option<String>,
 }
 
+/// 첨부 보관(오피스 파일의 글 사본 만들기 포함)이 시간이 걸릴 수 있어 화면 스레드 밖에서 돈다(async, 이슈 139)
 #[tauri::command]
-pub fn send(
-    core: State<Core>,
-    memory: State<crate::extras::Memory>,
+pub async fn send(
+    core: State<'_, Core>,
+    memory: State<'_, crate::extras::Memory>,
     input: SendInput,
 ) -> Result<(), String> {
     let text = input.text.trim().to_string();
     if text.is_empty() {
         return Err("보낼 글을 적어 주세요.".into());
     }
-    let extensions = core
-        .prefs
-        .lock()
-        .unwrap()
-        .data
-        .get("extensions")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    // 켜고 끄는 설정(기본 켬): 스킬·에이전트, 질문 단계 웹 검색(#127)
+    // 확인 방식(이슈 149): 기본은 꼼꼼히(계획을 확인받음)
+    let (extensions, web, trust) = {
+        let p = core.prefs.lock().unwrap();
+        let on = |k: &str| p.data.get(k).and_then(Value::as_bool).unwrap_or(true);
+        let trust = p.data.get("confirm").and_then(Value::as_str) == Some("trust");
+        (on("extensions"), on("web"), trust)
+    };
     let kept = crate::extras::keep_files(&core, &input.files)?;
     let ask = Ask {
         id: input.id,
@@ -238,13 +291,34 @@ pub fn send(
         guide: input.guide,
         readonly: input.readonly,
         taste: String::new(),
+        folder_note: String::new(),
+        locked: false,
+        trust,
         remember: false,
         read_links: Default::default(),
         write_links: Default::default(),
         extensions,
+        web,
+        commands: vec![],
+        rewind: input.rewind.map(|index| moru_core::run::Rewind {
+            index,
+            body: input.rewind_body.clone(),
+        }),
     };
     let (ask, remember, after) = crate::extras::prepare(&core, &memory, ask);
     core.submit(ask, remember, after)
+}
+
+#[tauri::command]
+pub fn switch_version(core: State<Core>, id: String, index: usize, k: usize) -> Result<(), String> {
+    core.switch_version(&id, index, k)
+}
+
+/// 대화 내용 검색(#120 P1-7). 대화마다 처음 맞은 자리와 미리보기.
+#[tauri::command]
+pub fn search(core: State<Core>, query: String) -> Vec<moru_core::search::Hit> {
+    let st = core.store.lock().unwrap();
+    moru_core::search::search(&st.sessions, &query)
 }
 
 #[tauri::command]
@@ -253,8 +327,14 @@ pub fn stop(core: State<Core>, id: String) {
 }
 
 #[tauri::command]
-pub fn confirm(core: State<Core>, id: String, yes: bool) -> bool {
-    core.confirm(&id, yes)
+pub fn confirm(
+    core: State<Core>,
+    id: String,
+    yes: bool,
+    delete: Option<bool>,
+    run: Option<bool>,
+) -> bool {
+    core.confirm(&id, yes, delete.unwrap_or(false), run.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -335,21 +415,53 @@ pub fn efforts() -> Vec<&'static str> {
     engine::EFFORTS.iter().map(|(n, _)| *n).collect()
 }
 
+/// 화면이 읽고 쓰는 설정 칸. 쓰기는 이 목록에 있는 칸만 받아서, 저장한 칸은 늘 다시 읽힌다(코드 리뷰: 읽기 목록 빠짐)
+const PREF_KEYS: &[&str] = &[
+    "theme",
+    "service",
+    "model",
+    "effort",
+    "tabs",
+    "extensions",
+    "files_open",
+    "usage_auto",
+    "web",
+    "confirm",
+    "close_mode",
+    "keep_awake",
+    "notify_done",
+    "notify_ask",
+];
+
+/// 설정 한 칸의 값이 맞는 꼴인지
+fn pref_ok(key: &str, value: &Value) -> bool {
+    match key {
+        "theme" => value
+            .as_str()
+            .is_some_and(|v| matches!(v, "system" | "light" | "dark")),
+        "service" | "model" | "effort" => value.is_string() || value.is_null(),
+        "tabs" => value
+            .as_array()
+            .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
+        "extensions" | "files_open" | "usage_auto" | "web" | "keep_awake" | "notify_done"
+        | "notify_ask" => value.is_boolean(),
+        "close_mode" => value
+            .as_str()
+            .is_some_and(|v| matches!(v, "auto" | "tray" | "quit")),
+        "confirm" => value
+            .as_str()
+            .is_some_and(|v| matches!(v, "careful" | "trust")),
+        _ => false,
+    }
+}
+
 /// 화면 설정 읽기(테마·고른 서비스·열린 탭 등 작은 값).
 #[tauri::command]
 pub fn prefs(core: State<Core>) -> Value {
     let p = core.prefs.lock().unwrap();
     let mut out = json!({});
-    for k in [
-        "theme",
-        "service",
-        "model",
-        "effort",
-        "tabs",
-        "extensions",
-        "files_open",
-    ] {
-        if let Some(v) = p.data.get(k) {
+    for k in PREF_KEYS {
+        if let Some(v) = p.data.get(*k) {
             out[k] = v.clone();
         }
     }
@@ -358,26 +470,25 @@ pub fn prefs(core: State<Core>) -> Value {
 
 /// 화면 설정 한 칸 쓰기. 정해진 칸만 받는다.
 #[tauri::command]
-pub fn set_pref(core: State<Core>, key: String, value: Value) -> Result<(), String> {
-    let ok = match key.as_str() {
-        "theme" => value
-            .as_str()
-            .is_some_and(|v| matches!(v, "system" | "light" | "dark")),
-        "service" | "model" | "effort" => value.is_string() || value.is_null(),
-        "tabs" => value
-            .as_array()
-            .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
-        "extensions" | "files_open" | "usage_auto" | "notify_done" | "notify_ask" => {
-            value.is_boolean()
-        }
-        _ => false,
-    };
+pub fn set_pref(
+    app: tauri::AppHandle,
+    core: State<Core>,
+    key: String,
+    value: Value,
+) -> Result<(), String> {
+    let ok = PREF_KEYS.contains(&key.as_str()) && pref_ok(&key, &value);
     if !ok {
         return Err("저장할 수 없는 설정이에요.".into());
     }
     let mut p = core.prefs.lock().unwrap();
+    let awake = key == "keep_awake";
     p.data.insert(key, value);
-    if p.save() {
+    let saved = p.save();
+    drop(p);
+    if awake {
+        crate::keep::refresh(&app);
+    }
+    if saved {
         Ok(())
     } else {
         Err("설정을 저장하지 못했어요.".into())
@@ -522,7 +633,9 @@ pub async fn export(
             } else {
                 m.title.clone()
             };
-            out.push_str(&format!("\n## {head}\n\n{}\n", m.body));
+            // 답은 화면에 보이는 글(보기 목록 표식을 뗀 것)로 내보낸다
+            let body = if v.kind == "answer" { &v.body } else { &m.body };
+            out.push_str(&format!("\n## {head}\n\n{body}\n"));
             for f in &m.files {
                 out.push_str(&format!("\n- 첨부: {f}\n"));
             }
@@ -579,4 +692,30 @@ pub fn set_attaching(core: State<Core>, id: String, files: Vec<String>) {
         s.set_attaching(&files);
     }
     let _ = st.save();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_saved_pref_is_read_back() {
+        // 쓰기가 받는 칸은 모두 읽기 목록에 있어야 다시 켜도 화면과 실제가 같다
+        let samples = [
+            json!("dark"),
+            json!(true),
+            json!("trust"),
+            json!("auto"),
+            json!(["a"]),
+            json!(null),
+        ];
+        for k in PREF_KEYS {
+            assert!(
+                samples.iter().any(|v| pref_ok(k, v)),
+                "{k} 에 맞는 값이 없어요"
+            );
+        }
+        assert!(PREF_KEYS.contains(&"confirm") && PREF_KEYS.contains(&"usage_auto"));
+        assert!(!pref_ok("confirm", &json!("yolo")));
+    }
 }

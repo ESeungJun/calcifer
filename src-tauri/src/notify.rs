@@ -93,13 +93,13 @@ pub fn on_focus(app: &AppHandle) {
 pub fn notify_test(app: AppHandle) -> Result<(), String> {
     if show(
         &app,
-        "Moru",
+        "Calcifer",
         "알림이 이렇게 와요. 답이 끝나거나 확인이 필요할 때 보여 드려요.",
     ) {
         Ok(())
     } else {
         Err(
-            "알림을 보내지 못했어요. 시스템 설정 › 알림에서 Moru 가 허용돼 있는지 확인해 주세요."
+            "알림을 보내지 못했어요. 시스템 설정 › 알림에서 Calcifer 가 허용돼 있는지 확인해 주세요."
                 .into(),
         )
     }

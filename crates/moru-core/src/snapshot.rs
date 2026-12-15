@@ -381,6 +381,11 @@ impl Snapshot {
             .collect())
     }
 
+    /// 사본에 든 파일 경로(되돌리기로 살릴 수 있는 것). 지우기 전에 확인하는 데 쓴다(이슈 140)
+    pub fn known(&self) -> io::Result<HashSet<String>> {
+        Ok(self.manifest()?.into_iter().map(|(k, _)| k).collect())
+    }
+
     /// 사본 때와 지금 폴더를 비교한다.
     pub fn diff(&self) -> io::Result<Changes> {
         let before = self.manifest()?;

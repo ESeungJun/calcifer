@@ -1,11 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "메인 창 권한. 필요한 것만 연다. opener 는 화면에서 부르지 않고 Rust 가 감싼다(보안 리뷰 #102)",
+  "description": "메인 창 권한. 화면이 부르는 것은 invoke(권한 불필요)와 이벤트 듣기(파일 끌어 놓기 포함)뿐이라 event 만 연다(보안 리뷰 #155 2회차). opener 는 화면에서 부르지 않고 Rust 가 감싼다(보안 리뷰 #102)",
   "windows": [
     "main"
   ],
   "permissions": [
-    "core:default"
+    "core:event:default"
   ]
 }

@@ -2,17 +2,65 @@
   // 왼쪽: 새 대화, 대화 검색, 폴더별 대화 묶음(상태 아이콘, #96), 아래쪽 설정.
   // 설정 탭을 보면 이 패널 자체가 설정 메뉴로 바뀐다(#103 작업 중 요청).
   import logo from "../assets/moru.svg";
-  import { api, errText, type Row, type Status } from "../app";
+  import { api, errText, type Hit, type Row, type Status } from "../app";
   import StatusIcon from "./StatusIcon.svelte";
   import Icon from "./Icon.svelte";
   import UsageBar from "./UsageBar.svelte";
+  import ServiceIcon, { serviceOf } from "./ServiceIcon.svelte";
+  import { rowLine } from "./rowline";
   import { SETTINGS, SETTINGS_PAGES, ui } from "./store.svelte";
 
   let query = $state("");
+  // 내용 검색(#120 P1-7): 입력이 멈추면(0.2초) 엔진에 묻는다. 제목·폴더 이름은 화면에서 바로 거른다
+  // 답이 어느 검색어 것인지 함께 둔다: 검색어를 바꾼 직후 앞 검색어 결과로 거르지 않게
+  let found = $state<{ q: string; by: Record<string, Hit> }>({ q: "", by: {} });
+  const hits = $derived(found.q === query.trim() ? found.by : {});
+  $effect(() => {
+    const q = query.trim();
+    if (!q) return;
+    let gone = false;
+    const t = setTimeout(() => {
+      api
+        .search(q)
+        .then((list) => !gone && (found = { q, by: Object.fromEntries(list.map((h) => [h.id, h])) }))
+        .catch(() => {});
+    }, 200);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  });
+  /** 미리보기에서 검색어 자리를 나눈다(굵게 보이려고). 대소문자는 가리지 않는다 */
+  function parts(text: string, q: string): { t: string; on: boolean }[] {
+    const low = text.toLowerCase();
+    const k = q.trim().toLowerCase();
+    if (!k) return [{ t: text, on: false }];
+    const out: { t: string; on: boolean }[] = [];
+    let i = 0;
+    for (let at = low.indexOf(k); at >= 0; at = low.indexOf(k, i)) {
+      if (at > i) out.push({ t: text.slice(i, at), on: false });
+      out.push({ t: text.slice(at, at + k.length), on: true });
+      i = at + k.length;
+    }
+    if (i < text.length) out.push({ t: text.slice(i), on: false });
+    return out;
+  }
+  function openHit(r: Row) {
+    const h = hits[r.id];
+    if (h) ui.focus = { id: r.id, index: h.index };
+    ui.open(r.id);
+  }
   let folded = $state<Record<string, boolean>>({});
   let menu = $state<string | null>(null);
   let editing = $state<string | null>(null);
   let editText = $state("");
+  // 둘째 줄의 지난 시간(#118). 도는 대화가 있으면 1초, 없으면 30초마다 다시 센다
+  let now = $state(Math.floor(Date.now() / 1000));
+  const ticking = $derived(ui.rows.some((r) => r.live));
+  $effect(() => {
+    const t = setInterval(() => (now = Math.floor(Date.now() / 1000)), ticking ? 1000 : 30000);
+    return () => clearInterval(t);
+  });
 
   // 묶음 머리에는 안에서 가장 급한 상태(확인 > 진행 > 실패 > 새 답)를 보인다
   const ORDER: Status[] = ["waiting", "running", "queued", "failed", "unread"];
@@ -24,7 +72,7 @@
     const q = query.trim().toLowerCase();
     const map = new Map<string, Row[]>();
     for (const r of ui.rows) {
-      if (q && !r.title.toLowerCase().includes(q) && !r.folder_name.toLowerCase().includes(q)) continue;
+      if (q && !r.title.toLowerCase().includes(q) && !r.folder_name.toLowerCase().includes(q) && !hits[r.id]) continue;
       if (!map.has(r.folder)) map.set(r.folder, []);
       map.get(r.folder)!.push(r);
     }
@@ -93,16 +141,16 @@
     {/each}
   </nav>
   <div class="side-bottom">
-    <div class="ver"><span data-testid="version">{ui.version ? `Moru ${ui.version}` : "Moru"}</span></div>
+    <div class="ver"><span data-testid="version">{ui.version ? `Calcifer ${ui.version}` : "Calcifer"}</span></div>
   </div>
 {:else}
-  <div class="brand"><img class="logo" src={logo} alt="" />Moru</div>
+  <div class="brand"><img class="logo" src={logo} alt="" />Calcifer</div>
   <button class="btn new" type="button" onclick={() => ui.newChat()}>＋ 새 대화</button>
   <input class="search" type="search" placeholder="대화 검색" bind:value={query} aria-label="대화 검색" />
   <div class="section">폴더별 대화</div>
   <nav class="chats" aria-label="대화 목록">
     {#if !groups.length}
-      <p class="empty">{query ? "찾는 대화가 없어요." : "아직 대화가 없어요. ＋ 새 대화로 시작해 보세요."}</p>
+      <p class="empty">{query ? "찾는 대화가 없어요." : "아직 대화가 없어요."}</p>
     {/if}
     {#each groups as g (g.folder)}
       <div class="group" title={g.folder}>
@@ -120,9 +168,25 @@
             {#if editing === r.id}
               <input class="edit" bind:value={editText} use:focus onblur={() => finishRename(r)} onkeydown={(e) => keyRename(e, r)} aria-label="대화 이름" />
             {:else}
-              <button class="open" type="button" onclick={() => ui.open(r.id)} ondblclick={() => startRename(r)} title={r.title}>
+              {@const line = rowLine(r, now, ui.resume[r.id])}
+              {@const hit = query.trim() ? hits[r.id] : undefined}
+              <button class="open" type="button" onclick={() => openHit(r)} ondblclick={() => startRename(r)} title={r.title}
+                aria-label={r.title} aria-describedby={hit ? `hit-${r.id}` : line ? `sub-${r.id}` : undefined}>
                 <StatusIcon status={r.status === "idle" ? "none" : r.status} />
-                <span class="t">{r.title}</span>
+                <span class="lines">
+                  <span class="t">{r.title}</span>
+                  {#if hit}
+                    <span class="hit" id="hit-{r.id}">{#each parts(hit.snippet, query) as p}{#if p.on}<b>{p.t}</b>{:else}{p.t}{/if}{/each}{#if hit.count > 1}<span class="more-hits"> (외 {hit.count - 1}곳)</span>{/if}</span>
+                  {:else if line}
+                    <span class="sub" id="sub-{r.id}" class:live={!!r.live}>
+                      <span class="state">{line.state}</span>
+                      {#if line.model}
+                        <span class="model" title={line.model}><ServiceIcon kind={serviceOf(r.meta, "Claude Code")} size={12} /><span class="mname">{line.model}</span></span>
+                      {/if}
+                      {#if line.time}<span class="time">{line.time}</span>{/if}
+                    </span>
+                  {/if}
+                </span>
               </button>
               <button class="more" type="button" aria-label="{r.title} 메뉴" onclick={(e) => { e.stopPropagation(); menu = menu === r.id ? null : r.id; }}>⋯</button>
               {#if menu === r.id}
@@ -130,6 +194,7 @@
                   <button type="button" role="menuitem" onclick={() => startRename(r)}>이름 바꾸기</button>
                   <button type="button" role="menuitem" onclick={() => { menu = null; ui.share(r.id); }}>결과 공유</button>
                   <button type="button" role="menuitem" onclick={() => exportChat(r.id)}>내보내기</button>
+                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.guiding = r.id; }}>폴더 지침</button>
                   <button type="button" role="menuitem" onclick={() => reveal(r.id)}>폴더 열기</button>
                   <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(`'${r.title}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.`, "지우기", "그만두기")) ui.remove(r.id); }}>대화 지우기</button>
                 </div>
@@ -143,7 +208,7 @@
   <div class="side-bottom">
     <UsageBar />
     <div class="ver">
-      <span data-testid="version">{ui.version ? `Moru ${ui.version}` : "Moru"}</span>
+      <span data-testid="version">{ui.version ? `Calcifer ${ui.version}` : "Calcifer"}</span>
       <button class="btn ghost gear" type="button" onclick={() => ui.openSettings()}>
         <Icon name="gear" size={14} />
         설정
@@ -176,7 +241,7 @@
   }
   .section { font-size: var(--fs-small); color: var(--text-3); padding: 0 6px 6px; }
   .chats { flex: 1; overflow-y: auto; min-height: 0; margin: 0 -4px; padding: 0 4px; }
-  .empty { color: var(--text-3); font-size: var(--fs-small); padding: 4px 6px; margin: 0; text-wrap: pretty; }
+  .empty { color: var(--text-3); font-size: var(--fs-small); padding: 4px 6px; margin: 0; text-wrap: pretty; word-break: keep-all; }
   .group { display: flex; align-items: center; }
   .fold {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 6px; border: 0; background: none;
@@ -193,10 +258,22 @@
   .row.sel { background: var(--surface-selected); color: var(--text-1); }
   .row.bold .t { color: var(--text-1); font-weight: 600; }
   .open {
-    flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 4px 7px 10px;
+    flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; padding: 7px 4px 7px 10px;
     border: 0; background: none; color: inherit; cursor: pointer; text-align: left;
   }
-  .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hit { font-size: var(--fs-tiny); color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; }
+  .hit b { color: var(--text-1); font-weight: 600; }
+  .more-hits { color: var(--text-3); margin-left: 4px; }
+  .sub { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-tiny); color: var(--text-3); }
+  .sub.live .state { color: var(--primary); }
+  /* 폭이 모자라면 상태(몇 단계인지)는 끝까지 보이고, 모델 이름은 다 들어갈 때만 보인다.
+     안 들어가면 이름이 둘째 줄로 넘어가 가려져 아이콘만 남는다(반쯤 잘린 이름을 보이지 않게). 이름은 title 로 */
+  .state { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .model { flex: 1 1 0; min-width: 12px; display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 2em 4px; height: 1.5em; overflow: hidden; }
+  .mname { white-space: nowrap; line-height: 1.5em; }
+  .time { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
   .more { width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); cursor: pointer; opacity: 0; border-radius: var(--r-sm); }
   .row:hover .more, .row.sel .more, .more:focus-visible { opacity: 1; }
   .menu {

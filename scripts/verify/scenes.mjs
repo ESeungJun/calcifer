@@ -218,6 +218,44 @@ export const scenes = [
     conversations: pageThread(),
     mocks: pageMocks,
   })),
+  // 바뀐 내용 전후 보기(이슈 206): 마지막 변경 요약 카드, 되돌릴 수 있는 상태
+  ...["light", "dark", "card"].map((theme) => ({
+    name: { light: "바뀐내용", dark: "바뀐내용-다크", card: "바뀐내용-카드" }[theme],
+    prefs: { theme: theme === "dark" ? "dark" : "light", tabs: [ids[0]] },
+    conversations: (() => {
+      const c = thread(
+        view("answer", "답변", "", { html: "<p>메뉴판의 가격을 올리고 새 메뉴를 더했어요.</p>" }),
+        view("summary", "변경 요약", "", { head: "바뀐 파일 2개", changes: [{ tag: "mod", path: "메뉴.md" }, { tag: "new", path: "가격표.csv" }], files: [] }),
+      );
+      c[ids[0]].can_revert = true;
+      return c;
+    })(),
+    mocks: {
+      revert_preview: { added: ["가격표.csv"], modified: ["메뉴.md"], removed: [] },
+      change_diff: {
+        kind: "text", cut: false, same: false,
+        hunks: [[
+          { op: "same", old: 1, new: 1, text: "# 메뉴" },
+          { op: "same", old: 2, new: 2, text: "" },
+          { op: "del", old: 3, new: null, text: "- 아메리카노 3,800원" },
+          { op: "del", old: 4, new: null, text: "- 카페라테 4,300원" },
+          { op: "add", old: null, new: 3, text: "- 아메리카노 4,000원" },
+          { op: "add", old: null, new: 4, text: "- 카페라테 4,500원" },
+          { op: "add", old: null, new: 5, text: "- 말차 라테 5,000원 (계절 한정)" },
+          { op: "same", old: 5, new: 6, text: "" },
+          { op: "same", old: 6, new: 7, text: "영업 시간: 매일 9시~21시" },
+        ]],
+      },
+    },
+    act: async (page) => {
+      if (theme === "card") return;
+      const b = page.getByRole("button", { name: "바뀐 내용 보기" });
+      if (await b.count()) {
+        await b.click();
+        await page.waitForTimeout(250);
+      }
+    },
+  })),
   // 파일 목록 아이콘(이슈 185)
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "파일목록" : "파일목록-다크",

@@ -135,6 +135,12 @@ export type Pr = {
 };
 export type Prs = { state: "ok" | "no_gh" | "logged_out" | "no_remote" | "unsafe" | "timeout" | "error"; items: Pr[]; detail: string | null };
 export type Changes = { added: string[]; modified: string[]; removed: string[] };
+/** 바뀐 내용 전후 비교(이슈 206, Rust snapshot::FileDiff). 줄 번호는 1부터 */
+export type DiffLine = { op: "same" | "del" | "add"; old: number | null; new: number | null; text: string };
+export type FileDiff =
+  | { kind: "text"; hunks: DiffLine[][]; cut: boolean; same: boolean; office: boolean }
+  | { kind: "image"; before: string | null; after: string | null }
+  | { kind: "other"; reason: string };
 export type Prefs = {
   /** 사용량을 15분마다 저절로 새로 받기(기본 켬) */
   usage_auto?: boolean;
@@ -227,6 +233,7 @@ export const api = {
   confirm: (id: string, yes: boolean, del = false, run = false) => invoke<boolean>("confirm", { id, yes, delete: del, run }),
   revertPreview: (id: string) => invoke<Changes>("revert_preview", { id }),
   revert: (id: string, only: string[] | null) => invoke<string>("revert", { id, only }),
+  changeDiff: (id: string, path: string) => invoke<FileDiff>("change_diff", { id, path }),
   readiness: (service: ServiceId) => invoke<Readiness>("readiness", { service }),
   setupState: (service: ServiceId) => invoke<SetupState>("setup_state", { service }),
   installService: (service: ServiceId) => invoke<void>("install_service", { service }),

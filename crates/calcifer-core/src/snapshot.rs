@@ -5,6 +5,10 @@
 //! - `<id>/files/` 에 사본을, `<id>/manifest.json` 에 경로 → `[sha256, 크기, 수정 시각(ns)]` 을 둔다.
 //!   예전 사본은 경로 → sha256 문자열이라 둘 다 읽는다(1.x 와 같은 모양이라 서로 읽을 수 있다).
 //! - 되돌릴 때 AI 가 새로 만든 파일은 지우지 않고 사본 폴더의 `undone/<시각>/` 으로 옮긴다.
+//! - 파일 하나의 전후 줄 비교는 `compare`(이슈 206).
+
+mod compare;
+pub use compare::{FileDiff, Line};
 
 use serde::Serialize;
 use serde_json::{Map, Value};

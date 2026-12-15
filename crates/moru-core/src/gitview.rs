@@ -278,6 +278,10 @@ const NET_TIMEOUT: Duration = Duration::from_secs(180);
 /// git 한 번. 실패하면 오류 글(끝 600자)을 돌려준다. 시간을 넘기면 "timeout".
 fn run_git_mode(exe: &Path, folder: &Path, args: &[&str], mode: Mode) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new(exe);
+    // 물려받은 git 환경 변수를 먼저 지운다. 아래에서 정하는 값(GIT_ALLOW_PROTOCOL)이 지워지지 않게 순서를 지킨다
+    for k in INHERITED_GIT_ENV {
+        cmd.env_remove(k);
+    }
     if mode == Mode::Net {
         // https·ssh 만 쓴다. ext:: 는 명령을 실행하고, 이 컴퓨터의 다른 폴더(file)는 그 폴더 훅이 돈다.
         // 환경 변수가 모든 범위의 설정(전역 protocol.file.allow 포함)을 이긴다(보안 리뷰)
@@ -309,9 +313,6 @@ fn run_git_mode(exe: &Path, folder: &Path, args: &[&str], mode: Mode) -> Result<
         ] {
             cmd.args(["-c", c]);
         }
-    }
-    for k in INHERITED_GIT_ENV {
-        cmd.env_remove(k);
     }
     let mut out = cmd
         .args([
@@ -604,15 +605,22 @@ fn parse_log(text: &str, has_upstream: bool, unpushed: &[String]) -> Vec<Commit>
 }
 
 /// 원격 주소가 GitHub 이면 웹 주소로. 주소에 든 아이디·토큰은 버린다.
-fn github_web(url: &str) -> Option<String> {
+pub(super) fn github_web(url: &str) -> Option<String> {
     let rest = url
         .strip_prefix("git@github.com:")
         .or_else(|| url.strip_prefix("ssh://git@github.com/"))
         .or_else(|| {
+            // 호스트 칸(첫 '/' 앞)에서만 로그인 정보를 떼고, 호스트는 github.com 이어야 한다.
+            // 경로에 '@' 를 넣어 다른 서버를 GitHub 처럼 보이게 하는 주소를 막는다(자동 보안 검사)
             let u = url.strip_prefix("https://")?;
-            let u = u.rsplit_once('@').map(|(_, h)| h).unwrap_or(u);
-            u.strip_prefix("github.com/")
+            let (host, path) = u.split_once('/')?;
+            let host = host.rsplit_once('@').map(|(_, h)| h).unwrap_or(host);
+            (host.eq_ignore_ascii_case("github.com") || host.eq_ignore_ascii_case("www.github.com"))
+                .then_some(path)
         })?;
+    if rest.contains('@') || rest.contains('?') || rest.contains('#') {
+        return None;
+    }
     let rest = rest.trim_end_matches('/').trim_end_matches(".git");
     let (owner, name) = rest.split_once('/')?;
     let ok = |s: &str| {
@@ -1100,6 +1108,26 @@ mod tests {
         assert_eq!(github_web("https://gitlab.com/a/b"), None);
         assert_eq!(github_web("https://github.com/a/b/c"), None);
         assert_eq!(github_web("https://github.com/a/<x>"), None);
+        // 경로에 '@' 를 넣어 다른 서버를 GitHub 처럼 보이게 하는 주소
+        assert_eq!(github_web("https://evil.example/x@github.com/a/b"), None);
+        assert_eq!(github_web("https://github.com.evil.example/a/b"), None);
+        assert_eq!(github_web("https://github.com/a/b?x=@evil"), None);
+    }
+
+    /// 원격 방식 제한(GIT_ALLOW_PROTOCOL)이 물려받은 환경 변수 지우기에 지워지지 않는다.
+    /// 지워지면 명령줄·전역 설정의 protocol.*.allow 가 다시 통한다(보안 리뷰 2회차).
+    #[test]
+    fn net_mode_keeps_protocol_limit() {
+        let Some(exe) = git_exe() else { return };
+        let dir = std::env::current_dir().unwrap();
+        let err = run_git_mode(
+            &exe,
+            &dir,
+            &["-c", "protocol.ext.allow=always", "ls-remote", "ext::true"],
+            Mode::Net,
+        )
+        .unwrap_err();
+        assert!(err.contains("not allowed"), "{err}");
     }
 
     #[test]

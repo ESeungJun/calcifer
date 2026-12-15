@@ -1,0 +1,534 @@
+//! 올리기·받기와 검토 요청(이슈 154): GitHub 에서 새 기록 확인, 올리기, 받기, 검토 요청 만들기, 검사 신호등, 합치기.
+//!
+//! - 강제로 덮어쓰지 않는다. 올리기는 GitHub 에 없는 기록만 더하고, 받기는 그대로 이어 붙일 수 있을 때만(fast-forward) 한다.
+//!   양쪽이 갈라졌으면 하지 않고 AI 에게 맡기는 문장을 알려 준다.
+//! - 원격·갈래 이름은 이 저장소 설정에서 읽고 검사한 뒤 쓴다. 밖에서 받는 값은 검토 요청 제목·설명·번호뿐이고 `--title=` 처럼 값으로만 넘긴다.
+//! - git 쪽은 기록 쓰기와 같은 바탕(`save::ready`, 훅·서명·하위 저장소 끔)에 원격 주소로 명령을 실행하는 방식(ext::)을 끈다.
+//! - gh 쪽은 검토 요청 목록(`prs`)과 같은 준비(`gh_cmd`)와 설정 검사를 쓴다.
+//! - 폴더를 바꾸는 받기는 엔진이 같은 폴더 AI 와 겹치지 않게 돌린다(`run::Calcifer::folder_job`).
+
+use std::path::Path;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use super::save::{clean, current_branch, on_branch, ready};
+use super::{Mode, executable, gh_cmd, git_exe, git_text, risky_config, run_git_mode};
+
+const NO_REMOTE: &str = "GitHub 저장소와 아직 이어져 있지 않아요. GitHub 에 빈 저장소를 만든 뒤 AI 에게 \"이 폴더를 그 저장소에 올려 줘\"라고 해 주세요.";
+const NOT_UP: &str = "아직 GitHub 에 올리지 않은 갈래예요. 먼저 '올리기'를 해 주세요.";
+const TITLE_LIMIT: usize = 120;
+const BODY_LIMIT: usize = 4000;
+const GH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// 원격 이름으로 받는 글자(설정에서 읽은 값이라도 옵션으로 읽히지 않게 검사)
+fn valid_remote(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 100
+        && !name.starts_with('-')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+}
+
+/// 올리고 받을 원격: 지금 갈래에 정해진 원격, 없으면 origin, 그것도 없으면 첫 원격.
+pub(super) fn remote_name(exe: &Path, folder: &Path, branch: Option<&str>) -> Option<String> {
+    if let Some(b) = branch {
+        let key = format!("branch.{b}.remote");
+        if let Some(r) =
+            git_text(exe, folder, &["config", "--get", &key]).filter(|r| valid_remote(r))
+        {
+            return Some(r);
+        }
+    }
+    let list = git_text(exe, folder, &["remote"])?;
+    let names: Vec<&str> = list
+        .lines()
+        .map(str::trim)
+        .filter(|r| valid_remote(r))
+        .collect();
+    names
+        .iter()
+        .find(|r| **r == "origin")
+        .or(names.first())
+        .map(|r| r.to_string())
+}
+
+/// 지금 갈래가 이어진 원격 갈래(refs/heads/…). 없으면 None.
+fn upstream_ref(exe: &Path, folder: &Path, branch: &str) -> Option<String> {
+    let key = format!("branch.{branch}.merge");
+    git_text(exe, folder, &["config", "--get", &key]).filter(|m| {
+        m.starts_with("refs/heads/") && !m.contains("..") && !m.chars().any(char::is_whitespace)
+    })
+}
+
+fn count(exe: &Path, folder: &Path, range: &str) -> u32 {
+    git_text(exe, folder, &["rev-list", "--count", range, "--"])
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0)
+}
+
+/// 원격과 주고받다 난 오류를 쉬운 말로.
+pub fn net_error(stderr: &str) -> String {
+    let low = stderr.to_lowercase();
+    if low == "timeout" {
+        return "GitHub 이 제때 답하지 않았어요. 인터넷 연결을 확인하고 다시 해 주세요.".into();
+    }
+    if [
+        "could not resolve host",
+        "unable to access",
+        "connection timed out",
+        "network is unreachable",
+        "failed to connect",
+    ]
+    .iter()
+    .any(|k| low.contains(k))
+    {
+        return "GitHub 에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.".into();
+    }
+    if [
+        "authentication failed",
+        "could not read username",
+        "permission denied",
+        "permission to",
+        "403",
+        "terminal prompts disabled",
+    ]
+    .iter()
+    .any(|k| low.contains(k))
+    {
+        return "GitHub 로그인이 필요하거나 이 저장소를 바꿀 권한이 없어요. GitHub 앱이나 터미널에서 로그인한 뒤 다시 해 주세요.".into();
+    }
+    if ["non-fast-forward", "fetch first", "rejected"]
+        .iter()
+        .any(|k| low.contains(k))
+    {
+        return "GitHub 에 이 컴퓨터에 없는 기록이 있어서 올리지 않았어요. 먼저 '받기'를 해 주세요.".into();
+    }
+    if [
+        "not possible to fast-forward",
+        "diverg",
+        "unrelated histories",
+    ]
+    .iter()
+    .any(|k| low.contains(k))
+    {
+        return "이 컴퓨터와 GitHub 에 서로 다른 기록이 있어서 그대로 받을 수 없어요. 아무것도 바꾸지 않았어요. AI 에게 \"GitHub 기록을 받아서 합쳐 줘\"라고 하면 맞춰 줘요.".into();
+    }
+    if low.contains("would be overwritten") {
+        return "기록에 안 남긴 변경과 겹쳐서 받지 않았어요. 먼저 기록을 남겨 주세요.".into();
+    }
+    let first = stderr
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    format!(
+        "하지 못했어요. ({})",
+        first.chars().take(120).collect::<String>()
+    )
+}
+
+fn net(exe: &Path, folder: &Path, args: &[&str]) -> Result<(), String> {
+    run_git_mode(exe, folder, args, Mode::Net)
+        .map(|_| ())
+        .map_err(|e| net_error(&e))
+}
+
+/// GitHub 에서 새 기록이 있는지 받아 와 본다(폴더 파일은 바꾸지 않는다).
+pub fn fetch(folder: &Path) -> Result<String, String> {
+    let exe = ready(folder)?;
+    let branch = current_branch(&exe, folder);
+    let remote = remote_name(&exe, folder, branch.as_deref()).ok_or(NO_REMOTE)?;
+    net(
+        &exe,
+        folder,
+        &[
+            "fetch",
+            "-q",
+            "--prune",
+            "--no-tags",
+            "--no-recurse-submodules",
+            &remote,
+        ],
+    )?;
+    let behind = branch
+        .as_deref()
+        .and_then(|b| upstream_ref(&exe, folder, b).map(|_| count(&exe, folder, "HEAD..@{u}")))
+        .unwrap_or(0);
+    Ok(if behind > 0 {
+        format!("GitHub 에 아직 받지 않은 기록이 {behind}개 있어요.")
+    } else {
+        "GitHub 과 같아요. 받을 기록이 없어요.".into()
+    })
+}
+
+/// 지금 갈래의 기록을 GitHub 에 올린다. 처음이면 같은 이름 갈래로 올리고 이어 둔다. 덮어쓰지 않는다.
+pub fn push(folder: &Path) -> Result<String, String> {
+    let exe = ready(folder)?;
+    let branch = on_branch(&exe, folder)?;
+    let remote = remote_name(&exe, folder, Some(&branch)).ok_or(NO_REMOTE)?;
+    if git_text(&exe, folder, &["rev-parse", "-q", "--verify", "HEAD"]).is_none() {
+        return Err("올릴 기록이 없어요. 먼저 기록을 남겨 주세요.".into());
+    }
+    match upstream_ref(&exe, folder, &branch) {
+        Some(up) => {
+            let n = count(&exe, folder, "@{u}..HEAD");
+            if n == 0 {
+                return Err("올릴 기록이 없어요. GitHub 과 같아요.".into());
+            }
+            let spec = format!("refs/heads/{branch}:{up}");
+            net(
+                &exe,
+                folder,
+                &["push", "-q", "--no-recurse-submodules", &remote, &spec],
+            )?;
+            Ok(format!("기록 {n}개를 GitHub 에 올렸어요."))
+        }
+        None => {
+            let spec = format!("refs/heads/{branch}:refs/heads/{branch}");
+            net(
+                &exe,
+                folder,
+                &[
+                    "push",
+                    "-q",
+                    "--no-recurse-submodules",
+                    "-u",
+                    &remote,
+                    &spec,
+                ],
+            )?;
+            Ok(format!("'{branch}' 갈래를 GitHub 에 처음 올렸어요."))
+        }
+    }
+}
+
+/// GitHub 의 새 기록을 받아 폴더에 이어 붙인다. 갈라졌으면 하지 않는다.
+pub fn pull(folder: &Path) -> Result<String, String> {
+    let exe = ready(folder)?;
+    let branch = on_branch(&exe, folder)?;
+    let remote = remote_name(&exe, folder, Some(&branch)).ok_or(NO_REMOTE)?;
+    let up = upstream_ref(&exe, folder, &branch).ok_or(NOT_UP)?;
+    clean(&exe, folder)?;
+    let before = git_text(&exe, folder, &["rev-parse", "HEAD"]).unwrap_or_default();
+    net(
+        &exe,
+        folder,
+        &[
+            "pull",
+            "-q",
+            "--ff-only",
+            "--no-rebase",
+            "--no-tags",
+            "--no-recurse-submodules",
+            &remote,
+            &up,
+        ],
+    )?;
+    let got = if before.is_empty() {
+        0
+    } else {
+        count(&exe, folder, &format!("{before}..HEAD"))
+    };
+    Ok(if got > 0 {
+        format!("GitHub 에서 기록 {got}개를 받았어요. 폴더 파일이 그 상태로 바뀌었어요.")
+    } else {
+        "받을 기록이 없어요. GitHub 과 같아요.".into()
+    })
+}
+
+/// 검토 요청 하나의 검사 결과.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Check {
+    pub name: String,
+    /// pass · fail · pending · skipping · cancel
+    pub bucket: String,
+    /// 검사 페이지(https 만)
+    pub link: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Checks {
+    /// pass(모두 통과) · fail(하나라도 실패) · pending(도는 중) · none(검사 없음)
+    pub state: String,
+    pub items: Vec<Check>,
+}
+
+#[derive(Deserialize)]
+struct RawCheck {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    bucket: String,
+    #[serde(default)]
+    link: String,
+}
+
+/// gh pr checks --json 결과를 신호등 하나로 모은다.
+pub fn parse_checks(json: &str) -> Option<Checks> {
+    let raw: Vec<RawCheck> = serde_json::from_str(json).ok()?;
+    let items: Vec<Check> = raw
+        .into_iter()
+        .map(|c| Check {
+            name: c.name.chars().take(80).collect(),
+            bucket: c.bucket,
+            link: c.link.starts_with("https://").then_some(c.link),
+        })
+        .collect();
+    let has = |b: &str| items.iter().any(|c| c.bucket == b);
+    let state = if items.is_empty() {
+        "none"
+    } else if has("fail") || has("cancel") {
+        "fail"
+    } else if has("pending") {
+        "pending"
+    } else {
+        "pass"
+    };
+    Some(Checks {
+        state: state.into(),
+        items,
+    })
+}
+
+/// gh 를 부르기 전 검사(gh·git 이 있는지, 폴더 설정이 안전한지)와 실행.
+async fn gh(folder: &Path, args: &[&str]) -> Result<std::process::Output, String> {
+    let exe = executable("gh")
+        .ok_or("GitHub 연결 프로그램(gh)이 필요해요. 검토 요청 칸의 안내대로 설치해 주세요.")?;
+    let dir = folder.to_path_buf();
+    let risky =
+        tokio::task::spawn_blocking(move || git_exe().is_none_or(|g| risky_config(&g, &dir)))
+            .await
+            .unwrap_or(true);
+    if risky {
+        return Err(super::UNSAFE.into());
+    }
+    let mut cmd = gh_cmd(&exe, folder);
+    cmd.args(args);
+    match tokio::time::timeout(GH_TIMEOUT, cmd.output()).await {
+        Err(_) => Err(net_error("timeout")),
+        Ok(Err(e)) => Err(e.to_string()),
+        Ok(Ok(o)) => Ok(o),
+    }
+}
+
+fn gh_error(out: &std::process::Output) -> String {
+    let err = String::from_utf8_lossy(&out.stderr);
+    let low = err.to_lowercase();
+    if low.contains("auth login") || low.contains("not logged") {
+        return "GitHub 에 로그인해 주세요. 검토 요청 칸의 안내를 따라 주세요.".into();
+    }
+    if low.contains("already exists") {
+        return "이 갈래의 검토 요청이 이미 있어요. 목록을 다시 불러와 주세요.".into();
+    }
+    if low.contains("no commits between") {
+        return "기본 갈래와 다른 기록이 없어서 검토 요청을 만들지 않았어요.".into();
+    }
+    if low.contains("not mergeable") || low.contains("merge conflict") {
+        return "기본 갈래와 부딪히는 곳이 있어서 합치지 못했어요. AI 에게 \"기본 갈래를 받아서 부딪히는 곳을 맞춰 줘\"라고 해 주세요.".into();
+    }
+    if low.contains("required status check")
+        || low.contains("protected branch")
+        || low.contains("review required")
+    {
+        return "저장소 규칙(필수 검사·검토) 때문에 아직 합칠 수 없어요. GitHub 페이지에서 무엇이 남았는지 확인해 주세요.".into();
+    }
+    net_error(&err)
+}
+
+/// 지금 갈래로 검토 요청을 만든다. 갈래가 GitHub 에 올라가 있고, 올리지 않은 기록이 없어야 한다. 만든 요청 주소를 돌려준다.
+pub async fn pr_create(folder: &Path, title: &str, body: &str) -> Result<String, String> {
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    if title.is_empty() {
+        return Err("검토 요청 제목을 적어 주세요.".into());
+    }
+    let title: String = title.chars().take(TITLE_LIMIT).collect();
+    let body: String = body.trim().chars().take(BODY_LIMIT).collect();
+    let dir = folder.to_path_buf();
+    let head = tokio::task::spawn_blocking(move || -> Result<String, String> {
+        let exe = ready(&dir)?;
+        let branch = on_branch(&exe, &dir)?;
+        let up = upstream_ref(&exe, &dir, &branch).ok_or(NOT_UP)?;
+        let n = count(&exe, &dir, "@{u}..HEAD");
+        if n > 0 {
+            return Err(format!(
+                "아직 올리지 않은 기록이 {n}개 있어요. 먼저 '올리기'를 해 주세요."
+            ));
+        }
+        Ok(up.trim_start_matches("refs/heads/").to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let (t, b, h) = (
+        format!("--title={title}"),
+        format!("--body={body}"),
+        format!("--head={head}"),
+    );
+    let out = gh(folder, &["pr", "create", &t, &b, &h]).await?;
+    if !out.status.success() {
+        return Err(gh_error(&out));
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::trim)
+        .rfind(|l| l.starts_with("https://"))
+        .map(str::to_string)
+        .ok_or_else(|| {
+            "검토 요청을 만들었는지 확인하지 못했어요. 목록을 다시 불러와 주세요.".into()
+        })
+}
+
+/// 검토 요청의 검사 결과(신호등).
+pub async fn pr_checks(folder: &Path, number: u32) -> Result<Checks, String> {
+    let n = number.to_string();
+    let out = gh(folder, &["pr", "checks", &n, "--json", "name,bucket,link"]).await?;
+    // 실패·도는 중이면 gh 가 0 이 아닌 값으로 끝나도 결과는 나온다
+    if let Some(c) = parse_checks(&String::from_utf8_lossy(&out.stdout)) {
+        return Ok(c);
+    }
+    if String::from_utf8_lossy(&out.stderr)
+        .to_lowercase()
+        .contains("no checks")
+    {
+        return Ok(Checks {
+            state: "none".into(),
+            items: vec![],
+        });
+    }
+    Err(gh_error(&out))
+}
+
+/// 검토 요청을 GitHub 에서 합친다(한 기록으로 묶어서, 저장소가 막아 두었으면 그냥 합치기). 이 컴퓨터 폴더는 바꾸지 않는다.
+pub async fn pr_merge(folder: &Path, number: u32) -> Result<String, String> {
+    let n = number.to_string();
+    let mut out = gh(folder, &["pr", "merge", &n, "--squash"]).await?;
+    if !out.status.success()
+        && String::from_utf8_lossy(&out.stderr)
+            .to_lowercase()
+            .contains("not allowed")
+    {
+        out = gh(folder, &["pr", "merge", &n, "--merge"]).await?;
+    }
+    if !out.status.success() {
+        return Err(gh_error(&out));
+    }
+    Ok(format!(
+        "#{number} 을 합쳤어요. 이 컴퓨터에도 받으려면 기본 갈래로 옮긴 뒤 '받기'를 눌러 주세요."
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::save;
+    use super::super::summary;
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("calcifer-sync-{name}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        d.canonicalize().unwrap()
+    }
+
+    fn plain_git(dir: &Path, args: &[&str]) {
+        let ok = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "git {args:?}");
+    }
+
+    #[test]
+    fn errors_are_plain() {
+        assert!(net_error("! [rejected] main -> main (fetch first)").contains("먼저 '받기'"));
+        assert!(net_error("fatal: Not possible to fast-forward, aborting.").contains("AI 에게"));
+        assert!(
+            net_error("fatal: Authentication failed for 'https://github.com/a/b'")
+                .contains("로그인")
+        );
+        assert!(
+            net_error("fatal: unable to access 'https://x/': Could not resolve host: x")
+                .contains("인터넷")
+        );
+        assert!(net_error("timeout").contains("제때"));
+        assert!(!valid_remote("-x") && !valid_remote("a b") && valid_remote("origin"));
+    }
+
+    #[test]
+    fn checks_light_up() {
+        let p = parse_checks(r#"[{"name":"rust","bucket":"pass","link":"https://x"},{"name":"ui","bucket":"pending","link":"javascript:1"}]"#).unwrap();
+        assert_eq!(p.state, "pending");
+        assert_eq!(p.items[1].link, None, "https 만");
+        assert_eq!(
+            parse_checks(r#"[{"name":"a","bucket":"pass"},{"name":"b","bucket":"fail"}]"#)
+                .unwrap()
+                .state,
+            "fail"
+        );
+        assert_eq!(parse_checks("[]").unwrap().state, "none");
+        assert!(parse_checks("not json").is_none());
+    }
+
+    #[test]
+    fn push_fetch_and_pull_with_a_local_remote() {
+        if git_exe().is_none() {
+            return;
+        }
+        // GitHub 대신 이 컴퓨터의 빈 저장소를 원격으로 쓴다
+        let hub = temp("hub");
+        plain_git(&hub, &["init", "-q", "--bare", "-b", "main"]);
+        let a = temp("a");
+        std::fs::write(a.join("메뉴.txt"), "라테\n").unwrap();
+        save::start(&a).unwrap();
+        assert_eq!(push(&a).unwrap_err(), NO_REMOTE);
+        plain_git(&a, &["remote", "add", "origin", hub.to_str().unwrap()]);
+        assert_eq!(summary(&a).remote.as_deref(), Some("origin"));
+        assert!(
+            pull(&a).unwrap_err().contains("올리기"),
+            "올리기 전에는 받을 수 없다"
+        );
+        push(&a).unwrap();
+        let s = summary(&a);
+        assert_eq!(s.upstream.as_deref(), Some("origin/main"));
+        assert_eq!(s.ahead, 0);
+
+        // 다른 컴퓨터(b)에서 받아 고치고 올린다
+        let b = temp("b");
+        plain_git(&b, &["clone", "-q", hub.to_str().unwrap(), "."]);
+        std::fs::write(b.join("메뉴.txt"), "라테\n모카\n").unwrap();
+        save::record(&b, "모카").unwrap();
+        push(&b).unwrap();
+
+        // a 에서 확인하고 받는다
+        assert!(fetch(&a).unwrap().contains("1개"));
+        assert_eq!(summary(&a).behind, 1);
+        std::fs::write(a.join("임시.txt"), "x").unwrap();
+        assert!(pull(&a).is_err(), "안 남긴 변경이 있으면 받지 않는다");
+        std::fs::remove_file(a.join("임시.txt")).unwrap();
+        assert!(pull(&a).unwrap().contains("1개"));
+        assert_eq!(
+            std::fs::read_to_string(a.join("메뉴.txt")).unwrap(),
+            "라테\n모카\n"
+        );
+
+        // 양쪽이 갈라지면 올리기·받기 모두 하지 않고 원래대로 둔다
+        std::fs::write(a.join("메뉴.txt"), "라테\n녹차\n").unwrap();
+        save::record(&a, "녹차").unwrap();
+        std::fs::write(b.join("메뉴.txt"), "라테\n모카\n유자\n").unwrap();
+        save::record(&b, "유자").unwrap();
+        push(&b).unwrap();
+        assert!(push(&a).unwrap_err().contains("먼저 '받기'"));
+        assert!(pull(&a).unwrap_err().contains("AI 에게"));
+        assert_eq!(
+            std::fs::read_to_string(a.join("메뉴.txt")).unwrap(),
+            "라테\n녹차\n"
+        );
+        for d in [hub, a, b] {
+            std::fs::remove_dir_all(d).ok();
+        }
+    }
+}

@@ -35,7 +35,7 @@ fn ok(exe: &Path, folder: &Path, args: &[&str]) -> bool {
 }
 
 /// 쓰기 전에: git 이 있고, 이 폴더가 저장소 맨 위이고, 설정이 안전한지.
-fn ready(folder: &Path) -> Result<PathBuf, String> {
+pub(super) fn ready(folder: &Path) -> Result<PathBuf, String> {
     let exe = git_exe().ok_or("git 이 없어요. 저장 기록 칸의 안내대로 설치해 주세요.")?;
     if git_text(&exe, folder, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true") {
         return Err("이 폴더는 아직 기록을 남기지 않고 있어요.".into());
@@ -73,7 +73,7 @@ fn changed_count(exe: &Path, folder: &Path) -> Option<usize> {
     Some(raw.split(|b| *b == 0).filter(|p| p.len() > 3).count())
 }
 
-fn clean(exe: &Path, folder: &Path) -> Result<(), String> {
+pub(super) fn clean(exe: &Path, folder: &Path) -> Result<(), String> {
     match changed_count(exe, folder) {
         Some(0) => Ok(()),
         Some(_) => Err(DIRTY.into()),
@@ -81,11 +81,11 @@ fn clean(exe: &Path, folder: &Path) -> Result<(), String> {
     }
 }
 
-fn current_branch(exe: &Path, folder: &Path) -> Option<String> {
+pub(super) fn current_branch(exe: &Path, folder: &Path) -> Option<String> {
     git_text(exe, folder, &["symbolic-ref", "--short", "-q", "HEAD"]).filter(|b| !b.is_empty())
 }
 
-fn on_branch(exe: &Path, folder: &Path) -> Result<String, String> {
+pub(super) fn on_branch(exe: &Path, folder: &Path) -> Result<String, String> {
     current_branch(exe, folder).ok_or_else(|| {
         "지난 기록 하나를 꺼내 보는 중이라 하지 않았어요. 갈래로 돌아간 뒤 해 주세요.".into()
     })

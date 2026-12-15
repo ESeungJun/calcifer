@@ -17,6 +17,8 @@
   let naming = $state(false);
   /** 지금 도는 쓰기(같은 것을 두 번 누르지 않게) */
   let working = $state<string | null>(null);
+  /** 앱이 하지 않고 AI 에게 맡길 일(갈라진 기록 맞추기 등, 이슈 154): 알림 글과 입력창에 넣을 문장 */
+  let handoff = $state<{ text: string; ask: string } | null>(null);
   let open = $state<string | null>(null);
   let files = $state<Record<string, GitChange[] | "loading" | "error">>({});
 
@@ -30,20 +32,40 @@
     message = "";
     tryName = "";
     naming = false;
+    handoff = null;
   });
 
   // 기록 쓰기(이슈 153): 끝나면 알림을 띄우고 패널을 다시 읽는다
   async function run(what: string, job: () => Promise<string>) {
     if (working) return;
     working = what;
+    handoff = null;
     try {
       ui.say(await job());
       onchange();
     } catch (e) {
-      ui.say(errText(e), true);
+      const text = errText(e);
+      // 엔진 글이 AI 에게 할 말을 "…" 로 알려 주면 단추로 입력창에 넣게 한다
+      const ask = /"([^"]{4,200})"/.exec(text)?.[1];
+      if (ask) handoff = { text, ask };
+      else ui.say(text, true);
     } finally {
       working = null;
     }
+  }
+
+  // 올리기·받기(이슈 154): 무엇이 오가는지 먼저 묻는다
+  async function push() {
+    if (!summary) return;
+    const n = summary.ahead;
+    const what = summary.upstream ? `기록 ${n}개를 GitHub 에 올릴까요?` : `'${summary.branch}' 갈래를 GitHub 에 처음 올릴까요?`;
+    if (await ui.ask(`${what}\n저장소를 볼 수 있는 사람은 올린 기록과 파일을 모두 볼 수 있어요.`, "올리기", "그만두기")) run("push", () => api.gitSync(id, "push"));
+  }
+
+  async function pull() {
+    if (!summary) return;
+    if (summary.changed.length) return ui.say("기록에 안 남긴 변경이 있어요. 먼저 기록을 남긴 뒤 받아 주세요.", true);
+    if (await ui.ask(`GitHub 의 기록 ${summary.behind}개를 받을까요?\n폴더 파일이 GitHub 의 상태로 바뀌어요.`, "받기", "그만두기")) run("pull", () => api.gitSync(id, "pull"));
   }
 
   async function startLog() {
@@ -198,6 +220,35 @@
         </div>
       {/if}
     </div>
+    {#if summary.state === "ok" && summary.branch}
+      {#if summary.remote}
+        <div class="row acts2">
+          {#if !summary.upstream || summary.ahead}
+            <button class="btn primary" type="button" disabled={!!working} onclick={push}>
+              <Icon name="up" size={13} />{working === "push" ? "올리는 중" : summary.upstream ? `올리기 (${summary.ahead}개)` : "GitHub 에 올리기"}
+            </button>
+          {/if}
+          {#if summary.upstream && summary.behind}
+            <button class="btn" type="button" disabled={!!working} onclick={pull}><Icon name="down" size={13} />{working === "pull" ? "받는 중" : `받기 (${summary.behind}개)`}</button>
+          {/if}
+          <button class="link check" type="button" disabled={!!working} onclick={() => run("fetch", () => api.gitSync(id, "fetch"))}>{working === "fetch" ? "확인하는 중" : "GitHub 새 기록 확인"}</button>
+        </div>
+      {:else}
+        <div class="row acts2">
+          <span class="msg sub">GitHub 과 이어지지 않은 폴더예요.</span>
+          <button class="link" type="button" onclick={() => ui.fillComposer(id, "이 폴더를 GitHub 에 새 비공개 저장소로 만들어 올려 줘. 비밀 값이 들어간 파일은 빼 줘.")}>AI 에게 맡기기</button>
+        </div>
+      {/if}
+    {/if}
+    {#if handoff}
+      <div class="handoff" role="alert">
+        <p>{handoff.text}</p>
+        <div class="hacts">
+          <button class="btn primary" type="button" onclick={() => { ui.fillComposer(id, handoff!.ask); handoff = null; }}>AI 에게 맡기기</button>
+          <button class="btn" type="button" onclick={() => (handoff = null)}>닫기</button>
+        </div>
+      </div>
+    {/if}
     <button class="row btnrow" type="button" disabled={!summary.changed.length} aria-expanded={showChanged}
       onclick={() => (showChanged = !showChanged)}>
       <span class="ic"><Icon name="edit" size={15} /></span>
@@ -355,6 +406,13 @@
   .btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
   .btn:disabled { opacity: .55; cursor: default; }
   .start { margin-top: 10px; }
+  /* 올리기·받기(이슈 154) */
+  .acts2 { flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid var(--border); }
+  .acts2 .check { margin-left: auto; }
+  .msg.sub { color: var(--text-3); font-size: var(--fs-small); flex: 1 1 140px; }
+  .handoff { margin: 0; padding: 10px 12px; border-top: 1px solid var(--border); background: var(--accent-soft); }
+  .handoff p { margin: 0 0 8px; color: var(--text-1); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
+  .hacts { display: flex; gap: 6px; flex-wrap: wrap; }
   .rec { border-top: 1px solid var(--border); flex-wrap: wrap; }
   .rec input, .newtry input { flex: 1 1 140px; min-width: 0; border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 5px 8px; background: var(--bg); color: var(--text-1); font: inherit; font-size: var(--fs-small); }
   .hint { margin: 0 4px 8px; color: var(--text-3); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }

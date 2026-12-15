@@ -120,6 +120,7 @@ const gitBase = {
   changed: [{ kind: "modified", path: "메뉴판.html" }, { kind: "untracked", path: "가격표.xlsx" }],
   commits: [gitCommit("c", "가격 고침", 600), gitCommit("b", "메뉴 사진 더함", 7200), gitCommit("a", "기록 시작", 86400)],
   branches: [{ name: "main", current: true, only: 0 }, { name: "새-메뉴판", current: false, only: 2 }],
+  remote: "origin", upstream: "origin/main", ahead: 2, behind: 1,
 };
 const openHistory = async (page) => {
   // 좁은 창은 패널이 접혀 있어 먼저 연다
@@ -129,6 +130,25 @@ const openHistory = async (page) => {
 };
 
 export const scenes = [
+  // 올리기·받기와 검토 요청(이슈 154): 시도 갈래에 열린 요청 하나(검사 실패), 만들 수 있는 상태
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "검토요청-신호등" : "검토요청-신호등-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    mocks: {
+      git_summary: { ...gitBase, branch: "새-메뉴판", upstream: "origin/새-메뉴판", ahead: 0, behind: 0, changed: [] },
+      git_prs: { state: "ok", detail: null, items: [
+        { number: 12, title: "메뉴판에 계절 메뉴 더하기", state: "OPEN", draft: false, author: "나", updated_at: new Date(Date.now() - 3600e3).toISOString(), url: "https://github.com/a/b/pull/12", head: "새-메뉴판", base: "main" },
+        { number: 11, title: "가격표 글자 키우기", state: "OPEN", draft: false, author: "나", updated_at: new Date(Date.now() - 86400e3).toISOString(), url: "https://github.com/a/b/pull/11", head: "글자", base: "main" },
+        { number: 9, title: "첫 화면 사진 바꾸기", state: "MERGED", draft: false, author: "나", updated_at: new Date(Date.now() - 3 * 86400e3).toISOString(), url: "https://github.com/a/b/pull/9", head: "사진", base: "main" },
+      ] },
+      git_pr_checks: { state: "fail", items: [{ name: "검사", bucket: "fail", link: "https://github.com/a/b/actions" }] },
+    },
+    act: async (page) => {
+      if (!(await page.locator("#rp-tab-reviews").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
+      await page.locator("#rp-tab-reviews").click();
+      await page.waitForTimeout(250);
+    },
+  })),
   // 저장 기록 쓰기(이슈 153)
   {
     name: "저장기록-시작",

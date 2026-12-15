@@ -68,6 +68,13 @@ class Ui {
   }
   /** 창 안 확인 상자(웹뷰 confirm 대신) */
   asking = $state<{ text: string; yes: string; no: string; resolve: (v: boolean) => void } | null>(null);
+  /** 오른쪽 패널 등에서 그 대화 입력창에 넣어 달라는 글(보내지는 않음, 이슈 154 'AI 에게 맡기기') */
+  filling = $state<{ id: string; text: string } | null>(null);
+
+  /** 그 대화 입력창에 글을 넣는다. 사용자가 읽고 보낸다 */
+  fillComposer(id: string, text: string) {
+    this.filling = { id, text };
+  }
   /** 마지막으로 본 대화(설정에서 점검 결과를 받을 곳) */
   lastChat = $state<string | null>(null);
   /** 서비스별 요금제 한도(왼쪽 아래 사용량 줄·설정 › 사용량이 함께 쓴다) */

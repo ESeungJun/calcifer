@@ -1,6 +1,6 @@
 //! 쓸수록 맞춰지는 기억(#46). 1.x `memory.py` 를 옮겼다.
 //!
-//! - 답변 단계가 답 끝에 `MORU_MEMORY: <한 문장>` 줄로 적은 오래 갈 취향을 떼어 낸다(`take`).
+//! - 답변 단계가 답 끝에 `CALCIFER_MEMORY: <한 문장>` 줄로 적은 오래 갈 취향을 떼어 낸다(`take`).
 //! - 거르고(`risky`) 합쳐(`Book::add`) 앱 데이터 폴더의 memory.json 에 이 컴퓨터에만 저장한다.
 //! - 다음 요청 맨 앞에 붙일 글을 만든다(`prompt`). 모든 폴더에 같이 쓴다(2026-12-13 사용자).
 //!
@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-pub const MARK: &str = "MORU_MEMORY:";
+pub const MARK: &str = "CALCIFER_MEMORY:";
 /// 답 하나에서 받는 기억 수.
 pub const EACH: usize = 2;
 /// 기억 한 줄 길이(글자 수).
@@ -43,14 +43,14 @@ const LIST: &str = r"(?:[-+]\s+|\d+[.)]\s+)?";
 /// 답에서 뺄 줄(인용·코드·백틱 안이어도 뺀다).
 static MARK_LINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-        r"(?i)^[\s`>]*{LIST}([`*_]*)\s*MORU_MEMORY\s*[`*_]*\s*[:：]\s*[`*]*\s*(.*?)\s*$"
+        r"(?i)^[\s`>]*{LIST}([`*_]*)\s*(?:CALCIFER|MORU)_MEMORY\s*[`*_]*\s*[:：]\s*[`*]*\s*(.*?)\s*$"
     ))
     .expect("MARK_LINE")
 });
 /// 기억으로 받을 줄(인용·코드 아님). 콜론 뒤는 `**` 만 벗긴다.
 static TAIL_LINE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-        r"(?i)^ {{0,3}}{LIST}([*_]*)MORU_MEMORY\s*[*_]*\s*[:：]\s*\**\s*(.*?)\s*$"
+        r"(?i)^ {{0,3}}{LIST}([*_]*)(?:CALCIFER|MORU)_MEMORY\s*[*_]*\s*[:：]\s*\**\s*(.*?)\s*$"
     ))
     .expect("TAIL_LINE")
 });
@@ -604,6 +604,17 @@ impl Book {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn takes_new_mark_and_old_moru_mark() {
+        // #183: 새 표식과 Moru 때 표식을 둘 다 떼어 낸다
+        for mark in ["CALCIFER_MEMORY", "MORU_MEMORY"] {
+            let (text, got) = take(&format!("알겠어요.\n{mark}: 설명은 짧게"));
+            assert_eq!(text, "알겠어요.", "{mark}");
+            assert_eq!(got, ["설명은 짧게"], "{mark}");
+        }
+        assert!(MARK.starts_with("CALCIFER_"));
+    }
 
     struct Temp(PathBuf);
     impl Drop for Temp {

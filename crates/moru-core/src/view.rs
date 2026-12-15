@@ -51,22 +51,36 @@ pub struct View {
     /// 내 요청의 판 수(1이면 판 없음)와 지금 보이는 판(0부터)
     pub versions: usize,
     pub at: usize,
-    /// AI 가 고르라고 낸 보기(답 끝 `MORU_CHOICES` 목록, #120 P1-3). 화면이 단추로 보인다
+    /// AI 가 고르라고 낸 보기(답 끝 `CALCIFER_CHOICES` 목록, #120 P1-3). 화면이 단추로 보인다
     pub choices: Vec<String>,
-    /// 변경 계획이 지우겠다고 한 파일(계획 끝 `MORU_DELETE` 목록, 이슈 140). 화면이 따로 확인받는다
+    /// 변경 계획이 지우겠다고 한 파일(계획 끝 `CALCIFER_DELETE` 목록, 이슈 140). 화면이 따로 확인받는다
     pub deletes: Vec<String>,
-    /// 변경 계획이 돌리겠다고 한 명령(계획 끝 `MORU_RUN` 목록, 이슈 150). 화면이 쉬운 설명과 함께 따로 확인받는다
+    /// 변경 계획이 돌리겠다고 한 명령(계획 끝 `CALCIFER_RUN` 목록, 이슈 150). 화면이 쉬운 설명과 함께 따로 확인받는다
     pub runs: Vec<RunCmd>,
     /// 안전을 위해 카드에서 뺀 명령 수(이어 붙인 명령·지우기·설치·서버 띄우기 등)
     pub runs_dropped: usize,
-    /// 보안 검토가 꼽은 고칠 것(보고서 끝 `MORU_FIX` 목록, 이슈 149). 화면이 검토 결과 카드로 보인다
+    /// 보안 검토가 꼽은 고칠 것(보고서 끝 `CALCIFER_FIX` 목록, 이슈 149). 화면이 검토 결과 카드로 보인다
     pub fixes: Vec<String>,
     /// 목록이 길어 카드에 못 실은 고칠 것 수(보고서에서 본다)
     pub fixes_left: usize,
 }
 
 /// 답 끝 보기 목록의 표식(engine::CHOICE_GUIDE 가 쓰게 한다)
-pub const CHOICE_MARK: &str = "MORU_CHOICES";
+/// 답의 첫 줄이 이것이면 파일을 바꾸자는 계획이다(run.rs). 옛 이름(Moru)의 표식도 읽는다(#183)
+pub const EDIT_MARK: &str = "CALCIFER_EDIT";
+
+/// 계획 표식 줄인지. 옛 표식 `MORU_EDIT` 도 받는다(#183)
+pub fn is_edit_mark(line: &str) -> bool {
+    let t = line.trim();
+    t == EDIT_MARK || t == legacy(EDIT_MARK)
+}
+
+/// 앱 이름이 Moru 이던 때의 표식. 그때 저장한 대화·답을 계속 읽으려고 둔다(#183)
+fn legacy(mark: &str) -> String {
+    mark.replacen("CALCIFER_", "MORU_", 1)
+}
+
+pub const CHOICE_MARK: &str = "CALCIFER_CHOICES";
 const MAX_CHOICES: usize = 6;
 const CHOICE_CHARS: usize = 80;
 
@@ -85,11 +99,13 @@ fn marked_list(lines: &[&str], mark: &str) -> Option<(usize, usize, Vec<String>)
             fenced[i] = open;
         }
     }
+    let old = legacy(mark);
     let is_mark = |l: &str| {
-        l.trim()
+        let t = l
+            .trim()
             .trim_start_matches(['#', '>', ' '])
-            .trim_matches(|c| matches!(c, '`' | '*' | '_' | ':' | ' '))
-            == mark
+            .trim_matches(|c| matches!(c, '`' | '*' | '_' | ':' | ' '));
+        t == mark || t == old
     };
     let at = (0..lines.len())
         .rev()
@@ -141,7 +157,7 @@ pub fn take_choices(body: &str) -> (String, Vec<String>) {
 }
 
 /// 변경 계획 끝 '지울 파일' 목록의 표식(engine::DELETE_GUIDE 가 쓰게 한다, 이슈 140)
-pub const DELETE_MARK: &str = "MORU_DELETE";
+pub const DELETE_MARK: &str = "CALCIFER_DELETE";
 const MAX_DELETES: usize = 50;
 
 /// AI 가 적은 경로를 폴더 기준 상대 경로 꼴로 맞춘다(따옴표·`./`·역슬래시)
@@ -205,7 +221,7 @@ pub fn take_deletes(body: &str) -> (String, Vec<String>) {
 }
 
 /// 변경 계획 끝 '돌릴 명령' 목록의 표식(engine::RUN_GUIDE 가 쓰게 한다, 이슈 150)
-pub const RUN_MARK: &str = "MORU_RUN";
+pub const RUN_MARK: &str = "CALCIFER_RUN";
 const MAX_RUNS: usize = 8;
 const RUN_CHARS: usize = 200;
 
@@ -361,7 +377,7 @@ pub fn take_runs(body: &str) -> (String, Vec<RunCmd>, usize) {
 }
 
 /// 보안 검토 보고서 끝 '고칠 것' 목록의 표식(engine Role::Check 가 쓰게 한다, 이슈 149)
-pub const FIX_MARK: &str = "MORU_FIX";
+pub const FIX_MARK: &str = "CALCIFER_FIX";
 const MAX_FIXES: usize = 5;
 const FIX_CHARS: usize = 200;
 
@@ -630,6 +646,30 @@ pub fn view(m: &Message) -> View {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn reads_new_marks_and_old_moru_marks() {
+        // #183: 새 표식(CALCIFER_)을 읽고, 앱 이름이 Moru 이던 때 저장한 답의 옛 표식도 계속 읽는다
+        for edit in ["CALCIFER_EDIT", "MORU_EDIT", " CALCIFER_EDIT "] {
+            assert!(is_edit_mark(edit), "{edit}");
+        }
+        assert!(!is_edit_mark("OTHER_EDIT"));
+        assert!(!is_edit_mark("CALCIFER_EDITS"));
+        for mark in ["CALCIFER", "MORU"] {
+            let body = format!("고칠게요\n{mark}_DELETE\n- a.txt\n{mark}_RUN\n- `npm test` — 확인");
+            let (rest, deletes) = take_deletes(&body);
+            assert_eq!(deletes, ["a.txt"], "{mark}");
+            let (rest, runs, _) = take_runs(&rest);
+            assert_eq!(runs.len(), 1, "{mark}");
+            assert_eq!(rest.trim(), "고칠게요", "{mark}");
+            let (text, picked) = take_choices(&format!("고를까요?\n{mark}_CHOICES\n- 가\n- 나"));
+            assert_eq!(picked, ["가", "나"], "{mark}");
+            assert_eq!(text.trim(), "고를까요?");
+            let (_, fixes, _) =
+                take_fixes(&format!("보고서\n{mark}_FIX\n- 비밀번호를 글자로 저장해요"));
+            assert_eq!(fixes.len(), 1, "{mark}");
+        }
+    }
 
     #[test]
     fn attachments_are_marked_read_only_after_the_turn_logs() {

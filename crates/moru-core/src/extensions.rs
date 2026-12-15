@@ -21,7 +21,7 @@ use std::sync::LazyLock;
 /// 끈 것을 옮겨 두는 폴더 이름.
 pub const OFF: &str = "moru-off";
 /// 만들기 전 추천(#45)으로 AI 가 만든 것을 잠시 두는 곳. Claude Code 는 `.claude` 에 직접 못 쓴다.
-pub const STAGE: &str = "moru-new";
+pub const STAGE: &str = "calcifer-new";
 /// 한 번에 보여 줄 최대 개수(폴더가 지나치게 많을 때 창이 멈추지 않게).
 pub const MOST: usize = 300;
 /// 파일 하나에서 읽는 최대 바이트.
@@ -555,16 +555,16 @@ fn to_trash(path: &Path) -> io::Result<()> {
     result.map_err(|e| io::Error::other(e.to_string()))
 }
 
-/// 추천 요청을 보내기 전 `moru-new` 에 있던 것. 설치 때 이것은 빼서 미리 넣어 둔 것이 깔리지 않게 한다.
+/// 추천 요청을 보내기 전 `calcifer-new` 에 있던 것. 설치 때 이것은 빼서 미리 넣어 둔 것이 깔리지 않게 한다.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Staged {
-    /// `moru-new` 자체가 링크라 아무것도 설치하지 않는다.
+    /// `calcifer-new` 자체가 링크라 아무것도 설치하지 않는다.
     pub refused: bool,
     /// (`skills`·`agents`, 이름)
     pub names: BTreeSet<(String, String)>,
 }
 
-/// 지금 `moru-new` 에 있는 것.
+/// 지금 `calcifer-new` 에 있는 것.
 pub fn staged(folder: &Path) -> Staged {
     let stage = folder.join(STAGE);
     if !clean(Some(folder), &stage) {
@@ -606,14 +606,17 @@ fn has_link(place: &Path) -> bool {
         .any(|e| e.map_or(true, |e| has_link(&e.path())))
 }
 
-/// `<폴더>/moru-new/skills|agents` 에 이번에 만들어진 것을 `<폴더>/.claude/` 로 옮긴다. (설치한 것, 남긴 것) 목록.
+/// `<폴더>/calcifer-new/skills|agents` 에 이번에 만들어진 것을 `<폴더>/.claude/` 로 옮긴다. (설치한 것, 남긴 것) 목록.
 /// `before`(보내기 전 `staged`)에 있던 것, 같은 이름이 이미 있는 것, 안에 링크가 있는 것은 옮기지 않는다.
 /// 대화 폴더 밖(전역 `~/.claude` 등)으로 옮기지 않게 거치는 폴더에 링크가 있으면 아무것도 하지 않는다.
 pub fn install(folder: &Path, before: &Staged) -> (Vec<String>, Vec<String>) {
     let stage = folder.join(STAGE);
     let (mut done, mut kept) = (Vec::new(), Vec::new());
     if before.refused {
-        return (done, vec!["moru-new(링크라서 설치하지 않았어요)".into()]);
+        return (
+            done,
+            vec!["calcifer-new(링크라서 설치하지 않았어요)".into()],
+        );
     }
     let guard = Some(folder);
     for sub in ["skills", "agents"] {
@@ -1192,7 +1195,7 @@ mod tests {
             assert!(before.refused);
             let (done, kept) = install(&c.proj, &before);
             assert!(done.is_empty());
-            assert_eq!(kept, ["moru-new(링크라서 설치하지 않았어요)"]);
+            assert_eq!(kept, ["calcifer-new(링크라서 설치하지 않았어요)"]);
             assert_eq!(home_skills(&c), ["a", "b"]);
         }
 

@@ -7,7 +7,7 @@
 (() => {
   if (window.top !== window) return;
   if (!/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) return;
-  const KEY = "__MORU_KEY__";
+  const KEY = "__CALCIFER_KEY__";
   const enc = encodeURIComponent;
   const json = JSON.stringify;
   const attach = Element.prototype.attachShadow;

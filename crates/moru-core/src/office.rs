@@ -5,8 +5,8 @@
 //! 이상한 파일이 시간·메모리를 다 쓰지 않게 XML 은 한 번만 훑는 파서로 읽고, 압축을 푸는 총량·모으는 글·
 //! 시트·슬라이드·줄·칸 수에 한도를 둔다. 한도에 걸리면 거기서 멈추고 잘랐다고 적는다.
 //!
-//! 만들기: AI 는 만들 내용을 작업 폴더의 `.moru-make/` 에 JSON 명세로만 쓴다. 쓰는 단계가 끝나면 Calcifer 가 파이썬
-//! 표준 라이브러리만 쓰는 도우미(`assets/moru_docs.py`)로 파일을 만들고 명세를 지운다. AI 가 쓴 코드는 돌지 않아서
+//! 만들기: AI 는 만들 내용을 작업 폴더의 `.calcifer-make/` 에 JSON 명세로만 쓴다. 쓰는 단계가 끝나면 Calcifer 가 파이썬
+//! 표준 라이브러리만 쓰는 도우미(`assets/calcifer_docs.py`)로 파일을 만들고 명세를 지운다. AI 가 쓴 코드는 돌지 않아서
 //! 명령 허락이 필요 없고, 폴더에 스크립트가 남지 않는다. 인터넷이 막혀 패키지를 깔 수 없어도 된다.
 
 use quick_xml::XmlVersion;
@@ -47,9 +47,9 @@ pub const UNREADABLE: &[&str] = &[
 ];
 
 /// 문서 만들기 도우미 원본
-pub const HELPER: &str = include_str!("../assets/moru_docs.py");
+pub const HELPER: &str = include_str!("../assets/calcifer_docs.py");
 /// AI 가 만들 문서의 명세를 두는 폴더(작업 폴더 바로 아래). 만든 뒤 Calcifer 가 지운다
-pub const MAKE_DIR: &str = ".moru-make";
+pub const MAKE_DIR: &str = ".calcifer-make";
 /// 한 번에 만드는 문서 수 한도
 const MAX_SPECS: usize = 20;
 /// 명세 하나 크기 한도
@@ -111,7 +111,7 @@ pub struct Made {
     pub error: Option<String>,
 }
 
-/// `.moru-make/` 의 명세로 문서를 만들고 명세 폴더를 지운다(쓰는 단계 뒤). 명세가 없으면 빈 목록
+/// `.calcifer-make/` 의 명세로 문서를 만들고 명세 폴더를 지운다(쓰는 단계 뒤). 명세가 없으면 빈 목록
 pub async fn make_docs(folder: &Path, stop: &crate::engine::Stop) -> Vec<Made> {
     let Some(dir) = spec_dir(folder) else {
         return vec![];
@@ -244,7 +244,7 @@ fn plan(file: &str) -> Result<(Vec<OsString>, OsString), &'static str> {
     if parts.len() > 16 {
         return Err("폴더가 너무 깊어요");
     }
-    // 맥 기본 디스크는 대소문자를 가리지 않아 `.GIT`·`.MORU-MAKE` 도 같은 폴더다. 하위 폴더의 `.git` 도 막는다
+    // 맥 기본 디스크는 대소문자를 가리지 않아 `.GIT`·`.CALCIFER-MAKE` 도 같은 폴더다. 하위 폴더의 `.git` 도 막는다
     if parts.iter().any(|d| {
         let d = d.to_string_lossy();
         d.eq_ignore_ascii_case(MAKE_DIR) || d.eq_ignore_ascii_case(".git")
@@ -313,7 +313,10 @@ fn put_file(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|t| t.as_nanos())
         .unwrap_or_default();
-    let mut tmp = OsString::from(format!(".moru-만드는중-{}-{stamp}-", std::process::id()));
+    let mut tmp = OsString::from(format!(
+        ".calcifer-만드는중-{}-{stamp}-",
+        std::process::id()
+    ));
     tmp.push(name);
     let ct = c(&tmp)?;
     // SAFETY: 새 이름으로만 만든다(O_EXCL). 링크가 있으면 실패한다
@@ -1445,10 +1448,10 @@ mod tests {
             "/tmp/밖.xlsx",
             "표.txt",
             "표",
-            ".moru-make/a.xlsx",
+            ".calcifer-make/a.xlsx",
             ".git/a.docx",
             ".GIT/a.pdf",
-            ".MORU-MAKE/a.xlsx",
+            ".CALCIFER-MAKE/a.xlsx",
             "앱/.git/a.pdf",
         ] {
             assert!(target(&d, bad).is_err(), "{bad}");
@@ -1539,7 +1542,7 @@ mod tests {
         let outside = {
             let o = dir("make-outside").join("지키기.txt");
             fs::write(&o, "그대로").unwrap();
-            std::os::unix::fs::symlink(&o, d.join(".moru-만드는중-표.xlsx")).unwrap();
+            std::os::unix::fs::symlink(&o, d.join(".calcifer-만드는중-표.xlsx")).unwrap();
             o
         };
         let made = make_docs(&d, &crate::engine::Stop::new()).await;
@@ -1550,7 +1553,7 @@ mod tests {
             "링크를 따라 밖을 덮어쓰지 않는다"
         );
         #[cfg(unix)]
-        fs::remove_file(d.join(".moru-만드는중-표.xlsx")).unwrap();
+        fs::remove_file(d.join(".calcifer-만드는중-표.xlsx")).unwrap();
         assert!(!specs.exists(), "명세 폴더는 지운다");
         assert_eq!(made.len(), 6);
         assert_eq!(made[4].file, "../밖.xlsx");

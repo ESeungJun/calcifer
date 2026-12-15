@@ -1103,7 +1103,7 @@ impl Book {
     }
 }
 
-/// 열쇠 값을 `MORU_KEY_1, 2 …` 환경 변수에 넣고 그 이름을 돌려준다.
+/// 열쇠 값을 `CALCIFER_KEY_1, 2 …` 환경 변수에 넣고 그 이름을 돌려준다.
 struct Keyer<'a> {
     env: &'a mut Pairs,
     count: usize,
@@ -1112,7 +1112,7 @@ struct Keyer<'a> {
 impl Keyer<'_> {
     fn secret(&mut self, value: &str) -> String {
         self.count += 1;
-        let name = format!("MORU_KEY_{}", self.count);
+        let name = format!("CALCIFER_KEY_{}", self.count);
         self.env.push((name.clone(), value.to_string()));
         name
     }
@@ -1149,7 +1149,7 @@ fn launcher(command: &str, args: &[String]) -> (String, Vec<String>) {
 }
 
 /// Claude Code 인자(`--mcp-config`, `--allowedTools`)와 환경 변수.
-/// env·헤더 열쇠는 `${MORU_KEY_n}` 으로만 설정에 들어가고 값은 환경 변수로만 넘긴다.
+/// env·헤더 열쇠는 `${CALCIFER_KEY_n}` 으로만 설정에 들어가고 값은 환경 변수로만 넘긴다.
 pub fn for_claude(links: &[Connection], write: bool) -> (Vec<String>, Vec<(String, String)>) {
     let mut servers = Map::new();
     let mut env: Pairs = vec![];
@@ -1662,7 +1662,7 @@ mod tests {
         let slot = cfg["mcpServers"]["notionapi"]["env"]["NOTION_TOKEN"]
             .as_str()
             .unwrap();
-        assert!(slot.starts_with("${MORU_KEY_"));
+        assert!(slot.starts_with("${CALCIFER_KEY_"));
         assert!(env.iter().any(|(k, _)| slot == format!("${{{k}}}")));
     }
 
@@ -1692,10 +1692,10 @@ mod tests {
         );
         assert!(joined.contains(r#"mcp_servers.notionapi.env_vars=["NOTION_TOKEN"]"#));
         assert!(joined.contains(r#"mcp_servers.notionapi.enabled_tools=["search"]"#));
-        assert!(joined.contains(r#"mcp_servers.api.bearer_token_env_var="MORU_KEY_1""#));
+        assert!(joined.contains(r#"mcp_servers.api.bearer_token_env_var="CALCIFER_KEY_1""#));
         assert!(!joined.contains("secret"));
         let want = vec![
-            ("MORU_KEY_1".to_string(), "tok_secret".to_string()),
+            ("CALCIFER_KEY_1".to_string(), "tok_secret".to_string()),
             ("NOTION_TOKEN".to_string(), "ntn_secret".to_string()),
         ];
         assert_eq!(sorted(env), want);
@@ -1719,13 +1719,13 @@ mod tests {
         let (args, env) = for_codex(&[conn], true);
         assert!(
             args.contains(
-                &r#"mcp_servers.h.env_http_headers={ "X-Api-Key" = "MORU_KEY_1" }"#.to_string()
+                &r#"mcp_servers.h.env_http_headers={ "X-Api-Key" = "CALCIFER_KEY_1" }"#.to_string()
             ),
             "{args:?}"
         );
         assert_eq!(
             env,
-            vec![("MORU_KEY_1".to_string(), "k-secret".to_string())]
+            vec![("CALCIFER_KEY_1".to_string(), "k-secret".to_string())]
         );
     }
 
@@ -1812,7 +1812,12 @@ mod tests {
             ..Connection::default()
         };
         assert_eq!(for_codex(&[conn], true), (vec![], vec![]));
-        for name in ["dyld_insert_libraries", "HTTPS_PROXY", "MORU_KEY_1", "PATH"] {
+        for name in [
+            "dyld_insert_libraries",
+            "HTTPS_PROXY",
+            "CALCIFER_KEY_1",
+            "PATH",
+        ] {
             assert!(RISKY_ENV.is_match(name), "{name}");
         }
         assert!(!RISKY_ENV.is_match("NOTION_TOKEN") && !RISKY_ENV.is_match("MYPATH"));

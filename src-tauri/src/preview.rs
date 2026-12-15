@@ -218,7 +218,7 @@ fn show(app: &AppHandle, id: &str, url: &str, title: &str) -> Result<(), String>
     .inner_size(1100.0, 760.0)
     .min_inner_size(420.0, 360.0)
     .initialization_script_for_all_frames(NO_RTC)
-    .initialization_script(TOOLS.replace("__MORU_KEY__", &KEY))
+    .initialization_script(TOOLS.replace("__CALCIFER_KEY__", &KEY))
     .on_navigation(move |u| route(&nav, u))
     // 새 창(window.open·target=_blank)은 열지 않는다. 바깥으로 내용을 실어 보내는 길이 된다
     .on_new_window(|_, _| NewWindowResponse::Deny)

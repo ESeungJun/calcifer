@@ -119,7 +119,7 @@ pub fn prepare(
     });
     // 스킬·에이전트: 변경 전 거치는 폴더 상태를 적어 두고, 변경 뒤 새로 생긴 것만 .claude/ 로 옮긴다.
     // 사용자가 설정의 '만들기'로 보낸 요청(ADVISE 안내)일 때만 설치한다. 보통 요청에서 AI 가(또는 폴더 속 글이)
-    // moru-new 에 만든 것이 다음 요청부터 쓰이는 스킬로 자리 잡지 않게 하려는 것이다(보안 검토).
+    // calcifer-new 에 만든 것이 다음 요청부터 쓰이는 스킬로 자리 잡지 않게 하려는 것이다(보안 검토).
     let after: Option<AfterChange> = if ask.extensions && ask.guide == moru_core::engine::ADVISE {
         let folder = core
             .store

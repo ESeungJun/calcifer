@@ -5,8 +5,9 @@ import App from "./App.svelte";
 import AiTurn from "./lib/AiTurn.svelte";
 import Composer from "./lib/Composer.svelte";
 import GitReviews from "./lib/GitReviews.svelte";
+import GitHistory from "./lib/GitHistory.svelte";
 import { ui } from "./lib/store.svelte";
-import { IDLE_SETUP, type SetupState } from "./app";
+import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
 afterEach(() => {
   cleanup();
@@ -775,6 +776,52 @@ test("검토 결과 카드의 '모두 고쳐 달라고 하기'는 고칠 것을 
   expect(picked[0]).toBe("검토에서 나온 고칠 것을 고쳐 줘.\n- 비밀번호를 글자로 저장해요\n- 오류 문구에 경로가 보여요");
 });
 
+// 저장 기록 쓰기(이슈 153)
+const gitSum = (over: Partial<GitSummary> = {}): GitSummary => ({
+  state: "ok", branch: "main", upstream: null, ahead: 0, behind: 0, web: null,
+  changed: [{ kind: "modified", path: "a.txt" }],
+  commits: [
+    { hash: "c".repeat(40), short: "ccccccc", subject: "둘째", author: "나", at: 0, files: 1, insertions: 1, deletions: 0, merge: false, pushed: false },
+    { hash: "a".repeat(40), short: "aaaaaaa", subject: "기록 시작", author: "나", at: 0, files: 1, insertions: 1, deletions: 0, merge: false, pushed: false },
+  ],
+  branches: [{ name: "main", current: true, only: 0 }, { name: "시험", current: false, only: 1 }],
+  ...over,
+});
+
+test("기록 남기기는 적은 설명을 보내고, 끝나면 패널을 다시 읽게 한다(이슈 153)", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    return cmd === "git_record" ? "기록을 남겼어요(abc1234). 파일 1개." : undefined;
+  });
+  const onchange = vi.fn();
+  render(GitHistory, { props: { id: "a", summary: gitSum(), onchange } });
+  await fireEvent.input(screen.getByLabelText("기록 설명"), { target: { value: "메뉴 고침" } });
+  await fireEvent.click(screen.getByRole("button", { name: "기록 남기기" }));
+  await waitFor(() => expect(onchange).toHaveBeenCalled());
+  expect(calls.find((c) => c.cmd === "git_record")?.args).toEqual({ id: "a", message: "메뉴 고침" });
+});
+
+test("안 남긴 변경이 있으면 돌아가기를 하지 않고, 없으면 바뀔 파일을 보여 주고 물은 뒤 돌아간다(이슈 153)", async () => {
+  const calls: string[] = [];
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "git_restore_preview") return [{ kind: "deleted", path: "새.txt" }];
+    if (cmd === "git_restore") return "돌아갔어요.";
+  });
+  const { unmount } = render(GitHistory, { props: { id: "a", summary: gitSum() } });
+  await fireEvent.click(screen.getByRole("button", { name: /기록 시작/ }));
+  await fireEvent.click(screen.getByRole("button", { name: "이때로 돌아가기" }));
+  expect(calls).not.toContain("git_restore_preview");
+  unmount();
+
+  render(GitHistory, { props: { id: "a", summary: gitSum({ changed: [] }) } });
+  await fireEvent.click(screen.getByRole("button", { name: /기록 시작/ }));
+  await fireEvent.click(screen.getByRole("button", { name: "이때로 돌아가기" }));
+  await waitFor(() => expect(ui.asking?.text).toContain("사라지는 파일 1개"));
+  ui.answer(true);
+  await waitFor(() => expect(calls).toContain("git_restore"));
+});
 test("만든 웹페이지는 미리보기 창으로 열고, 거기서 고른 곳은 입력칸에 넣기만 한다(이슈 141)", async () => {
   const calls: { cmd: string; args: unknown }[] = [];
   const page = { path: "/x/카페/index.html", name: "index.html", image: false, page: true, read: false, unreadable: false };

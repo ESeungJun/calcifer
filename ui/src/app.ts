@@ -121,6 +121,8 @@ export type GitSummary = {
   state: "ok" | "no_git" | "not_repo" | "empty" | "unsafe";
   branch: string | null; upstream: string | null; ahead: number; behind: number;
   changed: GitChange[]; commits: Commit[]; web: string | null;
+  /** 갈래들(지금 갈래가 맨 앞). only: 지금 갈래에 없는 기록 수(이슈 153) */
+  branches: { name: string; current: boolean; only: number }[];
 };
 export type Pr = {
   number: number; title: string; state: "OPEN" | "MERGED" | "CLOSED"; draft: boolean;
@@ -222,6 +224,13 @@ export const api = {
   gitSummary: (id: string) => invoke<GitSummary>("git_summary", { id }),
   gitCommitFiles: (id: string, hash: string) => invoke<GitChange[]>("git_commit_files", { id, hash }),
   gitPrs: (id: string) => invoke<Prs>("git_prs", { id }),
+  // 저장 기록 쓰기(이슈 153). 돌려주는 글은 끝난 뒤 알림으로 보인다
+  gitStart: (id: string) => invoke<string>("git_start", { id }),
+  gitRecord: (id: string, message: string) => invoke<string>("git_record", { id, message }),
+  gitRestorePreview: (id: string, hash: string) => invoke<GitChange[]>("git_restore_preview", { id, hash }),
+  gitRestore: (id: string, hash: string) => invoke<string>("git_restore", { id, hash }),
+  gitBranch: (id: string, kind: "new" | "switch" | "merge" | "drop", name: string) =>
+    invoke<string>("git_branch", { id, kind, name }),
   image: (id: string, path: string) => invoke<string | null>("image", { id, path }),
   openFile: (id: string, path: string, sure = false) => invoke<void>("open_file", { id, path, sure }),
   /** 미리보기 창을 연다. 실행해서 보는 웹앱 폴더면 알림 글을 돌려준다 */

@@ -1,6 +1,7 @@
 //! 저장 기록(git)·검토 요청(PR) 읽기(이슈 111). 화면 오른쪽 패널이 비개발자도 보기 쉽게 보여 준다.
+//! 기록 쓰기(시작·남기기·돌아가기·시도 갈래, 이슈 153)는 하위 모듈 `save` 에 있다.
 //!
-//! 읽기만 한다. 명령과 인자는 이 파일에 고정돼 있고, 밖에서 받는 값은 검사한 커밋 번호 하나뿐이다.
+//! 이 파일은 읽기만 한다. 명령과 인자는 이 파일에 고정돼 있고, 밖에서 받는 값은 검사한 커밋 번호 하나뿐이다.
 //! 남의 저장소 설정이 명령을 실행하지 못하게 core.fsmonitor 를 끄고 외부 diff·변환을 쓰지 않는다.
 //! AI 가 같은 폴더에서 일하는 중이어도 잠금 파일을 만들지 않게 GIT_OPTIONAL_LOCKS=0 으로 돈다.
 
@@ -11,6 +12,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::executable;
+
+pub mod save;
 
 /// 저장 기록을 읽을 수 있는지.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -68,6 +71,17 @@ pub struct Summary {
     pub commits: Vec<Commit>,
     /// GitHub 저장소 웹 주소(https://github.com/주인/이름). 다른 곳이면 None
     pub web: Option<String>,
+    /// 이 폴더의 갈래들(지금 갈래 포함, 이슈 153 시도 갈래)
+    pub branches: Vec<Branch>,
+}
+
+/// 갈래 하나.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Branch {
+    pub name: String,
+    pub current: bool,
+    /// 지금 갈래에는 없고 이 갈래에만 있는 기록 수(합치지 않은 기록)
+    pub only: u32,
 }
 
 impl Summary {
@@ -81,6 +95,7 @@ impl Summary {
             changed: vec![],
             commits: vec![],
             web: None,
+            branches: vec![],
         }
     }
 }
@@ -199,9 +214,35 @@ fn risky_key(k: &str) -> bool {
 
 /// 고정 인자로 git 을 돌려 표준 출력을 돌려준다. 실패하면 None.
 const GIT_TIMEOUT: Duration = Duration::from_secs(10);
+/// 쓰기(기록 남기기 등)는 큰 폴더에서 오래 걸릴 수 있어 더 기다린다
+const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
+/// 훅을 찾지 못하게 가리키는 곳. 남의 폴더 훅(.git/hooks·core.hooksPath)이 기록을 남길 때 돌지 않게 한다(이슈 153)
+const NO_HOOKS: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
 fn git(exe: &Path, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    run_git(exe, folder, args, false)
+}
+
+/// git 한 번. write 면 훅·서명·자동 정리를 끈다(명령줄 -c 가 폴더 설정보다 앞선다).
+fn run_git(exe: &Path, folder: &Path, args: &[&str], write: bool) -> Option<Vec<u8>> {
     let mut cmd = Command::new(exe);
+    if write {
+        let hooks = format!("core.hooksPath={NO_HOOKS}");
+        for c in [
+            hooks.as_str(),
+            "commit.gpgSign=false",
+            "tag.gpgSign=false",
+            "merge.verifySignatures=false",
+            "gc.auto=0",
+            "maintenance.auto=false",
+            // 하위 저장소(submodule)로 내려가지 않는다. 그쪽 설정은 검사하지 않았다(자동 보안 검사, 이슈 153)
+            "submodule.recurse=false",
+            "fetch.recurseSubmodules=false",
+            "push.recurseSubmodules=no",
+        ] {
+            cmd.args(["-c", c]);
+        }
+    }
     for k in INHERITED_GIT_ENV {
         cmd.env_remove(k);
     }
@@ -244,7 +285,7 @@ fn git(exe: &Path, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break st,
-            Ok(None) if start.elapsed() < GIT_TIMEOUT => {
+            Ok(None) if start.elapsed() < if write { WRITE_TIMEOUT } else { GIT_TIMEOUT } => {
                 std::thread::sleep(Duration::from_millis(15))
             }
             _ => {
@@ -339,7 +380,49 @@ pub fn summary(folder: &Path) -> Summary {
             &unpushed,
         );
     }
+    s.branches = branches(&exe, folder, s.branch.as_deref());
     s
+}
+
+const BRANCH_LIMIT: usize = 30;
+
+/// 갈래 목록. 지금 갈래가 맨 앞, 나머지는 최근에 기록한 순서.
+fn branches(exe: &Path, folder: &Path, current: Option<&str>) -> Vec<Branch> {
+    let Some(list) = git_text(
+        exe,
+        folder,
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname:short)",
+            "refs/heads",
+        ],
+    ) else {
+        return vec![];
+    };
+    let mut out: Vec<Branch> = list
+        .lines()
+        .filter(|n| !n.is_empty())
+        .take(BRANCH_LIMIT)
+        .map(|name| {
+            let is_current = Some(name) == current;
+            let only = if is_current {
+                0
+            } else {
+                let range = format!("HEAD..refs/heads/{name}");
+                git_text(exe, folder, &["rev-list", "--count", &range, "--"])
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0)
+            };
+            Branch {
+                name: name.to_string(),
+                current: is_current,
+                only,
+            }
+        })
+        .collect();
+    out.sort_by_key(|b| !b.current);
+    out
 }
 
 /// `git status --porcelain=v1 -z` 를 바꾼 파일 목록으로.

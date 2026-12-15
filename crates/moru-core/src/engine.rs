@@ -815,7 +815,9 @@ const TOOL_DIRS: &[&str] = &[
 
 /// 명령 단계의 읽기 허락: 대화 폴더(홈 안이어도 열리게 절대 경로로)와 확인 도구 폴더
 fn read_allowed(folder: &Path) -> Vec<String> {
-    let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+    let folder = folder
+        .canonicalize()
+        .unwrap_or_else(|_| folder.to_path_buf());
     let mut v = vec![folder.display().to_string()];
     v.extend(TOOL_DIRS.iter().map(|s| s.to_string()));
     v
@@ -1752,7 +1754,10 @@ mod tests {
                 "~/.gradle",
                 "~/.m2",
             ] {
-                assert_ne!(t, whole, "{whole} 는 설정·로그인 파일이 같이 있어 통째로 열지 않아요");
+                assert_ne!(
+                    t, whole,
+                    "{whole} 는 설정·로그인 파일이 같이 있어 통째로 열지 않아요"
+                );
             }
         }
     }
@@ -1797,7 +1802,10 @@ mod tests {
             .filter_map(|v| v.as_str())
             .collect();
         assert!(deny.contains(&"~/"), "목록 밖 비밀도 막히게 홈 전체");
-        assert!(deny.contains(&"~/.ssh"), "정확한 비밀 경로는 다시 연 폴더 안이어도 막힌 채");
+        assert!(
+            deny.contains(&"~/.ssh"),
+            "정확한 비밀 경로는 다시 연 폴더 안이어도 막힌 채"
+        );
         let allow: Vec<&str> = fs["allowRead"]
             .as_array()
             .unwrap()

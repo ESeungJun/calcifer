@@ -204,7 +204,10 @@ fn show_now(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
-        let _ = window.set_focus();
+        // 화면 밖 확인 모드에서는 앞으로 가져오지 않는다(사용자 키보드를 뺏지 않게)
+        if !crate::offscreen() {
+            let _ = window.set_focus();
+        }
     }
     let Some(keeper) = app.try_state::<Keeper>() else {
         return;

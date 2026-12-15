@@ -116,7 +116,9 @@ fn route(app: &AppHandle, url: &Url) -> bool {
                 );
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.unminimize();
-                    let _ = w.set_focus();
+                    if !crate::offscreen() {
+                        let _ = w.set_focus();
+                    }
                 }
             }
             false
@@ -195,21 +197,28 @@ fn show(app: &AppHandle, id: &str, url: &str, title: &str) -> Result<(), String>
             .map_err(|e| format!("미리보기 창을 옮기지 못했어요: {e}"))?;
         let _ = w.set_title(title);
         let _ = w.unminimize();
-        let _ = w.set_focus();
+        if !crate::offscreen() {
+            let _ = w.set_focus();
+        }
         return Ok(());
     }
     let nav = app.clone();
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(target))
-        .title(title)
-        .inner_size(1100.0, 760.0)
-        .min_inner_size(420.0, 360.0)
-        .initialization_script_for_all_frames(NO_RTC)
-        .initialization_script(TOOLS.replace("__MORU_KEY__", &KEY))
-        .on_navigation(move |u| route(&nav, u))
-        // 새 창(window.open·target=_blank)은 열지 않는다. 바깥으로 내용을 실어 보내는 길이 된다
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        .build()
-        .map_err(|e| format!("미리보기 창을 열지 못했어요: {e}"))?;
+    crate::place(WebviewWindowBuilder::new(
+        app,
+        LABEL,
+        WebviewUrl::External(target),
+    ))
+    .title(title)
+    .inner_size(1100.0, 760.0)
+    .min_inner_size(420.0, 360.0)
+    .initialization_script_for_all_frames(NO_RTC)
+    .initialization_script(TOOLS.replace("__MORU_KEY__", &KEY))
+    .on_navigation(move |u| route(&nav, u))
+    // 새 창(window.open·target=_blank)은 열지 않는다. 바깥으로 내용을 실어 보내는 길이 된다
+    .on_new_window(|_, _| NewWindowResponse::Deny)
+    .build()
+    .map(|w| crate::push_away(&w))
+    .map_err(|e| format!("미리보기 창을 열지 못했어요: {e}"))?;
     Ok(())
 }
 

@@ -239,6 +239,7 @@ pub fn run() {
             commands::git_pr_merge,
             commands::image,
             commands::open_file,
+            commands::file_peek,
             commands::reveal,
             commands::open_url,
             commands::export,

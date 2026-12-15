@@ -7,6 +7,7 @@ import Composer from "./lib/Composer.svelte";
 import GitReviews from "./lib/GitReviews.svelte";
 import GitHistory from "./lib/GitHistory.svelte";
 import RightPanel from "./lib/RightPanel.svelte";
+import FilePanel from "./lib/FilePanel.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -946,4 +947,56 @@ test("오른쪽 패널: 앱 이름이 Moru 이던 때 저장한 칸도 기억하
   await fireEvent.click(screen.getByRole("tab", { name: "파일" }));
   expect(localStorage.getItem("calcifer.panel")).toBe("files");
   localStorage.clear();
+});
+
+test("파일 보기: 파일을 누르면 패널 안에서 글·표·사진으로 보이고, 웹페이지는 미리보기 창으로 연다(이슈 204)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  const node = (rel: string) => ({ name: rel, rel, dir: false, depth: 0 });
+  const peeks: Record<string, unknown> = {
+    "메뉴.md": { kind: "text", text: "# 메뉴", html: "<h1>메뉴</h1>", cut: false },
+    "가격.csv": { kind: "table", rows: [["이름", "가격"], ["라떼", "5000"]], cut: true },
+    "사진.png": { kind: "image", url: "data:image/png;base64,AA==" },
+    "index.html": { kind: "page" },
+    "api_key.txt": { kind: "other", reason: "비밀값이 들었을 수 있는 파일이라 여기서 보여 주지 않아요." },
+    "메뉴판.docx": { kind: "office", text: "아메리카노 4,000원" },
+  };
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "tree") return Object.keys(peeks).map(node);
+    if (cmd === "file_peek") return peeks[args.path];
+    if (cmd === "page_preview") return null;
+    return null;
+  });
+  const panel = render(FilePanel, { props: { id: "a", marks: [[], []], tick: 0 } });
+  await fireEvent.click(await screen.findByRole("button", { name: /메뉴\.md/ }));
+  expect(await screen.findByRole("heading", { name: "메뉴" })).toBeTruthy();
+  expect(calls.some((c) => c.cmd === "open_file")).toBe(false);
+  await fireEvent.click(screen.getByRole("button", { name: "파일 목록으로" }));
+  await waitFor(() => expect(document.activeElement?.textContent).toContain("메뉴.md"));
+  await fireEvent.click(await screen.findByRole("button", { name: /가격\.csv/ }));
+  expect(await screen.findByRole("columnheader", { name: "가격" })).toBeTruthy();
+  expect(screen.getByRole("cell", { name: "라떼" })).toBeTruthy();
+  expect(screen.getByText(/앞부분만 보여 줘요/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "앱에서 열기" }));
+  await tick();
+  expect(calls.some((c) => c.cmd === "open_file" && c.args.path === "가격.csv")).toBe(true);
+  await fireEvent.click(screen.getByRole("button", { name: "파일 목록으로" }));
+  await fireEvent.click(await screen.findByRole("button", { name: /사진\.png/ }));
+  expect((await screen.findByRole("img", { name: "사진.png" })).getAttribute("src")).toMatch(/^data:image\/png/);
+  await fireEvent.click(screen.getByRole("button", { name: "파일 목록으로" }));
+  await fireEvent.click(await screen.findByRole("button", { name: /index\.html/ }));
+  await waitFor(() => expect(calls.some((c) => c.cmd === "page_preview" && c.args.path === "index.html")).toBe(true));
+  expect(await screen.findByText("미리보기 창에서 열었어요.")).toBeTruthy();
+  // AI 가 폴더를 바꾸면(tick) 보던 파일을 다시 읽되, 미리보기 창은 또 열지 않는다
+  const peeks0 = calls.filter((c) => c.cmd === "file_peek").length;
+  await panel.rerender({ id: "a", marks: [[], []], tick: 1 });
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "file_peek").length).toBe(peeks0 + 1));
+  expect(calls.filter((c) => c.cmd === "page_preview").length).toBe(1);
+  await fireEvent.click(screen.getByRole("button", { name: "파일 목록으로" }));
+  await fireEvent.click(await screen.findByRole("button", { name: /api_key\.txt/ }));
+  expect(await screen.findByText(/비밀값이 들었을 수 있는/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "파일 목록으로" }));
+  await fireEvent.click(await screen.findByRole("button", { name: /메뉴판\.docx/ }));
+  expect(await screen.findByText("아메리카노 4,000원")).toBeTruthy();
+  expect(screen.getByText(/글만 뽑아 보여 줘요/)).toBeTruthy();
 });

@@ -770,6 +770,11 @@ const TOOL_DIRS: &[&str] = &[
     // 실행 파일
     "~/.local/bin",
     "~/bin",
+    // 버전 관리 도구(asdf·mise)가 까는 곳
+    "~/.asdf/installs",
+    "~/.asdf/shims",
+    "~/.local/share/mise/installs",
+    "~/.local/share/mise/shims",
     // Node
     "~/.nvm/versions",
     "~/.volta/bin",

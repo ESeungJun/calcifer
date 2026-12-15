@@ -676,16 +676,18 @@ const SECRET_DIRS: &[&str] = &[
     "~/.node_repl_history",
     "~/Library/Keychains",
     "~/Library/Cookies",
-    "~/Library/Application Support/Google",
-    "~/Library/Application Support/Firefox",
-    "~/Library/Application Support/BraveSoftware",
-    "~/Library/Application Support/Microsoft Edge",
-    "~/Library/Application Support/Arc",
-    "~/Library/Application Support/Slack",
-    "~/Library/Application Support/discord",
-    "~/Library/Application Support/1Password",
+    "~/Library/Application Support",
     "~/Library/Mail",
     "~/Library/Messages",
+];
+
+/// 막은 곳 안에서 확인 도구가 깔리는 곳만 다시 연다(좁은 allowRead 가 넓은 denyRead 안을 연다, 공식 문서).
+/// Application Support 를 통째로 막으면 그 아래 깔린 Poetry·fnm 같은 도구로 도는 시험이 실패한다(2회차 리뷰 실측)
+const TOOL_DIRS: &[&str] = &[
+    "~/Library/Application Support/pypoetry",
+    "~/Library/Application Support/fnm",
+    "~/Library/Application Support/hatch",
+    "~/Library/Application Support/pdm",
 ];
 
 /// Moru 데이터 폴더(연결 토큰·대화 기록·첨부 사본)
@@ -841,7 +843,11 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
                 "autoAllowBashIfSandboxed": false,
                 "network": {"allowedDomains": []},
                 // 첨부 사본이 Moru 데이터 폴더 안이라 쓰기도 막는다(--add-dir 이어도 명령이 덮어쓰지 못하게)
-                "filesystem": {"denyRead": secret_dirs(), "denyWrite": moru_data()}
+                "filesystem": {
+                    "denyRead": secret_dirs(),
+                    "allowRead": TOOL_DIRS,
+                    "denyWrite": moru_data()
+                }
             }),
         );
     }

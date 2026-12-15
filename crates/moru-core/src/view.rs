@@ -295,17 +295,15 @@ fn plain_arg(a: &str) -> bool {
     .iter()
     .any(|f| lower == *f || lower.starts_with(&format!("{f}=")));
     // 옵션 값(--opt=/x, -I/x)과 목록(a:b,c)까지 나눠 본다: 어느 조각도 폴더 밖 경로면 안 된다(보안 검토)
-    let outside = |p: &str| p.starts_with(['/', '~']) || p == "..";
+    // 경로 조각 하나라도 ..(위 폴더)면 밖으로 본다
+    let outside = |p: &str| p.starts_with(['/', '~']) || p.split('/').any(|seg| seg == "..");
     let joined = a.starts_with('-')
         && outside(
             a.trim_start_matches('-')
                 .trim_start_matches(|c: char| c.is_ascii_alphabetic()),
         );
-    !eval
-        && !joined
-        && !a
-            .split(['=', ':', ','])
-            .any(|part| outside(part) || part.split('/').any(|seg| seg == ".."))
+    // @파일(응답 파일)은 다른 파일의 내용을 인자로 읽어 와 무엇이 넘어갈지 알 수 없어 받지 않는다
+    !eval && !joined && !a.starts_with('@') && !a.split(['=', ':', ',']).any(outside)
 }
 
 /// 이 폴더 안 스크립트 파일(정해 둔 확장자, 옵션이 아님)
@@ -578,6 +576,9 @@ mod tests {
             "pytest -o cache_dir=~/x",
             "tsc -p/etc/x",
             "ls a:/etc",
+            "tsc -I../x",
+            "pytest -o../x",
+            "tsc @args.txt",
             "npm --prefix x install",
             "node -p 1",
             "node --eval=1",

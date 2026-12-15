@@ -6,7 +6,8 @@
 #   권한: capabilities 의 permissions 는 아래 허용 목록 안에서만, remote(바깥 사이트에 IPC 열기)는 금지.
 #         권한을 더하려면 이 목록과 설계서 「신뢰 경계」를 같이 고친다(PR 에서 보이게).
 # 실패하면 파일:줄 + Fix 를 출력하고 1로 끝난다(CI harness 작업).
-allow_perms='core:default'
+# 화면이 쓰는 core 권한만(이벤트 듣기). core:default·core:tray·core:menu 는 화면이 메뉴 막대·앱 메뉴를 바꿀 수 있어 열지 않는다(보안 리뷰 #155). 권한을 더하면 설계서 「신뢰 경계」도 같이 고친다
+allow_perms='core:event:default'
 markdown='ui/src/Markdown.svelte'
 bad=0
 say() { echo "[check-security] $*"; }

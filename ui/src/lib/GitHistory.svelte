@@ -5,6 +5,7 @@
   import { copyText } from "./clipboard";
   import Icon from "./Icon.svelte";
   import { ui } from "./store.svelte";
+  import { isMac } from "./os";
   import { ago } from "./time";
 
   // onchange: 기록을 쓴 뒤(이슈 153) 패널이 저장 기록·파일 목록을 다시 읽게 한다
@@ -107,7 +108,6 @@
     run(kind + name, () => api.gitBranch(id, kind, name));
   }
 
-  const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
   let copied = $state(false);
   async function copy(text: string) {
     if (!(await copyText(text))) return;

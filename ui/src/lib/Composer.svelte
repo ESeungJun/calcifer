@@ -93,7 +93,8 @@
 
   async function send() {
     const t = text.trim();
-    if (!t || busy) return;
+    // 일하는 중이면 대기열에 맡긴다(이슈 208): 엔진이 지금 일이 끝나면 보낸다
+    if (!t) return;
     // 터미널에서 직접 설치·로그인한 뒤일 수 있어 막기 전에 한 번 더 본다(사용자 리뷰)
     if (ready === "missing" || ready === "logged_out") ready = await api.readiness(service).catch(() => ready);
     if (ready === "missing" || ready === "logged_out") {
@@ -166,7 +167,9 @@
     </div>
   {/if}
   <textarea bind:this={box} bind:value={text} oninput={changed} onkeydown={key} rows="2"
-    placeholder="하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.&#10;Enter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요."
+    placeholder={busy
+      ? "다음에 할 일을 적어 두세요. 지금 일이 끝나면 이어서 보내요.\nEnter 로 맡기고, 줄을 바꾸려면 Shift+Enter 를 눌러요."
+      : "하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.\nEnter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요."}
     aria-label="요청 입력"></textarea>
   <div class="row2">
     <button class="clip" type="button" title="파일 첨부" aria-label="파일 첨부" onclick={attach}>＋</button>
@@ -180,7 +183,10 @@
       {#each ui.efforts as f}<option value={f}>{f}</option>{/each}
     </select>
     {#if busy}
-      <button class="send stop" type="button" title="중지" aria-label="중지" onclick={onstop}><Icon name="stop" size={18} filled /></button>
+      {#if text.trim()}
+        <button class="send later" type="button" title="지금 일이 끝나면 보내기 (Enter)" aria-label="끝나면 보내기" onclick={send}><Icon name="send" size={18} /></button>
+      {/if}
+      <button class="send stop" class:paired={!!text.trim()} type="button" title="중지" aria-label="중지" onclick={onstop}><Icon name="stop" size={18} filled /></button>
     {:else}
       <button class="send" type="button" title="보내기 (Enter)" aria-label="보내기" disabled={!text.trim()} onclick={send}><Icon name="send" size={18} /></button>
     {/if}
@@ -230,6 +236,9 @@
     color: var(--text-on-primary); display: grid; place-items: center; font-weight: 700; cursor: pointer;
   }
   .send:disabled { background: var(--primary-disabled); cursor: default; }
+  /* 일하는 중 맡겨 두기(이슈 208): 보내기는 테두리만, 중지는 그 옆에 */
+  .send.later { background: var(--surface); color: var(--text-1); border: 1px solid var(--border-strong); }
+  .send.stop.paired { margin-left: 6px; }
   .send :global(.i) { stroke-width: 2.2; }
   .foot { text-align: center; color: var(--text-3); font-size: var(--fs-tiny); padding: 0 12px 10px; text-wrap: balance; }
 </style>

@@ -129,6 +129,8 @@ pub struct Conversation {
     live: Option<Live>,
     can_revert: bool,
     marks: (Vec<String>, Vec<String>),
+    /// 일하는 중에 맡겨 둔 다음 요청(이슈 208)
+    queued: calcifer_core::run::QueueView,
 }
 
 #[tauri::command]
@@ -166,6 +168,7 @@ pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
         live,
         can_revert: core.last_change(id).is_some(),
         marks: s.marks(),
+        queued: core.queued(id),
     })
 }
 
@@ -270,7 +273,7 @@ pub async fn send(
     core: State<'_, Core>,
     memory: State<'_, crate::extras::Memory>,
     input: SendInput,
-) -> Result<(), String> {
+) -> Result<calcifer_core::run::Sent, String> {
     let text = input.text.trim().to_string();
     if text.is_empty() {
         return Err("보낼 글을 적어 주세요.".into());
@@ -312,7 +315,19 @@ pub async fn send(
         }),
     };
     let (ask, remember, after) = crate::extras::prepare(&core, &memory, ask);
-    core.submit(ask, remember, after)
+    core.send_or_queue(ask, remember, after)
+}
+
+/// 맡겨 둔 요청 하나 빼기(이슈 208).
+#[tauri::command]
+pub fn queue_remove(core: State<Core>, id: String, index: usize) -> Result<(), String> {
+    core.queue_remove(&id, index)
+}
+
+/// 멈춘 대기열의 맨 앞을 지금 보내기(이슈 208).
+#[tauri::command]
+pub fn queue_resume(core: State<Core>, id: String) -> Result<(), String> {
+    core.queue_resume(&id)
 }
 
 #[tauri::command]

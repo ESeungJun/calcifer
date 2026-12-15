@@ -397,6 +397,30 @@ export const scenes = [
       return t;
     })(),
   },
+  // 일하는 중에 다음 요청 맡겨 두기(이슈 208): 도는 중, 대기열 하나, 입력창에 다음 요청을 적는 중
+  ...["light", "dark", "held"].map((theme) => ({
+    name: { light: "대기열", dark: "대기열-다크", held: "대기열-멈춤" }[theme],
+    prefs: { theme: theme === "dark" ? "dark" : "light", tabs: [ids[0]] },
+    conversations: (() => {
+      if (theme === "held") {
+        const t = thread(view("error", "요청 확인", "실행 실패. 로그인과 모델 설정을 확인하세요."));
+        t[ids[0]].queued = { items: [{ text: "메뉴판에 가격표도 넣어 줘", files: 0 }, { text: "사진은 가로로 두 장씩 놓아 줘", files: 2 }], held: true };
+        return t;
+      }
+      const t = thread();
+      t[ids[0]].live = {
+        status: "running", stage: "구현", step: 2, steps: 4, note: "", plan: ["답변", "구현", "보안 검토", "정리"], started: Math.floor(Date.now() / 1000) - 95,
+        activities: [{ kind: "편집", detail: "index.html" }],
+      };
+      t[ids[0]].queued = { items: [{ text: "메뉴판에 가격표도 넣어 줘", files: 0 }], held: false };
+      return t;
+    })(),
+    act: async (page) => {
+      if (theme === "held") return;
+      await page.getByRole("textbox").first().fill("사진은 가로로 두 장씩 놓아 줘");
+      await page.waitForTimeout(150);
+    },
+  })),
   // 보기 단추(#120 P1-3): AI 가 고를 것을 물은 마지막 답
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "대화-보기" : "대화-보기-다크",

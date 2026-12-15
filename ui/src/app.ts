@@ -88,7 +88,11 @@ export type Conversation = {
   live: Live | null;
   can_revert: boolean;
   marks: [string[], string[]];
+  /** 일하는 중에 맡겨 둔 다음 요청(이슈 208). 예전 장면 자료에는 없을 수 있다 */
+  queued?: QueueView;
 };
+/** 맡겨 둔 요청(Rust run::QueueView). held 면 앞 일이 실패·중지돼 저절로 보내지 않는다 */
+export type QueueView = { items: { text: string; files: number }[]; held: boolean };
 export type Choice = { label: string; value: string | null };
 export type ServiceInfo = { id: ServiceId; name: string; login: string; guide: string };
 /** 서비스 하나의 설치·로그인 진행(이슈 124). 엔진이 서비스마다 하나만 두고 "setup" 이벤트로 알린다 */
@@ -225,7 +229,10 @@ export const api = {
   rename: (id: string, title: string) => invoke<void>("rename", { id, title }),
   remove: (id: string) => invoke<void>("remove", { id }),
   saveDraft: (id: string, draft: string) => invoke<void>("save_draft", { id, draft }),
-  send: (input: SendInput) => invoke<void>("send", { input }),
+  /** "now" 바로 보냄, "queued" 지금 일이 끝나면 보냄(이슈 208) */
+  send: (input: SendInput) => invoke<"now" | "queued">("send", { input }),
+  queueRemove: (id: string, index: number) => invoke<void>("queue_remove", { id, index }),
+  queueResume: (id: string) => invoke<void>("queue_resume", { id }),
   stop: (id: string) => invoke<void>("stop", { id }),
   switchVersion: (id: string, index: number, k: number) => invoke<void>("switch_version", { id, index, k }),
   search: (query: string) => invoke<Hit[]>("search", { query }),

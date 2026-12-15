@@ -5,7 +5,7 @@
 #![cfg(unix)]
 
 use calcifer_core::engine::ServiceId;
-use calcifer_core::run::{Ask, Calcifer, Event, Sink, Status};
+use calcifer_core::run::{Ask, Calcifer, Event, QUEUE_MAX, Sent, Sink, Status};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -66,6 +66,10 @@ else
     *정리해*) text='MORU_EDIT\n옛 파일을 지울게요\nMORU_DELETE\n- 옛.txt' ;;
     *명령시험*) text='CALCIFER_EDIT\n페이지를 만들어요\nCALCIFER_RUN\n- `npm test` — 잘 되는지 확인해요' ;;
     *고쳐*) text='CALCIFER_EDIT\n바뀜.txt 를 새로 만들어요' ;;
+    # 대기열 시험(이슈 208): 폴더마다 처음 한 번만 답 없이 실패한다(뒤 요청의 앞 기록에도 이 글이 남아서)
+    *실패해*)
+      if [ ! -f 실패함 ]; then : > 실패함; echo "가짜 실패" >&2; exit 1; fi
+      text='답이에요' ;;
     *) text='답이에요' ;;
   esac
 fi
@@ -692,4 +696,114 @@ async fn commands_need_their_own_approval() {
         }
         std::fs::remove_dir_all(&root).ok();
     }
+}
+
+fn answers(calcifer: &Calcifer, id: &str) -> usize {
+    calcifer
+        .store
+        .lock()
+        .unwrap()
+        .get(id)
+        .unwrap()
+        .messages
+        .iter()
+        .filter(|m| m.body == "답이에요")
+        .count()
+}
+
+/// 일하는 중에 보낸 요청은 대기열에 들어가고, 앞 일이 잘 끝나면 저절로 보내져요(이슈 208).
+#[tokio::test(flavor = "multi_thread")]
+async fn queue_sends_next_after_success() {
+    let (calcifer, root, dirs) = setup("queue-ok", &["가게"]);
+    let a = calcifer.create(&dirs[0]).unwrap();
+    assert_eq!(
+        calcifer.send_or_queue(ask(&a, "안녕"), None, None),
+        Ok(Sent::Now)
+    );
+    assert_eq!(
+        calcifer.send_or_queue(ask(&a, "두 번째"), None, None),
+        Ok(Sent::Queued)
+    );
+    let q = calcifer.queued(&a);
+    assert_eq!(q.items.len(), 1);
+    assert_eq!(q.items[0].text, "두 번째");
+    assert!(!q.held);
+    // 다시 보내기(판 바꾸기)는 대기열에 넣지 않고 막아요
+    let mut again = ask(&a, "고쳐 보내기");
+    again.rewind = Some(calcifer_core::run::Rewind {
+        index: 0,
+        body: None,
+    });
+    assert!(calcifer.send_or_queue(again, None, None).is_err());
+    assert!(
+        until(Duration::from_secs(30), || answers(&calcifer, &a) == 2
+            && !calcifer.is_running(&a))
+        .await,
+        "앞 일이 끝나면 맡겨 둔 요청이 저절로 가요"
+    );
+    assert!(calcifer.queued(&a).items.is_empty());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 앞 일이 실패하면 대기열을 보내지 않고 멈춰요. 지금 보내기로 이어 가고, 지우기도 돼요(이슈 208).
+#[tokio::test(flavor = "multi_thread")]
+async fn queue_holds_after_failure_and_resumes() {
+    let (calcifer, root, dirs) = setup("queue-held", &["가게"]);
+    let a = calcifer.create(&dirs[0]).unwrap();
+    calcifer.submit(ask(&a, "실패해"), None, None).unwrap();
+    for t in ["첫째", "둘째", "셋째"] {
+        assert_eq!(
+            calcifer.send_or_queue(ask(&a, t), None, None),
+            Ok(Sent::Queued)
+        );
+    }
+    calcifer.queue_remove(&a, 1).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&a)).await);
+    // 저절로 시작하지 않았는지 잠깐 더 본다
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!calcifer.is_running(&a), "실패 뒤에는 저절로 보내지 않아요");
+    let q = calcifer.queued(&a);
+    assert!(q.held);
+    assert_eq!(
+        q.items.iter().map(|i| i.text.as_str()).collect::<Vec<_>>(),
+        ["첫째", "셋째"]
+    );
+    assert_eq!(answers(&calcifer, &a), 0);
+    calcifer.queue_resume(&a).unwrap();
+    assert!(
+        until(Duration::from_secs(30), || answers(&calcifer, &a) == 2
+            && !calcifer.is_running(&a))
+        .await,
+        "지금 보내기 뒤에는 남은 것도 이어서 가요: {:?}",
+        calcifer.queued(&a)
+    );
+    assert_eq!(calcifer.queued(&a), Default::default());
+    assert!(calcifer.queue_resume(&a).is_err(), "빈 대기열");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 중지하면 대기열을 멈추고, 한 대화에 맡길 수 있는 수에는 한도가 있어요(이슈 208).
+#[tokio::test(flavor = "multi_thread")]
+async fn queue_holds_after_stop_and_has_a_limit() {
+    let (calcifer, root, dirs) = setup("queue-stop", &["가게"]);
+    let a = calcifer.create(&dirs[0]).unwrap();
+    calcifer.submit(ask(&a, "안녕"), None, None).unwrap();
+    for i in 0..QUEUE_MAX {
+        assert_eq!(
+            calcifer.send_or_queue(ask(&a, &format!("{i}")), None, None),
+            Ok(Sent::Queued)
+        );
+    }
+    assert!(calcifer.send_or_queue(ask(&a, "넘침"), None, None).is_err());
+    calcifer.stop(&a);
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&a)).await);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!calcifer.is_running(&a));
+    let q = calcifer.queued(&a);
+    assert!(q.held);
+    assert_eq!(q.items.len(), QUEUE_MAX);
+    // 대화를 지우면 멈춰 둔 대기열도 사라져요
+    calcifer.remove(&a).unwrap();
+    assert_eq!(calcifer.queued(&a), Default::default());
+    std::fs::remove_dir_all(&root).ok();
 }

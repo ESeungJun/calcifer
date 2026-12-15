@@ -67,6 +67,8 @@ try {
         deviceScaleFactor: 2,
         colorScheme: scene.prefs?.theme === "dark" ? "dark" : "light",
       });
+      // 화면이 그려지다 깨지면 캡처만 보고는 까닭을 모른다. 오류 글을 같이 남긴다
+      page.on("pageerror", (e) => console.log(`  (화면 오류: ${e.message})`));
       await page.addInitScript(fakeTauri, { data: dataFor(scene), defaults: { ...defaults, ...(scene.mocks ?? {}) } });
       await page.goto(url);
       await page.waitForFunction(() => document.querySelector("main, .app, #app > *"));

@@ -253,6 +253,11 @@ async fn concurrent_runs_in_different_folders() {
     let (moru, root, dirs) = setup("concurrent", &["가게", "카페"]);
     let a = moru.create(&dirs[0]).unwrap();
     let b = moru.create(&dirs[1]).unwrap();
+    // 이 컴퓨터에서 하나만 돌 때 걸리는 시간을 먼저 잰다(느린 컴퓨터에서도 같은 기준이 되게)
+    let one = Instant::now();
+    moru.submit(ask(&a, "안녕"), None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !moru.is_running(&a)).await);
+    let one = one.elapsed();
     let start = Instant::now();
     moru.submit(ask(&a, "안녕"), None, None).unwrap();
     moru.submit(ask(&b, "안녕"), None, None).unwrap();
@@ -267,10 +272,11 @@ async fn concurrent_runs_in_different_folders() {
             && !moru.is_running(&b))
         .await
     );
-    // 가짜 CLI 가 한 번에 1초씩 자니, 차례로 돌았다면 2초를 넘는다
+    // 차례로 돌았다면 하나 도는 시간의 두 배쯤 걸린다. 동시에 돌면 1.6배 안에 끝난다
+    // (시간을 1.9초로 박아 두면 느린 컴퓨터에서 동시에 돌아도 넘어 흔들렸다, #160)
     assert!(
-        start.elapsed() < Duration::from_millis(1900),
-        "동시에 돌면 2초 안에 끝나요: {:?}",
+        start.elapsed() < one.mul_f32(1.6),
+        "동시에 돌면 하나 도는 시간({one:?})의 1.6배 안에 끝나요: {:?}",
         start.elapsed()
     );
     for id in [&a, &b] {

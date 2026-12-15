@@ -43,7 +43,8 @@ write=no
 for a in "$@"; do case "$a" in *Edit*) write=yes ;; esac; done
 sleep 1
 if [ "$write" = yes ]; then
-  echo "가짜가 바꿈" > "바뀜.txt"
+  # 바꿀 때마다 한 줄씩 늘린다(앞선 시점 되돌리기 시험, 이슈 210)
+  echo "가짜가 바꿈" >> "바뀜.txt"
   # 지우기 시험: AI 가 지시를 어기고 계획에 없던 파일을 지운다(계획의 파일은 Calcifer 가 지운다)
   case "$prompt" in *정리해*) rm -f "남길.txt" ;; esac
   text="바꿨어요"
@@ -805,5 +806,132 @@ async fn queue_holds_after_stop_and_has_a_limit() {
     // 대화를 지우면 멈춰 둔 대기열도 사라져요
     calcifer.remove(&a).unwrap();
     assert_eq!(calcifer.queued(&a), Default::default());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 믿고 맡기기로 한 번 바꾸고 끝날 때까지 기다린다.
+async fn change(calcifer: &Arc<Calcifer>, id: &str) {
+    let mut a = ask(id, "메뉴를 고쳐 줘");
+    a.trust = true;
+    calcifer.submit(a, None, None).unwrap();
+    assert!(until(Duration::from_secs(30), || !calcifer.is_running(id)).await);
+}
+
+fn points(calcifer: &Calcifer, id: &str) -> Vec<calcifer_core::store::Point> {
+    calcifer
+        .store
+        .lock()
+        .unwrap()
+        .get(id)
+        .map(|s| s.points())
+        .unwrap_or_default()
+}
+
+/// 세 번 바꾼 뒤 첫 변경 전으로 되돌리면 폴더가 처음 상태가 되고, 뒤 사본은 지워져요(이슈 210).
+#[tokio::test(flavor = "multi_thread")]
+async fn revert_to_earlier_change() {
+    let (calcifer, root, dirs) = setup("revert-to", &["가게"]);
+    let folder = &dirs[0];
+    let a = calcifer.create(folder).unwrap();
+    // 가짜는 쓰기 단계마다 줄을 더해, 변경마다 내용이 길어진다
+    let text = |f: &Path| std::fs::read_to_string(f.join("바뀜.txt")).unwrap_or_default();
+    let mut after = vec![];
+    for _ in 0..3 {
+        change(&calcifer, &a).await;
+        after.push(text(folder));
+    }
+    assert!(after[0].len() < after[1].len() && after[1].len() < after[2].len());
+    let earlier = calcifer.earlier_points(&a);
+    assert_eq!(earlier.len(), 2, "마지막 변경을 뺀 앞선 변경 두 개");
+    // 두 번째 변경 전으로: 변경 2개를 되돌리고 첫 변경 뒤 내용이 돼요
+    let (changes, undo) = calcifer.revert_to_preview(&a, earlier[1]).unwrap();
+    assert_eq!(undo, 2);
+    assert_eq!(changes.modified, vec!["바뀜.txt".to_string()]);
+    calcifer.revert_to(&a, earlier[1]).await.unwrap();
+    assert_eq!(text(folder), after[0], "첫 변경 뒤 상태");
+    assert_eq!(
+        calcifer.earlier_points(&a),
+        vec![earlier[0]],
+        "더 앞 변경은 남아요"
+    );
+    assert!(
+        calcifer.last_change(&a).is_none(),
+        "되돌린 시점은 다시 되돌릴 게 없어요"
+    );
+    // 첫 변경 전으로: 처음 상태(바뀜.txt 없음, 메뉴는 그대로)
+    let (changes, undo) = calcifer.revert_to_preview(&a, earlier[0]).unwrap();
+    assert_eq!(
+        (changes.added.clone(), undo),
+        (vec!["바뀜.txt".to_string()], 1)
+    );
+    calcifer.revert_to(&a, earlier[0]).await.unwrap();
+    untouched(folder);
+    assert!(calcifer.earlier_points(&a).is_empty());
+    assert_eq!(points(&calcifer, &a).len(), 1, "되돌린 첫 사본만 남아요");
+    let msgs = calcifer
+        .store
+        .lock()
+        .unwrap()
+        .get(&a)
+        .unwrap()
+        .messages
+        .clone();
+    assert!(
+        msgs.iter()
+            .any(|m| m.body.starts_with("앞선 변경 전으로 되돌렸어요. 변경 2개"))
+    );
+    // 다시 바꾸면 되돌린 사본은 버리고 새로 쌓아요
+    change(&calcifer, &a).await;
+    assert_eq!(points(&calcifer, &a).len(), 1);
+    assert!(calcifer.revert_to(&a, 9999).await.is_err(), "없는 자리");
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 사본은 대화당 다섯 개까지만 남고, 앱을 켤 때 정리해도 남아요(이슈 210).
+#[tokio::test(flavor = "multi_thread")]
+async fn keeps_five_points_and_prune_keeps_history() {
+    let (calcifer, root, dirs) = setup("keep-five", &["가게"]);
+    let a = calcifer.create(&dirs[0]).unwrap();
+    for _ in 0..6 {
+        change(&calcifer, &a).await;
+    }
+    let all = points(&calcifer, &a);
+    assert_eq!(all.len(), calcifer_core::run::POINTS_MAX);
+    calcifer.prune();
+    let snaps = std::fs::read_dir(calcifer.snapshots()).unwrap().count();
+    assert_eq!(
+        snaps,
+        calcifer_core::run::POINTS_MAX,
+        "넘친 사본은 지우고 남은 것은 정리에서도 살아요"
+    );
+    assert!(
+        all.iter()
+            .all(|p| Path::new(&p.place).join("manifest.json").is_file())
+    );
+    assert_eq!(
+        calcifer.earlier_points(&a).len(),
+        calcifer_core::run::POINTS_MAX - 1
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 다른 대화가 같은 폴더를 바꾸면 이 대화의 사본은 모두 사라져요(이슈 210).
+#[tokio::test(flavor = "multi_thread")]
+async fn other_change_drops_history() {
+    let (calcifer, root, dirs) = setup("other-drops", &["가게"]);
+    let a = calcifer.create(&dirs[0]).unwrap();
+    let b = calcifer.create(&dirs[0]).unwrap();
+    change(&calcifer, &a).await;
+    change(&calcifer, &a).await;
+    let mine = points(&calcifer, &a);
+    assert_eq!(mine.len(), 2);
+    change(&calcifer, &b).await;
+    assert!(points(&calcifer, &a).is_empty());
+    assert!(calcifer.earlier_points(&a).is_empty());
+    assert!(
+        mine.iter().all(|p| !Path::new(&p.place).exists()),
+        "지운 사본 폴더"
+    );
+    assert_eq!(points(&calcifer, &b).len(), 1);
     std::fs::remove_dir_all(&root).ok();
 }

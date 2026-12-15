@@ -571,7 +571,19 @@ pub fn take(
     base: &Path,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Snapshot, SnapError> {
-    take_within(folder, base, cancelled, MAX_FILES, MAX_BYTES)
+    take_within(folder, base, cancelled, MAX_FILES, MAX_BYTES, None)
+}
+
+/// `take` 와 같되, 앞 사본(`prev`)에서 크기·수정 시각이 같은 파일은 복사하지 않고 하드 링크로 나눠 쓴다(이슈 210).
+/// 사본 파일은 만든 뒤 고치지 않고(되돌리기는 사본에서 폴더로 복사한다) 지울 때 폴더째 지우므로 나눠 써도 안전하다.
+/// 링크를 못 만드는 곳(다른 디스크·링크 없는 파일 시스템)이면 그 파일만 복사한다.
+pub fn take_after(
+    folder: &Path,
+    base: &Path,
+    cancelled: &dyn Fn() -> bool,
+    prev: Option<&Snapshot>,
+) -> Result<Snapshot, SnapError> {
+    take_within(folder, base, cancelled, MAX_FILES, MAX_BYTES, prev)
 }
 
 fn take_within(
@@ -580,7 +592,15 @@ fn take_within(
     cancelled: &dyn Fn() -> bool,
     max_files: usize,
     max_bytes: u64,
+    prev: Option<&Snapshot>,
 ) -> Result<Snapshot, SnapError> {
+    // 앞 사본의 경로 → (sha256, 크기·시각). 읽지 못하면 모두 복사한다
+    let before: std::collections::HashMap<String, (String, (u64, i64))> = prev
+        .and_then(|s| s.manifest().ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(k, e)| Some((k, (e.hash?, e.stamp?))))
+        .collect();
     let names = walk(folder)?;
     if names.len() > max_files {
         return Err(SnapError::TooBig(format!(
@@ -612,11 +632,23 @@ fn take_within(
                 fs::create_dir_all(parent)?;
             }
             let meta = fs::metadata(&source)?;
-            copy2(&source, &target)?;
-            manifest.insert(
-                p.clone(),
-                serde_json::json!([digest(&target)?, meta.len(), mtime_ns(&meta)?]),
-            );
+            let stamp = (meta.len(), mtime_ns(&meta)?);
+            let linked = match (prev, before.get(p)) {
+                (Some(old), Some((hash, was))) if *was == stamp => {
+                    fs::hard_link(old.place.join("files").join(p), &target)
+                        .is_ok()
+                        .then(|| hash.clone())
+                }
+                _ => None,
+            };
+            let hash = match linked {
+                Some(h) => h,
+                None => {
+                    copy2(&source, &target)?;
+                    digest(&target)?
+                }
+            };
+            manifest.insert(p.clone(), serde_json::json!([hash, stamp.0, stamp.1]));
         }
         let text = serde_json::to_string(&manifest).map_err(|e| SnapError::Io(e.to_string()))?;
         crate::store::write_atomic(&snap.place.join("manifest.json"), &text, false)?;
@@ -698,6 +730,49 @@ mod tests {
         }
         out.sort();
         out
+    }
+
+    /// 앞 사본과 같은 파일은 하드 링크로 나눠 쓰고, 바뀐 파일만 새로 복사해요(이슈 210).
+    #[test]
+    fn links_unchanged_files_to_the_previous_copy() {
+        let (_tmp, folder, base) = setup("share-unchanged");
+        let first = take(&folder, &base, &never).unwrap();
+        // 시각이 같은 초 안에서 바뀌어도 크기가 달라 새 파일로 본다
+        write(&folder.join("menu.txt"), "김밥 3000원");
+        let second = take_after(&folder, &base, &never, Some(&first)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let ino = |s: &Snapshot, rel: &str| {
+                fs::metadata(s.place.join("files").join(rel)).unwrap().ino()
+            };
+            assert_eq!(
+                ino(&first, "sub/a.txt"),
+                ino(&second, "sub/a.txt"),
+                "안 바뀐 파일은 나눠 써요"
+            );
+            assert_ne!(
+                ino(&first, "menu.txt"),
+                ino(&second, "menu.txt"),
+                "바뀐 파일은 새로 복사해요"
+            );
+        }
+        assert_eq!(
+            read(&second.place.join("files").join("menu.txt")),
+            "김밥 3000원"
+        );
+        assert_eq!(
+            read(&second.place.join("files").join("sub").join("a.txt")),
+            "그대로"
+        );
+        // 앞 사본을 지워도 뒤 사본은 그대로 되돌릴 수 있어요
+        first.discard();
+        write(&folder.join("sub").join("a.txt"), "바뀜");
+        fs::remove_file(folder.join("old.txt")).unwrap();
+        second.restore(None).unwrap();
+        assert_eq!(read(&folder.join("sub").join("a.txt")), "그대로");
+        assert_eq!(read(&folder.join("old.txt")), "지울 것");
+        assert!(second.diff().unwrap().is_empty());
     }
 
     #[test]
@@ -807,14 +882,14 @@ mod tests {
     fn limit() {
         // 한도: 파일 수나 크기가 넘으면 TooBig 이고 보관 폴더에 아무것도 남기지 않는다
         let (_tmp, folder, base) = setup("limit");
-        let err = take_within(&folder, &base, &never, 2, MAX_BYTES).unwrap_err();
+        let err = take_within(&folder, &base, &never, 2, MAX_BYTES, None).unwrap_err();
         assert_eq!(err, SnapError::TooBig("파일이 3개예요".into()));
         assert_eq!(
             err.to_string(),
             "파일이 3개예요. 너무 커서 이번 변경은 되돌릴 수 없어요."
         );
         assert!(matches!(
-            take_within(&folder, &base, &never, MAX_FILES, 3),
+            take_within(&folder, &base, &never, MAX_FILES, 3, None),
             Err(SnapError::TooBig(_))
         ));
         assert!(!base.exists() || fs::read_dir(&base).unwrap().next().is_none());

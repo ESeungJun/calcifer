@@ -331,13 +331,78 @@ impl Session {
                 .unwrap_or(false),
         ))
     }
+    /// 앞선 변경들의 사본(오래된 것부터, 마지막 변경은 `snapshot`, 이슈 210). 옛 기록에는 없다
+    pub fn earlier(&self) -> Vec<Point> {
+        self.extra
+            .get("earlier")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Point::read).collect())
+            .unwrap_or_default()
+    }
+    pub fn set_earlier(&mut self, points: &[Point]) {
+        if points.is_empty() {
+            self.extra.remove("earlier");
+        } else {
+            self.extra.insert(
+                "earlier".into(),
+                Value::Array(points.iter().map(Point::to_value).collect()),
+            );
+        }
+    }
+    /// 마지막 변경 사본이 가리키는 변경 요약 메시지 자리
+    pub fn snapshot_msg(&self) -> Option<usize> {
+        self.extra
+            .get("snapshot")?
+            .get("msg")?
+            .as_u64()
+            .map(|n| n as usize)
+    }
+    pub fn set_snapshot_msg(&mut self, msg: Option<usize>) {
+        if let Some(Value::Object(o)) = self.extra.get_mut("snapshot") {
+            match msg {
+                Some(m) => o.insert("msg".into(), Value::from(m)),
+                None => o.remove("msg"),
+            };
+        }
+    }
+    /// 마지막 변경까지 모든 변경 사본(오래된 것부터)
+    pub fn points(&self) -> Vec<Point> {
+        let mut all = self.earlier();
+        if let Some((place, restored)) = self.snapshot() {
+            all.push(Point {
+                place,
+                restored,
+                msg: self.snapshot_msg(),
+            });
+        }
+        all
+    }
+    /// 모든 변경 사본을 이 목록으로 바꾼다(마지막이 `snapshot`)
+    pub fn set_points(&mut self, mut points: Vec<Point>) {
+        let last = points.pop();
+        self.set_earlier(&points);
+        match last {
+            Some(p) => {
+                self.set_snapshot(Some((p.place, p.restored)));
+                self.set_snapshot_msg(p.msg);
+            }
+            None => self.set_snapshot(None),
+        }
+    }
+
     pub fn set_snapshot(&mut self, info: Option<(String, bool)>) {
         match info {
             Some((place, restored)) => {
+                // 같은 사본의 표시만 바꾸면 요약 메시지 자리는 그대로 둔다(이슈 210)
+                let msg = self
+                    .snapshot()
+                    .filter(|(p, _)| *p == place)
+                    .and_then(|_| self.snapshot_msg());
                 self.extra.insert(
                     "snapshot".into(),
                     serde_json::json!({"place": place, "restored": restored}),
                 );
+                self.set_snapshot_msg(msg);
             }
             None => {
                 self.extra.remove("snapshot");
@@ -657,6 +722,31 @@ fn hostname() -> String {
     }
 }
 
+/// 변경 하나의 '변경 전' 사본(이슈 210). msg 는 그 변경 요약 메시지 자리(판을 바꿔 사라졌으면 None)
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Point {
+    pub place: String,
+    pub restored: bool,
+    pub msg: Option<usize>,
+}
+
+impl Point {
+    fn read(v: &Value) -> Option<Point> {
+        Some(Point {
+            place: v.get("place")?.as_str()?.to_owned(),
+            restored: v.get("restored").and_then(Value::as_bool).unwrap_or(false),
+            msg: v.get("msg").and_then(Value::as_u64).map(|n| n as usize),
+        })
+    }
+    fn to_value(&self) -> Value {
+        let mut o = serde_json::json!({"place": self.place, "restored": self.restored});
+        if let Some(m) = self.msg {
+            o["msg"] = Value::from(m);
+        }
+        o
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -676,6 +766,28 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// 변경 사본 여러 개(이슈 210): 마지막은 옛 `snapshot` 칸에 두어 옛 버전도 읽고, 표시를 바꿔도 요약 자리는 남아요
+    #[test]
+    fn points_keep_last_in_snapshot_field() {
+        let mut s = Session::new("/f".to_string());
+        assert!(s.points().is_empty());
+        let p = |place: &str, msg| Point {
+            place: place.into(),
+            restored: false,
+            msg,
+        };
+        s.set_points(vec![p("/a", Some(2)), p("/b", Some(5)), p("/c", None)]);
+        assert_eq!(s.snapshot(), Some(("/c".into(), false)));
+        assert_eq!(s.earlier(), vec![p("/a", Some(2)), p("/b", Some(5))]);
+        s.set_snapshot_msg(Some(9));
+        s.set_snapshot(Some(("/c".into(), true)));
+        assert_eq!(s.snapshot_msg(), Some(9), "같은 사본이면 자리를 남겨요");
+        s.set_snapshot(Some(("/d".into(), false)));
+        assert_eq!(s.snapshot_msg(), None, "다른 사본이면 자리를 지워요");
+        s.set_points(vec![]);
+        assert!(s.points().is_empty() && s.extra.get("earlier").is_none());
     }
 
     #[test]

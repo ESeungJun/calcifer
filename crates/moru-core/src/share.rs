@@ -499,7 +499,7 @@ mod tests {
     fn names(zip_path: &Path) -> Vec<String> {
         let mut archive = zip::ZipArchive::new(fs::File::open(zip_path).unwrap()).unwrap();
         let mut out: Vec<String> = (0..archive.len())
-            .map(|i| archive.by_index(i).unwrap().name().to_string())
+            .map(|i| archive.by_index(i).unwrap().name().unwrap().to_string())
             .collect();
         out.sort();
         out

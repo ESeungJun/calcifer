@@ -8,7 +8,16 @@
   import ServiceIcon from "./ServiceIcon.svelte";
   import Switch from "./Switch.svelte";
   import { SETTINGS_PAGES, ui } from "./store.svelte";
+  import { isMac } from "./os";
   import { ago } from "./time";
+
+  // 창을 닫을 때 고른 값마다 무엇이 일어나는지(#155). 아이콘 자리·끝내는 법은 OS 마다 다르다
+  const place = isMac ? "메뉴 막대" : "작업 표시줄 오른쪽 아래";
+  const CLOSE_SUB = {
+    auto: `AI 가 일하는 중이면 ${place}에 남아 끝까지 일하고, 다 끝나면 Calcifer 도 끝나요.`,
+    tray: `일이 없어도 ${place}에 남아요. 완전히 끝내려면 ${isMac ? "⌘Q 를" : "아이콘 메뉴의 '끝내기'를"} 눌러요.`,
+    quit: "바로 끝내요. 일하는 대화가 있으면 먼저 물어봐요.",
+  } as const;
 
   /** 확인 방식(이슈 149), 기본은 꼼꼼히 */
   const mode = $derived(ui.prefs.confirm ?? "careful");
@@ -291,6 +300,28 @@
         </div>
       </div>
 
+      <div class="sec"><div class="st"><h3>창을 닫을 때</h3><p>오래 걸리는 일을 맡기고 창을 닫아도 멈추지 않게 해요.</p></div></div>
+      <div class="card">
+        <div class="r wrap">
+          <span class="ibox"><Icon name="window" size={18} /></span>
+          <div class="txt"><div class="name">창을 닫으면</div><div class="sub">{CLOSE_SUB[ui.prefs.close_mode ?? "auto"]}</div></div>
+          <div class="seg" role="radiogroup" aria-label="창을 닫으면">
+            {#each [["auto", "일할 때만 남기"], ["tray", "늘 남기"], ["quit", "바로 끝내기"]] as [v, l]}
+              <button type="button" role="radio" aria-checked={(ui.prefs.close_mode ?? "auto") === v} class:on={(ui.prefs.close_mode ?? "auto") === v}
+                onclick={() => ui.setPref("close_mode", v as "auto" | "tray" | "quit")}>{l}</button>
+            {/each}
+          </div>
+        </div>
+        <div class="r">
+          <span class="ibox"><Icon name="moon" size={18} /></span>
+          <div class="txt">
+            <div class="name">일하는 동안 잠들지 않기</div>
+            <div class="sub">AI 가 일하는 동안 컴퓨터가 잠자기에 들어가지 않게 해요. 화면은 꺼져도 돼요. 노트북 덮개를 닫으면 잠드니 열어 두세요.</div>
+          </div>
+          <Switch label="일하는 동안 잠들지 않기" checked={ui.prefs.keep_awake ?? true} onchange={(v) => ui.setPref("keep_awake", v)} />
+        </div>
+      </div>
+
       <div class="sec"><div class="st"><h3>웹 검색</h3></div></div>
       <div class="card" id="web-search">
         <div class="r">
@@ -547,6 +578,8 @@
   .r { display: flex; align-items: center; gap: 14px; padding: 16px 0; min-height: 40px; }
   .r + .r, .r + .empty, form.r + .r { border-top: 1px solid var(--border); }
   .r.top { align-items: flex-start; }
+  .r.wrap { flex-wrap: wrap; row-gap: 10px; }
+  .r.wrap .txt { flex: 1 1 220px; }
   .acts { flex: none; display: flex; align-items: center; gap: 10px; min-height: 36px; }
   .r.slim { padding: 11px 0; }
   .r.off .ibox { opacity: .5; }

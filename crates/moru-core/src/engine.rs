@@ -741,11 +741,14 @@ const TOOL_DIRS: &[&str] = &[
     "~/Library/Application Support/pdm",
 ];
 
-/// Calcifer 데이터 폴더(연결 토큰·대화 기록·첨부 사본)
+/// Calcifer 데이터 폴더(연결 토큰·대화 기록·첨부 사본). 옮기지 않고 남은 예전 이름 폴더(`Moru`·`MoruStudio`)도
+/// 함께 막는다(#179)
 fn moru_data() -> Vec<String> {
     crate::paths::default_base()
-        .map(|base| crate::paths::current(&base).display().to_string())
-        .into_iter()
+        .map(|base| crate::paths::all(&base))
+        .unwrap_or_default()
+        .iter()
+        .map(|p| p.display().to_string())
         .collect()
 }
 

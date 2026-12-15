@@ -84,7 +84,7 @@ pub fn run() {
         .setup(|app| {
             #[cfg(all(target_os = "macos", debug_assertions))]
             dev_dock_icon();
-            // 예전 기록 폴더(MoruStudio) 옮기기는 켤 때 한 번만 한다.
+            // 예전 기록 폴더(Moru·MoruStudio) 옮기기는 켤 때 한 번만 한다(#179).
             let base = moru_core::paths::default_base().ok_or("홈 폴더를 찾지 못했어요")?;
             moru_core::paths::migrate(&base);
             let data = moru_core::paths::current(&base);
@@ -97,7 +97,7 @@ pub fn run() {
                 Err(moru_core::store::LockError::Held(_)) => {
                     use tauri_plugin_dialog::DialogExt;
                     app.dialog()
-                        .message("다른 Calcifer 가 대화 기록을 쓰고 있어요. 그 Calcifer 를 닫은 뒤 다시 켜 주세요.")
+                        .message("다른 Calcifer(또는 예전 Moru)가 대화 기록을 쓰고 있어요. 그 앱을 닫은 뒤 다시 켜 주세요.")
                         .title("Calcifer 를 켤 수 없어요")
                         .blocking_show();
                     std::process::exit(0);

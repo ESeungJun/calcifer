@@ -24,8 +24,8 @@ fn real_dir(p: &Path) -> bool {
 }
 
 /// 새 폴더가 없고 예전 폴더만 있으면 가장 최근 예전 폴더를 새 이름으로 옮긴다. 앱을 켤 때 한 번만 부른다.
-/// 옮긴 뒤 유닉스에서는 예전 이름에 새 폴더를 가리키는 링크를 남긴다. 아직 지우지 않은 예전 앱(Moru 2.0.0)을
-/// 열어도 같은 기록을 보게 하려는 것이다(기록 파일 잠금이 두 앱이 함께 쓰는 것을 막는다).
+/// 예전 이름에 링크는 남기지 않는다. 링크를 따라가지 않는 샌드박스에서 AI 읽기 막기가 어긋날 수 있어서다
+/// (자동 보안 검사, #179). 그래서 지우지 않은 예전 앱(Moru 2.0.0)은 빈 기록으로 열린다.
 pub fn migrate(base: &Path) {
     let new = base.join(NAME);
     if new.exists() {
@@ -34,10 +34,7 @@ pub fn migrate(base: &Path) {
     let Some(old) = OLD_NAMES.iter().map(|n| base.join(n)).find(|p| real_dir(p)) else {
         return;
     };
-    if std::fs::rename(&old, &new).is_ok() {
-        #[cfg(unix)]
-        let _ = std::os::unix::fs::symlink(NAME, &old);
-    }
+    let _ = std::fs::rename(&old, &new);
 }
 
 /// 지금 쓰는 기록 폴더. 파일을 바꾸지 않는다. 옮기지 못해 예전 폴더만 남았으면 그 폴더를 쓴다(1.x 와 같음).
@@ -51,6 +48,15 @@ pub fn current(base: &Path) -> PathBuf {
         .map(|n| base.join(n))
         .find(|p| p.is_dir())
         .unwrap_or(new)
+}
+
+/// 지금 이름과 예전 이름의 기록 폴더 전부. 하나만 옮기므로 다른 예전 폴더(`MoruStudio` 등)가 기록을 든 채
+/// 남을 수 있어서, AI 가 못 읽게 막을 곳에 모두 넣는다(`engine::secret_dirs`, 없는 경로는 막아도 해가 없다).
+pub fn all(base: &Path) -> Vec<PathBuf> {
+    std::iter::once(NAME)
+        .chain(OLD_NAMES)
+        .map(|n| base.join(n))
+        .collect()
 }
 
 /// 대화 기록 파일(`sessions.json`) 경로.
@@ -85,13 +91,13 @@ mod tests {
         migrate(&base);
         assert_eq!(sessions(&base), base.join("Calcifer/sessions.json"));
         assert!(base.join("Calcifer/sessions.json").exists());
-        assert!(!real_dir(&base.join("MoruStudio")));
+        assert!(!base.join("MoruStudio").exists());
         std::fs::remove_dir_all(base).unwrap();
     }
 
-    /// 2.0.0 의 `Moru` 폴더를 옮기고, 예전 앱도 같은 기록을 보게 링크를 남긴다(#179)
+    /// 2.0.0 의 `Moru` 폴더를 먼저 옮기고 링크는 남기지 않는다(#179)
     #[test]
-    fn moves_moru_folder_and_leaves_link() {
+    fn moves_moru_folder_first_without_link() {
         let base = temp("moru");
         std::fs::create_dir_all(base.join("Moru")).unwrap();
         std::fs::write(base.join("Moru/sessions.json"), "[1]").unwrap();
@@ -99,11 +105,8 @@ mod tests {
         migrate(&base);
         assert!(real_dir(&base.join("Calcifer")));
         assert_eq!(std::fs::read_to_string(sessions(&base)).unwrap(), "[1]");
-        #[cfg(unix)]
-        assert_eq!(
-            std::fs::read_to_string(base.join("Moru/sessions.json")).unwrap(),
-            "[1]"
-        );
+        assert!(std::fs::symlink_metadata(base.join("Moru")).is_err());
+        assert_eq!(all(&base)[1], base.join("Moru"));
         assert!(base.join("MoruStudio").is_dir());
         migrate(&base);
         assert!(real_dir(&base.join("Calcifer")));

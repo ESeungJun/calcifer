@@ -2,7 +2,7 @@
 
 ## 지금 상태: 브랜치 `chore/179-rename-calcifer`(main 3383d33 위)
 
-- 끝난 것: 화면·문서·릴리스 스크립트의 이름 Moru → Calcifer(한글 캘시퍼), 번들 식별자 `io.github.eseungjun.calcifer`, 기록 폴더 `Calcifer`(첫 실행 때 `Moru` 를 옮기고 링크를 남김), 새 폴더 기본 위치 `문서/Calcifer`, 새 버전 확인 주소 `ESeungJun/calcifer`(예전 주소로 저장한 알림도 받음).
+- 끝난 것: 화면·문서·릴리스 스크립트의 이름 Moru → Calcifer(한글 캘시퍼), 번들 식별자 `io.github.eseungjun.calcifer`, 기록 폴더 `Calcifer`(첫 실행 때 `Moru` 를 옮김, 링크는 남기지 않아 예전 Moru 앱은 빈 기록으로 열림), 새 폴더 기본 위치 `문서/Calcifer`, 새 버전 확인 주소 `ESeungJun/calcifer`(예전 주소로 저장한 알림도 받음).
 - 일부러 남긴 것: 크레이트 이름(`moru-core`·`moru-app`), AI 표식(`MORU_EDIT` 등), 숨김 폴더(`.moru-make`·`moru-new`), 아이콘 파일 이름(`moru.svg`). 열린 PR(#123·#163·#181)이 머지된 뒤 따로 바꾼다(충돌을 줄이려고).
 - 알려진 문제
   - README 내려받기 링크는 지난 릴리스 파일 이름(`Moru-*.dmg`)을 가리킨다. **다음 릴리스를 낼 때 README 두 개의 링크를 `Calcifer-*` 로 바꿔야 한다**(release.yml 이 이제 `Calcifer-*` 로 만든다).

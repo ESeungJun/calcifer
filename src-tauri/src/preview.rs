@@ -239,6 +239,8 @@ pub async fn page_preview(
 ) -> Result<Option<String>, String> {
     let folder = folder_of(&core, &id)?;
     let file = resolve(&core, &id, &path)?;
+    // 웹앱 첫 화면이면 빌드 결과로 바꾸고, 빌드 전이면 안내를 붙인다(#180)
+    let (file, note) = calcifer_core::preview::web_app_page(&folder, &file);
     let url = previews.page_url(&folder, &file).await?;
     let chat = core
         .store
@@ -252,12 +254,7 @@ pub async fn page_preview(
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
     show(&app, &id, &url, &window_title(&chat, &page))?;
-    let built = file
-        .parent()
-        .is_some_and(|d| d.join("package.json").exists() || folder.join("package.json").exists());
-    Ok(built.then(|| {
-        "이 폴더는 실행해서 보는 웹앱이라 화면이 비어 보일 수 있어요. 지금은 파일 그대로 보여 줘요.".to_string()
-    }))
+    Ok(note.map(str::to_string))
 }
 
 #[cfg(test)]

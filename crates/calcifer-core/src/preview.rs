@@ -62,7 +62,11 @@ impl Previews {
         if !real.starts_with(&folder) {
             return Err("이 대화 폴더 안의 파일만 미리 볼 수 있어요.".into());
         }
-        let root = site_root(&folder, &real).ok_or(
+        // 빌드 결과 안 파일이면 빌드 폴더를 맨 위로 둔다: `/assets/…` 같은 절대 경로가 그 폴더에서 찾아진다(#180)
+        let root = build_root(&folder, &real)
+            .filter(|b| !too_wide(b, std::env::home_dir().as_deref()))
+            .or_else(|| site_root(&folder, &real))
+            .ok_or(
             "홈 폴더나 디스크 맨 위에 바로 있는 파일은 미리 볼 수 없어요. 파일을 폴더 하나에 넣어 주세요.",
         )?;
         let secrets = crate::engine::secret_paths();
@@ -123,6 +127,67 @@ impl Previews {
             .or_insert(site)
             .clone())
     }
+}
+
+/// 웹앱 빌드 결과 폴더 이름(#180). Vite·Parcel 은 dist, CRA 는 build, Next 정적 내보내기는 out
+const BUILD_DIRS: &[&str] = &["dist", "build", "out"];
+
+/// 빌드한 화면을 보여 줄 때의 안내
+pub const BUILT_NOTE: &str =
+    "빌드한 화면을 보여 줘요. 고친 뒤에는 AI 에게 다시 빌드를 부탁해야 화면이 바뀌어요.";
+/// 빌드 결과가 없는 웹앱의 안내
+pub const NOT_BUILT_NOTE: &str = "아직 빌드하지 않은 웹앱이라 화면이 비어 보일 수 있어요. AI 에게 '설치하고 빌드해 줘'라고 부탁하면 빌드한 화면을 보여 드려요.";
+
+/// 파일이 웹앱(package.json 이 있는 폴더)의 빌드 결과 폴더 안이면 그 빌드 폴더. 대화 폴더 밖으로는 올라가지 않는다
+fn build_root(folder: &Path, file: &Path) -> Option<PathBuf> {
+    file.ancestors()
+        .skip(1)
+        .take_while(|d| *d != folder && d.starts_with(folder))
+        .find(|d| {
+            d.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| BUILD_DIRS.contains(&n))
+                && d.parent().is_some_and(|p| p.join("package.json").is_file())
+        })
+        .map(Path::to_path_buf)
+}
+
+/// 미리 볼 페이지와 안내(#180). 웹앱의 첫 화면(`index.html`)을 고르면 빌드 결과(가장 최근 것)로 바꿔 보여 준다.
+/// 빌드 결과가 없는 웹앱 페이지면 빌드를 부탁하라는 안내를 붙인다. 웹앱이 아니면 그대로 둔다.
+/// 경로는 정규 경로로 받는다(`page_url` 과 같은 기준).
+pub fn web_app_page(folder: &Path, file: &Path) -> (PathBuf, Option<&'static str>) {
+    let (Ok(folder), Ok(real)) = (folder.canonicalize(), file.canonicalize()) else {
+        return (file.to_path_buf(), None);
+    };
+    if !real.starts_with(&folder) {
+        return (file.to_path_buf(), None);
+    }
+    if build_root(&folder, &real).is_some() {
+        return (real, Some(BUILT_NOTE));
+    }
+    // 가장 가까운 웹앱 폴더(대화 폴더까지)
+    let Some(project) = real
+        .ancestors()
+        .skip(1)
+        .take_while(|d| d.starts_with(&folder))
+        .find(|d| d.join("package.json").is_file())
+    else {
+        return (real, None);
+    };
+    if real.file_name().is_some_and(|n| n == "index.html") {
+        let newest = BUILD_DIRS
+            .iter()
+            .map(|b| project.join(b).join("index.html"))
+            .filter_map(|p| {
+                let t = std::fs::metadata(&p).ok()?.modified().ok()?;
+                p.is_file().then_some((t, p))
+            })
+            .max_by_key(|(t, _)| *t);
+        if let Some((_, page)) = newest {
+            return (page, Some(BUILT_NOTE));
+        }
+    }
+    (real, Some(NOT_BUILT_NOTE))
 }
 
 /// 내줄 폴더의 맨 위. 대화 폴더가 홈·홈의 위쪽·디스크 맨 위처럼 넓으면 그 파일이 든 폴더로 좁힌다.
@@ -305,6 +370,8 @@ struct Reply {
     head_only: bool,
     /// 일부만 보낼 때 (시작, 끝, 전체). 끝은 포함
     range: Option<(u64, u64, u64)>,
+    /// 열쇠 쿠키를 같이 보낼지(열쇠가 든 주소로 받은 요청에만, #180)
+    cookie: bool,
 }
 
 impl Reply {
@@ -342,7 +409,8 @@ async fn serve(mut s: TcpStream, site: Arc<Site>) -> std::io::Result<()> {
     let Some(head) = head? else {
         return Ok(());
     };
-    let r = tokio::task::spawn_blocking(move || answer(&head, &site))
+    let shared = site.clone();
+    let r = tokio::task::spawn_blocking(move || answer(&head, &shared))
         .await
         .map_err(std::io::Error::other)?;
     let reason = match r.status {
@@ -357,8 +425,18 @@ async fn serve(mut s: TcpStream, site: Arc<Site>) -> std::io::Result<()> {
         None if r.status == 416 => "Content-Range: bytes */0\r\n".into(),
         None => String::new(),
     };
+    // HttpOnly: 페이지 스크립트가 열쇠를 읽지 못하게. SameSite=Strict: 다른 사이트가 부른 요청에는 붙지 않게
+    let cookie = if r.cookie {
+        format!(
+            "Set-Cookie: {}={}; Path=/; HttpOnly; SameSite=Strict\r\n",
+            cookie_name(&site),
+            site.token
+        )
+    } else {
+        String::new()
+    };
     let head = format!(
-        "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{range}Accept-Ranges: bytes\r\n\
+        "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{range}{cookie}Accept-Ranges: bytes\r\n\
 Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nX-DNS-Prefetch-Control: off\r\n\
 Content-Security-Policy: {CSP}\r\nConnection: close\r\n\r\n",
         r.status,
@@ -396,6 +474,7 @@ fn answer(head: &str, site: &Site) -> Reply {
         ),
         head_only,
         range: None,
+        cookie: false,
     };
     if method != "GET" && !head_only {
         return miss(405);
@@ -417,10 +496,14 @@ fn answer(head: &str, site: &Site) -> Reply {
     let Some(rest) = path.strip_prefix('/') else {
         return miss(404);
     };
-    let rel = match rest.split_once('/') {
-        Some((t, rel)) if t == site.token => rel,
-        // "/style.css" 처럼 맨 앞이 / 인 경로: 같은 폴더 페이지가 부른 것이면 폴더 맨 위에서 찾는다
-        _ if from_page(field("referer"), &hosts, &site.token) => rest,
+    let (rel, via_token) = match rest.split_once('/') {
+        Some((t, rel)) if t == site.token => (rel, true),
+        // "/style.css" 처럼 맨 앞이 / 인 경로: 같은 폴더 페이지가 부른 것이면 폴더 맨 위에서 찾는다.
+        // 빌드 결과(#180)는 모듈이 다시 부르는 파일·CSS 안 글꼴처럼 Referer 에 열쇠가 없는 요청이 많아,
+        // 열쇠 주소로 받을 때 준 쿠키가 맞아도 받는다
+        _ if from_page(field("referer"), &hosts, &site.token) || has_key(field("cookie"), site) => {
+            (rest, false)
+        }
         _ => return miss(404),
     };
     let Some(rel) = decode(rel) else {
@@ -430,13 +513,14 @@ fn answer(head: &str, site: &Site) -> Reply {
         return miss(404);
     };
     let kind = kind_of(&real);
-    match field("range").map(|v| byte_range(v, total)) {
+    let mut r = match field("range").map(|v| byte_range(v, total)) {
         Some(Some((a, b))) => Reply {
             status: 206,
             kind,
             body: Body::File(file, a, b - a + 1),
             head_only,
             range: Some((a, b, total)),
+            cookie: false,
         },
         Some(None) => Reply {
             status: 416,
@@ -444,6 +528,7 @@ fn answer(head: &str, site: &Site) -> Reply {
             body: Body::Text(Vec::new()),
             head_only,
             range: None,
+            cookie: false,
         },
         None => Reply {
             status: 200,
@@ -451,8 +536,26 @@ fn answer(head: &str, site: &Site) -> Reply {
             body: Body::File(file, 0, total),
             head_only,
             range: None,
+            cookie: false,
         },
-    }
+    };
+    r.cookie = via_token;
+    r
+}
+
+/// 열쇠 쿠키 이름. 쿠키는 포트를 가리지 않아 폴더마다(포트마다) 이름을 나눈다
+fn cookie_name(site: &Site) -> String {
+    format!("calcifer_{}", site.port)
+}
+
+/// 요청의 쿠키 중 이 서버 열쇠가 맞는 것이 있는지.
+fn has_key(cookie: Option<&str>, site: &Site) -> bool {
+    let name = cookie_name(site);
+    cookie.is_some_and(|c| {
+        c.split(';')
+            .filter_map(|kv| kv.trim().split_once('='))
+            .any(|(k, v)| k == name && v == site.token)
+    })
 }
 
 /// 같은 폴더 페이지(조각이 든 주소)에서 온 요청인지.
@@ -628,6 +731,114 @@ mod tests {
 
     fn get(path: &str, s: &Site) -> Reply {
         req(&format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:9"), s)
+    }
+
+    #[test]
+    fn build_output_root() {
+        // #180: 웹앱 빌드 결과 안 파일이면 빌드 폴더가 맨 위, 아니면 없음
+        let d = dir("build-root");
+        std::fs::write(d.join("package.json"), "{}").unwrap();
+        std::fs::create_dir_all(d.join("dist/assets")).unwrap();
+        std::fs::write(d.join("dist/index.html"), "<div id=app></div>").unwrap();
+        std::fs::create_dir_all(d.join("docs/build")).unwrap();
+        std::fs::write(d.join("docs/build/a.html"), "a").unwrap();
+        assert_eq!(
+            build_root(&d, &d.join("dist/index.html")),
+            Some(d.join("dist"))
+        );
+        assert_eq!(
+            build_root(&d, &d.join("dist/assets/x.js")),
+            Some(d.join("dist"))
+        );
+        assert_eq!(build_root(&d, &d.join("index.html")), None);
+        assert_eq!(
+            build_root(&d, &d.join("docs/build/a.html")),
+            None,
+            "package.json 이 바로 위에 없는 build 폴더는 빌드 결과가 아니에요"
+        );
+        // 대화 폴더 자체가 dist 면 위로 올라가지 않는다
+        let inner = d.join("dist");
+        assert_eq!(build_root(&inner, &inner.join("index.html")), None);
+    }
+
+    #[test]
+    fn web_app_note() {
+        let d = dir("web-app");
+        std::fs::write(d.join("package.json"), "{}").unwrap();
+        std::fs::write(d.join("index.html"), "<script src=/src/main.tsx></script>").unwrap();
+        std::fs::write(d.join("about.html"), "a").unwrap();
+        // 빌드 전: 첫 화면 그대로, 빌드를 부탁하라는 안내
+        assert_eq!(
+            web_app_page(&d, &d.join("index.html")),
+            (d.join("index.html"), Some(NOT_BUILT_NOTE))
+        );
+        // 빌드 뒤: 첫 화면은 빌드 결과로 바꿔 보여 준다
+        std::fs::create_dir_all(d.join("dist")).unwrap();
+        std::fs::write(d.join("dist/index.html"), "<div id=app></div>").unwrap();
+        assert_eq!(
+            web_app_page(&d, &d.join("index.html")),
+            (d.join("dist/index.html"), Some(BUILT_NOTE))
+        );
+        assert_eq!(
+            web_app_page(&d, &d.join("dist/index.html")).1,
+            Some(BUILT_NOTE)
+        );
+        assert_eq!(
+            web_app_page(&d, &d.join("about.html")),
+            (d.join("about.html"), Some(NOT_BUILT_NOTE)),
+            "첫 화면이 아닌 페이지는 바꾸지 않아요"
+        );
+        // 웹앱이 아닌 폴더는 그대로, 안내 없음
+        let plain = dir("plain-site");
+        std::fs::write(plain.join("index.html"), "<h1>가게</h1>").unwrap();
+        assert_eq!(
+            web_app_page(&plain, &plain.join("index.html")),
+            (plain.join("index.html"), None)
+        );
+    }
+
+    #[test]
+    fn cookie_opens_absolute_paths() {
+        let d = dir("cookie");
+        std::fs::create_dir_all(d.join("assets")).unwrap();
+        std::fs::write(
+            d.join("index.html"),
+            "<script type=module src=/assets/a.js></script>",
+        )
+        .unwrap();
+        std::fs::write(d.join("assets/a.js"), "import('/assets/b.js')").unwrap();
+        std::fs::write(d.join("assets/b.js"), "1").unwrap();
+        let s = site(&d, vec![]);
+        // 열쇠 주소로 받으면 쿠키를 준다
+        let first = get("/t/index.html", &s);
+        assert_eq!(first.status, 200);
+        assert!(first.cookie);
+        // 모듈이 다시 부른 파일: Referer 는 열쇠 없는 주소지만 쿠키가 맞으면 받는다
+        let with = |c: &str| {
+            req(
+                &format!(
+                    "GET /assets/b.js HTTP/1.1\r\nHost: 127.0.0.1:9\r\nReferer: http://127.0.0.1:9/assets/a.js\r\nCookie: {c}"
+                ),
+                &s,
+            )
+        };
+        assert_eq!(with("calcifer_9=t").status, 200);
+        assert!(
+            !with("calcifer_9=t").cookie,
+            "열쇠 없는 주소에는 쿠키를 다시 주지 않아요"
+        );
+        assert_eq!(with("other=1; calcifer_9=t").status, 200);
+        assert_eq!(with("calcifer_9=x").status, 404, "열쇠가 다르면 안 돼요");
+        assert_eq!(
+            with("calcifer_10=t").status,
+            404,
+            "다른 폴더(포트) 쿠키는 안 돼요"
+        );
+        assert_eq!(
+            get("/assets/b.js", &s).status,
+            404,
+            "쿠키도 Referer 도 없으면 안 돼요"
+        );
     }
 
     #[test]

@@ -5,7 +5,7 @@
 #![cfg(unix)]
 
 use moru_core::engine::ServiceId;
-use moru_core::run::{Ask, Event, Moru, Sink, Status};
+use moru_core::run::{Ask, Calcifer, Event, Sink, Status};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -26,13 +26,33 @@ impl Sink for Lists {
 }
 
 const FAKE: &str = r#"#!/bin/sh
+if [ "$1" = auth ] && [ "$2" = login ]; then
+  echo "Opening browser to sign in"
+  echo "https://claude.ai/oauth/authorize?code=true&state=x"
+  for try in 1 2; do
+    printf 'Paste code here if prompted > '
+    read code
+    [ "$code" = good ] && { echo "Login successful."; exit 0; }
+    echo "Invalid code"
+  done
+  exit 1
+fi
 prompt=$(cat)
 write=no
-for a in "$@"; do [ "$a" = "acceptEdits" ] && write=yes; done
+# 쓰는 단계: 도구 목록에 Edit 가 있다(명령을 연 단계는 acceptEdits 대신 dontAsk 라서 권한 모드로는 못 가린다)
+for a in "$@"; do case "$a" in *Edit*) write=yes ;; esac; done
 sleep 1
 if [ "$write" = yes ]; then
   echo "가짜가 바꿈" > "바뀜.txt"
+  # 지우기 시험: AI 가 지시를 어기고 계획에 없던 파일을 지운다(계획의 파일은 Calcifer 가 지운다)
+  case "$prompt" in *정리해*) rm -f "남길.txt" ;; esac
   text="바꿨어요"
+  # 명령 시험(이슈 150): 받은 인자를 남기고, 허락 밖 명령 하나가 막혔다고 알린다
+  case "$prompt" in *명령시험*)
+    printf '%s\n' "$@" > "인자.txt"
+    printf '{"type":"result","is_error":false,"result":"%s","usage":{"input_tokens":1,"output_tokens":1},"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"curl x"}}]}\n' "$text"
+    exit 0 ;;
+  esac
 else
   case "$prompt" in
     *버텨*)
@@ -42,6 +62,8 @@ else
       # 우두머리는 계속 일하는 중(앱을 끝낼 때 SIGTERM 에 바로 끝남)
       sleep 5
       text='답이에요' ;;
+    *정리해*) text='MORU_EDIT\n옛 파일을 지울게요\nMORU_DELETE\n- 옛.txt' ;;
+    *명령시험*) text='MORU_EDIT\n페이지를 만들어요\nMORU_RUN\n- `npm test` — 잘 되는지 확인해요' ;;
     *고쳐*) text='MORU_EDIT\n바뀜.txt 를 새로 만들어요' ;;
     *) text='답이에요' ;;
   esac
@@ -73,7 +95,7 @@ fn fake_path() {
     });
 }
 
-fn setup(name: &str, folders: &[&str]) -> (Arc<Moru>, PathBuf, Vec<PathBuf>) {
+fn setup(name: &str, folders: &[&str]) -> (Arc<Calcifer>, PathBuf, Vec<PathBuf>) {
     setup_with(name, folders, Box::new(Quiet))
 }
 
@@ -81,7 +103,7 @@ fn setup_with(
     name: &str,
     folders: &[&str],
     sink: Box<dyn Sink>,
-) -> (Arc<Moru>, PathBuf, Vec<PathBuf>) {
+) -> (Arc<Calcifer>, PathBuf, Vec<PathBuf>) {
     fake_path();
     let root = std::env::temp_dir().join(format!("moru-fake-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -96,7 +118,7 @@ fn setup_with(
             d
         })
         .collect();
-    let moru = Arc::new(Moru::new(base, sink, tokio::runtime::Handle::current()));
+    let moru = Arc::new(Calcifer::new(base, sink, tokio::runtime::Handle::current()));
     (moru, root, dirs)
 }
 
@@ -118,6 +140,12 @@ fn ask(id: &str, text: &str) -> Ask {
         read_links: Default::default(),
         write_links: Default::default(),
         extensions: false,
+        web: false,
+        folder_note: String::new(),
+        locked: false,
+        trust: false,
+        commands: vec![],
+        rewind: None,
     }
 }
 
@@ -154,7 +182,7 @@ async fn approval_declined_keeps_files() {
         "변경 계획 확인을 기다려야 해요"
     );
     untouched(folder);
-    assert!(moru.confirm(&id, false));
+    assert!(moru.confirm(&id, false, false, false));
     assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
     untouched(folder);
     let msgs = moru
@@ -196,7 +224,7 @@ async fn approval_accepted_writes_files() {
     let asked = moru.live(&id).unwrap().started;
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let before = lists.load(std::sync::atomic::Ordering::SeqCst);
-    assert!(moru.confirm(&id, true));
+    assert!(moru.confirm(&id, true, false, false));
     assert!(
         until(Duration::from_secs(10), || moru.live(&id).is_some_and(
             |l| l.status == Status::Running && l.started > asked
@@ -309,4 +337,329 @@ async fn shutdown_kills_children_that_ignore_sigterm() {
         "SIGTERM 을 무시하는 자식도 끝나야 해요"
     );
     std::fs::remove_dir_all(&root).ok();
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn resend_keeps_earlier_version_and_switches_back() {
+    // 다시 보내면 앞 판(요청과 답)은 이전 판으로 남고, ‹ 1/2 › 로 다시 볼 수 있다(#129)
+    let (moru, root, dirs) = setup("resend", &["가게"]);
+    let id = moru.create(&dirs[0]).unwrap();
+    moru.submit(ask(&id, "안녕"), None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+    let first = moru
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .clone();
+    assert!(first.len() >= 2, "요청과 답이 있어요");
+    let mut again = ask(&id, "반가워");
+    // 자리 글이 다르면 거절한다(판을 바꾼 뒤 낡은 자리로 보내지 않게)
+    again.rewind = Some(moru_core::run::Rewind {
+        index: 0,
+        body: Some("다른 글".into()),
+    });
+    assert!(moru.submit(again.clone(), None, None).is_err());
+    assert!(!moru.is_running(&id), "거절하면 자리를 비워요");
+    again.rewind = Some(moru_core::run::Rewind {
+        index: 0,
+        body: Some(first[0].body.clone()),
+    });
+    moru.submit(again, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+    let now = moru
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .clone();
+    assert_eq!(now[0].body, "반가워");
+    assert_eq!(now[0].versions.len(), 1, "앞 판 하나가 남아요");
+    assert_eq!(now[0].at, 1);
+    assert_eq!(now[0].versions[0].mine.body, "안녕");
+    assert_eq!(now[0].versions[0].after, first[1..].to_vec());
+    // 앞 판으로 바꾸면 옛 요청과 옛 답이 보이고, 새 판은 이전 판으로 간다
+    moru.switch_version(&id, 0, 0).unwrap();
+    let back = moru
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .clone();
+    assert_eq!(back[0].body, "안녕");
+    assert_eq!(back[1..], first[1..]);
+    assert_eq!((back[0].at, back[0].versions.len()), (0, 1));
+    assert_eq!(back[0].versions[0].mine.body, "반가워");
+    // 없는 판·요청이 아닌 자리는 거절하고 기록은 그대로
+    assert!(moru.switch_version(&id, 0, 5).is_err());
+    assert!(moru.switch_version(&id, 1, 0).is_err());
+    assert_eq!(moru.store.lock().unwrap().get(&id).unwrap().messages, back);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 계획에 적은 파일도 따로 허락해야 지울 수 있고, 계획에 없던 파일은 지워도 되살린다(이슈 140)
+async fn tidy(name: &str, allow: bool) -> (PathBuf, PathBuf, Vec<String>) {
+    let (moru, root, dirs) = setup(name, &["가게"]);
+    let folder = dirs[0].clone();
+    std::fs::write(folder.join("옛.txt"), "옛").unwrap();
+    std::fs::write(folder.join("남길.txt"), "남김").unwrap();
+    let id = moru.create(&folder).unwrap();
+    moru.submit(ask(&id, "옛 파일을 정리해 줘"), None, None)
+        .unwrap();
+    assert!(
+        until(Duration::from_secs(20), || moru
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await
+    );
+    assert!(moru.confirm(&id, true, allow, false));
+    assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
+    let notes = moru
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .iter()
+        .map(|m| m.body.clone())
+        .collect();
+    (root, folder, notes)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_needs_its_own_approval() {
+    let (root, folder, notes) = tidy("del-no", false).await;
+    assert!(
+        folder.join("옛.txt").exists() && folder.join("남길.txt").exists(),
+        "지우기를 허락하지 않으면 되살려요"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("지우지 않기로 한 파일 1개를 되살렸어요"))
+    );
+    std::fs::remove_dir_all(&root).ok();
+
+    let (root, folder, notes) = tidy("del-yes", true).await;
+    assert!(!folder.join("옛.txt").exists(), "허락한 파일은 지워져요");
+    assert!(
+        folder.join("남길.txt").exists(),
+        "계획에 없던 파일은 되살려요"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("지우지 않기로 한 파일 1개를 되살렸어요.\n- 남길.txt"))
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("지워도 된다고 한 파일 1개를 지웠어요")),
+        "허락한 파일은 Calcifer 가 지워요"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 읽기만 폴더에서는 바꾸자는 답이 와도 확인을 묻지 않고 까닭만 알린다(이슈 140)
+#[tokio::test(flavor = "multi_thread")]
+async fn locked_folder_never_asks_to_change() {
+    let (moru, root, dirs) = setup("locked", &["가게"]);
+    let folder = &dirs[0];
+    let id = moru.create(folder).unwrap();
+    let mut a = ask(&id, "메뉴를 고쳐 줘");
+    a.readonly = true;
+    a.locked = true;
+    moru.submit(a, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+    let last = moru
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .last()
+        .unwrap()
+        .body
+        .clone();
+    assert_eq!(last, moru_core::run::LOCKED_NOTE);
+    untouched(folder);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 믿고 맡기기면 확인을 묻지 않고 바로 바꾸고, 지울 파일이 있으면 그때는 묻는다(이슈 149)
+#[tokio::test(flavor = "multi_thread")]
+async fn trust_mode_skips_the_question_unless_deleting() {
+    let (moru, root, dirs) = setup("trust", &["가게"]);
+    let folder = &dirs[0];
+    let id = moru.create(folder).unwrap();
+    let mut a = ask(&id, "메뉴를 고쳐 줘");
+    a.trust = true;
+    moru.submit(a, None, None).unwrap();
+    assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
+    assert!(folder.join("바뀜.txt").exists(), "묻지 않고 바꿨어요");
+    let notes: Vec<String> = moru
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .iter()
+        .map(|m| m.body.clone())
+        .collect();
+    assert!(notes.iter().any(|n| n == moru_core::run::TRUST_NOTE));
+
+    std::fs::write(folder.join("옛.txt"), "옛").unwrap();
+    let mut a = ask(&id, "옛 파일을 정리해 줘");
+    a.trust = true;
+    moru.submit(a, None, None).unwrap();
+    assert!(
+        until(Duration::from_secs(20), || moru
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await,
+        "지울 파일이 있으면 물어요"
+    );
+    assert!(moru.confirm(&id, false, false, false));
+    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+
+    // 이슈 150: 돌릴 명령이 있어도 믿고 맡기기는 묻는다(명령 실행 동의는 따로)
+    let mut a = ask(&id, "명령시험 페이지 만들어 줘");
+    a.trust = true;
+    moru.submit(a, None, None).unwrap();
+    assert!(
+        until(Duration::from_secs(20), || moru
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await,
+        "명령이 있으면 물어요"
+    );
+    assert!(moru.confirm(&id, false, false, false));
+    assert!(until(Duration::from_secs(20), || !moru.is_running(&id)).await);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 이슈 124: 로그인 명령의 주소·코드 질문을 화면에 알리고, 붙여 넣은 코드를 넘겨 성공을 받는다(실계정 없이 가짜 claude).
+#[tokio::test(flavor = "multi_thread")]
+async fn login_reports_url_asks_again_on_wrong_code_and_succeeds() {
+    use moru_core::install::{LoginCtl, LoginEvent, login};
+    fake_path();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<LoginEvent>::new()));
+    let (tx, rx) = tokio::sync::mpsc::channel(4);
+    let s2 = seen.clone();
+    let tx2 = tx.clone();
+    let ok = login(ServiceId::Claude, rx, move |e| {
+        // 처음에는 틀린 코드를 넣고, 다시 물으면 맞는 코드를 넣는다
+        if let LoginEvent::NeedCode { again } = e {
+            let code = if again { "good" } else { "wrong" };
+            let _ = tx2.try_send(LoginCtl::Code(code.into()));
+        }
+        s2.lock().unwrap().push(e.clone());
+    })
+    .await;
+    drop(tx);
+    let seen = seen.lock().unwrap().clone();
+    assert!(ok, "{seen:?}");
+    assert!(
+        seen.iter()
+            .any(|e| matches!(e, LoginEvent::Url { url } if url.starts_with("https://claude.ai/")))
+    );
+    assert!(seen.contains(&LoginEvent::NeedCode { again: false }));
+    assert!(
+        seen.contains(&LoginEvent::NeedCode { again: true }),
+        "틀린 코드면 다시 물어요"
+    );
+    assert!(matches!(
+        seen.last(),
+        Some(LoginEvent::Done { ok: true, .. })
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn login_can_be_cancelled() {
+    use moru_core::install::{LoginCtl, LoginEvent, login};
+    fake_path();
+    let (tx, rx) = tokio::sync::mpsc::channel(4);
+    let tx2 = tx.clone();
+    let ok = login(ServiceId::Claude, rx, move |e| {
+        if matches!(e, LoginEvent::NeedCode { .. }) {
+            let _ = tx2.try_send(LoginCtl::Cancel);
+        }
+    })
+    .await;
+    drop(tx);
+    assert!(!ok);
+}
+
+/// 계획에 적은 명령은 따로 허락해야 만들기 단계에서 열리고, 허락 밖 명령이 막히면 실패 대신 알린다(이슈 150)
+#[tokio::test(flavor = "multi_thread")]
+async fn commands_need_their_own_approval() {
+    for allow in [true, false] {
+        let (moru, root, dirs) = setup(if allow { "run-yes" } else { "run-no" }, &["가게"]);
+        let folder = dirs[0].clone();
+        let id = moru.create(&folder).unwrap();
+        moru.submit(ask(&id, "명령시험 페이지 만들어 줘"), None, None)
+            .unwrap();
+        assert!(
+            until(Duration::from_secs(20), || moru
+                .live(&id)
+                .is_some_and(|l| l.status == Status::Waiting))
+            .await
+        );
+        assert!(moru.confirm(&id, true, false, allow));
+        assert!(until(Duration::from_secs(60), || !moru.is_running(&id)).await);
+        let notes: Vec<String> = moru
+            .store
+            .lock()
+            .unwrap()
+            .get(&id)
+            .unwrap()
+            .messages
+            .iter()
+            .map(|m| m.body.clone())
+            .collect();
+        let args = std::fs::read_to_string(folder.join("인자.txt")).unwrap_or_default();
+        if allow {
+            assert!(
+                args.contains("Bash(npm test)"),
+                "허락한 명령만 열려요: {args}"
+            );
+            assert!(
+                notes
+                    .iter()
+                    .any(|n| n.contains("명령 1개를 실행해도 된다고 했어요"))
+            );
+            assert!(
+                args.contains("dontAsk") && args.contains("--restricted"),
+                "명령을 연 단계는 rm·mv 자동 허락 없이, 사용자 설정 없이: {args}"
+            );
+            assert_eq!(
+                notes
+                    .iter()
+                    .filter(|n| n.contains("허락하지 않은 명령은 막았어요: 'curl x'"))
+                    .count(),
+                1,
+                "막힌 명령을 한 번 알려요: {notes:?}"
+            );
+            assert!(
+                !notes.iter().any(|n| n.contains("일부 변경이 거부됐어요")),
+                "명령이 막혀도 실패로 끝내지 않아요"
+            );
+        } else {
+            assert!(!args.contains("Bash"), "허락하지 않으면 명령을 열지 않아요");
+            assert!(
+                notes
+                    .iter()
+                    .any(|n| n.contains("명령 1개는 실행하지 않기로 했어요"))
+            );
+        }
+        std::fs::remove_dir_all(&root).ok();
+    }
 }

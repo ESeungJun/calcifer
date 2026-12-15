@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, isoSec } from "./time";
+import { ago, isoSec, upcoming } from "./time";
 
 describe("ago", () => {
   const now = Date.UTC(2026, 11, 14, 12) / 1000;
@@ -16,5 +16,15 @@ describe("ago", () => {
   it("ISO 읽기", () => {
     expect(isoSec("2026-12-14T12:00:00Z")).toBe(now);
     expect(isoSec("없음")).toBe(0);
+  });
+});
+
+describe("upcoming", () => {
+  it("분을 올림해도 '60분'이 나오지 않는다(코드 리뷰)", () => {
+    const n = 1_797_000_000;
+    expect(upcoming(n + 7199, n)).toMatch(/\(2시간 뒤\)$/);
+    expect(upcoming(n + 3590, n)).toMatch(/\(1시간 뒤\)$/);
+    expect(upcoming(n + 7800, n)).toMatch(/\(2시간 10분 뒤\)$/);
+    expect(upcoming(n + 30, n)).toMatch(/\(곧\)$/);
   });
 });

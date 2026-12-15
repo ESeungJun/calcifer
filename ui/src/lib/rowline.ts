@@ -1,7 +1,7 @@
 // 왼쪽 목록 대화 줄의 둘째 줄(#118): 지금 무엇을 하는지, 어떤 모델로, 얼마나 됐는지.
 // 개발 용어 없이 읽히게 쓴다. 화면 없이 시험할 수 있게 계산만 여기에 둔다.
 import type { Row } from "../app";
-import { ago } from "./time";
+import { ago, clockAt } from "./time";
 import { seconds } from "./turns";
 
 export type RowLine = { state: string; model: string; time: string };
@@ -13,8 +13,10 @@ export function modelName(meta: string | undefined): string {
 }
 
 /** 둘째 줄. 아직 아무것도 보내지 않은 대화는 null */
-export function rowLine(r: Row, now: number): RowLine | null {
+export function rowLine(r: Row, now: number, resume?: number): RowLine | null {
   const model = modelName(r.meta);
+  // 한도가 풀리면 다시 보내기로 예약한 대화(#120 P1-5): 일하는 중이 아니면 예약을 먼저 알린다
+  if (resume && !r.live) return { state: "다시 보내기 예약", model, time: clockAt(resume, now) };
   // 확인 대기는 진행 정보가 없어도 먼저 알린다(끝났다고 보이면 안 됨)
   if (r.status === "waiting") {
     return { state: "확인을 기다려요", model, time: r.live ? seconds(Math.max(0, now - r.live.started)) : "" };

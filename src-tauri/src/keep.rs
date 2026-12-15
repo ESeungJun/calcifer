@@ -1,5 +1,5 @@
 //! 창을 닫아도 계속 일하기, 일하는 동안 잠들지 않기, 일하는 중에 끝낼 때 묻기(#155).
-//! 엔진은 일하는 대화 수(`Moru::running`)만 알려 주고, 창·메뉴 막대 아이콘·잠자기는 여기서 맡는다.
+//! 엔진은 일하는 대화 수(`Calcifer::running`)만 알려 주고, 창·메뉴 막대 아이콘·잠자기는 여기서 맡는다.
 //! 창과 메뉴 막대, 잠자기 막기(윈도는 스레드에 묶임)는 모두 메인 스레드에서 바꾼다.
 //! 밖에서 부르는 함수(show·refresh)는 메인 스레드로 넘기기만 하고 기다리지 않는다. 메인 스레드를
 //! 기다리며 잠금을 쥐는 일이 없게, 메뉴 막대 아이콘은 잠금에 담지 않고 id 로 찾는다(코드 리뷰 #155).
@@ -46,7 +46,7 @@ pub fn hide_on_close(mode: CloseMode, running: usize) -> bool {
     }
 }
 
-/// 창을 숨긴 채로 일이 다 끝났을 때 Moru 도 끝낼지.
+/// 창을 숨긴 채로 일이 다 끝났을 때 Calcifer 도 끝낼지.
 pub fn quit_when_idle(mode: CloseMode, hidden: bool, running: usize) -> bool {
     mode == CloseMode::Auto && hidden && running == 0
 }
@@ -75,7 +75,7 @@ fn place() -> &'static str {
     }
 }
 
-/// 숨긴 뒤 일이 끝나면 Moru 를 끝내기 전에 기다리는 시간. 끝났다는 알림(#122)이 나갈 틈이다.
+/// 숨긴 뒤 일이 끝나면 Calcifer 를 끝내기 전에 기다리는 시간. 끝났다는 알림(#122)이 나갈 틈이다.
 const IDLE_QUIT_DELAY: Duration = Duration::from_secs(3);
 
 #[derive(Default)]
@@ -139,11 +139,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         &[
             &status,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "keep_open", "Moru 열기", true, None::<&str>)?,
+            &MenuItem::with_id(app, "keep_open", "Calcifer 열기", true, None::<&str>)?,
             &MenuItem::with_id(app, "keep_quit", "끝내기", true, None::<&str>)?,
         ],
     )?;
-    let mut builder = TrayIconBuilder::with_id(TRAY).menu(&menu).tooltip("Moru");
+    let mut builder = TrayIconBuilder::with_id(TRAY).menu(&menu).tooltip("Calcifer");
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
@@ -164,7 +164,7 @@ fn app_menu(app: &AppHandle) -> tauri::Result<()> {
         sub.append(&MenuItem::with_id(
             app,
             "keep_quit",
-            "Moru 끝내기",
+            "Calcifer 끝내기",
             true,
             Some("CmdOrCtrl+Q"),
         )?)?;
@@ -219,15 +219,15 @@ fn hint_once(app: &AppHandle) {
     let _ = p.save();
     drop(p);
     let end = match mode(app) {
-        CloseMode::Auto => "일이 다 끝나면 Moru 도 저절로 끝나요.",
+        CloseMode::Auto => "일이 다 끝나면 Calcifer 도 저절로 끝나요.",
         _ => "완전히 끝내려면 아이콘 메뉴의 '끝내기'를 눌러요.",
     };
     app.dialog()
         .message(format!(
-            "창을 닫아도 하던 일은 멈추지 않아요. {} 의 Moru 아이콘을 눌러 다시 열 수 있어요. {end}",
+            "창을 닫아도 하던 일은 멈추지 않아요. {} 의 Calcifer 아이콘을 눌러 다시 열 수 있어요. {end}",
             place()
         ))
-        .title(format!("Moru 가 {} 에서 계속 일해요", place()))
+        .title(format!("Calcifer 가 {} 에서 계속 일해요", place()))
         .kind(MessageDialogKind::Info)
         .buttons(MessageDialogButtons::OkCustom("알겠어요".into()))
         .show(|_| {});
@@ -259,7 +259,7 @@ pub fn request_quit(app: &AppHandle) {
     let handle = app.clone();
     app.dialog()
         .message(quit_question(n))
-        .title("Moru 를 끝낼까요?")
+        .title("Calcifer 를 끝낼까요?")
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
             "끝내기".into(),
@@ -285,7 +285,7 @@ fn quit(app: &AppHandle) {
 }
 
 /// 일하는 대화 수가 바뀌었을 수 있을 때(목록 알림·설정 바꿈). 아이콘 글자, 잠자기 막기,
-/// 숨긴 채로 일이 다 끝났으면 Moru 끝내기를 맞춘다.
+/// 숨긴 채로 일이 다 끝났으면 Calcifer 끝내기를 맞춘다.
 /// 늘 다음 차례로 미룬다: 메인 스레드에서 불려도 그 자리에서 돌지 않아, 엔진이 잠금을 쥔 채
 /// 알림을 보내도 멈추지 않는다(코드 리뷰 #155).
 pub fn refresh(app: &AppHandle) {
@@ -301,14 +301,14 @@ fn hold_awake() -> Option<keepawake::KeepAwake> {
     keepawake::Builder::default()
         .idle(true)
         .reason(AWAKE_REASON)
-        .app_name("Moru")
+        .app_name("Calcifer")
         .app_reverse_domain("io.github.eseungjun.moru")
         .create()
         .ok()
 }
 
 /// 잠자기 막기 이름(맥 `pmset -g assertions` 에 보인다). pmset 이 한글을 빈칸으로 보여 영문 식별자로 둔다.
-const AWAKE_REASON: &str = "Moru AI work in progress";
+const AWAKE_REASON: &str = "Calcifer AI work in progress";
 
 fn apply(app: &AppHandle) {
     // 켜는 중(setup 전)에 온 알림이면 아직 할 일이 없다
@@ -332,7 +332,7 @@ fn apply(app: &AppHandle) {
         let _ = status.set_text(&text);
     }
     if let Some(t) = tray(app) {
-        let _ = t.set_tooltip(Some(format!("Moru: {text}")));
+        let _ = t.set_tooltip(Some(format!("Calcifer: {text}")));
         #[cfg(target_os = "macos")]
         let _ = t.set_title(if n > 0 { Some(n.to_string()) } else { None });
     }
@@ -397,7 +397,7 @@ mod tests {
     }
 
     /// 실제로 잠자기 막기를 잡는다(맥, 손으로 돌림). 잡은 동안 `pmset -g assertions` 에
-    /// 'Moru AI work in progress' 가 보이고 놓으면 사라지는지는 시나리오 SC-16 에서 눈으로 본다(S2: 앱은 프로세스를 띄우지 않음).
+    /// 'Calcifer AI work in progress' 가 보이고 놓으면 사라지는지는 시나리오 SC-16 에서 눈으로 본다(S2: 앱은 프로세스를 띄우지 않음).
     /// `cargo test -p moru-app keep::tests -- --include-ignored`
     #[cfg(target_os = "macos")]
     #[test]

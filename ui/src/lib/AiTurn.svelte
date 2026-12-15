@@ -7,15 +7,46 @@
   import Thumb from "./Thumb.svelte";
   import { copyText } from "./clipboard";
   import { ui } from "./store.svelte";
+  import { upcoming } from "./time";
   import { seconds, summary, tokens, type AiTurn } from "./turns";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, folderName, onrevert, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, folderName, onrevert, onresend, onlater, onpick, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean; folderName: string;
     service?: "claude" | "codex";
     onrevert: () => void;
+    /** 이 차례의 요청을 그대로 다시 보내기(실패·중지·한도 뒤, #120 P1-8) */
+    onresend?: () => void;
+    /** 한도가 풀리는 시각에 다시 보내기 예약(store 가 보낸다) */
+    onlater?: (at: number) => void;
+    /** 보기 단추를 누르면 그 말을 보낸다(일하는 중이면 없음, #120 P1-3) */
+    onpick?: (text: string) => void;
   } = $props();
+
+  /** 한도 카드 본문: {"service", "resets_at"} */
+  function limitOf(v: View): { service: string; at: number | null } {
+    try {
+      const j = JSON.parse(v.body);
+      return { service: j.service ?? "AI 서비스", at: typeof j.resets_at === "number" ? j.resets_at : null };
+    } catch {
+      return { service: "AI 서비스", at: null };
+    }
+  }
+
+  /** 생각 글의 첫 줄(접힌 줄·진행 줄에 보임) */
+  function firstLine(t: string): string {
+    // 요약된 생각은 '**제목**'·'# 제목' 줄로 시작하기도 해서 꾸밈 기호를 벗긴다
+    const line = t.split("\n").find((l) => l.trim())?.trim() ?? "";
+    return line.replace(/^#+\s*/, "").replace(/^\*\*(.*)\*\*$/, "$1").replace(/^[*_]+|[*_]+$/g, "");
+  }
+  /** 아직 일하는 하위 에이전트(이슈 132) */
+  const agents = $derived(live?.activities.filter((a) => a.kind === "에이전트" && !a.done) ?? []);
+
+  const scheduled = $derived(ui.resume[id] ?? null);
+  /** 한도 카드가 있으면 오류 카드는 따로 띄우지 않고, 원문은 한도 카드의 '자세히'에 접는다 */
+  const hasLimit = $derived(turn.shown.some((x) => x.kind === "limit"));
+  const limitError = $derived(hasLimit ? turn.shown.find((x) => x.kind === "error") : undefined);
 
   let open = $state(false);
   let openStage = $state<number | null>(null);
@@ -27,16 +58,57 @@
     return () => clearInterval(t);
   });
 
+  // 한도 카드의 남은 시간은 분 단위라 30초마다만 다시 센다
+  $effect(() => {
+    if (!turn.shown.some((v) => v.kind === "limit")) return;
+    const t = setInterval(() => (now = Date.now() / 1000), 30_000);
+    return () => clearInterval(t);
+  });
+
+  /** 보기 단추를 붙일 답: 이 차례의 마지막 답이고 그 뒤에는 '기억했어요' 같은 안내만 있을 때(이슈 120 P1-3) */
+  const lastAnswer = $derived.by(() => {
+    const i = turn.shown.findLastIndex((v) => v.kind === "answer");
+    return i >= 0 && turn.shown.slice(i + 1).every((v) => v.kind === "memory" || v.kind === "note") ? i : -1;
+  });
   const lastPlan = $derived(turn.shown.findLastIndex((v) => v.kind === "plan"));
   const lastSummary = $derived(turn.shown.findLastIndex((v) => v.kind === "summary"));
   const waiting = $derived(!!live && live.status === "waiting");
 
   let answering = $state<boolean | null>(null);
+  /** 계획에 적힌 지울 파일까지 허락하는지(이슈 140). 기본은 허락하지 않음 */
+  let allowDelete = $state(false);
+  /** 계획에 적힌 명령을 돌려도 되는지(이슈 150). 기본은 허락하지 않음 */
+  let allowRun = $state(false);
+  /** 시작 단추 이름: 허락하지 않은 것(지우기·명령)을 단추에서도 알 수 있게(리뷰) */
+  function startLabel(v: View): string {
+    const noDelete = !!v.deletes?.length && !allowDelete;
+    const noRun = !!v.runs?.length && !allowRun;
+    if (noDelete && noRun) return "지우기·명령 없이 시작";
+    if (noDelete) return "지우지 않고 시작";
+    if (noRun) return "명령 없이 시작";
+    return "변경 시작";
+  }
+  /** 검토 결과 카드에서 펼친 보고서(이슈 149) */
+  let openReview = $state<number | null>(null);
+  /** 검토가 꼽은 고칠 것을 그대로 고쳐 달라는 요청 글 */
+  function fixRequest(fixes: string[]): string {
+    return `검토에서 나온 고칠 것을 고쳐 줘.\n${fixes.map((f) => `- ${f}`).join("\n")}`;
+  }
+  // 계획이 바뀌면(다시 보내기로 같은 자리에 새 계획) 체크를 다시 끈다
+  const planKey = $derived.by(() => {
+    const p = lastPlan >= 0 ? turn.shown[lastPlan] : null;
+    return p ? `${p.index}\n${p.at}\n${p.body}\n${(p.deletes ?? []).join("\n")}\n${(p.runs ?? []).map((r) => r.cmd).join("\n")}` : "";
+  });
+  $effect(() => {
+    void planKey;
+    allowDelete = false;
+    allowRun = false;
+  });
   async function answer(yes: boolean) {
     if (answering !== null) return; // 두 번 눌러 두 번 보내지 않게
     answering = yes;
     try {
-      await api.confirm(id, yes);
+      await api.confirm(id, yes, yes && allowDelete, yes && allowRun);
     } catch (e) {
       ui.say(errText(e), true);
     } finally {
@@ -73,7 +145,15 @@
               {#each turn.stages as st, i}
                 {#if st.log}
                   {#each st.log.items as it}
-                    <div class="it"><span class="k">{it.kind}</span><code>{it.detail}</code></div>
+                    {#if it.kind === "생각"}
+                      <!-- AI 가 생각한 글은 길어서 첫 줄만 보이고 눌러 펼친다(이슈 132) -->
+                      <details class="it think">
+                        <summary><span class="k">생각</span><span class="first">{firstLine(it.detail)}</span></summary>
+                        <p>{it.detail}</p>
+                      </details>
+                    {:else}
+                      <div class="it"><span class="k">{it.kind}</span><code>{it.detail}</code></div>
+                    {/if}
                   {/each}
                   {#if st.log.denied.length}
                     <div class="it"><span class="k">막힘</span><span>{st.log.denied.join(", ")} 사용을 막았어요. 파일은 바뀌지 않았어요.</span></div>
@@ -106,21 +186,99 @@
             <Markdown html={v.html} />
             <div class="acts-mini"><button class="link" type="button" onclick={() => copy(v.body)}>복사</button></div>
           </div>
+          {#if v.choices?.length && last && i === lastAnswer}
+            <!-- AI 가 고르라고 낸 보기: 누르면 그 말을 그대로 보낸다(이슈 120 P1-3). 마지막 답에만, 일하는 중이면 잠금 -->
+            <div class="choices" role="group" aria-label="보기">
+              {#each v.choices as c}
+                <button type="button" disabled={!onpick} onclick={() => onpick?.(c)}>{c}</button>
+              {/each}
+            </div>
+          {/if}
         {:else if v.kind === "plan"}
           {@const asking = waiting && last && i === lastPlan}
           <div class="card plan" class:done={!asking}>
             <div class="role"><StatusIcon status={asking ? "waiting" : "none"} />변경 계획{asking ? ", 확인해 주세요" : ""}</div>
             <div class="lead">'{folderName}' 폴더의 파일을 바꿀게요.</div>
             {#if v.html}<Markdown html={v.html} />{/if}
+            {#if asking && ui.prefs.confirm === "trust" && (v.deletes?.length || v.runs?.length)}
+              <div class="hint">믿고 맡기기여도 {v.deletes?.length && v.runs?.length ? "지우기·명령은" : v.deletes?.length ? "파일을 지울 때는" : "명령을 실행할 때는"} 꼭 여쭤봐요.</div>
+            {/if}
+            {#if v.deletes?.length}
+              <!-- 지울 파일(이슈 140): 5개까지 보이고 나머지는 접는다. 체크 줄은 목록 밖에 둬서 늘 보이게 -->
+              <div class="dels" class:done={!asking}>
+                <div class="dh">지울 파일 {v.deletes.length}개</div>
+                <ul>{#each v.deletes.slice(0, 5) as d (d)}<li>{d}</li>{/each}</ul>
+                {#if v.deletes.length > 5}
+                  <details><summary>나머지 {v.deletes.length - 5}개 보기</summary>
+                    <ul>{#each v.deletes.slice(5) as d (d)}<li>{d}</li>{/each}</ul>
+                  </details>
+                {/if}
+              </div>
+              {#if asking && live?.note}
+                <div class="hint">변경 전 사본이 없어서 이번에는 파일을 지우지 않아요. 필요하면 끝난 뒤 직접 지워 주세요.</div>
+              {:else if asking}
+                <label class="allow"><input type="checkbox" bind:checked={allowDelete} /> 이 파일들을 지워도 돼요</label>
+                <div class="hint">체크하면 바꾸기가 끝난 뒤 Calcifer 가 지워요(되돌리기로 살릴 수 있어요). 체크하지 않으면 남겨요.</div>
+              {/if}
+            {/if}
+            {#if v.runs?.length}
+              <!-- 실행할 명령(이슈 150): 무엇을 하는지 쉬운 말을 먼저, 실제 명령도 같은 크기로. 허락은 지우기와 따로 -->
+              <div class="runs" class:done={!asking}>
+                <div class="rh">실행할 명령 {v.runs.length}개</div>
+                <ul>
+                  {#each v.runs as r (r.cmd)}
+                    <li><span class="why">{r.why || "무엇을 하는지 설명이 없어요. 모르면 체크하지 마세요."}</span><code>{r.cmd}</code></li>
+                  {/each}
+                </ul>
+                {#if v.runs_dropped}<div class="hint">안전을 위해 뺀 명령 {v.runs_dropped}개는 실행하지 않아요(지우기·설치·서버 띄우기·이어 붙인 명령 등).</div>{/if}
+              </div>
+              {#if asking}
+                <label class="allow"><input type="checkbox" bind:checked={allowRun} /> {v.runs.length > 1 ? "이 명령들을" : "이 명령을"} 실행해도 돼요</label>
+                <div class="hint">
+                  {#if service === "codex"}
+                    Codex 는 명령을 하나하나 막지 못해요. 목록은 AI 에게 지시로 전하고, 이 폴더 밖 파일 바꾸기와 인터넷만 막혀요. 체크하지 않으면 명령을 실행하지 말라고 전해요.
+                  {:else}
+                    명령은 AI 가 이번에 만든 코드를 실행할 수 있어요. 그래도 이 폴더 밖 파일은 바꾸지 못하고 인터넷도 쓸 수 없어요. 목록에 없는 명령은 막고, 명령을 실행하는 동안에는 연결한 도구를 쓰지 않아요. 체크하지 않으면 확인 명령 없이 파일만 바꿔요.
+                  {/if}
+                  {#if live?.note}변경 전 사본이 없어서 명령이 바꾼 것도 되돌릴 수 없어요.{/if}
+                </div>
+              {/if}
+            {:else if v.runs_dropped}
+              <div class="hint">계획에 있던 명령 {v.runs_dropped}개는 안전을 위해 실행하지 않아요(지우기·설치·서버 띄우기·이어 붙인 명령 등).</div>
+            {/if}
             {#if asking && live}
               <div class="hint">
                 단계: {live.plan.join(" → ")}. 단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요.
                 {live.note || "바꾸기 전 사본을 보관해서 끝난 뒤 되돌릴 수 있어요."}
               </div>
               <div class="acts">
-                <button class="btn primary" type="button" disabled={answering !== null} onclick={() => answer(true)}>{answering === true ? "시작하는 중" : "변경 시작"}</button>
+                <button class="btn primary" type="button" disabled={answering !== null} onclick={() => answer(true)}>{answering === true ? "시작하는 중" : startLabel(v)}</button>
                 <button class="btn" type="button" disabled={answering !== null} onclick={() => answer(false)}>그대로 두기</button>
               </div>
+            {/if}
+          </div>
+        {:else if v.kind === "review"}
+          <!-- 검토 결과(이슈 149): 고칠 것을 목록으로, 마지막 차례면 한 번에 고쳐 달라고 보낼 수 있다 -->
+          <div class="card review">
+            <div class="role" class:has-fix={v.fixes?.length}>검토 결과{v.fixes?.length ? `: 고칠 것 ${v.fixes.length + (v.fixes_left ?? 0)}건` : ""}</div>
+            {#if v.fixes?.length}
+              <ul class="fixes">{#each v.fixes as f}<li>{f}</li>{/each}</ul>
+              {#if v.fixes_left}<div class="hint">그 밖에 {v.fixes_left}건은 보고서에 있어요.</div>{/if}
+              {#if last}
+                <div class="acts">
+                  <button class="btn" type="button" disabled={!onpick} title={onpick ? undefined : "지금 일이 끝나면 누를 수 있어요"}
+                    onclick={() => onpick?.(fixRequest(v.fixes ?? []))}>모두 고쳐 달라고 하기</button>
+                </div>
+                <div class="hint">
+                  목록을 새 요청으로 보내요({ui.prefs.confirm === "trust" ? "바로 고쳐요" : "계획을 먼저 보여 드려요"}). 고치고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.
+                </div>
+              {/if}
+            {:else}
+              <div>목록으로 정리된 고칠 것은 없어요. 자세한 내용은 '보고서 보기'에서 확인해 주세요.</div>
+            {/if}
+            {#if v.html}
+              <button class="link" type="button" aria-expanded={openReview === i} onclick={() => (openReview = openReview === i ? null : i)}>{openReview === i ? "보고서 접기" : "보고서 보기"}</button>
+              {#if openReview === i}<div class="report"><Markdown html={v.html} /></div>{/if}
             {/if}
           </div>
         {:else if v.kind === "summary"}
@@ -153,10 +311,45 @@
             </div>
           </div>
         {:else if v.kind === "error"}
-          <div class="card error">
-            <div class="role">{v.title === "요청 확인 실패" ? "요청을 처리하지 못했어요" : `${v.title} 단계가 끝나지 않았어요`}</div>
-            {#if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
-            <p class="next">바뀐 파일이 있으면 아래 '변경 되돌리기'로 되돌릴 수 있어요. 요청을 고쳐 다시 보내도 돼요.</p>
+          {#if !hasLimit}
+            <div class="card error">
+              <div class="role">{v.title === "요청 확인 실패" ? "요청을 처리하지 못했어요" : `${v.title} 단계가 끝나지 않았어요`}</div>
+              {#if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
+              {#if canRevert}<p class="next">바뀐 파일은 '변경 되돌리기'로 되돌릴 수 있어요.</p>{/if}
+              {#if last && onresend}
+                <div class="acts"><button class="btn" type="button" onclick={onresend}>같은 요청 다시 보내기</button></div>
+              {/if}
+            </div>
+          {/if}
+        {:else if v.kind === "limit"}
+          {@const lim = limitOf(v)}
+          <div class="card limit">
+            <div class="role">{lim.service} 사용량 한도</div>
+            {#if lim.at && lim.at > now}
+              <p class="when">{upcoming(lim.at, now)}에 풀려요.</p>
+            {:else if lim.at}
+              <p class="when">한도가 풀렸어요. 다시 보내 보세요.</p>
+            {:else}
+              <p class="when">언제 풀리는지 알 수 없어요. 잠시 뒤 다시 보내 보세요.</p>
+            {/if}
+            {#if last && onresend}
+              {#if scheduled}
+                <p class="hint">{upcoming(scheduled, now)}에 이 요청을 다시 보내요. 파일은 그때 상태 그대로 두고 보내요.</p>
+                <p class="hint">Calcifer 를 끄면 예약이 사라지고, 컴퓨터가 잠들어 있으면 깨어난 뒤 보내요.</p>
+                <div class="acts"><button class="btn" type="button" onclick={() => ui.cancelResume(id)}>예약 취소</button></div>
+              {:else}
+                <div class="acts">
+                  {#if lim.at && lim.at > now}
+                    {#if onlater}<button class="btn primary" type="button" onclick={() => lim.at && onlater(lim.at)}>풀리면 다시 보내기</button>{/if}
+                  {/if}
+                  <button class="btn" type="button" onclick={onresend}>지금 다시 보내기</button>
+                </div>
+                <p class="hint">다른 AI 로 보내려면 입력창 아래에서 서비스를 바꾸고 '지금 다시 보내기'를 눌러 주세요.</p>
+              {/if}
+            {/if}
+            {#if limitError}
+              <details class="raw"><summary>자세히</summary>{#if limitError.html}<Markdown html={limitError.html} />{:else}<p>{limitError.body}</p>{/if}</details>
+            {/if}
           </div>
         {:else if v.kind === "memory"}
           <div class="note memory">{v.body}</div>
@@ -176,11 +369,24 @@
             <span>{live.steps ? `${live.step}/${live.steps} ` : ""}{live.stage} 중</span>
             {#if live.activities.length}
               {@const a = live.activities[live.activities.length - 1]}
-              <span class="steps">{a.kind} <code>{a.detail}</code></span>
+              {#if a.kind === "생각"}
+                <span class="steps">생각하는 중 <span class="first">{firstLine(a.detail)}</span></span>
+              {:else}
+                <span class="steps">{a.kind} <code>{a.detail}</code></span>
+              {/if}
             {/if}
             <span class="steps" aria-hidden="true">{seconds(Math.max(0, Math.round(now - live.started)))}</span>
           {/if}
         </div>
+        {#if live.status === "running" && agents.length}
+          <!-- 일을 나눠 맡은 하위 에이전트 중 아직 일하는 것(이슈 132) -->
+          <div class="agents">
+            <b>일하는 도우미 {agents.length}</b>
+            <ul>
+              {#each agents as a}<li>{a.detail || "도우미"}</li>{/each}
+            </ul>
+          </div>
+        {/if}
       {/if}
     </div>
   </div>
@@ -195,6 +401,14 @@
     border-radius: var(--r-xs) var(--r-xl) var(--r-xl) var(--r-xl); padding: 12px 16px;
   }
   .acts-mini { display: flex; justify-content: flex-end; margin-top: 4px; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  .choices button {
+    border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); border-radius: var(--r-xl);
+    padding: 6px 14px; font: inherit; font-size: var(--fs-small); cursor: pointer; word-break: keep-all; text-align: left;
+  }
+  .choices button:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--accent); }
+  .choices button:disabled { opacity: .5; cursor: default; }
+  .choices button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .role { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
   .log { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg); font-size: var(--fs-small); color: var(--text-2); }
   .head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 12px; cursor: pointer; border: 0; background: none; text-align: left; color: inherit; }
@@ -217,8 +431,32 @@
   .card.plan.done .role { color: var(--text-2); }
   .card.error { border-color: var(--danger); }
   .card.error .role { color: var(--danger); }
+  .card.limit { border-color: var(--accent); }
+  .raw { margin-top: 10px; font-size: var(--fs-small); color: var(--text-3); }
+  .raw summary { cursor: pointer; }
+  .when { margin: 0; font-weight: 500; word-break: keep-all; }
   .lead { margin-bottom: 6px; }
   .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }
+  .card.review .fixes { margin: 6px 0 0; padding-left: 20px; }
+  .card.review .fixes li { margin: 2px 0; }
+  .card.review > .link { margin-top: 8px; }
+  .dels { margin-top: 10px; border-left: 3px solid var(--danger); border-radius: var(--r-xs); padding: 6px 10px; background: var(--danger-soft); }
+  .dels.done { border-left-color: var(--border); background: var(--surface); }
+  .dels .dh { font-weight: 600; color: var(--danger-text); }
+  .dels.done .dh { color: var(--text-2); }
+  .dels ul { margin: 4px 0 0; padding-left: 18px; }
+  .dels li { overflow-wrap: anywhere; min-width: 5em; font-size: var(--fs-small); }
+  .dels summary { cursor: pointer; font-size: var(--fs-small); color: var(--text-2); margin-top: 4px; }
+  .runs { margin-top: 10px; border-left: 3px solid var(--accent); border-radius: var(--r-xs); padding: 6px 10px; background: var(--accent-soft); }
+  .runs.done { border-left-color: var(--border); background: var(--surface); }
+  .runs .rh { font-weight: 600; color: var(--accent-text); }
+  .runs.done .rh { color: var(--text-2); }
+  .runs ul { margin: 4px 0 0; padding-left: 18px; }
+  .runs li { margin: 4px 0; font-size: var(--fs-small); word-break: keep-all; }
+  .runs .why { display: block; color: var(--text-1); }
+  .runs code { display: block; color: var(--text-1); font: var(--fs-small)/1.5 "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; min-width: 5em; }
+  .allow { display: flex; gap: 6px; align-items: center; margin-top: 8px; cursor: pointer; font-weight: 500; }
+  .allow input { accent-color: var(--accent); }
   .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
   .acts:empty { display: none; }
   .btn {
@@ -240,5 +478,16 @@
   .note.memory { color: var(--success); }
   .running { display: flex; align-items: center; gap: 8px; color: var(--accent-text); font-size: var(--fs-small); flex-wrap: wrap; }
   .steps { color: var(--text-3); }
+  .first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 46ch; display: inline-block; vertical-align: bottom; }
+  .it.think { display: block; }
+  .think[open] .first { display: none; }
+  .think summary { display: flex; gap: 8px; align-items: baseline; cursor: pointer; list-style: none; }
+  .think summary::-webkit-details-marker { display: none; }
+  .think .first { flex: 1; max-width: none; color: var(--text-2); }
+  .think p { margin: -1.4em 0 2px 72px; white-space: pre-line; color: var(--text-2); word-break: keep-all; overflow-wrap: anywhere; }
+  .agents { font-size: var(--fs-small); color: var(--text-2); padding-left: 24px; }
+  .agents b { font-weight: 600; }
+  .agents ul { margin: 2px 0 0; padding-left: 18px; }
   .next { margin: 8px 0 0; color: var(--text-2); font-size: var(--fs-small); }
+  .review .role.has-fix::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: middle; }
 </style>

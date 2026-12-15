@@ -1,6 +1,6 @@
 //! 대화별 실행. 설계서 「실행 구조」.
 //!
-//! - [`Moru`] 가 기록(sessions.json)·화면 설정·지금 도는 실행([`Run`])을 함께 쥔다.
+//! - [`Calcifer`] 가 기록(sessions.json)·화면 설정·지금 도는 실행([`Run`])을 함께 쥔다.
 //! - 보내기는 tokio 작업 하나를 띄우고 바로 돌아온다. 같은 대화에서 다시 보내기는 끝날 때까지 막는다.
 //! - 변경 확인은 대화 안 카드로 묻고 `oneshot` 을 기다린다. 앱을 끄면 "그대로 두기"로 끝난다.
 //! - 쓰는 단계와 되돌리기는 폴더 잠금([`FolderLocks`])을 잡는다. 다른 대화가 같은 폴더를 쓰면 기다린다.
@@ -9,6 +9,7 @@
 use crate::engine::{self, Activity, Role, ServiceId, StageRequest, Stop, Usage};
 use crate::snapshot::{self, Snapshot};
 use crate::store::{Message, Prefs, Session, Store};
+use crate::view;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,12 +20,17 @@ use tokio::sync::{Notify, oneshot};
 pub const MINE: &str = "나";
 pub const ANSWER: &str = "답변";
 pub const PLAN: &str = "변경 계획";
+/// 읽기만 폴더에서 AI 가 바꾸자고 했을 때(이슈 140)
+pub const LOCKED_NOTE: &str =
+    "이 폴더는 '읽기만'이라 파일을 바꾸지 않았어요. 바꾸려면 폴더 지침에서 끄고 다시 보내 주세요.";
 pub const NOTE: &str = "안내";
 pub const LOG: &str = "작업 내역";
 pub const SUMMARY: &str = "변경 요약";
 pub const REVERT: &str = "되돌리기";
 pub const FAILED: &str = "요청 확인 실패";
 pub const REMEMBERED: &str = "기억했어요: ";
+/// 사용량 한도 카드. 본문은 {"service": 이름, "resets_at": 유닉스 초 또는 null} (#120 P1-5)
+pub const LIMIT: &str = "한도";
 const CONTEXT_CHARS: usize = 10_000;
 const REPORT_CHARS: usize = 5_000;
 
@@ -83,9 +89,17 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
+/// 변경 확인 카드의 답(이슈 140·150): 시작할지, 계획에 적힌 파일을 지워도 되는지, 적힌 명령을 돌려도 되는지
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Answer {
+    pub yes: bool,
+    pub delete: bool,
+    pub run: bool,
+}
+
 struct Run {
     stop: Stop,
-    confirm: Option<oneshot::Sender<bool>>,
+    confirm: Option<oneshot::Sender<Answer>>,
     live: Live,
 }
 
@@ -106,6 +120,13 @@ pub struct LinkSet {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub paths: Vec<PathBuf>,
+}
+
+/// 다시 보낼 자리: 메시지 번호와 그 자리에 있어야 할 요청 글(주면 다를 때 거절).
+#[derive(Clone, Debug)]
+pub struct Rewind {
+    pub index: usize,
+    pub body: Option<String>,
 }
 
 /// 보내기 요청.
@@ -130,11 +151,23 @@ pub struct Ask {
     pub readonly: bool,
     /// 기억한 취향(답변 단계에만 붙는다)
     pub taste: String,
+    /// 이 폴더 지침(folders::prompt, 이슈 137). 모든 단계 요청 맨 앞에 붙는다
+    pub folder_note: String,
+    /// 폴더 설정에서 '읽기만'으로 둔 폴더(이슈 140). readonly 와 함께 켜지고, 바꾸자는 답에 까닭을 알린다
+    pub locked: bool,
+    /// 확인 방식 '믿고 맡기기'(이슈 149): 계획 확인 없이 바로 바꾼다. 지울 파일이 있거나 되돌릴 사본이 없으면 그때만 묻는다
+    pub trust: bool,
     /// 답에서 새 취향을 받을지
     pub remember: bool,
     pub read_links: LinkSet,
     pub write_links: LinkSet,
     pub extensions: bool,
+    /// 질문 단계에서 웹 검색(설정 › 일반, #127)
+    pub web: bool,
+    /// 이 자리의 내 요청부터 새 판으로 다시 보낸다. 그 뒤 기록은 이전 판으로 남는다(#129)
+    pub rewind: Option<Rewind>,
+    /// 확인 카드에서 허락한 명령(이슈 150). 보낼 때는 비어 있고, 허락을 받으면 바꾸는 단계에만 채워 넘긴다
+    pub commands: Vec<String>,
 }
 
 /// 답에서 받은 기억 줄을 저장하고 저장된 글을 돌려준다(memory 가 맡는다).
@@ -199,7 +232,7 @@ impl FolderLocks {
 }
 
 /// 엔진 전체 상태. 앱은 이것 하나를 들고 명령에서 부른다.
-pub struct Moru {
+pub struct Calcifer {
     pub base: PathBuf,
     pub store: Mutex<Store>,
     pub prefs: Mutex<Prefs>,
@@ -214,6 +247,9 @@ pub struct Moru {
     writes: Mutex<(u64, Vec<(u64, PathBuf)>)>,
 }
 
+/// 믿고 맡기기로 확인 없이 시작했을 때 남기는 안내(이슈 149)
+pub const TRUST_NOTE: &str = "확인 방식이 '믿고 맡기기'라서 바로 바꿔요. 끝난 뒤 '변경 되돌리기'로 돌릴 수 있어요. 설정 › 일반 › 확인 방식에서 바꿀 수 있어요.";
+
 /// 단계 계획: 0 이면 답만, 아니면 설계·구현(+세 번째마다 유지보수)·보안 검토(1.x plan).
 pub fn plan(number: i64) -> Vec<Role> {
     if number == 0 {
@@ -227,11 +263,41 @@ pub fn plan(number: i64) -> Vec<Role> {
     v
 }
 
+/// `index` 의 내 요청과 그 뒤 기록을 떼어 낸다. 돌려주는 것은 모든 판(지금 보이던 판을 제 순서 `at` 에
+/// 끼운 목록)이고, messages 에는 그 앞까지만 남는다.
+/// `body` 를 주면 그 자리 요청 글이 같을 때만 뗀다(판을 바꾼 뒤 낡은 자리로 엉뚱한 요청을 밀지 않게).
+fn rewind(
+    messages: &mut Vec<Message>,
+    index: usize,
+    body: Option<&str>,
+) -> Result<Vec<crate::store::Version>, String> {
+    let is_mine = messages.get(index).is_some_and(|m| {
+        (m.title == MINE || m.title.starts_with(&format!("{MINE} ")))
+            && body.is_none_or(|b| m.body == b)
+    });
+    if !is_mine {
+        return Err("다시 보낼 요청을 찾지 못했어요. 대화가 바뀌었을 수 있어요.".into());
+    }
+    let mut tail = messages.split_off(index);
+    let mut mine = tail.remove(0);
+    let mut all = std::mem::take(&mut mine.versions);
+    let at = mine.at.min(all.len());
+    mine.at = 0;
+    // 판 안에 판이 너무 깊어지면 기록을 읽지 못하므로 안쪽은 겹 한도까지만 남긴다
+    crate::store::trim_nest(&mut tail, crate::store::MAX_NEST - 1);
+    all.insert(at, crate::store::Version { mine, after: tail });
+    Ok(all)
+}
+
 /// 이전 기록 → 요청 맥락(1.x 와 같은 꼴). 작업 내역과 기억 안내 줄은 넣지 않는다.
 pub fn context(messages: &[Message], text: &str, files_note: &str) -> String {
     let lines: Vec<String> = messages
         .iter()
-        .filter(|m| m.title != LOG && !(m.title == NOTE && m.body.starts_with(REMEMBERED)))
+        .filter(|m| {
+            m.title != LOG
+                && m.title != LIMIT
+                && !(m.title == NOTE && m.body.starts_with(REMEMBERED))
+        })
         .map(|m| {
             let names: Vec<String> = m
                 .files
@@ -273,13 +339,16 @@ pub struct StageLog {
     pub items: Vec<Activity>,
     pub denied: Vec<String>,
     pub failed: bool,
+    /// 이 단계에서 AI 가 읽어 낸 첨부(원본 경로, 이슈 139). 첨부가 없던 단계·예전 기록은 None
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read: Option<Vec<String>>,
 }
 
-impl Moru {
-    pub fn new(base: PathBuf, sink: Box<dyn Sink>, rt: tokio::runtime::Handle) -> Moru {
+impl Calcifer {
+    pub fn new(base: PathBuf, sink: Box<dyn Sink>, rt: tokio::runtime::Handle) -> Calcifer {
         let store = Store::open(base.join("sessions.json"));
         let prefs = Prefs::open(base.join("ui.json"));
-        Moru {
+        Calcifer {
             base,
             store: Mutex::new(store),
             prefs: Mutex::new(prefs),
@@ -452,20 +521,21 @@ impl Moru {
         if let Some(r) = self.runs.lock().unwrap().get_mut(id) {
             r.stop.cancel();
             if let Some(tx) = r.confirm.take() {
-                let _ = tx.send(false);
+                let _ = tx.send(Answer::default());
             }
         }
     }
 
-    /// 변경 확인 카드의 답.
-    pub fn confirm(&self, id: &str, yes: bool) -> bool {
+    /// 변경 확인 카드의 답. delete: 계획에 적힌 지울 파일까지 허락하는지(이슈 140), run: 적힌 명령을 돌려도 되는지(이슈 150)
+    pub fn confirm(&self, id: &str, yes: bool, delete: bool, run: bool) -> bool {
         let tx = self
             .runs
             .lock()
             .unwrap()
             .get_mut(id)
             .and_then(|r| r.confirm.take());
-        tx.map(|t| t.send(yes).is_ok()).unwrap_or(false)
+        tx.map(|t| t.send(Answer { yes, delete, run }).is_ok())
+            .unwrap_or(false)
     }
 
     /// 보내기. 이미 도는 대화면 Err.
@@ -534,6 +604,47 @@ impl Moru {
         Ok(())
     }
 
+    /// 한도 오류면 풀리는 시각을 담은 한도 카드를 더한다(#120 P1-5).
+    fn limit_card(&self, ask: &Ask, error: &str) {
+        if !engine::is_limit(error) {
+            return;
+        }
+        let at = crate::usage::reset_time(&self.base, ask.service, error, now_secs() as i64);
+        let body = serde_json::json!({
+            "service": engine::service(ask.service).name,
+            "resets_at": at,
+        });
+        self.push(&ask.id, Message::new(LIMIT, body.to_string()));
+    }
+
+    /// 내 요청의 다른 판 보기(‹ 1/2 ›). 일하는 중에는 바꾸지 않는다(#129).
+    pub fn switch_version(&self, id: &str, index: usize, k: usize) -> Result<(), String> {
+        {
+            let mut st = self.store.lock().unwrap();
+            // 잠금 안에서 본다: 밖에서 보면 그사이 보내기가 기록을 바꿀 수 있다(코드 리뷰).
+            // runs 를 쥔 채 store 를 잠그는 곳은 없어서 이 순서로 잡아도 엇갈리지 않는다
+            if self.is_running(id) {
+                return Err("이 대화가 일하는 중이라 바꿀 수 없어요.".into());
+            }
+            let s = st.get_mut(id).ok_or("대화를 찾지 못했어요.")?;
+            let total = s.messages.get(index).map_or(0, |m| m.versions.len() + 1);
+            if k >= total {
+                return Err("그 판을 찾지 못했어요.".into());
+            }
+            let mut all = rewind(&mut s.messages, index, None)?;
+            let chosen = all.remove(k);
+            let mut mine = chosen.mine;
+            mine.versions = all;
+            mine.at = k;
+            s.messages.push(mine);
+            s.messages.extend(chosen.after);
+            st.save()
+                .map_err(|e| format!("대화 기록을 저장하지 못했어요: {e}"))?;
+        }
+        self.emit(id, "messages");
+        Ok(())
+    }
+
     /// 내 말풍선을 기록하고 초안·첨부를 비운다. (폴더, 단계 번호, 맥락)
     fn record_ask(&self, ask: &Ask) -> Result<(PathBuf, i64, String), String> {
         let id = ask.id.clone();
@@ -556,8 +667,15 @@ impl Moru {
                 .map(|x| x.count)
                 .sum::<i64>();
             let s = st.get_mut(&id).expect("있음");
+            // 다시 보내기·고쳐 보내기: 그 요청과 뒤 기록을 이전 판으로 옮기고 그 앞까지만 맥락으로 쓴다
+            let earlier = match &ask.rewind {
+                Some(r) => Some(rewind(&mut s.messages, r.index, r.body.as_deref())?),
+                None => None,
+            };
             let ctx = context(&s.messages, &ask.text, &ask.files_note);
-            if s.messages.is_empty() {
+            let resend = earlier.is_some();
+            // 제목은 처음 보낼 때만 정한다(맨 앞 요청을 고쳐 보내도 대화 이름은 그대로)
+            if s.messages.is_empty() && !resend {
                 s.title = ask
                     .text
                     .lines()
@@ -580,10 +698,17 @@ impl Moru {
                 .iter()
                 .map(|(p, _)| p.display().to_string())
                 .collect();
-            s.messages
-                .push(Message::new(title, ask.text.clone()).with_files(files));
-            s.draft.clear();
-            s.set_attaching(&[]);
+            let mut mine = Message::new(title, ask.text.clone()).with_files(files);
+            if let Some(versions) = earlier {
+                mine.at = versions.len();
+                mine.versions = versions;
+            }
+            s.messages.push(mine);
+            // 다시 보내기는 입력창 글을 쓰지 않으므로 쓰던 초안·첨부는 둔다(코드 리뷰)
+            if !resend {
+                s.draft.clear();
+                s.set_attaching(&[]);
+            }
             s.set_status(None);
             s.set_updated(now_secs());
             st.save()
@@ -616,7 +741,13 @@ impl Moru {
         } else {
             &ask.read_links
         };
-        let req = StageRequest {
+        // 이 폴더 지침은 모든 단계 맨 앞에(이슈 137)
+        let prompt = if ask.folder_note.is_empty() {
+            prompt
+        } else {
+            format!("{}{prompt}", ask.folder_note)
+        };
+        let mut req = StageRequest {
             service: ask.service,
             role,
             folder: folder.to_path_buf(),
@@ -629,12 +760,58 @@ impl Moru {
             link_env: links.env.clone(),
             link_paths: links.paths.clone(),
             extensions: ask.extensions,
+            web: ask.web,
+            commands: ask.commands.clone(),
         };
+        engine::seal_for_commands(&mut req);
+        // 웹 검색을 여는 단계면 출처를 적으라는 안내를 붙인다(#127). 여는지는 engine::web_on 한 곳에서 정한다
+        if engine::web_on(&req) {
+            req.prompt = format!("{}\n\n{}", req.prompt, engine::WEB_NOTE);
+        }
         let started = Instant::now();
         let mut items: Vec<Activity> = vec![];
         let id = ask.id.clone();
+        // 첨부를 읽었는지는 자르기 전 도구 입력과 도구 결과로 일하는 중에 정한다(이슈 139, 코드 리뷰).
+        // 결과가 따로 오는 도구는 성공한 것만, 결과가 함께 오는 명령(Codex)은 실패하지 않은 것만 읽음으로 친다
+        let attached: Vec<&Path> = ask.files.iter().map(|(p, _)| p.as_path()).collect();
+        let mut waiting: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut read: std::collections::BTreeSet<usize> = Default::default();
         let result = {
             let mut on = |a: Activity| {
+                if a.kind == engine::DONE {
+                    if let Some(hit) = waiting.remove(&a.call)
+                        && !a.failed
+                    {
+                        read.extend(hit);
+                    }
+                } else if !a.raw.is_empty() {
+                    let hit: Vec<usize> = (0..attached.len())
+                        .filter(|&i| view::touches(&a.raw, attached[i]))
+                        .collect();
+                    if !hit.is_empty() {
+                        if a.call.is_empty() {
+                            if !a.failed {
+                                read.extend(hit);
+                            }
+                        } else {
+                            waiting.insert(a.call.clone(), hit);
+                        }
+                    }
+                }
+                // 끝남 알림은 줄로 남기지 않고 같은 호출의 줄을 끝남으로 바꾼다(#132)
+                if a.kind == engine::DONE {
+                    // 맞는 하위 에이전트 줄이 있을 때만 화면을 새로 고친다(다른 도구 결과마다 알리지 않게)
+                    let hit = |x: &Activity| !x.id.is_empty() && x.id == a.id && !x.done;
+                    if let Some(x) = items.iter_mut().find(|x| hit(x)) {
+                        x.done = true;
+                        self.update_live(&id, |l| {
+                            if let Some(x) = l.activities.iter_mut().find(|x| hit(x)) {
+                                x.done = true;
+                            }
+                        });
+                    }
+                    return;
+                }
                 items.push(a.clone());
                 self.update_live(&id, |l| l.activities.push(a));
             };
@@ -644,6 +821,11 @@ impl Moru {
             stage: label.to_string(),
             seconds: started.elapsed().as_secs(),
             items,
+            read: (!attached.is_empty()).then(|| {
+                read.iter()
+                    .map(|&i| attached[i].display().to_string())
+                    .collect()
+            }),
             ..Default::default()
         };
         match &result {
@@ -665,8 +847,14 @@ impl Moru {
         self.update_live(&ask.id, |l| l.activities.clear());
         let r = result?;
         if !r.denied.is_empty() && role.writes() {
+            // 이 단계의 막힌 명령은 workflow 가 모으지 못하므로 실패 글에 함께 남긴다(2회차 리뷰)
+            let blocked = if r.blocked.is_empty() {
+                String::new()
+            } else {
+                format!("\n\n{}", blocked_note(&r.blocked))
+            };
             return Err(format!(
-                "일부 변경이 거부됐어요({}). 실제로 바뀐 파일을 확인해 주세요.\n\n{}",
+                "일부 변경이 거부됐어요({}). 실제로 바뀐 파일을 확인해 주세요.{blocked}\n\n{}",
                 r.denied.join(", "),
                 r.text
             ));
@@ -693,7 +881,23 @@ impl Moru {
         } else {
             String::new()
         };
-        let prompt = format!("{}{memory}\n{}{ctx}{guide}", Role::Chat.prompt(), ask.taste);
+        // 바꿀 수 있는 요청이면 지울 파일을 계획 끝에 따로 적게 한다(이슈 140)
+        let delete_guide = if ask.readonly {
+            String::new()
+        } else {
+            format!(
+                "\n{}\n{}\n{}",
+                engine::DELETE_GUIDE,
+                engine::RUN_GUIDE,
+                Self::make_guide(true)
+            )
+        };
+        let prompt = format!(
+            "{}\n{}{delete_guide}{memory}\n{}{ctx}{guide}",
+            Role::Chat.prompt(),
+            engine::CHOICE_GUIDE,
+            ask.taste
+        );
         let answer = match self
             .stage(ask, Role::Chat, folder, prompt, "요청 확인")
             .await
@@ -701,11 +905,12 @@ impl Moru {
             Ok(r) => r.text,
             Err(e) => {
                 self.push(&ask.id, Message::new(FAILED, engine::explain(&e)));
+                self.limit_card(ask, &e);
                 return false;
             }
         };
         let (answer, notes) = (self.take_notes)(&answer);
-        let remembered = |me: &Moru| {
+        let remembered = |me: &Calcifer| {
             if ask.remember
                 && let Some(f) = &remember
             {
@@ -731,9 +936,18 @@ impl Moru {
                 trimmed
             };
             if !shown.is_empty() {
+                // 읽기만 폴더에서 온 계획 글은 '바꿀게요'로 읽히지 않게 시점을 바로잡는다(이슈 140)
+                let shown = if ask.locked && first.trim() == "MORU_EDIT" {
+                    format!("이렇게 바꿀 수 있어요(지금은 바꾸지 않았어요).\n\n{shown}")
+                } else {
+                    shown.to_string()
+                };
                 self.push(&ask.id, Message::new(ANSWER, shown));
             }
             remembered(self);
+            if ask.locked && first.trim() == "MORU_EDIT" {
+                self.push(&ask.id, Message::new(NOTE, LOCKED_NOTE));
+            }
             return true;
         }
         let proposal = if rest.trim().is_empty() {
@@ -766,24 +980,51 @@ impl Moru {
         };
         let stages = plan(number);
         let names: Vec<String> = stages.iter().map(|r| r.name().to_string()).collect();
-        let (tx, rx) = oneshot::channel();
-        if let Some(r) = self.runs.lock().unwrap().get_mut(&ask.id) {
-            r.confirm = Some(tx);
-            r.live.status = Status::Waiting;
-            r.live.stage = "확인 기다림".into();
-            r.live.note = note;
-            r.live.plan = names.clone();
-        }
+        // 믿고 맡기기(이슈 149): 지울 파일·돌릴 명령이 없고 되돌릴 사본이 있을 때만 묻지 않고 시작한다
+        // 명령은 지우기처럼 늘 따로 묻는다(이슈 150, 보안 검토: 명령 실행 동의가 이 기능의 핵심)
+        let (plan_text, listed) = view::take_deletes(&proposal);
+        let (plan_text, runs, dropped) = view::take_runs(&plan_text);
+        let auto = ask.trust && listed.is_empty() && runs.is_empty() && pending.is_some();
         self.push(&ask.id, Message::new(PLAN, proposal.clone()));
+        if !engine::COMMANDS_OK && dropped > 0 {
+            self.push(&ask.id, Message::new(NOTE, NO_COMMANDS_NOTE));
+        }
         remembered(self);
-        self.emit(&ask.id, "live");
-        self.emit(&ask.id, "list");
-        let approved = !stop.is_stopped() && rx.await.unwrap_or(false);
+        let answer = if stop.is_stopped() {
+            // 사본을 뜨는 중에 중지했으면 확인 카드를 띄우지 않고 끝낸다(코드 리뷰)
+            Answer::default()
+        } else if auto {
+            self.push(&ask.id, Message::new(NOTE, TRUST_NOTE));
+            self.update_live(&ask.id, |l| l.plan = names.clone());
+            Answer {
+                yes: true,
+                delete: false,
+                run: false,
+            }
+        } else {
+            let (tx, rx) = oneshot::channel();
+            if let Some(r) = self.runs.lock().unwrap().get_mut(&ask.id) {
+                r.confirm = Some(tx);
+                r.live.status = Status::Waiting;
+                r.live.stage = "확인 기다림".into();
+                r.live.note = note;
+                r.live.plan = names.clone();
+            }
+            self.emit(&ask.id, "live");
+            self.emit(&ask.id, "list");
+            rx.await.unwrap_or_default()
+        };
+        let approved = !stop.is_stopped() && answer.yes;
         if !approved {
             if let Some(s) = pending {
                 s.discard();
             }
-            self.push(&ask.id, Message::new(NOTE, "파일을 바꾸지 않았어요."));
+            let said = if stop.is_stopped() {
+                "중지했어요. 파일은 바꾸지 않았어요."
+            } else {
+                "파일을 바꾸지 않았어요."
+            };
+            self.push(&ask.id, Message::new(NOTE, said));
             return true;
         }
         // 진행 시간은 '변경 시작'을 누른 때부터 센다. 확인을 기다린 시간까지 세면 몇십 분으로 보인다(#108)
@@ -836,6 +1077,26 @@ impl Moru {
             .await
             .ok()
             .and_then(Result::ok);
+            if pending.is_none() {
+                if auto {
+                    // 믿고 맡기기는 되돌릴 수 있을 때만 묻지 않고 바꾼다. 사본을 다시 못 뜨면 바꾸지 않는다(코드 리뷰)
+                    self.push(
+                        &ask.id,
+                        Message::new(
+                            NOTE,
+                            "그사이 다른 대화가 이 폴더를 바꿔 사본을 다시 만들려 했는데 실패했어요. 되돌릴 수 없어서 파일을 바꾸지 않았어요. 다시 보내 주세요.",
+                        ),
+                    );
+                    return true;
+                }
+                self.push(
+                    &ask.id,
+                    Message::new(
+                        NOTE,
+                        "변경 전 사본을 다시 만들지 못해 이번 변경은 되돌릴 수 없어요.",
+                    ),
+                );
+            }
         }
         // 같은 폴더의 다른 대화 사본은 이번 변경 전 상태가 아니게 되므로 지운다(1.x remember)
         {
@@ -856,14 +1117,129 @@ impl Moru {
             }
             let _ = st.save();
         }
+        // 지워도 되는 파일: 계획 끝 목록 중 사용자가 따로 허락한 것만(이슈 140, 목록은 위에서 뗌)
+        // 고른 결과를 기록에 남긴다(나중에 대화를 다시 봐도 지웠는지 남겼는지 알게)
+        if !listed.is_empty() {
+            let said = if answer.delete {
+                format!("지울 파일 {}개를 지워도 된다고 했어요.", listed.len())
+            } else {
+                format!("지울 파일 {}개는 남기기로 했어요.", listed.len())
+            };
+            self.push(&ask.id, Message::new(NOTE, said));
+        }
+        if !runs.is_empty() {
+            let said = if answer.run {
+                format!("명령 {}개를 실행해도 된다고 했어요.", runs.len())
+            } else {
+                format!("명령 {}개는 실행하지 않기로 했어요.", runs.len())
+            };
+            self.push(&ask.id, Message::new(NOTE, said));
+        }
+        let commands: Vec<String> = if answer.run {
+            runs.iter().map(|r| r.cmd.clone()).collect()
+        } else {
+            vec![]
+        };
+        let unchecked = pending.is_none() && !listed.is_empty() && !answer.delete;
+        let allowed: Vec<String> = if answer.delete { listed } else { vec![] };
+        // 지우기는 AI 가 하지 않는다. 허락한 것은 끝난 뒤 Calcifer 가 지운다(어느 AI 든 같게, 코드 리뷰)
+        let rule = if allowed.is_empty() {
+            "파일을 지우거나 옮기거나 이름을 바꾸지 마세요.".to_string()
+        } else {
+            format!(
+                "파일을 지우거나 옮기거나 이름을 바꾸지 마세요. 사용자가 지워도 된다고 한 파일({})은 끝난 뒤 Calcifer 가 지워요.",
+                allowed.join(", ")
+            )
+        };
+        let mut granted = ask.clone();
+        granted.commands = commands;
         let ok = self
             .workflow(
-                ask,
+                &granted,
                 folder,
                 &stages,
-                format!("{ctx}\n승인된 계획\n{proposal}"),
+                format!("{ctx}\n승인된 계획\n{plan_text}\n{rule}"),
             )
             .await;
+        // 허락 없이 지운 파일은 사본에서 되살린다(사본이 없으면 되살릴 수 없어 알리기만 한다)
+        if let Some(snap) = &pending {
+            let s2 = Snapshot::new(snap.folder.clone(), snap.place.clone());
+            let keep = allowed.clone();
+            let back = tokio::task::spawn_blocking(move || {
+                let gone = unapproved(&s2.diff()?.removed, &keep);
+                if gone.is_empty() {
+                    return Ok::<_, std::io::Error>(gone);
+                }
+                s2.restore(Some(gone.as_slice()))?;
+                Ok(gone)
+            })
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.map_err(|e| e.to_string()));
+            match back {
+                Ok(gone) if !gone.is_empty() => {
+                    self.push(&ask.id, Message::new(NOTE, restored_note(&gone)))
+                }
+                Ok(_) => {}
+                Err(e) => self.push(
+                    &ask.id,
+                    Message::new(NOTE, format!("지운 파일을 확인하지 못했어요. ({e})")),
+                ),
+            }
+            // 허락한 파일은 되살리기 뒤에 Calcifer 가 지운다(사본이 있어 되돌리기로 살릴 수 있다)
+            if !allowed.is_empty() {
+                let f2 = folder.to_path_buf();
+                let keep = allowed.clone();
+                let s3 = Snapshot::new(snap.folder.clone(), snap.place.clone());
+                let done = tokio::task::spawn_blocking(move || {
+                    s3.known()
+                        .map(|known| delete_allowed(&f2, &keep, &known))
+                        .unwrap_or_default()
+                })
+                .await
+                .unwrap_or_default();
+                if done.len() < allowed.len() {
+                    self.push(
+                        &ask.id,
+                        Message::new(
+                            NOTE,
+                            format!(
+                                "지울 파일 {}개는 되돌리기로 살릴 수 없거나 이미 없어서 지우지 않았어요.",
+                                allowed.len() - done.len()
+                            ),
+                        ),
+                    );
+                }
+                if !done.is_empty() {
+                    self.push(
+                        &ask.id,
+                        Message::new(
+                            NOTE,
+                            format!(
+                                "지워도 된다고 한 파일 {}개를 지웠어요. 되돌리기로 다시 살릴 수 있어요.",
+                                done.len()
+                            ),
+                        ),
+                    );
+                }
+            }
+        } else if !allowed.is_empty() {
+            self.push(
+                &ask.id,
+                Message::new(
+                    NOTE,
+                    "변경 전 사본이 없어서 지울 파일은 지우지 않았어요. 필요하면 직접 지워 주세요.",
+                ),
+            );
+        } else if unchecked {
+            self.push(
+                &ask.id,
+                Message::new(
+                    NOTE,
+                    "변경 전 사본이 없어서 남기기로 한 파일이 그대로 있는지 확인하지 못했어요.",
+                ),
+            );
+        }
         self.wrote(folder);
         if let Some(f) = &after
             && let Some(n) = f(folder)
@@ -876,7 +1252,10 @@ impl Moru {
 
     async fn workflow(&self, ask: &Ask, folder: &Path, stages: &[Role], mut ctx: String) -> bool {
         let mut failure = false;
+        let mut limit: Option<String> = None;
         let mut writing = false;
+        // 허락 밖이라 막힌 명령. 단계마다 알리지 않고 끝에 한 번 모아 알린다(이슈 150, 코드 리뷰)
+        let mut blocked: Vec<String> = vec![];
         let total = stages.len();
         for (i, role) in stages.iter().enumerate() {
             if failure && (*role != Role::Check || !writing) {
@@ -894,23 +1273,56 @@ impl Moru {
                 l.steps = total;
             });
             writing |= role.writes();
-            let prompt = format!("{}\n{}\n{ctx}", engine::COMMON, role.prompt());
+            // 앱이 꺼지며 남은 명세(다른 요청 것일 수 있음)로 문서를 만들지 않게 쓰는 단계 전에 치운다(이슈 139)
+            if role.writes() {
+                crate::office::clear_specs(folder);
+            }
+            // 명령 지시는 명령이 열리는 쓰는 단계에만 허락 목록을 준다. 읽는 단계에는 명령을 돌리지 말라고만 한다(코드 리뷰)
+            let allowed: &[String] = if role.writes() { &ask.commands } else { &[] };
+            // 쓰는 단계에는 엑셀·워드 같은 문서를 명세로 남기는 법을 준다(이슈 139). 명령 허락과 상관없다
+            let make = if role.writes() {
+                format!("\n{}", Self::make_guide(false))
+            } else {
+                String::new()
+            };
+            let prompt = format!(
+                "{}\n{}\n{ctx}\n{}{make}",
+                engine::COMMON,
+                role.prompt(),
+                run_rule(allowed, ask.service)
+            );
             // 중지해도 보안 검토는 이미 바뀐 파일을 보도록 따로 돈다(1.x 와 같음)
             let result = if *role == Role::Check && stop.is_stopped() {
                 Err(engine::STOPPED.to_string())
             } else {
                 self.stage(ask, *role, folder, prompt, role.name())
                     .await
-                    .map(|r| r.text)
+                    .map(|r| {
+                        blocked.extend(r.blocked);
+                        r.text
+                    })
             };
             let text = match result {
                 Ok(t) => t,
                 Err(e) => {
                     failure = true;
+                    limit = limit.or_else(|| engine::is_limit(&e).then(|| e.clone()));
                     engine::explain(&e)
                 }
             };
             self.push(&ask.id, Message::new(role.name(), text.clone()));
+            // 쓰는 단계가 남긴 문서 명세로 Calcifer 가 파일을 만든다(이슈 139). 중지했으면 만들지 않고 명세만 치운다
+            if role.writes() {
+                let made = if stop.is_stopped() {
+                    crate::office::clear_specs(folder);
+                    vec![]
+                } else {
+                    crate::office::make_docs(folder, &stop).await
+                };
+                if let Some(n) = made_note(&made) {
+                    self.push(&ask.id, Message::new(NOTE, n));
+                }
+            }
             let cut = text
                 .char_indices()
                 .rev()
@@ -918,6 +1330,14 @@ impl Moru {
                 .map(|(i, _)| i)
                 .unwrap_or(0);
             ctx.push_str(&format!("\n{} 보고서\n{}", role.name(), &text[cut..]));
+        }
+        // 허락 밖 명령은 막고 알리기만 한다(만든 파일은 그대로 두고, 무엇을 막았는지 보이게, 이슈 150)
+        if !blocked.is_empty() {
+            engine::dedup_keep_order(&mut blocked);
+            self.push(&ask.id, Message::new(NOTE, blocked_note(&blocked)));
+        }
+        if let Some(e) = limit {
+            self.limit_card(ask, &e);
         }
         !failure
     }
@@ -1106,6 +1526,186 @@ impl Moru {
     }
 }
 
+/// 되살린 파일 안내. 경로는 줄마다 하나씩, 5개가 넘으면 줄인다
+pub fn restored_note(gone: &[String]) -> String {
+    let mut s = format!("지우지 않기로 한 파일 {}개를 되살렸어요.", gone.len());
+    for p in gone.iter().take(5) {
+        s.push_str(&format!("\n- {p}"));
+    }
+    if gone.len() > 5 {
+        s.push_str(&format!("\n- 외 {}개", gone.len() - 5));
+    }
+    s.push_str("\n지우려면 다시 요청하고 '이 파일들을 지워도 돼요'를 체크해 주세요. 옮기거나 이름을 바꾼 파일이면 옛 파일이 함께 남아 있어요.");
+    s
+}
+
+/// 지워진 파일 중 허락 목록에 없는 것(이슈 140). 허락 목록이 폴더면 그 안의 파일도 허락한다.
+/// 비교는 view::rel_key 로 한다(맥 한글 이름 NFD/NFC·대소문자 차이로 허락한 파일을 되살리지 않게)
+pub fn unapproved(removed: &[String], allowed: &[String]) -> Vec<String> {
+    let keys: Vec<String> = allowed.iter().map(|a| view::rel_key(a)).collect();
+    removed
+        .iter()
+        .filter(|r| {
+            let r = view::rel_key(r);
+            !keys.iter().any(|a| {
+                r == *a
+                    || r.strip_prefix(a.as_str())
+                        .is_some_and(|t| t.starts_with('/'))
+            })
+        })
+        .cloned()
+        .collect()
+}
+
+/// 명령을 안전하게 돌릴 수 없는 컴퓨터(`engine::COMMANDS_OK` 가 거짓)에서 계획에 명령이 있었을 때 안내
+pub const NO_COMMANDS_NOTE: &str =
+    "이 컴퓨터에서는 명령을 안전하게 실행할 수 없어서 명령 없이 파일만 바꿔요.";
+
+impl Calcifer {
+    /// 문서 만들기 안내(이슈 139). 도우미를 돌릴 수 있으면 명세 쓰는 법을(계획에는 만들 파일만), 아니면 대신 만들 것을 알린다
+    fn make_guide(plan: bool) -> String {
+        crate::office::make_guide(crate::office::python().is_some(), plan)
+    }
+}
+
+/// 문서를 만든 결과 안내(이슈 139). 만든 것과 못 만든 것(까닭)을 한 줄로
+pub fn made_note(made: &[crate::office::Made]) -> Option<String> {
+    let ok: Vec<&str> = made
+        .iter()
+        .filter(|m| m.error.is_none())
+        .map(|m| m.file.as_str())
+        .collect();
+    let bad: Vec<String> = made
+        .iter()
+        .filter_map(|m| m.error.as_ref().map(|e| format!("'{}'({e})", m.file)))
+        .collect();
+    let mut parts = vec![];
+    if !ok.is_empty() {
+        parts.push(format!(
+            "문서 {}개를 만들었어요: {}.",
+            ok.len(),
+            ok.join(", ")
+        ));
+    }
+    if !bad.is_empty() {
+        parts.push(format!(
+            "{} 는 만들지 못했어요. 다시 요청해 주세요.",
+            bad.join(", ")
+        ));
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
+/// 단계 프롬프트에 붙이는 명령 규칙(이슈 150). 허락한 명령이 없으면 명령을 돌리지 말라고 한다(셸이 있는 Codex 에 필요).
+/// Claude Code 는 허락 목록 밖 명령을 실제로 막지만, Codex 는 막는 장치가 없어 지시로만 전한다(리뷰)
+pub fn run_rule(commands: &[String], service: ServiceId) -> String {
+    if commands.is_empty() {
+        return "파일을 읽고 고치는 것 말고 다른 명령(설치·실행·시험 등)은 실행하지 마세요.".into();
+    }
+    let list: Vec<String> = commands.iter().map(|c| format!("`{c}`")).collect();
+    let others = match service {
+        ServiceId::Claude => "다른 명령은 막혀요",
+        ServiceId::Codex => "다른 명령은 실행하지 마세요",
+    };
+    format!(
+        "사용자가 허락한 명령만, 적힌 글자 그대로(앞에 cd 를 붙이거나 인자를 더하지 말고) 실행하세요: {}. {others}. 명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓸 수 없어요. 다 만든 뒤 확인용 명령을 돌려 보고, 무엇을 확인했고 결과가 어땠는지(실패했으면 무엇이 실패했는지) 쉬운 말로 알려 주세요.",
+        list.join(", ")
+    )
+}
+
+/// 막힌 명령 안내(이슈 150). 안내는 마크다운이 아닌 글로 보여서 따옴표로 감싼다
+pub fn blocked_note(blocked: &[String]) -> String {
+    let shown: Vec<String> = blocked.iter().take(3).map(|c| format!("'{c}'")).collect();
+    let more = if blocked.len() > 3 {
+        format!(" 외 {}개", blocked.len() - 3)
+    } else {
+        String::new()
+    };
+    format!(
+        "허락하지 않은 명령은 막았어요: {}{more}. 그 명령이 꼭 필요하면 다시 요청할 때 그 명령도 실행해 달라고 적고, 계획 카드에서 허락해 주세요.",
+        shown.join(", ")
+    )
+}
+
+/// 허락받은 지울 파일을 Calcifer 가 지운다(이슈 140). AI 는 지우지 않게 하고, 사본이 있을 때만 부른다.
+/// `known` 은 사본에 든 파일이다. 그 안에 든 일반 파일로만 이루어진 경로만 지워서 되돌리기로 반드시 살릴 수 있게 한다
+/// (링크·사본에서 빠지는 폴더(.git 등)·UTF-8 이 아닌 이름이 섞이면 건너뜀, 보안 검토).
+/// 폴더 밖을 가리키는 경로(.. · 절대 경로 · 바깥으로 가는 링크)도 건너뛴다. 돌려주는 값: 지운 경로
+pub fn delete_allowed(
+    folder: &Path,
+    allowed: &[String],
+    known: &std::collections::HashSet<String>,
+) -> Vec<String> {
+    let Ok(root) = folder.canonicalize() else {
+        return vec![];
+    };
+    let mut done = vec![];
+    for rel in allowed {
+        if !view::safe_rel(rel) {
+            continue;
+        }
+        let path = folder.join(rel);
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue; // 이미 없음
+        };
+        let inside = path
+            .parent()
+            .and_then(|p| p.canonicalize().ok())
+            .is_some_and(|p| p.starts_with(&root));
+        if !inside || !covered(&path, &view::rel_key(rel), &meta, known) {
+            continue;
+        }
+        let ok = if meta.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        if ok.is_ok() {
+            done.push(rel.clone());
+        }
+    }
+    done
+}
+
+/// 이 경로(파일이나 폴더)가 사본에 든 일반 파일로만 이루어졌는지. 빈 폴더는 지워도 잃는 것이 없어 참이다
+fn covered(
+    path: &Path,
+    rel: &str,
+    meta: &std::fs::Metadata,
+    known: &std::collections::HashSet<String>,
+) -> bool {
+    let known_key = |r: &str| known.iter().any(|k| view::rel_key(k) == r);
+    if meta.file_type().is_symlink() {
+        return false;
+    }
+    if meta.is_file() {
+        return known_key(rel);
+    }
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return false;
+    };
+    for e in entries {
+        let Ok(e) = e else { return false };
+        let Some(name) = e.file_name().to_str().map(str::to_owned) else {
+            return false;
+        };
+        if snapshot::SKIP_DIRS.contains(&name.as_str()) {
+            return false;
+        }
+        let Ok(m) = std::fs::symlink_metadata(e.path()) else {
+            return false;
+        };
+        // .DS_Store 같은 시스템 파일은 사본에 없지만 잃어도 되는 것이라 넘긴다
+        if m.is_file() && snapshot::SKIP_FILES.contains(&name.as_str()) {
+            continue;
+        }
+        if !covered(&e.path(), &format!("{rel}/{name}"), &m, known) {
+            return false;
+        }
+    }
+    true
+}
+
 /// 변경 요약에서 바로 볼 수 있는 파일(사진·html).
 pub fn previewable(rel: &str) -> bool {
     let low = rel.to_lowercase();
@@ -1122,6 +1722,30 @@ pub fn usage_total(u: &Usage) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn made_note_lists_made_and_failed_documents() {
+        use crate::office::Made;
+        assert_eq!(made_note(&[]), None);
+        let made = [
+            Made {
+                file: "표.xlsx".into(),
+                error: None,
+            },
+            Made {
+                file: "글.pdf".into(),
+                error: None,
+            },
+            Made {
+                file: "../밖.docx".into(),
+                error: Some("이 폴더 밖에는 만들 수 없어요".into()),
+            },
+        ];
+        assert_eq!(
+            made_note(&made).unwrap(),
+            "문서 2개를 만들었어요: 표.xlsx, 글.pdf. '../밖.docx'(이 폴더 밖에는 만들 수 없어요) 는 만들지 못했어요. 다시 요청해 주세요."
+        );
+    }
 
     struct Quiet;
     impl Sink for Quiet {
@@ -1142,10 +1766,16 @@ mod tests {
             guide: String::new(),
             readonly: true,
             taste: String::new(),
+            folder_note: String::new(),
+            locked: false,
+            trust: false,
             remember: false,
             read_links: Default::default(),
             write_links: Default::default(),
             extensions: false,
+            web: false,
+            commands: vec![],
+            rewind: None,
         }
     }
 
@@ -1162,7 +1792,7 @@ mod tests {
         let b = base.join("다른");
         std::fs::create_dir_all(a.join("안")).unwrap();
         std::fs::create_dir_all(&b).unwrap();
-        let moru = Moru::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let moru = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
         let mark = moru.write_mark();
         assert!(!moru.wrote_since(&a, mark));
         moru.wrote(&b);
@@ -1188,7 +1818,7 @@ mod tests {
             .join(uuid::Uuid::new_v4().to_string());
         let folder = base.join("가게");
         std::fs::create_dir_all(&folder).unwrap();
-        let moru = Arc::new(Moru::new(
+        let moru = Arc::new(Calcifer::new(
             base.clone(),
             Box::new(Quiet),
             rt.handle().clone(),
@@ -1277,5 +1907,72 @@ mod tests {
         locks.release("a");
         assert!(h.await.unwrap());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn unapproved_ignores_spelling_differences() {
+        let nfd = "\u{110B}\u{1168}\u{11BA}.txt"; // '옛.txt' 를 자모로 나눈 꼴(맥 Finder)
+        assert!(unapproved(&[nfd.into()], &["옛.txt".into()]).is_empty());
+        // 대소문자는 구분한다(다른 파일일 수 있어서 되살린다)
+        assert_eq!(
+            unapproved(&["Menu.txt".into()], &["menu.txt".into()]),
+            ["Menu.txt"]
+        );
+        assert!(unapproved(&["사진/a.png".into()], &["./사진/".into()]).is_empty());
+        assert_eq!(
+            unapproved(&["사진2/a.png".into()], &["사진".into()]),
+            ["사진2/a.png"]
+        );
+    }
+
+    #[test]
+    fn run_rule_lists_only_approved_commands() {
+        assert!(run_rule(&[], ServiceId::Claude).contains("실행하지 마세요"));
+        assert!(
+            run_rule(&["npm test".into()], ServiceId::Codex)
+                .contains("다른 명령은 실행하지 마세요")
+        );
+        let r = run_rule(&["npm test".into()], ServiceId::Claude);
+        assert!(r.contains("`npm test`") && r.contains("폴더 안에서만"));
+        let n = blocked_note(&["a".into(), "b".into(), "c".into(), "d".into()]);
+        assert!(n.contains("'a'") && n.contains("외 1개") && !n.contains("'d'"));
+    }
+
+    #[test]
+    fn delete_allowed_stays_inside_the_folder() {
+        let root = std::env::temp_dir().join(format!("moru-del-{}", std::process::id()));
+        let folder = root.join("f");
+        std::fs::create_dir_all(folder.join("사진")).unwrap();
+        std::fs::write(folder.join("옛.txt"), "x").unwrap();
+        std::fs::write(folder.join("사진/a.png"), "x").unwrap();
+        std::fs::write(root.join("밖.txt"), "x").unwrap();
+        std::fs::create_dir_all(folder.join("앱/.git")).unwrap();
+        std::fs::write(folder.join("앱/.git/HEAD"), "x").unwrap();
+        std::fs::write(folder.join("앱/a.txt"), "x").unwrap();
+        std::fs::write(folder.join("새.txt"), "x").unwrap();
+        let known: std::collections::HashSet<String> = ["옛.txt", "사진/a.png", "앱/a.txt"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let done = delete_allowed(
+            &folder,
+            &[
+                "옛.txt".into(),
+                "사진".into(),
+                "../밖.txt".into(),
+                "없음.txt".into(),
+                "앱".into(),
+                "새.txt".into(),
+            ],
+            &known,
+        );
+        assert_eq!(
+            done,
+            ["옛.txt", "사진"],
+            "사본에 없는 것(.git 이 든 폴더, 새 파일)은 지우지 않아요"
+        );
+        assert!(folder.join("앱/.git/HEAD").exists() && folder.join("새.txt").exists());
+        assert!(root.join("밖.txt").exists(), "폴더 밖은 지우지 않아요");
+        std::fs::remove_dir_all(&root).ok();
     }
 }

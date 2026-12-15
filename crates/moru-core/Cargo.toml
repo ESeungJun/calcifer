@@ -1,7 +1,7 @@
 [package]
 publish = false
 name = "moru-core"
-description = "Moru 엔진: AI CLI 실행·대화 기록·사본. 화면(Tauri)을 모른다(설계서 S1)"
+description = "Calcifer 엔진: AI CLI 실행·대화 기록·사본. 화면(Tauri)을 모른다(설계서 S1)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,11 +16,13 @@ uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
+quick-xml = { version = "0.42", default-features = false }
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 shlex = "1"
 html-escape = "0.2"
 base64 = "0.22"
 trash = "5"
+unicode-normalization = "0.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -12,6 +12,21 @@
 
   let { id, marks, tick, onclose, overlay = false }: { id: string; marks: [string[], string[]]; tick: number; onclose: () => void; overlay?: boolean } = $props();
 
+  // 이 폴더에 지침이 있는지(아이콘 점, 이슈 137). 창을 닫으면 다시 본다
+  let guided = $state(false);
+  let locked = $state(false);
+  $effect(() => {
+    if (ui.guiding) return;
+    const at = id;
+    api.folderGuide(at)
+      .then((v) => {
+        if (at !== id) return;
+        guided = !!v.preview || v.guide.own_memory;
+        locked = !!v.guide.readonly;
+      })
+      .catch(() => (guided = locked = false));
+  });
+
   type View = "files" | "history" | "reviews";
   const KEY = "moru.panel";
   let view = $state<View>((localStorage.getItem(KEY) as View) || "files");
@@ -134,8 +149,10 @@
 
   <div class="head">
     <b title={view === "files" ? ui.row(id)?.folder : undefined}>{view === "files" ? folderName : TITLE[view]}</b>
+    {#if view === "files" && locked}<button class="lock" type="button" title="이 폴더는 AI 가 파일을 바꾸지 않아요. 눌러서 폴더 지침에서 바꿔요." aria-label="읽기만 폴더, 폴더 지침 열기" onclick={() => (ui.guiding = id)}>읽기만</button>{/if}
     <div class="acts">
       {#if view === "files"}
+        <button class="ib" class:dot={guided} type="button" title={guided ? "폴더 지침(정해 둠)" : "폴더 지침"} aria-label={guided ? "폴더 지침, 정해 둠" : "폴더 지침"} onclick={() => (ui.guiding = id)}><Icon name="guide" size={15} /></button>
         <button class="ib" type="button" title="폴더 열기" aria-label="폴더 열기" onclick={() => api.reveal(id).catch((e) => ui.say(errText(e), true))}><Icon name="folder" size={15} /></button>
       {/if}
       {#if view === "history" && summary?.web}
@@ -177,6 +194,9 @@
   .ib { width: 28px; height: 28px; display: grid; place-items: center; border: 0; background: none; color: var(--text-3); border-radius: var(--r-sm); cursor: pointer; }
   .ib:hover { background: var(--surface-hover); color: var(--text-1); }
   .ib:disabled { cursor: default; }
+  .lock { font-size: var(--fs-small); color: var(--text-2); background: var(--surface-hover); border: 0; border-radius: var(--r-xs); padding: 0 6px; white-space: nowrap; cursor: pointer; }
+  .ib.dot { position: relative; }
+  .ib.dot::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
   .ib.spin :global(svg) { animation: rp-spin .8s linear infinite; }
   @keyframes rp-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .ib.spin :global(svg) { animation: none; } }

@@ -40,6 +40,10 @@ test("배지·상태 꼬리표 글자 대비가 AA 를 넘는다", () => {
     // 말풍선 글자(이슈 94): 내 요청·AI 답 모두 본문 글자 AA
     ["--text-1", "--bubble"],
     ["--text-1", "--ai-bubble"],
+    // 첨부 읽음 표시(이슈 139): 바탕 없이 화면 바탕 위에 쓴다
+    ["--success-text", "--bg"],
+    ["--danger-text", "--bg"],
+    ["--text-2", "--bg"],
   ];
   for (const theme of [block(":root {"), block(':root[data-theme="dark"]')]) {
     for (const [fg, bg] of pairs) {

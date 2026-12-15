@@ -139,8 +139,8 @@ jobs:
         run: |
           pnpm tauri build --bundles nsis --ci -- --locked
           mkdir -p dist
-          cp target/release/bundle/nsis/*-setup.exe dist/Moru-setup.exe
-          cd dist && 7z a -tzip "Moru-windows.zip" Moru-setup.exe >/dev/null && rm Moru-setup.exe
+          cp target/release/bundle/nsis/*-setup.exe dist/Calcifer-setup.exe
+          cd dist && 7z a -tzip "Calcifer-windows.zip" Calcifer-setup.exe >/dev/null && rm Calcifer-setup.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows
@@ -175,15 +175,15 @@ jobs:
           if [ "$state" = "true" ]; then gh release delete "v$VERSION" --yes; fi
           cat > notes.md <<'NOTES'
           ### 어떤 파일을 받나요
-          - Mac(Apple 칩: M1·M2·M3·M4): `Moru-mac-apple-silicon.dmg`
-          - Mac(Intel): `Moru-mac-intel.dmg`
-          - Windows: `Moru-windows.zip` 을 풀고 `Moru-setup.exe` 실행
+          - Mac(Apple 칩: M1·M2·M3·M4): `Calcifer-mac-apple-silicon.dmg`
+          - Mac(Intel): `Calcifer-mac-intel.dmg`
+          - Windows: `Calcifer-windows.zip` 을 풀고 `Calcifer-setup.exe` 실행
 
-          Mac 은 dmg 를 열어 Moru 를 응용 프로그램 폴더로 끌어다 놓으면 돼요(공증된 앱).
+          Mac 은 dmg 를 열어 Calcifer 를 응용 프로그램 폴더로 끌어다 놓으면 돼요(공증된 앱).
           Windows 는 아직 서명 전이라 SmartScreen 이 막으면 **추가 정보 → 실행**을 눌러 주세요.
 
-          Moru 를 쓰려면 Claude Code 또는 Codex CLI 를 먼저 설치하고 로그인해 주세요.
+          Calcifer 를 쓰려면 Claude Code 또는 Codex CLI 를 먼저 설치하고 로그인해 주세요.
           1.x 에서 쓰던 대화 기록은 그대로 이어서 열려요.
 
           NOTES
-          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Moru $VERSION" --notes-file notes.md --generate-notes dist/*
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Calcifer $VERSION" --notes-file notes.md --generate-notes dist/*

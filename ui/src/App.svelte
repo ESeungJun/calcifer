@@ -45,6 +45,11 @@
   </main>
 </div>
 
+{#if ui.guiding}
+  {#await import("./lib/FolderBox.svelte") then m}
+    <m.default id={ui.guiding} onclose={() => (ui.guiding = null)} />
+  {/await}
+{/if}
 {#if ui.sharing}
   {#await import("./lib/ShareBox.svelte") then m}
     <m.default id={ui.sharing} onclose={() => (ui.sharing = null)} />

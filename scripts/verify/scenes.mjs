@@ -5,9 +5,27 @@ import { readFileSync } from "node:fs";
 
 const base = JSON.parse(readFileSync(new URL("./scenes/base.json", import.meta.url), "utf8"));
 const ids = base.list.map((r) => r.id);
+// base.json 은 #129 전에 만들어 자리·판 칸이 없다: 엔진과 같은 기본값을 채운다
+for (const c of Object.values(base.conversations)) {
+  c.messages = c.messages.map((m, i) => ({ versions: 1, at: 0, ...m, index: i }));
+}
+
+// 다시 보내기·한도 카드 장면(#129·#120 P1-5): 첫 대화의 내 요청 하나 + 덧붙일 기록
+const conv0 = base.conversations[ids[0]];
+const mine0 = conv0.messages.find((m) => m.kind === "mine");
+const view = (kind, title, body, extra = {}) => ({
+  kind, title, body, html: kind === "error" ? `<p>${body.replaceAll("\n", "<br>")}</p>` : null, meta: "", files: [], log: null,
+  head: "", changes: [], more: "", versions: 1, at: 0, ...extra,
+});
+function thread(...rest) {
+  const msgs = [{ ...mine0, body: "가게 소개 글을 다듬어 줘" }, ...rest].map((m, i) => ({ ...m, index: i }));
+  return { [ids[0]]: { ...conv0, messages: msgs, live: null, can_revert: false } };
+}
+const limitError = view("error", "요청 확인 실패", "사용량 한도에 걸렸어요. 풀리는 시각에 다시 보내거나 다른 AI 서비스를 골라 주세요.\n\n자세한 내용\nClaude AI usage limit reached");
+const in2h = () => Math.floor(Date.now() / 1000) + 2 * 3600 + 600;
 
 export const defaults = {
-  app_info: { version: "2.0.0", data_dir: "/Users/me/Library/Application Support/Moru" },
+  app_info: { version: "2.0.0", data_dir: "/Users/me/Library/Application Support/Calcifer" },
   services: [
     { id: "Claude Code", name: "Claude Code", login: "claude auth login", guide: "https://docs.claude.com/claude-code" },
     { id: "Codex", name: "Codex", login: "codex login", guide: "https://developers.openai.com/codex" },
@@ -22,6 +40,21 @@ export const defaults = {
   git_summary: { state: "no_git", branch: null, upstream: null, ahead: 0, behind: 0, changed: [], commits: [], web: null },
   git_prs: { state: "no_remote", items: [], detail: null },
   memory_get: { on: true, items: [], notice: "" },
+  // 폴더 지침 창(이슈 137): 지침을 적어 둔 폴더
+  folder_guide_get: {
+    folder: "/Users/me/카페", folder_name: "메뉴 폴더", preview: "",
+    guide: {
+      guide: "동네 카페 홍보 자료를 만드는 폴더예요. 손님에게 보내는 글은 존댓말로 써 주세요.",
+      keep: ["가격은 원 단위로", "이모지는 쓰지 않기"],
+      refs: ["자료/가격표.md", "자료/브랜드 안내서 2026 최종본.pdf"],
+      own_memory: false,
+      readonly: false,
+    },
+    missing: ["자료/브랜드 안내서 2026 최종본.pdf"],
+  },
+  folder_guide_preview:
+    "<이 폴더 지침>\n사용자가 이 폴더에 정해 둔 지침이에요. 지금 요청과 부딪히면 지금 요청을 따르세요.\n동네 카페 홍보 자료를 만드는 폴더예요. 손님에게 보내는 글은 존댓말로 써 주세요.\n항상 지킬 것:\n- 가격은 원 단위로\n- 이모지는 쓰지 않기\n늘 참고할 파일(일과 관련 있으면 먼저 읽으세요): 자료/가격표.md\n</이 폴더 지침>",
+  share_list: { files: [], cut: false, partial: false },
   links_get: [],
   ext_list: { items: [], unread: [] },
 };
@@ -39,7 +72,75 @@ function rowStates(list) {
   );
 }
 
+// 변경 계획 확인(이슈 140): 지울 파일을 따로 체크받는 카드
+const waitingLive = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현", "보안 검토"], started: Math.floor(Date.now() / 1000) - 40 };
+function planThread() {
+  const t = thread(view("plan", "변경 계획", "옛 메뉴판 파일을 지우고, 새 메뉴판 menu.html 을 만들게요.", {
+    html: "<p>옛 메뉴판 파일을 지우고, 새 메뉴판 menu.html 을 만들게요.</p>",
+    deletes: ["옛 메뉴판.txt", "사진/옛 표지 2025 최종.png"],
+  }));
+  t[ids[0]].live = waitingLive;
+  return t;
+}
+
+// 명령 실행 허락(이슈 150): AI 가 돌릴 명령을 쉬운 설명과 함께 따로 체크받는 카드
+function runThread() {
+  const t = thread(view("plan", "변경 계획", "가게 소개 페이지를 만들고, 다 만든 뒤 링크가 깨지지 않았는지 확인할게요.", {
+    html: "<p>메뉴 자료를 정리하고, 다 만든 뒤 형식과 가격 계산이 맞는지 확인할게요.</p>",
+    runs_dropped: 1,
+    runs: [
+      { cmd: "python3 -m json.tool menu.json", why: "메뉴 자료 파일의 형식이 맞는지 확인해요" },
+      { cmd: "node --test", why: "가격 계산이 맞게 되는지 시험해요" },
+    ],
+  }));
+  t[ids[0]].live = waitingLive;
+  return t;
+}
+
+// 첨부 읽음 표시(이슈 139): 첨부 셋 중 둘만 AI 가 열어 본 대화
+const A = "/Users/me/Library/Application Support/Calcifer/attachments/a1/";
+function readThread() {
+  const file = (name, read, unreadable = false) => ({ path: A + name, name, image: name.endsWith(".png"), page: false, read, unreadable });
+  const mine = { ...mine0, body: "이 자료로 다음 주 메뉴 안내문을 만들어 줘", index: 0,
+    files: [file("메뉴판 2026.docx", true), file("가격표.xlsx", true), file("매장 사진.png", false), file("작년 안내문.hwp", false, true)] };
+  const log = view("log", "작업 내역", "", { log: { stage: "요청 확인", seconds: 4, tokens: 1200, cost: 0, denied: [], failed: false,
+    items: [{ kind: "읽기", detail: A + "메뉴판 2026.docx.글.txt" }, { kind: "읽기", detail: A + "가격표.xlsx.글.txt" }],
+    read: [A + "메뉴판 2026.docx", A + "가격표.xlsx"] } });
+  const answer = view("answer", "답변", "", { html: "<p>메뉴판과 가격표를 읽었어요. 다음 주 안내문 초안이에요.</p>" });
+  const msgs = [mine, log, answer].map((m, i) => ({ ...m, index: i }));
+  // 보내기 전 칩: 한글 파일에 'AI 가 못 읽어요'
+  return { [ids[0]]: { ...conv0, messages: msgs, live: null, can_revert: false, attaching: ["/Users/me/Downloads/행사 기획.hwp", "/Users/me/Downloads/사진.png"] } };
+}
+
 export const scenes = [
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "계획-명령" : "계획-명령-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
+    conversations: runThread(),
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "계획-지울파일" : "계획-지울파일-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
+    conversations: planThread(),
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "첨부-읽음" : "첨부-읽음-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    conversations: readThread(),
+  })),
+  // 첫 실행(이슈 172): 대화가 하나도 없는 시작 화면과, 폴더를 고른 뒤 빈 대화
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "시작-처음" : "시작-처음-다크",
+    prefs: { theme, tabs: [] },
+    list: [],
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "빈대화" : "빈대화-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    conversations: { [ids[0]]: { ...conv0, messages: [], live: null, can_revert: false, draft: "" } },
+  })),
   {
     name: "목록-상태",
     prefs: { theme: "light", tabs: [ids[0]] },
@@ -59,6 +160,129 @@ export const scenes = [
     prefs: { theme: "dark", tabs: [ids[0]] },
   },
   {
+    name: "대화-실패",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: thread(view("error", "요청 확인 실패", "실행 실패. 연결이 끊겼어요.")),
+  },
+  {
+    name: "대화-한도",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: thread(limitError, view("limit", "한도", JSON.stringify({ service: "Claude Code", resets_at: in2h() }))),
+  },
+  {
+    name: "대화-한도-다크",
+    prefs: { theme: "dark", tabs: [ids[0]] },
+    conversations: thread(limitError, view("limit", "한도", JSON.stringify({ service: "Claude Code", resets_at: in2h() }))),
+  },
+  {
+    name: "대화-판",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: (() => {
+      const t = thread(view("answer", "답변", "다듬은 글이에요.", { html: "<p>다듬은 글이에요. 손님이 편하게 머물다 가는 동네 가게예요.</p>" }));
+      t[ids[0]].messages[0] = { ...t[ids[0]].messages[0], versions: 2, at: 1 };
+      return t;
+    })(),
+  },
+  // 생각 과정 보기(#132): 작업 내역을 펼치고 생각 줄 하나를 펼친 모습
+  {
+    name: "대화-생각",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: thread(
+      view("log", "작업 내역", "", {
+        log: {
+          stage: "요청 확인", seconds: 14, tokens: 3200, cost: 0, denied: [], failed: false,
+          items: [
+            { kind: "생각", detail: "소개 글의 톤부터 정하자. 동네 가게라 친근한 말투가 맞겠다.\n문장은 짧게 끊고, 영업시간과 대표 메뉴를 앞에 둔다.\n과장된 표현(최고·유일)은 빼고 손님이 겪을 일을 적는다." },
+            { kind: "읽기", detail: "소개.md" },
+            { kind: "에이전트", detail: "writer: 소개 글 다듬기", id: "t1", done: true },
+          ],
+        },
+      }),
+      view("answer", "답변", "다듬은 글이에요.", { html: "<p>다듬은 글이에요. 손님이 편하게 머물다 가는 동네 가게예요.</p>" }),
+    ),
+    act: async (page) => {
+      await page.getByRole("button", { name: /작업 내역/ }).first().click();
+      // 고치기 전 화면(전 캡처)에는 접힘 칸이 없다
+      const think = page.locator("details.think summary");
+      if (await think.count()) await think.first().click();
+      await page.waitForTimeout(200);
+    },
+  },
+  // 일하는 도우미 목록(#132): 하위 에이전트 둘 중 하나가 아직 일하는 중
+  {
+    name: "대화-도우미",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: (() => {
+      const t = thread();
+      t[ids[0]].live = {
+        status: "running", stage: "요청 확인", step: 0, steps: 0, note: "", plan: [], started: Math.floor(Date.now() / 1000) - 42,
+        activities: [
+          { kind: "생각", detail: "자료를 나눠 찾게 하자. 가격은 한 명, 후기는 한 명." },
+          { kind: "에이전트", detail: "researcher: 주변 가게 가격 찾기", id: "a1", done: true },
+          { kind: "에이전트", detail: "researcher: 손님 후기 모으기", id: "a2" },
+          { kind: "에이전트", detail: "writer: 비교표 초안", id: "a3" },
+        ],
+      };
+      return t;
+    })(),
+  },
+  // 보기 단추(#120 P1-3): AI 가 고를 것을 물은 마지막 답
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "대화-보기" : "대화-보기-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    conversations: thread(
+      view("answer", "답변", "어떤 말투가 좋을까요?", {
+        html: "<p>소개 글을 두 가지 말투로 다듬을 수 있어요. 어떤 말투가 좋을까요?</p>",
+        choices: ["따뜻하고 다정한 말투", "짧고 단정한 말투", "두 가지 다 보여 줘"],
+      }),
+    ),
+  })),
+  // 대화 줄 ⋯ 메뉴(이슈 137 에서 '폴더 지침'을 더함)
+  {
+    name: "대화메뉴",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    act: async (page) => {
+      await page.locator(".more").first().click();
+      await page.waitForTimeout(200);
+    },
+  },
+  // 읽기만 폴더(이슈 140): 패널이 접힌 좁은 창에서도 입력창 위에 안내가 보인다
+  {
+    name: "읽기만-입력창",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: { folder_guide_get: { ...defaults.folder_guide_get, guide: { ...defaults.folder_guide_get.guide, readonly: true } } },
+  },
+  // 폴더 지침 창(이슈 137): 오른쪽 파일 패널 머리의 '폴더 지침'을 누르고 미리 보기를 펼친 모습
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "폴더지침" : "폴더지침-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    // 읽기만을 켠 폴더(이슈 140): 창의 체크, 패널 머리 '읽기만', 입력창 위 안내
+    mocks: { folder_guide_get: { ...defaults.folder_guide_get, guide: { ...defaults.folder_guide_get.guide, readonly: true } } },
+    act: async (page) => {
+      const btn = page.getByRole("button", { name: /^폴더 지침/ });
+      if (await btn.count()) {
+        await btn.first().click();
+      } else {
+        // 좁은 창은 오른쪽 패널이 숨어서 대화 줄 ⋯ 메뉴로 연다
+        await page.locator(".more").first().click();
+        await page.getByRole("menuitem", { name: "폴더 지침" }).click();
+      }
+      await page.getByText("AI 에게 이렇게 전해요").click();
+      await page.evaluate(() => document.querySelector(".preview pre")?.scrollIntoView({ block: "end" }));
+      await page.waitForTimeout(300);
+    },
+  })),
+  // 앱 안 설치·로그인(이슈 124): 입력창 위 안내 띠와 설정 › 일반
+  ...[["설치필요", "missing"], ["로그인필요", "logged_out"]].flatMap(([name, readiness]) => [
+    {
+      name: `띠-${name}`,
+      prefs: { theme: "light", tabs: [ids[0]] },
+      conversations: { [ids[0]]: { ...conv0, messages: [], live: null, can_revert: false, draft: "" } },
+      mocks: { readiness },
+    },
+    { name: `설정-${name}`, prefs: { theme: "dark", tabs: ["settings"] }, mocks: { readiness } },
+  ]),
+  {
     name: "설정-일반",
     prefs: { theme: "light", tabs: ["settings"] },
   },
@@ -71,6 +295,51 @@ export const scenes = [
         for (const el of document.querySelectorAll("*")) if (el.scrollHeight > el.clientHeight + 4) el.scrollTop = el.scrollHeight;
       }),
   },
+  // 확인 방식(이슈 149): 믿고 맡기기를 고르면 무엇이 되는지 설명이 바뀐다
+  {
+    name: "설정-확인방식",
+    prefs: { theme: "light", tabs: ["settings"], confirm: "trust" },
+    act: async (page) => {
+      await page.evaluate(() => document.querySelector("#confirm-mode")?.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(200);
+    },
+  },
+  // 검토 결과 카드(이슈 149): 보안 검토가 꼽은 고칠 것과 '모두 고쳐 달라고 하기'
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "검토결과" : "검토결과-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    conversations: thread(
+      view("log", "작업 내역", "", { log: { stage: "구현", seconds: 20, tokens: 0, cost: 0, denied: [], failed: false, items: [{ kind: "읽기", detail: "index.html" }] } }),
+      view("report", "구현", "가게 소개 페이지 index.html 을 만들었어요.", { html: "<p>가게 소개 페이지 index.html 을 만들었어요.</p>" }),
+      view("log", "작업 내역", "", { log: { stage: "보안 검토", seconds: 20, tokens: 0, cost: 0, denied: [], failed: false, items: [{ kind: "읽기", detail: "index.html" }] } }),
+      view("report", "보안 검토", "확인: 입력 검증, 개인정보\n개선 필요: 두 가지", {
+        html: "<p>확인: 입력 검증, 개인정보<br>개선 필요: 두 가지</p>",
+        fixes: ["문의 양식이 받은 전화번호를 화면 아래에 그대로 보여 줘요", "외부 지도 스크립트를 주소 확인 없이 불러와요"],
+      }),
+    ),
+  })),
+  // 웹 검색 켜기·끄기(#127): 설정 › 일반 아래쪽
+  {
+    name: "설정-웹검색",
+    prefs: { theme: "light", tabs: ["settings"] },
+    act: async (page) => {
+      await page.evaluate(() => document.querySelector("#web-search, .card:last-of-type")?.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(200);
+    },
+  },
+  // 대화 내용 검색(#120 P1-7): '가격' 은 첫 대화 제목에, 셋째 대화 답 안에 있다
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "dark" ? "목록-검색-다크" : "목록-검색",
+    prefs: { theme, tabs: [ids[0]] },
+    search: [
+      { id: ids[0], index: 0, snippet: "가격표 페이지 만들어 줘", count: 2 },
+      { id: ids[2], index: 4, snippet: "메뉴 가격표예요. 이름 가격 설명 아메리카노 4,500원…", count: 1 },
+    ],
+    act: async (page) => {
+      await page.fill('input[aria-label="대화 검색"]', "가격");
+      await page.waitForTimeout(500);
+    },
+  })),
 ];
 
 export function dataFor(scene) {
@@ -78,5 +347,6 @@ export function dataFor(scene) {
     list: scene.list ?? base.list,
     conversations: { ...base.conversations, ...(scene.conversations ?? {}) },
     prefs: scene.prefs ?? {},
+    search: scene.search ?? [],
   };
 }

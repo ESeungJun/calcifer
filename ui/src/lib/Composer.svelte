@@ -1,6 +1,7 @@
 <script lang="ts">
   // 입력창: Enter 로 보내기(#95, 한글 조합 중에는 무시), Shift+Enter 줄바꿈, 첨부, 서비스·모델·생각할 시간, 중지.
-  import { api, errText, type Choice, type Readiness, type ServiceId } from "../app";
+  import ServiceSetup from "./ServiceSetup.svelte";
+  import { api, errText, UNREADABLE, type Choice, type Readiness, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
   import Icon from "./Icon.svelte";
 
@@ -35,6 +36,15 @@
     }
   });
 
+  // 창으로 돌아오면(브라우저 로그인·터미널 설치 뒤) 다시 확인한다
+  $effect(() => {
+    const again = () => {
+      if (ready === "missing" || ready === "logged_out") api.readiness(service).then((r) => (ready = r)).catch(() => {});
+    };
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
+  });
+
   $effect(() => {
     const s = service;
     api.models(s).then((m) => (models = m)).catch(() => {});
@@ -56,9 +66,31 @@
     saveTimer = setTimeout(() => api.saveDraft(at, v).catch(() => {}), 500);
   }
 
+  /** 입력창에 글을 넣고 끝에 커서를 둔다(예시 요청, 이슈 172). 보내지는 않는다 */
+  export function fill(t: string) {
+    // 쓰던 글이 있으면 덮지 않고 아래에 붙인다(사용자 리뷰)
+    text = text.trim() ? `${text.trimEnd()}\n${t}` : t;
+    changed();
+    queueMicrotask(() => {
+      box?.focus();
+      box?.setSelectionRange(text.length, text.length);
+    });
+  }
+
+  /** 지금 고른 AI·모델·생각할 시간(다시 보내기에 씀). 설치·로그인이 안 됐으면 알리고 null */
+  export function current(): { service: ServiceId; model: string | null; label: string; effort: string } | null {
+    if (ready === "missing" || ready === "logged_out") {
+      ui.say(ready === "missing" ? `${service} 를 먼저 설치해 주세요.` : `${service} 에 먼저 로그인해 주세요.`, true);
+      return null;
+    }
+    return { service, model, label: models.find((m) => m.value === model)?.label ?? "기본 모델", effort };
+  }
+
   async function send() {
     const t = text.trim();
     if (!t || busy) return;
+    // 터미널에서 직접 설치·로그인한 뒤일 수 있어 막기 전에 한 번 더 본다(사용자 리뷰)
+    if (ready === "missing" || ready === "logged_out") ready = await api.readiness(service).catch(() => ready);
     if (ready === "missing" || ready === "logged_out") {
       ui.say(ready === "missing" ? `${service} 를 먼저 설치해 주세요.` : `${service} 에 먼저 로그인해 주세요.`, true);
       return;
@@ -105,16 +137,14 @@
   }
 
   const name = (p: string) => p.split(/[\\/]/).pop() ?? p;
+  // AI 가 내용을 못 읽는 형식은 보내기 전에 알려 준다(이슈 139). 보낸 뒤에는 엔진이 사본까지 보고 다시 정한다
+  const noRead = (p: string) => UNREADABLE.includes(p.split(".").pop()?.toLowerCase() ?? "");
 </script>
 
 {#if ready === "missing" || ready === "logged_out"}
-  <div class="notice" role="alert">
+  <div class="notice" role="region" aria-label="{service} 준비">
     <b>{ready === "missing" ? `${service} 가 이 컴퓨터에 없어요.` : `${service} 에 로그인해 주세요.`}</b>
-    <span>
-      {#if ready === "missing"}설치 안내를 따라 설치한 뒤 '다시 확인'을 눌러 주세요.{:else}터미널에서 <code>{info?.login}</code> 를 실행해 로그인한 뒤 다시 보내 주세요.{/if}
-    </span>
-    {#if info}<button class="link" type="button" onclick={() => api.openUrl(info.guide)}>설치·로그인 안내 열기</button>{/if}
-    <button class="link" type="button" onclick={() => api.readiness(service).then((r) => (ready = r))}>다시 확인</button>
+    <ServiceSetup {service} {ready} onready={(r) => (ready = r)} />
   </div>
 {/if}
 
@@ -122,7 +152,11 @@
   {#if files.length}
     <div class="chips">
       {#each files as f (f)}
-        <span class="chip" title={f}><span class="nm">{name(f)}</span><button type="button" aria-label="{name(f)} 첨부 빼기" onclick={() => drop(f)}>✕</button></span>
+        <span class="chip" title={noRead(f) ? `${f}\nAI 가 이 형식은 내용을 못 읽어요. PDF 나 docx 로 저장해 첨부해 주세요.` : f}>
+          <span class="nm">{name(f)}</span>
+          {#if noRead(f)}<span class="warn">AI 가 못 읽어요</span>{/if}
+          <button type="button" aria-label="{name(f)} 첨부 빼기" onclick={() => drop(f)}>✕</button>
+        </span>
       {/each}
     </div>
   {/if}
@@ -155,8 +189,6 @@
     background: var(--accent-soft); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: var(--fs-small);
   }
   .notice b { color: var(--accent-text); }
-  .notice code { font: var(--fs-tiny)/1.4 "SF Mono", Menlo, monospace; background: var(--surface); padding: 1px 5px; border-radius: var(--r-xs); }
-  .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
   .composer { margin: 0 28px 6px; border: 1px solid var(--border); border-radius: var(--r-xl); padding: 10px 10px 10px 14px; background: var(--surface); }
   .composer:focus-within { border-color: var(--border-strong); }
   textarea {
@@ -171,6 +203,7 @@
     white-space: nowrap;
   }
   .chip .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .chip .warn { flex: none; font-size: var(--fs-tiny); color: var(--danger-text); }
   .chip button {
     flex: none; width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 50%;
     background: none; color: var(--text-3); cursor: pointer; font-size: var(--fs-tiny);

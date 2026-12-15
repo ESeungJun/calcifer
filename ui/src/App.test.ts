@@ -291,6 +291,23 @@ test("AI 답은 왼쪽 말풍선에 서식대로 보이고 마크다운 기호�
   expect(screen.getByText("표로 정리해 줘").closest(".ai"), "내 요청은 AI 말풍선이 아니에요").toBeNull();
 });
 
+test("첨부 아래에 AI 가 열어 봤는지 보이고, 안 읽은 첨부가 있으면 알려 준다(이슈 139)", async () => {
+  const file = (name: string, read?: boolean) => ({ path: `/m/a1/${name}`, name, image: false, page: false, read });
+  const mine = { ...view("mine", "이 자료로 정리해 줘"), files: [file("가격표.xlsx", true), file("메모.txt", false)] };
+  const waiting = { ...view("mine", "하나 더"), index: 2, files: [file("새 자료.docx")] };
+  mockIPC((cmd) => {
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" }];
+    if (cmd === "conversation") return chat("a", "메뉴판", [mine, { ...view("answer", "네", "<p>네</p>"), index: 1 }, waiting]);
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "메뉴판" }));
+  expect(await screen.findByText("읽음")).toBeTruthy();
+  expect(screen.getByText("안 읽음")).toBeTruthy();
+  expect(screen.getAllByText("안 읽은 첨부는 답에 쓰이지 않았을 수 있어요.").length, "안 읽은 첨부가 있는 요청에만").toBe(1);
+  expect(screen.getAllByText(/^(안 )?읽음$/).length, "아직 모르는 첨부에는 표시가 없어요").toBe(2);
+});
+
 test("대화를 열면 위쪽 탭이 생기고 눌러 오가고 닫을 수 있다(이슈 99)", async () => {
   const rows = [
     { id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" },

@@ -32,7 +32,8 @@ export type StageLog = {
   denied: string[];
   failed: boolean;
 };
-export type FileRef = { path: string; name: string; image: boolean; page: boolean };
+// read: 내 요청의 첨부를 AI 가 열어 봤는지(이슈 139). 일이 끝나기 전에는 없다
+export type FileRef = { path: string; name: string; image: boolean; page: boolean; read?: boolean };
 export type Change = { tag: "new" | "mod" | "del"; path: string };
 export type View = {
   kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert" | "limit" | "review";

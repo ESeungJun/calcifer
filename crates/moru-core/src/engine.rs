@@ -534,7 +534,7 @@ pub fn kill_tree(pid: u32) {
 }
 
 /// AI 가 쓴 도구 한 줄(작업 내역).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Activity {
     /// 읽기·찾기·쓰기·고치기·스킬·에이전트·명령·연결·생각 같은 짧은 이름
     pub kind: String,
@@ -689,6 +689,17 @@ const TOOL_DIRS: &[&str] = &[
     "~/Library/Application Support/hatch",
     "~/Library/Application Support/pdm",
 ];
+
+/// 다시 여는 곳 전부: 확인 도구 폴더와 Moru 문서 만들기 도우미 폴더(이슈 139, 쓰기는 denyWrite 로 막혀 있다)
+fn tool_dirs() -> Vec<String> {
+    let mut v: Vec<String> = TOOL_DIRS.iter().map(|s| s.to_string()).collect();
+    v.extend(
+        moru_data()
+            .iter()
+            .map(|d| crate::office::tools_dir(Path::new(d)).display().to_string()),
+    );
+    v
+}
 
 /// Moru 데이터 폴더(연결 토큰·대화 기록·첨부 사본)
 fn moru_data() -> Vec<String> {
@@ -845,7 +856,7 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
                 // 첨부 사본이 Moru 데이터 폴더 안이라 쓰기도 막는다(--add-dir 이어도 명령이 덮어쓰지 못하게)
                 "filesystem": {
                     "denyRead": secret_dirs(),
-                    "allowRead": TOOL_DIRS,
+                    "allowRead": tool_dirs(),
                     "denyWrite": moru_data()
                 }
             }),
@@ -1584,6 +1595,12 @@ mod tests {
             "샌드박스를 못 켜면 명령 없이"
         );
         assert!(s["sandbox"]["filesystem"]["denyWrite"].is_array());
+        // 막은 데이터 폴더 안에서 문서 만들기 도우미 폴더만 읽기를 다시 연다(이슈 139)
+        let allow = s["sandbox"]["filesystem"]["allowRead"].to_string();
+        assert!(allow.contains("pypoetry"));
+        if crate::paths::default_base().is_some() {
+            assert!(allow.contains("/tools\""), "{allow}");
+        }
         // 명령을 연 단계는 연결 도구를 떼어 낸다(열쇠가 명령에 물려지지 않게)
         let linked = |cmds: Vec<String>| {
             let mut r = req(Role::Build, false);

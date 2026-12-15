@@ -796,7 +796,12 @@ impl Moru {
         let delete_guide = if ask.readonly {
             String::new()
         } else {
-            format!("\n{}\n{}", engine::DELETE_GUIDE, engine::RUN_GUIDE)
+            format!(
+                "\n{}\n{}\n{}",
+                engine::DELETE_GUIDE,
+                engine::RUN_GUIDE,
+                self.make_guide()
+            )
         };
         let prompt = format!(
             "{}\n{}{delete_guide}{memory}\n{}{ctx}{guide}",
@@ -1179,8 +1184,14 @@ impl Moru {
             writing |= role.writes();
             // 명령 지시는 명령이 열리는 쓰는 단계에만 허락 목록을 준다. 읽는 단계에는 명령을 돌리지 말라고만 한다(코드 리뷰)
             let allowed: &[String] = if role.writes() { &ask.commands } else { &[] };
+            // 명령이 열리는 단계에는 문서 만들기 도우미 쓰는 법도 다시 준다(계획이 그 스크립트를 적었을 수 있어서, 이슈 139)
+            let make = if allowed.is_empty() {
+                String::new()
+            } else {
+                format!("\n{}", self.make_guide())
+            };
             let prompt = format!(
-                "{}\n{}\n{ctx}\n{}",
+                "{}\n{}\n{ctx}\n{}{make}",
                 engine::COMMON,
                 role.prompt(),
                 run_rule(allowed, ask.service)
@@ -1442,6 +1453,16 @@ pub fn unapproved(removed: &[String], allowed: &[String]) -> Vec<String> {
 /// 명령을 안전하게 돌릴 수 없는 컴퓨터(`engine::COMMANDS_OK` 가 거짓)에서 계획에 명령이 있었을 때 안내
 pub const NO_COMMANDS_NOTE: &str =
     "이 컴퓨터에서는 명령을 안전하게 실행할 수 없어서 명령 없이 파일만 바꿔요.";
+
+impl Moru {
+    /// 문서 만들기 안내(이슈 139). 명령과 파이썬을 쓸 수 있으면 도우미를 깔고 쓰는 법을, 아니면 대신 만들 것을 알린다
+    fn make_guide(&self) -> String {
+        let tools = (engine::COMMANDS_OK && crate::office::python_ready())
+            .then(|| crate::office::install_helper(&self.base).ok())
+            .flatten();
+        crate::office::make_guide(tools.as_deref())
+    }
+}
 
 /// 단계 프롬프트에 붙이는 명령 규칙(이슈 150). 허락한 명령이 없으면 명령을 돌리지 말라고 한다(셸이 있는 Codex 에 필요).
 /// Claude Code 는 허락 목록 밖 명령을 실제로 막지만, Codex 는 막는 장치가 없어 지시로만 전한다(리뷰)

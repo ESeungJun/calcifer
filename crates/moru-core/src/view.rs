@@ -14,6 +14,9 @@ pub struct FileRef {
     pub name: String,
     pub image: bool,
     pub page: bool,
+    /// 내 요청의 첨부를 AI 가 열어 봤는지(이슈 139). 그 요청의 일이 끝나기 전에는 비운다
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -396,6 +399,48 @@ fn file_ref(p: &str) -> FileRef {
             .unwrap_or_else(|| p.to_string()),
         image: crate::files::is_image(path),
         page: low.ends_with(".html") || low.ends_with(".htm"),
+        read: None,
+    }
+}
+
+/// 첨부를 AI 가 열어 봤는지 채운다(이슈 139). 내 요청 뒤, 다음 내 요청 전까지의 작업 내역에서 그 첨부의 경로나
+/// 글 사본 경로가 나오면 읽음이다. 명령 줄은 120자에서 잘리므로 파일 이름으로도 본다. Codex 는 사진을 요청과 함께
+/// 받으므로(-i) 늘 읽음이다. 작업 내역이 없거나 `running`(마지막 요청의 일이 도는 중)이면 비운다.
+pub fn mark_reads(views: &mut [View], running: bool) {
+    let mines: Vec<usize> = (0..views.len())
+        .filter(|&i| views[i].kind == "mine")
+        .collect();
+    for (n, &i) in mines.iter().enumerate() {
+        let end = mines.get(n + 1).copied().unwrap_or(views.len());
+        if views[i].files.is_empty() || (running && end == views.len()) {
+            continue;
+        }
+        let logs: Vec<&StageLog> = views[i + 1..end]
+            .iter()
+            .filter_map(|v| v.log.as_ref())
+            .collect();
+        if logs.is_empty() {
+            continue;
+        }
+        let seen: Vec<(String, String)> = logs
+            .iter()
+            .flat_map(|l| l.items.iter().map(|a| (a.kind.clone(), a.detail.clone())))
+            .collect();
+        let codex = views[i].meta.starts_with("Codex");
+        for f in &mut views[i].files {
+            let side = crate::office::sidecar(Path::new(&f.path));
+            let side_name = side
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let side = side.display().to_string();
+            let hit = seen.iter().any(|(kind, d)| {
+                d.contains(&f.path)
+                    || d.contains(&side)
+                    || (kind == "명령" && (d.contains(&f.name) || d.contains(&side_name)))
+            });
+            f.read = Some(hit || (codex && f.image));
+        }
     }
 }
 
@@ -527,6 +572,62 @@ mod tests {
     use super::*;
 
     #[test]
+    fn attachments_are_marked_read_only_after_the_turn_logs() {
+        use crate::engine::Activity;
+        let dir = "/m/attachments/a1/";
+        let mine = |meta: &str| {
+            let mut v = view(
+                &Message::new("나   ·   Claude Code", "봐 줘").with_files(vec![
+                    format!("{dir}표.xlsx"),
+                    format!("{dir}사진.png"),
+                    format!("{dir}메모.txt"),
+                ]),
+            );
+            v.meta = meta.into();
+            v
+        };
+        let log = |items: Vec<Activity>| {
+            let body = serde_json::to_string(&StageLog {
+                items,
+                ..Default::default()
+            })
+            .unwrap();
+            view(&Message::new(run::LOG, body))
+        };
+        let reads = |vs: &[View]| vs[0].files.iter().map(|f| f.read).collect::<Vec<_>>();
+        // 글 사본을 읽었으면 엑셀은 읽음, 명령에 이름이 나온 글 파일도 읽음, 사진은 안 읽음
+        let mut vs = vec![
+            mine("Claude Code"),
+            log(vec![
+                Activity {
+                    kind: "읽기".into(),
+                    detail: format!("{dir}표.xlsx.글.txt"),
+                    ..Default::default()
+                },
+                Activity {
+                    kind: "명령".into(),
+                    detail: "wc -l 메모.txt".into(),
+                    ..Default::default()
+                },
+            ]),
+        ];
+        mark_reads(&mut vs, false);
+        assert_eq!(reads(&vs), vec![Some(true), Some(false), Some(true)]);
+        // 도는 중인 마지막 요청과, 아직 작업 내역이 없는 요청은 비운다
+        let mut vs = vec![mine("Claude Code"), log(vec![])];
+        mark_reads(&mut vs, true);
+        assert_eq!(reads(&vs), vec![None, None, None]);
+        let mut vs = vec![mine("Claude Code")];
+        mark_reads(&mut vs, false);
+        assert_eq!(reads(&vs), vec![None, None, None]);
+        // 앞 요청은 도는 중이어도 채운다. Codex 는 사진을 요청과 함께 받는다
+        let mut vs = vec![mine("Codex, 기본 모델"), log(vec![]), mine("Claude Code")];
+        mark_reads(&mut vs, true);
+        assert_eq!(reads(&vs), vec![Some(false), Some(true), Some(false)]);
+        assert_eq!(vs[2].files[0].read, None);
+    }
+
+    #[test]
     fn simple_cmd_takes_only_safe_folder_commands() {
         for ok in [
             "npm test",
@@ -537,6 +638,7 @@ mod tests {
             "cargo test",
             "git status",
             "python3 검사.py",
+            "python3 .moru-만들기.py",
             "go test ./...",
             "python3 -m pytest tests",
             "npm run lint",

@@ -246,7 +246,17 @@
                 <div class="b">{m.body}</div>
               {/if}
               {#if m.files.length}
-                <div class="thumbs">{#each m.files as f}<Thumb {id} file={f} size={88} />{/each}</div>
+                <div class="thumbs">
+                  {#each m.files as f}
+                    <div class="att">
+                      <Thumb {id} file={f} size={88} />
+                      {#if f.read !== undefined}<span class="read" class:no={!f.read}>{f.read ? "읽음" : "안 읽음"}</span>{/if}
+                    </div>
+                  {/each}
+                </div>
+                {#if m.files.some((f) => f.read === false)}
+                  <p class="ehint">안 읽은 첨부는 답에 쓰이지 않았을 수 있어요.</p>
+                {/if}
               {/if}
               {#if editing !== m.index}
                 <div class="macts small">
@@ -314,6 +324,9 @@
     white-space: pre-wrap; overflow-wrap: anywhere;
   }
   .thumbs { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .att { display: grid; justify-items: center; gap: 2px; }
+  .read { font-size: var(--fs-tiny); color: var(--success-text); }
+  .read.no { color: var(--text-3); }
   .macts { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
   .macts.small { gap: 12px; min-height: 20px; }
   .link { border: 0; background: none; padding: 0; color: var(--text-3); cursor: pointer; font-size: var(--fs-small); }

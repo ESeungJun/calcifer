@@ -120,6 +120,17 @@ pub(crate) fn chat(core: &Moru, id: &str) -> Result<Conversation, String> {
         let s = st.get(id).cloned().ok_or("대화를 찾지 못했어요.")?;
         (s, core.live(id))
     };
+    let mut messages: Vec<view::View> = s
+        .messages
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let mut v = view::view(m);
+            v.index = i;
+            v
+        })
+        .collect();
+    view::mark_reads(&mut messages, live.is_some());
     Ok(Conversation {
         id: s.id.clone(),
         folder_ok: Path::new(&s.folder).is_dir(),
@@ -128,16 +139,7 @@ pub(crate) fn chat(core: &Moru, id: &str) -> Result<Conversation, String> {
         title: s.title.clone(),
         draft: s.draft.clone(),
         attaching: s.attaching(),
-        messages: s
-            .messages
-            .iter()
-            .enumerate()
-            .map(|(i, m)| {
-                let mut v = view::view(m);
-                v.index = i;
-                v
-            })
-            .collect(),
+        messages,
         live,
         can_revert: core.last_change(id).is_some(),
         marks: s.marks(),

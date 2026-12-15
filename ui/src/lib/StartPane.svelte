@@ -3,10 +3,13 @@
   import logo from "../assets/calcifer.svg";
   import { api, errText, type Readiness } from "../app";
   import { ui } from "./store.svelte";
+  import Switch from "./Switch.svelte";
 
   let naming = $state(false);
   let name = $state("");
   let busy = $state(false);
+  // 기록을 남기지 않는 대화(이슈 136). 누르기 전에 무엇이 달라지는지 바로 아래에 보여 준다
+  let secret = $state(false);
 
   const trust = $derived(ui.prefs.confirm === "trust");
   const first = $derived(ui.loaded && !ui.rows.length);
@@ -22,7 +25,7 @@
     busy = true;
     try {
       const f = await api.pickFolder();
-      if (f) await ui.startIn(f);
+      if (f) await ui.startIn(f, secret);
     } catch (e) {
       ui.say(errText(e), true);
     } finally {
@@ -36,7 +39,7 @@
     busy = true;
     try {
       const f = await api.makeFolder(n);
-      await ui.startIn(f);
+      await ui.startIn(f, secret);
     } catch (e) {
       ui.say(errText(e), true);
     } finally {
@@ -64,6 +67,13 @@
     <button class="btn primary" type="button" disabled={busy} onclick={choose}>폴더 고르기</button>
     <button class="btn" type="button" disabled={busy} onclick={() => (naming = !naming)}>새 폴더 만들기</button>
   </div>
+  <div class="secret">
+    <Switch label="기록 남기지 않기" checked={secret} onchange={(v) => (secret = v)} />
+    <div>
+      <b>기록 남기지 않기</b>
+      <span>{secret ? "이 대화는 저장하지 않고 기억에도 쓰지 않아요. 탭을 닫거나 앱을 끄면 사라져요." : "켜면 이 대화를 저장하지 않아요."}</span>
+    </div>
+  </div>
   {#if naming}
     <form class="name" onsubmit={(e) => { e.preventDefault(); make(); }}>
       <!-- svelte-ignore a11y_autofocus -->
@@ -76,7 +86,7 @@
     <div class="recent">
       <div class="lbl">최근 폴더</div>
       {#each recent as [folder, fname] (folder)}
-        <button class="row" type="button" title={folder} onclick={() => ui.startIn(folder)}>
+        <button class="row" type="button" title={folder} onclick={() => ui.startIn(folder, secret)}>
           <b>{fname}</b><span>{folder}</span>
         </button>
       {/each}
@@ -98,6 +108,10 @@
   .name { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: 100%; }
   .name input { flex: 1 1 220px; font: inherit; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); }
   .hint { width: 100%; font-size: var(--fs-small); color: var(--text-3); }
+  .secret { display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; max-width: 420px; margin-top: 4px; word-break: keep-all; }
+  .secret div { display: flex; flex-direction: column; gap: 2px; }
+  .secret b { font-weight: 500; font-size: var(--fs-body); }
+  .secret span { font-size: var(--fs-small); color: var(--text-2); text-wrap: pretty; }
   .recent { width: 100%; margin-top: 18px; text-align: left; display: flex; flex-direction: column; gap: 2px; }
   .lbl { font-size: var(--fs-small); color: var(--text-3); padding: 0 8px 4px; }
   .row { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border-radius: var(--r-md); border: 0; background: none; text-align: left; cursor: pointer; min-width: 0; }

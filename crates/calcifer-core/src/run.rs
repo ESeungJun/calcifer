@@ -585,11 +585,16 @@ impl Calcifer {
     /// 자리(`runs`)를 잡은 뒤 실제로 보낸다. 기록하지 못하면 자리를 놓는다.
     fn launch(
         self: &Arc<Self>,
-        ask: Ask,
-        remember: Option<Remember>,
+        mut ask: Ask,
+        mut remember: Option<Remember>,
         after: Option<AfterChange>,
     ) -> Result<(), String> {
         let id = ask.id.clone();
+        // 기록을 남기지 않는 대화는 기억에도 쓰지 않는다(이슈 136). 엔진 한 곳에서 막아 화면·명령 쪽이 빠뜨려도 새지 않게
+        if self.is_secret(&id) {
+            ask.remember = false;
+            remember = None;
+        }
         let recorded = self.record_ask(&ask);
         let (folder, number, ctx) = match recorded {
             Ok(v) => v,
@@ -1724,10 +1729,16 @@ impl Calcifer {
 
     /// 새 대화(폴더) 맨 앞에 넣고 id 를 돌려준다.
     pub fn create(&self, folder: &Path) -> Result<String, String> {
+        self.create_with(folder, false)
+    }
+
+    /// `secret` 이면 기록을 남기지 않는 대화(이슈 136): 기록 파일·기억에 쓰지 않는다.
+    pub fn create_with(&self, folder: &Path, secret: bool) -> Result<String, String> {
         if !folder.is_dir() {
             return Err("폴더를 찾지 못했어요.".into());
         }
-        let s = Session::new(folder.display().to_string());
+        let mut s = Session::new(folder.display().to_string());
+        s.set_secret(secret);
         let id = s.id.clone();
         let mut st = self.store.lock().unwrap();
         st.sessions.insert(0, s);
@@ -1736,6 +1747,15 @@ impl Calcifer {
         drop(st);
         self.emit(&id, "list");
         Ok(id)
+    }
+
+    /// 기록을 남기지 않는 대화인지(이슈 136).
+    pub fn is_secret(&self, id: &str) -> bool {
+        self.store
+            .lock()
+            .unwrap()
+            .get(id)
+            .is_some_and(Session::secret)
     }
 
     /// 대화 지우기(도는 중이면 거절). 그 대화의 사본도 지운다.
@@ -2153,6 +2173,29 @@ mod tests {
             "안쪽 폴더 변경도 낡은 사본으로 본다"
         );
         assert!(!calcifer.wrote_since(&a, calcifer.write_mark()));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 기록을 남기지 않는 대화(이슈 136): 기록 파일에 없고, 다시 켜면 사라져요
+    #[test]
+    fn secret_chat_is_not_kept() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let kept = calcifer.create(&folder).unwrap();
+        let gone = calcifer.create_with(&folder, true).unwrap();
+        assert!(calcifer.is_secret(&gone) && !calcifer.is_secret(&kept));
+        let again = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let st = again.store.lock().unwrap();
+        assert!(st.get(&kept).is_some());
+        assert!(st.get(&gone).is_none(), "다시 켜면 사라져요");
+        drop(st);
         std::fs::remove_dir_all(&base).ok();
     }
 

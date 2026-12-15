@@ -1148,3 +1148,35 @@ test("변경 되돌리기는 엔진이 알려 준 카드 자리에만 붙는다(
   expect(screen.queryByRole("button", { name: "바뀐 내용 보기" })).toBeNull();
   expect(screen.getByRole("button", { name: "이 변경 전으로 되돌리기" })).toBeTruthy();
 });
+
+test("기록 남기지 않기를 켜고 폴더를 고르면 기록 없는 대화를 만들고, 탭을 닫으면 지운다(이슈 136)", async () => {
+  const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+  let rows: unknown[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+    if (cmd === "list") return rows;
+    if (cmd === "pick_folder") return "/x/카페";
+    if (cmd === "create") {
+      rows = [{ id: "s1", folder: "/x/카페", folder_name: "카페", title: "새 대화", status: "idle", secret: true }];
+      return "s1";
+    }
+    if (cmd === "conversation")
+      return { id: "s1", folder: "/x/카페", folder_name: "카페", folder_ok: true, title: "새 대화", draft: "", attaching: [], messages: [], live: null, can_revert: false, marks: [[], []], secret: true };
+    if (cmd === "remove") {
+      rows = [];
+      return null;
+    }
+    return undefined;
+  });
+  render(App);
+  const sw = await screen.findByRole("switch", { name: "기록 남기지 않기" });
+  expect(screen.getByText("켜면 이 대화를 저장하지 않아요.")).toBeTruthy();
+  await fireEvent.click(sw);
+  expect(screen.getByText(/저장하지 않고 기억에도 쓰지 않아요/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "폴더 고르기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "create")?.args.secret).toBe(true));
+  expect(await screen.findByText(/기록을 남기지 않는 대화예요/)).toBeTruthy();
+  ui.close("s1");
+  await waitFor(() => expect(calls.some((c) => c.cmd === "remove" && c.args.id === "s1")).toBe(true));
+  await waitFor(() => expect(ui.tabs.includes("s1")).toBe(false));
+});

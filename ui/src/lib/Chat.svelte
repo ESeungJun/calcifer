@@ -242,6 +242,10 @@
           <button class="link" type="button" onclick={chooseFolder}>폴더 고르기</button>
         </div>
       {/if}
+      {#if conv.secret}
+        <!-- 기록을 남기지 않는 대화(이슈 136): 무엇이 다른지 늘 보이게 -->
+        <div class="secret" role="note">기록을 남기지 않는 대화예요. 기억에도 쓰지 않고, 탭을 닫거나 앱을 끄면 사라져요.</div>
+      {/if}
       <div class="thread" bind:this={thread}>
         {#if !conv.messages.length && !conv.live}
           <div class="hello">
@@ -388,6 +392,7 @@
   .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
   .btn:disabled { opacity: .5; cursor: default; }
   .gone { margin: auto; color: var(--text-2); }
+  .secret { margin: 10px 16px 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
   .mine.flash .b { outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color .3s; }
   .examples { display: flex; flex-direction: column; gap: 6px; width: min(520px, 100%); margin: 8px auto 0; }
   .ex { display: flex; gap: 10px; align-items: baseline; text-align: left; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); font: inherit; cursor: pointer; word-break: keep-all; }

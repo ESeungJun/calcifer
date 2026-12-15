@@ -59,6 +59,8 @@ pub struct Row {
     updated: u64,
     /// 도는 중이면 지금 단계(#118 목록 줄 둘째 줄)
     live: Option<RowLive>,
+    /// 기록을 남기지 않는 대화(이슈 136)
+    secret: bool,
 }
 
 #[derive(Serialize)]
@@ -112,6 +114,7 @@ pub(crate) fn rows(core: &Calcifer) -> Vec<Row> {
                 steps: l.steps,
                 started: l.started,
             }),
+            secret: s.secret(),
         })
         .collect()
 }
@@ -135,6 +138,8 @@ pub struct Conversation {
     marks: (Vec<String>, Vec<String>),
     /// 일하는 중에 맡겨 둔 다음 요청(이슈 208)
     queued: calcifer_core::run::QueueView,
+    /// 기록을 남기지 않는 대화(이슈 136)
+    secret: bool,
 }
 
 #[tauri::command]
@@ -175,6 +180,7 @@ pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
         earlier: core.earlier_points(id),
         marks: s.marks(),
         queued: core.queued(id),
+        secret: s.secret(),
     })
 }
 
@@ -230,8 +236,8 @@ pub fn make_folder(name: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn create(core: State<Core>, folder: String) -> Result<String, String> {
-    core.create(Path::new(&folder))
+pub fn create(core: State<Core>, folder: String, secret: Option<bool>) -> Result<String, String> {
+    core.create_with(Path::new(&folder), secret.unwrap_or(false))
 }
 
 #[tauri::command]

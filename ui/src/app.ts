@@ -20,6 +20,8 @@ export type Row = {
   /** 마지막으로 보내거나 끝난 시각(유닉스 초, 모르면 0) */
   updated: number;
   live: RowLive | null;
+  /** 기록을 남기지 않는 대화(이슈 136) */
+  secret?: boolean;
 };
 /** 작업 내역 한 줄. 하위 에이전트는 호출 번호(id)와 끝났는지(done)를 함께 든다(#132) */
 export type Activity = { kind: string; detail: string; id?: string; done?: boolean };
@@ -94,6 +96,8 @@ export type Conversation = {
   marks: [string[], string[]];
   /** 일하는 중에 맡겨 둔 다음 요청(이슈 208). 예전 장면 자료에는 없을 수 있다 */
   queued?: QueueView;
+  /** 기록을 남기지 않는 대화(이슈 136): 탭을 닫거나 앱을 끄면 사라져요 */
+  secret?: boolean;
 };
 /** 맡겨 둔 요청(Rust run::QueueView). held 면 앞 일이 실패·중지돼 저절로 보내지 않는다 */
 export type QueueView = { items: { text: string; files: number }[]; held: boolean };
@@ -229,7 +233,7 @@ export const api = {
   setOpen: (id: string | null) => invoke<void>("set_open", { id }),
   pickFolder: () => invoke<string | null>("pick_folder"),
   makeFolder: (name: string) => invoke<string>("make_folder", { name }),
-  create: (folder: string) => invoke<string>("create", { folder }),
+  create: (folder: string, secret = false) => invoke<string>("create", { folder, secret }),
   rename: (id: string, title: string) => invoke<void>("rename", { id, title }),
   remove: (id: string) => invoke<void>("remove", { id }),
   saveDraft: (id: string, draft: string) => invoke<void>("save_draft", { id, draft }),

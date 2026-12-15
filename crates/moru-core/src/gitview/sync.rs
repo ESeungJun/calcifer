@@ -115,6 +115,9 @@ pub fn net_error(stderr: &str) -> String {
     {
         return "이 컴퓨터와 GitHub 에 서로 다른 기록이 있어서 그대로 받을 수 없어요. 아무것도 바꾸지 않았어요. AI 에게 \"GitHub 기록을 받아서 합쳐 줘\"라고 하면 맞춰 줘요.".into();
     }
+    if low.contains("transport") && low.contains("not allowed") {
+        return "GitHub 처럼 인터넷 주소(https·ssh)로 이어진 저장소만 올리고 받아요.".into();
+    }
     if low.contains("would be overwritten") {
         return "기록에 안 남긴 변경과 겹쳐서 받지 않았어요. 먼저 기록을 남겨 주세요.".into();
     }
@@ -455,6 +458,7 @@ mod tests {
                 .contains("인터넷")
         );
         assert!(net_error("timeout").contains("제때"));
+        assert!(net_error("fatal: transport 'file' not allowed").contains("https"));
         assert!(!valid_remote("-x") && !valid_remote("a b") && valid_remote("origin"));
     }
 

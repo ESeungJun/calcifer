@@ -36,6 +36,13 @@
     handoff = null;
   });
 
+  // 앱이 하지 않는 일을 AI 에게 넘길 때 넣는 문장. 오류 글(원격이 보낸 글이 섞일 수 있음)에서 뽑지 않고, 정해 둔 실패에만 정해 둔 문장을 쓴다(자동 보안 검사)
+  function handoffFor(what: string, text: string): string | null {
+    if (what === "pull" && text.includes("그대로 받을 수 없어요")) return "GitHub 기록을 받아서 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.";
+    if (what.startsWith("merge") && text.includes("합치지 못했어요") && summary?.branch) return `'${what.slice(5)}' 갈래를 '${summary.branch}' 갈래에 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.`;
+    return null;
+  }
+
   // 기록 쓰기(이슈 153): 끝나면 알림을 띄우고 패널을 다시 읽는다
   async function run(what: string, job: () => Promise<string>) {
     if (working) return;
@@ -46,8 +53,7 @@
       onchange();
     } catch (e) {
       const text = errText(e);
-      // 엔진 글이 AI 에게 할 말을 "…" 로 알려 주면 단추로 입력창에 넣게 한다
-      const ask = /"([^"]{4,200})"/.exec(text)?.[1];
+      const ask = handoffFor(what, text);
       if (ask) handoff = { text, ask };
       else ui.say(text, true);
     } finally {

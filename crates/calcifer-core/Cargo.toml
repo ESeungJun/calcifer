@@ -19,7 +19,6 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 quick-xml = { version = "0.42", default-features = false }
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 shlex = "1"
-html-escape = "0.2"
 base64 = "0.22"
 trash = "5"
 unicode-normalization = "0.1"

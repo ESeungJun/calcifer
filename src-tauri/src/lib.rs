@@ -2,6 +2,7 @@
 
 mod commands;
 mod extras;
+mod preview;
 /// 화면 밖 캡처용 장면 자료(examples/scene_dump.rs 가 씀)
 pub mod scene;
 mod settings;
@@ -34,7 +35,7 @@ fn app_info(app: tauri::AppHandle) -> AppInfo {
 
 /// 창 안에서 열어도 되는 주소인지. 앱 자체 화면만 허용한다(보안 리뷰 #102).
 /// AI 답의 링크를 눌러 Calcifer 창이 바깥 사이트(로그인 흉내 등)로 바뀌지 않게 한다.
-fn is_app_url(url: &Url, dev: bool) -> bool {
+pub(crate) fn is_app_url(url: &Url, dev: bool) -> bool {
     match (url.scheme(), url.host_str()) {
         ("tauri", Some("localhost")) => true, // macOS·Linux 출시본
         ("http" | "https", Some("tauri.localhost")) => true, // Windows 출시본
@@ -116,7 +117,10 @@ pub fn run() {
             core.prune();
             app.manage(core);
             app.manage(setup::Setups::default());
-            let dev = cfg!(debug_assertions);
+            app.manage(moru_core::preview::Previews::default());
+            app.manage(preview::Owner::default());
+            // Tauri 가 개발 주소를 앱 안 주소로 보는 기준(cfg(dev))과 맞춘다(보안 리뷰)
+            let dev = tauri::is_dev();
             let nav = app.handle().clone();
             let popup = app.handle().clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -204,7 +208,17 @@ pub fn run() {
             settings::folder_guide_preview,
             settings::share_zip,
             settings::update_check,
+            preview::page_preview,
         ])
+        // 메인 창을 닫으면 미리보기 창도 닫는다. 남아 있으면 앱이 꺼지지 않고 메인 창을 다시 띄울 길도 없다(코드 리뷰)
+        .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(event, tauri::WindowEvent::Destroyed)
+                && let Some(p) = window.app_handle().get_webview_window(preview::LABEL)
+            {
+                let _ = p.destroy();
+            }
+        })
         .run(tauri::generate_context!())
         .expect("Calcifer 창을 띄우지 못했어요");
 }

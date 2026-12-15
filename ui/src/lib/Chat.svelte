@@ -46,6 +46,16 @@
   const lastMine = $derived(conv ? (conv.messages.findLast((m) => m.kind === "mine")?.index ?? -1) : -1);
   const showFiles = $derived(ui.panelShown(width));
 
+  // 미리보기 창에서 고른 곳을 이 대화 입력칸에 넣는다(이슈 141)
+  $effect(() => {
+    const p = ui.picked;
+    if (!p || p.id !== id || !composer) return;
+    ui.picked = null;
+    // 여러 곳을 고르면 첫 줄(머리말)은 한 번만 둔다(사용자 리뷰)
+    const [head, ...rest] = p.text.split("\n");
+    composer.fill(composer.typed().includes(head) ? rest.join("\n") : p.text);
+  });
+
   // 검색에서 연 대화(#120 P1-7): 맞은 글이 든 차례의 내 요청으로 스크롤하고 잠깐 표시한다.
   // 이미 열려 있던 대화여도 찾아갈 자리가 바뀌면 다시 움직인다
   $effect(() => {

@@ -8,7 +8,7 @@ license.workspace = true
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-tokio = { version = "1", features = ["process", "sync", "time", "rt", "rt-multi-thread", "macros", "io-util"] }
+tokio = { version = "1", features = ["process", "sync", "time", "rt", "rt-multi-thread", "macros", "io-util", "net", "fs"] }
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 regex = "1"
 uuid = { version = "1", features = ["v4"] }

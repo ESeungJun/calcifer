@@ -251,8 +251,8 @@ pub fn simple_cmd(c: &str) -> bool {
 
 /// 만든 것을 확인하는 명령 꼴만 받는다(허용 목록, 이슈 150 보안 검토). 거절할 낱말을 늘리는 방식은
 /// `git -C x reset`·`node -p`·붙여 쓴 옵션처럼 빈틈이 계속 생겨서, 프로그램과 그 바로 뒤 낱말을 정해 둔 꼴만 연다.
-/// 지우기·설치·인터넷·서버·셸은 목록에 없어서 받지 않는다. 시험 스크립트(`npm test`·`python3 x.py`)는 AI 가 만든
-/// 코드를 돌릴 수 있지만 그것이 이 기능의 목적이고, 샌드박스가 폴더 밖 쓰기·인터넷·비밀 읽기를 막는다
+/// 지우기·전역 설치·서버·셸은 목록에 없어서 받지 않는다. 의존성 설치(install·add)는 #214 부터 받는다. 시험 스크립트(`npm test`·`python3 x.py`)는 AI 가 만든
+/// 코드를 돌릴 수 있지만 그것이 이 기능의 목적이고, 샌드박스가 폴더 밖 쓰기·비밀 읽기를 막는다(인터넷은 #214 부터 열림)
 fn safe_shape(c: &str) -> bool {
     let words: Vec<&str> = c.split_whitespace().collect();
     let Some((first, rest)) = words.split_first() else {
@@ -264,16 +264,38 @@ fn safe_shape(c: &str) -> bool {
     let head = match *first {
         "npm" | "pnpm" | "yarn" | "bun" => match w(0) {
             "test" => 1,
-            // 의존성 설치(#214). 전역 설치는 폴더 밖에 쓰므로 받지 않는다(샌드박스도 막지만 카드에 올리지 않게)
-            "install" | "i" | "ci" | "add" => {
+            // 의존성 설치(#214). 전역 설치는 폴더 밖에 쓰므로 받지 않는다(샌드박스도 막지만 카드에 올리지 않게).
+            // 꾸러미 관리자마다 있는 하위 명령만 받는다(yarn 에는 ci·i 가 없고 pnpm ci 는 돌지 않음, 코드 리뷰)
+            sub if match *first {
+                "npm" => ["install", "i", "ci", "add"].contains(&sub),
+                "pnpm" | "bun" => ["install", "i", "add"].contains(&sub),
+                _ => ["install", "add"].contains(&sub),
+            } =>
+            {
+                // npm 은 `--global=true`·`-g=true` 와 줄임(`--glob`·`--locatio`)도 받아서, `=` 앞 이름으로 보고
+                // 줄임까지 거른다(보안 리뷰). 짧은 옵션 묶음(`-gD`)에 g 가 있어도 거른다
                 let global = rest.iter().any(|a| {
                     let a = a.to_ascii_lowercase();
-                    a == "-g" || a == "--global" || a.starts_with("--location") || a == "global"
+                    let name = a.split('=').next().unwrap_or("");
+                    let short = name.starts_with('-') && !name.starts_with("--");
+                    a == "global"
+                        || (short && name.contains('g'))
+                        || (name.len() >= 4
+                            && ("--global".starts_with(name) || "--location".starts_with(name)))
                 });
                 if global {
                     return false;
                 }
-                1
+                // `@types/node` 처럼 범위 이름이 붙은 꾸러미는 받는다(plain_arg 는 `@파일` 을 응답 파일로 보고 거절)
+                return rest.iter().skip(1).all(|a| match a.strip_prefix('@') {
+                    Some(scoped) => {
+                        scoped
+                            .split_once('/')
+                            .is_some_and(|(s, n)| !s.is_empty() && !n.is_empty())
+                            && plain_arg(scoped)
+                    }
+                    None => plain_arg(a),
+                });
             }
             "run" if !w(1).is_empty() && !w(1).starts_with('-') => {
                 let script = w(1).to_ascii_lowercase();
@@ -831,6 +853,8 @@ mod tests {
             "yarn add -D vite",
             "bun install",
             "npm install --save-dev typescript",
+            "npm install @types/node",
+            "pnpm add -D @sveltejs/kit",
         ] {
             assert!(simple_cmd(ok), "받아야 함: {ok}");
         }
@@ -844,6 +868,18 @@ mod tests {
             "pnpm add -g serve",
             "yarn global add serve",
             "npm install --location=global serve",
+            "npm install --global=true serve",
+            "npm i -g=true serve",
+            "npm i --locatio=global serve",
+            "pnpm add --global=true serve",
+            "npm i --glob serve",
+            "npm i -gD serve",
+            "yarn ci",
+            "yarn i",
+            "pnpm ci",
+            "npm install @x",
+            "npm install @../evil/x",
+            "npm install @/etc/x",
             "npm install --prefix ../x",
             "npm install ../other",
             "pnpm add file:/etc",

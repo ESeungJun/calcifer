@@ -781,10 +781,9 @@ const TOOL_DIRS: &[&str] = &[
     "~/.volta/tools",
     "~/.bun/bin",
     "~/.deno/bin",
-    "~/.npm/_cacache",
-    "~/.npm/_npx",
-    "~/Library/pnpm",
-    "~/Library/Caches/pnpm",
+    // pnpm 실행 파일·도구만. 같은 폴더의 저장소(`store`)는 여러 프로젝트가 하드 링크로 함께 써서 열지 않는다(#214 보안 리뷰)
+    "~/Library/pnpm/pnpm",
+    "~/Library/pnpm/.tools",
     "~/Library/Application Support/fnm/node-versions",
     "~/.local/state/fnm_multishells",
     // Rust
@@ -813,36 +812,49 @@ const TOOL_DIRS: &[&str] = &[
     "~/go/pkg/mod",
 ];
 
-/// 의존성을 설치할 때 꾸러미 관리자가 내려받은 것을 쌓는 곳(#214). 명령이 읽고 쓸 수 있게 연다.
-/// 설정·로그인 정보(`~/.npmrc`·`~/.yarnrc` 등)가 든 폴더 전체가 아니라 캐시·로그 폴더만 연다
-pub const CACHE_DIRS: &[&str] = &[
-    "~/.npm/_cacache",
-    "~/.npm/_logs",
-    "~/Library/pnpm/store",
-    "~/Library/Caches/pnpm",
-    "~/Library/Caches/Yarn",
-    "~/.bun/install/cache",
-];
+/// 의존성 설치가 쓰는 꾸러미 캐시(#214). 여러 프로젝트가 함께 쓰는 캐시(`~/.npm`·pnpm 저장소 등)는 다른 프로젝트의
+/// node_modules 와 하드 링크로 이어져 있어, 쓰기를 열면 폴더 밖 코드를 바꿀 수 있다(보안 리뷰). 그래서 대화 폴더마다
+/// 앱 전용 캐시를 두고, 꾸러미 관리자들이 환경 변수로 그곳을 쓰게 한다. 명령에는 이 폴더 하나만 쓰기를 연다
+pub fn package_cache(folder: &Path) -> Option<PathBuf> {
+    use sha2::{Digest, Sha256};
+    let home = std::env::home_dir()?;
+    let base = if cfg!(target_os = "macos") {
+        home.join("Library/Caches/Calcifer/packages")
+    } else {
+        home.join(".cache/calcifer/packages")
+    };
+    let real = folder
+        .canonicalize()
+        .unwrap_or_else(|_| folder.to_path_buf());
+    let hash = Sha256::digest(real.as_os_str().as_encoded_bytes());
+    let name: String = hash.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    Some(base.join(name))
+}
 
-/// 명령 단계의 읽기 허락: 대화 폴더(홈 안이어도 열리게 절대 경로로)와 확인 도구 폴더, 꾸러미 캐시
+/// 꾸러미 관리자(npm·pnpm·yarn v1·bun)가 캐시·저장소를 `package_cache` 안에 두게 하는 환경 변수
+pub fn cache_env(cache: &Path) -> Vec<(String, String)> {
+    [
+        ("npm_config_cache", "npm"),
+        ("npm_config_store_dir", "pnpm-store"),
+        ("npm_config_cache_dir", "pnpm-cache"),
+        ("npm_config_state_dir", "pnpm-state"),
+        ("YARN_CACHE_FOLDER", "yarn"),
+        ("BUN_INSTALL_CACHE_DIR", "bun"),
+    ]
+    .iter()
+    .map(|(k, d)| (k.to_string(), cache.join(d).display().to_string()))
+    .collect()
+}
+
+/// 명령 단계의 읽기 허락: 대화 폴더(홈 안이어도 열리게 절대 경로로)와 확인 도구 폴더, 이 폴더의 꾸러미 캐시
 fn read_allowed(folder: &Path) -> Vec<String> {
     let folder = folder
         .canonicalize()
         .unwrap_or_else(|_| folder.to_path_buf());
     let mut v = vec![folder.display().to_string()];
-    v.extend(TOOL_DIRS.iter().chain(CACHE_DIRS).map(|s| s.to_string()));
-    dedup_keep_order(&mut v);
+    v.extend(TOOL_DIRS.iter().map(|s| s.to_string()));
+    v.extend(package_cache(&folder).map(|c| c.display().to_string()));
     v
-}
-
-/// `~/` 로 시작하는 경로를 홈 아래 실제 경로로(Codex 설정은 절대 경로만 받는다)
-fn home_paths(dirs: &[&str]) -> Vec<PathBuf> {
-    let Some(home) = std::env::home_dir() else {
-        return vec![];
-    };
-    dirs.iter()
-        .filter_map(|d| d.strip_prefix("~/").map(|r| home.join(r)))
-        .collect()
 }
 
 /// Calcifer 데이터 폴더(연결 토큰·대화 기록·첨부 사본). 옮기지 않고 남은 예전 이름 폴더(`Moru`·`MoruStudio`)도
@@ -1018,8 +1030,8 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
                 "filesystem": {
                     "denyRead": std::iter::once(HOME.to_string()).chain(secret_dirs()).collect::<Vec<_>>(),
                     "allowRead": read_allowed(&req.folder),
-                    // 의존성 설치가 꾸러미 캐시에 쓸 수 있게(#214)
-                    "allowWrite": CACHE_DIRS,
+                    // 의존성 설치가 이 폴더 전용 꾸러미 캐시에만 쓸 수 있게(#214)
+                    "allowWrite": package_cache(&req.folder).map(|c| c.display().to_string()).into_iter().collect::<Vec<_>>(),
                     "denyWrite": app_data_dirs()
                 }
             }),
@@ -1109,28 +1121,8 @@ pub fn codex_args(req: &StageRequest) -> Vec<String> {
     // 나머지 단계와 꺼 둔 때는 끈다(#127)
     let web = if web_on(req) { "cached" } else { "disabled" };
     a.extend(["-c".into(), format!("web_search=\"{web}\"")]);
-    // 확인 명령을 허락한 쓰기 단계는 Claude 와 같게 인터넷과 꾸러미 캐시 쓰기를 연다(#214)
-    if !commands_on(req).is_empty() {
-        a.extend([
-            "-c".into(),
-            "sandbox_workspace_write.network_access=true".into(),
-        ]);
-        // 없는 폴더는 넘기지 않는다(쓰기 허락 목록이 없는 경로를 가리키지 않게)
-        let roots: Vec<String> = home_paths(CACHE_DIRS)
-            .iter()
-            .filter(|p| p.is_dir())
-            .map(|p| format!("{:?}", p.display().to_string()))
-            .collect();
-        if !roots.is_empty() {
-            a.extend([
-                "-c".into(),
-                format!(
-                    "sandbox_workspace_write.writable_roots=[{}]",
-                    roots.join(",")
-                ),
-            ]);
-        }
-    }
+    // Codex 는 폴더 밖 읽기를 막지 못해 인터넷을 열면 비밀 파일을 밖으로 보낼 수 있다. 그래서 확인 명령을 허락해도
+    // 인터넷은 닫힌 채로 둔다(#214 보안 리뷰). 의존성 설치는 Claude Code 에서만 된다
     if let Some(m) = &req.model {
         a.extend(["-m".into(), m.clone()]);
     }
@@ -1431,6 +1423,17 @@ pub async fn run_stage(
     cmd.env("PATH", path_with(&exe, &req.link_paths));
     for (k, v) in &req.link_env {
         cmd.env(k, v);
+    }
+    // 명령을 연 Claude 단계는 꾸러미 캐시를 이 폴더 전용 캐시로 돌린다(#214). 샌드박스가 쓰기를 여는 곳과 같다
+    if req.service == ServiceId::Claude
+        && !commands_on(req).is_empty()
+        && let Some(cache) = package_cache(&req.folder)
+    {
+        // 샌드박스는 없는 부모 아래에 폴더를 만들지 못해 미리 만든다(코드 리뷰 실측)
+        let _ = std::fs::create_dir_all(&cache);
+        for (k, v) in cache_env(&cache) {
+            cmd.env(k, v);
+        }
     }
     cmd.args(&args)
         .current_dir(&req.folder)
@@ -1882,15 +1885,21 @@ mod tests {
             .iter()
             .filter_map(|v| v.as_str())
             .collect();
-        assert!(write.contains(&"~/.npm/_cacache"), "npm 캐시에 쓸 수 있게");
-        assert!(
-            !write.iter().any(|w| *w == "~/" || *w == "~/.npm"),
-            "설정·로그인 파일이 든 폴더 전체는 열지 않아요"
-        );
-        assert!(
-            allow.contains(&"~/.npm/_cacache"),
-            "캐시는 읽기도 돼야 해요"
-        );
+        let cache = package_cache(Path::new("/w")).unwrap();
+        let cache = cache.to_str().unwrap();
+        assert_eq!(write, vec![cache], "쓰기는 이 폴더 전용 꾸러미 캐시 하나만");
+        assert!(allow.contains(&cache), "전용 캐시는 읽기도 돼야 해요");
+        for shared in [
+            "~/.npm",
+            "~/.npm/_cacache",
+            "~/Library/pnpm/store",
+            "~/Library/Caches/Yarn",
+        ] {
+            assert!(
+                !write.contains(&shared) && !allow.contains(&shared),
+                "여러 프로젝트가 함께 쓰는 캐시는 열지 않아요(하드 링크로 다른 프로젝트 코드가 바뀜): {shared}"
+            );
+        }
         assert_eq!(
             after(&a, "--permission-mode"),
             "dontAsk",
@@ -1930,26 +1939,13 @@ mod tests {
         assert_eq!(a.last().unwrap(), "-");
         r.role = Role::Care;
         assert_eq!(after(&codex_args(&r), "-s"), "workspace-write");
-        let net = |a: &[String]| {
-            a.iter()
-                .any(|x| x == "sandbox_workspace_write.network_access=true")
-        };
-        assert!(
-            !net(&codex_args(&r)),
-            "명령을 허락하지 않으면 인터넷은 닫힌 채"
-        );
-        // #214: 확인 명령을 허락한 쓰기 단계는 인터넷과 꾸러미 캐시 쓰기를 연다
+        // #214 보안 리뷰: Codex 는 폴더 밖 읽기를 막지 못해, 명령을 허락해도 인터넷을 열지 않는다
         r.commands = vec!["npm install".into()];
         let a = codex_args(&r);
-        assert_eq!(net(&a), COMMANDS_OK);
-        // 캐시 폴더가 있는 컴퓨터에서만 붙는다. 붙으면 절대 경로만
-        if let Some(w) = a
-            .iter()
-            .find(|x| x.starts_with("sandbox_workspace_write.writable_roots="))
-        {
-            assert!(w.contains("=[\"/"), "절대 경로만: {w}");
-            assert!(!w.contains('~'));
-        }
+        assert!(
+            !a.iter()
+                .any(|x| x.contains("network_access") || x.contains("writable_roots"))
+        );
     }
 
     #[test]

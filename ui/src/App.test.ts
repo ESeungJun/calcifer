@@ -752,6 +752,7 @@ test("지울 파일과 명령이 함께 있으면 단추가 허락하지 않은 
   expect(screen.getByText(/뺀 명령 2개/)).toBeTruthy();
   expect(screen.getByText(/설명이 없어요/)).toBeTruthy();
   expect(screen.getByText(/Codex 는 명령을 하나하나 막지 못해요/), "Codex 에는 막는다고 약속하지 않음").toBeTruthy();
+  expect(screen.getByText(/설치는 Claude Code 에서만/), "이슈 214 보안 리뷰: Codex 는 인터넷을 열지 않음").toBeTruthy();
   await fireEvent.click(screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }));
   expect(screen.getByRole("button", { name: "명령 없이 시작" })).toBeTruthy();
 });

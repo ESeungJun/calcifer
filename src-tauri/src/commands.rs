@@ -351,6 +351,19 @@ pub fn revert_preview(
     core.revert_preview(&id)
 }
 
+/// 마지막 변경에서 파일 하나의 전후 비교(이슈 206). 큰 파일 비교가 창을 멈추지 않게 따로 돈다.
+#[tauri::command]
+pub async fn change_diff(
+    core: State<'_, Core>,
+    id: String,
+    path: String,
+) -> Result<calcifer_core::snapshot::FileDiff, String> {
+    let c = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || c.change_diff(&id, &path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn revert(
     core: State<'_, Core>,

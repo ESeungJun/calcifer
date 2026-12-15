@@ -1,12 +1,15 @@
 <script lang="ts">
-  // 되돌리기: 마지막 변경에서 바뀐 파일을 고른다. 다 고르면 통째로, 일부면 그 파일만(F14).
+  // 되돌리기: 마지막 변경에서 바뀐 파일을 고른다. 다 고르면 통째로, 일부면 그 파일만(F14). 파일마다 바뀐 내용을 펼쳐 볼 수 있다(이슈 206).
   import { api, errText, type Changes } from "../app";
   import { ui } from "./store.svelte";
+  import DiffView from "./DiffView.svelte";
 
   let { id, onclose }: { id: string; onclose: () => void } = $props();
   let changes = $state<Changes | null>(null);
   let picked = $state<Record<string, boolean>>({});
   let busy = $state(false);
+  /** 바뀐 내용을 펼친 파일(이슈 206) */
+  let seeing = $state<Record<string, boolean>>({});
 
   $effect(() => {
     api.revertPreview(id)
@@ -56,7 +59,11 @@
       <div class="list">
         {#each all as p (p)}
           {@const [k, t] = tag(p)}
-          <label class="f"><input type="checkbox" bind:checked={picked[p]} /><span class="tag {k}">{t}</span><code>{p}</code></label>
+          <div class="row">
+            <label class="f"><input type="checkbox" bind:checked={picked[p]} /><span class="tag {k}">{t}</span><code>{p}</code></label>
+            <button class="see" type="button" aria-expanded={!!seeing[p]} aria-label="{p} 바뀐 내용 {seeing[p] ? '접기' : '보기'}" onclick={() => (seeing[p] = !seeing[p])}>{seeing[p] ? "접기" : "바뀐 내용"}</button>
+          </div>
+          {#if seeing[p]}<div class="diff"><DiffView {id} path={p} /></div>{/if}
         {/each}
       </div>
     {/if}
@@ -71,11 +78,15 @@
 
 <style>
   .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .box { width: min(520px, 92vw); max-height: 80vh; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px 20px; }
+  .box { width: min(640px, 92vw); max-height: 80vh; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px 20px; }
   h2 { margin: 0; font-size: var(--fs-section); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .list { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
-  .f { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .f { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .see { flex: none; border: 0; background: none; color: var(--accent-text); font-size: var(--fs-small); cursor: pointer; padding: 2px 4px; border-radius: var(--r-sm); }
+  .see:hover { background: var(--surface-hover); }
+  .diff { padding: 2px 0 8px 24px; }
   .f code { font: var(--fs-small)/1.4 "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
   .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; }
   .tag.new { background: var(--accent-soft); color: var(--accent-text); }

@@ -8,6 +8,8 @@ import GitReviews from "./lib/GitReviews.svelte";
 import GitHistory from "./lib/GitHistory.svelte";
 import RightPanel from "./lib/RightPanel.svelte";
 import FilePanel from "./lib/FilePanel.svelte";
+import ChangesBox from "./lib/ChangesBox.svelte";
+import RevertBox from "./lib/RevertBox.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -999,4 +1001,63 @@ test("파일 보기: 파일을 누르면 패널 안에서 글·표·사진으로
   await fireEvent.click(await screen.findByRole("button", { name: /메뉴판\.docx/ }));
   expect(await screen.findByText("아메리카노 4,000원")).toBeTruthy();
   expect(screen.getByText(/글만 뽑아 보여 줘요/)).toBeTruthy();
+});
+
+test("바뀐 내용: 마지막 변경의 파일마다 지운 줄·더한 줄을 보여 주고, 되돌리기 창에서도 펼친다(이슈 206)", async () => {
+  const asked: string[] = [];
+  const diffs: Record<string, unknown> = {
+    "메뉴.md": {
+      kind: "text", cut: false, same: false, office: false,
+      hunks: [[
+        { op: "same", old: 1, new: 1, text: "# 메뉴" },
+        { op: "del", old: 2, new: null, text: "- 라떼 4,300원" },
+        { op: "add", old: null, new: 2, text: "- 라떼 4,500원" },
+      ]],
+    },
+    "로고.png": { kind: "image", before: "data:image/png;base64,AA==", after: "data:image/png;base64,AQ==" },
+  };
+  mockIPC((cmd, args: any) => {
+    if (cmd === "revert_preview") return { added: ["로고.png"], modified: ["메뉴.md"], removed: [] };
+    if (cmd === "change_diff") {
+      asked.push(args.path);
+      return diffs[args.path];
+    }
+    return null;
+  });
+  let toRevert = 0;
+  render(ChangesBox, { props: { id: "a", onclose: () => {}, onrevert: () => toRevert++ } });
+  // 첫 파일은 펼쳐져 있다
+  expect(await screen.findByText("- 라떼 4,500원")).toBeTruthy();
+  expect(screen.getByText("- 라떼 4,300원").closest(".ln")?.classList.contains("del")).toBe(true);
+  expect(screen.getAllByLabelText("더한 줄").length).toBe(1);
+  await fireEvent.click(screen.getByRole("button", { name: /로고\.png/ }));
+  expect((await screen.findByAltText("로고.png 바꾸기 전")).getAttribute("src")).toMatch(/^data:image\/png/);
+  expect(screen.getByAltText("로고.png 지금")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "변경 되돌리기" }));
+  expect(toRevert).toBe(1);
+  cleanup();
+
+  asked.length = 0;
+  render(RevertBox, { props: { id: "a", onclose: () => {} } });
+  const see = await screen.findByRole("button", { name: "메뉴.md 바뀐 내용 보기" });
+  expect(asked).toEqual([]);
+  await fireEvent.click(see);
+  expect(await screen.findByText("- 라떼 4,500원")).toBeTruthy();
+  expect(asked).toEqual(["메뉴.md"]);
+  // 펼쳐도 되돌릴 파일 선택은 그대로
+  expect((screen.getAllByRole("checkbox") as HTMLInputElement[]).every((c) => c.checked)).toBe(true);
+});
+
+test("바뀐 내용: 되돌릴 수 있는 마지막 요약에만 '바뀐 내용 보기' 단추가 있다(이슈 206)", async () => {
+  const summary = { ...view("summary", ""), title: "변경 요약", head: "바뀐 파일 1개", changes: [{ tag: "mod", path: "메뉴.md" }], index: 1 };
+  let opened = 0;
+  const props = (canRevert: boolean) => ({ id: "a", turn: { stages: [], shown: [summary] }, last: true, canRevert, folderName: "메뉴", onrevert: () => {}, onchanges: () => opened++ });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(AiTurn, props(false) as any);
+  expect(screen.queryByRole("button", { name: "바뀐 내용 보기" })).toBeNull();
+  cleanup();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(AiTurn, props(true) as any);
+  await fireEvent.click(screen.getByRole("button", { name: "바뀐 내용 보기" }));
+  expect(opened).toBe(1);
 });

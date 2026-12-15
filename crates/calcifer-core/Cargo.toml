@@ -23,6 +23,7 @@ html-escape = "0.2"
 base64 = "0.22"
 trash = "5"
 unicode-normalization = "0.1"
+similar = "3.3.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

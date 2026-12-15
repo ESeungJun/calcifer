@@ -19,14 +19,30 @@ pub struct AppSink(pub AppHandle);
 
 impl Sink for AppSink {
     fn send(&self, event: Event) {
-        // 목록이 바뀔 때 일하는 대화 수도 바뀐다(시작·끝): 메뉴 막대·잠자기 맞추기(#155)
-        if event.kind == "list" {
-            crate::keep::refresh(&self.0);
+        // 알림·Dock 숫자는 대화 기록 잠금을 다시 잡으므로, 엔진이 잠금을 쥔 채 알려도 막히지 않게
+        // 따로 돌린다(#122)
+        match event.kind {
+            // 컴퓨터 알림으로만 쓰고 화면에는 보내지 않는다
+            "done" | "ask" => {
+                let app = self.0.clone();
+                tauri::async_runtime::spawn(async move {
+                    crate::notify::on_event(&app, &event.id, event.kind)
+                });
+            }
+            kind => {
+                // 목록이 바뀔 때 일하는 대화 수도 바뀐다(시작·끝): 메뉴 막대·잠자기 맞추기(#155)
+                if kind == "list" {
+                    crate::keep::refresh(&self.0);
+                    let app = self.0.clone();
+                    tauri::async_runtime::spawn(async move { crate::notify::refresh_badge(&app) });
+                }
+                // AI 가 파일을 바꾸면 열린 미리보기 창을 다시 읽는다(#141)
+                if kind == "changed" {
+                    crate::preview::refresh(&self.0, &event.id);
+                }
+                let _ = self.0.emit("run", event);
+            }
         }
-        if event.kind == "changed" {
-            crate::preview::refresh(&self.0, &event.id);
-        }
-        let _ = self.0.emit("run", event);
     }
 }
 
@@ -419,6 +435,9 @@ const PREF_KEYS: &[&str] = &[
     "confirm",
     "close_mode",
     "keep_awake",
+    "notify_done",
+    "notify_ask",
+    "notify_name",
 ];
 
 /// 설정 한 칸의 값이 맞는 꼴인지
@@ -431,7 +450,8 @@ fn pref_ok(key: &str, value: &Value) -> bool {
         "tabs" => value
             .as_array()
             .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
-        "extensions" | "files_open" | "usage_auto" | "web" | "keep_awake" => value.is_boolean(),
+        "extensions" | "files_open" | "usage_auto" | "web" | "keep_awake" | "notify_done"
+        | "notify_ask" | "notify_name" => value.is_boolean(),
         "close_mode" => value
             .as_str()
             .is_some_and(|v| matches!(v, "auto" | "tray" | "quit")),

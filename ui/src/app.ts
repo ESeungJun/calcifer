@@ -153,6 +153,12 @@ export type Prefs = {
   files_open?: boolean;
   /** 확인 방식(이슈 149): 꼼꼼히(계획을 확인받음, 기본) · 믿고 맡기기(바로 바꿈) */
   confirm?: "careful" | "trust";
+  /** 답이 끝나면 컴퓨터 알림(기본 켬, #122) */
+  notify_done?: boolean;
+  /** 변경 확인이 필요하면 컴퓨터 알림(기본 켬, #122) */
+  notify_ask?: boolean;
+  /** 알림 제목에 대화 이름 보이기(기본 켬). 끄면 제목이 Calcifer */
+  notify_name?: boolean;
 };
 /** 기억 하나. folder 가 있으면 그 폴더에서만 쓰는 기억(이슈 137) */
 export type Note = { text: string; at: string; by: "ai" | "me"; folder?: string };
@@ -257,6 +263,7 @@ export const api = {
   memoryClear: () => invoke<void>("memory_clear"),
   memoryTurn: (on: boolean) => invoke<void>("memory_turn", { on }),
   usage: () => invoke<UsageView>("usage_get"),
+  notifyTest: () => invoke<void>("notify_test"),
   usageRefresh: (service: ServiceId) => invoke<Limits[]>("usage_refresh", { service }),
   links: () => invoke<LinkView[]>("links_get"),
   linkAdd: (text: string) => invoke<string[]>("link_add", { text }),

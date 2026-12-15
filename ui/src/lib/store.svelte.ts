@@ -112,6 +112,10 @@ class Ui {
     try {
       await listen<RunEvent>("run", (e) => this.onEvent(e.payload));
       await listen<{ service: ServiceId; state: SetupState }>("setup", (e) => this.onSetup(e.payload.service, e.payload.state));
+      // 컴퓨터 알림을 보고 돌아오면 그 대화를 연다(#122)
+      await listen<string>("open-chat", (e) => {
+        if (this.rows.some((r) => r.id === e.payload)) this.open(e.payload);
+      });
       await listen<{ id: string; text: string }>("page-pick", (e) => this.onPick(e.payload));
     } catch {
       // 시험(mockIPC)에서는 이벤트가 없다

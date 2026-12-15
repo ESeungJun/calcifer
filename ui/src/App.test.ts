@@ -776,6 +776,27 @@ test("검토 결과 카드의 '모두 고쳐 달라고 하기'는 고칠 것을 
   expect(picked[0]).toBe("검토에서 나온 고칠 것을 고쳐 줘.\n- 비밀번호를 글자로 저장해요\n- 오류 문구에 경로가 보여요");
 });
 
+test("알림 설정: 설정 › 일반에 알림 스위치 두 개와 시험 알림 단추가 있고, 끄면 저장한다(이슈 122)", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    return cmd === "list" ? [] : undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start"));
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  const done = await screen.findByRole("switch", { name: "답이 끝나면 알림" });
+  expect(screen.getByRole("switch", { name: "확인이 필요하면 알림" })).toBeTruthy();
+  await fireEvent.click(done);
+  await tick();
+  expect(calls.some((c) => c.cmd === "set_pref" && JSON.stringify(c.args).includes("notify_done"))).toBe(true);
+  await fireEvent.click(screen.getByRole("switch", { name: "알림에 대화 이름 보이기" }));
+  await tick();
+  expect(calls.some((c) => c.cmd === "set_pref" && JSON.stringify(c.args).includes("notify_name"))).toBe(true);
+  await fireEvent.click(screen.getByRole("button", { name: "시험 알림 보내기" }));
+  await tick();
+  expect(calls.some((c) => c.cmd === "notify_test")).toBe(true);
+});
 // 저장 기록 쓰기(이슈 153)
 const gitSum = (over: Partial<GitSummary> = {}): GitSummary => ({
   state: "ok", branch: "main", upstream: null, ahead: 0, behind: 0, web: null,

@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/moru.png" width="120" alt="Moru"></p>
+<p align="center"><img src="assets/moru.png" width="120" alt="Calcifer"></p>
 
-<h1 align="center">Moru · 모루</h1>
+<h1 align="center">Calcifer · 캘시퍼</h1>
 
 <p align="center">터미널을 처음 보는 사람을 위한 Claude Code·Codex 작업실입니다.<br>
 폴더를 고르고, 하고 싶은 일을 평소 말로 적고, 계획을 확인한 뒤 바꿀지 정합니다.</p>
@@ -8,13 +8,13 @@
 <p align="center"><a href="README.md">English</a> · <b>한국어</b></p>
 
 <p align="center">
-  <a href="https://github.com/ESeungJun/moru/releases/latest/download/Moru-mac-apple-silicon.dmg"><b>⬇ Mac (Apple 칩) 내려받기</b></a> ·
-  <a href="https://github.com/ESeungJun/moru/releases/latest/download/Moru-mac-intel.dmg"><b>⬇ Mac (Intel) 내려받기</b></a><br>
-  <a href="https://github.com/ESeungJun/moru/releases/latest/download/Moru-windows.zip"><b>⬇ Windows 내려받기</b></a><br>
-  <sub>Mac: 서명·공증 완료 · Windows: 아직 서명 전 · <a href="https://github.com/ESeungJun/moru/releases">모든 릴리스</a></sub>
+  <a href="https://github.com/ESeungJun/calcifer/releases/latest/download/Moru-mac-apple-silicon.dmg"><b>⬇ Mac (Apple 칩) 내려받기</b></a> ·
+  <a href="https://github.com/ESeungJun/calcifer/releases/latest/download/Moru-mac-intel.dmg"><b>⬇ Mac (Intel) 내려받기</b></a><br>
+  <a href="https://github.com/ESeungJun/calcifer/releases/latest/download/Moru-windows.zip"><b>⬇ Windows 내려받기</b></a><br>
+  <sub>Mac: 서명·공증 완료 · Windows: 아직 서명 전 · <a href="https://github.com/ESeungJun/calcifer/releases">모든 릴리스</a></sub>
 </p>
 
-<p align="center"><img src="docs/images/hero.png" width="100%" alt="Moru: 카페 메뉴판 웹페이지 대화, 변경 계획과 변경 요약, 오른쪽에 바뀐 파일 목록"></p>
+<p align="center"><img src="docs/images/hero.png" width="100%" alt="Calcifer: 카페 메뉴판 웹페이지 대화, 변경 계획과 변경 요약, 오른쪽에 바뀐 파일 목록"></p>
 
 ---
 
@@ -22,15 +22,15 @@ AI 코딩 도구는 이미 작은 웹페이지를 만들거나 매주 하는 엑
 어려운 건 요청 바깥의 일입니다. 터미널, 모델 이름, 어느 폴더가 바뀌는지 모르는 불안,
 "이 MCP 서버를 설정에 넣으세요" 같은 준비 과정이 그렇습니다.
 
-Moru 는 AI 코딩 작업 도구의 익숙한 틀(왼쪽 대화 목록, 가운데 작업, 아래 입력과 모델 선택)은 그대로 두고,
+Calcifer 는 AI 코딩 작업 도구의 익숙한 틀(왼쪽 대화 목록, 가운데 작업, 아래 입력과 모델 선택)은 그대로 두고,
 기능을 늘리기보다 개발자가 아닌 사람이 한 단계씩 쉽게 쓸 수 있는 데 힘을 씁니다.
 
 ## 이렇게 씁니다
 
-1. Claude Code 또는 Codex CLI 를 한 번 설치하고 로그인합니다. Moru 는 이미 있는 계정을 씁니다.
+1. Claude Code 또는 Codex CLI 를 한 번 설치하고 로그인합니다. Calcifer 는 이미 있는 계정을 씁니다.
 2. 새 대화에서 믿을 수 있는 폴더를 고릅니다. 처음에는 빈 폴더를 권합니다.
 3. "카페 메뉴판을 만들려면 어떤 도구가 좋을까?"처럼 묻거나 "이 폴더에 메뉴판 웹페이지를 만들어 줘"처럼 요청합니다. 보내기는 Ctrl+Enter(Mac 은 ⌘+Return)입니다.
-4. Moru 가 변경 계획과 폴더를 먼저 보여 줍니다. **변경 시작**을 누르기 전에는 파일이 바뀌지 않습니다.
+4. Calcifer 가 변경 계획과 폴더를 먼저 보여 줍니다. **변경 시작**을 누르기 전에는 파일이 바뀌지 않습니다.
 5. 끝나면 만들어지거나 바뀐 파일을 보고, 열어 보고, 원하지 않는 것만 골라 되돌립니다.
 
 ## 기능
@@ -59,10 +59,10 @@ Moru 는 AI 코딩 작업 도구의 익숙한 틀(왼쪽 대화 목록, 가운�
 
 | | |
 |---|---|
-| Mac | dmg 를 열고 Moru 를 응용 프로그램 폴더로 끌어다 놓습니다. Apple 칩(M1~M4)인지 Intel 인지는  메뉴 → 이 Mac에 관하여에서 볼 수 있습니다. |
+| Mac | dmg 를 열고 Calcifer 를 응용 프로그램 폴더로 끌어다 놓습니다. Apple 칩(M1~M4)인지 Intel 인지는  메뉴 → 이 Mac에 관하여에서 볼 수 있습니다. |
 | Windows | 압축을 풀고 `Moru-setup.exe` 로 설치합니다. 아직 서명 전이라 SmartScreen 이 막으면 **추가 정보 → 실행**을 누릅니다. |
 
-Claude Code 또는 Codex CLI 를 설치하고 로그인해 두어야 합니다. Moru 는 AI 계정을 만들거나 CLI 를 설치해 주지 않습니다.
+Claude Code 또는 Codex CLI 를 설치하고 로그인해 두어야 합니다. Calcifer 는 AI 계정을 만들거나 CLI 를 설치해 주지 않습니다.
 개발 요청은 AI 를 여러 번 부르므로 요금이나 사용량이 듭니다.
 시작하기 전에 중요한 자료를 백업해 주세요. 중지해도 이미 바뀐 파일은 남습니다.
 

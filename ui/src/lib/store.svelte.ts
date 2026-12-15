@@ -289,7 +289,7 @@ class Ui {
     if (this.update) api.openUrl(this.update.url).catch((e) => this.say(errText(e), true));
   }
 
-  /** 한도가 풀리면 다시 보내기로 한 대화(대화 → 보낼 시각, 유닉스 초). Moru 가 켜져 있는 동안만 기다린다(#120 P1-5) */
+  /** 한도가 풀리면 다시 보내기로 한 대화(대화 → 보낼 시각, 유닉스 초). Calcifer 가 켜져 있는 동안만 기다린다(#120 P1-5) */
   resume = $state<Record<string, number>>({});
   private resumeTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 

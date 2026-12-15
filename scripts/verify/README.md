@@ -13,7 +13,7 @@
 - 이 저장소 `docs/도구.md` 의 화면 확인 칸에 정한 것을 쓴다.
 - 정한 것이 없을 때의 기본: 웹은 브라우저 자동화(예: Playwright), 모바일 기기·에뮬레이터는 `adb`(설치·실행·`uiautomator dump`·`screencap`), 데스크톱은 OS 스크린샷
 
-이 저장소(Moru, 데스크톱 앱)
+이 저장소(Calcifer, 데스크톱 앱)
 - 기능 하나씩이 아니라 시나리오 단위로 확인해요. `docs/시나리오.md` 의 SC 를 실제 앱 창에서 따라가요(웹 판은 없어요).
 - 가짜 `claude`: `fake_claude.sh`(2.0 엔진이 읽는 `stream-json` 을 흉내, 유료 호출 없음). 시나리오 문서 「확인」 절대로 따로 된 HOME·PATH 로 앱을 띄워 써요. `fake_mcp.py` 는 도구 연결(SC-08)용 가짜 MCP 서버예요.
 - 엔진 흐름(승인 거절·동시 실행)은 `crates/moru-core/tests/fake_cli.rs` 가 CI 에서 돌려요. 기능지도의 확인 칸은 그 시험이나 화면 시험(`ui/src/App.test.ts`)을 가리켜요.

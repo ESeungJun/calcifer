@@ -1,6 +1,6 @@
 [package]
 name = "moru-app"
-description = "Moru 데스크톱 앱(Tauri 2). 명령·이벤트·창만 두고 일은 moru-core 에 맡긴다"
+description = "Calcifer 데스크톱 앱(Tauri 2). 명령·이벤트·창만 두고 일은 moru-core 에 맡긴다"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -26,7 +26,7 @@ serde = { version = "1", features = ["derive"] }
 [lints]
 workspace = true
 
-# 개발 버전(앱 묶음이 아님)에서도 Dock 에 Moru 로고가 보이게(출시본은 icon.icns 를 쓴다)
+# 개발 버전(앱 묶음이 아님)에서도 Dock 에 Calcifer 로고가 보이게(출시본은 icon.icns 를 쓴다)
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSImage", "NSResponder"] }

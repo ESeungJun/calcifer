@@ -5,7 +5,7 @@
 #![cfg(unix)]
 
 use moru_core::engine::ServiceId;
-use moru_core::run::{Ask, Event, Moru, Sink, Status};
+use moru_core::run::{Ask, Calcifer, Event, Sink, Status};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -34,7 +34,7 @@ for a in "$@"; do case "$a" in *Edit*) write=yes ;; esac; done
 sleep 1
 if [ "$write" = yes ]; then
   echo "가짜가 바꿈" > "바뀜.txt"
-  # 지우기 시험: AI 가 지시를 어기고 계획에 없던 파일을 지운다(계획의 파일은 Moru 가 지운다)
+  # 지우기 시험: AI 가 지시를 어기고 계획에 없던 파일을 지운다(계획의 파일은 Calcifer 가 지운다)
   case "$prompt" in *정리해*) rm -f "남길.txt" ;; esac
   text="바꿨어요"
   # 명령 시험(이슈 150): 받은 인자를 남기고, 허락 밖 명령 하나가 막혔다고 알린다
@@ -78,7 +78,7 @@ fn fake_path() {
     });
 }
 
-fn setup(name: &str, folders: &[&str]) -> (Arc<Moru>, PathBuf, Vec<PathBuf>) {
+fn setup(name: &str, folders: &[&str]) -> (Arc<Calcifer>, PathBuf, Vec<PathBuf>) {
     fake_path();
     let root = std::env::temp_dir().join(format!("moru-fake-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
@@ -93,7 +93,7 @@ fn setup(name: &str, folders: &[&str]) -> (Arc<Moru>, PathBuf, Vec<PathBuf>) {
             d
         })
         .collect();
-    let moru = Arc::new(Moru::new(
+    let moru = Arc::new(Calcifer::new(
         base,
         Box::new(Quiet),
         tokio::runtime::Handle::current(),
@@ -375,7 +375,7 @@ async fn deleting_needs_its_own_approval() {
         notes
             .iter()
             .any(|n| n.contains("지워도 된다고 한 파일 1개를 지웠어요")),
-        "허락한 파일은 Moru 가 지워요"
+        "허락한 파일은 Calcifer 가 지워요"
     );
     std::fs::remove_dir_all(&root).ok();
 }

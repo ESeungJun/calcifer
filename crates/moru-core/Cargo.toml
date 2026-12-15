@@ -1,6 +1,6 @@
 [package]
 name = "moru-core"
-description = "Moru 엔진: AI CLI 실행·대화 기록·사본. 화면(Tauri)을 모른다(설계서 S1)"
+description = "Calcifer 엔진: AI CLI 실행·대화 기록·사본. 화면(Tauri)을 모른다(설계서 S1)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

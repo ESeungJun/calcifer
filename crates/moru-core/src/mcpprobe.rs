@@ -110,7 +110,7 @@ fn request(n: u64, method: &str, params: Option<Value>) -> Value {
 }
 
 fn hello() -> Value {
-    let info = json!({"name": "Moru", "version": VERSION});
+    let info = json!({"name": "Calcifer", "version": VERSION});
     request(
         1,
         "initialize",
@@ -655,7 +655,7 @@ fn stop_text(stop: Stop, conn: &Connection, timeout: Duration) -> Outcome {
             "",
         ),
         Stop::Status(401 | 403) => Outcome::fail(
-            "이 연결은 사이트 로그인이 필요해요. 아직 Moru 는 로그인 연결을 직접 열지 못해요. \
+            "이 연결은 사이트 로그인이 필요해요. 아직 Calcifer 는 로그인 연결을 직접 열지 못해요. \
              사이트에 열쇠(API 토큰)로 쓰는 방법이 있으면 그 설정을 붙여 넣어 주세요.",
             "",
         ),
@@ -744,7 +744,7 @@ impl Web {
                 .set("Content-Type", "application/json")
                 .set("Accept", "application/json, text/event-stream")
                 .set("MCP-Protocol-Version", PROTOCOL)
-                .set("User-Agent", &format!("Moru/{VERSION}"));
+                .set("User-Agent", &format!("Calcifer/{VERSION}"));
             for (k, v) in &conn.headers {
                 req = req.set(k, v);
             }

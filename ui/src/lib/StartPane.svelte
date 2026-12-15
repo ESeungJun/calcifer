@@ -69,7 +69,7 @@
       <!-- svelte-ignore a11y_autofocus -->
       <input bind:value={name} placeholder="폴더 이름 (예: 가게 홈페이지)" maxlength="40" autofocus aria-label="새 폴더 이름" />
       <button class="btn primary" type="submit" disabled={busy || !name.trim()}>만들기</button>
-      <span class="hint">문서 폴더 안 Moru 폴더에 만들어요.</span>
+      <span class="hint">문서 폴더 안 Calcifer 폴더에 만들어요.</span>
     </form>
   {/if}
   {#if recent.length}

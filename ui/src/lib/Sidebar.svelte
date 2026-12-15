@@ -141,10 +141,10 @@
     {/each}
   </nav>
   <div class="side-bottom">
-    <div class="ver"><span data-testid="version">{ui.version ? `Moru ${ui.version}` : "Moru"}</span></div>
+    <div class="ver"><span data-testid="version">{ui.version ? `Calcifer ${ui.version}` : "Calcifer"}</span></div>
   </div>
 {:else}
-  <div class="brand"><img class="logo" src={logo} alt="" />Moru</div>
+  <div class="brand"><img class="logo" src={logo} alt="" />Calcifer</div>
   <button class="btn new" type="button" onclick={() => ui.newChat()}>＋ 새 대화</button>
   <input class="search" type="search" placeholder="대화 검색" bind:value={query} aria-label="대화 검색" />
   <div class="section">폴더별 대화</div>
@@ -208,7 +208,7 @@
   <div class="side-bottom">
     <UsageBar />
     <div class="ver">
-      <span data-testid="version">{ui.version ? `Moru ${ui.version}` : "Moru"}</span>
+      <span data-testid="version">{ui.version ? `Calcifer ${ui.version}` : "Calcifer"}</span>
       <button class="btn ghost gear" type="button" onclick={() => ui.openSettings()}>
         <Icon name="gear" size={14} />
         설정

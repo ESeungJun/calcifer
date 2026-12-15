@@ -25,7 +25,7 @@ const limitError = view("error", "요청 확인 실패", "사용량 한도에 �
 const in2h = () => Math.floor(Date.now() / 1000) + 2 * 3600 + 600;
 
 export const defaults = {
-  app_info: { version: "2.0.0", data_dir: "/Users/me/Library/Application Support/Moru" },
+  app_info: { version: "2.0.0", data_dir: "/Users/me/Library/Application Support/Calcifer" },
   services: [
     { id: "Claude Code", name: "Claude Code", login: "claude auth login", guide: "https://docs.claude.com/claude-code" },
     { id: "Codex", name: "Codex", login: "codex login", guide: "https://developers.openai.com/codex" },
@@ -98,7 +98,7 @@ function runThread() {
 }
 
 // 첨부 읽음 표시(이슈 139): 첨부 셋 중 둘만 AI 가 열어 본 대화
-const A = "/Users/me/Library/Application Support/Moru/attachments/a1/";
+const A = "/Users/me/Library/Application Support/Calcifer/attachments/a1/";
 function readThread() {
   const file = (name, read, unreadable = false) => ({ path: A + name, name, image: name.endsWith(".png"), page: false, read, unreadable });
   const mine = { ...mine0, body: "이 자료로 다음 주 메뉴 안내문을 만들어 줘", index: 0,

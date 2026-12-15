@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Moru 문서 만들기 도우미(이슈 139). 파이썬 표준 라이브러리만 쓴다(인터넷이 막혀 패키지를 깔 수 없다).
+"""Calcifer 문서 만들기 도우미(이슈 139). 파이썬 표준 라이브러리만 쓴다(인터넷이 막혀 패키지를 깔 수 없다).
 
-Moru 가 `python3 -I -B -c "<이 파일>\n_main()"` 로 돌리고, 표준 입력으로 JSON 명세를 준다. AI 가 쓴 코드는 돌지 않는다.
-만든 문서는 표준 출력으로 돌려주고, Moru 가 작업 폴더에 둔다. kind 는 Moru 가 확인한 형식이다.
+Calcifer 가 `python3 -I -B -c "<이 파일>\n_main()"` 로 돌리고, 표준 입력으로 JSON 명세를 준다. AI 가 쓴 코드는 돌지 않는다.
+만든 문서는 표준 출력으로 돌려주고, Calcifer 가 작업 폴더에 둔다. kind 는 Calcifer 가 확인한 형식이다.
     {"kind": "xlsx", "file": "가격표.xlsx", "sheets": [{"name": "메뉴", "rows": [["이름", "가격"], ["라떼", 4500]]}]}
     {"kind": "docx", "file": "안내문.docx", "blocks": [["h1", "제목"], ["p", "글"], ["li", "목록 한 줄"], ["table", [["이름", "가격"]]]]}
     {"kind": "pptx", "file": "발표.pptx", "slides": [{"title": "제목", "lines": ["줄 하나"]}]}
@@ -231,9 +231,9 @@ def _theme():
     font = '<a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/>'
     solid = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
     line = '<a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>'
-    return (_HEAD + '<a:theme xmlns:a="%s" name="Moru"><a:themeElements><a:clrScheme name="Moru">%s</a:clrScheme>'
-            '<a:fontScheme name="Moru"><a:majorFont>%s</a:majorFont><a:minorFont>%s</a:minorFont></a:fontScheme>'
-            '<a:fmtScheme name="Moru"><a:fillStyleLst>%s</a:fillStyleLst><a:lnStyleLst>%s</a:lnStyleLst>'
+    return (_HEAD + '<a:theme xmlns:a="%s" name="Calcifer"><a:themeElements><a:clrScheme name="Calcifer">%s</a:clrScheme>'
+            '<a:fontScheme name="Calcifer"><a:majorFont>%s</a:majorFont><a:minorFont>%s</a:minorFont></a:fontScheme>'
+            '<a:fmtScheme name="Calcifer"><a:fillStyleLst>%s</a:fillStyleLst><a:lnStyleLst>%s</a:lnStyleLst>'
             '<a:effectStyleLst>%s</a:effectStyleLst><a:bgFillStyleLst>%s</a:bgFillStyleLst></a:fmtScheme>'
             '</a:themeElements></a:theme>') % (_A, clr, font, font, solid * 3, line * 3,
                                                "<a:effectStyle><a:effectLst/></a:effectStyle>" * 3, solid * 3)
@@ -445,11 +445,11 @@ def pdf(path, blocks):
     return path
 
 
-# ---------------------------------------------------------------- Moru 가 부르는 곳
+# ---------------------------------------------------------------- Calcifer 가 부르는 곳
 
 def _main():
     """표준 입력의 명세로 문서 하나를 만들어 그 내용을 표준 출력으로 돌려준다. 파일은 쓰지 않는다:
-    어디에 둘지는 Moru 가 링크를 따라가지 않고 작업 폴더 안에서 정한다(경로를 넘기면 확인과 쓰기 사이에 바꿔치기될 수 있다)"""
+    어디에 둘지는 Calcifer 가 링크를 따라가지 않고 작업 폴더 안에서 정한다(경로를 넘기면 확인과 쓰기 사이에 바꿔치기될 수 있다)"""
     spec = json.loads(sys.stdin.buffer.read().decode("utf-8"))
     ext = "." + str(spec.get("kind", "")).lower()
     out = io.BytesIO()

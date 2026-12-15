@@ -1,5 +1,5 @@
-// 맥북 화면을 쓰지 않고 Moru 화면을 찍는다(#125).
-// Moru 화면 코드를 맥 앱 창과 같은 엔진(WebKit)으로 화면 밖에서 그리고, Tauri 명령은 scenes.mjs 의 자료로 답한다.
+// 맥북 화면을 쓰지 않고 Calcifer 화면을 찍는다(#125).
+// Calcifer 화면 코드를 맥 앱 창과 같은 엔진(WebKit)으로 화면 밖에서 그리고, Tauri 명령은 scenes.mjs 의 자료로 답한다.
 // 웹 지원을 더하는 것이 아니라 확인용 그리기만 한다. OS 창(알림·저장 창)과 엔진 동작은 여기서 보지 않는다.
 //   pnpm shots [장면 이름 일부] [--out 폴더]   기본 폴더: .work/shots/<날짜-시각>
 import { createServer } from "vite";

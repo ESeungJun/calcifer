@@ -33,7 +33,7 @@ fn app_info(app: tauri::AppHandle) -> AppInfo {
 }
 
 /// 창 안에서 열어도 되는 주소인지. 앱 자체 화면만 허용한다(보안 리뷰 #102).
-/// AI 답의 링크를 눌러 Moru 창이 바깥 사이트(로그인 흉내 등)로 바뀌지 않게 한다.
+/// AI 답의 링크를 눌러 Calcifer 창이 바깥 사이트(로그인 흉내 등)로 바뀌지 않게 한다.
 fn is_app_url(url: &Url, dev: bool) -> bool {
     match (url.scheme(), url.host_str()) {
         ("tauri", Some("localhost")) => true, // macOS·Linux 출시본
@@ -50,7 +50,7 @@ fn open_outside<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &Url) {
     }
 }
 
-/// 개발 버전은 앱 묶음이 아니라 Dock 에 기본 그림이 보인다. 켤 때 Moru 로고를 넣는다.
+/// 개발 버전은 앱 묶음이 아니라 Dock 에 기본 그림이 보인다. 켤 때 Calcifer 로고를 넣는다.
 #[cfg(all(target_os = "macos", debug_assertions))]
 fn dev_dock_icon() {
     use objc2::{AllocAnyThread, MainThreadMarker};
@@ -89,7 +89,7 @@ pub fn run() {
             moru_core::paths::migrate(&base);
             let data = moru_core::paths::current(&base);
             std::fs::create_dir_all(&data)?;
-            // 1.x 와 같은 잠금 파일. 1.x(또는 다른 Moru)가 기록을 쓰고 있으면 알리고 끝낸다
+            // 1.x 와 같은 잠금 파일. 1.x(또는 다른 Calcifer)가 기록을 쓰고 있으면 알리고 끝낸다
             match moru_core::store::Lock::acquire(&data.join("sessions.json")) {
                 Ok(lock) => {
                     app.manage(LockGuard(lock));
@@ -97,8 +97,8 @@ pub fn run() {
                 Err(moru_core::store::LockError::Held(_)) => {
                     use tauri_plugin_dialog::DialogExt;
                     app.dialog()
-                        .message("다른 Moru 가 대화 기록을 쓰고 있어요. 그 Moru 를 닫은 뒤 다시 켜 주세요.")
-                        .title("Moru 를 켤 수 없어요")
+                        .message("다른 Calcifer 가 대화 기록을 쓰고 있어요. 그 Calcifer 를 닫은 뒤 다시 켜 주세요.")
+                        .title("Calcifer 를 켤 수 없어요")
                         .blocking_show();
                     std::process::exit(0);
                 }
@@ -106,7 +106,7 @@ pub fn run() {
             }
             let book = moru_core::memory::Book::open(data.join(moru_core::memory::FILE));
             app.manage(Arc::new(std::sync::Mutex::new(book)) as extras::Memory);
-            let mut moru = moru_core::run::Moru::new(
+            let mut moru = moru_core::run::Calcifer::new(
                 data,
                 Box::new(commands::AppSink(app.handle().clone())),
                 tauri::async_runtime::handle().inner().clone(),
@@ -120,7 +120,7 @@ pub fn run() {
             let nav = app.handle().clone();
             let popup = app.handle().clone();
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Moru")
+                .title("Calcifer")
                 .inner_size(1280.0, 800.0)
                 .min_inner_size(890.0, 600.0)
                 .on_navigation(move |url| {
@@ -206,7 +206,7 @@ pub fn run() {
             settings::update_check,
         ])
         .run(tauri::generate_context!())
-        .expect("Moru 창을 띄우지 못했어요");
+        .expect("Calcifer 창을 띄우지 못했어요");
 }
 
 #[cfg(test)]

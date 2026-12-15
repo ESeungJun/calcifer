@@ -13,16 +13,17 @@ use serde_json::{Map, Value, json};
 use std::io::Read;
 use std::time::Duration;
 
-pub const REPO: &str = "ESeungJun/moru";
-pub const LATEST: &str = "https://api.github.com/repos/ESeungJun/moru/releases/latest";
+pub const REPO: &str = "ESeungJun/calcifer";
+pub const LATEST: &str = "https://api.github.com/repos/ESeungJun/calcifer/releases/latest";
 /// 확인 간격(초).
 pub const INTERVAL: f64 = 24.0 * 3600.0;
 /// 연결·읽기 시간 한도(초).
 pub const TIMEOUT: u64 = 8;
 /// 응답은 이만큼만 읽는다.
 pub const MAX_BYTES: u64 = 1 << 20;
-/// 브라우저로 열 주소는 이 저장소의 릴리스 아래로만(`safe`).
-const RELEASES: &str = "/ESeungJun/moru/releases/";
+/// 브라우저로 열 주소는 이 저장소의 릴리스 아래로만(`safe`). 예전 이름(`moru`, #179)으로 저장해 둔 알림 주소도
+/// 받는다. GitHub 이 새 이름으로 넘겨 주고, 두 이름 모두 같은 계정 저장소라 남이 가로챌 수 없다.
+const RELEASES: [&str; 2] = ["/ESeungJun/calcifer/releases/", "/ESeungJun/moru/releases/"];
 /// 지금 앱 버전(워크스페이스 버전).
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
@@ -35,7 +36,7 @@ pub struct Update {
     pub url: String,
 }
 
-/// 브라우저로 열어도 되는 이 저장소의 릴리스 주소인지(`https://github.com/ESeungJun/moru/releases/…`).
+/// 브라우저로 열어도 되는 이 저장소의 릴리스 주소인지(`https://github.com/ESeungJun/calcifer/releases/…`).
 /// 앞부분 문자열만 비교하면 `…/moru/../../다른곳` 도 통과해 브라우저가 `..` 를 정리한 다른 곳을 연다(#75).
 /// 그래서 scheme·host 를 정확히 보고, 경로에 `..`·`.`·인코딩(`%`)·역슬래시·제어 문자·쿼리(`?`)·조각(`#`)이 있으면 거른다.
 pub fn safe(url: &str) -> bool {
@@ -54,7 +55,7 @@ pub fn safe(url: &str) -> bool {
     if path.split('/').any(|seg| seg == "." || seg == "..") {
         return false;
     }
-    path.starts_with(RELEASES)
+    RELEASES.iter().any(|r| path.starts_with(r))
 }
 
 /// `v1.2.3`·`1.2.3` → (1, 2, 3). 모양이 다르면 `None`.
@@ -196,7 +197,7 @@ pub fn fetch(url: &str, timeout: Duration) -> Option<Value> {
     let resp = agent
         .get(url)
         .set("Accept", "application/vnd.github+json")
-        .set("User-Agent", &format!("Moru/{CURRENT}"))
+        .set("User-Agent", &format!("Calcifer/{CURRENT}"))
         .call()
         .ok()?;
     let mut buf = Vec::new();
@@ -235,15 +236,15 @@ pub fn check(current: &str) -> Checked {
 mod tests {
     use super::*;
 
-    const PAGE: &str = "https://github.com/ESeungJun/moru/releases/tag/v1.1.0";
+    const PAGE: &str = "https://github.com/ESeungJun/calcifer/releases/tag/v1.1.0";
 
     fn release(tag: &str) -> Value {
-        let base = format!("https://github.com/ESeungJun/moru/releases/download/{tag}/");
+        let base = format!("https://github.com/ESeungJun/calcifer/releases/download/{tag}/");
         let v = &tag[1..];
         let names = [
-            format!("Moru-{v}-mac-apple-silicon.dmg"),
-            format!("Moru-{v}-mac-intel.dmg"),
-            format!("Moru-{v}-windows.zip"),
+            format!("Calcifer-{v}-mac-apple-silicon.dmg"),
+            format!("Calcifer-{v}-mac-intel.dmg"),
+            format!("Calcifer-{v}-windows.zip"),
             "SHA256SUMS".into(),
         ];
         let assets: Vec<Value> = names
@@ -267,18 +268,18 @@ mod tests {
         // 1.0.0 앱이 1.1.0 응답을 받으면 새 버전과 내 기종 파일 주소가 나온다
         let got = pick(&release("v1.1.0"), "1.0.0", "darwin", "arm64").unwrap();
         assert_eq!(got.version, "1.1.0");
-        assert!(got.url.ends_with("Moru-1.1.0-mac-apple-silicon.dmg"));
+        assert!(got.url.ends_with("Calcifer-1.1.0-mac-apple-silicon.dmg"));
         assert_eq!(serde_json::to_value(&got).unwrap()["version"], "1.1.0");
     }
 
     #[test]
     fn fixed_names() {
         // 1.1.0 부터 파일 이름에 버전이 없어도(#56) 내 기종 파일을 고른다
-        let base = "https://github.com/ESeungJun/moru/releases/download/v1.1.0/";
+        let base = "https://github.com/ESeungJun/calcifer/releases/download/v1.1.0/";
         let names = [
-            "Moru-mac-apple-silicon.dmg",
-            "Moru-mac-intel.dmg",
-            "Moru-windows.zip",
+            "Calcifer-mac-apple-silicon.dmg",
+            "Calcifer-mac-intel.dmg",
+            "Calcifer-windows.zip",
             "SHA256SUMS",
         ];
         let assets: Vec<Value> = names
@@ -359,26 +360,26 @@ mod tests {
     #[test]
     fn tricky_urls() {
         // 앞부분만 이 저장소처럼 보이는 주소는 열지 않는다(#75)
-        let base = "https://github.com/ESeungJun/moru/";
+        let base = "https://github.com/ESeungJun/calcifer/";
         let tricky = [
-            format!("{base}../../evil/r/Moru-mac-intel.dmg"),
-            format!("{base}releases/download/v1.1.0/../../../../evil/Moru-mac-intel.dmg"),
-            format!("{base}releases/%2e%2e/%2E%2E/evil/Moru-mac-intel.dmg"),
-            format!("{base}releases\\..\\evil/Moru-mac-intel.dmg"),
-            "https://github.com@evil.example/ESeungJun/moru/releases/Moru-mac-intel.dmg".into(),
-            "https://github.com:8443/ESeungJun/moru/releases/download/v1.1.0/Moru-mac-intel.dmg".into(),
-            "http://github.com/ESeungJun/moru/releases/download/v1.1.0/Moru-mac-intel.dmg".into(),
-            "https://github.com.evil.example/ESeungJun/moru/releases/download/v1.1.0/Moru-mac-intel.dmg".into(),
-            "https://github.com/ESeungJun/moru-evil/releases/download/v1.1.0/Moru-mac-intel.dmg".into(),
-            "https://github.com/ESeungJun/moru/issues/../releases/download/v1.1.0/Moru-mac-intel.dmg".into(),
-            "https://github.com/ESeungJun/moru/releases/download/v1.1.0/Moru-mac-intel.dmg#x\n".into(),
-            "https://github.com/ESeungJun/moru/releases/download/v1.1.0/Moru-mac-intel.dmg?x=1".into(),
+            format!("{base}../../evil/r/Calcifer-mac-intel.dmg"),
+            format!("{base}releases/download/v1.1.0/../../../../evil/Calcifer-mac-intel.dmg"),
+            format!("{base}releases/%2e%2e/%2E%2E/evil/Calcifer-mac-intel.dmg"),
+            format!("{base}releases\\..\\evil/Calcifer-mac-intel.dmg"),
+            "https://github.com@evil.example/ESeungJun/calcifer/releases/Calcifer-mac-intel.dmg".into(),
+            "https://github.com:8443/ESeungJun/calcifer/releases/download/v1.1.0/Calcifer-mac-intel.dmg".into(),
+            "http://github.com/ESeungJun/calcifer/releases/download/v1.1.0/Calcifer-mac-intel.dmg".into(),
+            "https://github.com.evil.example/ESeungJun/calcifer/releases/download/v1.1.0/Calcifer-mac-intel.dmg".into(),
+            "https://github.com/ESeungJun/calcifer-evil/releases/download/v1.1.0/Calcifer-mac-intel.dmg".into(),
+            "https://github.com/ESeungJun/calcifer/issues/../releases/download/v1.1.0/Calcifer-mac-intel.dmg".into(),
+            "https://github.com/ESeungJun/calcifer/releases/download/v1.1.0/Calcifer-mac-intel.dmg#x\n".into(),
+            "https://github.com/ESeungJun/calcifer/releases/download/v1.1.0/Calcifer-mac-intel.dmg?x=1".into(),
         ];
         for bad in &tricky {
             let data = with(
                 release("v1.1.0"),
                 "assets",
-                json!([{"name": "Moru-mac-intel.dmg", "browser_download_url": bad}]),
+                json!([{"name": "Calcifer-mac-intel.dmg", "browser_download_url": bad}]),
             );
             assert_eq!(url(&data, "darwin", "x86_64"), PAGE, "{bad}");
             assert_eq!(
@@ -392,11 +393,12 @@ mod tests {
                 "{bad}"
             );
         }
-        let ok = "https://github.com/ESeungJun/moru/releases/download/v1.1.0/Moru-mac-intel.dmg";
+        let ok =
+            "https://github.com/ESeungJun/calcifer/releases/download/v1.1.0/Calcifer-mac-intel.dmg";
         let data = with(
             release("v1.1.0"),
             "assets",
-            json!([{"name": "Moru-mac-intel.dmg", "browser_download_url": ok}]),
+            json!([{"name": "Calcifer-mac-intel.dmg", "browser_download_url": ok}]),
         );
         assert_eq!(url(&data, "darwin", "x86_64"), ok);
     }

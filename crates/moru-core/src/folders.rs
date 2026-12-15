@@ -229,7 +229,7 @@ impl Guides {
         }
         let text = serde_json::to_string_pretty(&self.map).map_err(|e| e.to_string())?;
         crate::store::write_atomic(&self.path, &text, true).map_err(|_| {
-            "폴더 지침을 저장하지 못했어요. 다시 눌러 보고, 계속 안 되면 Moru 를 다시 켜 주세요."
+            "폴더 지침을 저장하지 못했어요. 다시 눌러 보고, 계속 안 되면 Calcifer 를 다시 켜 주세요."
                 .to_string()
         })?;
         Ok(g)

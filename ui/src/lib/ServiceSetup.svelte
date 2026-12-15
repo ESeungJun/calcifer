@@ -127,7 +127,7 @@
       <p class:err={st.failed} role={st.failed ? "alert" : "status"}>{st.message}</p>
       {#if st.detail}<details><summary>자세히</summary><code>{st.detail}</code></details>{/if}
     {:else if ready === "missing"}
-      <p>'설치하기'를 누르면 Moru 가 공식 배포처에서 받아 설치해요(1~2분).</p>
+      <p>'설치하기'를 누르면 Calcifer 가 공식 배포처에서 받아 설치해요(1~2분).</p>
     {:else if ready === "logged_out"}
       <p>'로그인하기'를 누르면 브라우저에서 로그인 창이 열려요.</p>
     {/if}

@@ -250,10 +250,10 @@ test("목록 줄에 진행·확인 대기·새 답·실패 아이콘이 상태�
 });
 
 test("검토 요청 칸은 gh 가 없거나 로그인 안 됐을 때 이유와 할 일을 보여 준다(이슈 111)", () => {
-  const { unmount } = render(GitReviews, { props: { prs: { state: "no_gh", items: [], detail: null }, branch: "main" } });
+  const { unmount } = render(GitReviews, { props: { prs: { state: "no_gh", items: [], detail: null } } });
   expect(screen.getByText("GitHub 연결 프로그램(gh)이 필요해요")).toBeTruthy();
   unmount();
-  render(GitReviews, { props: { prs: { state: "logged_out", items: [], detail: null }, branch: "main" } });
+  render(GitReviews, { props: { prs: { state: "logged_out", items: [], detail: null } } });
   expect(screen.getByText("GitHub 에 로그인해 주세요")).toBeTruthy();
   expect(screen.getByText(/gh auth login/)).toBeTruthy();
 });
@@ -785,6 +785,7 @@ const gitSum = (over: Partial<GitSummary> = {}): GitSummary => ({
     { hash: "a".repeat(40), short: "aaaaaaa", subject: "기록 시작", author: "나", at: 0, files: 1, insertions: 1, deletions: 0, merge: false, pushed: false },
   ],
   branches: [{ name: "main", current: true, only: 0 }, { name: "시험", current: false, only: 1 }],
+  remote: null,
   ...over,
 });
 
@@ -848,3 +849,43 @@ test("만든 웹페이지는 미리보기 창으로 열고, 거기서 고른 곳
   expect(box.value.split("미리보기에서 고른 부분을 고쳐 줘.").length).toBe(2);
 });
 
+
+// 올리기·받기와 검토 요청(이슈 154)
+test("올리기는 무엇이 오가는지 물은 뒤 보내고, 원격이 없으면 AI 에게 맡기는 문장을 입력창으로 보낸다(이슈 154)", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    return cmd === "git_sync" ? "기록 2개를 GitHub 에 올렸어요." : undefined;
+  });
+  const { unmount } = render(GitHistory, { props: { id: "a", summary: gitSum({ remote: "origin", upstream: "origin/main", ahead: 2 }) } });
+  await fireEvent.click(screen.getByRole("button", { name: /올리기 \(2개\)/ }));
+  await waitFor(() => expect(ui.asking?.text).toContain("기록 2개를 GitHub 에 올릴까요?"));
+  ui.answer(true);
+  await waitFor(() => expect(calls.find((c) => c.cmd === "git_sync")?.args).toEqual({ id: "a", kind: "push" }));
+  unmount();
+
+  render(GitHistory, { props: { id: "a", summary: gitSum({ remote: null }) } });
+  await fireEvent.click(screen.getByRole("button", { name: "AI 에게 맡기기" }));
+  expect(ui.filling).toEqual({ id: "a", text: expect.stringContaining("GitHub") });
+  ui.filling = null;
+});
+
+test("열린 검토 요청은 검사 신호등을 보여 주고, 실패하면 AI 에게 고쳐 달라는 글을 넣고, 합치기는 묻고 한다(이슈 154)", async () => {
+  const calls: string[] = [];
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "git_pr_checks") return { state: "fail", items: [{ name: "rust", bucket: "fail", link: null }] };
+    if (cmd === "git_pr_merge") return "#3 을 합쳤어요.";
+  });
+  const pr = { number: 3, title: "메뉴", state: "OPEN" as const, draft: false, author: "나", updated_at: "2026-12-15T00:00:00Z", url: "https://github.com/a/b/pull/3", head: "시험", base: "main" };
+  render(GitReviews, { props: { id: "a", prs: { state: "ok", items: [pr], detail: null }, summary: gitSum({ branch: "시험", upstream: "origin/시험" }) } });
+  await screen.findByText("검사 실패");
+  await fireEvent.click(screen.getByRole("button", { name: "AI 에게 고쳐 달라고 하기" }));
+  expect(ui.filling?.text).toContain("#3");
+  expect(ui.filling?.text).toContain("rust");
+  ui.filling = null;
+  await fireEvent.click(screen.getByRole("button", { name: "합치기" }));
+  await waitFor(() => expect(ui.asking?.text).toContain("검사가 실패한 채로"));
+  ui.answer(true);
+  await waitFor(() => expect(calls).toContain("git_pr_merge"));
+});

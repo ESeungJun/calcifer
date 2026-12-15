@@ -594,6 +594,53 @@ pub async fn git_branch(
     git_job(&core, &id, move |f| job(f, &name)).await
 }
 
+/// 올리기·받기(이슈 154): kind 는 fetch(새 기록 확인)·push(올리기)·pull(받기). 같은 폴더 AI 와 겹치지 않게 돈다.
+#[tauri::command]
+pub async fn git_sync(core: State<'_, Core>, id: String, kind: String) -> Result<String, String> {
+    use gitview::sync;
+    let job: fn(&Path) -> Result<String, String> = match kind.as_str() {
+        "fetch" => sync::fetch,
+        "push" => sync::push,
+        "pull" => sync::pull,
+        _ => return Err("알 수 없는 일이에요.".into()),
+    };
+    git_job(&core, &id, job).await
+}
+
+/// 지금 갈래로 검토 요청 만들기. 만든 요청 주소를 돌려준다.
+#[tauri::command]
+pub async fn git_pr_create(
+    core: State<'_, Core>,
+    id: String,
+    title: String,
+    body: String,
+) -> Result<String, String> {
+    let f = folder_of(&core, &id)?;
+    gitview::sync::pr_create(&f, &title, &body).await
+}
+
+/// 검토 요청의 검사 신호등.
+#[tauri::command]
+pub async fn git_pr_checks(
+    core: State<'_, Core>,
+    id: String,
+    number: u32,
+) -> Result<gitview::sync::Checks, String> {
+    let f = folder_of(&core, &id)?;
+    gitview::sync::pr_checks(&f, number).await
+}
+
+/// 검토 요청을 GitHub 에서 합치기(이 컴퓨터 폴더는 바꾸지 않음).
+#[tauri::command]
+pub async fn git_pr_merge(
+    core: State<'_, Core>,
+    id: String,
+    number: u32,
+) -> Result<String, String> {
+    let f = folder_of(&core, &id)?;
+    gitview::sync::pr_merge(&f, number).await
+}
+
 /// 검토 요청(PR) 목록. gh 가 없거나 로그인 전이면 그 상태를 돌려준다.
 #[tauri::command]
 pub async fn git_prs(core: State<'_, Core>, id: String) -> Result<gitview::Prs, String> {

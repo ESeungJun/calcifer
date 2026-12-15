@@ -123,7 +123,10 @@ export type GitSummary = {
   changed: GitChange[]; commits: Commit[]; web: string | null;
   /** 갈래들(지금 갈래가 맨 앞). only: 지금 갈래에 없는 기록 수(이슈 153) */
   branches: { name: string; current: boolean; only: number }[];
+  /** 올리고 받을 원격 이름. 없으면 GitHub 과 이어지지 않은 폴더(이슈 154) */
+  remote: string | null;
 };
+export type Checks = { state: "pass" | "fail" | "pending" | "none"; items: { name: string; bucket: string; link: string | null }[] };
 export type Pr = {
   number: number; title: string; state: "OPEN" | "MERGED" | "CLOSED"; draft: boolean;
   author: string; updated_at: string; url: string; head: string; base: string;
@@ -231,6 +234,11 @@ export const api = {
   gitRestore: (id: string, hash: string) => invoke<string>("git_restore", { id, hash }),
   gitBranch: (id: string, kind: "new" | "switch" | "merge" | "drop", name: string) =>
     invoke<string>("git_branch", { id, kind, name }),
+  // 올리기·받기·검토 요청(이슈 154)
+  gitSync: (id: string, kind: "fetch" | "push" | "pull") => invoke<string>("git_sync", { id, kind }),
+  gitPrCreate: (id: string, title: string, body: string) => invoke<string>("git_pr_create", { id, title, body }),
+  gitPrChecks: (id: string, number: number) => invoke<Checks>("git_pr_checks", { id, number }),
+  gitPrMerge: (id: string, number: number) => invoke<string>("git_pr_merge", { id, number }),
   image: (id: string, path: string) => invoke<string | null>("image", { id, path }),
   openFile: (id: string, path: string, sure = false) => invoke<void>("open_file", { id, path, sure }),
   /** 미리보기 창을 연다. 실행해서 보는 웹앱 폴더면 알림 글을 돌려준다 */

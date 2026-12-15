@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::engine::executable;
 
 pub mod save;
+pub mod sync;
 
 /// 저장 기록을 읽을 수 있는지.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -73,6 +74,8 @@ pub struct Summary {
     pub web: Option<String>,
     /// 이 폴더의 갈래들(지금 갈래 포함, 이슈 153 시도 갈래)
     pub branches: Vec<Branch>,
+    /// 올리고 받을 원격 이름(지금 갈래의 원격, 없으면 origin). 원격이 없으면 None(이슈 154)
+    pub remote: Option<String>,
 }
 
 /// 갈래 하나.
@@ -96,6 +99,7 @@ impl Summary {
             commits: vec![],
             web: None,
             branches: vec![],
+            remote: None,
         }
     }
 }
@@ -225,8 +229,29 @@ fn git(exe: &Path, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
 
 /// git 한 번. write 면 훅·서명·자동 정리를 끈다(명령줄 -c 가 폴더 설정보다 앞선다).
 fn run_git(exe: &Path, folder: &Path, args: &[&str], write: bool) -> Option<Vec<u8>> {
+    let mode = if write { Mode::Write } else { Mode::Read };
+    run_git_mode(exe, folder, args, mode).ok()
+}
+
+/// git 을 부르는 방식. Net 은 쓰기에 더해 원격과 주고받는다(올리기·받기, 이슈 154)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Read,
+    Write,
+    Net,
+}
+
+/// 원격과 주고받는 일은 큰 저장소에서 오래 걸린다
+const NET_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// git 한 번. 실패하면 오류 글(끝 600자)을 돌려준다. 시간을 넘기면 "timeout".
+fn run_git_mode(exe: &Path, folder: &Path, args: &[&str], mode: Mode) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new(exe);
-    if write {
+    if mode == Mode::Net {
+        // 원격 주소로 명령을 실행하는 방식(ext::)은 쓰지 않는다. git 기본값이지만 사용자 설정이 켰을 수 있다
+        cmd.args(["-c", "protocol.ext.allow=never"]);
+    }
+    if mode != Mode::Read {
         let hooks = format!("core.hooksPath={NO_HOOKS}");
         for c in [
             hooks.as_str(),
@@ -271,32 +296,55 @@ fn run_git(exe: &Path, folder: &Path, args: &[&str], write: bool) -> Option<Vec<
         .env("GIT_NO_LAZY_FETCH", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
-        .ok()?;
+        .map_err(|e| e.to_string())?;
     // 아주 큰 폴더에서 git 이 오래 걸려도 패널이 멈추지 않게 시간 제한을 둔다
-    let mut stdout = out.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut buf = vec![];
-        std::io::Read::read_to_end(&mut stdout, &mut buf).map(|_| buf)
-    });
+    let read_all = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buf = vec![];
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_end(&mut buf);
+            }
+            buf
+        })
+    };
+    let out_reader = read_all(out.stdout.take().map(|p| Box::new(p) as _));
+    let err_reader = read_all(out.stderr.take().map(|p| Box::new(p) as _));
     let mut child = out;
+    let limit = match mode {
+        Mode::Read => GIT_TIMEOUT,
+        Mode::Write => WRITE_TIMEOUT,
+        Mode::Net => NET_TIMEOUT,
+    };
     let start = std::time::Instant::now();
     let status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break st,
-            Ok(None) if start.elapsed() < if write { WRITE_TIMEOUT } else { GIT_TIMEOUT } => {
-                std::thread::sleep(Duration::from_millis(15))
-            }
+            Ok(None) if start.elapsed() < limit => std::thread::sleep(Duration::from_millis(15)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return None;
+                return Err("timeout".into());
             }
         }
     };
-    let buf = reader.join().ok()?.ok()?;
-    status.success().then_some(buf)
+    let buf = out_reader.join().unwrap_or_default();
+    let err = err_reader.join().unwrap_or_default();
+    if status.success() {
+        return Ok(buf);
+    }
+    let err = String::from_utf8_lossy(&err);
+    let tail: String = err
+        .trim()
+        .chars()
+        .rev()
+        .take(600)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    Err(tail)
 }
 
 fn git_text(exe: &Path, folder: &Path, args: &[&str]) -> Option<String> {
@@ -331,6 +379,7 @@ pub fn summary(folder: &Path) -> Summary {
     .map(|b| parse_status(&b))
     .unwrap_or_default();
     s.web = git_text(&exe, folder, &["remote", "get-url", "origin"]).and_then(|u| github_web(&u));
+    s.remote = sync::remote_name(&exe, folder, s.branch.as_deref());
     if git_text(&exe, folder, &["rev-parse", "-q", "--verify", "HEAD"]).is_none() {
         s.state = GitState::Empty;
         return s;
@@ -719,7 +768,7 @@ pub async fn prs(folder: &Path) -> Prs {
     if risky {
         return fail(PrState::Unsafe, Some(UNSAFE.into()));
     }
-    let mut cmd = tokio::process::Command::new(&exe);
+    let mut cmd = gh_cmd(&exe, folder);
     cmd.args([
         "pr",
         "list",
@@ -729,27 +778,7 @@ pub async fn prs(folder: &Path) -> Prs {
         "20",
         "--json",
         "number,title,state,isDraft,author,updatedAt,url,headRefName,baseRefName",
-    ])
-    .current_dir(folder)
-    .env("GH_PROMPT_DISABLED", "1")
-    .env("GH_NO_UPDATE_NOTIFIER", "1")
-    .env("NO_COLOR", "1")
-    .env("GIT_TERMINAL_PROMPT", "0")
-    .env("GIT_OPTIONAL_LOCKS", "0")
-    .env("GIT_NO_LAZY_FETCH", "1")
-    .stdin(Stdio::null())
-    .kill_on_drop(true);
-    for k in INHERITED_GIT_ENV {
-        cmd.env_remove(k);
-    }
-    if let Some(g) = git_exe().and_then(|g| g.parent().map(Path::to_path_buf)) {
-        // Finder 로 연 앱에서도 gh 가 git 을 찾게
-        let mut dirs = vec![g];
-        if let Some(p) = std::env::var_os("PATH") {
-            dirs.extend(std::env::split_paths(&p));
-        }
-        cmd.env("PATH", std::env::join_paths(dirs).unwrap_or_default());
-    }
+    ]);
     let out = match tokio::time::timeout(Duration::from_secs(15), cmd.output()).await {
         Err(_) => return fail(PrState::Timeout, None),
         Ok(Err(e)) => return fail(PrState::Error, Some(e.to_string())),
@@ -767,6 +796,32 @@ pub async fn prs(folder: &Path) -> Prs {
         },
         Err(e) => fail(PrState::Error, Some(e)),
     }
+}
+
+/// gh 를 부를 준비: 묻지 않게, 이 앱 밖 git 변수는 지우고, Finder 로 연 앱에서도 git 을 찾게.
+fn gh_cmd(exe: &Path, folder: &Path) -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new(exe);
+    cmd.current_dir(folder)
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GH_NO_UPDATE_NOTIFIER", "1")
+        .env("NO_COLOR", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    for k in INHERITED_GIT_ENV {
+        cmd.env_remove(k);
+    }
+    if let Some(g) = git_exe().and_then(|g| g.parent().map(Path::to_path_buf)) {
+        // Finder 로 연 앱에서도 gh 가 git 을 찾게
+        let mut dirs = vec![g];
+        if let Some(p) = std::env::var_os("PATH") {
+            dirs.extend(std::env::split_paths(&p));
+        }
+        cmd.env("PATH", std::env::join_paths(dirs).unwrap_or_default());
+    }
+    cmd
 }
 
 #[cfg(test)]

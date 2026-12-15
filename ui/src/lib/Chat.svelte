@@ -124,6 +124,15 @@
 
   // 보기 단추(#120 P1-3): 고른 말을 입력창의 서비스·모델로 그대로 보낸다. 입력창 초안·첨부는 둔다
   let choosing = $state(false);
+  // 오른쪽 패널의 'AI 에게 맡기기'(이슈 154): 이 대화 입력창에 글을 넣는다
+  $effect(() => {
+    const f = ui.filling;
+    if (f && f.id === id && composer) {
+      ui.filling = null;
+      composer.fill(f.text);
+    }
+  });
+
   async function choose(text: string) {
     const meta = composer?.current();
     if (!meta || busy || choosing) return; // 두 번 빨리 눌러도 한 번만 보낸다

@@ -46,9 +46,9 @@
   }
 </script>
 
-<div class="veil" role="presentation" onclick={onclose}>
+<div class="veil" role="presentation" onclick={() => !busy && onclose()}>
   <div class="box" role="dialog" aria-modal="true" aria-label="변경 되돌리기" tabindex="-1"
-    onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && onclose()}>
+    onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && !busy && onclose()}>
     <h2>변경 되돌리기</h2>
     {#if !changes}
       <p>바뀐 파일을 살펴보는 중이에요.</p>
@@ -68,7 +68,7 @@
       </div>
     {/if}
     <div class="acts">
-      <button class="btn" type="button" onclick={onclose}>닫기</button>
+      <button class="btn" type="button" disabled={busy} onclick={onclose}>닫기</button>
       <button class="btn primary" type="button" disabled={busy || !chosen.length} onclick={run}>
         {chosen.length === all.length ? "모두 되돌리기" : `고른 ${chosen.length}개 되돌리기`}
       </button>

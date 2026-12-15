@@ -87,6 +87,10 @@ export type Conversation = {
   messages: View[];
   live: Live | null;
   can_revert: boolean;
+  /** '변경 되돌리기'를 붙일 요약 메시지 자리, 없으면 null(#211 리뷰). 예전 장면 자료에는 없을 수 있다 */
+  last_card?: number | null;
+  /** 앞선 변경 시점으로 되돌릴 수 있는 변경 요약 자리(이슈 210). 예전 장면 자료에는 없을 수 있다 */
+  earlier?: number[];
   marks: [string[], string[]];
   /** 일하는 중에 맡겨 둔 다음 요청(이슈 208). 예전 장면 자료에는 없을 수 있다 */
   queued?: QueueView;
@@ -241,6 +245,8 @@ export const api = {
   revertPreview: (id: string) => invoke<Changes>("revert_preview", { id }),
   revert: (id: string, only: string[] | null) => invoke<string>("revert", { id, only }),
   changeDiff: (id: string, path: string) => invoke<FileDiff>("change_diff", { id, path }),
+  revertToPreview: (id: string, msg: number) => invoke<{ changes: Changes; undo: number }>("revert_to_preview", { id, msg }),
+  revertTo: (id: string, msg: number) => invoke<string>("revert_to", { id, msg }),
   readiness: (service: ServiceId) => invoke<Readiness>("readiness", { service }),
   setupState: (service: ServiceId) => invoke<SetupState>("setup_state", { service }),
   installService: (service: ServiceId) => invoke<void>("install_service", { service }),

@@ -726,6 +726,8 @@ fn slide_order(book: &mut Book) -> Vec<String> {
         .zip
         .file_names()
         .filter_map(|n| {
+            // zip 9 은 이름을 읽다 실패할 수 있다(이름이 깨진 항목은 건너뛴다)
+            let n = n.ok()?;
             let num = n.strip_prefix("ppt/slides/slide")?.strip_suffix(".xml")?;
             Some((num.parse().ok()?, n.to_string()))
         })

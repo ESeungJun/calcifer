@@ -432,6 +432,62 @@ impl Calcifer {
             .any(|(n, p)| *n > mark && snapshot::same_place(p, folder))
     }
 
+    /// 지금 일하는 대화 수(창을 닫아도 계속, #155). 변경 확인을 기다리는 대화도 센다.
+    pub fn running(&self) -> usize {
+        self.runs.lock().unwrap().len()
+    }
+
+    /// 그중 변경 확인을 기다리는 대화 수. 사람을 기다리는 동안은 잠자기를 막지 않는다(#155 코드 리뷰).
+    pub fn waiting(&self) -> usize {
+        self.runs
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|r| r.confirm.is_some())
+            .count()
+    }
+
+    /// 앱을 끝낼 때: 일하는 대화를 모두 멈추고, `wait` 안에 안 끝난 AI 프로그램 묶음은 바로 끝낸다.
+    /// 앱은 끝날 때 관리 상태를 놓지 않아(kill_on_drop 이 돌지 않음) 여기서 직접 정리한다(#155 보안 리뷰).
+    pub fn shutdown(&self, wait: std::time::Duration) {
+        // 멈추기 전에 묶음 번호를 모은다: 우두머리(CLI)가 SIGTERM 에 먼저 끝나 기록에서 빠져도,
+        // SIGTERM 을 무시하는 자식이 남은 묶음까지 끝내려고(보안 리뷰 2회차 #155)
+        let (ids, groups): (Vec<String>, Vec<u32>) = {
+            let runs = self.runs.lock().unwrap();
+            (
+                runs.keys().cloned().collect(),
+                runs.values()
+                    .map(|r| r.stop.group())
+                    .filter(|g| *g != 0)
+                    .collect(),
+            )
+        };
+        for id in &ids {
+            self.stop(id);
+        }
+        let start = Instant::now();
+        while self.running() > 0 && start.elapsed() < wait {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        // 남은 것은 바로 끝낸다. 윈도 taskkill 은 기다리므로 기록 잠금을 놓고 부른다
+        let left: Vec<crate::engine::Stop> = self
+            .runs
+            .lock()
+            .unwrap()
+            .values()
+            .map(|r| r.stop.clone())
+            .collect();
+        for s in &left {
+            s.force();
+        }
+        #[cfg(unix)]
+        for g in groups {
+            crate::engine::kill_group_now(g);
+        }
+        #[cfg(not(unix))]
+        let _ = groups;
+    }
+
     pub fn is_running(&self, id: &str) -> bool {
         self.runs.lock().unwrap().contains_key(id)
     }
@@ -973,6 +1029,8 @@ impl Calcifer {
         }
         // 진행 시간은 '변경 시작'을 누른 때부터 센다. 확인을 기다린 시간까지 세면 몇십 분으로 보인다(#108)
         self.update_live(&ask.id, |l| l.started = now_secs());
+        // 확인 기다림이 끝났다: 목록을 다시 알려 앱이 잠자기 막기를 다시 잡게 한다(코드 리뷰 2회차 #155)
+        self.emit(&ask.id, "list");
         // 폴더 잠금부터: 다른 대화가 같은 폴더를 바꾸는 중이면 기다린다.
         // 사본 정리·횟수·등록은 잠금을 얻은 뒤에 해서, 기다리다 중지하거나 다른 대화가 도는 동안 그 대화 사본을 지우지 않는다(코드 리뷰)
         let id = ask.id.clone();

@@ -82,6 +82,31 @@ impl Previews {
         ))
     }
 
+    /// 미리보기 주소(창이 지금 보여 주는 주소)를 원래 파일 경로로 되돌린다. 이 앱이 내준 폴더 안의, 미리 볼 수 있는
+    /// 일반 파일일 때만(#193 ②: '브라우저로 열기'는 내부 주소 대신 원래 파일을 연다. 페이지가 보낸 값은 쓰지 않는다).
+    pub fn file_of(&self, url: &str) -> Option<PathBuf> {
+        let rest = url.strip_prefix("http://")?;
+        let (host, path) = rest.split_once('/')?;
+        let port: u16 = host
+            .strip_prefix("127.0.0.1:")
+            .or_else(|| host.strip_prefix("localhost:"))?
+            .parse()
+            .ok()?;
+        let path = path.split(['?', '#']).next()?;
+        let (token, rel) = path.split_once('/')?;
+        let site = self
+            .sites
+            .lock()
+            .unwrap()
+            .values()
+            .find(|s| s.port == port && s.token == token)?
+            .clone();
+        let rel = decode(rel)?;
+        file_in(&site.root, &rel, &site.secrets)
+            .map(|(real, _, _)| real)
+            .filter(|real| browser_safe(real))
+    }
+
     async fn site(&self, root: PathBuf, secrets: Vec<PathBuf>) -> Result<Arc<Site>, String> {
         if let Some(s) = self.sites.lock().unwrap().get(&root) {
             return Ok(s.clone());
@@ -115,6 +140,20 @@ fn site_root(folder: &Path, file: &Path) -> Option<PathBuf> {
 /// 디스크 맨 위이거나, 홈 자체이거나 홈을 품은 폴더(/Users 등).
 fn too_wide(dir: &Path, home: Option<&Path>) -> bool {
     dir.parent().is_none() || home.is_some_and(|h| h.starts_with(dir))
+}
+
+/// 바깥 브라우저·기본 앱으로 열어도 되는 형식(웹·그림·PDF). 기본 앱으로 열면 실행되는 파일(.command·.app·.sh 등)을
+/// 페이지가 창 주소를 옮겨 '브라우저로 열기'로 실행시키지 못하게 이것만 연다(#193)
+fn browser_safe(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .is_some_and(|e| {
+            matches!(
+                e.as_str(),
+                "html" | "htm" | "xhtml" | "svg" | "pdf" | "png" | "jpg" | "jpeg" | "gif" | "webp"
+            )
+        })
 }
 
 /// 명령이 못 읽는 곳(비밀 폴더·Calcifer 데이터) 안이면 막는다.
@@ -729,6 +768,24 @@ mod tests {
         assert_ne!(origin(&url), origin(&other), "폴더마다 출처가 다르다");
         assert!(p.page_url(&d, &d.join(".secret.html")).await.is_err());
         assert!(p.page_url(&d, &std::env::temp_dir()).await.is_err());
+        // #193 ②: 창 주소 → 원래 파일. 숨김 파일·다른 조각·모르는 포트·바깥 주소는 None
+        let real = d.join("소개 페이지.html").canonicalize().unwrap();
+        assert_eq!(p.file_of(&url), Some(real.clone()));
+        assert_eq!(p.file_of(&format!("{url}?x=1#y")), Some(real));
+        let base = url.rsplit_once('/').unwrap().0;
+        assert_eq!(p.file_of(&format!("{base}/.secret.html")), None);
+        assert_eq!(p.file_of(&format!("{base}/../url2/index.html")), None);
+        let (origin_part, _) = url.trim_start_matches("http://").split_once('/').unwrap();
+        assert_eq!(
+            p.file_of(&format!("http://{origin_part}/틀린조각/x.html")),
+            None
+        );
+        assert_eq!(p.file_of("http://127.0.0.1:1/abc/index.html"), None);
+        assert_eq!(p.file_of("https://evil.example/x"), None);
+        // 기본 앱으로 열면 실행되는 형식은 열지 않는다
+        std::fs::write(d.join("run.command"), "echo hi").unwrap();
+        assert_eq!(p.file_of(&format!("{base}/run.command")), None);
+        assert!(browser_safe(Path::new("a/B.HTML")) && !browser_safe(Path::new("a/x.sh")));
 
         let rest = url.trim_start_matches("http://");
         let (host, path) = rest.split_once('/').unwrap();

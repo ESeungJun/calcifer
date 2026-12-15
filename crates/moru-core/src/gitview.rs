@@ -248,8 +248,18 @@ const NET_TIMEOUT: Duration = Duration::from_secs(180);
 fn run_git_mode(exe: &Path, folder: &Path, args: &[&str], mode: Mode) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new(exe);
     if mode == Mode::Net {
-        // 원격 주소로 명령을 실행하는 방식(ext::)은 쓰지 않는다. git 기본값이지만 사용자 설정이 켰을 수 있다
-        cmd.args(["-c", "protocol.ext.allow=never"]);
+        // https·ssh 만 쓴다. ext:: 는 명령을 실행하고, 이 컴퓨터의 다른 폴더(file)는 그 폴더 설정으로 git 이 돈다(자동 보안 검사)
+        cmd.args([
+            "-c",
+            "protocol.allow=never",
+            "-c",
+            "protocol.https.allow=always",
+            "-c",
+            "protocol.ssh.allow=always",
+        ]);
+        // 시험은 이 컴퓨터의 빈 저장소를 원격으로 쓴다
+        #[cfg(test)]
+        cmd.args(["-c", "protocol.file.allow=always"]);
     }
     if mode != Mode::Read {
         let hooks = format!("core.hooksPath={NO_HOOKS}");

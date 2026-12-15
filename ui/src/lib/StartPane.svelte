@@ -1,6 +1,6 @@
 <script lang="ts">
   // 새 대화 시작: 일할 폴더를 고르거나 새로 만든다(F1). 고르면 그 폴더의 대화가 열린다.
-  import logo from "../assets/moru.svg";
+  import logo from "../assets/calcifer.svg";
   import { api, errText, type Readiness } from "../app";
   import { ui } from "./store.svelte";
 

@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/moru.png" width="120" alt="Calcifer"></p>
+<p align="center"><img src="assets/calcifer.png" width="120" alt="Calcifer"></p>
 
 <h1 align="center">Calcifer · 캘시퍼</h1>
 

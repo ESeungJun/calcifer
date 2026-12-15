@@ -120,7 +120,7 @@
     return t === "new" ? "새 파일" : t === "mod" ? "바뀐 파일" : "지운 파일";
   }
 
-  // 만든 웹페이지는 Moru 미리보기 창에 띄운다(이슈 141). 창 안 도구줄에 '브라우저로 열기'가 있다
+  // 만든 웹페이지는 Calcifer 미리보기 창에 띄운다(이슈 141). 창 안 도구줄에 '브라우저로 열기'가 있다
   async function openPage(path: string) {
     try {
       const note = await api.pagePreview(id, path);

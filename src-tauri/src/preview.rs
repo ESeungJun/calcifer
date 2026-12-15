@@ -1,4 +1,4 @@
-//! 미리보기 창(이슈 141). 만든 웹페이지를 Moru 안 따로 된 창에 띄운다.
+//! 미리보기 창(이슈 141). 만든 웹페이지를 Calcifer 안 따로 된 창에 띄운다.
 //! - 창 이름은 "preview". capabilities 에 넣지 않아 권한이 없고, 주소가 앱 밖(http)이라 앱 명령도 막힌다.
 //! - 이 컴퓨터 안 주소(127.0.0.1·localhost·[::1])만 머문다. 바깥 사이트·앱 자체 주소·파일 주소·data: 로는
 //!   옮겨 가지 않는다. 페이지 내용이 바깥으로 나가는 길을 막으려는 것(서버 응답의 CSP 와 짝).
@@ -145,8 +145,37 @@ fn same_origin(app: &AppHandle, url: &Url) -> bool {
     want.is_some_and(|o| o == url.origin().ascii_serialization())
 }
 
+/// 이 대화의 미리보기 창이 열려 있으면 다시 읽는다. AI 가 파일을 바꾼 뒤 옛 화면이 남지 않게(사용자 리뷰).
+pub fn refresh(app: &AppHandle, id: &str) {
+    if *app.state::<Owner>().id.lock().unwrap() == id
+        && let Some(w) = app.get_webview_window(LABEL)
+    {
+        let _ = w.reload();
+    }
+}
+
+/// 이 대화의 미리보기 창을 닫는다(대화를 지울 때). 고른 곳을 받을 대화가 없어지기 때문이다(사용자 리뷰).
+pub fn forget(app: &AppHandle, id: &str) {
+    if *app.state::<Owner>().id.lock().unwrap() == id
+        && let Some(w) = app.get_webview_window(LABEL)
+    {
+        let _ = w.destroy();
+    }
+}
+
+/// 창 제목: 어느 대화의 어느 페이지인지(창이 하나라 다른 대화에서 열면 바뀐다, 사용자 리뷰).
+fn window_title(chat: &str, page: &str) -> String {
+    let chat: String = chat.split_whitespace().collect::<Vec<_>>().join(" ");
+    let chat: String = chat.chars().take(40).collect();
+    if chat.is_empty() {
+        format!("미리보기 ({page})")
+    } else {
+        format!("미리보기 — {chat} ({page})")
+    }
+}
+
 /// 미리보기 창을 열거나, 열려 있으면 그 주소로 옮기고 앞으로 가져온다.
-fn show(app: &AppHandle, id: &str, url: &str) -> Result<(), String> {
+fn show(app: &AppHandle, id: &str, url: &str, title: &str) -> Result<(), String> {
     let target: Url = url
         .parse()
         .map_err(|_| "주소가 올바르지 않아요.".to_string())?;
@@ -159,13 +188,14 @@ fn show(app: &AppHandle, id: &str, url: &str) -> Result<(), String> {
     if let Some(w) = app.get_webview_window(LABEL) {
         w.navigate(target)
             .map_err(|e| format!("미리보기 창을 옮기지 못했어요: {e}"))?;
+        let _ = w.set_title(title);
         let _ = w.unminimize();
         let _ = w.set_focus();
         return Ok(());
     }
     let nav = app.clone();
     WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(target))
-        .title("미리보기")
+        .title(title)
         .inner_size(1100.0, 760.0)
         .min_inner_size(420.0, 360.0)
         .initialization_script_for_all_frames(NO_RTC)
@@ -190,7 +220,18 @@ pub async fn page_preview(
     let folder = folder_of(&core, &id)?;
     let file = resolve(&core, &id, &path)?;
     let url = previews.page_url(&folder, &file).await?;
-    show(&app, &id, &url)?;
+    let chat = core
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .map(|s| s.title.clone())
+        .unwrap_or_default();
+    let page = file
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    show(&app, &id, &url, &window_title(&chat, &page))?;
     let built = file
         .parent()
         .is_some_and(|d| d.join("package.json").exists() || folder.join("package.json").exists());
@@ -201,7 +242,7 @@ pub async fn page_preview(
 
 #[cfg(test)]
 mod tests {
-    use super::{Go, Owner, decide, loopback, message, open_target};
+    use super::{Go, Owner, decide, loopback, message, open_target, window_title};
     use tauri::Url;
 
     fn u(s: &str) -> Url {
@@ -296,5 +337,21 @@ mod tests {
         let o = Owner::default();
         assert!(o.pass());
         assert!(!o.pass(), "1초 안의 두 번째 요청은 버린다");
+    }
+
+    #[test]
+    fn window_title_names_the_chat_and_page() {
+        assert_eq!(
+            window_title("카페 소개 페이지", "index.html"),
+            "미리보기 — 카페 소개 페이지 (index.html)"
+        );
+        assert_eq!(window_title("", "a.html"), "미리보기 (a.html)");
+        let long = "가".repeat(60);
+        assert_eq!(
+            window_title(&format!("줄\n바꿈 {long}"), "b.html")
+                .chars()
+                .count(),
+            "미리보기 — ".chars().count() + 40 + " (b.html)".chars().count()
+        );
     }
 }

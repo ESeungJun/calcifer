@@ -19,6 +19,9 @@ pub struct AppSink(pub AppHandle);
 
 impl Sink for AppSink {
     fn send(&self, event: Event) {
+        if event.kind == "changed" {
+            crate::preview::refresh(&self.0, &event.id);
+        }
         let _ = self.0.emit("run", event);
     }
 }
@@ -208,8 +211,10 @@ pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String
 }
 
 #[tauri::command]
-pub fn remove(core: State<Core>, id: String) -> Result<(), String> {
-    core.remove(&id)
+pub fn remove(app: AppHandle, core: State<Core>, id: String) -> Result<(), String> {
+    core.remove(&id)?;
+    crate::preview::forget(&app, &id);
+    Ok(())
 }
 
 #[tauri::command]

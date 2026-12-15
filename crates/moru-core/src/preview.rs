@@ -108,7 +108,7 @@ fn site_root(folder: &Path, file: &Path) -> PathBuf {
     }
 }
 
-/// 명령이 못 읽는 곳(비밀 폴더·Moru 데이터) 안이면 막는다.
+/// 명령이 못 읽는 곳(비밀 폴더·Calcifer 데이터) 안이면 막는다.
 fn blocked(real: &Path, secrets: &[PathBuf]) -> bool {
     secrets.iter().any(|s| real.starts_with(s))
 }
@@ -245,8 +245,8 @@ impl Site {
 #[derive(Debug)]
 enum Body {
     Text(Vec<u8>),
-    /// 파일, 시작 위치, 보낼 길이
-    File(PathBuf, u64, u64),
+    /// 확인을 마친 뒤 열어 둔 파일, 시작 위치, 보낼 길이. 경로로 다시 열지 않는다(확인과 열기 사이에 링크를 바꿔치기하지 못하게)
+    File(std::fs::File, u64, u64),
 }
 
 #[derive(Debug)]
@@ -311,7 +311,7 @@ async fn serve(mut s: TcpStream, site: Arc<Site>) -> std::io::Result<()> {
     };
     let head = format!(
         "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{range}Accept-Ranges: bytes\r\n\
-Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\n\
+Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nX-DNS-Prefetch-Control: off\r\n\
 Content-Security-Policy: {CSP}\r\nConnection: close\r\n\r\n",
         r.status,
         r.kind,
@@ -321,9 +321,9 @@ Content-Security-Policy: {CSP}\r\nConnection: close\r\n\r\n",
     if !r.head_only {
         match r.body {
             Body::Text(b) => s.write_all(&b).await?,
-            Body::File(path, start, len) => {
+            Body::File(file, start, len) => {
                 // 파일은 메모리에 통째로 올리지 않고 흘려보낸다
-                let mut f = tokio::fs::File::open(&path).await?;
+                let mut f = tokio::fs::File::from_std(file);
                 f.seek(std::io::SeekFrom::Start(start)).await?;
                 tokio::io::copy(&mut f.take(len), &mut s).await?;
             }
@@ -378,10 +378,10 @@ fn answer(head: &str, site: &Site) -> Reply {
     let Some(rel) = decode(rel) else {
         return miss(404);
     };
-    let Some((file, total)) = file_in(&site.root, &rel, &site.secrets) else {
+    let Some((real, file, total)) = file_in(&site.root, &rel, &site.secrets) else {
         return miss(404);
     };
-    let kind = kind_of(&file);
+    let kind = kind_of(&real);
     match field("range").map(|v| byte_range(v, total)) {
         Some(Some((a, b))) => Reply {
             status: 206,
@@ -433,9 +433,10 @@ fn byte_range(v: &str, total: u64) -> Option<(u64, u64)> {
     (a <= b && a < total).then_some((a, b))
 }
 
-/// 폴더 안의 일반 파일과 그 크기. 숨김 이름(.git·.env 등), 위로 가기, 링크로 폴더 밖·숨김 이름·비밀 폴더에
-/// 닿는 것은 막는다.
-fn file_in(root: &Path, rel: &str, secrets: &[PathBuf]) -> Option<(PathBuf, u64)> {
+/// 폴더 안의 일반 파일(실제 경로, 열어 둔 파일, 크기). 숨김 이름(.git·.env 등), 위로 가기, 링크로 폴더 밖·숨김 이름·
+/// 비밀 폴더에 닿는 것은 막는다. 먼저 열고 나서 확인하고, 연 파일이 확인한 경로의 파일과 같은지 본다.
+/// 그래서 확인과 열기 사이에 링크를 바꿔치기해도(보안 검사) 확인하지 않은 파일을 내주지 않는다.
+fn file_in(root: &Path, rel: &str, secrets: &[PathBuf]) -> Option<(PathBuf, std::fs::File, u64)> {
     let mut p = root.to_path_buf();
     for seg in rel.split('/') {
         if seg.is_empty() {
@@ -449,13 +450,46 @@ fn file_in(root: &Path, rel: &str, secrets: &[PathBuf]) -> Option<(PathBuf, u64)
     if rel.is_empty() || rel.ends_with('/') {
         p.push("index.html");
     }
+    let file = open_plain(&p)?;
+    let opened = file.metadata().ok()?;
     let real = p.canonicalize().ok()?;
     visible_rel(root, &real)?;
     if blocked(&real, secrets) {
         return None;
     }
     let meta = std::fs::metadata(&real).ok()?;
-    (meta.is_file() && meta.len() <= MAX_FILE).then_some((real, meta.len()))
+    (same_file(&opened, &meta) && opened.is_file() && opened.len() <= MAX_FILE).then_some((
+        real,
+        file,
+        opened.len(),
+    ))
+}
+
+/// 읽기로 연다. Unix 는 기다리지 않음 표식으로 열어, 이름 붙은 파이프 같은 특수 파일에서 멈추지 않는다
+/// (일반 파일인지는 연 뒤에 본다).
+fn open_plain(p: &Path) -> Option<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(libc::O_NONBLOCK);
+    }
+    o.open(p).ok()
+}
+
+/// 두 정보가 같은 파일인지. Unix 는 장치·파일 번호로 본다. Windows 는 안정된 공개 함수가 없어 크기·고친 시각으로 본다
+/// (Windows 에서 링크를 만들려면 관리자 권한이나 개발자 모드가 필요해 바꿔치기 위험이 작다).
+fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        a.dev() == b.dev() && a.ino() == b.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        a.len() == b.len() && a.modified().ok() == b.modified().ok()
+    }
 }
 
 fn kind_of(p: &Path) -> &'static str {
@@ -565,6 +599,10 @@ mod tests {
             std::os::unix::fs::symlink(out.join("secret.txt"), d.join("link.txt")).unwrap();
             // 폴더 안 숨김 폴더를 가리키는 링크로 숨김 이름 검사를 비켜 가지 못한다(보안 리뷰)
             std::os::unix::fs::symlink(d.join(".git"), d.join("g")).unwrap();
+            // 이름 붙은 파이프는 열 때 멈추지 않고 거절한다(열고 나서 확인하는 순서라서)
+            let fifo =
+                std::ffi::CString::new(d.join("pipe.html").to_string_lossy().as_bytes()).unwrap();
+            assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
         }
         let s = site(&d, vec![d.join("private")]);
 
@@ -583,6 +621,7 @@ mod tests {
             "/x/index.html",
             "/t/none.html",
             "/t/css",
+            "/t/pipe.html",
         ] {
             assert_eq!(get(bad, &s).status, 404, "{bad}");
         }

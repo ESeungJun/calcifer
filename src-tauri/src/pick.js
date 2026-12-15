@@ -14,6 +14,15 @@
   const on = EventTarget.prototype.addEventListener;
   const listen = (t, ev, f, opt) => on.call(t, ev, f, opt);
 
+  // 도구줄 요청(moru-…://)은 Navigation API 의 navigate 이벤트로 페이지에 주소(열쇠 포함)가 보인다(보안 검사).
+  // 문서 시작에 가장 먼저 손잡이를 걸어, 그 이동이면 뒤에 걸린 페이지 손잡이(onnavigate 포함)가 받지 못하게 한다
+  if (window.navigation) {
+    const stop = Event.prototype.stopImmediatePropagation;
+    listen(window.navigation, "navigate", (e) => {
+      if (/^moru-/.test(String(e.destination?.url))) stop.call(e);
+    });
+  }
+
   // 열쇠가 든 메시지는 객체를 거치지 않고 글자로 직접 잇는다. JSON.stringify 에 객체를 넘기면 페이지가 심은
   // Object.prototype.toJSON 이 그 객체(열쇠 포함)를 받는다(보안 검사). 문자열은 toJSON 을 부르지 않는다
   const field = (k, v) => json(k) + ":" + json(typeof v === "string" ? v : "");
@@ -143,12 +152,13 @@
     host.style.cssText = "all:initial;position:fixed;right:16px;bottom:16px;z-index:2147483647";
     const root = attach.call(host, { mode: "closed" });
     root.innerHTML = `<style>${css}</style>
-      <div class="panel" role="toolbar" aria-label="Moru 미리보기 도구">
+      <div class="panel" role="toolbar" aria-label="Calcifer 미리보기 도구">
         <p class="hint" data-r="tip" hidden></p>
         <div class="row" data-r="bar">
           <button type="button" class="main" data-a="pick">고칠 곳 고르기</button>
           <button type="button" data-a="reload">새로 고침</button>
           <button type="button" data-a="open">브라우저로 열기</button>
+          <button type="button" data-a="move" aria-label="도구줄을 왼쪽으로 옮기기">◀ 옮기기</button>
         </div>
         <form data-r="ask" hidden>
           <p data-r="what"></p>
@@ -204,11 +214,20 @@
     // 닫힌 도구줄 안쪽은 창 단계에서 보이지 않아, 누른 자리(키보드면 초점)로 단추를 찾는다
     const press = (e) => {
       const el = e.detail === 0 ? root.activeElement : root.elementFromPoint(e.clientX, e.clientY);
-      const a = el?.closest?.("[data-a]")?.dataset.a;
+      const btn = el?.closest?.("[data-a]");
+      const a = btn?.dataset.a;
       if (a === "pick") setPicking(!picking);
       else if (a === "reload") location.reload();
       else if (a === "open") send("open", [["url", location.href]]);
       else if (a === "cancel") reset();
+      else if (a === "move") {
+        // 페이지 오른쪽 아래 단추(문의·위로 가기 등)를 가리지 않게 좌우로 옮긴다(사용자 리뷰)
+        const left = host.style.left === "";
+        host.style.left = left ? "16px" : "";
+        host.style.right = left ? "" : "16px";
+        btn.textContent = left ? "옮기기 ▶" : "◀ 옮기기";
+        btn.setAttribute("aria-label", left ? "도구줄을 오른쪽으로 옮기기" : "도구줄을 왼쪽으로 옮기기");
+      }
     };
     listen(ask, "submit", (e) => {
       e.preventDefault();
@@ -216,7 +235,7 @@
       if (!chosen) return reset();
       send("pick", [["page", location.pathname], ["tag", chosen.localName], ["sel", selector(chosen)], ["text", textOf(chosen)], ["want", input.value]]);
       reset();
-      say("Moru 입력칸에 넣었어요. 확인하고 보내 주세요.", 4000);
+      say("Calcifer 입력칸에 넣었어요. 확인하고 보내 주세요.", 4000);
     });
     ui = { say, reset, choose, press };
   }

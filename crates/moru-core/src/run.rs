@@ -1430,10 +1430,13 @@ impl Calcifer {
     }
 
     /// 앱이 직접 폴더를 바꾸는 일(저장 기록 쓰기, 이슈 153). 그 폴더에서 AI 가 일하는 중(도는 중·확인 기다림·차례 기다림)이면
-    /// 하지 않고, 하는 동안 폴더 잠금을 쥔다. 끝나면 '이 폴더를 바꿨다'고 적어 낡은 되돌리기 사본을 쓰지 않게 한다.
+    /// 하지 않고, 하는 동안 폴더 잠금을 쥔다. 끝나면 '이 폴더를 바꿨다'고 적어 확인을 기다리는 대화가 사본을 다시 뜨게 한다.
+    /// moves 는 폴더 파일을 바꾸는 일(옮기기·돌아가기·합치기·받기)이다. 그러면 같은 폴더 대화의 끝난 변경 되돌리기도 막는다.
+    /// 그 사본은 바뀌기 전 폴더 기준이라, 되돌리면 다른 갈래의 파일을 덮는다(코드 리뷰).
     pub async fn folder_job<T: Send + 'static>(
         &self,
         folder: &Path,
+        moves: bool,
         job: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
         let busy = {
@@ -1455,6 +1458,29 @@ impl Calcifer {
             .map_err(|e| e.to_string())
             .and_then(|r| r);
         self.wrote(folder);
+        if moves && result.is_ok() {
+            let ids: Vec<String> = {
+                let st = self.store.lock().unwrap();
+                st.sessions
+                    .iter()
+                    .filter(|s| snapshot::same_place(Path::new(&s.folder), folder))
+                    .map(|s| s.id.clone())
+                    .collect()
+            };
+            for id in ids {
+                let stale = self.with_session(&id, |s| match s.snapshot() {
+                    Some((p, false)) => {
+                        s.set_snapshot(Some((p, true)));
+                        true
+                    }
+                    _ => false,
+                });
+                if stale == Some(true) {
+                    // 대화 화면이 다시 읽어 '되돌리기' 단추를 내린다
+                    self.emit(&id, "live");
+                }
+            }
+        }
         self.locks.release(&key);
         result
     }
@@ -1885,6 +1911,76 @@ mod tests {
         // 없는 대화는 자리를 잡았다가 풀어 준다
         assert!(moru.submit(ask("없음"), None, None).is_err());
         assert!(!moru.is_running("없음"));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 앱이 폴더를 바꾸는 일(이슈 153·154): AI 가 도는 중이면 거절하고, 파일을 바꾸면 끝난 변경의 되돌리기를 내린다.
+    #[test]
+    fn folder_job_waits_for_ai_and_retires_old_undo() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let moru = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let id = moru.create(&folder).unwrap();
+        moru.runs.lock().unwrap().insert(
+            id.clone(),
+            Run {
+                stop: Stop::new(),
+                confirm: None,
+                live: Live::new(),
+            },
+        );
+        let err = rt
+            .block_on(moru.folder_job(&folder.join("안"), true, || Ok(())))
+            .unwrap_err();
+        assert!(err.contains("AI 가"), "{err}");
+        moru.runs.lock().unwrap().remove(&id);
+
+        let snap = |restored| {
+            moru.with_session(&id, |s| s.set_snapshot(Some(("사본".into(), restored))));
+        };
+        snap(false);
+        rt.block_on(moru.folder_job(&folder, false, || Ok(())))
+            .unwrap();
+        assert_eq!(
+            moru.with_session(&id, |s| s.snapshot()).flatten(),
+            Some(("사본".into(), false)),
+            "기록 남기기는 되돌리기를 그대로 둔다"
+        );
+        rt.block_on(moru.folder_job(&folder, true, || Ok(())))
+            .unwrap();
+        assert_eq!(
+            moru.with_session(&id, |s| s.snapshot()).flatten(),
+            Some(("사본".into(), true)),
+            "파일을 바꾸면 예전 되돌리기를 내린다"
+        );
+        // 실패하거나 하는 일이 패닉해도 잠금을 놓는다
+        snap(false);
+        assert!(
+            rt.block_on(moru.folder_job(&folder, true, || Err::<(), _>("실패".into())))
+                .is_err()
+        );
+        assert_eq!(
+            moru.with_session(&id, |s| s.snapshot()).flatten(),
+            Some(("사본".into(), false)),
+            "실패하면 그대로"
+        );
+        assert!(
+            rt.block_on(moru.folder_job(&folder, false, || -> Result<(), String> {
+                panic!("시험")
+            }))
+            .is_err()
+        );
+        assert!(
+            rt.block_on(moru.folder_job(&folder, false, || Ok(())))
+                .is_ok(),
+            "잠금이 풀려 있다"
+        );
         std::fs::remove_dir_all(&base).ok();
     }
 

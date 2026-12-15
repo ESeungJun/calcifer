@@ -168,7 +168,7 @@
     {:else if view === "history"}
       <GitHistory {id} {summary} error={summaryError} onchange={() => { fileTick++; loadSummary(); }} />
     {:else}
-      <GitReviews {prs} branch={summary?.branch ?? null} />
+      <GitReviews {id} {prs} {summary} onchange={() => { loadPrs(); loadSummary(); }} />
     {/if}
   </div>
 </aside>

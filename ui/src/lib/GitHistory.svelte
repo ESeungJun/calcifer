@@ -18,6 +18,8 @@
   let naming = $state(false);
   /** 지금 도는 쓰기(같은 것을 두 번 누르지 않게) */
   let working = $state<string | null>(null);
+  /** 앱이 하지 않고 AI 에게 맡길 일(갈라진 기록 맞추기 등, 이슈 154): 알림 글과 입력창에 넣을 문장 */
+  let handoff = $state<{ text: string; ask: string } | null>(null);
   let open = $state<string | null>(null);
   let files = $state<Record<string, GitChange[] | "loading" | "error">>({});
 
@@ -31,24 +33,63 @@
     message = "";
     tryName = "";
     naming = false;
+    handoff = null;
   });
 
-  // 기록 쓰기(이슈 153): 끝나면 알림을 띄우고 패널을 다시 읽는다
-  async function run(what: string, job: () => Promise<string>) {
-    if (working) return;
-    working = what;
+  // 확인 창이 떠 있는 동안에도 단추를 막는다(두 번 눌러 확인 약속이 남지 않게, 코드 리뷰)
+  async function confirm(text: string, yes: string, no: string): Promise<boolean> {
+    if (working) return false;
+    working = "asking";
     try {
-      ui.say(await job());
-      onchange();
-    } catch (e) {
-      ui.say(errText(e), true);
+      return await ui.ask(text, yes, no);
     } finally {
       working = null;
     }
   }
 
+  // 앱이 하지 않는 일을 AI 에게 넘길 때 넣는 문장. 오류 글(원격이 보낸 글이 섞일 수 있음)에서 뽑지 않고, 정해 둔 실패에만 정해 둔 문장을 쓴다(자동 보안 검사)
+  function handoffFor(what: string, text: string): string | null {
+    if (what === "pull" && text.includes("그대로 받을 수 없어요")) return "GitHub 기록을 받아서 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.";
+    if (what.startsWith("merge") && text.includes("합치지 못했어요") && summary?.branch) return `'${what.slice(5)}' 갈래를 '${summary.branch}' 갈래에 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.`;
+    return null;
+  }
+
+  // 기록 쓰기(이슈 153): 끝나면 알림을 띄우고 패널을 다시 읽는다
+  async function run(what: string, job: () => Promise<string>) {
+    if (working) return;
+    working = what;
+    handoff = null;
+    try {
+      ui.say(await job());
+      onchange();
+    } catch (e) {
+      const text = errText(e);
+      const ask = handoffFor(what, text);
+      if (ask) handoff = { text, ask };
+      else ui.say(text, true);
+    } finally {
+      working = null;
+    }
+  }
+
+  // 올리기·받기(이슈 154): 무엇이 오가는지 먼저 묻는다
+  async function push() {
+    if (!summary) return;
+    const n = summary.ahead;
+    // 어디로 올라가는지 보여 준다(주인/이름)
+    const where = summary.web ? `GitHub(${summary.web.replace("https://github.com/", "")})` : "GitHub";
+    const what = summary.upstream ? `기록 ${n}개를 ${where} 에 올릴까요?` : `'${summary.branch}' 갈래를 ${where} 에 처음 올릴까요?`;
+    if (await confirm(`${what}\n저장소를 볼 수 있는 사람은 올린 기록과 파일을 모두 볼 수 있어요.`, "올리기", "그만두기")) run("push", () => api.gitSync(id, "push"));
+  }
+
+  async function pull() {
+    if (!summary) return;
+    if (summary.changed.length) return ui.say("기록에 안 남긴 변경이 있어요. 먼저 기록을 남긴 뒤 받아 주세요.", true);
+    if (await confirm(`GitHub 의 기록 ${summary.behind}개를 받을까요?\n폴더 파일이 GitHub 의 상태로 바뀌어요.`, "받기", "그만두기")) run("pull", () => api.gitSync(id, "pull"));
+  }
+
   async function startLog() {
-    const ok = await ui.ask(
+    const ok = await confirm(
       "이 폴더의 지금 파일을 첫 기록으로 남기고, 그 뒤로 언제 무엇을 바꿨는지 남겨요.\n비밀 파일(.env)과 설치 폴더(node_modules)는 빼요. 폴더 안에 숨김 폴더 .git 이 생겨요.",
       "기록 시작",
       "그만두기",
@@ -81,7 +122,7 @@
       n("modified") && `그때 내용으로 바뀌는 파일 ${n("modified")}개`,
       n("deleted") && `사라지는 파일 ${n("deleted")}개`,
     ].filter(Boolean);
-    const ok = await ui.ask(
+    const ok = await confirm(
       `'${subject}' 때 상태로 돌아갈까요?\n${parts.join(", ")}.\n지금까지의 기록은 지우지 않아서, 다시 지금 상태로 돌아올 수 있어요.`,
       "돌아가기",
       "그만두기",
@@ -102,9 +143,9 @@
   async function branchAct(kind: "switch" | "merge" | "drop", name: string, only: number) {
     if (kind === "drop") {
       const lose = only ? `\n합치지 않은 기록 ${only}개도 함께 사라져요.` : "";
-      if (!(await ui.ask(`'${name}' 갈래를 지울까요?${lose}`, "지우기", "그만두기"))) return;
+      if (!(await confirm(`'${name}' 갈래를 지울까요?${lose}`, "지우기", "그만두기"))) return;
     }
-    if (kind === "merge" && !(await ui.ask(`'${name}' 의 기록 ${only}개를 '${summary?.branch}' 갈래에 합칠까요?`, "합치기", "그만두기"))) return;
+    if (kind === "merge" && !(await confirm(`'${name}' 의 기록 ${only}개를 '${summary?.branch}' 갈래에 합칠까요?`, "합치기", "그만두기"))) return;
     run(kind + name, () => api.gitBranch(id, kind, name));
   }
 
@@ -198,6 +239,35 @@
         </div>
       {/if}
     </div>
+    {#if summary.state === "ok" && summary.branch}
+      {#if summary.remote}
+        <div class="row acts2">
+          {#if !summary.upstream || summary.ahead}
+            <button class="btn primary" type="button" disabled={!!working} onclick={push}>
+              <Icon name="up" size={13} />{working === "push" ? "올리는 중" : summary.upstream ? `올리기 (${summary.ahead}개)` : "GitHub 에 올리기"}
+            </button>
+          {/if}
+          {#if summary.upstream && summary.behind}
+            <button class="btn" type="button" disabled={!!working} onclick={pull}><Icon name="down" size={13} />{working === "pull" ? "받는 중" : `받기 (${summary.behind}개)`}</button>
+          {/if}
+          <button class="link check" type="button" disabled={!!working} onclick={() => run("fetch", () => api.gitSync(id, "fetch"))}>{working === "fetch" ? "확인하는 중" : "GitHub 새 기록 확인"}</button>
+        </div>
+      {:else}
+        <div class="row acts2">
+          <span class="msg sub">GitHub 과 이어지지 않은 폴더예요.</span>
+          <button class="link" type="button" onclick={() => ui.fillComposer(id, "이 폴더를 GitHub 에 새 비공개 저장소로 만들어 올려 줘. 비밀 값이 들어간 파일은 빼 줘.")}>AI 에게 맡기기</button>
+        </div>
+      {/if}
+    {/if}
+    {#if handoff}
+      <div class="handoff" role="alert">
+        <p>{handoff.text}</p>
+        <div class="hacts">
+          <button class="btn primary" type="button" onclick={() => { ui.fillComposer(id, handoff!.ask); handoff = null; }}>AI 에게 맡기기</button>
+          <button class="btn" type="button" onclick={() => (handoff = null)}>닫기</button>
+        </div>
+      </div>
+    {/if}
     <button class="row btnrow" type="button" disabled={!summary.changed.length} aria-expanded={showChanged}
       onclick={() => (showChanged = !showChanged)}>
       <span class="ic"><Icon name="edit" size={15} /></span>
@@ -355,6 +425,13 @@
   .btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
   .btn:disabled { opacity: .55; cursor: default; }
   .start { margin-top: 10px; }
+  /* 올리기·받기(이슈 154) */
+  .acts2 { flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid var(--border); }
+  .acts2 .check { margin-left: auto; }
+  .msg.sub { color: var(--text-3); font-size: var(--fs-small); flex: 1 1 140px; }
+  .handoff { margin: 0; padding: 10px 12px; border-top: 1px solid var(--border); background: var(--accent-soft); }
+  .handoff p { margin: 0 0 8px; color: var(--text-1); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
+  .hacts { display: flex; gap: 6px; flex-wrap: wrap; }
   .rec { border-top: 1px solid var(--border); flex-wrap: wrap; }
   .rec input, .newtry input { flex: 1 1 140px; min-width: 0; border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 5px 8px; background: var(--bg); color: var(--text-1); font: inherit; font-size: var(--fs-small); }
   .hint { margin: 0 4px 8px; color: var(--text-3); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }

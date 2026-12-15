@@ -1,12 +1,15 @@
 <script lang="ts">
-  // 오른쪽 패널 '검토 요청(PR)' 칸(이슈 111). 누르면 GitHub 페이지를 브라우저로 연다. 읽기만 한다.
-  import { api, errText, type Pr, type Prs } from "../app";
+  // 오른쪽 패널 '검토 요청(PR)' 칸(이슈 111). 누르면 GitHub 페이지를 브라우저로 연다.
+  // 이슈 154: 지금 갈래로 요청 만들기, 열린 요청의 검사 신호등·합치기, 검사가 실패하면 AI 에게 고쳐 달라고 하기
+  import { api, errText, type Checks, type GitSummary, type Pr, type Prs } from "../app";
   import { copyText } from "./clipboard";
   import Icon from "./Icon.svelte";
   import { ui } from "./store.svelte";
   import { ago, isoSec } from "./time";
 
-  let { prs, branch }: { prs: Prs | null; branch: string | null } = $props();
+  let { id = "", prs, summary = null, onchange = () => {} }:
+    { id?: string; prs: Prs | null; summary?: GitSummary | null; onchange?: () => void } = $props();
+  const branch = $derived(summary?.branch ?? null);
 
   const STATE: Record<Pr["state"], string> = { OPEN: "열림", MERGED: "합쳐짐", CLOSED: "닫힘" };
   // 열린 것 먼저, 그 안에서는 최근 순
@@ -32,6 +35,86 @@
 
   function go(url: string) {
     api.openUrl(url).catch((e) => ui.say(errText(e), true));
+  }
+
+  // 검사 신호등: 열린 요청만, 앞에서 5개까지 저절로 읽는다
+  const LIGHT: Record<Checks["state"], string> = { pass: "검사 통과", fail: "검사 실패", pending: "검사 중", none: "검사 없음" };
+  let checks = $state<Record<number, Checks | "error">>({});
+  /** 이미 물어본 요청(반응형이 아니라 다시 그려도 두 번 묻지 않는다). 목록을 새로 받으면 비운다 */
+  let asked = new Set<number>();
+  let seen: Prs | null = null;
+  $effect(() => {
+    // 목록을 새로 받으면(↻ 포함) 신호등도 새로 읽는다
+    if (prs !== seen) {
+      seen = prs;
+      asked = new Set();
+      checks = {};
+    }
+    const open = sorted.filter((p) => p.state === "OPEN").slice(0, 5);
+    for (const p of open) {
+      if (asked.has(p.number)) continue;
+      asked.add(p.number);
+      api.gitPrChecks(id, p.number).then((c) => (checks[p.number] = c), () => (checks[p.number] = "error"));
+    }
+  });
+
+  let working = $state<string | null>(null);
+  async function act(what: string, job: () => Promise<string>) {
+    if (working) return;
+    working = what;
+    try {
+      ui.say(await job());
+      onchange();
+    } catch (e) {
+      ui.say(errText(e), true);
+    } finally {
+      working = null;
+    }
+  }
+
+  // 확인 창이 떠 있는 동안에도 단추를 막는다(두 번 눌러 확인 약속이 남지 않게, 코드 리뷰)
+  async function confirm(text: string, yes: string, no: string): Promise<boolean> {
+    if (working) return false;
+    working = "asking";
+    try {
+      return await ui.ask(text, yes, no);
+    } finally {
+      working = null;
+    }
+  }
+
+  async function merge(p: Pr) {
+    const c = checks[p.number];
+    const warn = c === "error" || !c ? "검사 결과를 읽지 못했어요." : c.state === "fail" ? "검사가 실패한 채로 합쳐요." : c.state === "pending" ? "검사가 아직 끝나지 않았어요." : "";
+    const ok = await confirm(`#${p.number} '${p.title}' 을 '${p.base}' 갈래에 합칠까요?${warn ? `\n${warn}` : ""}\n바꾼 기록이 한 기록으로 묶여 들어가요.`, "합치기", "그만두기");
+    if (ok) act("merge" + p.number, () => api.gitPrMerge(id, p.number, p.head_oid));
+  }
+
+  function askFix(p: Pr) {
+    const c = checks[p.number];
+    const failed = c && c !== "error" ? c.items.filter((i) => i.bucket === "fail" || i.bucket === "cancel").map((i) => i.name) : [];
+    ui.fillComposer(id, `검토 요청 #${p.number} 의 검사가 실패했어요${failed.length ? `(${failed.join(", ")})` : ""}. 실패 원인을 찾아 고치고, 기록으로 남겨 줘.`);
+  }
+
+  // 지금 갈래로 검토 요청 만들기
+  let making = $state(false);
+  let title = $state("");
+  let body = $state("");
+  const mineOpen = $derived(sorted.some((p) => p.state === "OPEN" && p.head === branch));
+  const canMake = $derived(prs?.state === "ok" && !!branch && !mineOpen && !["main", "master"].includes(branch ?? ""));
+  function openForm() {
+    title = summary?.commits[0]?.subject ?? "";
+    body = "";
+    making = true;
+  }
+  async function create(e: SubmitEvent) {
+    e.preventDefault();
+    if (!(await confirm(`'${branch}' 갈래로 검토 요청을 만들까요?\n저장소를 볼 수 있는 사람이 요청과 바뀐 내용을 볼 수 있어요.`, "만들기", "그만두기"))) return;
+    act("create", async () => {
+      const url = await api.gitPrCreate(id, title, body);
+      making = false;
+      return `검토 요청을 만들었어요. ${url}`;
+    });
   }
 </script>
 
@@ -70,12 +153,31 @@
     <p>{plain(prs.detail)}</p>
     {#if prs.detail}<details><summary>자세히</summary><p class="raw">{prs.detail}</p></details>{/if}
   </div>
-{:else if !sorted.length}
+{:else}
+  {#if canMake}
+    {#if !summary?.upstream || summary.ahead}
+      <p class="note">'{branch}' 갈래로 검토 요청을 만들려면 먼저 저장 기록 칸에서 GitHub 에 올려 주세요.</p>
+    {:else if making}
+      <form class="make" onsubmit={create}>
+        <b>'{branch}' 갈래로 검토 요청 만들기</b>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input bind:value={title} maxlength="120" placeholder="제목" aria-label="검토 요청 제목" autofocus disabled={!!working} />
+        <textarea bind:value={body} maxlength="4000" rows="3" placeholder="무엇을 왜 바꿨는지 (비워도 돼요)" aria-label="검토 요청 설명" disabled={!!working}></textarea>
+        <div class="macts">
+          <button class="btn primary" type="submit" disabled={!!working || !title.trim()}>{working === "create" ? "만드는 중" : "만들기"}</button>
+          <button class="btn" type="button" onclick={() => (making = false)}>취소</button>
+        </div>
+      </form>
+    {:else}
+      <button class="btn newpr" type="button" onclick={openForm}><Icon name="plus" size={13} />'{branch}' 갈래로 검토 요청 만들기</button>
+    {/if}
+  {/if}
+  {#if !sorted.length}
   <div class="empty">
     <b>아직 검토 요청이 없어요</b>
-    <p>바꾼 내용을 합치기 전에 다른 사람에게 확인받는 요청이에요. GitHub 에서 만들면 여기에 보여요.</p>
+    <p>바꾼 내용을 합치기 전에 다른 사람에게 확인받는 요청이에요. 시도 갈래를 GitHub 에 올린 뒤 위 단추로 만들 수 있어요.</p>
   </div>
-{:else}
+  {:else}
   <ul class="list">
     {#each sorted as p (p.number)}
       <li>
@@ -89,9 +191,28 @@
           <span class="flow" title="{p.head} 갈래를 {p.base} 에 합치려는 요청"><code>{p.head}</code><Icon name="up" size={11} /><code>{p.base}</code></span>
           {#if branch !== null && p.head === branch}<span class="here">지금 갈래의 요청</span>{/if}
         </button>
+        {#if p.state === "OPEN"}
+          {@const c = checks[p.number]}
+          <div class="ops">
+            {#if c && c !== "error"}
+              <span class="light {c.state}" title={c.items.map((i) => `${i.name}: ${i.bucket}`).join("\n")}><span class="lamp"></span>{LIGHT[c.state]}</span>
+            {:else if c === "error"}
+              <span class="light none"><span class="lamp"></span>검사 결과를 못 읽음</span>
+            {:else}
+              <span class="light none"><span class="lamp"></span>검사 확인 중</span>
+            {/if}
+            {#if c && c !== "error" && c.state === "fail" && p.head === branch}
+              <button class="link" type="button" onclick={() => askFix(p)}>AI 에게 고쳐 달라고 하기</button>
+            {/if}
+            {#if !p.draft}
+              <button class="link merge" type="button" disabled={!!working} onclick={() => merge(p)}>{working === "merge" + p.number ? "합치는 중" : "합치기"}</button>
+            {/if}
+          </div>
+        {/if}
       </li>
     {/each}
   </ul>
+  {/if}
 {/if}
 
 <style>
@@ -121,5 +242,24 @@
   .cmd code { color: var(--text-1); }
   details summary { cursor: pointer; color: var(--text-3); font-size: var(--fs-tiny); }
   .raw { font-size: var(--fs-tiny); color: var(--text-3); margin-top: 4px; }
+  /* 이슈 154: 만들기·신호등·합치기 */
+  .note { margin: 4px 4px 10px; color: var(--text-3); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
+  .btn { border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-1); border-radius: var(--r-md); padding: 5px 10px; cursor: pointer; font: inherit; font-size: var(--fs-small); display: inline-flex; align-items: center; gap: 4px; }
+  .btn:hover:not(:disabled) { background: var(--surface-hover); }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--text-on-primary); }
+  .btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .btn:disabled, .link:disabled { opacity: .55; cursor: default; }
+  .newpr { margin: 0 4px 10px; max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .make { display: flex; flex-direction: column; gap: 6px; margin: 0 4px 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+  .make b { font-size: var(--fs-small); overflow-wrap: anywhere; }
+  .make input, .make textarea { border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 5px 8px; background: var(--bg); color: var(--text-1); font: inherit; font-size: var(--fs-small); resize: vertical; }
+  .macts { display: flex; gap: 6px; }
+  .ops { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 8px 8px; }
+  .light { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-tiny); color: var(--text-3); }
+  .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+  .light.pass { color: var(--success-text); } .light.pass .lamp { background: var(--success-text); }
+  .light.fail { color: var(--danger-text); } .light.fail .lamp { background: var(--danger-text); }
+  .light.pending .lamp { background: var(--accent-text); }
+  .merge { margin-left: auto; }
   .link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--accent-text); cursor: pointer; font-size: var(--fs-small); padding: 0; }
 </style>

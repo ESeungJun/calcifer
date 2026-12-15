@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::engine::executable;
 
 pub mod save;
+pub mod sync;
 
 /// 저장 기록을 읽을 수 있는지.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -73,6 +74,8 @@ pub struct Summary {
     pub web: Option<String>,
     /// 이 폴더의 갈래들(지금 갈래 포함, 이슈 153 시도 갈래)
     pub branches: Vec<Branch>,
+    /// 올리고 받을 원격 이름(지금 갈래의 원격, 없으면 origin). 원격이 없으면 None(이슈 154)
+    pub remote: Option<String>,
 }
 
 /// 갈래 하나.
@@ -96,6 +99,7 @@ impl Summary {
             commits: vec![],
             web: None,
             branches: vec![],
+            remote: None,
         }
     }
 }
@@ -138,11 +142,23 @@ const RISKY_KEYS: &[&str] = &[
     "pager.",
     "sequence.editor",
     "uploadpack.",
+    // 폴더가 정한 프록시·인증서로 GitHub 로그인 정보가 새 나갈 수 있다(보안 리뷰, 이슈 154). 흔한 몇 개만 넘긴다(SAFE_HTTP)
+    "http.",
+    // git-lfs 가 폴더 설정의 프로그램을 실행할 수 있다(보안 리뷰)
+    "lfs.",
     "remote.",
     "protocol.",
     "url.",
     // extensions 는 저장소 형식만 뜻하는 두 개만 넘긴다. partialClone 은 읽기 중에 원격에서 받아 오게 한다(보안 리뷰 2회차)
     "extensions.",
+];
+
+/// http 중 연결 방식만 바꾸고 주소·인증서·프록시는 건드리지 않는 것
+const SAFE_HTTP: &[&str] = &[
+    "http.postbuffer",
+    "http.lowspeedlimit",
+    "http.lowspeedtime",
+    "http.version",
 ];
 
 /// extensions 중 저장소 형식만 뜻해 아무것도 실행하거나 받아 오지 않는 것
@@ -156,7 +172,6 @@ const SAFE_REMOTE_FIELDS: &[&str] = &[
     ".gh-resolved",
     ".tagopt",
     ".prune",
-    ".mirror",
 ];
 
 /// 이 앱 밖(사용자 환경)에서 물려받으면 엉뚱한 저장소·설정을 읽게 하는 변수. git·gh 를 부를 때 지운다
@@ -172,6 +187,10 @@ const INHERITED_GIT_ENV: &[&str] = &[
     "GIT_SSH",
     "GIT_EXTERNAL_DIFF",
     "GIT_ATTR_SOURCE",
+    // 쓰기가 생겨서 엉뚱한 저장소에 쓰게 하는 것도 지운다(보안 리뷰)
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+    "GIT_ALLOW_PROTOCOL",
 ];
 
 /// 저장소 폴더가 넣을 수 있는 설정(local·worktree 범위. system·global·unknown(개발 도구 기본값)·command(이 앱의 -c)는 사용자 기기 것)에 명령을 실행할 수 있는 항목이 있는지.
@@ -191,7 +210,23 @@ fn risky_config(exe: &Path, folder: &Path) -> bool {
     ) else {
         return true;
     };
-    risky_listing(&list)
+    if risky_listing(&list) {
+        return true;
+    }
+    // gh 가 남기는 remote.*.gh-resolved 는 'base' 일 때만 넘긴다. 주인/이름이면 gh 가 다른 저장소를 대상으로 돈다(보안 리뷰)
+    let gh = git_text(
+        exe,
+        folder,
+        &[
+            "config",
+            "--local",
+            "--get-regexp",
+            r"^remote\..*\.gh-resolved$",
+        ],
+    )
+    .unwrap_or_default();
+    gh.lines()
+        .any(|l| l.split_whitespace().nth(1) != Some("base"))
 }
 
 /// `scope<TAB>name` 줄 목록에서 저장소 쪽 설정만 본다.
@@ -206,7 +241,7 @@ fn risky_key(k: &str) -> bool {
     if k.starts_with("remote.") {
         return !SAFE_REMOTE_FIELDS.iter().any(|f| k.ends_with(f));
     }
-    if SAFE_EXTENSIONS.contains(&k) {
+    if SAFE_EXTENSIONS.contains(&k) || SAFE_HTTP.contains(&k) {
         return false;
     }
     RISKY_KEYS.iter().any(|r| k.starts_with(r))
@@ -225,8 +260,41 @@ fn git(exe: &Path, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
 
 /// git 한 번. write 면 훅·서명·자동 정리를 끈다(명령줄 -c 가 폴더 설정보다 앞선다).
 fn run_git(exe: &Path, folder: &Path, args: &[&str], write: bool) -> Option<Vec<u8>> {
+    let mode = if write { Mode::Write } else { Mode::Read };
+    run_git_mode(exe, folder, args, mode).ok()
+}
+
+/// git 을 부르는 방식. Net 은 쓰기에 더해 원격과 주고받는다(올리기·받기, 이슈 154)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Read,
+    Write,
+    Net,
+}
+
+/// 원격과 주고받는 일은 큰 저장소에서 오래 걸린다
+const NET_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// git 한 번. 실패하면 오류 글(끝 600자)을 돌려준다. 시간을 넘기면 "timeout".
+fn run_git_mode(exe: &Path, folder: &Path, args: &[&str], mode: Mode) -> Result<Vec<u8>, String> {
     let mut cmd = Command::new(exe);
-    if write {
+    // 물려받은 git 환경 변수를 먼저 지운다. 아래에서 정하는 값(GIT_ALLOW_PROTOCOL)이 지워지지 않게 순서를 지킨다
+    for k in INHERITED_GIT_ENV {
+        cmd.env_remove(k);
+    }
+    if mode == Mode::Net {
+        // https·ssh 만 쓴다. ext:: 는 명령을 실행하고, 이 컴퓨터의 다른 폴더(file)는 그 폴더 훅이 돈다.
+        // 환경 변수가 모든 범위의 설정(전역 protocol.file.allow 포함)을 이긴다(보안 리뷰)
+        cmd.env(
+            "GIT_ALLOW_PROTOCOL",
+            if cfg!(test) {
+                "https:ssh:file"
+            } else {
+                "https:ssh"
+            },
+        );
+    }
+    if mode != Mode::Read {
         let hooks = format!("core.hooksPath={NO_HOOKS}");
         for c in [
             hooks.as_str(),
@@ -239,12 +307,12 @@ fn run_git(exe: &Path, folder: &Path, args: &[&str], write: bool) -> Option<Vec<
             "submodule.recurse=false",
             "fetch.recurseSubmodules=false",
             "push.recurseSubmodules=no",
+            // .git 안을 가리키는 별칭 경로(GIT~1 등)가 든 기록을 펼치지 않는다(보안 리뷰)
+            "core.protectNTFS=true",
+            "core.protectHFS=true",
         ] {
             cmd.args(["-c", c]);
         }
-    }
-    for k in INHERITED_GIT_ENV {
-        cmd.env_remove(k);
     }
     let mut out = cmd
         .args([
@@ -271,32 +339,55 @@ fn run_git(exe: &Path, folder: &Path, args: &[&str], write: bool) -> Option<Vec<
         .env("GIT_NO_LAZY_FETCH", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
-        .ok()?;
+        .map_err(|e| e.to_string())?;
     // 아주 큰 폴더에서 git 이 오래 걸려도 패널이 멈추지 않게 시간 제한을 둔다
-    let mut stdout = out.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut buf = vec![];
-        std::io::Read::read_to_end(&mut stdout, &mut buf).map(|_| buf)
-    });
+    let read_all = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buf = vec![];
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_end(&mut buf);
+            }
+            buf
+        })
+    };
+    let out_reader = read_all(out.stdout.take().map(|p| Box::new(p) as _));
+    let err_reader = read_all(out.stderr.take().map(|p| Box::new(p) as _));
     let mut child = out;
+    let limit = match mode {
+        Mode::Read => GIT_TIMEOUT,
+        Mode::Write => WRITE_TIMEOUT,
+        Mode::Net => NET_TIMEOUT,
+    };
     let start = std::time::Instant::now();
     let status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break st,
-            Ok(None) if start.elapsed() < if write { WRITE_TIMEOUT } else { GIT_TIMEOUT } => {
-                std::thread::sleep(Duration::from_millis(15))
-            }
+            Ok(None) if start.elapsed() < limit => std::thread::sleep(Duration::from_millis(15)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return None;
+                return Err("timeout".into());
             }
         }
     };
-    let buf = reader.join().ok()?.ok()?;
-    status.success().then_some(buf)
+    let buf = out_reader.join().unwrap_or_default();
+    let err = err_reader.join().unwrap_or_default();
+    if status.success() {
+        return Ok(buf);
+    }
+    let err = String::from_utf8_lossy(&err);
+    let tail: String = err
+        .trim()
+        .chars()
+        .rev()
+        .take(600)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    Err(tail)
 }
 
 fn git_text(exe: &Path, folder: &Path, args: &[&str]) -> Option<String> {
@@ -330,7 +421,13 @@ pub fn summary(folder: &Path) -> Summary {
     )
     .map(|b| parse_status(&b))
     .unwrap_or_default();
-    s.web = git_text(&exe, folder, &["remote", "get-url", "origin"]).and_then(|u| github_web(&u));
+    s.remote = sync::remote_name(&exe, folder, s.branch.as_deref());
+    // 화면 주소도 실제로 올리고 받는 원격 기준으로(보안 리뷰)
+    s.web = s
+        .remote
+        .as_deref()
+        .and_then(|r| git_text(&exe, folder, &["remote", "get-url", "--", r]))
+        .and_then(|u| github_web(&u));
     if git_text(&exe, folder, &["rev-parse", "-q", "--verify", "HEAD"]).is_none() {
         s.state = GitState::Empty;
         return s;
@@ -508,15 +605,30 @@ fn parse_log(text: &str, has_upstream: bool, unpushed: &[String]) -> Vec<Commit>
 }
 
 /// 원격 주소가 GitHub 이면 웹 주소로. 주소에 든 아이디·토큰은 버린다.
-fn github_web(url: &str) -> Option<String> {
+pub(super) fn github_web(url: &str) -> Option<String> {
     let rest = url
         .strip_prefix("git@github.com:")
         .or_else(|| url.strip_prefix("ssh://git@github.com/"))
         .or_else(|| {
+            // 호스트 칸(첫 '/' 앞)에서만 로그인 정보를 떼고, 호스트는 github.com 이어야 한다.
+            // 경로에 '@' 를 넣어 다른 서버를 GitHub 처럼 보이게 하는 주소를 막는다(자동 보안 검사)
+            // 호스트 칸은 '/'·'?'·'#'·'\\' 중 처음 나온 곳에서 끝난다(git·curl 과 같게). 그 글자가 '/' 가 아니면 거절한다
             let u = url.strip_prefix("https://")?;
-            let u = u.rsplit_once('@').map(|(_, h)| h).unwrap_or(u);
-            u.strip_prefix("github.com/")
+            let end = u.find(['/', '?', '#', '\\'])?;
+            if !u[end..].starts_with('/') {
+                return None;
+            }
+            let (host, path) = (&u[..end], &u[end + 1..]);
+            if host.chars().any(char::is_whitespace) {
+                return None;
+            }
+            let host = host.rsplit_once('@').map(|(_, h)| h).unwrap_or(host);
+            (host.eq_ignore_ascii_case("github.com") || host.eq_ignore_ascii_case("www.github.com"))
+                .then_some(path)
         })?;
+    if rest.contains(['@', '?', '#', '\\']) {
+        return None;
+    }
     let rest = rest.trim_end_matches('/').trim_end_matches(".git");
     let (owner, name) = rest.split_once('/')?;
     let ok = |s: &str| {
@@ -626,6 +738,8 @@ pub struct Pr {
     pub head: String,
     #[serde(rename(deserialize = "baseRefName"))]
     pub base: String,
+    /// 요청 갈래의 맨 끝 기록. 합칠 때 이 기록일 때만 합친다(검사를 본 뒤 새 기록이 올라오면 막음, 이슈 154)
+    pub head_oid: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -652,6 +766,8 @@ struct RawPr {
     head: String,
     #[serde(rename = "baseRefName", default)]
     base: String,
+    #[serde(rename = "headRefOid", default)]
+    head_oid: String,
 }
 
 #[derive(Deserialize)]
@@ -675,6 +791,7 @@ fn parse_prs(json: &str) -> Result<Vec<Pr>, String> {
             url: p.url,
             head: p.head,
             base: p.base,
+            head_oid: p.head_oid,
         })
         .collect())
 }
@@ -719,7 +836,7 @@ pub async fn prs(folder: &Path) -> Prs {
     if risky {
         return fail(PrState::Unsafe, Some(UNSAFE.into()));
     }
-    let mut cmd = tokio::process::Command::new(&exe);
+    let mut cmd = gh_cmd(&exe, folder);
     cmd.args([
         "pr",
         "list",
@@ -728,28 +845,8 @@ pub async fn prs(folder: &Path) -> Prs {
         "--limit",
         "20",
         "--json",
-        "number,title,state,isDraft,author,updatedAt,url,headRefName,baseRefName",
-    ])
-    .current_dir(folder)
-    .env("GH_PROMPT_DISABLED", "1")
-    .env("GH_NO_UPDATE_NOTIFIER", "1")
-    .env("NO_COLOR", "1")
-    .env("GIT_TERMINAL_PROMPT", "0")
-    .env("GIT_OPTIONAL_LOCKS", "0")
-    .env("GIT_NO_LAZY_FETCH", "1")
-    .stdin(Stdio::null())
-    .kill_on_drop(true);
-    for k in INHERITED_GIT_ENV {
-        cmd.env_remove(k);
-    }
-    if let Some(g) = git_exe().and_then(|g| g.parent().map(Path::to_path_buf)) {
-        // Finder 로 연 앱에서도 gh 가 git 을 찾게
-        let mut dirs = vec![g];
-        if let Some(p) = std::env::var_os("PATH") {
-            dirs.extend(std::env::split_paths(&p));
-        }
-        cmd.env("PATH", std::env::join_paths(dirs).unwrap_or_default());
-    }
+        "number,title,state,isDraft,author,updatedAt,url,headRefName,baseRefName,headRefOid",
+    ]);
     let out = match tokio::time::timeout(Duration::from_secs(15), cmd.output()).await {
         Err(_) => return fail(PrState::Timeout, None),
         Ok(Err(e)) => return fail(PrState::Error, Some(e.to_string())),
@@ -767,6 +864,32 @@ pub async fn prs(folder: &Path) -> Prs {
         },
         Err(e) => fail(PrState::Error, Some(e)),
     }
+}
+
+/// gh 를 부를 준비: 묻지 않게, 이 앱 밖 git 변수는 지우고, Finder 로 연 앱에서도 git 을 찾게.
+fn gh_cmd(exe: &Path, folder: &Path) -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new(exe);
+    cmd.current_dir(folder)
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GH_NO_UPDATE_NOTIFIER", "1")
+        .env("NO_COLOR", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    for k in INHERITED_GIT_ENV {
+        cmd.env_remove(k);
+    }
+    if let Some(g) = git_exe().and_then(|g| g.parent().map(Path::to_path_buf)) {
+        // Finder 로 연 앱에서도 gh 가 git 을 찾게
+        let mut dirs = vec![g];
+        if let Some(p) = std::env::var_os("PATH") {
+            dirs.extend(std::env::split_paths(&p));
+        }
+        cmd.env("PATH", std::env::join_paths(dirs).unwrap_or_default());
+    }
+    cmd
 }
 
 #[cfg(test)]
@@ -993,6 +1116,29 @@ mod tests {
         assert_eq!(github_web("https://gitlab.com/a/b"), None);
         assert_eq!(github_web("https://github.com/a/b/c"), None);
         assert_eq!(github_web("https://github.com/a/<x>"), None);
+        // 경로에 '@' 를 넣어 다른 서버를 GitHub 처럼 보이게 하는 주소
+        assert_eq!(github_web("https://evil.example/x@github.com/a/b"), None);
+        assert_eq!(github_web("https://github.com.evil.example/a/b"), None);
+        assert_eq!(github_web("https://github.com/a/b?x=@evil"), None);
+        assert_eq!(github_web("https://evil.example?@github.com/a/b"), None);
+        assert_eq!(github_web("https://evil.example#@github.com/a/b"), None);
+        assert_eq!(github_web("https://evil.example\\@github.com/a/b"), None);
+    }
+
+    /// 원격 방식 제한(GIT_ALLOW_PROTOCOL)이 물려받은 환경 변수 지우기에 지워지지 않는다.
+    /// 지워지면 명령줄·전역 설정의 protocol.*.allow 가 다시 통한다(보안 리뷰 2회차).
+    #[test]
+    fn net_mode_keeps_protocol_limit() {
+        let Some(exe) = git_exe() else { return };
+        let dir = std::env::current_dir().unwrap();
+        let err = run_git_mode(
+            &exe,
+            &dir,
+            &["-c", "protocol.ext.allow=always", "ls-remote", "ext::true"],
+            Mode::Net,
+        )
+        .unwrap_err();
+        assert!(err.contains("not allowed"), "{err}");
     }
 
     #[test]

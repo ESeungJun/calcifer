@@ -612,13 +612,21 @@ pub(super) fn github_web(url: &str) -> Option<String> {
         .or_else(|| {
             // 호스트 칸(첫 '/' 앞)에서만 로그인 정보를 떼고, 호스트는 github.com 이어야 한다.
             // 경로에 '@' 를 넣어 다른 서버를 GitHub 처럼 보이게 하는 주소를 막는다(자동 보안 검사)
+            // 호스트 칸은 '/'·'?'·'#'·'\\' 중 처음 나온 곳에서 끝난다(git·curl 과 같게). 그 글자가 '/' 가 아니면 거절한다
             let u = url.strip_prefix("https://")?;
-            let (host, path) = u.split_once('/')?;
+            let end = u.find(['/', '?', '#', '\\'])?;
+            if !u[end..].starts_with('/') {
+                return None;
+            }
+            let (host, path) = (&u[..end], &u[end + 1..]);
+            if host.chars().any(char::is_whitespace) {
+                return None;
+            }
             let host = host.rsplit_once('@').map(|(_, h)| h).unwrap_or(host);
             (host.eq_ignore_ascii_case("github.com") || host.eq_ignore_ascii_case("www.github.com"))
                 .then_some(path)
         })?;
-    if rest.contains('@') || rest.contains('?') || rest.contains('#') {
+    if rest.contains(['@', '?', '#', '\\']) {
         return None;
     }
     let rest = rest.trim_end_matches('/').trim_end_matches(".git");
@@ -1112,6 +1120,9 @@ mod tests {
         assert_eq!(github_web("https://evil.example/x@github.com/a/b"), None);
         assert_eq!(github_web("https://github.com.evil.example/a/b"), None);
         assert_eq!(github_web("https://github.com/a/b?x=@evil"), None);
+        assert_eq!(github_web("https://evil.example?@github.com/a/b"), None);
+        assert_eq!(github_web("https://evil.example#@github.com/a/b"), None);
+        assert_eq!(github_web("https://evil.example\\@github.com/a/b"), None);
     }
 
     /// 원격 방식 제한(GIT_ALLOW_PROTOCOL)이 물려받은 환경 변수 지우기에 지워지지 않는다.

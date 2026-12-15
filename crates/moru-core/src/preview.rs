@@ -62,7 +62,9 @@ impl Previews {
         if !real.starts_with(&folder) {
             return Err("이 대화 폴더 안의 파일만 미리 볼 수 있어요.".into());
         }
-        let root = site_root(&folder, &real);
+        let root = site_root(&folder, &real).ok_or(
+            "홈 폴더나 디스크 맨 위에 바로 있는 파일은 미리 볼 수 없어요. 파일을 폴더 하나에 넣어 주세요.",
+        )?;
         let secrets = crate::engine::secret_paths();
         if blocked(&real, &secrets) {
             return Err("이 파일은 미리 볼 수 없어요.".into());
@@ -98,14 +100,21 @@ impl Previews {
     }
 }
 
-/// 내줄 폴더의 맨 위. 대화 폴더가 홈이나 디스크 맨 위처럼 넓으면 그 파일이 든 폴더로 좁힌다.
-fn site_root(folder: &Path, file: &Path) -> PathBuf {
+/// 내줄 폴더의 맨 위. 대화 폴더가 홈·홈의 위쪽·디스크 맨 위처럼 넓으면 그 파일이 든 폴더로 좁힌다.
+/// 좁혀도 그런 넓은 폴더면(홈 바로 아래 파일 등) None: 홈 전체를 내주지 않는다(#193).
+fn site_root(folder: &Path, file: &Path) -> Option<PathBuf> {
     let home = std::env::home_dir().and_then(|h| h.canonicalize().ok());
-    let wide = folder.parent().is_none() || home.as_deref() == Some(folder);
-    match file.parent() {
-        Some(dir) if wide => dir.to_path_buf(),
-        _ => folder.to_path_buf(),
-    }
+    let root = if too_wide(folder, home.as_deref()) {
+        file.parent()?.to_path_buf()
+    } else {
+        folder.to_path_buf()
+    };
+    (!too_wide(&root, home.as_deref())).then_some(root)
+}
+
+/// 디스크 맨 위이거나, 홈 자체이거나 홈을 품은 폴더(/Users 등).
+fn too_wide(dir: &Path, home: Option<&Path>) -> bool {
+    dir.parent().is_none() || home.is_some_and(|h| h.starts_with(dir))
 }
 
 /// 명령이 못 읽는 곳(비밀 폴더·Calcifer 데이터) 안이면 막는다.
@@ -671,11 +680,28 @@ mod tests {
         let d = dir("wide");
         std::fs::create_dir_all(d.join("site")).unwrap();
         let page = d.join("site/index.html");
-        assert_eq!(site_root(&d, &page), d, "보통 폴더는 그대로");
-        assert_eq!(site_root(Path::new("/"), &page), d.join("site"));
+        assert_eq!(site_root(&d, &page), Some(d.clone()), "보통 폴더는 그대로");
+        assert_eq!(site_root(Path::new("/"), &page), Some(d.join("site")));
         if let Some(home) = std::env::home_dir().and_then(|h| h.canonicalize().ok()) {
             let inner = home.join("x/index.html");
-            assert_eq!(site_root(&home, &inner), home.join("x"));
+            assert_eq!(site_root(&home, &inner), Some(home.join("x")));
+            if let Some(up) = home.parent() {
+                // 홈을 품은 폴더(/Users)도 넓은 폴더로 보고 좁힌다
+                assert_eq!(site_root(up, &inner), Some(home.join("x")));
+            }
+        }
+    }
+
+    #[test]
+    fn never_serves_home_or_disk_top() {
+        // #193: 홈·디스크 맨 위·홈을 품은 폴더 바로 아래 파일은 좁혀도 넓어서 거절
+        assert_eq!(site_root(Path::new("/"), Path::new("/index.html")), None);
+        if let Some(home) = std::env::home_dir().and_then(|h| h.canonicalize().ok()) {
+            assert_eq!(site_root(&home, &home.join("index.html")), None);
+            if let Some(up) = home.parent() {
+                assert_eq!(site_root(up, &up.join("index.html")), None);
+                assert_eq!(site_root(up, &home.join("index.html")), None);
+            }
         }
     }
 

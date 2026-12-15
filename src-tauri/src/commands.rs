@@ -699,6 +699,24 @@ pub fn open_file(
         .map_err(|e| format!("열지 못했어요: {e}"))
 }
 
+/// 오른쪽 패널 안 보기(#204). path 는 대화 폴더 기준 상대 경로. 폴더 밖이면 오류.
+/// 오피스 글 뽑기·사진 읽기가 창을 멈추지 않게 따로 돈다.
+#[tauri::command]
+pub async fn file_peek(
+    core: State<'_, Core>,
+    id: String,
+    path: String,
+) -> Result<files::Peek, String> {
+    let folder = folder_of(&core, &id)?;
+    if Path::new(&path).is_absolute() {
+        return Err("이 대화 폴더 밖의 파일은 열 수 없어요.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || files::peek(&folder.join(&path), &folder))
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "이 대화 폴더 밖의 파일은 열 수 없어요.".into())
+}
+
 /// Finder(탐색기)에서 보기. path 가 없으면 대화 폴더.
 #[tauri::command]
 pub fn reveal(

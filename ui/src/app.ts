@@ -177,6 +177,14 @@ export type ExtItem = {
   kind: "스킬" | "에이전트"; name: string; description: string; path: string; scope: "모든 폴더" | "이 폴더";
   on: boolean; problems: string[]; linked: boolean;
 };
+/** 오른쪽 패널 안 파일 보기(이슈 204, Rust files::Peek) */
+export type Peek =
+  | { kind: "text"; text: string; html: string | null; cut: boolean }
+  | { kind: "table"; rows: string[][]; cut: boolean }
+  | { kind: "image"; url: string }
+  | { kind: "office"; text: string }
+  | { kind: "page" }
+  | { kind: "other"; reason: string };
 export type Candidate = { rel: string; size: number; secret: boolean; why: "name" | "content" | null };
 export type Candidates = { files: Candidate[]; cut: boolean; partial: boolean };
 /** 이 폴더 지침(이슈 137) */
@@ -249,6 +257,7 @@ export const api = {
   gitPrMerge: (id: string, number: number, head: string) => invoke<string>("git_pr_merge", { id, number, head }),
   image: (id: string, path: string) => invoke<string | null>("image", { id, path }),
   openFile: (id: string, path: string, sure = false) => invoke<void>("open_file", { id, path, sure }),
+  filePeek: (id: string, path: string) => invoke<Peek>("file_peek", { id, path }),
   /** 미리보기 창을 연다. 실행해서 보는 웹앱 폴더면 알림 글을 돌려준다 */
   pagePreview: (id: string, path: string) => invoke<string | null>("page_preview", { id, path }),
   reveal: (id: string, path: string | null = null) => invoke<void>("reveal", { id, path }),

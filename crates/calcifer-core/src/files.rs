@@ -2,6 +2,7 @@
 //!
 //! - 사진은 웹뷰가 디스크를 직접 읽지 않게 data: 주소로 넘긴다(CSP img-src 'self' data:).
 //! - 넘겨도 되는 파일은 그 대화 폴더나 첨부 보관 폴더 안의 것뿐이다(링크를 따라 밖으로 나가지 않게 정규화).
+//! - 패널 안 보기(`peek`, #204)는 대화 폴더 안 파일을 종류별로 앞부분만 읽는다.
 
 use base64::Engine;
 use serde::Serialize;
@@ -149,9 +150,327 @@ pub fn data_url(path: &Path, roots: &[PathBuf]) -> Option<String> {
     ))
 }
 
+/// 패널 안 보기(#204)에서 글로 읽을 앞부분 크기
+const PEEK_TEXT: u64 = 200 * 1024;
+/// 표로 보일 줄·칸 수
+const PEEK_ROWS: usize = 500;
+const PEEK_COLS: usize = 50;
+/// 미리보기 창(#141)으로 넘기는 형식(앱 창 CSP 는 frame·object 를 막는다)
+const PAGE: &[&str] = &["html", "htm", "xhtml", "pdf"];
+
+/// 오른쪽 패널에서 파일 하나를 보는 자료(#204). 화면은 `kind` 로 나눠 그린다.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Peek {
+    /// 글. 마크다운이면 답과 같은 변환기로 만든 `html` 도 준다. `cut` 이면 앞부분만
+    Text {
+        text: String,
+        html: Option<String>,
+        cut: bool,
+    },
+    /// CSV·TSV 의 앞 줄들(첫 줄이 머리)
+    Table { rows: Vec<Vec<String>>, cut: bool },
+    /// 사진 data: 주소
+    Image { url: String },
+    /// 엑셀·워드·PPT 에서 뽑은 글(첨부 읽기와 같은 추출)
+    Office { text: String },
+    /// 웹페이지·PDF: 미리보기 창으로 연다
+    Page,
+    /// 여기서 보여 주지 않는 파일. 이유를 쉬운 말로
+    Other { reason: String },
+}
+
+fn other(reason: &str) -> Peek {
+    Peek::Other {
+        reason: reason.to_string(),
+    }
+}
+
+/// `path`(대화 폴더 `root` 안)를 패널에서 볼 자료로. 폴더 밖이면 None.
+/// 숨김 이름이 든 경로와 비밀값이 들었을 법한 이름은 내용을 읽지 않는다.
+pub fn peek(path: &Path, root: &Path) -> Option<Peek> {
+    let under = path.strip_prefix(root).is_ok_and(|r| {
+        r.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    });
+    if under && std::fs::symlink_metadata(path).is_err() {
+        return Some(other(
+            "파일을 찾지 못했어요. 지워졌거나 이름이 바뀌었을 수 있어요.",
+        ));
+    }
+    if !inside(path, &[root.to_path_buf()]) {
+        return None;
+    }
+    let real = std::fs::canonicalize(path).ok()?;
+    let base = std::fs::canonicalize(root).ok()?;
+    let rel = real.strip_prefix(&base).ok()?;
+    let rel_s = rel.to_string_lossy().replace('\\', "/");
+    if rel
+        .components()
+        .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
+    {
+        return Some(other("숨김 파일은 여기서 보여 주지 않아요."));
+    }
+    if crate::share::secret(&rel_s) {
+        return Some(other(
+            "비밀값이 들었을 수 있는 파일이라 여기서 보여 주지 않아요. 꼭 봐야 하면 '앱에서 열기'를 눌러 주세요.",
+        ));
+    }
+    let meta = std::fs::metadata(&real).ok()?;
+    if !meta.is_file() {
+        return Some(other("파일이 아니에요."));
+    }
+    let e = ext(&real);
+    if PAGE.contains(&e.as_str()) {
+        return Some(Peek::Page);
+    }
+    if is_image(&real) {
+        return Some(match data_url(&real, &[base]) {
+            Some(url) => Peek::Image { url },
+            None => other("사진이 커서(8MB 넘음) 여기서 보여 주지 않아요."),
+        });
+    }
+    if matches!(e.as_str(), "docx" | "xlsx" | "pptx") {
+        return Some(match crate::office::extract(&real) {
+            Some(text) => Peek::Office { text },
+            None => other("이 문서에서 글을 읽지 못했어요."),
+        });
+    }
+    let (text, cut) = match read_text(&real, meta.len()) {
+        Some(t) => t,
+        None => return Some(other("글로 된 파일이 아니라 여기서 보여 주지 않아요.")),
+    };
+    Some(match e.as_str() {
+        "csv" | "tsv" => {
+            let (rows, more) = table(&text, if e == "tsv" { b'\t' } else { b',' });
+            Peek::Table {
+                rows,
+                cut: cut || more,
+            }
+        }
+        _ => Peek::Text {
+            html: matches!(e.as_str(), "md" | "markdown").then(|| crate::markdown::render(&text)),
+            text,
+            cut,
+        },
+    })
+}
+
+/// 앞부분을 글로 읽는다. 0 바이트가 있으면(그림·압축 등) None. 끝에서 잘린 글자는 버린다.
+fn read_text(path: &Path, size: u64) -> Option<(String, bool)> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(PEEK_TEXT)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.contains(&0) {
+        return None;
+    }
+    let text: String = bytes.utf8_chunks().map(|c| c.valid()).collect();
+    Some((text, size > PEEK_TEXT))
+}
+
+/// 따옴표("")를 아는 간단한 CSV 읽기. (줄들, 더 있는지)
+fn table(text: &str, sep: u8) -> (Vec<Vec<String>>, bool) {
+    let sep = sep as char;
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut cell = String::new();
+    let mut quoted = false;
+    let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
+    while let Some(c) = chars.next() {
+        if quoted {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    cell.push('"');
+                    chars.next();
+                } else {
+                    quoted = false;
+                }
+            } else {
+                cell.push(c);
+            }
+        } else if c == '"' && cell.is_empty() {
+            quoted = true;
+        } else if c == sep {
+            if row.len() < PEEK_COLS {
+                row.push(std::mem::take(&mut cell));
+            } else {
+                cell.clear();
+            }
+        } else if c == '\n' || c == '\r' {
+            if c == '\r' && chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            if row.len() < PEEK_COLS {
+                row.push(std::mem::take(&mut cell));
+            }
+            cell.clear();
+            rows.push(std::mem::take(&mut row));
+            if rows.len() >= PEEK_ROWS {
+                return (rows, chars.next().is_some());
+            }
+        } else {
+            cell.push(c);
+        }
+    }
+    if !cell.is_empty() || !row.is_empty() {
+        if row.len() < PEEK_COLS {
+            row.push(cell);
+        }
+        rows.push(row);
+    }
+    (rows, false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn peek_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("calcifer-peek-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn peek_shows_each_kind() {
+        let d = peek_dir("kinds");
+        std::fs::write(d.join("메뉴.md"), "# 메뉴\n- 라떼").unwrap();
+        std::fs::write(d.join("a.txt"), "안녕").unwrap();
+        std::fs::write(
+            d.join("가격.csv"),
+            "이름,가격\n\"라떼, 큰 것\",\"5,000\"\r\n\"말\"\"차\",3000",
+        )
+        .unwrap();
+        std::fs::write(d.join("표.tsv"), "a\tb\n1\t2\n").unwrap();
+        std::fs::write(d.join("index.html"), "<p>").unwrap();
+        std::fs::write(d.join("문서.pdf"), "%PDF").unwrap();
+        std::fs::write(d.join("그림.png"), [0x89, b'P', b'N', b'G', 0]).unwrap();
+        std::fs::write(d.join("묶음.zip"), [b'P', b'K', 0, 0]).unwrap();
+        assert_eq!(
+            peek(&d.join("메뉴.md"), &d),
+            Some(Peek::Text {
+                text: "# 메뉴\n- 라떼".into(),
+                html: Some(crate::markdown::render("# 메뉴\n- 라떼")),
+                cut: false
+            })
+        );
+        assert!(matches!(
+            peek(&d.join("a.txt"), &d),
+            Some(Peek::Text { html: None, .. })
+        ));
+        assert_eq!(
+            peek(&d.join("가격.csv"), &d),
+            Some(Peek::Table {
+                rows: vec![
+                    vec!["이름".into(), "가격".into()],
+                    vec!["라떼, 큰 것".into(), "5,000".into()],
+                    vec!["말\"차".into(), "3000".into()],
+                ],
+                cut: false,
+            })
+        );
+        assert_eq!(
+            peek(&d.join("표.tsv"), &d),
+            Some(Peek::Table {
+                rows: vec![vec!["a".into(), "b".into()], vec!["1".into(), "2".into()]],
+                cut: false
+            })
+        );
+        assert_eq!(peek(&d.join("index.html"), &d), Some(Peek::Page));
+        assert_eq!(peek(&d.join("문서.pdf"), &d), Some(Peek::Page));
+        assert!(
+            matches!(peek(&d.join("그림.png"), &d), Some(Peek::Image { url }) if url.starts_with("data:image/png;base64,"))
+        );
+        assert!(
+            matches!(peek(&d.join("묶음.zip"), &d), Some(Peek::Other { .. })),
+            "글이 아닌 파일"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn peek_refuses_outside_hidden_and_secret() {
+        let d = peek_dir("guard");
+        let out = peek_dir("guard-out");
+        std::fs::write(out.join("바깥.txt"), "밖").unwrap();
+        std::fs::create_dir_all(d.join(".git")).unwrap();
+        std::fs::write(d.join(".git/config"), "x").unwrap();
+        std::fs::write(d.join(".env"), "KEY=1").unwrap();
+        std::fs::write(d.join("api_key.txt"), "sk-1").unwrap();
+        assert_eq!(peek(&out.join("바깥.txt"), &d), None, "폴더 밖");
+        assert!(
+            matches!(peek(&d.join("없는.txt"), &d), Some(Peek::Other { reason }) if reason.contains("찾지 못했어요")),
+            "지워진 파일"
+        );
+        assert_eq!(
+            peek(&d.join("../없는.txt"), &d),
+            None,
+            "../ 로 밖은 있든 없든 거절"
+        );
+        assert_eq!(
+            peek(
+                &d.join("../")
+                    .join(out.file_name().unwrap())
+                    .join("바깥.txt"),
+                &d
+            ),
+            None,
+            "../ 로 밖"
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(out.join("바깥.txt"), d.join("링크.txt")).unwrap();
+            assert_eq!(peek(&d.join("링크.txt"), &d), None, "링크를 따라 밖");
+        }
+        for hidden in [".git/config", ".env"] {
+            assert!(
+                matches!(peek(&d.join(hidden), &d), Some(Peek::Other { .. })),
+                "{hidden}"
+            );
+        }
+        assert!(
+            matches!(peek(&d.join("api_key.txt"), &d), Some(Peek::Other { reason }) if reason.contains("비밀값"))
+        );
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn peek_reads_only_the_front_of_big_files() {
+        let d = peek_dir("big");
+        // 잘림: 글은 앞 200KB, 끝에서 잘린 한글 조각은 버린다
+        std::fs::write(d.join("긴.txt"), "가".repeat(100_000)).unwrap();
+        let Some(Peek::Text { text, cut, .. }) = peek(&d.join("긴.txt"), &d) else {
+            panic!()
+        };
+        assert!(cut);
+        assert!(text.len() <= PEEK_TEXT as usize && text.chars().all(|c| c == '가'));
+        let mut csv = String::new();
+        for i in 0..(PEEK_ROWS + 10) {
+            csv.push_str(&format!("{i},x\n"));
+        }
+        std::fs::write(d.join("긴.csv"), csv).unwrap();
+        let Some(Peek::Table { rows, cut }) = peek(&d.join("긴.csv"), &d) else {
+            panic!()
+        };
+        assert!(cut);
+        assert_eq!(rows.len(), PEEK_ROWS);
+        let wide = (0..PEEK_COLS + 5)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        std::fs::write(d.join("넓은.csv"), wide).unwrap();
+        let Some(Peek::Table { rows, .. }) = peek(&d.join("넓은.csv"), &d) else {
+            panic!()
+        };
+        assert_eq!(rows[0].len(), PEEK_COLS);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn tree_skips_hidden_and_heavy_folders() {

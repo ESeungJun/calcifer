@@ -224,6 +224,28 @@ export const scenes = [
     prefs: { theme, tabs: [ids[0]] },
     mocks: { tree: kindTree },
   })),
+  // 패널 안 파일 보기(이슈 204): 파일을 누르면 목록 자리에 글·표가 보인다
+  ...[
+    ["파일보기-마크다운", "README.md", {
+      kind: "text", cut: false, text: "",
+      html: "<h1>동네 카페 소개 페이지</h1><p>메뉴와 가격, 영업 시간을 한 장에 담은 페이지예요.</p><h2>파일</h2><ul><li><code>index.html</code>: 첫 화면</li><li><code>style.css</code>: 색과 글자</li></ul>",
+    }],
+    ["파일보기-표", "메모.txt", {
+      kind: "table", cut: false,
+      rows: [["메뉴", "가격", "비고"], ["아메리카노", "4,000", ""], ["카페라테", "4,500", "우유 변경 가능"], ["말차 라테", "5,000", "계절 한정"], ["크루아상", "3,500", ""]],
+    }],
+  ].flatMap(([name, file, peek]) =>
+    ["light", "dark"].map((theme) => ({
+      name: theme === "light" ? name : `${name}-다크`,
+      prefs: { theme, tabs: [ids[0]] },
+      mocks: { tree: kindTree, file_peek: peek },
+      act: async (page) => {
+        if (!(await page.locator("#rp-tab-files").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
+        await page.getByRole("button", { name: new RegExp(file.replace(".", "\\.")) }).first().click();
+        await page.waitForTimeout(200);
+      },
+    })),
+  ),
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "계획-명령" : "계획-명령-다크",
     prefs: { theme, tabs: [ids[0]] },

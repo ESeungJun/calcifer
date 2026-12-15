@@ -457,7 +457,7 @@ pub fn set_pref(core: State<Core>, key: String, value: Value) -> Result<(), Stri
     }
 }
 
-fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
+pub(crate) fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
     let st = core.store.lock().unwrap();
     st.get(id)
         .map(|s| PathBuf::from(&s.folder))
@@ -549,7 +549,7 @@ pub fn reveal(
 }
 
 /// 대화 폴더 기준 상대 경로나 절대 경로를 허용된 폴더 안의 실제 경로로.
-fn resolve(core: &Core, id: &str, path: &str) -> Result<PathBuf, String> {
+pub(crate) fn resolve(core: &Core, id: &str, path: &str) -> Result<PathBuf, String> {
     let folder = folder_of(core, id)?;
     let p = if Path::new(path).is_absolute() {
         PathBuf::from(path)

@@ -2,6 +2,7 @@
 
 mod commands;
 mod extras;
+mod preview;
 /// 화면 밖 캡처용 장면 자료(examples/scene_dump.rs 가 씀)
 pub mod scene;
 mod settings;
@@ -34,7 +35,7 @@ fn app_info(app: tauri::AppHandle) -> AppInfo {
 
 /// 창 안에서 열어도 되는 주소인지. 앱 자체 화면만 허용한다(보안 리뷰 #102).
 /// AI 답의 링크를 눌러 Moru 창이 바깥 사이트(로그인 흉내 등)로 바뀌지 않게 한다.
-fn is_app_url(url: &Url, dev: bool) -> bool {
+pub(crate) fn is_app_url(url: &Url, dev: bool) -> bool {
     match (url.scheme(), url.host_str()) {
         ("tauri", Some("localhost")) => true, // macOS·Linux 출시본
         ("http" | "https", Some("tauri.localhost")) => true, // Windows 출시본
@@ -116,6 +117,8 @@ pub fn run() {
             core.prune();
             app.manage(core);
             app.manage(setup::Setups::default());
+            app.manage(moru_core::preview::Previews::default());
+            app.manage(preview::Owner::default());
             let dev = cfg!(debug_assertions);
             let nav = app.handle().clone();
             let popup = app.handle().clone();
@@ -204,9 +207,23 @@ pub fn run() {
             settings::folder_guide_preview,
             settings::share_zip,
             settings::update_check,
+            preview::page_preview,
+            preview::dev_plan,
+            preview::dev_start,
+            preview::dev_status,
+            preview::dev_stop,
+            preview::dev_open,
         ])
-        .run(tauri::generate_context!())
-        .expect("Moru 창을 띄우지 못했어요");
+        .build(tauri::generate_context!())
+        .expect("Moru 창을 띄우지 못했어요")
+        .run(|app, event| {
+            // 앱을 끄면 미리보기용으로 켠 개발 서버도 끈다(이슈 141)
+            if let tauri::RunEvent::Exit = event
+                && let Some(p) = app.try_state::<moru_core::preview::Previews>()
+            {
+                p.stop_all();
+            }
+        });
 }
 
 #[cfg(test)]

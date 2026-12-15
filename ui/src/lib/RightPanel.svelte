@@ -4,6 +4,7 @@
   // 읽는 중에 또 오면 끝난 뒤 한 번만 더 읽는다. 검토 요청은 네트워크를 쓰니 받아 둔 것을 1분 동안 쓴다(ui.prsCache).
   import { untrack } from "svelte";
   import { api, errText, type GitSummary, type Prs } from "../app";
+  import DevServerBox from "./DevServerBox.svelte";
   import FilePanel from "./FilePanel.svelte";
   import GitHistory from "./GitHistory.svelte";
   import GitReviews from "./GitReviews.svelte";
@@ -164,6 +165,7 @@
 
   <div class="content" role="tabpanel" id="rp-panel" aria-labelledby="rp-tab-{view}">
     {#if view === "files"}
+      <DevServerBox {id} tick={tick + fileTick} />
       <FilePanel {id} {marks} tick={tick + fileTick} />
     {:else if view === "history"}
       <GitHistory {id} {summary} error={summaryError} />

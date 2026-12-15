@@ -120,9 +120,10 @@
     return t === "new" ? "새 파일" : t === "mod" ? "바뀐 파일" : "지운 파일";
   }
 
+  // 만든 웹페이지는 Moru 미리보기 창에 띄운다(이슈 141). 창 안 도구줄에 '브라우저로 열기'가 있다
   async function openPage(path: string) {
     try {
-      await api.openFile(id, path);
+      await api.pagePreview(id, path);
     } catch (e) {
       ui.say(errText(e), true);
     }
@@ -300,7 +301,7 @@
             {/if}
             <div class="acts">
               {#each v.files.filter((f) => f.page) as f}
-                <button class="btn" type="button" onclick={() => openPage(f.path)}>{f.name} 브라우저에서 보기</button>
+                <button class="btn" type="button" onclick={() => openPage(f.path)}>{f.name} 미리보기</button>
               {/each}
               {#if i === lastSummary}
                 <button class="btn" type="button" onclick={() => ui.share(id)}>결과 공유</button>

@@ -166,6 +166,9 @@ export type Candidates = { files: Candidate[]; cut: boolean; partial: boolean };
 export type FolderGuide = { guide: string; keep: string[]; refs: string[]; own_memory: boolean; readonly?: boolean };
 export type FolderView = { folder: string; folder_name: string; guide: FolderGuide; preview: string; missing: string[] };
 export type Update = { version: string; url: string };
+/** 개발 서버(이슈 141): label 은 실행할 명령, script 는 package.json 에 적힌 내용 */
+export type DevPlan = { label: string; script: string };
+export type DevStatus = { state: "starting" | "running" | "stopped" | "failed"; url: string | null; label: string; log: string[] };
 export type SendInput = {
   id: string;
   text: string;
@@ -219,6 +222,12 @@ export const api = {
   gitPrs: (id: string) => invoke<Prs>("git_prs", { id }),
   image: (id: string, path: string) => invoke<string | null>("image", { id, path }),
   openFile: (id: string, path: string, sure = false) => invoke<void>("open_file", { id, path, sure }),
+  pagePreview: (id: string, path: string) => invoke<void>("page_preview", { id, path }),
+  devPlan: (id: string) => invoke<DevPlan | null>("dev_plan", { id }),
+  devStart: (id: string) => invoke<DevStatus>("dev_start", { id }),
+  devStatus: (id: string) => invoke<DevStatus | null>("dev_status", { id }),
+  devStop: (id: string) => invoke<void>("dev_stop", { id }),
+  devOpen: (id: string) => invoke<void>("dev_open", { id }),
   reveal: (id: string, path: string | null = null) => invoke<void>("reveal", { id, path }),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
   exportChat: (id: string) => invoke<string | null>("export", { id }),

@@ -112,7 +112,33 @@ function readThread() {
   return { [ids[0]]: { ...conv0, messages: msgs, live: null, can_revert: false, attaching: ["/Users/me/Downloads/행사 기획.hwp", "/Users/me/Downloads/사진.png"] } };
 }
 
+// 만든 웹페이지 미리보기(이슈 141): 변경 요약에 index.html, 폴더에 개발 서버 스크립트가 있는 package.json
+function pageThread() {
+  const F = "/Users/me/카페/";
+  const page = (name) => ({ path: F + name, name, image: false, page: true, read: false, unreadable: false });
+  return thread(
+    view("answer", "답변", "", { html: "<p>가게 소개 페이지를 만들었어요. 미리보기로 열어 보고 고칠 곳을 눌러 알려 주세요.</p>" }),
+    view("summary", "변경 요약", "", { head: "새 파일 2개", changes: [{ tag: "new", path: "index.html" }, { tag: "new", path: "style.css" }], files: [page("index.html")] }),
+  );
+}
+const pageMocks = {
+  tree: [
+    { name: "index.html", rel: "index.html", dir: false, depth: 0 },
+    { name: "package.json", rel: "package.json", dir: false, depth: 0 },
+    { name: "style.css", rel: "style.css", dir: false, depth: 0 },
+  ],
+  dev_plan: { label: "npm run dev", script: "vite" },
+  dev_status: null, // 켠 적 없음
+};
+
 export const scenes = [
+  // 웹페이지 미리보기(이슈 141)
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "웹페이지-미리보기" : "웹페이지-미리보기-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    conversations: pageThread(),
+    mocks: pageMocks,
+  })),
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "계획-명령" : "계획-명령-다크",
     prefs: { theme, tabs: [ids[0]] },

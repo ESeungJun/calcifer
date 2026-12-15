@@ -4,7 +4,9 @@
 //!   옮겨 가지 않는다. 페이지 내용이 바깥으로 나가는 길을 막으려는 것(서버 응답의 CSP 와 짝).
 //! - 페이지에 넣은 도구줄(pick.js)이 moru-pick:// · moru-open:// 로 이동하려 하면 여기서 막고 내용을 받는다.
 //!   도구줄만 아는 열쇠(앱을 켤 때 만듦)가 맞고, 미리보기 창이 앞에 있고, 1초에 한 번일 때만 받는다.
-//!   페이지가 꾸며 보낸 요청으로 입력칸을 채우거나 브라우저를 열지 못하게 하려는 것(보안 리뷰).
+//! - 열쇠는 겹겹 방어의 한 겹이다: 도구줄이 페이지 안에 있어 페이지 스크립트가 이동을 엿보면 열쇠를 볼 수 있다(#193 ③).
+//!   그래서 열쇠를 알아도 얻는 게 없게 한다. '브라우저로 열기'는 페이지가 보낸 값을 쓰지 않고 창의 지금 주소를 원래 파일
+//!   (file://)로 되돌려 연다(브라우저가 다른 로컬 파일 읽기를 막는다, #193 ②). '고르기'는 입력칸에 넣기만 하고 보내기는 사용자다.
 
 use crate::commands::{Core, folder_of, resolve};
 use moru_core::preview::{Previews, pick_note};
@@ -86,10 +88,12 @@ fn decide(url: &Url, dev: bool) -> Go {
     }
 }
 
-/// 도구줄이 브라우저로 열어 달라고 보낸 주소. 지금 미리보기 중인 페이지와 같은 출처만.
-fn open_target(v: &serde_json::Value, current: &Url, dev: bool) -> Option<Url> {
-    let u: Url = v.get("url")?.as_str()?.parse().ok()?;
-    (decide(&u, dev) == Go::Stay && loopback(&u) && u.origin() == current.origin()).then_some(u)
+/// '브라우저로 열기'로 열 파일: 창이 지금 보여 주는 주소를 원래 파일로 되돌린다(이 앱이 내준 폴더 안 파일만).
+fn open_target(app: &AppHandle, current: &Url) -> Option<std::path::PathBuf> {
+    if !loopback(current) {
+        return None;
+    }
+    app.state::<Previews>().file_of(current.as_str())
 }
 
 /// 도구줄 요청을 받아도 되는지: 미리보기 창이 앞에 있고 간격이 지났을 때만.
@@ -124,12 +128,14 @@ fn route(app: &AppHandle, url: &Url) -> bool {
             false
         }
         Go::Open => {
-            if let Some(v) = message(url, &KEY)
+            if message(url, &KEY).is_some()
                 && let Some(w) = tool_ok(app)
                 && let Ok(current) = w.url()
-                && let Some(u) = open_target(&v, &current, dev)
+                && let Some(file) = open_target(app, &current)
             {
-                let _ = app.opener().open_url(u.as_str(), None::<&str>);
+                let _ = app
+                    .opener()
+                    .open_path(file.display().to_string(), None::<&str>);
             }
             false
         }
@@ -256,7 +262,7 @@ pub async fn page_preview(
 
 #[cfg(test)]
 mod tests {
-    use super::{Go, Owner, decide, loopback, message, open_target, window_title};
+    use super::{Go, Owner, decide, loopback, message, window_title};
     use tauri::Url;
 
     fn u(s: &str) -> Url {
@@ -328,22 +334,6 @@ mod tests {
         assert!(message(&u("moru-pick://x?d=not-json"), "K").is_none());
         let big = format!("moru-pick://x?d={}", "a".repeat(9000));
         assert!(message(&u(&big), "K").is_none());
-    }
-
-    #[test]
-    fn opens_only_the_page_being_previewed() {
-        let cur = u("http://127.0.0.1:5000/t/index.html");
-        let open = |t: &str| open_target(&serde_json::json!({ "url": t }), &cur, false);
-        assert!(open("http://127.0.0.1:5000/t/about.html").is_some());
-        for bad in [
-            "https://evil.example/?d=secret",
-            "http://127.0.0.1:6000/other/",
-            "http://192.168.0.1/cgi",
-            "tauri://localhost/",
-            "file:///etc/passwd",
-        ] {
-            assert!(open(bad).is_none(), "{bad}");
-        }
     }
 
     #[test]

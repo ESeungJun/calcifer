@@ -218,7 +218,7 @@
       const a = btn?.dataset.a;
       if (a === "pick") setPicking(!picking);
       else if (a === "reload") location.reload();
-      else if (a === "open") send("open", [["url", location.href]]);
+      else if (a === "open") send("open", []);
       else if (a === "cancel") reset();
       else if (a === "move") {
         // 페이지 오른쪽 아래 단추(문의·위로 가기 등)를 가리지 않게 좌우로 옮긴다(사용자 리뷰)

@@ -25,6 +25,7 @@
 | 작업 내역 | 접힘(한 줄 요약), 펼침 | 같은 곳 | `--border` `--text-2` |
 | 카드 | 변경 확인(강조), 변경 요약('새 파일'·'바뀐 파일' 꼬리표) | 같은 곳 | `--accent-soft` `--accent-text` `--surface-selected` |
 | 오른쪽 패널 | 아이콘 줄(고른 칸 `--surface-selected`, 숫자 배지), 칸 제목 줄(아이콘 버튼, 다시 불러오는 동안 돎), 좁은 창에서 덮어 열기 | 앱 캡처(`~/Documents/검토요청/moru/2026-12-14_2.0-전체-기능/`) | `--badge` `--text-on-badge` `--surface-selected` `--border-strong` |
+| 파일 종류 아이콘 | 폴더(닫힘·열림), 그림·문서·표·발표·PDF·영상·소리·압축·코드·웹페이지·설정 자료·일반 파일(18px, 종이 모양 바탕에 안쪽 그림만 다름). 확장자로 고름(`ui/src/lib/filekind.ts`, #185) | 앱 캡처(`~/Documents/검토요청/moru/2026-12-15_파일목록-아이콘/`) | 기본 `--text-3`, 폴더 `--accent-text`, 표 `--success-text`, PDF `--danger-text` |
 | 저장 기록·검토 요청 | 불러오는 중, 오류, 기록 없음, 목록(안 올림·갈래 합침 꼬리표), 열림·합쳐짐·닫힘·초안 꼬리표, 명령 복사 상자 | 같은 곳 | `--accent-soft` `--accent-text` `--success-soft` `--success-text` `--danger-soft` `--danger-text` |
 | 사용량 막대 | 보통, 80% 넘음(주황), 확인 못 함(안내) | 2절 「사용량 막대·안내」 | `--success` `--accent` `--surface-hover` |
 

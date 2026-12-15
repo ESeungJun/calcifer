@@ -1,0 +1,62 @@
+<script lang="ts">
+  // 맡겨 둔 다음 요청(이슈 208): 입력창 위에 줄로 보이고 뺄 수 있다.
+  // 앞 일이 실패·중지되면 엔진이 대기열을 멈추고(held), 여기서 '지금 보내기'로 이어 간다.
+  import { api, errText, type QueueView } from "../app";
+  import { ui } from "./store.svelte";
+
+  let { id, queued, busy }: { id: string; queued: QueueView; busy: boolean } = $props();
+  let working = $state(false);
+
+  async function act(f: () => Promise<void>) {
+    if (working) return;
+    working = true;
+    try {
+      await f();
+    } catch (e) {
+      ui.say(errText(e), true);
+    } finally {
+      working = false;
+    }
+  }
+</script>
+
+<section class="qs" class:held={queued.held} aria-label="맡겨 둔 요청">
+  <div class="hd">
+    {#if queued.held}
+      <span>앞 요청이 끝나지 않아 맡겨 둔 요청을 보내지 않았어요.</span>
+      <button class="btn" type="button" disabled={busy || working} onclick={() => act(() => api.queueResume(id))}>지금 보내기</button>
+    {:else}
+      <span>지금 일이 끝나면 차례로 보낼게요 ({queued.items.length}개)</span>
+    {/if}
+  </div>
+  <ol>
+    {#each queued.items as q, i}
+      <li>
+        <span class="tx" title={q.text}>{q.text}</span>
+        {#if q.files}<span class="fs">(첨부 {q.files}개)</span>{/if}
+        <button class="x" type="button" aria-label="맡겨 둔 요청 빼기: {q.text}" title="빼기" disabled={working}
+          onclick={() => act(() => api.queueRemove(id, i))}>✕</button>
+      </li>
+    {/each}
+  </ol>
+</section>
+
+<style>
+  .qs {
+    margin: 0 28px 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-lg);
+    background: var(--surface); font-size: var(--fs-small); display: flex; flex-direction: column; gap: 6px;
+  }
+  .qs.held { border-color: var(--danger); }
+  .hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--text-2); word-break: keep-all; }
+  .hd span { flex: 1; min-width: 12em; }
+  .held .hd span { color: var(--danger-text); }
+  ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+  li { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-1); }
+  li::before { content: "↳"; color: var(--text-3); flex: none; }
+  .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fs { flex: none; color: var(--text-3); }
+  .x { flex: none; border: 0; background: none; color: var(--text-3); cursor: pointer; width: 24px; height: 24px; border-radius: var(--r-sm); }
+  .x:hover { background: var(--surface-hover); color: var(--text-1); }
+  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 10px; cursor: pointer; flex: none; }
+  .btn:disabled { opacity: .5; cursor: default; }
+</style>

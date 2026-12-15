@@ -6,6 +6,7 @@
   import RightPanel from "./RightPanel.svelte";
   import RevertBox from "./RevertBox.svelte";
   import ChangesBox from "./ChangesBox.svelte";
+  import QueueStrip from "./QueueStrip.svelte";
   import ResendBox from "./ResendBox.svelte";
   import { serviceOf } from "./ServiceIcon.svelte";
   import Thumb from "./Thumb.svelte";
@@ -115,8 +116,8 @@
     // 새 요청을 보내면 한도 예약은 지운다. 남겨 두면 나중에 옛 요청이 다시 가며 지금 대화를 앞 판으로 밀어낸다
     ui.cancelResume(id, true);
     try {
-      await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files });
-      stick = true;
+      const how = await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files });
+      if (how === "now") stick = true;
       return true;
     } catch (e) {
       ui.say(errText(e), true);
@@ -322,6 +323,7 @@
           <button class="link" type="button" onclick={() => (ui.guiding = id)}>폴더 지침</button>
         </div>
       {/if}
+      {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} />{/if}
       <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching}
         onsend={send} onstop={() => api.stop(id)} />
     </div>

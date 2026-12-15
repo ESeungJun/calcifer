@@ -10,6 +10,7 @@ import RightPanel from "./lib/RightPanel.svelte";
 import FilePanel from "./lib/FilePanel.svelte";
 import ChangesBox from "./lib/ChangesBox.svelte";
 import RevertBox from "./lib/RevertBox.svelte";
+import QueueStrip from "./lib/QueueStrip.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -1060,4 +1061,39 @@ test("바뀐 내용: 되돌릴 수 있는 마지막 요약에만 '바뀐 내용 
   render(AiTurn, props(true) as any);
   await fireEvent.click(screen.getByRole("button", { name: "바뀐 내용 보기" }));
   expect(opened).toBe(1);
+});
+
+test("대기열: 일하는 중에 Enter 를 누르면 다음 요청으로 맡기고, 중지 단추는 그대로 있다(이슈 208)", async () => {
+  mockIPC((cmd) => (cmd === "readiness" ? "ready" : cmd === "models" ? [{ label: "기본 모델", value: null }] : undefined));
+  const sent: string[] = [];
+  render(Composer, { props: { id: "a", busy: true, onsend: async (t: string) => (sent.push(t), true), onstop: () => {} } });
+  const box = screen.getByLabelText("요청 입력") as HTMLTextAreaElement;
+  expect(box.placeholder).toContain("지금 일이 끝나면");
+  expect(screen.queryByRole("button", { name: "끝나면 보내기" })).toBeNull();
+  await fireEvent.input(box, { target: { value: "표도 만들어 줘" } });
+  expect(screen.getByRole("button", { name: "끝나면 보내기" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "중지" })).toBeTruthy();
+  await fireEvent.keyDown(box, { key: "Enter" });
+  await tick();
+  expect(sent).toEqual(["표도 만들어 줘"]);
+  expect(box.value).toBe("");
+});
+
+test("대기열: 맡겨 둔 요청을 빼고, 멈춘 대기열은 '지금 보내기'로 이어 간다(이슈 208)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    return null;
+  });
+  const items = [{ text: "가격표도 넣어 줘", files: 0 }, { text: "사진 정리해 줘", files: 2 }];
+  const strip = render(QueueStrip, { props: { id: "a", queued: { items, held: false }, busy: true } });
+  expect(screen.getByText(/지금 일이 끝나면 차례로 보낼게요 \(2개\)/)).toBeTruthy();
+  expect(screen.getByText("(첨부 2개)")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "지금 보내기" })).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "맡겨 둔 요청 빼기: 사진 정리해 줘" }));
+  await waitFor(() => expect(calls.some((c) => c.cmd === "queue_remove" && c.args.index === 1)).toBe(true));
+  await strip.rerender({ id: "a", queued: { items, held: true }, busy: false });
+  expect(screen.getByText(/맡겨 둔 요청을 보내지 않았어요/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "지금 보내기" }));
+  await waitFor(() => expect(calls.some((c) => c.cmd === "queue_resume")).toBe(true));
 });

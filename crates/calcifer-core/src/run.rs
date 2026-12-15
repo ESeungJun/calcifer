@@ -10,6 +10,9 @@ use crate::engine::{self, Activity, Role, ServiceId, StageRequest, Stop, Usage};
 use crate::snapshot::{self, Snapshot};
 use crate::store::{Message, Prefs, Session, Store};
 use crate::view;
+
+mod queue;
+pub use queue::{QUEUE_MAX, QueueView, QueuedItem, Sent};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -101,6 +104,16 @@ struct Run {
     stop: Stop,
     confirm: Option<oneshot::Sender<Answer>>,
     live: Live,
+}
+
+impl Run {
+    fn new() -> Run {
+        Run {
+            stop: Stop::new(),
+            confirm: None,
+            live: Live::new(),
+        }
+    }
 }
 
 /// 화면으로 보내는 알림. kind: "live"(진행 상태), "messages"(대화 내용), "list"(목록), "usage"(요금제 한도 새 값),
@@ -238,6 +251,8 @@ pub struct Calcifer {
     pub store: Mutex<Store>,
     pub prefs: Mutex<Prefs>,
     runs: Mutex<HashMap<String, Run>>,
+    /// 일하는 중에 맡겨 둔 다음 요청(이슈 208). 잠글 때는 runs 다음에
+    queue: Mutex<HashMap<String, queue::Waiting>>,
     locks: FolderLocks,
     open: Mutex<Option<String>>,
     sink: Box<dyn Sink>,
@@ -354,6 +369,7 @@ impl Calcifer {
             store: Mutex::new(store),
             prefs: Mutex::new(prefs),
             runs: Mutex::new(HashMap::new()),
+            queue: Mutex::new(HashMap::new()),
             locks: FolderLocks::default(),
             open: Mutex::new(None),
             sink,
@@ -451,6 +467,7 @@ impl Calcifer {
     /// 앱을 끝낼 때: 일하는 대화를 모두 멈추고, `wait` 안에 안 끝난 AI 프로그램 묶음은 바로 끝낸다.
     /// 앱은 끝날 때 관리 상태를 놓지 않아(kill_on_drop 이 돌지 않음) 여기서 직접 정리한다(#155 보안 리뷰).
     pub fn shutdown(&self, wait: std::time::Duration) {
+        self.clear_queue();
         // 멈추기 전에 묶음 번호를 모은다: 우두머리(CLI)가 SIGTERM 에 먼저 끝나 기록에서 빠져도,
         // SIGTERM 을 무시하는 자식이 남은 묶음까지 끝내려고(보안 리뷰 2회차 #155)
         let (ids, groups): (Vec<String>, Vec<u32>) = {
@@ -539,29 +556,32 @@ impl Calcifer {
             .unwrap_or(false)
     }
 
-    /// 보내기. 이미 도는 대화면 Err.
+    /// 보내기. 이미 도는 대화면 Err(일하는 중에 맡겨 두려면 `send_or_queue`).
     pub fn submit(
         self: &Arc<Self>,
         ask: Ask,
         remember: Option<Remember>,
         after: Option<AfterChange>,
     ) -> Result<(), String> {
-        let id = ask.id.clone();
         // 자리부터 잡는다. 도는 중인 대화에 보내면 말풍선·초안·첨부를 건드리기 전에 막는다(코드 리뷰)
         {
             let mut runs = self.runs.lock().unwrap();
-            if runs.contains_key(&id) {
+            if runs.contains_key(&ask.id) {
                 return Err("이 대화는 아직 일하는 중이에요.".into());
             }
-            runs.insert(
-                id.clone(),
-                Run {
-                    stop: Stop::new(),
-                    confirm: None,
-                    live: Live::new(),
-                },
-            );
+            runs.insert(ask.id.clone(), Run::new());
         }
+        self.launch(ask, remember, after)
+    }
+
+    /// 자리(`runs`)를 잡은 뒤 실제로 보낸다. 기록하지 못하면 자리를 놓는다.
+    fn launch(
+        self: &Arc<Self>,
+        ask: Ask,
+        remember: Option<Remember>,
+        after: Option<AfterChange>,
+    ) -> Result<(), String> {
+        let id = ask.id.clone();
         let recorded = self.record_ask(&ask);
         let (folder, number, ctx) = match recorded {
             Ok(v) => v,
@@ -578,14 +598,9 @@ impl Calcifer {
                 .request(&ask, &folder, number, ctx, remember, after)
                 .await;
             me.locks.release(&ask.id);
-            let stopped = me
-                .runs
-                .lock()
-                .unwrap()
-                .get(&ask.id)
-                .map(|r| r.stop.is_stopped())
-                .unwrap_or(false);
-            me.runs.lock().unwrap().remove(&ask.id);
+            // 자리를 놓으면서 맡겨 둔 다음 요청을 꺼낸다(잘 끝났을 때만, 이슈 208).
+            // 중지했는지도 같은 잠금 안에서 읽어, 그 틈에 누른 중지가 다음 요청을 막게 한다
+            let (stopped, next) = me.end_run(&ask.id, ok);
             let open = me.open.lock().unwrap().clone();
             let status = if !ok && !stopped {
                 Some("failed")
@@ -604,6 +619,9 @@ impl Calcifer {
             // 컴퓨터 알림(#122). 사용자가 직접 멈춘 것은 알리지 않는다
             if !stopped {
                 me.emit(&ask.id, "done");
+            }
+            if let Some(next) = next {
+                let _ = me.start_queued(&ask.id, next);
             }
         });
         Ok(())
@@ -1559,6 +1577,8 @@ impl Calcifer {
         if self.is_running(id) {
             return Err("일하는 중인 대화는 지울 수 없어요. 먼저 중지해 주세요.".into());
         }
+        // 멈춰 둔 대기열도 같이 버린다(이슈 208)
+        self.queue.lock().unwrap().remove(id);
         let mut st = self.store.lock().unwrap();
         if let Some(s) = st.get(id)
             && let Some((place, _)) = s.snapshot()

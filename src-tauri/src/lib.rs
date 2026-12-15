@@ -212,6 +212,8 @@ pub fn run() {
             commands::confirm,
             commands::revert_preview,
             commands::change_diff,
+            commands::queue_remove,
+            commands::queue_resume,
             commands::revert,
             commands::readiness,
             setup::setup_state,

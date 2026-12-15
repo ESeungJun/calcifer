@@ -89,6 +89,8 @@ pub struct Keeper {
     hidden: AtomicBool,
     /// 사용자가 끝내기를 골랐다. 이 뒤의 창 닫기는 막지 않는다
     quitting: AtomicBool,
+    /// 끝낼지 묻는 창이 떠 있다. ⌘Q 를 또 눌러도 하나만 띄운다
+    asking: AtomicBool,
 }
 
 fn mode(app: &AppHandle) -> CloseMode {
@@ -143,7 +145,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &MenuItem::with_id(app, "keep_quit", "끝내기", true, None::<&str>)?,
         ],
     )?;
-    let mut builder = TrayIconBuilder::with_id(TRAY).menu(&menu).tooltip("Calcifer");
+    let mut builder = TrayIconBuilder::with_id(TRAY)
+        .menu(&menu)
+        .tooltip("Calcifer");
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
@@ -195,7 +199,31 @@ fn show_now(app: &AppHandle) {
     }
 }
 
+/// 처음 숨길 때는 창 위에 안내를 먼저 띄우고, '알겠어요'를 누르면 숨긴다.
+/// 안내를 창에 붙여야 앱이 끝날 때 함께 사라진다(창 없이 띄우면 시스템 알림 창이 되어 남는다).
 fn hide(app: &AppHandle) {
+    let Some(text) = first_hint(app) else {
+        hide_now(app);
+        return;
+    };
+    let Some(window) = app.get_webview_window("main") else {
+        hide_now(app);
+        return;
+    };
+    let handle = app.clone();
+    app.dialog()
+        .message(text.1)
+        .title(text.0)
+        .kind(MessageDialogKind::Info)
+        .buttons(MessageDialogButtons::OkCustom("알겠어요".into()))
+        .parent(&window)
+        .show(move |_| {
+            let h = handle.clone();
+            let _ = handle.run_on_main_thread(move || hide_now(&h));
+        });
+}
+
+fn hide_now(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.hide();
     }
@@ -203,16 +231,15 @@ fn hide(app: &AppHandle) {
     if let Some(t) = tray(app) {
         let _ = t.set_visible(true);
     }
-    hint_once(app);
     refresh(app);
 }
 
-/// 처음 숨길 때 한 번만 어디서 다시 여는지 알린다.
-fn hint_once(app: &AppHandle) {
+/// 처음 숨길 때 한 번만: 어디서 다시 여는지 알리는 (제목, 본문). 이미 봤으면 None.
+fn first_hint(app: &AppHandle) -> Option<(String, String)> {
     let core = app.state::<Core>();
     let mut p = core.prefs.lock().unwrap();
     if p.data.get("close_hint_seen").and_then(|v| v.as_bool()) == Some(true) {
-        return;
+        return None;
     }
     p.data
         .insert("close_hint_seen".into(), serde_json::Value::Bool(true));
@@ -222,15 +249,17 @@ fn hint_once(app: &AppHandle) {
         CloseMode::Auto => "일이 다 끝나면 Calcifer 도 저절로 끝나요.",
         _ => "완전히 끝내려면 아이콘 메뉴의 '끝내기'를 눌러요.",
     };
-    app.dialog()
-        .message(format!(
-            "창을 닫아도 하던 일은 멈추지 않아요. {} 의 Calcifer 아이콘을 눌러 다시 열 수 있어요. {end}",
-            place()
-        ))
-        .title(format!("Calcifer 가 {} 에서 계속 일해요", place()))
-        .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCustom("알겠어요".into()))
-        .show(|_| {});
+    Some(hint_text(place(), end))
+}
+
+/// 처음 숨길 때 안내의 (제목, 본문).
+pub fn hint_text(place: &str, end: &str) -> (String, String) {
+    (
+        format!("Calcifer 가 {place}에서 계속 일해요"),
+        format!(
+            "창을 닫아도 하던 일은 멈추지 않아요. {place}의 Calcifer 아이콘을 눌러 다시 열 수 있어요. {end}"
+        ),
+    )
 }
 
 /// 창 닫기를 눌렀을 때. 숨기거나, 물어보거나, 그대로 닫게 둔다(닫히면 앱이 끝난다).
@@ -256,6 +285,16 @@ pub fn request_quit(app: &AppHandle) {
         quit(app);
         return;
     }
+    // 창을 보이고 그 위에 묻는다: 창에 붙은 물음은 앱과 함께 사라지고, 무엇이 일하는지도 보인다.
+    show_now(app);
+    let keeper = app.state::<Keeper>();
+    if keeper.asking.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        keeper.asking.store(false, Ordering::SeqCst);
+        return;
+    };
     let handle = app.clone();
     app.dialog()
         .message(quit_question(n))
@@ -265,7 +304,12 @@ pub fn request_quit(app: &AppHandle) {
             "끝내기".into(),
             "계속 일하기".into(),
         ))
+        .parent(&window)
         .show(move |yes| {
+            handle
+                .state::<Keeper>()
+                .asking
+                .store(false, Ordering::SeqCst);
             if yes {
                 quit(&handle);
             }
@@ -394,6 +438,13 @@ mod tests {
             status_text(3, 1),
             "3개 대화가 일하는 중이에요(확인 기다림 1개)"
         );
+    }
+
+    #[test]
+    fn 안내_문구는_조사를_붙여_쓴다() {
+        let (title, body) = hint_text("메뉴 막대", "끝.");
+        assert_eq!(title, "Calcifer 가 메뉴 막대에서 계속 일해요");
+        assert!(body.contains("메뉴 막대의 Calcifer 아이콘"), "{body}");
     }
 
     /// 실제로 잠자기 막기를 잡는다(맥, 손으로 돌림). 잡은 동안 `pmset -g assertions` 에

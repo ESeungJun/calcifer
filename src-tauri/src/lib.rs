@@ -155,6 +155,10 @@ pub fn run() {
             {
                 let _ = p.destroy();
             }
+            // 메인을 숨긴 채 미리보기만 보다가 닫으면, 일이 없을 때 저절로 끝낼지 다시 본다
+            if window.label() == preview::LABEL && matches!(event, WindowEvent::Destroyed) {
+                keep::recheck(window.app_handle());
+            }
         })
         .invoke_handler(tauri::generate_handler![
             app_info,

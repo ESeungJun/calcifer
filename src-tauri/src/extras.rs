@@ -1,10 +1,10 @@
 //! 보내기 전에 붙이는 것: 첨부 보관, 기억한 취향, 도구 연결, 스킬·에이전트 설치. 엔진 모듈을 엮기만 한다.
 
 use crate::commands::Core;
-use moru_core::connections::{self, Book as Links};
-use moru_core::memory::{self, Book, By};
-use moru_core::run::{AfterChange, Ask, LinkSet, Remember};
-use moru_core::{attach, extensions, folders, mcpprobe};
+use calcifer_core::connections::{self, Book as Links};
+use calcifer_core::memory::{self, Book, By};
+use calcifer_core::run::{AfterChange, Ask, LinkSet, Remember};
+use calcifer_core::{attach, extensions, folders, mcpprobe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -43,7 +43,7 @@ pub fn keep_files(core: &Core, files: &[String]) -> Result<Kept, String> {
 }
 
 /// 켜진 도구 연결을 단계에 넘길 꼴로(읽기 단계·쓰기 단계).
-fn links(core: &Core, service: moru_core::engine::ServiceId) -> (LinkSet, LinkSet) {
+fn links(core: &Core, service: calcifer_core::engine::ServiceId) -> (LinkSet, LinkSet) {
     let book = Links::open(core.base.join("connections.json"));
     let items: Vec<connections::Connection> = book.items.clone();
     let paths: Vec<PathBuf> = connections::commands(&items)
@@ -57,8 +57,8 @@ fn links(core: &Core, service: moru_core::engine::ServiceId) -> (LinkSet, LinkSe
             .cloned()
             .collect();
         let (args, env) = match service {
-            moru_core::engine::ServiceId::Claude => connections::for_claude(&usable, write),
-            moru_core::engine::ServiceId::Codex => connections::for_codex(&usable, write),
+            calcifer_core::engine::ServiceId::Claude => connections::for_claude(&usable, write),
+            calcifer_core::engine::ServiceId::Codex => connections::for_codex(&usable, write),
         };
         LinkSet {
             args,
@@ -120,7 +120,8 @@ pub fn prepare(
     // 스킬·에이전트: 변경 전 거치는 폴더 상태를 적어 두고, 변경 뒤 새로 생긴 것만 .claude/ 로 옮긴다.
     // 사용자가 설정의 '만들기'로 보낸 요청(ADVISE 안내)일 때만 설치한다. 보통 요청에서 AI 가(또는 폴더 속 글이)
     // calcifer-new 에 만든 것이 다음 요청부터 쓰이는 스킬로 자리 잡지 않게 하려는 것이다(보안 검토).
-    let after: Option<AfterChange> = if ask.extensions && ask.guide == moru_core::engine::ADVISE {
+    let after: Option<AfterChange> = if ask.extensions && ask.guide == calcifer_core::engine::ADVISE
+    {
         let folder = core
             .store
             .lock()

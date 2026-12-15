@@ -2,8 +2,8 @@
 //! 화면 부품이 탭 이동으로 다시 생겨도 setup_state 로 지금 상태를 읽어 이어 보인다(코드·사용자 리뷰).
 
 use crate::commands::Core;
-use moru_core::engine::ServiceId;
-use moru_core::install::{self, LoginCtl, LoginEvent};
+use calcifer_core::engine::ServiceId;
+use calcifer_core::install::{self, LoginCtl, LoginEvent};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};

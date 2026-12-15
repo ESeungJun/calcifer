@@ -1,4 +1,4 @@
-//! Tauri 앱 진입점. 화면이 부르는 명령과 창만 둔다. 일은 moru-core 가 한다(설계서 S1).
+//! Tauri 앱 진입점. 화면이 부르는 명령과 창만 둔다. 일은 calcifer-core 가 한다(설계서 S1).
 
 mod commands;
 mod extras;
@@ -25,15 +25,15 @@ struct AppInfo {
 
 /// 기록 잠금. 앱이 끝날 때(RunEvent::Exit) 일을 멈춘 뒤 놓는다. 앱은 끝날 때 관리 상태를
 /// 놓지 않아 Drop 에 기대지 않는다(보안 리뷰 #155).
-struct LockGuard(Mutex<Option<moru_core::store::Lock>>);
+struct LockGuard(Mutex<Option<calcifer_core::store::Lock>>);
 
 /// 버전은 앱 묶음과 같은 값(tauri.conf.json → package.json 한 곳)을 쓴다.
 #[tauri::command]
 fn app_info(app: tauri::AppHandle) -> AppInfo {
     AppInfo {
         version: app.package_info().version.to_string(),
-        data_dir: moru_core::paths::default_base()
-            .map(|base| moru_core::paths::current(&base).display().to_string()),
+        data_dir: calcifer_core::paths::default_base()
+            .map(|base| calcifer_core::paths::current(&base).display().to_string()),
     }
 }
 
@@ -117,16 +117,16 @@ pub fn run() {
             #[cfg(all(target_os = "macos", debug_assertions))]
             dev_dock_icon();
             // 예전 기록 폴더(Moru·MoruStudio) 옮기기는 켤 때 한 번만 한다(#179).
-            let base = moru_core::paths::default_base().ok_or("홈 폴더를 찾지 못했어요")?;
-            moru_core::paths::migrate(&base);
-            let data = moru_core::paths::current(&base);
+            let base = calcifer_core::paths::default_base().ok_or("홈 폴더를 찾지 못했어요")?;
+            calcifer_core::paths::migrate(&base);
+            let data = calcifer_core::paths::current(&base);
             std::fs::create_dir_all(&data)?;
             // 1.x 와 같은 잠금 파일. 1.x(또는 다른 Calcifer)가 기록을 쓰고 있으면 알리고 끝낸다
-            match moru_core::store::Lock::acquire(&data.join("sessions.json")) {
+            match calcifer_core::store::Lock::acquire(&data.join("sessions.json")) {
                 Ok(lock) => {
                     app.manage(LockGuard(Mutex::new(Some(lock))));
                 }
-                Err(moru_core::store::LockError::Held(_)) => {
+                Err(calcifer_core::store::LockError::Held(_)) => {
                     use tauri_plugin_dialog::DialogExt;
                     app.dialog()
                         .message("다른 Calcifer(또는 예전 Moru)가 대화 기록을 쓰고 있어요. 그 앱을 닫은 뒤 다시 켜 주세요.")
@@ -134,11 +134,11 @@ pub fn run() {
                         .blocking_show();
                     std::process::exit(0);
                 }
-                Err(moru_core::store::LockError::Io(e)) => return Err(e.into()),
+                Err(calcifer_core::store::LockError::Io(e)) => return Err(e.into()),
             }
-            let book = moru_core::memory::Book::open(data.join(moru_core::memory::FILE));
+            let book = calcifer_core::memory::Book::open(data.join(calcifer_core::memory::FILE));
             app.manage(Arc::new(std::sync::Mutex::new(book)) as extras::Memory);
-            let mut moru = moru_core::run::Calcifer::new(
+            let mut moru = calcifer_core::run::Calcifer::new(
                 data,
                 Box::new(commands::AppSink(app.handle().clone())),
                 tauri::async_runtime::handle().inner().clone(),
@@ -149,7 +149,7 @@ pub fn run() {
             app.manage(core);
             keep::setup(app.handle());
             app.manage(setup::Setups::default());
-            app.manage(moru_core::preview::Previews::default());
+            app.manage(calcifer_core::preview::Previews::default());
             app.manage(preview::Owner::default());
             // Tauri 가 개발 주소를 앱 안 주소로 보는 기준(cfg(dev))과 맞춘다(보안 리뷰)
             let dev = tauri::is_dev();

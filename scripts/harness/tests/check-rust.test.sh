@@ -8,59 +8,59 @@ pass=0; fail=0
 check() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "실패: $1"; fi; }
 run() { (cd "$work" && bash "$cr" 2>&1); }
 put() { mkdir -p "$work/$(dirname "$1")"; printf '%b' "$2" > "$work/$1"; }
-reset() { rm -rf "$work"; mkdir -p "$work"; put crates/moru-core/Cargo.toml '[package]\nname = "moru-core"\n\n[dependencies]\nserde = "1"\n'; put crates/moru-core/src/lib.rs 'pub mod paths;\n'; }
+reset() { rm -rf "$work"; mkdir -p "$work"; put crates/calcifer-core/Cargo.toml '[package]\nname = "calcifer-core"\n\n[dependencies]\nserde = "1"\n'; put crates/calcifer-core/src/lib.rs 'pub mod paths;\n'; }
 
 reset
 check "깨끗하면 통과" 'run >/dev/null'
 
-reset; put crates/moru-core/Cargo.toml '[package]\nname = "moru-core"\n\n[dependencies]\ntauri = "2"\n'
+reset; put crates/calcifer-core/Cargo.toml '[package]\nname = "calcifer-core"\n\n[dependencies]\ntauri = "2"\n'
 check "엔진이 tauri 에 기대면 잡음(S1)" '! run >/dev/null'
 
-reset; put crates/moru-core/src/run.rs 'use tauri::AppHandle;\n'
+reset; put crates/calcifer-core/src/run.rs 'use tauri::AppHandle;\n'
 check "엔진 코드가 tauri 를 쓰면 잡음(S1)" '! run >/dev/null'
-check "파일:줄을 알려 줌" 'run | grep -q "crates/moru-core/src/run.rs:1"'
+check "파일:줄을 알려 줌" 'run | grep -q "crates/calcifer-core/src/run.rs:1"'
 
-reset; put crates/moru-core/src/store.rs 'let c = std::process::Command::new("claude");\n'
+reset; put crates/calcifer-core/src/store.rs 'let c = std::process::Command::new("claude");\n'
 check "engine.rs 밖에서 프로세스를 띄우면 잡음(S2)" '! run >/dev/null'
 
 reset; put src-tauri/src/lib.rs 'tokio::process::Command::new("codex");\n'
 check "앱 쪽에서 프로세스를 띄워도 잡음(S2)" '! run >/dev/null'
 
-reset; put crates/moru-core/src/engine.rs 'let c = tokio::process::Command::new(bin);\n'; put crates/moru-core/src/mcpprobe.rs 'Command::new(cmd)\n'
+reset; put crates/calcifer-core/src/engine.rs 'let c = tokio::process::Command::new(bin);\n'; put crates/calcifer-core/src/mcpprobe.rs 'Command::new(cmd)\n'
 check "engine.rs·mcpprobe.rs 는 허용(S2)" 'run >/dev/null'
 
-reset; put crates/moru-core/src/store.rs '// Command::new 는 engine.rs 에서만\n'
+reset; put crates/calcifer-core/src/store.rs '// Command::new 는 engine.rs 에서만\n'
 check "주석은 보지 않음" 'run >/dev/null'
 
-reset; put crates/moru-core/src/store.rs 'use std::process::Command as Cmd;\nlet c = Cmd::new("claude");\n'
+reset; put crates/calcifer-core/src/store.rs 'use std::process::Command as Cmd;\nlet c = Cmd::new("claude");\n'
 check "별칭으로 가져와도 잡음(S2)" '! run >/dev/null'
 
-reset; put crates/moru-core/src/store.rs 'let u = "https://x"; let c = std::process::Command::new("claude");\n'
+reset; put crates/calcifer-core/src/store.rs 'let u = "https://x"; let c = std::process::Command::new("claude");\n'
 check "같은 줄 문자열 속 // 뒤도 봄(S2)" '! run >/dev/null'
 
 reset; put src-tauri/Cargo.toml '[dependencies]\ntauri-plugin-shell = "2"\n'
 check "shell 플러그인 의존을 잡음(S2)" '! run >/dev/null'
 
-reset; put crates/moru-core/Cargo.toml '[package]\nname = "moru-core"\n\n[dependencies]\ntauri.workspace = true\n'
+reset; put crates/calcifer-core/Cargo.toml '[package]\nname = "calcifer-core"\n\n[dependencies]\ntauri.workspace = true\n'
 check "tauri.workspace 표기도 잡음(S1)" '! run >/dev/null'
 
-reset; put crates/moru-core/Cargo.toml '[package]\nname = "moru-core"\n\n[dependencies.tauri]\nversion = "2"\n'
+reset; put crates/calcifer-core/Cargo.toml '[package]\nname = "calcifer-core"\n\n[dependencies.tauri]\nversion = "2"\n'
 check "[dependencies.tauri] 표도 잡음(S1)" '! run >/dev/null'
 
-reset; put crates/moru-core/Cargo.toml '[package]\nname = "moru-core"\n\n[dependencies]\nui = { package = "tauri", version = "2" }\n'
+reset; put crates/calcifer-core/Cargo.toml '[package]\nname = "calcifer-core"\n\n[dependencies]\nui = { package = "tauri", version = "2" }\n'
 check "package = \"tauri\" 이름 바꾸기도 잡음(S1)" '! run >/dev/null'
 
-reset; put crates/moru-core/src/store.rs '/* 예: Command::new("claude") */\nlet s = "tauri::Manager 는 쓰지 않음";\n'
+reset; put crates/calcifer-core/src/store.rs '/* 예: Command::new("claude") */\nlet s = "tauri::Manager 는 쓰지 않음";\n'
 check "블록 주석·문자열은 보지 않음" 'run >/dev/null'
 
-reset; put crates/moru-core/src/engine/run.rs 'let c = tokio::process::Command::new(bin);\n'
+reset; put crates/calcifer-core/src/engine/run.rs 'let c = tokio::process::Command::new(bin);\n'
 check "engine/ 하위 모듈은 허용(S2)" 'run >/dev/null'
-reset; put crates/moru-core/src/gitview.rs 'let c = Command::new(exe);\n'
+reset; put crates/calcifer-core/src/gitview.rs 'let c = Command::new(exe);\n'
 check "gitview.rs(읽기 전용 git·gh)는 허용(S2)" 'run >/dev/null'
-reset; put crates/moru-core/src/gitviewer.rs 'let c = Command::new(exe);\n'
+reset; put crates/calcifer-core/src/gitviewer.rs 'let c = Command::new(exe);\n'
 check "이름이 비슷한 다른 파일은 잡음(S2)" '! run >/dev/null'
 
-reset; put crates/moru-core/tests/fake_cli.rs 'let c = std::process::Command::new(fake);\n'
+reset; put crates/calcifer-core/tests/fake_cli.rs 'let c = std::process::Command::new(fake);\n'
 check "엔진 통합 시험(tests/)은 허용(S2)" 'run >/dev/null'
 
 echo "check-rust 시험: 통과 $pass, 실패 $fail"

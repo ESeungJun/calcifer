@@ -1,7 +1,7 @@
-//! 컴퓨터 알림과 Dock 숫자(#122). 무엇을 띄울지는 `moru_core::notice` 가 정하고 여기서는 띄우기만 한다.
+//! 컴퓨터 알림과 Dock 숫자(#122). 무엇을 띄울지는 `calcifer_core::notice` 가 정하고 여기서는 띄우기만 한다.
 
 use crate::commands::Core;
-use moru_core::notice::{self, NoticePrefs};
+use calcifer_core::notice::{self, NoticePrefs};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};

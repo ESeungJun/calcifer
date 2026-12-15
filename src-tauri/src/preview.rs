@@ -9,7 +9,7 @@
 //!   (file://)로 되돌려 연다(브라우저가 다른 로컬 파일 읽기를 막는다, #193 ②). '고르기'는 입력칸에 넣기만 하고 보내기는 사용자다.
 
 use crate::commands::{Core, folder_of, resolve};
-use moru_core::preview::{Previews, pick_note};
+use calcifer_core::preview::{Previews, pick_note};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tauri::webview::NewWindowResponse;

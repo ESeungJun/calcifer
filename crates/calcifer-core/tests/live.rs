@@ -1,9 +1,9 @@
-//! 실계정 시험(손으로만 돌림): `cargo test -p moru-core --test live -- --ignored --nocapture`
+//! 실계정 시험(손으로만 돌림): `cargo test -p calcifer-core --test live -- --ignored --nocapture`
 //! 앱이 쓰는 엔진 경로(대화 만들기 → 보내기 → 답 기록·한도 값)를 실제 Claude Code 로 끝까지 돌린다.
 //! 사용량을 조금 쓰고, 이 컴퓨터에 Claude Code 가 설치·로그인돼 있어야 한다.
 
-use moru_core::engine::ServiceId;
-use moru_core::run::{Ask, Calcifer, Event, Sink};
+use calcifer_core::engine::ServiceId;
+use calcifer_core::run::{Ask, Calcifer, Event, Sink};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -84,7 +84,7 @@ async fn claude_answers_a_question_end_to_end() {
         s.messages.iter().any(|m| m.title == "작업 내역"),
         "작업 내역 기록"
     );
-    let limits = moru_core::usage::limits(&base);
+    let limits = calcifer_core::usage::limits(&base);
     println!("한도: {limits:?}");
     println!("이벤트 {}개", events.lock().unwrap().len());
     drop(store);
@@ -94,7 +94,7 @@ async fn claude_answers_a_question_end_to_end() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn claude_changes_files_after_confirm_and_reverts() {
-    use moru_core::run::Status;
+    use calcifer_core::run::Status;
     let root = std::env::temp_dir().join(format!("moru-live-edit-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (base, folder) = (root.join("data"), root.join("가게"));
@@ -192,8 +192,8 @@ async fn claude_changes_files_after_confirm_and_reverts() {
 #[ignore]
 async fn reads_this_repo_history_and_prs() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let s = moru_core::gitview::summary(&root);
-    assert_eq!(s.state, moru_core::gitview::GitState::Ok);
+    let s = calcifer_core::gitview::summary(&root);
+    assert_eq!(s.state, calcifer_core::gitview::GitState::Ok);
     assert!(!s.commits.is_empty());
     println!(
         "갈래 {:?}, 기록 {}개, 바뀐 파일 {}개",
@@ -201,12 +201,12 @@ async fn reads_this_repo_history_and_prs() {
         s.commits.len(),
         s.changed.len()
     );
-    let p = moru_core::gitview::prs(&root).await;
+    let p = calcifer_core::gitview::prs(&root).await;
     println!(
         "PR 상태 {:?}, {}개, 첫 줄 {:?}",
         p.state,
         p.items.len(),
         p.items.first().map(|x| (&x.title, &x.state))
     );
-    assert_eq!(p.state, moru_core::gitview::PrState::Ok);
+    assert_eq!(p.state, calcifer_core::gitview::PrState::Ok);
 }

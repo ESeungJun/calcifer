@@ -534,7 +534,7 @@ mod tests {
 
     /// 실제로 잠자기 막기를 잡는다(맥, 손으로 돌림). 잡은 동안 `pmset -g assertions` 에
     /// 'Calcifer AI work in progress' 가 보이고 놓으면 사라지는지는 시나리오 SC-16 에서 눈으로 본다(S2: 앱은 프로세스를 띄우지 않음).
-    /// `cargo test -p moru-app keep::tests -- --include-ignored`
+    /// `cargo test -p calcifer-app keep::tests -- --include-ignored`
     #[cfg(target_os = "macos")]
     #[test]
     #[ignore]

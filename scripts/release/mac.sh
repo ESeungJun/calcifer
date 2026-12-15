@@ -50,7 +50,7 @@ echo "== 서명(안쪽부터)"
 # 안쪽 실행 파일·라이브러리(Mach-O)를 깊은 것부터, 그다음 앱. Tauri 앱은 보통 본체 하나뿐이다
 while IFS= read -r f; do
   if file -b "$f" | grep -q '^Mach-O'; then sign "$f"; fi
-done < <(find "$APP/Contents" -type f ! -path "$APP/Contents/MacOS/moru-app" | awk '{ print gsub("/","/"), $0 }' | sort -rn | cut -d' ' -f2-)
+done < <(find "$APP/Contents" -type f ! -path "$APP/Contents/MacOS/calcifer-app" | awk '{ print gsub("/","/"), $0 }' | sort -rn | cut -d' ' -f2-)
 sign "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 

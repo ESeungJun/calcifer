@@ -4,8 +4,8 @@
 
 #![cfg(unix)]
 
-use moru_core::engine::ServiceId;
-use moru_core::run::{Ask, Calcifer, Event, Sink, Status};
+use calcifer_core::engine::ServiceId;
+use calcifer_core::run::{Ask, Calcifer, Event, Sink, Status};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -363,13 +363,13 @@ async fn resend_keeps_earlier_version_and_switches_back() {
     assert!(first.len() >= 2, "요청과 답이 있어요");
     let mut again = ask(&id, "반가워");
     // 자리 글이 다르면 거절한다(판을 바꾼 뒤 낡은 자리로 보내지 않게)
-    again.rewind = Some(moru_core::run::Rewind {
+    again.rewind = Some(calcifer_core::run::Rewind {
         index: 0,
         body: Some("다른 글".into()),
     });
     assert!(moru.submit(again.clone(), None, None).is_err());
     assert!(!moru.is_running(&id), "거절하면 자리를 비워요");
-    again.rewind = Some(moru_core::run::Rewind {
+    again.rewind = Some(calcifer_core::run::Rewind {
         index: 0,
         body: Some(first[0].body.clone()),
     });
@@ -495,7 +495,7 @@ async fn locked_folder_never_asks_to_change() {
         .unwrap()
         .body
         .clone();
-    assert_eq!(last, moru_core::run::LOCKED_NOTE);
+    assert_eq!(last, calcifer_core::run::LOCKED_NOTE);
     untouched(folder);
     std::fs::remove_dir_all(&root).ok();
 }
@@ -521,7 +521,7 @@ async fn trust_mode_skips_the_question_unless_deleting() {
         .iter()
         .map(|m| m.body.clone())
         .collect();
-    assert!(notes.iter().any(|n| n == moru_core::run::TRUST_NOTE));
+    assert!(notes.iter().any(|n| n == calcifer_core::run::TRUST_NOTE));
 
     std::fs::write(folder.join("옛.txt"), "옛").unwrap();
     let mut a = ask(&id, "옛 파일을 정리해 줘");
@@ -556,7 +556,7 @@ async fn trust_mode_skips_the_question_unless_deleting() {
 /// 이슈 124: 로그인 명령의 주소·코드 질문을 화면에 알리고, 붙여 넣은 코드를 넘겨 성공을 받는다(실계정 없이 가짜 claude).
 #[tokio::test(flavor = "multi_thread")]
 async fn login_reports_url_asks_again_on_wrong_code_and_succeeds() {
-    use moru_core::install::{LoginCtl, LoginEvent, login};
+    use calcifer_core::install::{LoginCtl, LoginEvent, login};
     fake_path();
     let seen = Arc::new(std::sync::Mutex::new(Vec::<LoginEvent>::new()));
     let (tx, rx) = tokio::sync::mpsc::channel(4);
@@ -591,7 +591,7 @@ async fn login_reports_url_asks_again_on_wrong_code_and_succeeds() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn login_can_be_cancelled() {
-    use moru_core::install::{LoginCtl, LoginEvent, login};
+    use calcifer_core::install::{LoginCtl, LoginEvent, login};
     fake_path();
     let (tx, rx) = tokio::sync::mpsc::channel(4);
     let tx2 = tx.clone();

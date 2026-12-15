@@ -1,13 +1,13 @@
 //! 설정 페이지가 부르는 명령: 기억·사용량·도구 연결·스킬과 에이전트·결과 공유·새 버전.
-//! 엔진(moru-core)을 부르기만 한다(설계서 S1). 열쇠 값은 화면으로 보내지 않는다(LinkView 만).
+//! 엔진(calcifer-core)을 부르기만 한다(설계서 S1). 열쇠 값은 화면으로 보내지 않는다(LinkView 만).
 
 use crate::commands::Core;
 use crate::extras::Memory;
-use moru_core::connections::{self, Book as Links, LinkView};
-use moru_core::extensions::{self, Item};
-use moru_core::folders::{self, FolderGuide, Guides};
-use moru_core::memory::{By, Item as Note, Why};
-use moru_core::{mcpprobe, share, update, usage};
+use calcifer_core::connections::{self, Book as Links, LinkView};
+use calcifer_core::extensions::{self, Item};
+use calcifer_core::folders::{self, FolderGuide, Guides};
+use calcifer_core::memory::{By, Item as Note, Why};
+use calcifer_core::{mcpprobe, share, update, usage};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, State};
@@ -172,12 +172,12 @@ pub fn usage_get(core: State<Core>) -> UsageView {
 #[tauri::command]
 pub async fn usage_refresh(
     core: State<'_, Core>,
-    service: moru_core::engine::ServiceId,
+    service: calcifer_core::engine::ServiceId,
 ) -> Result<Vec<usage::Limits>, String> {
     // 열쇠 파일(connections.json)이 있는 기록 폴더 말고 빈 폴더에서 띄운다(보안 리뷰)
     let place = core.base.join("probe");
     std::fs::create_dir_all(&place).map_err(|e| format!("폴더를 만들지 못했어요: {e}"))?;
-    let windows = moru_core::engine::probe_limits(service, &place).await?;
+    let windows = calcifer_core::engine::probe_limits(service, &place).await?;
     usage::save_limits(&core.base, service, &windows);
     Ok(usage::limits(&core.base))
 }
@@ -368,7 +368,7 @@ pub fn ext_trash(folder: Option<String>, path: String) -> Result<(), String> {
 /// '새로 만들기' 요청에 붙일 안내. 이 안내가 붙은 요청만 calcifer-new 의 결과를 .claude/ 로 설치한다.
 #[tauri::command]
 pub fn ext_advise() -> String {
-    moru_core::engine::ADVISE.to_string()
+    calcifer_core::engine::ADVISE.to_string()
 }
 
 /// 점검 요청에 붙일 정의 묶음(읽기 전용 답변으로 보낸다).
@@ -377,7 +377,7 @@ pub fn ext_checkup(folder: Option<String>) -> String {
     let (items, _) = ext_items(folder.as_deref().map(Path::new));
     format!(
         "{}\n\n{}",
-        moru_core::engine::CHECKUP,
+        calcifer_core::engine::CHECKUP,
         extensions::bundle(&items)
     )
 }

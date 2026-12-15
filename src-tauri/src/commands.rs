@@ -1,9 +1,9 @@
-//! 화면이 부르는 명령. 엔진(moru-core)을 부르기만 한다(설계서 S1).
+//! 화면이 부르는 명령. 엔진(calcifer-core)을 부르기만 한다(설계서 S1).
 //! 경로를 받는 명령은 그 대화 폴더·첨부 보관 폴더 안인지 엔진 함수로 확인한다(신뢰 경계).
 
-use moru_core::engine::{self, Readiness, ServiceId};
-use moru_core::run::{Ask, Calcifer, Event, Live, MINE, Sink, Status};
-use moru_core::{files, gitview, view};
+use calcifer_core::engine::{self, Readiness, ServiceId};
+use calcifer_core::run::{Ask, Calcifer, Event, Live, MINE, Sink, Status};
+use calcifer_core::{files, gitview, view};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -71,7 +71,7 @@ pub struct RowLive {
 
 /// 마지막 내 말풍선의 서비스·모델·수준. 목록은 진행 알림마다 다시 읽으므로
 /// 답을 그리지(view::view) 않고 말풍선 제목만 본다.
-fn last_meta(s: &moru_core::store::Session) -> String {
+fn last_meta(s: &calcifer_core::store::Session) -> String {
     s.messages
         .iter()
         .rev()
@@ -306,7 +306,7 @@ pub async fn send(
         extensions,
         web,
         commands: vec![],
-        rewind: input.rewind.map(|index| moru_core::run::Rewind {
+        rewind: input.rewind.map(|index| calcifer_core::run::Rewind {
             index,
             body: input.rewind_body.clone(),
         }),
@@ -322,9 +322,9 @@ pub fn switch_version(core: State<Core>, id: String, index: usize, k: usize) -> 
 
 /// 대화 내용 검색(#120 P1-7). 대화마다 처음 맞은 자리와 미리보기.
 #[tauri::command]
-pub fn search(core: State<Core>, query: String) -> Vec<moru_core::search::Hit> {
+pub fn search(core: State<Core>, query: String) -> Vec<calcifer_core::search::Hit> {
     let st = core.store.lock().unwrap();
-    moru_core::search::search(&st.sessions, &query)
+    calcifer_core::search::search(&st.sessions, &query)
 }
 
 #[tauri::command]
@@ -347,7 +347,7 @@ pub fn confirm(
 pub fn revert_preview(
     core: State<Core>,
     id: String,
-) -> Result<moru_core::snapshot::Changes, String> {
+) -> Result<calcifer_core::snapshot::Changes, String> {
     core.revert_preview(&id)
 }
 

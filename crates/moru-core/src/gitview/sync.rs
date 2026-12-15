@@ -535,4 +535,45 @@ mod tests {
             std::fs::remove_dir_all(d).ok();
         }
     }
+
+    /// 실제 GitHub 으로 올리기 → 검토 요청 만들기 → 신호등 → 합치기 → 받기(이슈 154).
+    /// 빈 저장소 주소를 CALCIFER_LIVE_URL 로 주고 `cargo test -p moru-core live_github -- --ignored` 로 돌린다.
+    #[test]
+    #[ignore]
+    fn live_github_flow() {
+        let Ok(url) = std::env::var("CALCIFER_LIVE_URL") else {
+            return;
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let d = temp("live");
+        std::fs::write(d.join("메뉴.txt"), "라테\n").unwrap();
+        save::start(&d).unwrap();
+        plain_git(&d, &["remote", "add", "origin", &url]);
+        println!("올리기(처음): {}", push(&d).unwrap());
+        save::new_try(&d, "계절 메뉴").unwrap();
+        std::fs::write(d.join("메뉴.txt"), "라테\n유자차\n").unwrap();
+        save::record(&d, "유자차 더하기").unwrap();
+        println!("올리기(갈래): {}", push(&d).unwrap());
+        let link = rt
+            .block_on(pr_create(&d, "계절 메뉴 더하기", "시험용 검토 요청이에요."))
+            .unwrap();
+        println!("검토 요청: {link}");
+        let number: u32 = link.rsplit('/').next().unwrap().parse().unwrap();
+        let c = rt.block_on(pr_checks(&d, number)).unwrap();
+        println!("신호등: {} ({}개)", c.state, c.items.len());
+        assert!(
+            rt.block_on(pr_create(&d, "같은 요청", ""))
+                .unwrap_err()
+                .contains("이미 있어요")
+        );
+        println!("합치기: {}", rt.block_on(pr_merge(&d, number)).unwrap());
+        save::switch(&d, "main").unwrap();
+        assert!(fetch(&d).unwrap().contains("1개"));
+        println!("받기: {}", pull(&d).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(d.join("메뉴.txt")).unwrap(),
+            "라테\n유자차\n"
+        );
+        std::fs::remove_dir_all(&d).ok();
+    }
 }

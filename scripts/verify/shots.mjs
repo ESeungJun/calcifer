@@ -24,7 +24,7 @@ function fakeTauri({ data, defaults }) {
   const callbacks = new Map();
   let next = 1;
   const unknown = [];
-  window.__MORU_UNKNOWN__ = unknown;
+  window.__CALCIFER_UNKNOWN__ = unknown;
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
@@ -74,7 +74,7 @@ try {
       if (scene.act) await scene.act(page);
       const file = join(out, `${scene.name}_${w}x${h}.png`);
       await page.screenshot({ path: file });
-      const unknown = await page.evaluate(() => window.__MORU_UNKNOWN__);
+      const unknown = await page.evaluate(() => window.__CALCIFER_UNKNOWN__);
       if (unknown.length) console.log(`  (모르는 명령: ${[...new Set(unknown)].join(", ")})`);
       console.log(file);
       count++;

@@ -934,15 +934,15 @@ impl Calcifer {
         };
         let trimmed = answer.trim();
         let (first, rest) = trimmed.split_once('\n').unwrap_or((trimmed, ""));
-        if first.trim() != "MORU_EDIT" || ask.readonly {
-            let shown = if first.trim() == "MORU_EDIT" {
+        if !crate::view::is_edit_mark(first) || ask.readonly {
+            let shown = if crate::view::is_edit_mark(first) {
                 rest.trim()
             } else {
                 trimmed
             };
             if !shown.is_empty() {
                 // 읽기만 폴더에서 온 계획 글은 '바꿀게요'로 읽히지 않게 시점을 바로잡는다(이슈 140)
-                let shown = if ask.locked && first.trim() == "MORU_EDIT" {
+                let shown = if ask.locked && crate::view::is_edit_mark(first) {
                     format!("이렇게 바꿀 수 있어요(지금은 바꾸지 않았어요).\n\n{shown}")
                 } else {
                     shown.to_string()
@@ -950,7 +950,7 @@ impl Calcifer {
                 self.push(&ask.id, Message::new(ANSWER, shown));
             }
             remembered(self);
-            if ask.locked && first.trim() == "MORU_EDIT" {
+            if ask.locked && crate::view::is_edit_mark(first) {
                 self.push(&ask.id, Message::new(NOTE, LOCKED_NOTE));
             }
             return true;

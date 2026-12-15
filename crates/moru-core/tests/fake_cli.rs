@@ -1,5 +1,5 @@
 //! 가짜 Claude Code 로 엔진 흐름을 끝까지 돌리는 시험(실계정 없이 CI 에서 돈다).
-//! 가짜 CLI 는 요청 글에 "고쳐" 가 있으면 변경 계획(MORU_EDIT)을 돌려주고, 쓰기 단계(acceptEdits)에서만 파일을 만든다.
+//! 가짜 CLI 는 요청 글에 "고쳐" 가 있으면 변경 계획(CALCIFER_EDIT)을 돌려주고, 쓰기 단계(acceptEdits)에서만 파일을 만든다.
 //! 이슈 104(승인 거절이면 파일이 안 바뀜)·105(다른 폴더의 두 대화가 동시에 돔).
 
 #![cfg(unix)]
@@ -62,9 +62,10 @@ else
       # 우두머리는 계속 일하는 중(앱을 끝낼 때 SIGTERM 에 바로 끝남)
       sleep 5
       text='답이에요' ;;
+    # 정리해: 옛 이름(Moru) 표식도 끝까지 읽히는지 본다(#183)
     *정리해*) text='MORU_EDIT\n옛 파일을 지울게요\nMORU_DELETE\n- 옛.txt' ;;
-    *명령시험*) text='MORU_EDIT\n페이지를 만들어요\nMORU_RUN\n- `npm test` — 잘 되는지 확인해요' ;;
-    *고쳐*) text='MORU_EDIT\n바뀜.txt 를 새로 만들어요' ;;
+    *명령시험*) text='CALCIFER_EDIT\n페이지를 만들어요\nCALCIFER_RUN\n- `npm test` — 잘 되는지 확인해요' ;;
+    *고쳐*) text='CALCIFER_EDIT\n바뀜.txt 를 새로 만들어요' ;;
     *) text='답이에요' ;;
   esac
 fi

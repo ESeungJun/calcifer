@@ -4,7 +4,7 @@
 #          (docs/시나리오.md 「확인」). 흉내 내는 것:
 # - `claude auth status`: $FAKE_STATE/logged_in 파일이 있으면 0(로그인됨), 없으면 1 로 끝난다.
 # - `claude -p … --output-format stream-json`: 표준 입력의 프롬프트를 보고 엔진이 읽는 줄을 낸다.
-#   - 첫 답변 단계: 이번 요청("현재 요청" 뒤)에 "만들어" 가 있으면 MORU_EDIT 계획, 아니면 바로 답. 다른 읽기 단계(설계·보안 검토)는 짧은 보고.
+#   - 첫 답변 단계: 이번 요청("현재 요청" 뒤)에 "만들어" 가 있으면 CALCIFER_EDIT 계획, 아니면 바로 답. 다른 읽기 단계(설계·보안 검토)는 짧은 보고.
 #   - 쓰는 단계(acceptEdits): 작업 폴더에 index.html 을 만들고, 요청에 "가격" 이 있으면 menu.txt 를 고친다.
 #   - 질문에 "표" 가 있으면 마크다운 표로 답한다(창 크기별 표 확인용).
 #   - 요청에 "천천히" 가 있으면 단계마다 60초 걸린다(중지 시험용).
@@ -47,7 +47,7 @@ tool Read "$here"
 case "$prompt" in *"명시적으로 파일 생성이나 변경을 요청했다면"*) ;; *) result "검토했어요. 문제 없어요."; exit 0 ;; esac
 case "$request" in
   *만들어*)
-    if [ "${FAKE_BREAK:-}" = 1 ]; then result "답이에요."; else result "MORU_EDIT\\nindex.html 을 새로 만들게요."; fi ;;
+    if [ "${FAKE_BREAK:-}" = 1 ]; then result "답이에요."; else result "CALCIFER_EDIT\\nindex.html 을 새로 만들게요."; fi ;;
   *표*) result "**메뉴** 가격표예요.\n\n| 이름 | 가격 | 설명 |\n|---|---|---|\n| 아메리카노 | 4000 | 진하게 내린 커피에 물을 더한 기본 메뉴 |\n| 카페라테 | 4500 | 우유를 넣어 부드러운 맛 |" ;;
   *) result "가짜 답이에요. 질문을 잘 받았어요." ;;
 esac

@@ -240,21 +240,21 @@
                     <li><span class="why">{r.why || "무엇을 하는지 설명이 없어요. 모르면 체크하지 마세요."}</span><code>{r.cmd}</code></li>
                   {/each}
                 </ul>
-                {#if v.runs_dropped}<div class="hint">안전을 위해 뺀 명령 {v.runs_dropped}개는 실행하지 않아요(지우기·설치·서버 띄우기·이어 붙인 명령 등).</div>{/if}
+                {#if v.runs_dropped}<div class="hint">안전을 위해 뺀 명령 {v.runs_dropped}개는 실행하지 않아요(지우기·전역 설치·서버 띄우기·이어 붙인 명령 등).</div>{/if}
               </div>
               {#if asking}
                 <label class="allow"><input type="checkbox" bind:checked={allowRun} /> {v.runs.length > 1 ? "이 명령들을" : "이 명령을"} 실행해도 돼요</label>
                 <div class="hint">
                   {#if service === "codex"}
-                    Codex 는 명령을 하나하나 막지 못해요. 목록은 AI 에게 지시로 전하고, 이 폴더 밖 파일 바꾸기와 인터넷만 막혀요. 체크하지 않으면 명령을 실행하지 말라고 전해요.
+                    Codex 는 명령을 하나하나 막지 못해요. 목록은 AI 에게 지시로 전하고, 이 폴더 밖 파일 바꾸기와 인터넷이 막혀요. 그래서 의존성 설치는 Claude Code 에서만 돼요. 체크하지 않으면 명령을 실행하지 말라고 전해요.
                   {:else}
-                    명령은 AI 가 이번에 만든 코드를 실행할 수 있어요. 그래도 이 폴더 밖 파일은 바꾸지 못하고 인터넷도 쓸 수 없어요. 목록에 없는 명령은 막고, 명령을 실행하는 동안에는 연결한 도구를 쓰지 않아요. 체크하지 않으면 확인 명령 없이 파일만 바꿔요.
+                    명령은 AI 가 이번에 만든 코드를 실행할 수 있어요. 그래도 이 폴더 밖 파일은 바꾸지 못해요. 의존성 설치처럼 인터넷은 쓸 수 있어요. 목록에 없는 명령은 막고, 명령을 실행하는 동안에는 연결한 도구를 쓰지 않아요. 체크하지 않으면 확인 명령 없이 파일만 바꿔요.
                   {/if}
                   {#if live?.note}변경 전 사본이 없어서 명령이 바꾼 것도 되돌릴 수 없어요.{/if}
                 </div>
               {/if}
             {:else if v.runs_dropped}
-              <div class="hint">계획에 있던 명령 {v.runs_dropped}개는 안전을 위해 실행하지 않아요(지우기·설치·서버 띄우기·이어 붙인 명령 등).</div>
+              <div class="hint">계획에 있던 명령 {v.runs_dropped}개는 안전을 위해 실행하지 않아요(지우기·전역 설치·서버 띄우기·이어 붙인 명령 등).</div>
             {/if}
             {#if asking && live}
               <div class="hint">

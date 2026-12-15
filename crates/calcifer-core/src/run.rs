@@ -1949,12 +1949,16 @@ pub fn run_rule(commands: &[String], service: ServiceId) -> String {
         return "파일을 읽고 고치는 것 말고 다른 명령(설치·실행·시험 등)은 실행하지 마세요.".into();
     }
     let list: Vec<String> = commands.iter().map(|c| format!("`{c}`")).collect();
-    let others = match service {
-        ServiceId::Claude => "다른 명령은 막혀요",
-        ServiceId::Codex => "다른 명령은 실행하지 마세요",
+    let (others, net) = match service {
+        ServiceId::Claude => ("다른 명령은 막혀요", "인터넷은 쓸 수 있어요"),
+        // Codex 는 폴더 밖 읽기를 막지 못해 인터넷을 열지 않는다(#214 보안 리뷰)
+        ServiceId::Codex => (
+            "다른 명령은 실행하지 마세요",
+            "인터넷은 쓸 수 없어 설치는 안 돼요",
+        ),
     };
     format!(
-        "사용자가 허락한 명령만, 적힌 글자 그대로(앞에 cd 를 붙이거나 인자를 더하지 말고) 실행하세요: {}. {others}. 명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓸 수 없어요. 다 만든 뒤 확인용 명령을 돌려 보고, 무엇을 확인했고 결과가 어땠는지(실패했으면 무엇이 실패했는지) 쉬운 말로 알려 주세요.",
+        "사용자가 허락한 명령만, 적힌 글자 그대로(앞에 cd 를 붙이거나 인자를 더하지 말고) 실행하세요: {}. {others}. 명령은 이 폴더 안에서만 파일을 바꿀 수 있어요({net}). 다 만든 뒤 확인용 명령을 돌려 보고, 무엇을 확인했고 결과가 어땠는지(실패했으면 무엇이 실패했는지) 쉬운 말로 알려 주세요.",
         list.join(", ")
     )
 }

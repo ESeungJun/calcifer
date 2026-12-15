@@ -781,10 +781,9 @@ const TOOL_DIRS: &[&str] = &[
     "~/.volta/tools",
     "~/.bun/bin",
     "~/.deno/bin",
-    "~/.npm/_cacache",
-    "~/.npm/_npx",
-    "~/Library/pnpm",
-    "~/Library/Caches/pnpm",
+    // pnpm 실행 파일·도구만. 같은 폴더의 저장소(`store`)는 여러 프로젝트가 하드 링크로 함께 써서 열지 않는다(#214 보안 리뷰)
+    "~/Library/pnpm/pnpm",
+    "~/Library/pnpm/.tools",
     "~/Library/Application Support/fnm/node-versions",
     "~/.local/state/fnm_multishells",
     // Rust
@@ -813,13 +812,48 @@ const TOOL_DIRS: &[&str] = &[
     "~/go/pkg/mod",
 ];
 
-/// 명령 단계의 읽기 허락: 대화 폴더(홈 안이어도 열리게 절대 경로로)와 확인 도구 폴더
+/// 의존성 설치가 쓰는 꾸러미 캐시(#214). 여러 프로젝트가 함께 쓰는 캐시(`~/.npm`·pnpm 저장소 등)는 다른 프로젝트의
+/// node_modules 와 하드 링크로 이어져 있어, 쓰기를 열면 폴더 밖 코드를 바꿀 수 있다(보안 리뷰). 그래서 대화 폴더마다
+/// 앱 전용 캐시를 두고, 꾸러미 관리자들이 환경 변수로 그곳을 쓰게 한다. 명령에는 이 폴더 하나만 쓰기를 연다
+pub fn package_cache(folder: &Path) -> Option<PathBuf> {
+    use sha2::{Digest, Sha256};
+    let home = std::env::home_dir()?;
+    let base = if cfg!(target_os = "macos") {
+        home.join("Library/Caches/Calcifer/packages")
+    } else {
+        home.join(".cache/calcifer/packages")
+    };
+    let real = folder
+        .canonicalize()
+        .unwrap_or_else(|_| folder.to_path_buf());
+    let hash = Sha256::digest(real.as_os_str().as_encoded_bytes());
+    let name: String = hash.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    Some(base.join(name))
+}
+
+/// 꾸러미 관리자(npm·pnpm·yarn v1·bun)가 캐시·저장소를 `package_cache` 안에 두게 하는 환경 변수
+pub fn cache_env(cache: &Path) -> Vec<(String, String)> {
+    [
+        ("npm_config_cache", "npm"),
+        ("npm_config_store_dir", "pnpm-store"),
+        ("npm_config_cache_dir", "pnpm-cache"),
+        ("npm_config_state_dir", "pnpm-state"),
+        ("YARN_CACHE_FOLDER", "yarn"),
+        ("BUN_INSTALL_CACHE_DIR", "bun"),
+    ]
+    .iter()
+    .map(|(k, d)| (k.to_string(), cache.join(d).display().to_string()))
+    .collect()
+}
+
+/// 명령 단계의 읽기 허락: 대화 폴더(홈 안이어도 열리게 절대 경로로)와 확인 도구 폴더, 이 폴더의 꾸러미 캐시
 fn read_allowed(folder: &Path) -> Vec<String> {
     let folder = folder
         .canonicalize()
         .unwrap_or_else(|_| folder.to_path_buf());
     let mut v = vec![folder.display().to_string()];
     v.extend(TOOL_DIRS.iter().map(|s| s.to_string()));
+    v.extend(package_cache(&folder).map(|c| c.display().to_string()));
     v
 }
 
@@ -903,7 +937,7 @@ pub fn web_on(req: &StageRequest) -> bool {
 /// 변경 계획에 지울 파일을 따로 적게 하는 안내(이슈 140). 화면이 이 목록만 따로 확인받고, 허락한 것은 끝난 뒤 Calcifer 가 지운다
 pub const DELETE_GUIDE: &str = "CALCIFER_EDIT 계획에 파일을 지우거나 옮기거나 이름을 바꾸는 일이 있으면, 계획 맨 끝에 CALCIFER_DELETE 한 줄과 그 아래 지울(옮기기 전) 파일 경로를 '- 경로' 로 한 줄에 하나씩 적으세요. 경로는 이 폴더 기준으로 쓰고, 지울 파일이 없으면 이 표식을 쓰지 마세요. 옮기기·이름 바꾸기는 새 파일을 만들고 옛 파일을 이 목록에 적으면 돼요. 사용자가 허락하면 바꾸기가 끝난 뒤 Calcifer 가 지워요.";
 /// 변경 계획에 돌릴 명령을 따로 적게 하는 안내(이슈 150). 화면이 쉬운 설명과 함께 따로 확인받고, 허락한 명령만 만들기 단계에서 열린다
-pub const RUN_GUIDE: &str = "만든 것이 잘 되는지 확인할 명령(시험·형식 확인 등)이 있으면, CALCIFER_EDIT 계획 맨 끝에 CALCIFER_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 받는 명령은 확인용 꼴뿐이에요: npm·pnpm·yarn·bun 의 test 와 run 스크립트, node --test 나 node 파일, python3 파일이나 python3 -m pytest·unittest·json.tool, pytest·mypy·flake8·tsc·ruff check, cargo test·check·build·clippy, go test·vet·build, git status·diff·log·show, ./스크립트, ls·cat·head·tail·wc·diff. 명령은 꼭 백틱으로 감싸고, 하나씩 따로 쓰고 &&·;·|·>·*·따옴표로 잇지 말고, 이 폴더 밖 경로(~ · / · ..)를 쓰지 마세요. 파일 지우기·옮기기는 명령 대신 CALCIFER_DELETE 목록에 적으세요. 설치·내려받기·서버 띄우기·코드를 바로 실행하는 옵션(-c·-e)은 받지 않아요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있고 인터넷은 쓸 수 없어요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
+pub const RUN_GUIDE: &str = "만든 것이 잘 되는지 확인할 명령(시험·형식 확인 등)이 있으면, CALCIFER_EDIT 계획 맨 끝에 CALCIFER_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 받는 명령은 확인용 꼴뿐이에요: npm·pnpm·yarn·bun 의 test 와 run 스크립트, node --test 나 node 파일, python3 파일이나 python3 -m pytest·unittest·json.tool, pytest·mypy·flake8·tsc·ruff check, cargo test·check·build·clippy, go test·vet·build, git status·diff·log·show, ./스크립트, ls·cat·head·tail·wc·diff. 명령은 꼭 백틱으로 감싸고, 하나씩 따로 쓰고 &&·;·|·>·*·따옴표로 잇지 말고, 이 폴더 밖 경로(~ · / · ..)를 쓰지 마세요. 파일 지우기·옮기기는 명령 대신 CALCIFER_DELETE 목록에 적으세요. 의존성 설치는 npm·pnpm·yarn·bun 의 install·ci·add 로 받아요(전역 설치 -g 는 빼고, 인터넷이 열린 Claude Code 에서만 돼요). 서버 띄우기·코드를 바로 실행하는 옵션(-c·-e)은 받지 않아요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있어요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
 /// 질문 단계에서 사용자가 고를 것을 물을 때 쓰는 보기 목록 안내(#120 P1-3). 화면이 단추로 보인다
 pub const CHOICE_GUIDE: &str = "사용자에게 둘 이상 중 하나를 고르게 물을 때만, 답 맨 끝에 CALCIFER_CHOICES 한 줄과 그 아래 '- 보기' 줄을 2~6개 적으세요. 보기는 사용자가 그대로 보낼 짧은 말(40자 안쪽)로 쓰고, 그 밖에는 이 표식을 쓰지 마세요.";
 
@@ -984,17 +1018,20 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
             // autoAllowBashIfSandboxed 를 끄지 않으면 샌드박스 안 명령은 허락 목록과 상관없이 모두 허락된다(보안 검토)
             // 비밀이 흔히 있는 곳은 명령이 읽지 못하게 한다(읽은 내용이 AI 답으로 나가지 않게)
             // failIfUnavailable: 샌드박스를 못 켜면 명령을 샌드박스 없이 돌리지 않고 실패한다
-            // allowedDomains 를 비워 둬 인터넷 주소는 묻지 않고 막는다
+            // allowedDomains "*": 모든 주소로 나갈 수 있다(#214, 사용자 결정 2026-12-15: 의존성 설치·내려받기를 막지 않는다).
+            // 폴더 밖 쓰기·홈 읽기·비밀 읽기 막기와 우회 거절은 그대로다
             serde_json::json!({
                 "enabled": true,
                 "failIfUnavailable": true,
                 "allowUnsandboxedCommands": false,
                 "autoAllowBashIfSandboxed": false,
-                "network": {"allowedDomains": []},
+                "network": {"allowedDomains": ["*"]},
                 // 첨부 사본이 Calcifer 데이터 폴더 안이라 쓰기도 막는다(--add-dir 이어도 명령이 덮어쓰지 못하게)
                 "filesystem": {
                     "denyRead": std::iter::once(HOME.to_string()).chain(secret_dirs()).collect::<Vec<_>>(),
                     "allowRead": read_allowed(&req.folder),
+                    // 의존성 설치가 이 폴더 전용 꾸러미 캐시에만 쓸 수 있게(#214)
+                    "allowWrite": package_cache(&req.folder).map(|c| c.display().to_string()).into_iter().collect::<Vec<_>>(),
                     "denyWrite": app_data_dirs()
                 }
             }),
@@ -1084,6 +1121,8 @@ pub fn codex_args(req: &StageRequest) -> Vec<String> {
     // 나머지 단계와 꺼 둔 때는 끈다(#127)
     let web = if web_on(req) { "cached" } else { "disabled" };
     a.extend(["-c".into(), format!("web_search=\"{web}\"")]);
+    // Codex 는 폴더 밖 읽기를 막지 못해 인터넷을 열면 비밀 파일을 밖으로 보낼 수 있다. 그래서 확인 명령을 허락해도
+    // 인터넷은 닫힌 채로 둔다(#214 보안 리뷰). 의존성 설치는 Claude Code 에서만 된다
     if let Some(m) = &req.model {
         a.extend(["-m".into(), m.clone()]);
     }
@@ -1384,6 +1423,17 @@ pub async fn run_stage(
     cmd.env("PATH", path_with(&exe, &req.link_paths));
     for (k, v) in &req.link_env {
         cmd.env(k, v);
+    }
+    // 명령을 연 Claude 단계는 꾸러미 캐시를 이 폴더 전용 캐시로 돌린다(#214). 샌드박스가 쓰기를 여는 곳과 같다
+    if req.service == ServiceId::Claude
+        && !commands_on(req).is_empty()
+        && let Some(cache) = package_cache(&req.folder)
+    {
+        // 샌드박스는 없는 부모 아래에 폴더를 만들지 못해 미리 만든다(코드 리뷰 실측)
+        let _ = std::fs::create_dir_all(&cache);
+        for (k, v) in cache_env(&cache) {
+            cmd.env(k, v);
+        }
     }
     cmd.args(&args)
         .current_dir(&req.folder)
@@ -1826,8 +1876,30 @@ mod tests {
         assert_eq!(linked(vec![]), (2, 1), "명령이 없으면 연결은 그대로");
         assert_eq!(
             s["sandbox"]["network"]["allowedDomains"],
-            serde_json::json!([])
+            serde_json::json!(["*"]),
+            "#214: 의존성 설치·내려받기는 막지 않아요"
         );
+        let write: Vec<&str> = fs["allowWrite"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        let cache = package_cache(Path::new("/w")).unwrap();
+        let cache = cache.to_str().unwrap();
+        assert_eq!(write, vec![cache], "쓰기는 이 폴더 전용 꾸러미 캐시 하나만");
+        assert!(allow.contains(&cache), "전용 캐시는 읽기도 돼야 해요");
+        for shared in [
+            "~/.npm",
+            "~/.npm/_cacache",
+            "~/Library/pnpm/store",
+            "~/Library/Caches/Yarn",
+        ] {
+            assert!(
+                !write.contains(&shared) && !allow.contains(&shared),
+                "여러 프로젝트가 함께 쓰는 캐시는 열지 않아요(하드 링크로 다른 프로젝트 코드가 바뀜): {shared}"
+            );
+        }
         assert_eq!(
             after(&a, "--permission-mode"),
             "dontAsk",
@@ -1867,6 +1939,13 @@ mod tests {
         assert_eq!(a.last().unwrap(), "-");
         r.role = Role::Care;
         assert_eq!(after(&codex_args(&r), "-s"), "workspace-write");
+        // #214 보안 리뷰: Codex 는 폴더 밖 읽기를 막지 못해, 명령을 허락해도 인터넷을 열지 않는다
+        r.commands = vec!["npm install".into()];
+        let a = codex_args(&r);
+        assert!(
+            !a.iter()
+                .any(|x| x.contains("network_access") || x.contains("writable_roots"))
+        );
     }
 
     #[test]

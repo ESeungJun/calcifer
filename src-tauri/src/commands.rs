@@ -806,6 +806,9 @@ pub fn set_pref(
     if key == "quick_key" {
         crate::hotkey::apply(&app, value.as_bool() == Some(true))?;
     }
+    if key == "lang" {
+        calcifer_core::i18n::set(value.as_str().unwrap_or("ko"));
+    }
     let mut p = core.prefs.lock().unwrap();
     let awake = key == "keep_awake";
     p.data.insert(key, value);

@@ -660,6 +660,8 @@ impl Prefs {
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .and_then(|v| v.as_object().cloned())
             .unwrap_or_default();
+        // 엔진 글 언어도 화면 설정을 따른다(이슈 246)
+        crate::i18n::set(data.get("lang").and_then(Value::as_str).unwrap_or("ko"));
         Prefs { path, data }
     }
     pub fn save(&self) -> bool {

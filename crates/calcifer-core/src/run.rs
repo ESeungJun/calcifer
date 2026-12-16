@@ -1567,8 +1567,10 @@ impl Calcifer {
             } else {
                 String::new()
             };
+            // 영어 화면이면 AI 도 영어로 답한다(이슈 246). 지시 자체는 한국어 그대로
             let prompt = format!(
-                "{}\n{}\n{ctx}\n{}{make}",
+                "{}{}\n{}\n{ctx}\n{}{make}",
+                crate::i18n::answer_in(),
                 engine::COMMON,
                 role.prompt(),
                 run_rule(allowed, ask.service)

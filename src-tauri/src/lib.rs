@@ -5,6 +5,7 @@ mod extras;
 mod keep;
 mod notify;
 mod preview;
+mod runs;
 /// 화면 밖 캡처용 장면 자료(examples/scene_dump.rs 가 씀)
 pub mod scene;
 mod settings;
@@ -138,6 +139,7 @@ pub fn run() {
             }
             let book = calcifer_core::memory::Book::open(data.join(calcifer_core::memory::FILE));
             app.manage(Arc::new(std::sync::Mutex::new(book)) as extras::Memory);
+            app.manage(runs::Runs::open(&data));
             let mut calcifer = calcifer_core::run::Calcifer::new(
                 data,
                 Box::new(commands::AppSink(app.handle().clone())),
@@ -279,6 +281,10 @@ pub fn run() {
             settings::share_zip,
             settings::update_check,
             preview::page_preview,
+            runs::run_panel,
+            runs::run_save,
+            runs::run_start,
+            runs::run_stop,
         ])
         .build(tauri::generate_context!())
         .expect("Calcifer 창을 띄우지 못했어요")
@@ -289,6 +295,10 @@ pub fn run() {
             // 정말 끝날 때: 일하던 AI 프로그램을 멈춘 뒤 기록 잠금을 놓는다
             RunEvent::Exit => {
                 keep::on_exit(app);
+                // 실행 칸에서 켠 개발 서버가 앱이 꺼진 뒤 남지 않게(이슈 151)
+                if let Some(runs) = app.try_state::<runs::Runs>() {
+                    runs.runner.stop_all();
+                }
                 if let Some(guard) = app.try_state::<LockGuard>() {
                     drop(guard.0.lock().unwrap().take());
                 }

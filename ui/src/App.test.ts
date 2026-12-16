@@ -1342,3 +1342,66 @@ test("대화가 길면 단계별로 알려 주고, '요약하고 이어가기'�
   await screen.findByText("메뉴판 만들어 줘");
   expect(screen.queryByRole("button", { name: "요약하고 이어가기" })).toBeNull();
 });
+test("실행 칸: 제안을 '두기'로 단추로 만들고, 누르면 그 폴더에서 돌며 결과 줄을 보여 주고 멈출 수 있다(이슈 151)", async () => {
+  const { emit } = await import("@tauri-apps/api/event");
+  const calls: { cmd: string; args: any }[] = [];
+  let saved: { name: string; command: string; prep: boolean }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "run_panel")
+      return {
+        buttons: saved,
+        suggested: [
+          { name: "준비하기(설치)", command: "npm install", prep: true },
+          { name: "개발 서버 켜기", command: "npm run dev", prep: false },
+        ].filter((s) => !saved.some((b) => b.command === s.command)),
+        needs_prep: true,
+        status: { command: "", running: false, code: null, lines: [] },
+      };
+    if (cmd === "run_save") return (saved = args.buttons);
+    if (cmd === "run_start") return "/x/카페";
+    return undefined;
+  }, { shouldMockEvents: true });
+  ui.rows = [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "t", status: "idle", meta: "", updated: 0, live: null } as any];
+  localStorage.setItem("calcifer.panel", "run");
+  render(RightPanel, { id: "a", marks: [[], []], tick: 0, onclose: () => {} });
+  expect(await screen.findByText(/처음 한 번 준비가 필요해 보여요/)).toBeTruthy();
+  expect(screen.getByText(/아직 단추가 없어요/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "개발 서버 켜기 단추로 두기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "run_save")?.args.buttons).toEqual([{ name: "개발 서버 켜기", command: "npm run dev", prep: false }]));
+  const btn = await screen.findByRole("button", { name: /개발 서버 켜기\s*npm run dev/ });
+  await fireEvent.click(btn);
+  await waitFor(() => expect(calls.find((c) => c.cmd === "run_start")?.args).toEqual({ id: "a", command: "npm run dev" }));
+  expect(await screen.findByText("돌고 있어요")).toBeTruthy();
+  await emit("run-out", { folder: "/x/다른폴더", lines: ["남의 줄"], done: false });
+  await emit("run-out", { folder: "/x/카페", lines: ["VITE ready", "http://localhost:5173"], done: false });
+  await waitFor(() => expect(screen.getByLabelText("실행 결과").textContent).toBe("VITE ready\nhttp://localhost:5173"));
+  await fireEvent.click(screen.getByRole("button", { name: "멈추기" }));
+  await waitFor(() => expect(calls.some((c) => c.cmd === "run_stop")).toBe(true));
+  await emit("run-out", { folder: "/x/카페", lines: [], done: true });
+  expect(await screen.findByText("멈췄어요")).toBeTruthy();
+  localStorage.removeItem("calcifer.panel");
+});
+
+test("명령 창은 접혀 있고, 펼쳐 적은 명령을 Enter 로 돌리거나 단추로 둔다(이슈 151)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "run_panel") return { buttons: [], suggested: [], needs_prep: false, status: { command: "", running: false, code: null, lines: [] } };
+    if (cmd === "run_save") return args.buttons;
+    if (cmd === "run_start") return "/x/카페";
+    return undefined;
+  });
+  ui.rows = [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "t", status: "idle", meta: "", updated: 0, live: null } as any];
+  localStorage.setItem("calcifer.panel", "run");
+  render(RightPanel, { id: "a", marks: [[], []], tick: 0, onclose: () => {} });
+  const details = (await screen.findByText("명령 창(고급)")).closest("details")!;
+  expect(details.open).toBe(false);
+  const box = screen.getByLabelText("돌릴 명령");
+  await fireEvent.input(box, { target: { value: "ls -la" } });
+  await fireEvent.click(screen.getByRole("button", { name: "단추로 두기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "run_save")?.args.buttons).toEqual([{ name: "ls -la", command: "ls -la", prep: false }]));
+  await fireEvent.keyDown(box, { key: "Enter" });
+  await waitFor(() => expect(calls.find((c) => c.cmd === "run_start")?.args.command).toBe("ls -la"));
+  localStorage.removeItem("calcifer.panel");
+});

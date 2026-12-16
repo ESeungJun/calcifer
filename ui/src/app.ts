@@ -235,6 +235,13 @@ export type SendInput = {
   summary?: boolean;
 };
 
+/** 실행 단추(이슈 151) */
+export type RunButton = { name: string; command: string; prep: boolean };
+export type RunStatus = { command: string; running: boolean; code: number | null; lines: string[] };
+export type RunPanel = { buttons: RunButton[]; suggested: RunButton[]; needs_prep: boolean; status: RunStatus };
+/** 'run-out' 이벤트: 0.1초마다 모은 새 줄, 끝나면 done */
+export type RunOut = { folder: string; lines: string[]; done: boolean };
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   list: () => invoke<Row[]>("list"),
@@ -325,6 +332,12 @@ export const api = {
   extCheckup: (folder: string | null) => invoke<string>("ext_checkup", { folder }),
   extAdvise: () => invoke<string>("ext_advise"),
   shareList: (id: string) => invoke<Candidates>("share_list", { id }),
+  /** 실행 칸(이슈 151): 저장한 단추·제안·준비 필요·지금 도는 명령 */
+  runPanel: (id: string) => invoke<RunPanel>("run_panel", { id }),
+  runSave: (id: string, buttons: RunButton[]) => invoke<RunButton[]>("run_save", { id, buttons }),
+  /** 돌리기 시작. 돌려주는 것은 폴더 경로('run-out' 이벤트의 folder 와 같음) */
+  runStart: (id: string, command: string) => invoke<string>("run_start", { id, command }),
+  runStop: (id: string) => invoke<void>("run_stop", { id }),
   folderGuide: (id: string) => invoke<FolderView>("folder_guide_get", { id }),
   setFolderGuide: (id: string, guide: FolderGuide) => invoke<FolderView>("folder_guide_set", { id, guide }),
   folderGuidePreview: (id: string, guide: FolderGuide) => invoke<string>("folder_guide_preview", { id, guide }),

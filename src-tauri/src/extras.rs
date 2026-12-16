@@ -77,6 +77,8 @@ fn links(core: &Core, service: calcifer_core::engine::ServiceId) -> (LinkSet, Li
         let (args, env) = match service {
             calcifer_core::engine::ServiceId::Claude => connections::for_claude(&usable, write),
             calcifer_core::engine::ServiceId::Codex => connections::for_codex(&usable, write),
+            // Gemini CLI 에는 아직 연결 도구를 붙이지 않는다(#253, 실행 인자가 연결을 모두 끔)
+            calcifer_core::engine::ServiceId::Gemini => (vec![], vec![]),
         };
         LinkSet {
             args,

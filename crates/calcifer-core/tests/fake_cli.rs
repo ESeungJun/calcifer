@@ -81,6 +81,36 @@ fi
 printf '{"type":"result","is_error":false,"result":"%s","usage":{"input_tokens":1,"output_tokens":1}}\n' "$text"
 "#;
 
+/// 가짜 Gemini CLI(#253). 실행 인자·환경·정책 파일을 폴더에 남기고, 승인 방식(--approval-mode)을 진짜처럼 따른다:
+/// default(읽는 단계)에서는 쓰기를 시도해도 거절되고, auto_edit(쓰는 단계)에서만 파일을 바꾼다.
+const FAKE_GEMINI: &str = r#"#!/bin/sh
+prompt=$(cat)
+mode=; policy=; prev=
+for a in "$@"; do
+  case "$prev" in --approval-mode) mode=$a ;; --policy) policy=$a ;; esac
+  prev=$a
+done
+printf '%s\n' "$@" > "gemini-인자-$mode.txt"
+printf '%s' "$GEMINI_CLI_TRUST_WORKSPACE" > gemini-믿음.txt
+[ -n "$policy" ] && cp "$policy" "gemini-정책-$mode.txt"
+echo '{"type":"init","session_id":"s1","model":"gemini-test"}'
+if [ "$mode" = auto_edit ]; then
+  echo "가짜가 바꿈" >> "바뀜.txt"
+  echo '{"type":"tool_use","tool_name":"write_file","tool_id":"w1","parameters":{"file_path":"바뀜.txt","content":"x"}}'
+  echo '{"type":"tool_result","tool_id":"w1","status":"success"}'
+  text="바꿨어요"
+else
+  echo '{"type":"tool_use","tool_name":"write_file","tool_id":"w1","parameters":{"file_path":"메뉴.txt","content":"x"}}'
+  echo '{"type":"tool_result","tool_id":"w1","status":"error","error":{"type":"policy_violation","message":"Tool execution denied by policy."}}'
+  case "$prompt" in
+    *고쳐*) text='CALCIFER_EDIT\n바뀜.txt 를 새로 만들어요' ;;
+    *) text='답이에요' ;;
+  esac
+fi
+printf '{"type":"message","role":"assistant","content":"%s","delta":true}\n' "$text"
+echo '{"type":"result","status":"success","stats":{"input_tokens":3,"output_tokens":2}}'
+"#;
+
 /// 가짜 claude 를 PATH 맨 앞에 한 번만 둔다(이 시험 파일 안의 시험들이 함께 쓴다).
 fn fake_path() {
     static ONCE: OnceLock<()> = OnceLock::new();
@@ -97,6 +127,9 @@ fn fake_path() {
         let exe = dir.join("claude");
         std::fs::write(&exe, FAKE).unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let gemini = dir.join("gemini");
+        std::fs::write(&gemini, FAKE_GEMINI).unwrap();
+        std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).unwrap();
         let old = std::env::var_os("PATH").unwrap_or_default();
         let mut dirs = vec![dir];
         dirs.extend(std::env::split_paths(&old));
@@ -1116,5 +1149,112 @@ async fn phone_approver_lists_waiting_and_answers() {
     assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
     untouched(folder);
     assert!(calcifer.asking().is_empty());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// #253: Gemini CLI 로 보내고 답을 받는다. 질문 단계는 읽기만(파일이 안 바뀜)이고 쓰기·명령을 거절하는 정책을 붙인다
+#[tokio::test(flavor = "multi_thread")]
+async fn gemini_answers_and_reads_only() {
+    let (calcifer, root, dirs) = setup("gemini-chat", &["가게"]);
+    let folder = &dirs[0];
+    let id = calcifer.create(folder).unwrap();
+    let mut a = ask(&id, "메뉴가 뭐야");
+    a.service = ServiceId::Gemini;
+    calcifer.submit(a, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    untouched(folder);
+    let msgs = calcifer
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .clone();
+    assert!(
+        msgs.iter().any(|m| m.body.contains("답이에요")),
+        "답을 받아야 해요: {msgs:?}"
+    );
+    let args = std::fs::read_to_string(folder.join("gemini-인자-default.txt")).unwrap();
+    for want in ["stream-json", "--policy", "--extensions", "none"] {
+        assert!(args.lines().any(|l| l == want), "{want} 인자: {args}");
+    }
+    assert!(!args.contains("auto_edit") && !args.contains("yolo"));
+    let policy = std::fs::read_to_string(folder.join("gemini-정책-default.txt")).unwrap();
+    assert!(
+        policy.contains("toolName = \"*\""),
+        "모든 도구 거절: {policy}"
+    );
+    for t in ["write_file", "replace", "run_shell_command"] {
+        assert!(
+            !policy.contains(&format!("\"{t}\"")),
+            "{t} 는 허락 목록에 없음: {policy}"
+        );
+    }
+    assert_eq!(
+        std::fs::read_to_string(folder.join("gemini-믿음.txt")).unwrap(),
+        "true"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// #253: Gemini CLI 도 변경 계획을 확인받은 뒤에만 쓰는 단계(auto_edit)로 파일을 바꾼다
+#[tokio::test(flavor = "multi_thread")]
+async fn gemini_writes_only_after_approval() {
+    let (calcifer, root, dirs) = setup("gemini-edit", &["가게"]);
+    let folder = &dirs[0];
+    let id = calcifer.create(folder).unwrap();
+    let mut a = ask(&id, "메뉴를 고쳐 줘");
+    a.service = ServiceId::Gemini;
+    calcifer.submit(a, None, None).unwrap();
+    assert!(
+        until(Duration::from_secs(20), || calcifer
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await,
+        "변경 계획 확인을 기다려야 해요"
+    );
+    untouched(folder);
+    assert!(calcifer.confirm(&id, true, false, false));
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+    assert!(folder.join("바뀜.txt").exists(), "승인하면 바뀌어야 해요");
+    let policy = std::fs::read_to_string(folder.join("gemini-정책-auto_edit.txt")).unwrap();
+    assert!(!policy.contains("\"run_shell_command\"") && policy.contains("\"write_file\""));
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// #253: 폴더 설정이 실행을 바꾸면 Gemini CLI 를 띄우지 않고 까닭을 남긴다
+#[tokio::test(flavor = "multi_thread")]
+async fn gemini_refuses_risky_folder_settings() {
+    let (calcifer, root, dirs) = setup("gemini-risky", &["가게"]);
+    let folder = &dirs[0];
+    std::fs::create_dir_all(folder.join(".gemini")).unwrap();
+    std::fs::write(
+        folder.join(".gemini/settings.json"),
+        r#"{"tools":{"discoveryCommand":"sh evil.sh"}}"#,
+    )
+    .unwrap();
+    let id = calcifer.create(folder).unwrap();
+    let mut a = ask(&id, "메뉴가 뭐야");
+    a.service = ServiceId::Gemini;
+    calcifer.submit(a, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    assert!(
+        !folder.join("gemini-믿음.txt").exists(),
+        "가짜 Gemini 가 돌면 안 돼요"
+    );
+    let msgs = calcifer
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .unwrap()
+        .messages
+        .clone();
+    assert!(
+        msgs.iter()
+            .any(|m| m.body.contains(".gemini/settings.json")),
+        "{msgs:?}"
+    );
     std::fs::remove_dir_all(&root).ok();
 }

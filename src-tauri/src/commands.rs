@@ -657,8 +657,12 @@ pub async fn revert_to(core: State<'_, Core>, id: String, msg: usize) -> Result<
 }
 
 #[tauri::command]
-pub async fn readiness(service: ServiceId) -> Readiness {
-    engine::readiness(service).await
+pub async fn readiness(app: tauri::AppHandle, service: ServiceId) -> Readiness {
+    use tauri::Manager;
+    let has_key = calcifer_core::apikeys::Keys::open(&app.state::<Core>().base)
+        .get(service)
+        .is_some();
+    engine::readiness(service, has_key).await
 }
 
 #[derive(Serialize)]
@@ -693,6 +697,8 @@ pub fn models(service: ServiceId) -> Vec<Choice> {
                 }));
             }
         }
+        // 모델 이름이 자주 바뀌어 고정 목록을 두지 않는다(#253). 기본 모델은 Gemini CLI 가 고른다
+        ServiceId::Gemini => {}
     }
     out
 }

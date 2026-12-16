@@ -19,6 +19,7 @@ fn main() {
         extensions: false,
         web: false,
         commands: vec!["npm test".into()],
+        data: None,
     };
     let a = claude_args(&req);
     let at = a

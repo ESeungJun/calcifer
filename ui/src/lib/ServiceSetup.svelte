@@ -11,6 +11,7 @@
 
   const st = $derived(ui.setup[service] ?? IDLE_SETUP);
   const info = $derived(ui.services.find((s) => s.id === service));
+  const gemini = $derived(service === "Gemini CLI");
   let code = $state("");
   let sentCode = $state(false);
   let now = $state(Date.now() / 1000);
@@ -127,12 +128,26 @@
     {#if showMsg}
       <p class:err={st.failed} role={st.failed ? "alert" : "status"}>{st.message}</p>
       {#if st.detail}<details><summary>{t("자세히")}</summary><code>{st.detail}</code></details>{/if}
+    {:else if gemini && ready === "missing"}
+      <p>{t("Gemini CLI 는 터미널에서 설치해요. Node.js 20 이상을 깐 뒤 아래 명령을 실행하고 '다시 확인'을 눌러 주세요.")}</p>
+      <code class="cmd">npm install -g @google/gemini-cli</code>
+    {:else if gemini && ready === "logged_out"}
+      <p>{t("API 키를 넣거나, 터미널에서 'gemini' 를 한 번 실행해 구글 계정으로 로그인해 주세요. Gemini CLI 에서 구글 로그인을 골라 두었으면 키보다 그 로그인이 먼저 쓰여요. 끝나면 '다시 확인'을 눌러 주세요.")}</p>
     {:else if ready === "missing"}
       <p>{t("'설치하기'를 누르면 Calcifer 가 공식 배포처에서 받아 설치해요(1~2분).")}</p>
     {:else if ready === "logged_out"}
       <p>{t("'로그인하기'를 누르면 브라우저에서 로그인 창이 열려요.")}</p>
     {/if}
-    {#if ready === "missing" || ready === "logged_out"}
+    {#if gemini && (ready === "missing" || ready === "logged_out")}
+      <!-- Gemini CLI 는 앱 안 설치·로그인이 없다(이슈 253): 안내와 키 넣기로 보낸다 -->
+      <div class="acts">
+        {#if ready === "logged_out"}
+          <button class="btn primary" type="button" bind:this={mainBtn} onclick={() => ui.openSettings("usage")}>{t("API 키 넣기")}</button>
+        {/if}
+        {#if info}<button class="link" type="button" onclick={() => api.openUrl(info.guide)}>{ready === "missing" ? t("설치 안내 보기") : t("로그인 안내 보기")}</button>{/if}
+        {#if showRecheck}<button class="link" type="button" onclick={recheck}>{t("다시 확인")}</button>{/if}
+      </div>
+    {:else if ready === "missing" || ready === "logged_out"}
       <div class="acts">
         {#if ready === "missing"}
           <button class="btn primary" type="button" bind:this={mainBtn} onclick={install}>{failedHere ? t("다시 설치하기") : t("설치하기")}</button>
@@ -158,6 +173,7 @@
   .code { display: flex; gap: 6px; flex-wrap: wrap; }
   .code input { flex: 1 1 14em; min-width: 0; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); font: inherit; }
   details { color: var(--text-3); }
+  .cmd { align-self: flex-start; padding: 4px 8px; border-radius: var(--r-sm); background: var(--surface-hover); color: var(--text-1); font-size: var(--fs-small); overflow-wrap: anywhere; user-select: all; }
   details code { display: block; margin-top: 4px; font: var(--fs-tiny)/1.5 "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
   .btn { display: inline-flex; align-items: center; font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 6px 12px; cursor: pointer; white-space: nowrap; }
   .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }

@@ -410,11 +410,14 @@
       onchange={(e) => ui.setPref("model", e.currentTarget.value || null)}>
       {#each models as m}<option value={m.value ?? ""} title={m.hint ?? undefined}>{t(m.label)}</option>{/each}
     </select>
+    <!-- Gemini CLI 는 생각할 시간을 받지 않아 고르게 하지 않는다(이슈 253 코드 리뷰) -->
+    {#if service !== "Gemini CLI"}
     <select aria-label={t("생각할 시간")} aria-describedby={hinting === "effort" && hint ? "choice-hint" : undefined} title={effortHint(effort) || undefined}
       value={effort} onfocus={() => (hinting = "effort")} onblur={() => (hinting = null)}
       onchange={(e) => ui.setPref("effort", e.currentTarget.value)}>
       {#each ui.efforts as f}<option value={f} title={effortHint(f) || undefined}>{t("생각: {v}", { v: nameOf(f) })}</option>{/each}
     </select>
+    {/if}
     <select aria-label={t("답 말투")} aria-describedby={hinting === "tone" && hint ? "choice-hint" : undefined} title={toneHint(tone) || undefined}
       value={tone} onfocus={() => (hinting = "tone")} onblur={() => (hinting = null)}
       onchange={(e) => ui.setPref("tone", e.currentTarget.value)}>

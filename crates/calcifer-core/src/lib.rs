@@ -12,6 +12,7 @@ pub mod exportdoc;
 pub mod extensions;
 pub mod files;
 pub mod folders;
+pub mod gemini;
 pub mod gitview;
 pub mod i18n;
 pub mod images;

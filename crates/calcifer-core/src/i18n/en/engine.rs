@@ -176,4 +176,12 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("구현", "Build"),
     ("유지보수", "Maintenance"),
     ("보안 검토", "Security review"),
+    (
+        "AI 프로그램을 업데이트해 주세요",
+        "Please update the AI program",
+    ),
+    (
+        "설치한 AI 프로그램이 오래돼 Calcifer 가 쓰는 실행 방법을 몰라요. 업데이트한 뒤 다시 보내 주세요.",
+        "The installed AI program is too old to understand how Calcifer runs it. Update it, then send again.",
+    ),
 ];

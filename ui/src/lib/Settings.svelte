@@ -2,7 +2,7 @@
   // 창 안 설정 페이지(#99). 메뉴는 왼쪽 패널(Sidebar)이 설정 메뉴로 바뀌어 보여 준다.
   import ServiceSetup from "./ServiceSetup.svelte";
   import {
-    api, errText, type AppInfo, type Choice, type ExtItem, type ShopShelf, type LinkView, type MemoryView, type Readiness, type ServiceId,
+    api, errText, hasLimits, svcKind, type AppInfo, type Choice, type ExtItem, type ShopShelf, type LinkView, type MemoryView, type Readiness, type ServiceId,
     type KeyView,
     type ToolMode,
   } from "../app";
@@ -47,7 +47,7 @@
     extensions: tk("스킬은 반복하는 작업 방법, 에이전트는 일을 나눠 맡는 도우미예요. 대화에서 \"이런 일을 자주 해요\"라고 적으면 AI 가 알맞은 것을 추천해 이 폴더에 만들어 줘요."),
     about: tk("버전과 기록 폴더, 단축키예요."),
   };
-  const svcKey = (id: ServiceId) => (id === "Codex" ? "codex" : "claude");
+  const svcKey = svcKind;
   let models = $state<Choice[]>([{ label: tk("기본 모델"), value: null }]);
   let ready = $state<Record<string, Readiness | "checking">>({});
   // 웹사이트 대신 조작(이슈 148)
@@ -589,16 +589,20 @@
           <div class="st">
             <h3 class="withicon"><ServiceIcon kind={svcKey(sv.id)} size={22} />{sv.name}</h3>
             <p>
-              {#if lim}{t("{ago}에 받은 값이에요.", { ago: ago(lim.at, Math.round(now)) })}
+              {#if !hasLimits(sv.id)}{t("이 서비스는 요금제 사용량을 알려 주지 않아요.")}
+              {:else if lim}{t("{ago}에 받은 값이에요.", { ago: ago(lim.at, Math.round(now)) })}
               {:else if ready[sv.id] === "missing"}{t("설치되어 있지 않아요.")}
               {:else if ready[sv.id] === "logged_out"}{t("로그인하면 사용량을 받을 수 있어요.")}
               {:else}{t("아직 확인하지 않았어요. 이 서비스로 요청하거나 '지금 확인'을 누르면 보여요.")}{/if}
             </p>
           </div>
+          {#if hasLimits(sv.id)}
           <button class="btn" type="button" disabled={!!ui.refreshingUsage || ready[sv.id] !== "ready"} onclick={() => ui.refreshUsage(sv.id)}>
             <Icon name="refresh" />{ui.refreshingUsage === sv.id ? t("확인하는 중") : t("지금 확인")}
           </button>
+          {/if}
         </div>
+        {#if hasLimits(sv.id)}
         <div class="card">
           {#each lim?.windows ?? [] as w (w.name)}
             <div class="r">
@@ -614,14 +618,19 @@
             <div class="empty">{ready[sv.id] === "ready" ? t("'지금 확인'은 가장 작은 모델로 짧은 요청을 한 번 보내 확인해요.") : t("이 서비스를 쓸 수 있게 되면 여기에 사용량이 보여요.")}</div>
           {/each}
         </div>
+        {/if}
         {@const key = keys.find((k) => k.service === sv.id)}
         {#if key?.supported}
           <div class="card pad keybox">
-            <div class="txt"><div class="name">{t("회사 키(API 키)")}</div>
+            <div class="txt"><div class="name">{sv.id === "Gemini CLI" ? t("API 키") : t("회사 키(API 키)")}</div>
+              {#if sv.id === "Gemini CLI"}
+                <div class="sub">{key.tail ? t("끝이 {tail} 인 키를 넣어 뒀어요. Gemini CLI 에서 구글 로그인을 골라 두었으면 로그인이 먼저 쓰여요.", { tail: key.tail }) : t("Google AI Studio 에서 받은 키를 넣으면 구글 로그인 없이 써요. 무료 한도를 넘으면 그 키의 계정으로 요금이 나가요.")}</div>
+              {:else}
               <div class="sub">{key.tail ? t("끝이 {tail} 인 키로 쓰는 중이에요. 요금은 요금제 대신 이 키의 계정으로 나가요.", { tail: key.tail }) : t("회사·팀에서 받은 키가 있으면 넣어요. 넣으면 요금은 로그인한 요금제 대신 그 키의 계정으로 나가요.")}</div>
+              {/if}
             </div>
             <form class="keyrow" onsubmit={(e) => { e.preventDefault(); if (keyText[sv.id]?.trim()) saveKey(sv.id, keyText[sv.id]); }}>
-              <input type="password" autocomplete="off" spellcheck="false" placeholder={t("sk-ant-로 시작하는 키")} aria-label={t("{service} 회사 키", { service: sv.name })} bind:value={keyText[sv.id]} />
+              <input type="password" autocomplete="off" spellcheck="false" placeholder={sv.id === "Gemini CLI" ? t("AIza로 시작하는 키") : t("sk-ant-로 시작하는 키")} aria-label={sv.id === "Gemini CLI" ? t("{service} API 키", { service: sv.name }) : t("{service} 회사 키", { service: sv.name })} bind:value={keyText[sv.id]} />
               <button class="btn" type="submit" disabled={!keyText[sv.id]?.trim()}>{key.tail ? t("바꾸기") : t("넣기")}</button>
               {#if key.tail}<button class="btn ghost" type="button" onclick={() => saveKey(sv.id, null)}>{t("지우기")}</button>{/if}
             </form>
@@ -736,7 +745,7 @@
               {#if logging === l.name}
                 <button class="btn" type="button" onclick={() => api.linkLoginCancel()}>{t("로그인 그만두기")}</button>
               {:else}
-                {#each ui.services.filter((x) => x.id === "Claude Code" || l.transport !== "sse") as sv (sv.id)}
+                {#each ui.services.filter((x) => x.id === "Claude Code" || (x.id === "Codex" && l.transport !== "sse")) as sv (sv.id)}
                   <button class="btn" type="button" disabled={!!logging} title={t("{service} 로 브라우저 로그인", { service: sv.name })} onclick={() => login(l, sv.id, sv.name)}>
                     {ui.services.length > 1 ? t("브라우저로 로그인 ({service})", { service: sv.name }) : t("브라우저로 로그인")}
                   </button>

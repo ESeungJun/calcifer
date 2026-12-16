@@ -112,6 +112,9 @@ pub enum ServiceId {
     Claude,
     #[serde(rename = "Codex")]
     Codex,
+    /// Google Gemini CLI(#253). 회사가 정한 AI 가 Gemini 이거나 구글 계정으로 무료로 쓰려는 사람용
+    #[serde(rename = "Gemini CLI")]
+    Gemini,
 }
 
 pub struct Service {
@@ -124,7 +127,7 @@ pub struct Service {
 }
 
 // 설치·로그인 방법: code.claude.com/docs/en/terminal-guide, github.com/openai/codex README (2026-12-12 확인)
-pub const SERVICES: [Service; 2] = [
+pub const SERVICES: [Service; 3] = [
     Service {
         id: ServiceId::Claude,
         name: "Claude Code",
@@ -140,6 +143,16 @@ pub const SERVICES: [Service; 2] = [
         status_args: &["login", "status"],
         login: "codex login",
         guide: "https://github.com/openai/codex#quickstart",
+    },
+    // github.com/google-gemini/gemini-cli docs/cli/headless.md·reference/policy-engine.md (2026-12-16 확인).
+    // 로그인 상태 명령이 없어 `gemini_ready` 가 따로 본다(status_args 는 쓰지 않음)
+    Service {
+        id: ServiceId::Gemini,
+        name: "Gemini CLI",
+        exe: "gemini",
+        status_args: &[],
+        login: "gemini",
+        guide: "https://github.com/google-gemini/gemini-cli#-installation",
     },
 ];
 
@@ -440,11 +453,17 @@ pub fn spawn_piped(exe: &Path, args: &[&str]) -> std::io::Result<tokio::process:
 }
 
 /// 설치와 로그인을 확인한다. 로그인 상태 명령은 로그인돼 있으면 0, 아니면 1 로 끝난다.
-pub async fn readiness(id: ServiceId) -> Readiness {
+/// `has_key` 는 Calcifer 에 그 서비스의 API 키를 넣었는지(Gemini CLI 는 상태 명령이 없어 설정 파일로 본다, #253)
+pub async fn readiness(id: ServiceId, has_key: bool) -> Readiness {
     let s = service(id);
     let Some(exe) = executable(s.exe) else {
         return Readiness::Missing;
     };
+    if id == ServiceId::Gemini {
+        return std::env::home_dir()
+            .map(|h| crate::gemini::ready(&h, has_key))
+            .unwrap_or(Readiness::Unknown);
+    }
     let mut cmd = command(&exe);
     cmd.args(s.status_args)
         .stdin(Stdio::null())
@@ -470,6 +489,9 @@ const LOGIN_WORDS: &[&str] = &[
     "invalid api key",
     "authentication",
     "oauth token",
+    // Gemini CLI(#253)
+    "auth method",
+    "authorization is required",
 ];
 const MODEL_WORDS: &[&str] = &[
     "not found",
@@ -500,6 +522,15 @@ const NETWORK_WORDS: &[&str] = &[
 pub fn diagnose(text: &str) -> Option<(&'static str, &'static str)> {
     let low = text.to_lowercase();
     let any = |ws: &[&str]| ws.iter().any(|w| low.contains(w));
+    // 모르는 인자: 실행 인자를 모르는 옛 버전(Gemini CLI 의 --policy 등, #253)
+    if low.contains("unknown argument") {
+        return Some((
+            tr!("AI 프로그램을 업데이트해 주세요"),
+            tr!(
+                "설치한 AI 프로그램이 오래돼 Calcifer 가 쓰는 실행 방법을 몰라요. 업데이트한 뒤 다시 보내 주세요."
+            ),
+        ));
+    }
     if any(LOGIN_WORDS) {
         Some((
             tr!("로그인이 필요해요"),
@@ -739,7 +770,7 @@ pub const DONE: &str = "끝남";
 const THINK_MAX: usize = 4000;
 
 impl Activity {
-    fn new(kind: &str, detail: impl Into<String>) -> Self {
+    pub(crate) fn new(kind: &str, detail: impl Into<String>) -> Self {
         Self {
             kind: kind.into(),
             detail: detail.into(),
@@ -747,7 +778,7 @@ impl Activity {
         }
     }
 
-    fn with_raw(mut self, raw: impl Into<String>) -> Self {
+    pub(crate) fn with_raw(mut self, raw: impl Into<String>) -> Self {
         self.raw = raw.into();
         self
     }
@@ -764,7 +795,7 @@ impl Activity {
         Some(Self::new(THINK, s))
     }
 
-    fn finished(id: &str, failed: bool) -> Self {
+    pub(crate) fn finished(id: &str, failed: bool) -> Self {
         Self {
             id: id.into(),
             call: id.into(),
@@ -818,6 +849,8 @@ pub struct StageRequest {
     pub web: bool,
     /// 사용자가 확인 카드에서 허락한 명령(이슈 150). 쓰는 단계에서만 이 명령만 연다(`view::simple_cmd` 를 통과한 것)
     pub commands: Vec<String>,
+    /// 앱 데이터 폴더. Gemini CLI 정책 파일을 여기에 둔다(#253). 없으면 Gemini 단계는 돌지 않는다
+    pub data: Option<PathBuf>,
 }
 
 /// 명령을 안전하게 돌릴 수 있는 컴퓨터인지(이슈 150). Claude Code 샌드박스는 macOS·Linux 에만 있어서 Windows 에서는 명령을 열지 않는다
@@ -1009,7 +1042,8 @@ pub fn seal_for_commands(req: &mut StageRequest) {
 
 /// 쓰는 단계에서 열 명령. 쓰지 않는 단계나 단순하지 않은 명령은 열지 않는다(이슈 150)
 pub fn commands_on(req: &StageRequest) -> Vec<&str> {
-    if !COMMANDS_OK || !req.role.writes() {
+    // Gemini CLI 는 명령을 열지 않는다(#253, 정책 파일이 셸을 거절)
+    if !COMMANDS_OK || !req.role.writes() || req.service == ServiceId::Gemini {
         return vec![];
     }
     req.commands
@@ -1059,7 +1093,7 @@ pub fn image_guide(service: ServiceId, plan: bool) -> &'static str {
         (ServiceId::Codex, false) => {
             "[그림] 사진·일러스트·포스터처럼 그림 파일이 필요하면 내장 image_gen 도구로 만드세요(따로 열쇠가 필요 없어요). 만든 그림은 직접 복사하지 마세요. 이 단계가 끝나면 Calcifer 가 이번에 만든 그림을 이 폴더 images/ 로 옮겨요. 아이콘·도식처럼 단순한 그림은 SVG 로 직접 그려 images/ 에 저장해도 돼요. 답에 무엇을 그렸는지 적으세요."
         }
-        (ServiceId::Claude, false) => {
+        (ServiceId::Claude | ServiceId::Gemini, false) => {
             "[그림] 그림 파일이 필요하면 SVG 로 직접 그려 이 폴더의 images/ 아래에 내용을 알 수 있는 이름(.svg)으로 저장하세요(포스터·썸네일·아이콘·도식). 글자는 text 요소로 넣고 크기(viewBox)는 쓰임에 맞추세요(포스터 1080×1350, 썸네일 1280×720). 사진처럼 보이는 그림은 만들 수 없으니, 그런 그림이 꼭 필요하면 그렇다고 알리고 AI 를 Codex 로 바꾸면 만들 수 있다고 안내하세요. 같은 이름이 있으면 덮어쓰지 말고 이름 끝에 -2 를 붙이세요. 답에 만든 파일 이름을 적으세요."
         }
     }
@@ -1275,7 +1309,7 @@ pub fn codex_args(req: &StageRequest) -> Vec<String> {
     a
 }
 
-fn short(path: &str, folder: &Path) -> String {
+pub(crate) fn short(path: &str, folder: &Path) -> String {
     // 맥의 /var → /private/var 처럼 링크를 푼 경로로 올 때도 폴더 기준 이름으로 줄인다
     let real = std::fs::canonicalize(folder).ok();
     std::iter::once(folder.to_path_buf())
@@ -1438,13 +1472,17 @@ pub async fn probe_limits(
     id: ServiceId,
     folder: &Path,
 ) -> Result<Vec<crate::usage::Window>, String> {
+    // Gemini CLI 는 요금제 한도를 알려 주지 않는다(#253)
+    if id == ServiceId::Gemini {
+        return Ok(vec![]);
+    }
     let req = StageRequest {
         service: id,
         role: Role::Chat,
         folder: folder.to_path_buf(),
         model: match id {
             ServiceId::Claude => Some("haiku".into()),
-            ServiceId::Codex => None,
+            ServiceId::Codex | ServiceId::Gemini => None,
         },
         effort: None,
         prompt: "'네' 한 글자로만 답하세요.".into(), // i18n-ok: AI 에게 보내는 지시
@@ -1456,6 +1494,7 @@ pub async fn probe_limits(
         extensions: false,
         web: false,
         commands: vec![],
+        data: None,
     };
     let r = run_stage(&req, &Stop::new(), &mut |_| {}).await?;
     if r.limits.is_empty() {
@@ -1567,8 +1606,22 @@ pub async fn run_stage(
     let args = match req.service {
         ServiceId::Claude => claude_args(req),
         ServiceId::Codex => codex_args(req),
+        ServiceId::Gemini => {
+            crate::gemini::workspace_check(&req.folder)?;
+            let data = req.data.as_deref().ok_or_else(|| {
+                tr!("Gemini CLI 실행 준비 파일을 쓰지 못했어요. 다시 보내 주세요.")
+            })?;
+            crate::gemini::args(req, &crate::gemini::write_policy(data, req)?)
+        }
     };
     let mut cmd = command(&exe);
+    if req.service == ServiceId::Gemini {
+        // 비대화 실행은 믿지 않는 폴더에서 바로 끝난다. 폴더 설정은 workspace_check 가 먼저 본다.
+        // 위험한 변수는 미리 넣어 폴더의 .env 가 덮지 못하게 한다(gemini::RUN_ENV)
+        for (k, v) in crate::gemini::RUN_ENV {
+            cmd.env(k, v);
+        }
+    }
     cmd.env("PATH", path_with(&exe, &req.link_paths));
     for (k, v) in &req.link_env {
         cmd.env(k, v);
@@ -1624,6 +1677,7 @@ pub async fn run_stage(
         let mut usage = Usage::default();
         let mut limits = vec![];
         let mut thread = None;
+        let mut gemini = crate::gemini::Reader::default();
         while let Ok(Some(line)) = lines.next_line().await {
             if service_id == ServiceId::Codex && thread.is_none() {
                 thread = codex_thread(&line);
@@ -1641,6 +1695,11 @@ pub async fn run_stage(
                     }
                 }
                 ServiceId::Codex => codex_line(&line, &folder, &mut answer, &mut usage, on),
+                ServiceId::Gemini => {
+                    if let Some(r) = gemini.line(&line, &folder, on) {
+                        result = Some(r);
+                    }
+                }
             }
         }
         if service_id == ServiceId::Codex && !answer.is_empty() {
@@ -1761,6 +1820,7 @@ mod tests {
             extensions: ext,
             web: false,
             commands: vec![],
+            data: None,
         }
     }
 

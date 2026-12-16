@@ -44,6 +44,9 @@ pub fn steps(id: ServiceId, c: &Connection) -> Result<Vec<Vec<String>>, String> 
         return Err(crate::tr!("연결 이름이 로그인에 쓸 수 없는 꼴이에요. 영문·숫자로 시작하는 이름으로 다시 더해 주세요.").into());
     }
     Ok(match id {
+        ServiceId::Gemini => {
+            return Err(crate::tr!("Gemini CLI 에는 아직 도구를 연결하지 않아요.").into());
+        }
         ServiceId::Claude => {
             let kind = if c.transport == "sse" { "sse" } else { "http" };
             // 실행 때 넘기는 모양(type·url·headers)과 같게 등록한다

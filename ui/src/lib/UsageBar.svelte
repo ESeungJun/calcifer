@@ -26,7 +26,7 @@
 
 <script lang="ts">
   // 왼쪽 아래 늘 보이는 사용량 줄. 서비스마다 아이콘과 5시간 사용 %를 보이고, 누르면 서비스별 요약·자세히를 펼친다.
-  import type { ServiceId, Window } from "../app";
+  import { hasLimits, svcKind, type ServiceId, type Window } from "../app";
   import Icon from "./Icon.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
   import { ui } from "./store.svelte";
@@ -35,8 +35,10 @@
   let detail = $state<ServiceId | null>(null);
   let box = $state<HTMLDivElement>();
 
-  const key = (id: ServiceId) => (id === "Codex" ? "codex" : "claude");
-  const kind = (id: ServiceId) => (id === "Codex" ? "codex" : "claude") as "claude" | "codex";
+  const key = svcKind;
+  const kind = svcKind;
+  /** 한도를 알려 주는 서비스만 보인다(Gemini CLI 는 빠짐, 이슈 253) */
+  const shown = $derived(ui.services.filter((s) => hasLimits(s.id)));
   const limitOf = (id: ServiceId) => ui.limits.find((l) => l.service === key(id));
   /** 대표 값: 5시간 칸, 없으면 첫 칸 */
   const main = (id: ServiceId): Window | undefined => {
@@ -61,7 +63,7 @@
   <button class="bar" type="button" aria-expanded={open} aria-haspopup="dialog" onclick={() => { open = !open; detail = null; }}
     title={t("요금제 사용량")}>
     <span class="lbl">{t("사용")}</span>
-    {#each ui.services as sv (sv.id)}
+    {#each shown as sv (sv.id)}
       {@const w = main(sv.id)}
       <span class="svc">
         <ServiceIcon kind={kind(sv.id)} size={16} />
@@ -98,7 +100,7 @@
           <b>{t("사용량")}</b><span class="when">{t("요금제 한도")}</span>
         </div>
         <div class="list">
-          {#each ui.services as sv (sv.id)}
+          {#each shown as sv (sv.id)}
             {@const w = main(sv.id)}
             <button class="row" type="button" onclick={() => (detail = sv.id)}>
               <ServiceIcon kind={kind(sv.id)} size={22} />

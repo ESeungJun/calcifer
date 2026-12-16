@@ -4,7 +4,12 @@ import { t } from "./i18n/index.svelte";
 
 export type AppInfo = { version: string; data_dir: string | null; os: string; arch: string };
 export type Status = "idle" | "running" | "waiting" | "queued" | "unread" | "failed";
-export type ServiceId = "Claude Code" | "Codex";
+export type ServiceId = "Claude Code" | "Codex" | "Gemini CLI";
+/** 서비스 종류(아이콘·사용량 칸 키). 기록의 서비스 이름에서도 고른다 */
+export type ServiceKind = "claude" | "codex" | "gemini";
+export const svcKind = (name: string): ServiceKind => (/gemini/i.test(name) ? "gemini" : /codex/i.test(name) ? "codex" : "claude");
+/** 요금제 한도(5시간·주간)를 알려 주는 서비스인지. Gemini CLI 는 알려 주지 않는다(이슈 253) */
+export const hasLimits = (id: ServiceId) => id !== "Gemini CLI";
 export type Readiness = "ready" | "missing" | "logged_out" | "unknown";
 
 /** 대화 내용 검색 결과(#120 P1-7): 대화마다 처음 맞은 자리와 미리보기 */

@@ -1,6 +1,6 @@
 <script lang="ts">
   // AI 쪽 한 차례: 접힌 작업 내역 + 답 말풍선·변경 계획 카드·변경 요약 카드·안내. 지금 도는 차례면 진행 줄.
-  import { api, errText, type Live, type View } from "../app";
+  import { api, errText, type Live, type ServiceKind, type View } from "../app";
   import { speaker } from "./speak.svelte";
   import Markdown from "../Markdown.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
@@ -20,7 +20,7 @@
     id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onfork, onsplit, onroute, onwrite, space = false, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean; folderName: string;
-    service?: "claude" | "codex";
+    service?: ServiceKind;
     onrevert: () => void;
     /** 바뀐 내용 보기(이슈 206). 없으면 단추를 숨긴다 */
     onchanges?: () => void;
@@ -317,7 +317,9 @@
                 </ul>
                 {#if v.runs_dropped}<div class="hint">{t("안전을 위해 뺀 명령 {n}개는 실행하지 않아요(지우기·전역 설치·서버 띄우기·이어 붙인 명령 등).", { n: v.runs_dropped })}</div>{/if}
               </div>
-              {#if asking}
+              {#if asking && service === "gemini"}
+                <div class="hint">{t("Gemini CLI 에서는 명령을 실행하지 않아요. 파일만 바꿔요. 명령까지 돌리려면 Claude Code 나 Codex 를 골라 주세요.")}</div>
+              {:else if asking}
                 <label class="allow"><input type="checkbox" bind:checked={allowRun} /> {v.runs.length > 1 ? t("이 명령들을 실행해도 돼요") : t("이 명령을 실행해도 돼요")}</label>
                 <div class="hint">
                   {#if service === "codex"}

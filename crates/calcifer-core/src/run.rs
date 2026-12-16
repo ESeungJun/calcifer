@@ -2133,46 +2133,6 @@ impl Calcifer {
         Ok(id)
     }
 
-    /// 여기서 새 대화로·곁가지로 묻기(이슈 130): 이 대화의 `upto` 자리까지를 이어받은 새 대화를 같은 폴더에 만든다.
-    /// 지금 보이는 판만 가져오고(앞 판은 빼고), 되돌리기 사본·대기열은 가져오지 않는다.
-    /// `secret` 이면 기록을 남기지 않는 대화로 만든다(곁가지). 원래 대화가 기록을 남기지 않으면 새 대화도 그렇다.
-    pub fn fork(&self, id: &str, upto: usize, secret: bool) -> Result<String, String> {
-        let (folder, title, mut messages, was_secret) = {
-            let st = self.store.lock().unwrap();
-            let s = st.get(id).ok_or(tr!("대화를 찾지 못했어요."))?;
-            if upto >= s.messages.len() {
-                return Err(
-                    tr!("이어받을 자리를 찾지 못했어요. 대화가 바뀌었을 수 있어요.").into(),
-                );
-            }
-            (
-                PathBuf::from(&s.folder),
-                s.title.clone(),
-                s.messages[..=upto].to_vec(),
-                s.secret(),
-            )
-        };
-        for m in &mut messages {
-            m.versions.clear();
-            m.at = 0;
-        }
-        let secret = secret || was_secret;
-        let new = self.create_with(&folder, secret)?;
-        let head = if secret {
-            tr!("곁가지")
-        } else {
-            tr!("이어서")
-        };
-        let name: String = format!("{title} ({head})").chars().take(80).collect();
-        self.with_session(&new, |s| {
-            s.title = name;
-            s.messages = messages;
-        })
-        .ok_or(tr!("새 대화를 만들지 못했어요."))?;
-        self.emit(&new, "list");
-        Ok(new)
-    }
-
     /// 따로 된 작업 공간(이슈 144)의 대화를 만든다: 지금까지의 대화를 이어받고, 폴더는 사본(`work`).
     /// `workspace` 는 작업 공간 id, `label` 은 제목 끝에 붙일 이름("안 1")
     pub fn branch_into(
@@ -2716,49 +2676,6 @@ mod tests {
         assert!(st.get(&kept).is_some());
         assert!(st.get(&gone).is_none(), "다시 켜면 사라져요");
         drop(st);
-        std::fs::remove_dir_all(&base).ok();
-    }
-
-    /// 여기서 새 대화로·곁가지로 묻기(이슈 130): 그 자리까지 이어받고 원래 대화는 그대로
-    #[test]
-    fn fork_copies_up_to_the_point() {
-        let rt = tokio::runtime::Runtime::new().unwrap();
-        let base = std::env::current_dir()
-            .unwrap()
-            .join("target")
-            .join("run-test")
-            .join(uuid::Uuid::new_v4().to_string());
-        let folder = base.join("가게");
-        std::fs::create_dir_all(&folder).unwrap();
-        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
-        let id = calcifer.create(&folder).unwrap();
-        calcifer.with_session(&id, |s| {
-            s.title = "메뉴판".into();
-            let mut first = Message::new(MINE, "메뉴 정리해 줘");
-            first.versions.push(crate::store::Version {
-                mine: Message::new(MINE, "옛 판"),
-                after: vec![],
-            });
-            first.at = 1;
-            s.messages = vec![
-                first,
-                Message::new(ANSWER, "정리했어요"),
-                Message::new(MINE, "가격도"),
-                Message::new(ANSWER, "가격 넣었어요"),
-            ];
-        });
-        let side = calcifer.fork(&id, 1, true).unwrap();
-        let next = calcifer.fork(&id, 3, false).unwrap();
-        let st = calcifer.store.lock().unwrap();
-        let s = st.get(&side).unwrap();
-        assert_eq!(s.messages.len(), 2);
-        assert!(s.secret() && s.title == "메뉴판 (곁가지)");
-        assert!(s.messages[0].versions.is_empty() && s.messages[0].at == 0);
-        let n = st.get(&next).unwrap();
-        assert!(!n.secret() && n.title == "메뉴판 (이어서)" && n.messages.len() == 4);
-        assert_eq!(st.get(&id).unwrap().messages.len(), 4, "원래 대화는 그대로");
-        drop(st);
-        assert!(calcifer.fork(&id, 9, false).is_err());
         std::fs::remove_dir_all(&base).ok();
     }
 

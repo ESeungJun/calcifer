@@ -1,12 +1,10 @@
 <script lang="ts">
   // AI 쪽 한 차례: 접힌 작업 내역 + 답 말풍선·변경 계획 카드·변경 요약 카드·안내. 지금 도는 차례면 진행 줄.
   import { api, errText, type Live, type ServiceKind, type View } from "../app";
-  import { speaker } from "./speak.svelte";
   import Markdown from "../Markdown.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
   import StatusIcon from "./StatusIcon.svelte";
   import Thumb from "./Thumb.svelte";
-  import { copyText } from "./clipboard";
   import { ui } from "./store.svelte";
   import { upcoming } from "./time";
   import { seconds, stageName, summary, tokens, type AiTurn } from "./turns";
@@ -17,7 +15,7 @@
   import { t } from "../i18n/index.svelte";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onfork, onsplit, onroute, onwrite, space = false, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onsplit, onroute, onwrite, space = false, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean; folderName: string;
     service?: ServiceKind;
@@ -32,8 +30,6 @@
     onrevertto?: (msg: number) => void;
     /** 이 차례의 요청을 그대로 다시 보내기(실패·중지·한도 뒤, #120 P1-8) */
     onresend?: () => void;
-    /** 여기서 새 대화로·곁가지로 묻기(이슈 130). 일하는 중이면 주지 않는다 */
-    onfork?: (upto: number, secret: boolean) => void;
     /** 한도가 풀리는 시각에 다시 보내기 예약(store 가 보낸다) */
     onlater?: (at: number) => void;
     /** 보기 단추를 누르면 그 말을 보낸다(일하는 중이면 없음, #120 P1-3) */
@@ -163,17 +159,6 @@
     }
   }
 
-  const copy = (text: string) => copyText(text, t("답을 복사했어요."));
-  // 답을 폴더에 .md 로 저장(이슈 128). 글은 엔진이 기록에서 읽는다
-  async function saveAnswer(index: number) {
-    try {
-      const name = await api.saveAnswer(id, index);
-      ui.say(t("'{name}' 파일로 저장했어요.", { name }));
-    } catch (e) {
-      ui.say(errText(e), true);
-    }
-  }
-
   function openRecalled(rid: string) {
     if (ui.rows.some((r) => r.id === rid)) ui.open(rid);
     else ui.say(t("그 대화를 찾지 못했어요. 지웠을 수 있어요."), true);
@@ -245,22 +230,6 @@
             <!-- i18n-ok: turns.ts 가 붙인 표시 값과 비교 -->
             {#if v.title === "결과 보고"}<div class="role">{t("결과 보고")}</div>{/if}
             <Markdown html={v.html} />
-            <div class="acts-mini">
-              <button class="link" type="button" onclick={() => copy(v.body)}>{t("복사")}</button>
-              {#if speaker.ok}
-                {@const key = `${id}:${v.index}`}
-                <button class="link" type="button" aria-pressed={speaker.now === key} title={t("이 답을 소리 내어 읽어요")}
-                  onclick={() => speaker.toggle(key, v.html, v.body)}>{speaker.now === key ? t("듣기 멈추기") : t("소리로 듣기")}</button>
-              {/if}
-              <button class="link" type="button" title={t("이 답을 '{folder}' 폴더에 .md 파일로 저장해요. 같은 이름이 있으면 새 이름으로 저장해요.", { folder: folderName })}
-                onclick={() => saveAnswer(v.index)}>{t("파일로 저장")}</button>
-              {#if onfork}
-                <button class="link" type="button" title={t("이 답까지 이어받은 임시 대화를 열어요. 원래 대화에는 남지 않고, 탭을 닫으면 사라져요.")}
-                  onclick={() => onfork(v.index, true)}>{t("곁가지로 묻기")}</button>
-                <button class="link" type="button" title={t("이 답까지 이어받은 새 대화를 열어요. 원래 대화는 그대로예요.")}
-                  onclick={() => onfork(v.index, false)}>{t("여기서 새 대화로")}</button>
-              {/if}
-            </div>
           </div>
           {@const parts = parseSplit(v.body)}
           {#if parts.length && !space}
@@ -507,7 +476,6 @@
     border-radius: var(--r-xs) var(--r-xl) var(--r-xl) var(--r-xl); padding: 12px 16px;
   }
   .recalled { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: var(--fs-small); color: var(--text-3); word-break: keep-all; }
-  .acts-mini { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; margin-top: 4px; }
   .choices { margin-top: 8px; }
   .role { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
   .log { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg); font-size: var(--fs-small); color: var(--text-2); }

@@ -262,6 +262,13 @@ export type PackApplied = { guide: boolean; skills: string[]; skipped: string[];
 /** 회사 키(이슈 158) */
 export type KeyView = { service: ServiceId; supported: boolean; tail: string | null };
 
+/** 정해진 시간마다 돌리기(이슈 159) */
+export type Repeat = "daily" | "weekdays" | "weekly";
+export type ScheduleJob = {
+  id: string; chat: string; text: string; repeat: Repeat; hour: number; minute: number; weekday: number;
+  on: boolean; created: number; last: number | null; when: string; next: number | null;
+};
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   list: () => invoke<Row[]>("list"),
@@ -338,6 +345,11 @@ export const api = {
   /** 회사 키(이슈 158). 키 값은 돌려받지 않고 끝 4글자만 */
   keysGet: () => invoke<KeyView[]>("keys_get"),
   keySet: (service: ServiceId, key: string | null) => invoke<KeyView[]>("key_set", { service, key }),
+  /** 정해진 시간마다 돌리기(이슈 159) */
+  scheduleList: (id: string) => invoke<ScheduleJob[]>("schedule_list", { id }),
+  scheduleSave: (input: { id: string; chat: string; text: string; repeat: Repeat; hour: number; minute: number; weekday: number; on: boolean }) =>
+    invoke<ScheduleJob[]>("schedule_save", { input }),
+  scheduleRemove: (id: string, chat: string) => invoke<ScheduleJob[]>("schedule_remove", { id, chat }),
   pickFiles: () => invoke<string[]>("pick_files"),
   setAttaching: (id: string, files: string[]) => invoke<void>("set_attaching", { id, files }),
   memory: () => invoke<MemoryView>("memory_get"),

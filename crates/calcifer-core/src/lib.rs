@@ -20,6 +20,7 @@ pub mod paths;
 pub mod preview;
 pub mod run;
 pub mod runbox;
+pub mod schedule;
 pub mod search;
 pub mod share;
 pub mod skillshop;

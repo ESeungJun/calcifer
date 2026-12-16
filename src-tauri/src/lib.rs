@@ -9,6 +9,7 @@ mod preview;
 mod runs;
 /// 화면 밖 캡처용 장면 자료(examples/scene_dump.rs 가 씀)
 pub mod scene;
+mod schedules;
 mod settings;
 mod setup;
 mod teampack;
@@ -156,6 +157,7 @@ pub fn run() {
             app.manage(teampack::Opened::default());
             app.manage(calcifer_core::preview::Previews::default());
             app.manage(preview::Owner::default());
+            schedules::start(app.handle().clone());
             // Tauri 가 개발 주소를 앱 안 주소로 보는 기준(cfg(dev))과 맞춘다(보안 리뷰)
             let dev = tauri::is_dev();
             let nav = app.handle().clone();
@@ -275,6 +277,9 @@ pub fn run() {
             settings::keys_get,
             settings::key_set,
             settings::link_mode,
+            schedules::schedule_list,
+            schedules::schedule_save,
+            schedules::schedule_remove,
             settings::link_import,
             settings::link_remove,
             settings::link_enable,

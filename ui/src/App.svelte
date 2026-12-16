@@ -55,6 +55,11 @@
     <m.default id={ui.packing.id} onclose={() => (ui.packing = null)} />
   {/await}
 {/if}
+{#if ui.scheduling}
+  {#await import("./lib/ScheduleBox.svelte") then m}
+    <m.default id={ui.scheduling.id} text={ui.scheduling.text} onclose={() => (ui.scheduling = null)} />
+  {/await}
+{/if}
 {#if ui.sharing}
   {#await import("./lib/ShareBox.svelte") then m}
     <m.default id={ui.sharing} onclose={() => (ui.sharing = null)} />

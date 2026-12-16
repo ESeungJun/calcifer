@@ -15,6 +15,7 @@ import QueueStrip from "./lib/QueueStrip.svelte";
 import RevertToBox from "./lib/RevertToBox.svelte";
 import PackBox from "./lib/PackBox.svelte";
 import SettingsLinks from "./lib/Settings.svelte";
+import ScheduleBox from "./lib/ScheduleBox.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -1586,4 +1587,27 @@ test("연결: 자주 쓰는 연결 카드로 더하고, 도구마다 그냥 쓰�
   await fireEvent.change(pick, { target: { value: "block" } });
   await waitFor(() => expect(calls.find((c) => c.cmd === "link_mode")?.args).toEqual({ name: "linear", tool: "delete_issue", mode: "block" }));
   ui.settingsPage = "general";
+});
+
+test("정해진 시간마다 돌리기: 평일 오전 9시로 두고, 끄고, 지운다(이슈 159)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  const saved = { id: "j1", chat: "a", text: "오늘 메일 요약", repeat: "weekdays", hour: 9, minute: 0, weekday: 0, on: true, created: 0, last: null, when: "평일 오전 9:00", next: null };
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "schedule_list") return [];
+    if (cmd === "schedule_save") return [{ ...saved, on: args.input.on }];
+    if (cmd === "schedule_remove") return [];
+    return undefined;
+  });
+  render(ScheduleBox, { id: "a", text: "오늘 메일 요약", onclose: () => {} });
+  expect((screen.getByRole("textbox", { name: "돌릴 요청" }) as HTMLTextAreaElement).value).toBe("오늘 메일 요약");
+  await fireEvent.click(screen.getByRole("button", { name: "예약 두기" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.cmd === "schedule_save")?.args.input).toEqual({ id: "", chat: "a", text: "오늘 메일 요약", repeat: "weekdays", hour: 9, minute: 0, weekday: 0, on: true }),
+  );
+  expect(await screen.findByText("평일 오전 9:00")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("switch", { name: "평일 오전 9:00 예약 켜기" }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "schedule_save").at(-1)?.args.input.on).toBe(false));
+  await fireEvent.click(screen.getByRole("button", { name: "지우기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "schedule_remove")?.args).toEqual({ id: "j1", chat: "a" }));
 });

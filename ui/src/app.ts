@@ -241,6 +241,8 @@ export type RunStatus = { command: string; running: boolean; code: number | null
 export type RunPanel = { buttons: RunButton[]; suggested: RunButton[]; needs_prep: boolean; status: RunStatus };
 /** 'run-out' 이벤트: 0.1초마다 모은 새 줄, 끝나면 done */
 export type RunOut = { folder: string; lines: string[]; done: boolean };
+/** 스킬 모음 한 칸(이슈 147) */
+export type ShopShelf = { name: string; title: string; role: string; summary: string; example: string; body: string; installed: boolean };
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
@@ -338,6 +340,10 @@ export const api = {
   /** 돌리기 시작. 돌려주는 것은 폴더 경로('run-out' 이벤트의 folder 와 같음) */
   runStart: (id: string, command: string) => invoke<string>("run_start", { id, command }),
   runStop: (id: string) => invoke<void>("run_stop", { id }),
+  /** 스킬 모음(이슈 147) */
+  shopList: () => invoke<ShopShelf[]>("shop_list"),
+  /** 더한 것·이미 있어 건너뛴 것(화면 이름) */
+  shopInstall: (names: string[]) => invoke<[string[], string[]]>("shop_install", { names }),
   folderGuide: (id: string) => invoke<FolderView>("folder_guide_get", { id }),
   setFolderGuide: (id: string, guide: FolderGuide) => invoke<FolderView>("folder_guide_set", { id, guide }),
   folderGuidePreview: (id: string, guide: FolderGuide) => invoke<string>("folder_guide_preview", { id, guide }),

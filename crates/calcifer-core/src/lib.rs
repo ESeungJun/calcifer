@@ -20,6 +20,7 @@ pub mod run;
 pub mod runbox;
 pub mod search;
 pub mod share;
+pub mod skillshop;
 pub mod snapshot;
 pub mod store;
 pub mod update;

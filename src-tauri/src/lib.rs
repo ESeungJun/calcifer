@@ -274,6 +274,8 @@ pub fn run() {
             settings::ext_trash,
             settings::ext_checkup,
             settings::ext_advise,
+            settings::shop_list,
+            settings::shop_install,
             settings::share_list,
             settings::folder_guide_get,
             settings::folder_guide_set,

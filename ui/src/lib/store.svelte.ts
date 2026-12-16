@@ -1,5 +1,6 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
 import { listen } from "@tauri-apps/api/event";
+import { isLang, setLang, systemLang } from "../i18n/index.svelte";
 import { api, errText, type Limits, type Policy, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
 
 export const SETTINGS = "settings";
@@ -127,8 +128,12 @@ class Ui {
       this.prefs = {};
     }
     this.applyTheme();
+    if (isLang(this.prefs.lang)) setLang(this.prefs.lang);
     // 목록을 못 읽었으면 '처음 쓰는 사람'으로 보지 않는다(사용자 리뷰)
     this.loaded = await this.refresh();
+    // 언어를 아직 안 정했으면(이슈 246): 이미 쓰던 사람은 한국어 그대로, 처음 켠 사람은 컴퓨터 언어.
+    // 영어 맥을 쓰던 한국 사용자가 업데이트 뒤 갑자기 영어 화면을 보지 않게
+    if (!isLang(this.prefs.lang) && this.loaded) this.setPref("lang", this.rows.length ? "ko" : systemLang());
     const ids = new Set(this.rows.map((r) => r.id));
     this.tabs = (this.prefs.tabs ?? []).filter((t) => ids.has(t) || t === SETTINGS);
     if (this.tabs.length) this.select(this.tabs[0]);
@@ -230,12 +235,14 @@ class Ui {
     const before = this.prefs[key];
     this.prefs[key] = value;
     if (key === "theme") this.applyTheme();
+    if (key === "lang" && isLang(value)) setLang(value);
     try {
       await api.setPref(key, value ?? null);
     } catch (e) {
       // 저장하지 못했으면(단축키를 걸지 못함 등) 화면도 되돌린다
       this.prefs[key] = before;
       if (key === "theme") this.applyTheme();
+      if (key === "lang") setLang(isLang(before) ? before : "ko");
       this.say(errText(e), true);
     }
   }

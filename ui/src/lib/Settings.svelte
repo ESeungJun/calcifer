@@ -7,6 +7,7 @@
     type ToolMode,
   } from "../app";
   import Icon from "./Icon.svelte";
+  import { LANGS, lang, t } from "../i18n/index.svelte";
   import { LINK_CARDS, type LinkCard } from "./linkcards";
   import ServiceIcon from "./ServiceIcon.svelte";
   import Switch from "./Switch.svelte";
@@ -538,6 +539,16 @@
             {#each [["system", "컴퓨터 설정"], ["light", "밝게"], ["dark", "어둡게"]] as [v, l]}
               <button type="button" role="radio" aria-checked={(ui.prefs.theme ?? "system") === v} class:on={(ui.prefs.theme ?? "system") === v}
                 onclick={() => ui.setPref("theme", v as "system" | "light" | "dark")}>{l}</button>
+            {/each}
+          </div>
+        </div>
+        <div class="r">
+          <span class="ibox"><Icon name="globe" size={18} /></span>
+          <div class="txt"><div class="name">{t("언어")}</div><div class="sub">{t("화면에 쓰는 말을 골라요. 다시 켜지 않아도 바로 바뀌어요.")}</div></div>
+          <div class="seg" role="radiogroup" aria-label={t("언어")}>
+            {#each LANGS as [v, name]}
+              <button type="button" role="radio" lang={v} aria-checked={lang() === v} class:on={lang() === v}
+                onclick={() => ui.setPref("lang", v)}>{name}</button>
             {/each}
           </div>
         </div>

@@ -193,6 +193,8 @@ export type Prefs = {
   /** 일하는 동안 잠들지 않기(기본 켬, #155) */
   keep_awake?: boolean;
   theme?: "system" | "light" | "dark";
+  /** 화면 언어(이슈 246). 비어 있으면 처음 켤 때 정한다 */
+  lang?: "ko" | "en";
   service?: ServiceId;
   model?: string | null;
   effort?: string;

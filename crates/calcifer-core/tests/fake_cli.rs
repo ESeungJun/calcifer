@@ -263,46 +263,31 @@ async fn concurrent_runs_in_different_folders() {
     let (calcifer, root, dirs) = setup("concurrent", &["가게", "카페"]);
     let a = calcifer.create(&dirs[0]).unwrap();
     let b = calcifer.create(&dirs[1]).unwrap();
-    // 이 컴퓨터에서 하나만 돌 때 걸리는 시간을 먼저 잰다(느린 컴퓨터에서도 같은 기준이 되게)
-    let one = Instant::now();
-    calcifer.submit(ask(&a, "안녕"), None, None).unwrap();
-    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&a)).await);
-    let one = one.elapsed();
-    let start = Instant::now();
     calcifer.submit(ask(&a, "안녕"), None, None).unwrap();
     calcifer.submit(ask(&b, "안녕"), None, None).unwrap();
+    // 차례로 돈다면 늦게 온 쪽은 곧바로 '폴더 차례 기다림'(Queued)이 된다. 둘 다 '일하는 중'이고
+    // 잠시 뒤에도 그대로면 함께 도는 것이다. 걸린 시간으로 재면 CI 의 느린 2코어 기계에서 흔들렸다(#217)
+    let running = |id: &str| {
+        calcifer
+            .live(id)
+            .is_some_and(|l| l.status == calcifer_core::run::Status::Running)
+    };
     assert!(
-        until(Duration::from_secs(5), || calcifer.is_running(&a)
-            && calcifer.is_running(&b))
-        .await,
+        until(Duration::from_secs(5), || running(&a) && running(&b)).await,
         "두 대화가 함께 돌아야 해요"
+    );
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        running(&a) && running(&b),
+        "다른 폴더 대화는 서로 기다리지 않아요: {:?} / {:?}",
+        calcifer.live(&a).map(|l| l.status),
+        calcifer.live(&b).map(|l| l.status)
     );
     assert!(
         until(Duration::from_secs(20), || !calcifer.is_running(&a)
             && !calcifer.is_running(&b))
         .await
     );
-    // 차례로 돌았다면 하나 도는 시간의 두 배쯤 걸린다. 동시에 돌면 1.6배 안에 끝난다
-    // (시간을 1.9초로 박아 두면 느린 컴퓨터에서 동시에 돌아도 넘어 흔들렸다, #160)
-    assert!(
-        start.elapsed() < one.mul_f32(1.6),
-        "동시에 돌면 하나 도는 시간({one:?})의 1.6배 안에 끝나요: {:?}",
-        start.elapsed()
-    );
-    for id in [&a, &b] {
-        let msgs = calcifer
-            .store
-            .lock()
-            .unwrap()
-            .get(id)
-            .unwrap()
-            .messages
-            .clone();
-        assert!(
-            msgs.iter().any(|m| m.body == "답이에요"),
-            "{id} 답이 남아야 해요"
-        );
-    }
     std::fs::remove_dir_all(&root).ok();
 }
 

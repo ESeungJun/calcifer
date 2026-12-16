@@ -108,6 +108,8 @@ export type Conversation = {
 /** 작업 공간에서 원래 폴더에 넣을 파일(이슈 144). conflict: 원래 폴더의 같은 파일도 그사이 바뀜 */
 export type SpaceFile = { path: string; kind: "added" | "modified" | "removed"; conflict: boolean };
 export type SpacePlan = { files: SpaceFile[]; origin_name: string };
+/** 나눠 맡긴 일 하나와 그 대화(이슈 145) */
+export type SplitJob = { title: string; chat: string };
 export type SpaceApplied = { written: number; removed: number; skipped: number; kept: string | null };
 /** 맡겨 둔 요청(Rust run::QueueView). held 면 앞 일이 실패·중지돼 저절로 보내지 않는다 */
 export type QueueView = { items: { text: string; files: number }[]; held: boolean };
@@ -374,6 +376,10 @@ export const api = {
   workspacePlan: (id: string) => invoke<SpacePlan>("workspace_plan", { id }),
   workspaceApply: (id: string, mine: string[]) => invoke<SpaceApplied>("workspace_apply", { id, mine }),
   workspaceDiscard: (id: string) => invoke<null>("workspace_discard", { id }),
+  /** 큰 일을 나눠 맡기기(이슈 145) */
+  workspaceSplit: (input: { id: string; at: number; parts: { title: string; task: string }[]; service: ServiceId; model: string | null; model_label: string; effort: string }) =>
+    invoke<string[]>("workspace_split", { input }),
+  splitList: (id: string) => invoke<Record<string, SplitJob[]>>("split_list", { id }),
   scheduleRemove: (id: string, chat: string) => invoke<ScheduleJob[]>("schedule_remove", { id, chat }),
   pickFiles: () => invoke<string[]>("pick_files"),
   setAttaching: (id: string, files: string[]) => invoke<void>("set_attaching", { id, files }),

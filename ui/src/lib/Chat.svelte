@@ -122,6 +122,21 @@
     };
   });
 
+  /** 나눈 계획의 일마다 따로 된 작업 공간에 맡긴다(이슈 145): 입력창에서 고른 AI 로 */
+  async function split(at: number, parts: { title: string; task: string }[]) {
+    const meta = composer?.current();
+    if (!meta) return false;
+    try {
+      const ids = await api.workspaceSplit({ id, at, parts, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort });
+      await ui.refresh();
+      ui.say(`${ids.length}개로 나눠 맡겼어요. 줄마다 진행을 계획 카드에서 볼 수 있어요.`);
+      return true;
+    } catch (e) {
+      ui.say(errText(e), true);
+      return false;
+    }
+  }
+
   async function send(text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean }) {
     // 새 요청을 보내면 한도 예약은 지운다. 남겨 두면 나중에 옛 요청이 다시 가며 지금 대화를 앞 판으로 밀어낸다
     ui.cancelResume(id, true);
@@ -384,6 +399,7 @@
             onlater={t.mine ? (at: number) => t.mine && ui.resumeAt(id, at, { index: t.mine.index, text: t.mine.body, files: t.mine.files.map((f) => f.path), body: t.mine.body }) : undefined}
             onpick={busy || choosing ? undefined : choose}
             onfork={busy ? undefined : (upto: number, secret: boolean) => ui.fork(id, upto, secret)}
+            onsplit={busy || conv.workspace ? undefined : split}
             service={serviceOf(t.mine?.meta, ui.prefs.service ?? "Claude Code")} />
         {/each}
         {#if used && !busy}<p class="used" title="단계마다 AI 서비스가 알려 준 양을 더했어요. 비용은 서비스가 계산한 추정값이에요.">{usageLine(used)}</p>{/if}

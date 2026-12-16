@@ -4,7 +4,7 @@
 use crate::commands::{Core, SendInput};
 use calcifer_core::engine::ServiceId;
 use calcifer_core::folders;
-use calcifer_core::workspace::{MAX_COPIES, PlanFile, Workspace};
+use calcifer_core::workspace::{MAX_COPIES, MAX_PARTS, PlanFile, Workspace};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use tauri::State;
@@ -35,23 +35,19 @@ fn workspace_of(core: &Core, id: &str) -> Result<Workspace, String> {
         .ok_or_else(|| "작업 공간을 찾지 못했어요. 지웠을 수 있어요.".into())
 }
 
-/// 같은 요청을 사본 `count` 개에서 동시에 돌린다. 새 대화 id 들을 돌려준다
-#[tauri::command]
-pub async fn workspace_start(
-    core: State<'_, Core>,
-    memory: State<'_, crate::extras::Memory>,
-    input: StartInput,
-) -> Result<Vec<String>, String> {
-    let text = input.text.trim().to_string();
-    if text.is_empty() {
-        return Err("맡길 일을 적어 주세요.".into());
-    }
-    if !(2..=MAX_COPIES).contains(&input.count) {
-        return Err(format!("안은 2~{MAX_COPIES}개까지 받을 수 있어요."));
-    }
+/// 고른 AI·모델·생각할 시간(화면 입력창에서 고른 것)
+struct Choice {
+    service: ServiceId,
+    model: Option<String>,
+    model_label: String,
+    effort: String,
+}
+
+/// 원래 대화에서 작업 공간을 만들 수 있는지 보고 그 폴더를 돌려준다
+fn origin_of(core: &Core, id: &str) -> Result<String, String> {
     let origin = {
         let st = core.store.lock().unwrap();
-        let s = st.get(&input.id).ok_or("대화를 찾지 못했어요.")?;
+        let s = st.get(id).ok_or("대화를 찾지 못했어요.")?;
         if s.workspace().is_some() {
             return Err("작업 공간 안에서는 다시 나눌 수 없어요. 원래 대화에서 해 주세요.".into());
         }
@@ -63,12 +59,24 @@ pub async fn workspace_start(
                 .into(),
         );
     }
+    Ok(origin)
+}
+
+/// 일마다(이름, 보낼 글) 사본을 하나씩 만들어 이어받은 대화로 보낸다. 새 대화 id 들을 돌려준다
+async fn spawn(
+    core: &Core,
+    memory: &crate::extras::Memory,
+    id: &str,
+    jobs: Vec<(String, String)>,
+    choice: Choice,
+) -> Result<Vec<String>, String> {
+    let origin = origin_of(core, id)?;
     // 사본 뜨기는 디스크를 많이 읽으니 화면 스레드 밖에서
     let base = core.base.clone();
     let work_root =
         calcifer_core::workspace::default_work_root().ok_or("홈 폴더를 찾지 못했어요.")?;
     let from = std::path::PathBuf::from(&origin);
-    let count = input.count;
+    let count = jobs.len();
     let spaces = tauri::async_runtime::spawn_blocking(move || {
         let mut made: Vec<Workspace> = vec![];
         for _ in 0..count {
@@ -87,9 +95,8 @@ pub async fn workspace_start(
     .await
     .map_err(|e| e.to_string())??;
     let mut ids = vec![];
-    for (i, ws) in spaces.iter().enumerate() {
-        let label = format!("안 {}", i + 1);
-        let new = match core.branch_into(&input.id, &ws.work_dir(), &ws.id, &label) {
+    for (ws, (label, text)) in spaces.iter().zip(jobs) {
+        let new = match core.branch_into(id, &ws.work_dir(), &ws.id, &label) {
             Ok(n) => n,
             Err(e) => {
                 let _ = ws.discard();
@@ -98,17 +105,150 @@ pub async fn workspace_start(
         };
         let send = SendInput::plain(
             new.clone(),
-            text.clone(),
-            input.service,
-            input.model.clone(),
-            input.model_label.clone(),
-            input.effort.clone(),
+            text,
+            choice.service,
+            choice.model.clone(),
+            choice.model_label.clone(),
+            choice.effort.clone(),
             false,
         );
-        crate::commands::send_with(&core, &memory, send).await?;
+        crate::commands::send_with(core, memory, send).await?;
         ids.push(new);
     }
     Ok(ids)
+}
+
+/// 같은 요청을 사본 `count` 개에서 동시에 돌린다. 새 대화 id 들을 돌려준다
+#[tauri::command]
+pub async fn workspace_start(
+    core: State<'_, Core>,
+    memory: State<'_, crate::extras::Memory>,
+    input: StartInput,
+) -> Result<Vec<String>, String> {
+    let text = input.text.trim().to_string();
+    if text.is_empty() {
+        return Err("맡길 일을 적어 주세요.".into());
+    }
+    if !(2..=MAX_COPIES).contains(&input.count) {
+        return Err(format!("안은 2~{MAX_COPIES}개까지 받을 수 있어요."));
+    }
+    let jobs = (1..=input.count)
+        .map(|i| (format!("안 {i}"), text.clone()))
+        .collect();
+    let choice = Choice {
+        service: input.service,
+        model: input.model,
+        model_label: input.model_label,
+        effort: input.effort,
+    };
+    spawn(&core, &memory, &input.id, jobs, choice).await
+}
+
+/// 나눠 맡길 일 하나(이슈 145)
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Part {
+    title: String,
+    task: String,
+}
+
+#[derive(Deserialize)]
+pub struct SplitInput {
+    id: String,
+    /// 나눈 계획이 든 답의 기록 자리
+    at: usize,
+    parts: Vec<Part>,
+    service: ServiceId,
+    model: Option<String>,
+    model_label: String,
+    effort: String,
+}
+
+/// 나눠 맡긴 일과 그 대화(원래 대화의 `splits` 칸, 답 자리마다)
+#[derive(Clone, Deserialize, Serialize)]
+pub struct SplitJob {
+    title: String,
+    chat: String,
+}
+
+/// 나눈 계획마다 맡길 글: 이 부분만 하라고 알린다
+fn split_text(part: &Part, all: &[Part]) -> String {
+    let others: Vec<String> = all
+        .iter()
+        .filter(|p| p.title != part.title)
+        .map(|p| format!("- {}", p.title))
+        .collect();
+    format!(
+        "나눠 맡긴 일 중 '{}' 부분만 해 주세요.\n\n{}\n\n다른 부분은 다른 AI 가 따로 맡고 있어요. 겹치지 않게 아래 일에는 손대지 마세요.\n{}",
+        part.title,
+        part.task,
+        others.join("\n")
+    )
+}
+
+/// 나눈 계획의 일마다 따로 된 작업 공간에 맡긴다(이슈 145). 새 대화 id 들을 돌려준다
+#[tauri::command]
+pub async fn workspace_split(
+    core: State<'_, Core>,
+    memory: State<'_, crate::extras::Memory>,
+    input: SplitInput,
+) -> Result<Vec<String>, String> {
+    let parts: Vec<Part> = input
+        .parts
+        .into_iter()
+        .map(|p| Part {
+            title: p.title.trim().chars().take(40).collect(),
+            task: p.task.trim().chars().take(2000).collect(),
+        })
+        .filter(|p| !p.title.is_empty() && !p.task.is_empty())
+        .collect();
+    if !(2..=MAX_PARTS).contains(&parts.len()) {
+        return Err(format!("나눈 일은 2~{MAX_PARTS}개를 골라 주세요."));
+    }
+    if split_list(core.clone(), input.id.clone())?.contains_key(&input.at.to_string()) {
+        return Err("이 계획은 이미 나눠 맡겼어요.".into());
+    }
+    let jobs = parts
+        .iter()
+        .map(|p| (p.title.clone(), split_text(p, &parts)))
+        .collect();
+    let choice = Choice {
+        service: input.service,
+        model: input.model,
+        model_label: input.model_label,
+        effort: input.effort,
+    };
+    let ids = spawn(&core, &memory, &input.id, jobs, choice).await?;
+    let done: Vec<SplitJob> = parts
+        .iter()
+        .zip(&ids)
+        .map(|(p, chat)| SplitJob {
+            title: p.title.clone(),
+            chat: chat.clone(),
+        })
+        .collect();
+    core.edit_extra(&input.id, |extra| {
+        let mut map = extra
+            .get("splits")
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default();
+        map.insert(input.at.to_string(), serde_json::json!(done));
+        extra.insert("splits".into(), serde_json::Value::Object(map));
+    });
+    Ok(ids)
+}
+
+/// 이 대화에서 나눠 맡긴 계획들: 답 자리 → 일과 그 대화
+#[tauri::command]
+pub fn split_list(
+    core: State<'_, Core>,
+    id: String,
+) -> Result<std::collections::BTreeMap<String, Vec<SplitJob>>, String> {
+    let st = core.store.lock().unwrap();
+    let s = st.get(&id).ok_or("대화를 찾지 못했어요.")?;
+    Ok(s.extra
+        .get("splits")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default())
 }
 
 #[derive(Serialize)]

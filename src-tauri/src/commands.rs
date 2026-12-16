@@ -329,7 +329,7 @@ pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String
 pub fn remove(app: AppHandle, core: State<Core>, id: String) -> Result<(), String> {
     core.remove(&id)?;
     crate::preview::forget(&app, &id);
-    calcifer_core::schedule::Book::open(&core.base).forget_chat(&id);
+    crate::schedules::forget(&core.base, &id);
     Ok(())
 }
 

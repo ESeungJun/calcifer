@@ -160,12 +160,14 @@ impl Book {
             .map_err(|_| "예약을 저장하지 못했어요. 다시 눌러 주세요.".to_string())
     }
 
-    /// 더하거나(같은 id 가 없으면) 고친다
+    /// 더하거나(같은 id 가 없으면) 고친다. 고칠 때 `j.created` 에는 지금 시각을 넣는다
     pub fn put(&mut self, j: Job) -> Result<(), String> {
         let j = clean(j)?;
         if let Some(old) = self.jobs.iter_mut().find(|o| o.id == j.id) {
-            // 고쳐도 마지막으로 돌린 때·만든 때는 그대로(고친 순간 바로 돌지 않게)
-            let (created, last) = (old.created, old.last);
+            // 고치거나 다시 켜면 지금부터 센다: 꺼 둔 동안 놓친 차례가 켜는 순간 돌지 않게.
+            // 넘어온 j.created 가 지금이다. 만든 때는 그대로 둔다
+            let created = old.created;
+            let last = Some(old.last.unwrap_or(0).max(j.created));
             *old = Job { created, last, ..j };
         } else {
             if self.jobs.iter().filter(|o| o.chat == j.chat).count() >= MAX_PER_CHAT {
@@ -304,7 +306,7 @@ mod tests {
         let again = Book::open(&base);
         assert_eq!(again.jobs.len(), 1);
         assert_eq!(again.jobs[0].text, "바꾼 요청");
-        assert_eq!((again.jobs[0].created, again.jobs[0].last), (1, Some(50)));
+        assert_eq!((again.jobs[0].created, again.jobs[0].last), (1, Some(999)));
         for i in 0..MAX_PER_CHAT {
             let _ = b.put(Job {
                 id: format!("x{i}"),

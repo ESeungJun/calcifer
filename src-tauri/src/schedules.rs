@@ -6,10 +6,19 @@ use crate::commands::{Core, SendInput};
 use calcifer_core::engine::ServiceId;
 use calcifer_core::schedule::{Book, Job, Repeat};
 use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State};
 
 const TICK: Duration = Duration::from_secs(30);
+
+/// schedules.json 을 읽고 고쳐 쓰는 동안 잡는다. 화면의 저장과 30초 살피기가 겹쳐
+/// 한쪽이 적은 '마지막으로 돈 때'를 다른 쪽이 덮어쓰지 않게
+static BOOK: Mutex<()> = Mutex::new(());
+
+fn lock() -> std::sync::MutexGuard<'static, ()> {
+    BOOK.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn now() -> i64 {
     std::time::SystemTime::now()
@@ -72,6 +81,7 @@ pub fn schedule_save(core: State<Core>, input: JobInput) -> Result<Vec<JobView>,
     if core.store.lock().unwrap().get(&input.chat).is_none() {
         return Err("대화를 찾지 못했어요.".into());
     }
+    let _held = lock();
     let mut book = Book::open(&core.base);
     let id = if input.id.is_empty() {
         uuid::Uuid::new_v4().to_string()
@@ -99,8 +109,17 @@ pub fn schedule_remove(
     id: String,
     chat: String,
 ) -> Result<Vec<JobView>, String> {
-    Book::open(&core.base).remove(&id)?;
+    {
+        let _held = lock();
+        Book::open(&core.base).remove(&id)?;
+    }
     Ok(schedule_list(core, chat))
+}
+
+/// 대화를 지우면 그 대화의 예약도 지운다
+pub fn forget(base: &std::path::Path, chat: &str) {
+    let _held = lock();
+    Book::open(base).forget_chat(chat);
 }
 
 /// 앱이 켜질 때 한 번 부른다
@@ -117,18 +136,22 @@ async fn tick(app: &AppHandle) {
     let core = app.state::<Core>().inner().clone();
     let memory = app.state::<crate::extras::Memory>().inner().clone();
     let t = now();
-    let mut book = Book::open(&core.base);
-    let due: Vec<Job> = book.jobs.iter().filter(|j| j.due_now(t)).cloned().collect();
-    if due.is_empty() {
-        return;
-    }
-    // 먼저 돌린 때를 적어 두어 보내기가 실패해도 30초마다 다시 보내지 않는다
-    for j in &mut book.jobs {
-        if due.iter().any(|d| d.id == j.id) {
-            j.last = Some(t);
+    let due: Vec<Job> = {
+        let _held = lock();
+        let mut book = Book::open(&core.base);
+        let due: Vec<Job> = book.jobs.iter().filter(|j| j.due_now(t)).cloned().collect();
+        if due.is_empty() {
+            return;
         }
-    }
-    let _ = book.save();
+        // 먼저 돌린 때를 적어 두어 보내기가 실패해도 30초마다 다시 보내지 않는다
+        for j in &mut book.jobs {
+            if due.iter().any(|d| d.id == j.id) {
+                j.last = Some(t);
+            }
+        }
+        let _ = book.save();
+        due
+    };
     for j in due {
         let (service, model, model_label, effort) = {
             let p = core.prefs.lock().unwrap();
@@ -147,7 +170,7 @@ async fn tick(app: &AppHandle) {
             )
         };
         if core.store.lock().unwrap().get(&j.chat).is_none() {
-            Book::open(&core.base).forget_chat(&j.chat);
+            forget(&core.base, &j.chat);
             continue;
         }
         let input = SendInput::scheduled(

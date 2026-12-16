@@ -58,6 +58,8 @@ class Ui {
   branching = $state<{ id: string; text: string; meta: { service: ServiceId; model: string | null; label: string; effort: string } } | null>(null);
   /** 작업 공간의 바뀐 것을 원래 폴더에 넣는 창(이슈 144) */
   merging = $state<{ id: string } | null>(null);
+  /** 쓰던 도구의 대화 가져오기 창(이슈 160) */
+  importing = $state<{ id: string } | null>(null);
   /** 폴더 지침 창을 연 대화(이슈 137) */
   guiding = $state<string | null>(null);
   /** 좁은 창(1100px 미만)에서 덮어 연 오른쪽 패널. 넓은 창의 열림은 prefs.files_open 에 남긴다 */

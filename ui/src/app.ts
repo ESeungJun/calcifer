@@ -108,6 +108,8 @@ export type Conversation = {
 /** 작업 공간에서 원래 폴더에 넣을 파일(이슈 144). conflict: 원래 폴더의 같은 파일도 그사이 바뀜 */
 export type SpaceFile = { path: string; kind: "added" | "modified" | "removed"; conflict: boolean };
 export type SpacePlan = { files: SpaceFile[]; origin_name: string };
+/** 쓰던 도구에서 찾은 대화(이슈 160) */
+export type ImportFound = { key: string; tool: ServiceId; title: string; when: number; asks: number };
 /** 나눠 맡긴 일 하나와 그 대화(이슈 145) */
 export type SplitJob = { title: string; chat: string };
 export type SpaceApplied = { written: number; removed: number; skipped: number; kept: string | null };
@@ -382,6 +384,9 @@ export const api = {
   workspacePlan: (id: string) => invoke<SpacePlan>("workspace_plan", { id }),
   workspaceApply: (id: string, mine: string[]) => invoke<SpaceApplied>("workspace_apply", { id, mine }),
   workspaceDiscard: (id: string) => invoke<null>("workspace_discard", { id }),
+  /** 쓰던 도구의 대화 가져오기(이슈 160) */
+  importList: (id: string) => invoke<ImportFound[]>("import_list", { id }),
+  importChat: (id: string, tool: ServiceId, key: string) => invoke<string>("import_chat", { id, tool, key }),
   /** 큰 일을 나눠 맡기기(이슈 145) */
   workspaceSplit: (input: { id: string; at: number; parts: { title: string; task: string }[]; service: ServiceId; model: string | null; model_label: string; effort: string }) =>
     invoke<string[]>("workspace_split", { input }),

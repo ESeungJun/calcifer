@@ -60,6 +60,11 @@
     <m.default id={ui.branching.id} text={ui.branching.text} meta={ui.branching.meta} onclose={() => (ui.branching = null)} />
   {/await}
 {/if}
+{#if ui.importing}
+  {#await import("./lib/ImportBox.svelte") then m}
+    <m.default id={ui.importing.id} onclose={() => (ui.importing = null)} />
+  {/await}
+{/if}
 {#if ui.merging}
   {#await import("./lib/MergeBox.svelte") then m}
     <m.default id={ui.merging.id} onclose={() => (ui.merging = null)} />

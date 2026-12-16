@@ -1801,5 +1801,25 @@ test("어디서나 부르는 단축키: 켜기를 못 하면 스위치가 돌아
   ui.quick();
   expect(ui.active).toBe("r1");
   expect(ui.quickTick).toBe(before + 1);
+});
+
+test("쓰던 도구의 대화 가져오기: 이 폴더에서 찾은 대화를 골라 새 대화로 열어요(이슈 160)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "가격 정리", status: "idle", meta: "", updated: 0, live: null }];
+    if (cmd === "import_list") return [{ key: "s1", tool: "Claude Code", title: "메뉴판 가격을 정리해 줘", when: 1765843200, asks: 3 }];
+    if (cmd === "import_chat") return "new1";
+    return undefined;
+  });
+  render(App);
+  await screen.findByRole("button", { name: "가격 정리 메뉴" });
+  ui.importing = { id: "a" };
+  const box = await screen.findByRole("dialog", { name: "쓰던 도구의 대화 가져오기" });
+  expect(await within(box).findByText("메뉴판 가격을 정리해 줘")).toBeTruthy();
+  expect(within(box).getByText(/Claude Code \(.*요청 3개\)/)).toBeTruthy();
+  await fireEvent.click(within(box).getByRole("button", { name: "가져오기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "import_chat")?.args).toEqual({ id: "a", tool: "Claude Code", key: "s1" }));
+  await waitFor(() => expect(ui.importing).toBeNull());
   ui.tabs = [];
 });

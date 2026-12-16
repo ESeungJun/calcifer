@@ -2401,7 +2401,11 @@ mod tests {
     #[test]
     fn unapproved_ignores_spelling_differences() {
         let nfd = "\u{110B}\u{1168}\u{11BA}.txt"; // '옛.txt' 를 자모로 나눈 꼴(맥 Finder)
-        assert!(unapproved(&[nfd.into()], &["옛.txt".into()]).is_empty());
+        // 맥(APFS)만 두 꼴을 같은 파일로 본다. 다른 OS 에서는 다른 파일이라 허락하지 않은 것으로 본다(이슈 217)
+        assert_eq!(
+            unapproved(&[nfd.into()], &["옛.txt".into()]).is_empty(),
+            cfg!(target_os = "macos")
+        );
         // 대소문자는 구분한다(다른 파일일 수 있어서 되살린다)
         assert_eq!(
             unapproved(&["Menu.txt".into()], &["menu.txt".into()]),

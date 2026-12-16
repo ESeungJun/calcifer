@@ -113,6 +113,10 @@ fn count(exe: &Path, folder: &Path, range: &str) -> u32 {
         .unwrap_or(0)
 }
 
+/// 원격에 이 컴퓨터에 없는 기록이 있어 올리기를 거절당했을 때.
+const BEHIND: &str =
+    "GitHub 에 이 컴퓨터에 없는 기록이 있어서 올리지 않았어요. 먼저 '받기'를 해 주세요.";
+
 /// 원격과 주고받다 난 오류를 쉬운 말로.
 pub fn net_error(stderr: &str) -> String {
     let low = stderr.to_lowercase();
@@ -148,7 +152,7 @@ pub fn net_error(stderr: &str) -> String {
         .iter()
         .any(|k| low.contains(k))
     {
-        return "GitHub 에 이 컴퓨터에 없는 기록이 있어서 올리지 않았어요. 먼저 '받기'를 해 주세요.".into();
+        return BEHIND.into();
     }
     if [
         "not possible to fast-forward",
@@ -240,11 +244,21 @@ pub fn push(folder: &Path) -> Result<String, String> {
                 return Err("올릴 기록이 없어요. GitHub 과 같아요.".into());
             }
             let spec = format!("refs/heads/{branch}:{up}");
-            net(
+            if let Err(e) = net(
                 &exe,
                 folder,
                 &["push", "-q", "--no-recurse-submodules", &remote, &spec],
-            )?;
+            ) {
+                // 거절 문구는 git 판·설정마다 달라 CI 에서 다른 문구를 받았다(이슈 217).
+                // 문구로 못 알아봤으면 원격을 받아 와 갈라졌는지 직접 본다
+                if e != BEHIND
+                    && fetch_into_remotes(&exe, folder, &remote).is_ok()
+                    && count(&exe, folder, "HEAD..@{u}") > 0
+                {
+                    return Err(BEHIND.into());
+                }
+                return Err(e);
+            }
             Ok(format!("기록 {n}개를 GitHub({repo}) 에 올렸어요."))
         }
         None => {

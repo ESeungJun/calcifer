@@ -10,6 +10,7 @@ pub mod extensions;
 pub mod files;
 pub mod folders;
 pub mod gitview;
+pub mod imports;
 pub mod install;
 pub mod markdown;
 pub mod mcpprobe;

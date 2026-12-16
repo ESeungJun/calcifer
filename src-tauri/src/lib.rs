@@ -4,6 +4,7 @@ mod commands;
 mod deeplink;
 mod extras;
 mod hotkey;
+mod importer;
 mod keep;
 mod notify;
 mod pdf;
@@ -317,6 +318,8 @@ pub fn run() {
             workspaces::workspace_split,
             workspaces::split_list,
             deeplink::link_pending,
+            importer::import_list,
+            importer::import_chat,
             settings::link_import,
             settings::link_remove,
             settings::link_enable,

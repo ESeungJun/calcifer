@@ -2016,6 +2016,27 @@ impl Calcifer {
         done
     }
 
+    /// 다른 도구에서 가져온 대화를 이 폴더의 새 대화로 둔다(이슈 160 '쓰던 도구의 대화 가져오기')
+    pub fn import_chat(
+        &self,
+        folder: &Path,
+        title: &str,
+        messages: Vec<Message>,
+    ) -> Result<String, String> {
+        if messages.is_empty() {
+            return Err("가져올 글이 없어요.".into());
+        }
+        let new = self.create_with(folder, false)?;
+        let name: String = title.chars().take(80).collect();
+        self.with_session(&new, |s| {
+            s.title = name;
+            s.messages = messages;
+        })
+        .ok_or("새 대화를 만들지 못했어요.")?;
+        self.emit(&new, "list");
+        Ok(new)
+    }
+
     /// 기록을 남기지 않는 대화인지(이슈 136).
     pub fn is_secret(&self, id: &str) -> bool {
         self.store

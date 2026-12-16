@@ -342,6 +342,9 @@
           <button type="button" role="menuitem" onclick={() => { plus = false; ui.scheduling = { id, text: text.trim() }; }}>
             <b>정해진 시간마다 돌리기</b><span>매일·평일·매주 같은 요청을 읽기만으로 보내요</span>
           </button>
+          <button type="button" role="menuitem" onclick={() => { plus = false; ui.importing = { id }; }}>
+            <b>쓰던 도구의 대화 가져오기</b><span>이 폴더에서 Claude Code·Codex 로 나눈 대화를 가져와요</span>
+          </button>
           {#if !space}
             <button type="button" role="menuitem" onclick={() => { plus = false; const meta = current(); if (meta) ui.branching = { id, text: text.trim(), meta }; }}>
               <b>여러 안 받기</b><span>폴더 사본 여러 개에서 같은 일을 맡기고 비교해요</span>

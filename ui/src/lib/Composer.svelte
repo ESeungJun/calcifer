@@ -329,6 +329,9 @@
           <button type="button" role="menuitem" onclick={() => { plus = false; research = true; box?.focus(); }}>
             <b>자세히 조사하기</b><span>웹에서 출처를 모아 보고서로 답해요</span>
           </button>
+          <button type="button" role="menuitem" onclick={() => { plus = false; ui.scheduling = { id, text: text.trim() }; }}>
+            <b>정해진 시간마다 돌리기</b><span>매일·평일·매주 같은 요청을 읽기만으로 보내요</span>
+          </button>
         </div>
       {/if}
     </span>

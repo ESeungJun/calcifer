@@ -329,6 +329,7 @@ pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String
 pub fn remove(app: AppHandle, core: State<Core>, id: String) -> Result<(), String> {
     core.remove(&id)?;
     crate::preview::forget(&app, &id);
+    crate::schedules::forget(&core.base, &id);
     Ok(())
 }
 
@@ -365,11 +366,48 @@ pub struct SendInput {
     summary: bool,
 }
 
+impl SendInput {
+    /// 예약 요청(이슈 159): 늘 읽기만, 첨부 없이
+    pub(crate) fn scheduled(
+        id: String,
+        text: String,
+        service: ServiceId,
+        model: Option<String>,
+        model_label: String,
+        effort: String,
+    ) -> SendInput {
+        SendInput {
+            id,
+            text,
+            service,
+            model,
+            model_label,
+            effort,
+            files: vec![],
+            guide: String::new(),
+            readonly: true,
+            rewind: None,
+            rewind_body: None,
+            research: false,
+            summary: false,
+        }
+    }
+}
+
 /// 첨부 보관(오피스 파일의 글 사본 만들기 포함)이 시간이 걸릴 수 있어 화면 스레드 밖에서 돈다(async, 이슈 139)
 #[tauri::command]
 pub async fn send(
     core: State<'_, Core>,
     memory: State<'_, crate::extras::Memory>,
+    input: SendInput,
+) -> Result<calcifer_core::run::Sent, String> {
+    send_with(&core, &memory, input).await
+}
+
+/// 화면의 보내기와 예약 요청(이슈 159)이 함께 쓴다
+pub(crate) async fn send_with(
+    core: &Core,
+    memory: &crate::extras::Memory,
     input: SendInput,
 ) -> Result<calcifer_core::run::Sent, String> {
     let text = if input.summary {
@@ -402,7 +440,7 @@ pub async fn send(
         let tone = engine::tone_guide(p.data.get("tone").and_then(Value::as_str).unwrap_or(""));
         (on("extensions"), on("web") || research, trust, tone)
     };
-    let kept = crate::extras::keep_files(&core, &input.files)?;
+    let kept = crate::extras::keep_files(core, &input.files)?;
     let ask = Ask {
         id: input.id,
         text,
@@ -431,7 +469,7 @@ pub async fn send(
             body: input.rewind_body.clone(),
         }),
     };
-    let (mut ask, remember, after) = crate::extras::prepare(&core, &memory, ask);
+    let (mut ask, remember, after) = crate::extras::prepare(core, memory, ask);
     if !tone.is_empty() {
         ask.taste = format!("{}\n{tone}", ask.taste);
     }

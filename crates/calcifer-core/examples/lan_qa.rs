@@ -30,7 +30,11 @@ async fn main() {
     std::fs::create_dir_all(dir.join("사진")).unwrap();
     std::fs::create_dir_all(dir.join(".git")).unwrap();
     std::fs::write(dir.join("index.html"), "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>카페</title><h1>동네 카페</h1><p>라테 5,000원</p><link rel=stylesheet href=style.css>").unwrap();
-    std::fs::write(dir.join("style.css"), "body{font-family:sans-serif;padding:16px}h1{color:#c2410c}").unwrap();
+    std::fs::write(
+        dir.join("style.css"),
+        "body{font-family:sans-serif;padding:16px}h1{color:#c2410c}",
+    )
+    .unwrap();
     std::fs::write(dir.join("메뉴.md"), "# 메뉴\n- 라테 5000\n").unwrap();
     std::fs::write(dir.join(".env"), "TOKEN=qa\n").unwrap();
     std::fs::write(dir.join(".git/config"), "[core]\n").unwrap();

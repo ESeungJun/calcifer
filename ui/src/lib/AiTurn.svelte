@@ -140,6 +140,15 @@
   }
 
   const copy = (text: string) => copyText(text, "답을 복사했어요.");
+  // 답을 폴더에 .md 로 저장(이슈 128). 글은 엔진이 기록에서 읽는다
+  async function saveAnswer(index: number) {
+    try {
+      const name = await api.saveAnswer(id, index);
+      ui.say(`'${name}' 파일로 저장했어요.`);
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
 </script>
 
 {#if turn.stages.length || turn.shown.length || live}
@@ -202,6 +211,8 @@
                 <button class="link" type="button" aria-pressed={speaker.now === key} title="이 답을 소리 내어 읽어요"
                   onclick={() => speaker.toggle(key, v.html, v.body)}>{speaker.now === key ? "듣기 멈추기" : "소리로 듣기"}</button>
               {/if}
+              <button class="link" type="button" title="이 답을 '{folderName}' 폴더에 .md 파일로 저장해요. 같은 이름이 있으면 새 이름으로 저장해요."
+                onclick={() => saveAnswer(v.index)}>파일로 저장</button>
             </div>
           </div>
           {#if v.choices?.length && last && i === lastAnswer}

@@ -9,7 +9,7 @@
     id, busy, draft = "", attaching = [], onsend, onstop,
   }: {
     id: string; busy: boolean; draft?: string; attaching?: string[];
-    onsend: (text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string }) => Promise<boolean>;
+    onsend: (text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean }) => Promise<boolean>;
     onstop: () => void;
   } = $props();
 
@@ -171,10 +171,11 @@
     const label = models.find((m) => m.value === model)?.label ?? "기본 모델";
     // 0.5초 뒤 초안 저장이 보낸 뒤에 돌면 보낸 글이 초안으로 되살아난다(사용자 리뷰)
     clearTimeout(saveTimer);
-    const ok = await onsend(t, files, { service, model, label, effort });
+    const ok = await onsend(t, files, { service, model, label, effort, research });
     if (ok) {
       text = "";
       files = [];
+      research = false;
       queueMicrotask(grow);
     }
   }
@@ -216,6 +217,13 @@
     }
   }
 
+  // ＋ 메뉴(이슈 128): 파일 첨부·자세히 조사하기. 조사는 다음 한 번 보낼 때만 켜진다
+  let plus = $state(false);
+  let research = $state(false);
+  function plusKey(e: KeyboardEvent) {
+    if (e.key === "Escape") plus = false;
+  }
+
   async function attach() {
     try {
       const picked = await api.pickFiles();
@@ -250,7 +258,14 @@
   </div>
 {/if}
 
+<svelte:window onclick={(e) => { if (plus && !(e.target as Element | null)?.closest?.(".plus")) plus = false; }} />
 <div class="composer">
+  {#if research}
+    <div class="mode" role="note">
+      <span><b>자세히 조사하기</b> 웹에서 여러 출처를 찾아 비교하고, 출처를 단 보고서로 답해요. 파일은 바꾸지 않고 시간이 더 걸려요.</span>
+      <button class="link" type="button" onclick={() => (research = false)}>끄기</button>
+    </div>
+  {/if}
   {#if files.length}
     <div class="chips">
       {#each files as f (f)}
@@ -279,7 +294,21 @@
       : "하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.\nEnter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요."}
     aria-label="요청 입력"></textarea>
   <div class="row2">
-    <button class="clip" type="button" title="파일 첨부" aria-label="파일 첨부" onclick={attach}>＋</button>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <span class="plus" onkeydown={plusKey}>
+      <button class="clip" type="button" title="파일 첨부·자세히 조사하기" aria-label="더하기" aria-haspopup="menu" aria-expanded={plus}
+        onclick={() => (plus = !plus)}>＋</button>
+      {#if plus}
+        <div class="menu" role="menu" aria-label="더하기">
+          <button type="button" role="menuitem" onclick={() => { plus = false; void attach(); }}>
+            <b>파일 첨부</b><span>사진·문서를 AI 에게 같이 보내요</span>
+          </button>
+          <button type="button" role="menuitem" onclick={() => { plus = false; research = true; box?.focus(); }}>
+            <b>자세히 조사하기</b><span>웹에서 출처를 모아 보고서로 답해요</span>
+          </button>
+        </div>
+      {/if}
+    </span>
     <select aria-label="AI 서비스" value={service} onchange={(e) => { ui.setPref("service", e.currentTarget.value as ServiceId); ui.setPref("model", null); }}>
       {#each ui.services as s}<option value={s.id}>{s.name}</option>{/each}
     </select>
@@ -362,6 +391,23 @@
   }
   .mic:hover { background: var(--surface-hover); color: var(--text-1); }
   .mic + .send { margin-left: 6px; }
+  .plus { position: relative; }
+  .menu {
+    position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 5; min-width: 240px; padding: 4px;
+    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column;
+  }
+  .menu button {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border: 0; border-radius: var(--r-sm);
+    background: none; color: var(--text-1); font: inherit; font-size: var(--fs-small); text-align: left; cursor: pointer; word-break: keep-all;
+  }
+  .menu button:hover, .menu button:focus-visible { background: var(--surface-hover); }
+  .menu span { color: var(--text-2); }
+  .mode {
+    display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; margin-bottom: 6px;
+    padding: 6px 10px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small);
+    word-break: keep-all; text-wrap: pretty;
+  }
+  .mode span { flex: 1 1 16em; }
   select {
     font: inherit; font-size: var(--fs-small); color: var(--text-2); padding: 5px 6px; border-radius: var(--r-md);
     border: 1px solid transparent; background: transparent; cursor: pointer; max-width: 160px;

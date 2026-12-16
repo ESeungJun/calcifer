@@ -227,6 +227,8 @@ export type SendInput = {
   rewind?: number;
   /** 그 자리에 있어야 할 요청 글. 다르면 엔진이 거절한다(낡은 자리로 엉뚱한 요청을 밀지 않게) */
   rewind_body?: string;
+  /** 자세히 조사하기(이슈 128): 읽기만·웹 검색·깊게, 보고서 꼴 */
+  research?: boolean;
 };
 
 export const api = {
@@ -239,6 +241,8 @@ export const api = {
   create: (folder: string, secret = false) => invoke<string>("create", { folder, secret }),
   /** 말로 입력하기(이슈 134): 맥 받아쓰기를 켠다. 글은 OS 가 지금 입력창에 넣는다 */
   dictate: () => invoke<void>("dictate"),
+  /** 답을 이 대화 폴더에 .md 로 저장(이슈 128). 저장한 파일 이름 */
+  saveAnswer: (id: string, index: number) => invoke<string>("save_answer", { id, index }),
   rename: (id: string, title: string) => invoke<void>("rename", { id, title }),
   remove: (id: string) => invoke<void>("remove", { id }),
   saveDraft: (id: string, draft: string) => invoke<void>("save_draft", { id, draft }),

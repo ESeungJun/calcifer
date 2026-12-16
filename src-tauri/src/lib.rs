@@ -44,6 +44,19 @@ struct AppInfo {
 /// 놓지 않아 Drop 에 기대지 않는다(보안 리뷰 #155).
 struct LockGuard(Mutex<Option<calcifer_core::store::Lock>>);
 
+/// 앱이 끝날 때 정리: 일하던 AI 프로그램을 멈추고, 실행 칸의 개발 서버를 끄고(이슈 151), 기록 잠금을 놓는다.
+/// 끝나는 길이 둘이라 한곳에 둔다: 보통 종료(RunEvent::Exit)와, Windows 업데이트 설치본이 앱을 곧바로
+/// 끝낼 때(updater 의 on_before_exit, 이슈 251 코드 리뷰). 두 번 불려도 된다.
+pub(crate) fn shutdown(app: &tauri::AppHandle) {
+    keep::on_exit(app);
+    if let Some(runs) = app.try_state::<runs::Runs>() {
+        runs.runner.stop_all();
+    }
+    if let Some(guard) = app.try_state::<LockGuard>() {
+        drop(guard.0.lock().unwrap().take());
+    }
+}
+
 /// 버전은 앱 묶음과 같은 값(tauri.conf.json → package.json 한 곳)을 쓴다.
 #[tauri::command]
 fn app_info(app: tauri::AppHandle) -> AppInfo {
@@ -385,16 +398,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => keep::show(app),
             // 정말 끝날 때: 일하던 AI 프로그램을 멈춘 뒤 기록 잠금을 놓는다
-            RunEvent::Exit => {
-                keep::on_exit(app);
-                // 실행 칸에서 켠 개발 서버가 앱이 꺼진 뒤 남지 않게(이슈 151)
-                if let Some(runs) = app.try_state::<runs::Runs>() {
-                    runs.runner.stop_all();
-                }
-                if let Some(guard) = app.try_state::<LockGuard>() {
-                    drop(guard.0.lock().unwrap().take());
-                }
-            }
+            RunEvent::Exit => shutdown(app),
             _ => {}
         });
 }

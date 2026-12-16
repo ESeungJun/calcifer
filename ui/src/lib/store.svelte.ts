@@ -147,6 +147,8 @@ class Ui {
       await listen<{ id: string; text: string }>("page-pick", (e) => this.onPick(e.payload));
       await listen("quick-input", () => this.quick());
       await listen<{ got: number; total: number | null }>("update-progress", (e) => {
+        // 받기가 끝난(실패한) 뒤 늦게 온 알림이 단추를 다시 막지 않게, 받는 중일 때만 반영한다
+        if (this.installing === null) return;
         const { got, total } = e.payload;
         this.installing = total ? Math.min(100, Math.floor((got / total) * 100)) : -1;
       });

@@ -9,6 +9,7 @@
 use crate::commands::Core;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Error, UpdaterExt};
 
@@ -74,31 +75,68 @@ fn failed(e: Error) -> String {
     plain(&e)
 }
 
+/// 받기 한 번에 쓰는 시간 한도. 느린 연결에서도 앱 파일(수십 MB)을 받을 만큼 넉넉히 두되, 연결이 멈추면
+/// 화면이 '받는 중'에 영영 머물지 않게 한다(코드 리뷰).
+const LIMIT: Duration = Duration::from_secs(15 * 60);
+
+fn busy_note(n: usize) -> String {
+    format!("{n}개 대화가 일하는 중이에요. 다시 켜면 하던 일이 멈춰서, 끝난 뒤 업데이트해 주세요.")
+}
+
+/// 받은 바이트를 정수 %(모르면 1MB 단위)가 바뀔 때만 알린다. 조각마다 보내면 수천 번 화면에 간다(코드 리뷰).
+fn step(got: u64, total: Option<u64>) -> u64 {
+    match total {
+        Some(t) if t > 0 => got.saturating_mul(100) / t,
+        _ => got / (1024 * 1024),
+    }
+}
+
 /// 새 버전을 받아 서명을 확인하고 설치한 뒤 다시 켠다.
+/// 받는 동안 새 대화가 시작될 수 있어(예약·보내기), 설치 직전에 한 번 더 확인한다(코드 리뷰).
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Result<(), String> {
     pubkey().ok_or("이 버전은 앱 안 업데이트를 쓰지 않아요. 릴리스 페이지에서 받아 주세요.")?;
     let busy = app.state::<Core>().running();
     if busy > 0 {
-        return Err(format!(
-            "{busy}개 대화가 일하는 중이에요. 다시 켜면 하던 일이 멈춰서, 끝난 뒤 업데이트해 주세요."
-        ));
+        return Err(busy_note(busy));
     }
-    let up = app.updater().map_err(failed)?;
+    // Windows 는 설치본을 띄운 뒤 플러그인이 곧바로 process::exit 해서 RunEvent::Exit 가 오지 않는다.
+    // 그 전에 보통 종료와 같은 정리를 돌려 기록 잠금이 남지 않게 한다(코드 리뷰: 다음 실행이 막힘)
+    let h = app.clone();
+    let up = app
+        .updater_builder()
+        .timeout(LIMIT)
+        .on_before_exit(move || crate::shutdown(&h))
+        .build()
+        .map_err(failed)?;
     let Some(u) = up.check().await.map_err(failed)? else {
-        return Err("지금 쓰는 버전이 가장 새 버전이에요.".into());
+        // 새 버전이 있다고 알렸는데 목록이 아니라고 하면 이번 실행에서는 릴리스 페이지로 넘긴다
+        FAILED.store(true, Ordering::Relaxed);
+        return Err(
+            "앱 안에서 받을 새 버전을 찾지 못했어요. 릴리스 페이지에서 받아 주세요.".into(),
+        );
     };
-    let mut got = 0u64;
+    let (mut got, mut last) = (0u64, u64::MAX);
     let tell = app.clone();
-    u.download_and_install(
-        move |n, total| {
-            got += n as u64;
-            let _ = tell.emit("update-progress", Progress { got, total });
-        },
-        || {},
-    )
-    .await
-    .map_err(failed)?;
+    let bytes = u
+        .download(
+            move |n, total| {
+                got += n as u64;
+                let now = step(got, total);
+                if now != last {
+                    last = now;
+                    let _ = tell.emit("update-progress", Progress { got, total });
+                }
+            },
+            || {},
+        )
+        .await
+        .map_err(failed)?;
+    let busy = app.state::<Core>().running();
+    if busy > 0 {
+        return Err(busy_note(busy));
+    }
+    u.install(bytes).map_err(failed)?;
     app.restart()
 }
 
@@ -159,7 +197,20 @@ mod tests {
         assert!(plain(&e).contains("서명이 맞지 않아"), "{e}");
     }
 
-    /// 옛 버전 파일에 새 버전 번호를 붙여도 설치하지 않는다
+    /// 옛 버전 파일에 새 버전 번호를 붙여도 설치하지 않는다.
+    /// restore_update 는 설정과 상관없이 버전 묶기를 켠다. 실제 경로(check)가 켜는지는 위 설정 단언
+    /// (`requireSignedVersion == true`)이 지킨다(코드 리뷰)
+    #[test]
+    fn progress_steps_only_when_percent_changes() {
+        assert_eq!(step(0, Some(1000)), 0);
+        assert_eq!(step(9, Some(1000)), 0);
+        assert_eq!(step(10, Some(1000)), 1);
+        assert_eq!(step(1000, Some(1000)), 100);
+        // 크기를 모르면 1MB 단위
+        assert_eq!(step(1024 * 1024 - 1, None), 0);
+        assert_eq!(step(3 * 1024 * 1024, Some(0)), 3);
+    }
+
     #[test]
     fn version_must_match_the_signature() {
         let e = update("99.0.1").verify(FIXTURE).unwrap_err();

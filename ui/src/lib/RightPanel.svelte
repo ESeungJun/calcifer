@@ -7,6 +7,7 @@
   import FilePanel from "./FilePanel.svelte";
   import GitHistory from "./GitHistory.svelte";
   import GitReviews from "./GitReviews.svelte";
+  import RunPanel from "./RunPanel.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import { ui } from "./store.svelte";
 
@@ -27,15 +28,16 @@
       .catch(() => (guided = locked = false));
   });
 
-  type View = "files" | "history" | "reviews";
+  type View = "files" | "history" | "reviews" | "run";
   // 앱 이름이 Moru 이던 때 저장한 키도 읽는다(#183)
   const KEY = "calcifer.panel";
   const saved = localStorage.getItem(KEY) ?? localStorage.getItem("moru.panel");
-  let view = $state<View>(saved === "history" || saved === "reviews" ? saved : "files");
+  let view = $state<View>(saved === "history" || saved === "reviews" || saved === "run" ? saved : "files");
   let summary = $state<GitSummary | null>(null);
   let prs = $state<Prs | null>(null);
   let tablist: HTMLElement | undefined = $state();
   let fileTick = $state(0);
+  let runTick = $state(0);
   let summaryError = $state<string | null>(null);
   let loading = $state(false);
 
@@ -43,8 +45,9 @@
     { id: "files", icon: "files", name: "파일" },
     { id: "history", icon: "commit", name: "저장 기록(커밋)" },
     { id: "reviews", icon: "pr", name: "검토 요청(PR)" },
+    { id: "run", icon: "terminal", name: "실행 단추·명령 창" },
   ];
-  const TITLE: Record<View, string> = { files: "", history: "저장 기록", reviews: "검토 요청" };
+  const TITLE: Record<View, string> = { files: "", history: "저장 기록", reviews: "검토 요청", run: "실행" };
 
   function pick(v: View) {
     view = v;
@@ -109,6 +112,7 @@
     if (loading) return;
     loading = true;
     if (view === "files") fileTick++;
+    else if (view === "run") runTick++;
     else if (view === "history") await loadSummary();
     else await loadPrs();
     // 파일 칸은 다시 그리기만 하니 아주 잠깐이라도 돌아가는 모습을 보여 준다
@@ -169,6 +173,8 @@
       <FilePanel {id} {marks} tick={tick + fileTick} />
     {:else if view === "history"}
       <GitHistory {id} {summary} error={summaryError} onchange={() => { fileTick++; loadSummary(); }} />
+    {:else if view === "run"}
+      {#key runTick}<RunPanel {id} />{/key}
     {:else}
       <GitReviews {id} {prs} {summary} onchange={() => { loadPrs(); loadSummary(); }} />
     {/if}

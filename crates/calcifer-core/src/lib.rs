@@ -17,6 +17,7 @@ pub mod office;
 pub mod paths;
 pub mod preview;
 pub mod run;
+pub mod runbox;
 pub mod search;
 pub mod share;
 pub mod snapshot;

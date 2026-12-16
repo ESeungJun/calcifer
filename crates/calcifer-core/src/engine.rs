@@ -618,6 +618,49 @@ pub fn kill_group_now(pgid: u32) {
     }
 }
 
+/// 실행 칸(이슈 151): 사용자가 누르거나 적은 명령을 그 폴더에서 `sh -c`(Windows `cmd /C`)로 띄운다.
+/// AI 가 아니라 사람이 고른 명령이라 격리하지 않는다. 새 프로세스 묶음이라 `kill_tree` 로 통째 멈춘다.
+/// 출력은 파이프로 받고, 입력은 없다(묻는 명령이 멈춰 서지 않게).
+pub fn spawn_user_command(folder: &Path, command: &str) -> std::io::Result<std::process::Child> {
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", command]);
+        c
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("/bin/sh");
+        c.args(["-c", command]);
+        c
+    };
+    let mut dirs: Vec<PathBuf> = vec![];
+    if let Some(d) = executable("node").and_then(|n| n.parent().map(Path::to_path_buf)) {
+        dirs.push(d);
+    }
+    if let Some(p) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&p));
+    }
+    if cfg!(unix) {
+        for d in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+            dirs.push(d.into());
+        }
+    }
+    cmd.current_dir(folder)
+        .env("PATH", std::env::join_paths(dirs).unwrap_or_default())
+        .env("NO_COLOR", "1")
+        .env("FORCE_COLOR", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    cmd.spawn()
+}
+
 /// 프로세스 묶음 끝내기.
 pub fn kill_tree(pid: u32) {
     #[cfg(unix)]

@@ -1503,3 +1503,23 @@ test("AI 가 참고한 같은 폴더 지난 대화를 답 위에 보이고, 누�
   await waitFor(() => expect(ui.active).toBe("m1"));
   ui.tabs = [];
 });
+
+test("대화 ⋯ 메뉴에서 PDF·웹페이지·마크다운으로 내보내고, 저장한 경로를 알려 준다(이슈 143)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "가격 정리", status: "idle", meta: "", updated: 0, live: null }];
+    if (cmd === "export") return args.format === "html" ? "/저장/가격 정리.html" : null;
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "가격 정리 메뉴" }));
+  const items = screen.getAllByRole("menuitem").map((m) => m.textContent);
+  expect(items).toEqual(expect.arrayContaining(["PDF 로 내보내기", "웹페이지로 내보내기", "마크다운으로 내보내기"]));
+  await fireEvent.click(screen.getByRole("menuitem", { name: "웹페이지로 내보내기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "export")?.args).toEqual({ id: "a", format: "html" }));
+  await waitFor(() => expect(ui.toast?.text).toBe("내보냈어요: /저장/가격 정리.html"));
+  await fireEvent.click(await screen.findByRole("button", { name: "가격 정리 메뉴" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: "PDF 로 내보내기" }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "export").map((c) => c.args.format)).toEqual(["html", "pdf"]));
+});

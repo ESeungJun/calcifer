@@ -949,48 +949,47 @@ pub fn open_url(app: AppHandle, url: String) -> Result<(), String> {
 }
 
 /// 대화 내보내기(마크다운 파일).
+/// 대화 내보내기(이슈 143): md(마크다운)·html(웹페이지)·pdf. 저장할 곳은 사용자가 고른다.
 #[tauri::command]
 pub async fn export(
     app: AppHandle,
     core: State<'_, Core>,
     id: String,
+    format: Option<String>,
 ) -> Result<Option<String>, String> {
-    let (title, text) = {
+    let format = format.unwrap_or_else(|| "md".into());
+    let (stem, md, html) = {
         let st = core.store.lock().unwrap();
         let s = st.get(&id).ok_or("대화를 찾지 못했어요.")?;
-        let mut out = format!("# {}\n\n폴더: {}\n", s.title, s.folder);
-        for m in &s.messages {
-            let v = view::view(m);
-            if v.kind == "log" {
-                continue;
-            }
-            let head = if v.kind == "mine" {
-                format!("나 ({})", v.meta)
-            } else {
-                m.title.clone()
-            };
-            // 답은 화면에 보이는 글(보기 목록 표식을 뗀 것)로 내보낸다
-            let body = if v.kind == "answer" { &v.body } else { &m.body };
-            out.push_str(&format!("\n## {head}\n\n{body}\n"));
-            for f in &m.files {
-                out.push_str(&format!("\n- 첨부: {f}\n"));
-            }
-        }
-        (s.title.clone(), out)
+        (
+            calcifer_core::exportdoc::file_stem(&s.title),
+            calcifer_core::exportdoc::markdown(s),
+            calcifer_core::exportdoc::html(s),
+        )
     };
-    let name = format!(
-        "{}.md",
-        title
-            .chars()
-            .filter(|c| !"/\\:*?\"<>|".contains(*c))
-            .collect::<String>()
-    );
+    let (ext, filter) = match format.as_str() {
+        "md" => ("md", "마크다운"),
+        "html" => ("html", "웹페이지"),
+        "pdf" => ("pdf", "PDF"),
+        _ => return Err("모르는 내보내기 형식이에요.".into()),
+    };
+    // PDF 는 먼저 만들어 본다(못 만들면 저장 창을 띄우지 않는다)
+    let bytes = if ext == "pdf" {
+        crate::pdf::make(&app, &html).await?
+    } else if ext == "html" {
+        html.into_bytes()
+    } else {
+        md.into_bytes()
+    };
+    let name = format!("{stem}.{ext}");
+    let dialog = app.clone();
     let target = tauri::async_runtime::spawn_blocking(move || {
-        app.dialog()
+        dialog
+            .dialog()
             .file()
             .set_title("대화 내보내기")
             .set_file_name(name)
-            .add_filter("마크다운", &["md"])
+            .add_filter(filter, &[ext])
             .blocking_save_file()
     })
     .await
@@ -998,7 +997,7 @@ pub async fn export(
     .flatten()
     .and_then(|p| p.into_path().ok());
     let Some(t) = target else { return Ok(None) };
-    std::fs::write(&t, text).map_err(|e| format!("저장하지 못했어요: {e}"))?;
+    std::fs::write(&t, bytes).map_err(|e| format!("저장하지 못했어요: {e}"))?;
     Ok(Some(t.display().to_string()))
 }
 

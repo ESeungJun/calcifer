@@ -4,6 +4,7 @@
 pub mod attach;
 pub mod connections;
 pub mod engine;
+pub mod exportdoc;
 pub mod extensions;
 pub mod files;
 pub mod folders;

@@ -312,7 +312,8 @@ export const api = {
   pagePreview: (id: string, path: string) => invoke<string | null>("page_preview", { id, path }),
   reveal: (id: string, path: string | null = null) => invoke<void>("reveal", { id, path }),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
-  exportChat: (id: string) => invoke<string | null>("export", { id }),
+  /** 대화 내보내기(이슈 143): md·html·pdf. 저장한 경로, 그만두면 null */
+  exportChat: (id: string, format: "md" | "html" | "pdf" = "md") => invoke<string | null>("export", { id, format }),
   pickFiles: () => invoke<string[]>("pick_files"),
   setAttaching: (id: string, files: string[]) => invoke<void>("set_attaching", { id, files }),
   memory: () => invoke<MemoryView>("memory_get"),

@@ -231,6 +231,8 @@ export type Prefs = {
   quick_key?: boolean;
   /** 웹사이트 대신 조작을 허락한 사이트(https://host, 이슈 148). 비면 끔 */
   browse_sites?: string[];
+  /** 대신 조작해도 되는 컴퓨터 앱 이름(이슈 256) */
+  desktop_apps?: string[];
   /** 답이 끝나면 컴퓨터 알림(기본 켬, #122) */
   notify_done?: boolean;
   /** 변경 확인이 필요하면 컴퓨터 알림(기본 켬, #122) */
@@ -364,6 +366,9 @@ export type MessengerView = {
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   list: () => invoke<Row[]>("list"),
+  // 컴퓨터 앱 대신 조작(이슈 256)
+  desktopCheck: (name: string) => invoke<string>("desktop_check", { name }),
+  desktopSupported: () => invoke<boolean>("desktop_supported"),
   conversation: (id: string) => invoke<Conversation>("conversation", { id }),
   setOpen: (id: string | null) => invoke<void>("set_open", { id }),
   pickFolder: () => invoke<string | null>("pick_folder"),

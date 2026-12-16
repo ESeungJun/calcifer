@@ -181,12 +181,17 @@
     }
   }
 
-  // 웹사이트 대신 조작 중(이슈 148): 지금 일하는 단계의 마지막 내역이 브라우저 연결이면 띠로 알리고 멈출 수 있게
-  const browsing = $derived.by(() => {
+  // 대신 조작 중(이슈 148 웹사이트, 256 컴퓨터 앱): 지금 일하는 단계의 마지막 내역이 조작 연결이면 띠로 알리고 멈출 수 있게.
+  // 앱은 누르기·입력·키일 때만 '마우스를 쓰지 마세요' 경고, 살펴보기만 할 때는 짧은 안내
+  const operating = $derived.by((): "browser" | "desktop" | "desktop-look" | null => {
     const l = conv?.live;
-    if (!l || l.status !== "running") return false;
+    if (!l || l.status !== "running") return null;
     const last = l.activities[l.activities.length - 1];
-    return !!last && last.kind === "연결" && last.detail.startsWith("browser "); // i18n-ok: 엔진이 보내는 작업 종류와 비교
+    if (!last || last.kind !== "연결") return null; // i18n-ok: 엔진이 보내는 작업 종류와 비교
+    if (last.detail.startsWith("browser ")) return "browser";
+    if (/^desktop desktop_(press|type|key)\b/.test(last.detail)) return "desktop";
+    if (last.detail.startsWith("desktop ")) return "desktop-look";
+    return null;
   });
 
   async function send(text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean }) {
@@ -370,9 +375,13 @@
           <button class="link" type="button" onclick={addFolder}>{t("＋ 폴더 더하기")}</button>
         </div>
       {/if}
-      {#if browsing}
+      {#if operating}
         <div class="space browsing" role="status">
-          <span>{t("AI 가 허락한 사이트에서 브라우저를 조작하는 중이에요.")}</span>
+          <span>{operating === "desktop"
+            ? t("AI 가 허락한 앱을 조작하는 중이에요. 그동안 마우스·키보드를 쓰시면 엉뚱한 곳이 눌릴 수 있어요.")
+            : operating === "desktop-look"
+              ? t("AI 가 허락한 앱의 창을 살펴보는 중이에요.")
+              : t("AI 가 허락한 사이트에서 브라우저를 조작하는 중이에요.")}</span>
           <button class="link" type="button" onclick={() => api.stop(id)}>{t("멈추기")}</button>
         </div>
       {/if}

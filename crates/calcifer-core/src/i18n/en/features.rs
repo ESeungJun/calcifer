@@ -523,4 +523,70 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "함께 쓰는 폴더의 '.calcifer-team' 이 다른 곳으로 이어져 있어 쓰지 않았어요.",
         "'.calcifer-team' in the shared folder points somewhere else, so nothing was written.",
     ),
+    (
+        "앱 이름을 적어 주세요. 예: 메모",
+        "Enter an app name. e.g. Notes",
+    ),
+    (
+        "'{name}' 은 명령 실행·다른 앱 조작처럼 허락 범위를 넘을 수 있는 앱이라 허락할 수 없어요.",
+        "'{name}' can go beyond what you allow, like running commands or controlling other apps, so it can't be allowed.",
+    ),
+    (
+        "'{app}' 은 허락한 앱이 아니에요. Calcifer 설정 › 컴퓨터 앱 대신 조작에서 허락한 앱만 조작할 수 있어요.",
+        "'{app}' is not an allowed app. Only apps allowed in Calcifer Settings › Use apps for me can be controlled.",
+    ),
+    (
+        "'{app}' 이 켜져 있지 않아요. 앱을 먼저 열어 달라고 사용자에게 말해 주세요.",
+        "'{app}' is not running. Ask the user to open the app first.",
+    ),
+    (
+        "그 번호의 요소가 없어요. desktop_look 으로 먼저 살펴 주세요.",
+        "No element with that number. Use desktop_look first.",
+    ),
+    (
+        "입력할 글은 1~2000자여야 해요.",
+        "Text to type must be 1 to 2000 characters.",
+    ),
+    ("누를 수 없는 키예요.", "That key can't be pressed."),
+    ("모르는 도구예요.", "Unknown tool."),
+    (
+        "Calcifer 에 손쉬운 사용 권한이 없어 앱을 조작하지 못했어요. 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer 를 켜 달라고 사용자에게 말해 주세요.",
+        "Calcifer has no Accessibility permission, so the app couldn't be controlled. Ask the user to turn on Calcifer in System Settings › Privacy & Security › Accessibility.",
+    ),
+    (
+        "화면이 바뀌었어요. desktop_look 으로 다시 살펴 주세요.",
+        "The screen changed. Use desktop_look again.",
+    ),
+    (
+        "그 앱을 맨 앞으로 가져오지 못해 입력하지 않았어요.",
+        "Couldn't bring that app to the front, so nothing was typed.",
+    ),
+    (
+        "그 앱을 맨 앞으로 가져오지 못해 키를 누르지 않았어요.",
+        "Couldn't bring that app to the front, so no key was pressed.",
+    ),
+    (
+        "입력할 글에는 줄바꿈·탭을 넣을 수 없어요. desktop_key 의 enter·tab 을 써 주세요.",
+        "Text to type can't contain line breaks or tabs. Use enter or tab with desktop_key.",
+    ),
+    (
+        "그 앱에 열기·저장 창이나 대화 상자가 떠 있어 조작하지 않았어요. 사용자에게 닫아 달라고 말해 주세요.",
+        "An open/save panel or dialog is open in that app, so nothing was done. Ask the user to close it.",
+    ),
+    (
+        "입력하는 중에 다른 앱이 앞으로 나와 멈췄어요. 일부만 입력됐을 수 있어요.",
+        "Stopped because another app came to the front while typing. Only part of the text may have been typed.",
+    ),
+    (
+        "그 앱의 창이 너무 크거나 응답이 없어 제때 끝내지 못했어요. 창을 작게 하거나 다른 방법을 써 주세요.",
+        "That app's window was too large or didn't respond, so it couldn't finish in time. Make the window smaller or try another way.",
+    ),
+    (
+        "그 앱에 열린 창이 없어요. 사용자에게 창을 열어 달라고 말해 주세요.",
+        "That app has no open window. Ask the user to open one.",
+    ),
+    (
+        "Calcifer 가 System Events 를 쓰도록 허락되지 않았어요. 시스템 설정 › 개인정보 보호 및 보안 › 자동화에서 Calcifer 아래 System Events 를 켜 달라고 사용자에게 말해 주세요.",
+        "Calcifer isn't allowed to use System Events. Ask the user to turn on System Events under Calcifer in System Settings › Privacy & Security › Automation.",
+    ),
 ];

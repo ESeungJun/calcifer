@@ -835,6 +835,8 @@ const PREF_KEYS: &[&str] = &[
     "buddy",
     "quick_key",
     "browse_sites",
+    // 허락한 앱(#256)
+    "desktop_apps",
     // 서비스마다 고른 계정(#252)
     "accounts",
 ];
@@ -859,6 +861,14 @@ fn pref_ok(key: &str, value: &Value) -> bool {
                 && a.iter().all(|v| {
                     v.as_str()
                         .is_some_and(|s| calcifer_core::browse::origin(s).as_deref() == Ok(s))
+                })
+        }),
+        // 허락한 앱(#256): 앱 이름으로 읽히고 막는 앱이 아닌 것만
+        "desktop_apps" => value.as_array().is_some_and(|a| {
+            a.len() <= calcifer_core::desktop::MAX_APPS
+                && a.iter().all(|v| {
+                    v.as_str()
+                        .is_some_and(|s| calcifer_core::desktop::app_ok(s).as_deref() == Ok(s))
                 })
         }),
         // 고른 계정(#252): {서비스 이름: 계정 id}. 서비스 이름은 아는 것만, id 는 Calcifer 가 만든 꼴만
@@ -1321,6 +1331,18 @@ pub fn set_attaching(core: State<Core>, id: String, files: Vec<String>) {
     let _ = st.save();
 }
 
+/// 허락할 앱 이름을 확인한다(이슈 256). 다듬은 이름이나 허락할 수 없는 이유
+#[tauri::command]
+pub fn desktop_check(name: String) -> Result<String, String> {
+    calcifer_core::desktop::app_ok(&name)
+}
+
+/// 이 컴퓨터에서 앱 조작을 쓸 수 있나(지금은 맥만)
+#[tauri::command]
+pub fn desktop_supported() -> bool {
+    calcifer_core::desktop::supported()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1390,6 +1412,9 @@ mod tests {
         assert!(pref_ok("browse_sites", &json!([])));
         assert!(!pref_ok("browse_sites", &json!(["file:///etc"])));
         assert!(!pref_ok("browse_sites", &json!(["naver.com"])));
+        assert!(pref_ok("desktop_apps", &json!(["메모"])));
+        assert!(!pref_ok("desktop_apps", &json!(["Terminal"])));
+        assert!(!pref_ok("desktop_apps", &json!([" 메모"])));
         assert!(pref_ok("tone", &json!("쉽게")) && !pref_ok("tone", &json!("반말")));
         // 화면 언어(이슈 246): 고를 수 있는 것만
         assert!(pref_ok("lang", &json!("ko")) && !pref_ok("lang", &json!("fr")));

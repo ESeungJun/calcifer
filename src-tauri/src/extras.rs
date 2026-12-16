@@ -42,6 +42,17 @@ pub fn keep_files(core: &Core, files: &[String]) -> Result<Kept, String> {
     })
 }
 
+/// 설정에서 글자 목록 하나(없거나 꼴이 다르면 빈 목록)
+fn pref_list(core: &Core, key: &str) -> Vec<String> {
+    core.prefs
+        .lock()
+        .unwrap()
+        .data
+        .get(key)
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default()
+}
+
 /// 켜진 도구 연결을 단계에 넘길 꼴로(읽기 단계·쓰기 단계).
 fn links(core: &Core, service: calcifer_core::engine::ServiceId) -> (LinkSet, LinkSet) {
     let book = Links::open(core.base.join("connections.json"));
@@ -50,18 +61,21 @@ fn links(core: &Core, service: calcifer_core::engine::ServiceId) -> (LinkSet, Li
     let mut items: Vec<connections::Connection> =
         if links_ok { book.items.clone() } else { vec![] };
     // 웹사이트 대신 조작(이슈 148): 허락한 사이트가 있으면 앱이 만든 브라우저 연결을 더한다
-    let saved: Vec<String> = core
-        .prefs
-        .lock()
-        .unwrap()
-        .data
-        .get("browse_sites")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
+    let saved = pref_list(core, "browse_sites");
     if links_ok
         && let Some(c) = calcifer_core::browse::connection(&saved, &core.base.join("browser"))
         && !items.iter().any(|i| i.name == c.name)
     {
+        items.push(c);
+    }
+    // 컴퓨터 앱 대신 조작(이슈 256): 허락한 앱이 있으면 이 실행 파일을 조작 연결로 더한다(맥만)
+    let apps = pref_list(core, "desktop_apps");
+    if links_ok
+        && let Ok(exe) = std::env::current_exe()
+        && let Some(c) = calcifer_core::desktop::connection(&apps, &exe)
+    {
+        // 같은 이름(desktop)의 사용자 연결은 뺀다: '허락한 앱을 조작하는 중' 띠가 허락 목록 없는 연결에 붙지 않게
+        items.retain(|i| i.name != c.name);
         items.push(c);
     }
     let paths: Vec<PathBuf> = connections::commands(&items)

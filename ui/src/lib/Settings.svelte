@@ -18,6 +18,7 @@
   import { copyText } from "./clipboard";
   import { bugReport, ISSUE_PAGE } from "./report";
   import { MAX_SITES, siteOrigin } from "./sites";
+  import { MAX_APPS } from "./apps";
   import { leftShort, windowName } from "./UsageBar.svelte";
 
   // 창을 닫을 때 고른 값마다 무엇이 일어나는지(#155). 아이콘 자리·끝내는 법은 OS 마다 다르다
@@ -61,6 +62,26 @@
     if (browseSites.length >= MAX_SITES) return ui.say(t("사이트는 {n}곳까지 허락할 수 있어요.", { n: MAX_SITES }), true);
     ui.setPref("browse_sites", [...browseSites, o]);
     siteText = "";
+  }
+  // 컴퓨터 앱 대신 조작(이슈 256): 허락할 수 없는 앱인지는 엔진이 정한다
+  let appText = $state("");
+  // 이 컴퓨터에서 쓸 수 있는지(모르면 null: 확인되기 전에는 입력칸을 그리지 않는다)
+  let appsOk = $state<boolean | null>(null);
+  const desktopApps = $derived(ui.prefs.desktop_apps ?? []);
+  $effect(() => {
+    api.desktopSupported().then((v) => (appsOk = v === true)).catch(() => (appsOk = false));
+  });
+  async function addApp() {
+    let name: string;
+    try {
+      name = await api.desktopCheck(appText);
+    } catch (e) {
+      return ui.say(errText(e), true);
+    }
+    if (desktopApps.some((a) => a.toLowerCase() === name.toLowerCase())) return ui.say(t("이미 허락한 앱이에요."));
+    if (desktopApps.length >= MAX_APPS) return ui.say(t("앱은 {n}개까지 허락할 수 있어요.", { n: MAX_APPS }), true);
+    ui.setPref("desktop_apps", [...desktopApps, name]);
+    appText = "";
   }
   // 휴대폰으로 확인하기(이슈 156): 켜 둔 주소. 앱을 끄면 함께 꺼진다
   let phoneUrl = $state<string | null>(null);
@@ -692,6 +713,32 @@
             <button class="btn ghost" type="button" aria-label={t("{site} 허락 거두기", { site })} onclick={() => ui.setPref("browse_sites", browseSites.filter((x) => x !== site))}>{t("거두기")}</button>
           </div>
         {/each}
+      </div>
+
+      <div class="sec"><div class="st"><h3>{t("컴퓨터 앱 대신 조작")}</h3></div></div>
+      <div class="card" id="desktop">
+        <div class="r">
+          <div class="txt">
+            <div class="name">{t("허락한 앱에서 AI 가 대신 눌러 보기")}</div>
+            {#if appsOk !== false}
+              <div class="sub">{t("여기 더한 앱만 AI 가 창의 글과 단추를 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 처음 쓸 때 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer 를 켜 주셔야 하고, 이 권한은 Calcifer 가 띄우는 다른 도구 연결도 함께 받아요. 터미널·개발 도구·브라우저·암호 관리 앱처럼 다른 경계를 넘을 수 있는 앱은 허락할 수 없어요.")}</div>
+            {:else}
+              <div class="sub">{t("지금은 맥에서만 쓸 수 있어요.")}</div>
+            {/if}
+          </div>
+        </div>
+        {#if appsOk}
+          <form class="r add" onsubmit={(e) => { e.preventDefault(); addApp(); }}>
+            <input bind:value={appText} placeholder={t("예: 메모")} aria-label={t("허락할 앱")} maxlength="60" spellcheck="false" />
+            <button class="btn" type="submit" disabled={!appText.trim()}><Icon name="plus" />{t("앱 허락하기")}</button>
+          </form>
+          {#each desktopApps as app (app)}
+            <div class="r">
+              <span class="grow site">{app}</span>
+              <button class="btn ghost" type="button" aria-label={t("{app} 허락 거두기", { app })} onclick={() => ui.setPref("desktop_apps", desktopApps.filter((x) => x !== app))}>{t("거두기")}</button>
+            </div>
+          {/each}
+        {/if}
       </div>
 
       <div class="sec"><div class="st"><h3>{t("휴대폰으로 확인하기")}</h3></div></div>

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { View } from "../app";
-import { group, summary } from "./turns";
+import { chatUsage, group, summary, usageLine } from "./turns";
 
 const v = (kind: View["kind"], title = "", extra: Partial<View> = {}): View => ({
   kind, title, body: title, html: null, meta: "", files: [], log: null, head: "", changes: [], more: "", index: 0, versions: 1, at: 0, ...extra,
@@ -56,4 +56,14 @@ test("중지로 돌지 않은 보안 검토는 검토 결과 카드가 아니라
 test("작업 내역이 없는 1.x 기록의 보안 검토는 예전처럼 접어 둔다", () => {
   const turns = group([v("mine", "요청"), v("report", "구현"), v("report", "보안 검토")]);
   expect(turns[0].ai.shown.map((s) => s.title)).toEqual(["결과 보고"]);
+});
+
+test("이 대화에서 쓴 양은 단계 기록을 더해 한 줄로 보인다(이슈 158)", () => {
+  expect(chatUsage([v("mine", "요청"), v("answer", "답")])).toBeNull();
+  const a = v("log", "작업 내역", { log: { stage: "답", seconds: 1, tokens: 1200, cost: 0.004, items: [], denied: [], failed: false } });
+  const b = v("log", "작업 내역", { log: { stage: "구현", seconds: 1, tokens: 3400, cost: 0.31, items: [], denied: [], failed: true } });
+  const u = chatUsage([v("mine", "요청"), a, b])!;
+  expect(u.tokens).toBe(4600);
+  expect(usageLine(u)).toBe("이 대화에서 쓴 양: 토큰 4.6천 (추정 비용 $0.31)");
+  expect(usageLine({ tokens: 50, cost: 0 })).toBe("이 대화에서 쓴 양: 토큰 50");
 });

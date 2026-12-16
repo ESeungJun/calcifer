@@ -3,6 +3,7 @@
   import ServiceSetup from "./ServiceSetup.svelte";
   import {
     api, errText, type Choice, type ExtItem, type ShopShelf, type LinkView, type MemoryView, type Readiness, type ServiceId,
+    type KeyView,
   } from "../app";
   import Icon from "./Icon.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
@@ -49,6 +50,18 @@
   let probing = $state<string | null>(null);
   let fills = $state<Record<string, string>>({});
   let ext = $state<{ items: ExtItem[]; unread: string[] } | null>(null);
+  let keys = $state<KeyView[]>([]);
+  let keyText = $state<Record<string, string>>({});
+
+  async function saveKey(sv: ServiceId, key: string | null) {
+    try {
+      keys = await api.keySet(sv, key);
+      keyText[sv] = "";
+      ui.say(key ? "회사 키를 넣었어요. 새 요청부터 이 키로 써요." : "회사 키를 지웠어요. 새 요청부터 로그인한 요금제로 써요.");
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
   const now = $derived(ui.now);
 
   $effect(() => {
@@ -85,6 +98,7 @@
     if (p === "about") api.appInfo().then((i) => (dataDir = i?.data_dir ?? null)).catch(() => {});
     if (p === "usage") recheck();
     if (p === "usage") ui.loadLimits();
+    if (p === "usage") api.keysGet().then((k) => (keys = k)).catch(() => {});
     if (p === "memory") loadMemory();
     if (p === "links") loadLinks();
     if (p === "extensions") { loadExt(); loadShop(); }
@@ -444,6 +458,19 @@
             <div class="empty">{ready[sv.id] === "ready" ? "'지금 확인'은 가장 작은 모델로 짧은 요청을 한 번 보내 확인해요." : "이 서비스를 쓸 수 있게 되면 여기에 사용량이 보여요."}</div>
           {/each}
         </div>
+        {@const key = keys.find((k) => k.service === sv.id)}
+        {#if key?.supported}
+          <div class="card pad keybox">
+            <div class="txt"><div class="name">회사 키(API 키)</div>
+              <div class="sub">{key.tail ? `끝이 ${key.tail} 인 키로 쓰는 중이에요. 요금은 요금제 대신 이 키의 계정으로 나가요.` : "회사·팀에서 받은 키가 있으면 넣어요. 넣으면 요금은 로그인한 요금제 대신 그 키의 계정으로 나가요."}</div>
+            </div>
+            <form class="keyrow" onsubmit={(e) => { e.preventDefault(); if (keyText[sv.id]?.trim()) saveKey(sv.id, keyText[sv.id]); }}>
+              <input type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-로 시작하는 키" aria-label="{sv.name} 회사 키" bind:value={keyText[sv.id]} />
+              <button class="btn" type="submit" disabled={!keyText[sv.id]?.trim()}>{key.tail ? "바꾸기" : "넣기"}</button>
+              {#if key.tail}<button class="btn ghost" type="button" onclick={() => saveKey(sv.id, null)}>지우기</button>{/if}
+            </form>
+          </div>
+        {/if}
       {/each}
 
     {:else if ui.settingsPage === "memory"}
@@ -709,6 +736,9 @@
   .peek summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
   .peek pre { margin: 6px 0 0; padding: 8px 10px; max-height: 240px; overflow: auto; white-space: pre-wrap; border-radius: var(--r-sm); background: var(--surface-hover); font: var(--fs-tiny)/1.5 "SF Mono", Menlo, Consolas, monospace; color: var(--text-1); }
   .txt code { font: var(--fs-tiny)/1.4 "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+  .keybox { margin-top: 8px; }
+  .keyrow { display: flex; gap: 8px; flex-wrap: wrap; }
+  .keyrow input { flex: 1 1 14em; min-width: 0; }
 
   #confirm-desc { display: block; }
   #confirm-desc > div { color: var(--text-3); }

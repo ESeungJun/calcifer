@@ -254,6 +254,8 @@ export type Pack = {
   link_names: string[];
 };
 export type PackApplied = { guide: boolean; skills: string[]; skipped: string[]; links: string[] };
+/** 회사 키(이슈 158) */
+export type KeyView = { service: ServiceId; supported: boolean; tail: string | null };
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
@@ -328,6 +330,9 @@ export const api = {
   packMake: (input: { id: string | null; guide: boolean; skills: string[]; links: string[] }) => invoke<string | null>("pack_make", { input }),
   packOpen: () => invoke<Pack | null>("pack_open"),
   packApply: (input: { id: string | null; guide: boolean; skills: string[]; links: boolean }) => invoke<PackApplied>("pack_apply", { input }),
+  /** 회사 키(이슈 158). 키 값은 돌려받지 않고 끝 4글자만 */
+  keysGet: () => invoke<KeyView[]>("keys_get"),
+  keySet: (service: ServiceId, key: string | null) => invoke<KeyView[]>("key_set", { service, key }),
   pickFiles: () => invoke<string[]>("pick_files"),
   setAttaching: (id: string, files: string[]) => invoke<void>("set_attaching", { id, files }),
   memory: () => invoke<MemoryView>("memory_get"),

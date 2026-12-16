@@ -975,7 +975,12 @@ impl Calcifer {
             files: ask.files.clone(),
             dirs: ask.dirs.clone(),
             link_args: links.args.clone(),
-            link_env: links.env.clone(),
+            // 회사 키(이슈 158)는 실행할 때 환경 변수로만 넘긴다
+            link_env: [
+                links.env.clone(),
+                crate::apikeys::Keys::open(&self.base).env(ask.service),
+            ]
+            .concat(),
             link_paths: links.paths.clone(),
             extensions: ask.extensions,
             web: ask.web,

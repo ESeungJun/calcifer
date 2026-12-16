@@ -58,12 +58,12 @@ impl Previews {
     pub async fn page_url(&self, folder: &Path, file: &Path) -> Result<String, String> {
         let folder = folder
             .canonicalize()
-            .map_err(|_| "대화 폴더를 찾지 못했어요.".to_string())?;
+            .map_err(|_| crate::tr!("대화 폴더를 찾지 못했어요.").to_string())?;
         let real = file
             .canonicalize()
-            .map_err(|_| "그 파일을 찾지 못했어요.".to_string())?;
+            .map_err(|_| crate::tr!("그 파일을 찾지 못했어요.").to_string())?;
         if !real.starts_with(&folder) {
-            return Err("이 대화 폴더 안의 파일만 미리 볼 수 있어요.".into());
+            return Err(crate::tr!("이 대화 폴더 안의 파일만 미리 볼 수 있어요.").into());
         }
         // 빌드 결과 안 파일이면 빌드 폴더를 맨 위로 둔다: `/assets/…` 같은 절대 경로가 그 폴더에서 찾아진다(#180).
         // 빌드 폴더 위쪽에 숨김 이름(.private 등)이 있으면 원래 규칙대로 막는다(보안 리뷰)
@@ -74,15 +74,15 @@ impl Previews {
         let root = build
             .or_else(|| site_root(&folder, &real))
             .ok_or(
-            "홈 폴더나 디스크 맨 위에 바로 있는 파일은 미리 볼 수 없어요. 파일을 폴더 하나에 넣어 주세요.",
+            crate::tr!("홈 폴더나 디스크 맨 위에 바로 있는 파일은 미리 볼 수 없어요. 파일을 폴더 하나에 넣어 주세요."),
         )?;
         let secrets = crate::engine::secret_paths();
         if blocked(&real, &secrets) {
-            return Err("이 파일은 미리 볼 수 없어요.".into());
+            return Err(crate::tr!("이 파일은 미리 볼 수 없어요.").into());
         }
-        let rel = visible_rel(&root, &real).ok_or("이 파일은 미리 볼 수 없어요.")?;
+        let rel = visible_rel(&root, &real).ok_or(crate::tr!("이 파일은 미리 볼 수 없어요."))?;
         if rel.is_empty() {
-            return Err("이 파일은 미리 볼 수 없어요.".into());
+            return Err(crate::tr!("이 파일은 미리 볼 수 없어요.").into());
         }
         let site = self.site(root, secrets, spa).await?;
         Ok(format!(
@@ -137,7 +137,7 @@ impl Previews {
         }
         let site = Site::start(root.clone(), secrets, spa)
             .await
-            .map_err(|e| format!("미리보기를 준비하지 못했어요: {e}"))?;
+            .map_err(|e| crate::tr!("미리보기를 준비하지 못했어요: {e}", e = e))?;
         // 동시에 둘이 만들었으면 먼저 넣은 것을 쓴다(나중 것은 연결이 없어 그대로 둔다)
         Ok(self
             .sites
@@ -153,12 +153,21 @@ impl Previews {
 const BUILD_DIRS: &[&str] = &["dist", "build", "out"];
 
 /// 빌드한 화면을 보여 줄 때의 안내
-pub const BUILT_NOTE: &str =
-    "빌드한 화면을 보여 줘요. 고친 뒤에는 AI 에게 다시 빌드를 부탁해야 화면이 바뀌어요.";
+pub fn built_note() -> &'static str {
+    crate::tr!("빌드한 화면을 보여 줘요. 고친 뒤에는 AI 에게 다시 빌드를 부탁해야 화면이 바뀌어요.")
+}
 /// 빌드 결과가 없는 웹앱의 안내
-pub const NOT_BUILT_NOTE: &str = "아직 빌드하지 않은 웹앱이라 화면이 비어 보일 수 있어요. AI 에게 '설치하고 빌드해 줘'라고 부탁하면 빌드한 화면을 보여 드려요.";
+pub fn not_built_note() -> &'static str {
+    crate::tr!(
+        "아직 빌드하지 않은 웹앱이라 화면이 비어 보일 수 있어요. AI 에게 '설치하고 빌드해 줘'라고 부탁하면 빌드한 화면을 보여 드려요."
+    )
+}
 /// 명령을 돌릴 수 없는 컴퓨터(Windows, `engine::COMMANDS_OK`)의 안내: 이 앱 안에서는 빌드를 부탁할 수 없다
-pub const NOT_BUILT_NO_COMMANDS_NOTE: &str = "아직 빌드하지 않은 웹앱이라 화면이 비어 보일 수 있어요. 이 컴퓨터에서는 앱 안에서 빌드할 수 없어요.";
+pub fn not_built_no_commands_note() -> &'static str {
+    crate::tr!(
+        "아직 빌드하지 않은 웹앱이라 화면이 비어 보일 수 있어요. 이 컴퓨터에서는 앱 안에서 빌드할 수 없어요."
+    )
+}
 
 /// 파일이 웹앱(package.json 이 있는 폴더)의 빌드 결과 폴더 안이면 그 빌드 폴더. 대화 폴더 밖으로는 올라가지 않는다
 fn build_root(folder: &Path, file: &Path) -> Option<PathBuf> {
@@ -185,7 +194,7 @@ pub fn web_app_page(folder: &Path, file: &Path) -> (PathBuf, Option<&'static str
         return (file.to_path_buf(), None);
     }
     if build_root(&folder, &real).is_some() {
-        return (real, Some(BUILT_NOTE));
+        return (real, Some(built_note()));
     }
     // 가장 가까운 웹앱 폴더(대화 폴더까지)
     let Some(project) = real
@@ -214,9 +223,9 @@ pub fn web_app_page(folder: &Path, file: &Path) -> (PathBuf, Option<&'static str
         })
         .max_by_key(|(t, _)| *t);
     match newest {
-        Some((_, page)) => (page, Some(BUILT_NOTE)),
-        None if crate::engine::COMMANDS_OK => (real, Some(NOT_BUILT_NOTE)),
-        None => (real, Some(NOT_BUILT_NO_COMMANDS_NOTE)),
+        Some((_, page)) => (page, Some(built_note())),
+        None if crate::engine::COMMANDS_OK => (real, Some(not_built_note())),
+        None => (real, Some(not_built_no_commands_note())),
     }
 }
 
@@ -270,52 +279,58 @@ fn visible_rel(root: &Path, real: &Path) -> Option<Vec<String>> {
 // ---------- 고른 곳 → 입력칸 글 ----------
 
 /// 입력칸에 넣는 글의 첫 줄. 여러 곳을 고르면 두 번째부터는 이 줄을 빼고 붙인다.
-pub const PICK_HEAD: &str = "미리보기에서 고른 부분을 고쳐 줘.";
+pub fn pick_head() -> &'static str {
+    crate::tr!("미리보기에서 고른 부분을 고쳐 줘.")
+}
 
 /// 미리보기 창에서 고른 곳을 입력칸에 넣을 글로 만든다. 보내기는 사용자가 한다.
 /// 페이지가 보낸 값이라 칸마다 한 줄로 접고 길이를 자른다(여러 줄 지시문을 끼워 넣지 못하게).
 pub fn pick_note(page: &str, tag: &str, sel: &str, text: &str, want: &str) -> String {
-    let mut out = format!("{PICK_HEAD}\n");
-    out.push_str(&format!(
-        "- 페이지: {}\n",
-        clip(&fold(&page_name(page)), 120)
-    ));
+    let mut out = format!("{}\n", pick_head());
+    let shown_page = clip(&fold(&page_name(page)), 120);
+    out.push_str(&crate::tr!("- 페이지: {page}\n", page = shown_page));
     let text = clip(&fold(text), 120);
     let what = tag_word(tag);
     let sel = clip(&fold(sel), 160);
     let place = if sel.is_empty() {
         String::new()
     } else {
-        format!(" (위치: {sel})")
+        crate::tr!(" (위치: {sel})", sel)
     };
     if text.is_empty() {
-        out.push_str(&format!("- 고른 부분: {what}{place}\n"));
+        out.push_str(&crate::tr!("- 고른 부분: {what}{place}\n", what, place));
     } else {
-        out.push_str(&format!("- 고른 부분: {what} \"{text}\"{place}\n"));
+        out.push_str(&crate::tr!(
+            "- 고른 부분: {what} \"{text}\"{place}\n",
+            what,
+            text,
+            place
+        ));
     }
-    out.push_str(&format!("- 바꿀 것: {}", clip(&fold(want), 300)));
+    let change = clip(&fold(want), 300);
+    out.push_str(&crate::tr!("- 바꿀 것: {change}", change));
     out
 }
 
 /// 고른 요소 종류를 쉬운 말로.
 fn tag_word(tag: &str) -> &'static str {
     match tag.to_ascii_lowercase().as_str() {
-        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => "제목",
-        "p" => "문단",
-        "button" => "단추",
-        "a" => "링크",
-        "img" | "picture" | "svg" | "canvas" => "그림",
-        "video" => "영상",
-        "input" | "textarea" | "select" => "입력칸",
-        "li" => "목록 항목",
-        "ul" | "ol" => "목록",
-        "nav" => "메뉴",
-        "header" => "머리 부분",
-        "footer" => "아래 부분",
-        "table" | "tr" | "td" | "th" => "표",
-        "form" => "입력 양식",
-        "span" | "strong" | "em" | "b" | "i" | "label" | "small" => "글자",
-        _ => "부분",
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => crate::tr!("제목"),
+        "p" => crate::tr!("문단"),
+        "button" => crate::tr!("단추"),
+        "a" => crate::tr!("링크"),
+        "img" | "picture" | "svg" | "canvas" => crate::tr!("그림"),
+        "video" => crate::tr!("영상"),
+        "input" | "textarea" | "select" => crate::tr!("입력칸"),
+        "li" => crate::tr!("목록 항목"),
+        "ul" | "ol" => crate::tr!("목록"),
+        "nav" => crate::tr!("메뉴"),
+        "header" => crate::tr!("머리 부분"),
+        "footer" => crate::tr!("아래 부분"),
+        "table" | "tr" | "td" | "th" => crate::tr!("표"),
+        "form" => crate::tr!("입력 양식"),
+        "span" | "strong" | "em" | "b" | "i" | "label" | "small" => crate::tr!("글자"),
+        _ => crate::tr!("부분"),
     }
 }
 
@@ -333,7 +348,7 @@ pub fn page_name(path: &str) -> String {
         _ => rest,
     };
     if rest.is_empty() || rest == "index.html" {
-        "첫 화면".into()
+        crate::tr!("첫 화면").into()
     } else {
         rest.to_string()
     }
@@ -507,9 +522,11 @@ fn answer(head: &str, site: &Site) -> Reply {
         status,
         kind: "text/html; charset=utf-8",
         body: Body::Text(
-            "<!doctype html><meta charset=\"utf-8\"><p>이 폴더에서 그 파일을 찾지 못했어요.</p>"
-                .as_bytes()
-                .to_vec(),
+            format!(
+                "<!doctype html><meta charset=\"utf-8\"><p>{}</p>",
+                crate::tr!("이 폴더에서 그 파일을 찾지 못했어요.")
+            )
+            .into_bytes(),
         ),
         head_only,
         range: None,
@@ -836,9 +853,9 @@ mod tests {
         std::fs::write(d.join("about.html"), "a").unwrap();
         // 빌드 전: 첫 화면 그대로, 빌드를 부탁하라는 안내
         let not_built = if crate::engine::COMMANDS_OK {
-            NOT_BUILT_NOTE
+            not_built_note()
         } else {
-            NOT_BUILT_NO_COMMANDS_NOTE
+            not_built_no_commands_note()
         };
         assert_eq!(
             web_app_page(&d, &d.join("index.html")),
@@ -854,11 +871,11 @@ mod tests {
         std::fs::write(d.join("dist/index.html"), "<div id=app></div>").unwrap();
         assert_eq!(
             web_app_page(&d, &d.join("index.html")),
-            (d.join("dist/index.html"), Some(BUILT_NOTE))
+            (d.join("dist/index.html"), Some(built_note()))
         );
         assert_eq!(
             web_app_page(&d, &d.join("dist/index.html")).1,
-            Some(BUILT_NOTE)
+            Some(built_note())
         );
         assert_eq!(
             web_app_page(&d, &d.join("about.html")),

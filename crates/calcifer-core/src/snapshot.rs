@@ -54,12 +54,15 @@ pub enum SnapError {
 impl fmt::Display for SnapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SnapError::TooBig(why) => write!(f, "{why}. 너무 커서 이번 변경은 되돌릴 수 없어요."),
-            SnapError::Cancelled => f.write_str("사본을 뜨는 중에 멈췄어요."),
-            SnapError::Io(why) => write!(
-                f,
-                "변경 전 사본을 만들지 못해 이번 변경은 되돌릴 수 없어요. ({why})"
-            ),
+            SnapError::TooBig(why) => f.write_str(&crate::tr!(
+                "{why}. 너무 커서 이번 변경은 되돌릴 수 없어요.",
+                why = why
+            )),
+            SnapError::Cancelled => f.write_str(crate::tr!("사본을 뜨는 중에 멈췄어요.")),
+            SnapError::Io(why) => f.write_str(&crate::tr!(
+                "변경 전 사본을 만들지 못해 이번 변경은 되돌릴 수 없어요. ({why})",
+                why = why
+            )),
         }
     }
 }
@@ -284,33 +287,55 @@ impl Changes {
 
     /// 변경 요약 카드에 보일 글. 첫 줄은 개수, 그 아래 12줄까지 파일 이름.
     pub fn summary(&self) -> String {
+        /// 개수를 받아 문장 조각을 만드는 함수
+        type Phrase = fn(usize) -> String;
         if self.is_empty() {
-            return "바뀐 파일이 없어요.".into();
+            return crate::tr!("바뀐 파일이 없어요.").into();
         }
-        let parts: Vec<(usize, &str, &str)> = [
-            (self.added.len(), "만들고", "만들었어요."),
-            (self.modified.len(), "고치고", "고쳤어요."),
-            (self.removed.len(), "지우고", "지웠어요."),
-        ]
-        .into_iter()
-        .filter(|(n, _, _)| *n > 0)
-        .collect();
+        // 문장 조각(이어 붙이는 꼴·끝맺는 꼴)을 개수까지 한 문장으로 만든다
+        let kinds: [(usize, Phrase, Phrase); 3] = [
+            (
+                self.added.len(),
+                |n: usize| crate::tr!("{n}개를 만들고", n),
+                |n: usize| crate::tr!("{n}개를 만들었어요.", n),
+            ),
+            (
+                self.modified.len(),
+                |n: usize| crate::tr!("{n}개를 고치고", n),
+                |n: usize| crate::tr!("{n}개를 고쳤어요.", n),
+            ),
+            (
+                self.removed.len(),
+                |n: usize| crate::tr!("{n}개를 지우고", n),
+                |n: usize| crate::tr!("{n}개를 지웠어요.", n),
+            ),
+        ];
+        let parts: Vec<(String, String)> = kinds
+            .into_iter()
+            .filter(|(n, _, _)| *n > 0)
+            .map(|(n, link, end)| (link(n), end(n)))
+            .collect();
         let last = parts.len() - 1;
         let head = parts
             .iter()
             .enumerate()
-            .map(|(i, (n, link, end))| format!("{n}개를 {}", if i == last { end } else { link }))
+            .map(|(i, (link, end))| if i == last { end.clone() } else { link.clone() })
             .collect::<Vec<_>>()
             .join(", ");
         let lines: Vec<String> = self
             .added
             .iter()
-            .map(|p| format!("새 파일  {p}"))
-            .chain(self.modified.iter().map(|p| format!("바뀐 파일  {p}")))
-            .chain(self.removed.iter().map(|p| format!("지운 파일  {p}")))
+            .map(|p| crate::tr!("새 파일  {p}", p))
+            .chain(
+                self.modified
+                    .iter()
+                    .map(|p| crate::tr!("바뀐 파일  {p}", p)),
+            )
+            .chain(self.removed.iter().map(|p| crate::tr!("지운 파일  {p}", p)))
             .collect();
         let more = if lines.len() > 12 {
-            format!("\n외 {}개", lines.len() - 12)
+            let n = lines.len() - 12;
+            crate::tr!("\n외 {n}개", n)
         } else {
             String::new()
         };
@@ -320,7 +345,7 @@ impl Changes {
             .cloned()
             .collect::<Vec<_>>()
             .join("\n");
-        format!("파일 {head}\n{shown}{more}")
+        crate::tr!("파일 {head}\n{shown}{more}", head, shown, more)
     }
 }
 
@@ -455,7 +480,7 @@ impl Snapshot {
         };
         // rel 의 부모 폴더를 실제 폴더로 만들고, 그 길에 있는 링크·파일은 옮긴다
         let clear_way = |rel: &str| -> io::Result<PathBuf> {
-            let outside = || io::Error::other(format!("폴더 밖 경로라 건너뛰어요: {rel}"));
+            let outside = || io::Error::other(crate::tr!("폴더 밖 경로라 건너뛰어요: {rel}", rel));
             let parts: Vec<Component> = Path::new(rel).components().collect();
             if parts.is_empty() || parts.iter().any(|c| !matches!(c, Component::Normal(_))) {
                 return Err(outside());
@@ -603,20 +628,20 @@ fn take_within(
         .collect();
     let names = walk(folder)?;
     if names.len() > max_files {
-        return Err(SnapError::TooBig(format!(
-            "파일이 {}개예요",
-            commas(names.len() as u64)
-        )));
+        return Err(SnapError::TooBig({
+            let n = commas(names.len() as u64);
+            crate::tr!("파일이 {n}개예요", n)
+        }));
     }
     let mut size = 0u64;
     for p in &names {
         size += fs::metadata(folder.join(p))?.len();
     }
     if size > max_bytes {
-        return Err(SnapError::TooBig(format!(
-            "폴더가 {}MB예요",
-            commas(size / (1024 * 1024))
-        )));
+        return Err(SnapError::TooBig({
+            let n = commas(size / (1024 * 1024));
+            crate::tr!("폴더가 {n}MB예요", n)
+        }));
     }
     let snap = Snapshot::new(folder, base.join(uuid::Uuid::new_v4().simple().to_string()));
     let result = (|| -> Result<(), SnapError> {

@@ -57,42 +57,47 @@ pub fn problems(s: &Summary, auth: Option<&str>) -> Vec<String> {
     let mut p = vec![];
     match s.state {
         GitState::Ok => {}
-        GitState::NoGit => p.push("git 이 없어요. 저장 기록 칸의 안내대로 설치해 주세요.".into()),
+        GitState::NoGit => p.push(crate::tr!("git 이 없어요. 저장 기록 칸의 안내대로 설치해 주세요.").into()),
         GitState::NotRepo | GitState::Empty => p.push(
-            "이 폴더는 아직 저장 기록을 남기지 않았어요. 저장 기록 칸에서 기록을 시작하고 GitHub 에 올려 주세요."
+            crate::tr!("이 폴더는 아직 저장 기록을 남기지 않았어요. 저장 기록 칸에서 기록을 시작하고 GitHub 에 올려 주세요.")
                 .into(),
         ),
         GitState::Unsafe => p.push(
-            "이 폴더의 git 설정에 명령을 실행하는 항목이 있어 넘기지 않아요.".into(),
+            crate::tr!("이 폴더의 git 설정에 명령을 실행하는 항목이 있어 넘기지 않아요.").into(),
         ),
     }
     if s.state == GitState::Ok {
         if s.web.is_none() {
-            p.push("GitHub 저장소와 이어져 있지 않아요. 클라우드는 GitHub 에 올린 기록에서 일을 시작해요.".into());
+            p.push(crate::tr!("GitHub 저장소와 이어져 있지 않아요. 클라우드는 GitHub 에 올린 기록에서 일을 시작해요.").into());
         } else if s.branch.is_none() {
-            p.push("지난 기록 하나를 꺼내 보는 중이에요. 갈래로 돌아간 뒤 넘겨 주세요.".into());
+            p.push(
+                crate::tr!("지난 기록 하나를 꺼내 보는 중이에요. 갈래로 돌아간 뒤 넘겨 주세요.")
+                    .into(),
+            );
         } else if s.upstream.is_none() {
-            p.push("이 갈래를 아직 GitHub 에 올리지 않았어요. 저장 기록 칸에서 '올리기'를 먼저 해 주세요.".into());
+            p.push(crate::tr!("이 갈래를 아직 GitHub 에 올리지 않았어요. 저장 기록 칸에서 '올리기'를 먼저 해 주세요.").into());
         } else if s.ahead > 0 {
-            p.push(format!(
-                "GitHub 에 아직 올리지 않은 기록이 {}개 있어요. 클라우드는 올린 기록까지만 봐요. '올리기'를 먼저 해 주세요.",
-                s.ahead
+            let n = s.ahead;
+            p.push(crate::tr!(
+                "GitHub 에 아직 올리지 않은 기록이 {n}개 있어요. 클라우드는 올린 기록까지만 봐요. '올리기'를 먼저 해 주세요.",
+                n
             ));
         }
         if !s.changed.is_empty() {
-            p.push(format!(
-                "기록에 안 남긴 변경이 {}개 있어요. 클라우드로 가져가지 않으니 기록을 남기고 올린 뒤 넘겨 주세요.",
-                s.changed.len()
+            let n = s.changed.len();
+            p.push(crate::tr!(
+                "기록에 안 남긴 변경이 {n}개 있어요. 클라우드로 가져가지 않으니 기록을 남기고 올린 뒤 넘겨 주세요.",
+                n
             ));
         }
     }
     match auth {
         Some("claude.ai") => {}
         Some(_) => p.push(
-            "클라우드는 claude.ai 계정(Pro·Max·Team 등)으로 로그인했을 때만 써요. 지금은 다른 방식(API 키 등)으로 로그인돼 있어요."
+            crate::tr!("클라우드는 claude.ai 계정(Pro·Max·Team 등)으로 로그인했을 때만 써요. 지금은 다른 방식(API 키 등)으로 로그인돼 있어요.")
                 .into(),
         ),
-        None => p.push("Claude Code 에 로그인돼 있지 않아요. 설정 → AI 서비스에서 로그인해 주세요.".into()),
+        None => p.push(crate::tr!("Claude Code 에 로그인돼 있지 않아요. 설정 → AI 서비스에서 로그인해 주세요.").into()),
     }
     p
 }
@@ -167,16 +172,20 @@ fn strip_ansi(s: &str) -> String {
 pub fn tidy_task(task: &str) -> Result<String, String> {
     let t = task.trim();
     if t.is_empty() {
-        return Err("클라우드에서 할 일을 적어 주세요.".into());
+        return Err(crate::tr!("클라우드에서 할 일을 적어 주세요.").into());
     }
     if t.chars().count() > TASK_LIMIT {
-        return Err(format!("할 일은 {TASK_LIMIT}자까지 적어 주세요."));
+        return Err(crate::tr!(
+            "할 일은 {TASK_LIMIT}자까지 적어 주세요.",
+            TASK_LIMIT
+        ));
     }
     let one = !t.contains(char::is_whitespace);
     if one && (valid_id(t) || t.contains("claude.ai/")) {
-        return Err(
-            "할 일을 문장으로 적어 주세요. 대화 주소·ID 만 적으면 새로 넘기지 않아요.".into(),
-        );
+        return Err(crate::tr!(
+            "할 일을 문장으로 적어 주세요. 대화 주소·ID 만 적으면 새로 넘기지 않아요."
+        )
+        .into());
     }
     Ok(t.to_string())
 }
@@ -212,15 +221,15 @@ pub async fn start(
         .stderr(Stdio::piped());
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Claude Code 를 시작하지 못했어요: {e}"))?;
+        .map_err(|e| crate::tr!("Claude Code 를 시작하지 못했어요: {e}", e = e))?;
     let mut so = child
         .stdout
         .take()
-        .ok_or("Claude Code 출력을 읽지 못했어요.")?;
+        .ok_or(crate::tr!("Claude Code 출력을 읽지 못했어요."))?;
     let mut se = child
         .stderr
         .take()
-        .ok_or("Claude Code 출력을 읽지 못했어요.")?;
+        .ok_or(crate::tr!("Claude Code 출력을 읽지 못했어요."))?;
     let mut text = String::new();
     let read = async {
         let (mut a, mut b) = ([0u8; 4096], [0u8; 4096]);
@@ -256,10 +265,10 @@ pub async fn start(
             branch: branch.chars().take(200).collect(),
         }),
         Ok(None) => Err(fail_text(&text)),
-        Err(_) => Err(
+        Err(_) => Err(crate::tr!(
             "클라우드 대화를 만들지 못했어요. 3분 동안 답이 없었어요. 잠시 뒤 다시 해 주세요."
-                .into(),
-        ),
+        )
+        .into()),
     }
 }
 
@@ -270,14 +279,16 @@ fn fail_text(out: &str) -> String {
     if low.contains("github")
         && (low.contains("connect") || low.contains("install") || low.contains("web-setup"))
     {
-        return "클라우드가 GitHub 저장소에 들어가지 못했어요. 터미널에서 Claude Code 를 열어 /web-setup 으로 GitHub 를 이어 준 뒤 다시 해 주세요.".into();
+        return crate::tr!("클라우드가 GitHub 저장소에 들어가지 못했어요. 터미널에서 Claude Code 를 열어 /web-setup 으로 GitHub 를 이어 준 뒤 다시 해 주세요.").into();
     }
     if low.contains("not available") || low.contains("plan") && low.contains("upgrade") {
-        return "이 계정에서는 클라우드를 쓸 수 없어요. claude.ai 의 Pro·Max·Team 계정이 필요해요."
-            .into();
+        return crate::tr!(
+            "이 계정에서는 클라우드를 쓸 수 없어요. claude.ai 의 Pro·Max·Team 계정이 필요해요."
+        )
+        .into();
     }
     if low.contains("log in") || low.contains("login") || low.contains("authenticat") {
-        return "claude.ai 계정으로 로그인한 뒤 다시 해 주세요.".into();
+        return crate::tr!("claude.ai 계정으로 로그인한 뒤 다시 해 주세요.").into();
     }
     let tail: Vec<&str> = clean
         .lines()
@@ -286,11 +297,13 @@ fn fail_text(out: &str) -> String {
         .collect();
     let tail = tail[tail.len().saturating_sub(4)..].join(" / ");
     if tail.is_empty() {
-        "클라우드 대화를 만들지 못했어요. Claude Code 가 아무것도 알려 주지 않았어요.".into()
+        crate::tr!("클라우드 대화를 만들지 못했어요. Claude Code 가 아무것도 알려 주지 않았어요.")
+            .into()
     } else {
-        format!(
-            "클라우드 대화를 만들지 못했어요. Claude Code 가 알려 준 내용: {}",
-            tail.chars().take(400).collect::<String>()
+        let detail = tail.chars().take(400).collect::<String>();
+        crate::tr!(
+            "클라우드 대화를 만들지 못했어요. Claude Code 가 알려 준 내용: {detail}",
+            detail
         )
     }
 }

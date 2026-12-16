@@ -19,33 +19,34 @@ use std::sync::LazyLock;
 /// 자리 표시(사이트 예시에 그대로 남은 값). 이런 값은 사용자가 채울 칸으로 보인다.
 static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
+        // i18n-ok: 사용자가 채울 칸을 알아보는 규칙(여기에·입력)
         r"(?i)^\s*$|<[^<>]+>|\$\{[^}]*\}|\{\{[^}]*\}\}|your[_ -]|\byour\b|x{4,}|\*{3,}|replace[_-]?me|api[_-]?key[_-]?here|token[_-]?here|path/to/|\.\.\.$|여기에|입력",
     )
-    .expect("자리 표시 규칙")
+    .expect("자리 표시 규칙") // i18n-ok: 개발자용 패닉 글
 });
 /// 칸 안의 자리 표시 부분만(채울 때 그 부분만 바꾼다: "Bearer <token>", "--api-key=YOUR_KEY").
 static PART: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)<[^<>]+>|\$\{[^}]*\}|\{\{[^}]*\}\}|\b[Yy]our[_-][A-Za-z0-9_-]*|\bYOUR[A-Z0-9_]*|x{4,}|\*{3,}|replace[_-]?me|api[_-]?key[_-]?here|token[_-]?here",
     )
-    .expect("자리 표시 부분 규칙")
+    .expect("자리 표시 부분 규칙") // i18n-ok: 개발자용 패닉 글
 });
 /// 프로그램이 켜지는 방식이나 AI 서비스 자체를 바꾸는 환경 변수: 붙여 넣은 설정으로는 받지 않는다(보안 리뷰 #44).
 pub static RISKY_ENV: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)^(?:PATH|HOME|SHELL|ENV|BASH_ENV|ZDOTDIR|TMPDIR|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONSTARTUP|PYTHONHOME|PERL5OPT|PERL5LIB|RUBYOPT|RUBYLIB|JAVA_TOOL_OPTIONS|DYLD_.*|LD_.*|.*_PROXY|.*_BASE_URL|.*_API_BASE|SSL_CERT_.*|REQUESTS_CA_BUNDLE|CODEX_.*|CLAUDE_.*|ANTHROPIC_.*|OPENAI_.*|MORU_.*|CALCIFER_.*)$",
     )
-    .expect("위험한 환경 변수 규칙")
+    .expect("위험한 환경 변수 규칙") // i18n-ok: 개발자용 패닉 글
 });
 /// 환경 변수 이름 꼴. '=' 나 공백이 든 이름은 실행할 때 다른 변수로 바뀔 수 있어 받지 않는다.
 static ENV_NAME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").expect("환경 변수 이름 규칙"));
+    LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").expect("환경 변수 이름 규칙")); // i18n-ok: 개발자용 패닉 글
 /// `mcp__이름__도구` 규칙을 깨거나 넓히지 못하게 이름은 이 글자만 받는다.
 static TOOL_NAME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]{1,64}$").expect("도구 이름 규칙"));
+    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]{1,64}$").expect("도구 이름 규칙")); // i18n-ok: 개발자용 패닉 글
 /// 이름에 열쇠가 든 것 같은 칸(화면에 값을 가린다).
 static KEYISH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)key|token|secret|pass|auth|cred|cookie").expect("열쇠 이름 규칙")
+    Regex::new(r"(?i)key|token|secret|pass|auth|cred|cookie").expect("열쇠 이름 규칙") // i18n-ok: 개발자용 패닉 글
 });
 
 const RUNNERS: &[&str] = &[
@@ -163,7 +164,7 @@ impl Default for Connection {
             enabled: true,
             tools: vec![],
             policy: BTreeMap::new(),
-            source: "붙여넣기".into(),
+            source: "붙여넣기".into(), // i18n-ok: 저장되는 출처 값
             transport: String::new(),
             secret: vec![],
             approved: false,
@@ -300,7 +301,7 @@ impl Connection {
             }
         }
         if !self.url.is_empty() && PART.is_match(&self.url) {
-            out.push(("url".into(), "주소".into()));
+            out.push(("url".into(), "주소".into())); // i18n-ok: 칸을 다시 찾는 이름
         }
         out
     }
@@ -316,7 +317,7 @@ impl Connection {
     /// 채울 칸 이름. 인자는 옵션 이름(`--api-key`, `--api-key=…`)이나 '폴더 경로'로 부른다.
     pub fn label(&self, place: &str, key: &str) -> String {
         if place == "url" {
-            return "주소의 열쇠".into();
+            return crate::tr!("주소의 열쇠").into();
         }
         if place != "arg" {
             return key.into();
@@ -334,9 +335,9 @@ impl Connection {
             return before.trim_start_matches('-').into();
         }
         if self.is_path(place, key) {
-            "폴더 경로".into()
+            crate::tr!("폴더 경로").into()
         } else {
-            format!("값 {}", i + 1)
+            crate::tr!("값 {num}", num = i + 1)
         }
     }
 
@@ -444,7 +445,7 @@ impl Connection {
         let name = base_name(&self.command).to_lowercase();
         let name = name.strip_suffix(".exe").unwrap_or(&name);
         static PY: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"^python3?(\.\d+)?$").expect("파이썬 이름 규칙"));
+            LazyLock::new(|| Regex::new(r"^python3?(\.\d+)?$").expect("파이썬 이름 규칙")); // i18n-ok: 개발자용 패닉 글
         !RUNNERS.contains(&name) && !PY.is_match(name)
     }
 
@@ -560,7 +561,7 @@ impl Connection {
 /// 팀 꾸러미로 나눌 연결 설정(이슈 143). 받는 사람이 '연결 더하기'와 같은 길로 읽는 `mcpServers` 모양이다.
 /// 열쇠로 채운 칸, 환경 변수·헤더 값, 비밀 값처럼 보이는 글은 모두 자리 표시(`SHARE_FILL`)로 바꿔
 /// 받는 사람이 자기 열쇠를 채우게 한다. 열쇠 값은 꾸러미에 들어가지 않는다.
-pub const SHARE_FILL: &str = "<여기에 내 열쇠>";
+pub const SHARE_FILL: &str = "<여기에 내 열쇠>"; // i18n-ok: 받는 쪽이 다시 찾는 자리 표시
 
 pub fn share_config(links: &[&Connection]) -> Value {
     let hide = |c: &Connection, place: &str, v: &str| {
@@ -641,8 +642,8 @@ fn text_value(value: &Value) -> Option<String> {
 /// `mcp__<이름>__` 에 쓸 수 있는 이름. 겹치면 -2, -3 을 붙인다.
 pub fn clean_name(text: &str, taken: &HashSet<String>) -> String {
     static NOT_OK: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"[^a-z0-9_-]+").expect("이름 글자 규칙"));
-    static UNDERS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"_+").expect("밑줄 규칙"));
+        LazyLock::new(|| Regex::new(r"[^a-z0-9_-]+").expect("이름 글자 규칙")); // i18n-ok: 개발자용 패닉 글
+    static UNDERS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"_+").expect("밑줄 규칙")); // i18n-ok: 개발자용 패닉 글
     let lower = text.to_lowercase();
     let dashed = NOT_OK.replace_all(&lower, "-");
     let base = UNDERS.replace_all(&dashed, "_");
@@ -806,7 +807,7 @@ fn servers_of(obj: &Value) -> Vec<(String, Value)> {
 /// 사이트에서 일부만 복사한 JSON 도 읽는다: 끝 쉼표, 바깥 중괄호 빠짐.
 fn loads_loose(text: &str) -> Option<Value> {
     static TRAILING: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r",\s*([}\]])").expect("끝 쉼표 규칙"));
+        LazyLock::new(|| Regex::new(r",\s*([}\]])").expect("끝 쉼표 규칙")); // i18n-ok: 개발자용 패닉 글
     let text = TRAILING.replace_all(text, "$1");
     let wrapped = format!("{{{}}}", text.trim().trim_end_matches(','));
     [text.to_string(), wrapped]
@@ -822,7 +823,7 @@ fn split_command(line: &str) -> Vec<String> {
 /// 명령 한 줄 → Connection. 모르는 꼴이면 None.
 fn from_tokens(mut tokens: Vec<String>, taken: &HashSet<String>) -> Option<Connection> {
     static ASSIGN: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*=").expect("환경 변수 규칙"));
+        LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*=").expect("환경 변수 규칙")); // i18n-ok: 개발자용 패닉 글
     let mut env: Pairs = vec![];
     while tokens.first().is_some_and(|t| ASSIGN.is_match(t)) {
         // KEY=값 npx …
@@ -954,15 +955,15 @@ fn from_add(tokens: &[String], taken: &HashSet<String>) -> Option<Connection> {
 /// 붙여 넣은 글 → 연결들. 알아볼 수 없으면 쉬운 말 오류.
 pub fn parse(text: &str, taken: &HashSet<String>) -> Result<Vec<Connection>, String> {
     static FENCE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?m)^\s*```[\w-]*\s*$").expect("코드 블록 규칙"));
+        LazyLock::new(|| Regex::new(r"(?m)^\s*```[\w-]*\s*$").expect("코드 블록 규칙")); // i18n-ok: 개발자용 패닉 글
     static JOIN: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\s*\\\s*\n\s*").expect("줄 잇기 규칙"));
+        LazyLock::new(|| Regex::new(r"\s*\\\s*\n\s*").expect("줄 잇기 규칙")); // i18n-ok: 개발자용 패닉 글
     static PROMPT: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^\s*[$>]\s*").expect("프롬프트 규칙"));
+        LazyLock::new(|| Regex::new(r"^\s*[$>]\s*").expect("프롬프트 규칙")); // i18n-ok: 개발자용 패닉 글
     let text = FENCE.replace_all(text, "");
     let text = text.trim();
     if text.is_empty() {
-        return Err("붙여 넣은 글이 비어 있어요.".into());
+        return Err(crate::tr!("붙여 넣은 글이 비어 있어요.").into());
     }
     let mut taken = taken.clone();
     let mut found: Vec<Connection> = vec![];
@@ -991,19 +992,19 @@ pub fn parse(text: &str, taken: &HashSet<String>) -> Result<Vec<Connection>, Str
         }
     }
     if let Some(conn) = found.iter().find(|c| !c.risky().is_empty()) {
-        return Err(format!(
-            "'{}' 설정에 프로그램이 켜지는 방식을 바꾸는 값({})이 들어 있어요. 안전을 위해 이 설정은 받지 않아요. \
+        return Err(crate::tr!(
+            "'{name}' 설정에 프로그램이 켜지는 방식을 바꾸는 값({keys})이 들어 있어요. 안전을 위해 이 설정은 받지 않아요. \
              사이트의 원래 설정을 다시 복사해 주세요.",
-            conn.name,
-            conn.risky().join(", ")
+            name = conn.name,
+            keys = conn.risky().join(", ")
         ));
     }
     if found.is_empty() {
-        return Err(
+        return Err(crate::tr!(
             "연결 설정을 찾지 못했어요. 사이트의 설정 JSON 이나 `npx …`·`claude mcp add …` 명령, \
                     또는 https:// 주소를 그대로 붙여 넣어 주세요."
-                .into(),
-        );
+        )
+        .into());
     }
     Ok(found)
 }

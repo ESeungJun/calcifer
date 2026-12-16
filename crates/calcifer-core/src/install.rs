@@ -31,11 +31,22 @@ const STALL: Duration = Duration::from_secs(60);
 /// http 는 시험의 가짜 배포처(이 기기 안)만
 const ALLOW_LOCAL: bool = cfg!(test);
 
-const BAD_FILE: &str =
-    "받은 파일이 공식 파일과 달라서 안전을 위해 설치하지 않았어요. 잠시 뒤 다시 눌러 주세요.";
-const NET: &str = "배포처에 연결하지 못했어요. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.";
-const SLOW: &str = "받는 중에 응답이 끊겼어요. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.";
-const CANCELLED: &str = "설치를 취소했어요.";
+fn bad_file() -> &'static str {
+    crate::tr!(
+        "받은 파일이 공식 파일과 달라서 안전을 위해 설치하지 않았어요. 잠시 뒤 다시 눌러 주세요."
+    )
+}
+fn net() -> &'static str {
+    crate::tr!("배포처에 연결하지 못했어요. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.")
+}
+fn slow() -> &'static str {
+    crate::tr!("받는 중에 응답이 끊겼어요. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.")
+}
+/// 취소 여부를 글로 알아보는 기준(한국어). 보여 주는 글은 cancelled()
+const CANCELLED: &str = "설치를 취소했어요."; // i18n-ok: Fail::from 이 비교하는 기준(번역은 cancelled())
+fn cancelled() -> &'static str {
+    crate::tr!("설치를 취소했어요.")
+}
 /// 설치 프로그램을 돌리는 단계 글. 이 단계부터는 끊으면 반쯤 설치된 채로 남아 취소하지 않는다
 pub fn installing() -> String {
     crate::tr!("설치하는 중이에요").to_string()
@@ -47,7 +58,9 @@ pub fn is_installing(step: &str) -> bool {
     step == KO || step == crate::i18n::english(KO)
 }
 
-const MANUAL: &str = "그래도 안 되면 '직접 설치하는 방법'을 따라 주세요.";
+fn manual() -> &'static str {
+    crate::tr!("그래도 안 되면 '직접 설치하는 방법'을 따라 주세요.")
+}
 
 /// 설치·로그인이 실패한 까닭. message 는 다음 할 일, detail 은 '자세히'에 접어 둘 원문.
 #[derive(Debug, Clone, PartialEq)]
@@ -62,7 +75,7 @@ impl From<&str> for Fail {
         Fail {
             message: m.into(),
             detail: None,
-            cancelled: m == CANCELLED,
+            cancelled: m == CANCELLED || m == crate::i18n::english(CANCELLED),
         }
     }
 }
@@ -111,21 +124,25 @@ pub fn parse_manifest(
     json: &[u8],
     platform: &str,
 ) -> Result<(String, String, Option<u64>), String> {
-    let v: serde_json::Value = serde_json::from_slice(json)
-        .map_err(|_| "배포처의 파일 목록을 읽지 못했어요. 잠시 뒤 다시 눌러 주세요.".to_string())?;
+    let v: serde_json::Value = serde_json::from_slice(json).map_err(|_| {
+        crate::tr!("배포처의 파일 목록을 읽지 못했어요. 잠시 뒤 다시 눌러 주세요.").to_string()
+    })?;
     let p = &v["platforms"][platform];
     let sum = p["checksum"]
         .as_str()
         .unwrap_or_default()
         .to_ascii_lowercase();
     if sum.len() != 64 || !sum.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(format!(
-            "이 컴퓨터 종류는 자동 설치를 할 수 없어요. {MANUAL}"
+        return Err(crate::tr!(
+            "이 컴퓨터 종류는 자동 설치를 할 수 없어요. {manual}",
+            manual = manual()
         ));
     }
     let bin = p["binary"].as_str().unwrap_or("claude").to_string();
     if bin != "claude" && bin != "claude.exe" {
-        return Err("배포처의 파일 목록이 올바르지 않아요. 잠시 뒤 다시 눌러 주세요.".into());
+        return Err(
+            crate::tr!("배포처의 파일 목록이 올바르지 않아요. 잠시 뒤 다시 눌러 주세요.").into(),
+        );
     }
     Ok((bin, sum, p["size"].as_u64()))
 }
@@ -155,7 +172,7 @@ fn get(
 ) -> Result<Vec<u8>, String> {
     let local = ALLOW_LOCAL && url.starts_with("http://127.0.0.1:");
     if !(url.starts_with("https://") || local) {
-        return Err("공식 배포처 주소가 아니에요.".into());
+        return Err(crate::tr!("공식 배포처 주소가 아니에요.").into());
     }
     let agent = ureq::AgentBuilder::new()
         .https_only(!local) // 넘김(리다이렉트)으로 http 에 가지 않게(보안 리뷰)
@@ -163,31 +180,36 @@ fn get(
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(STALL)
         .build();
-    let resp = agent.get(url).call().map_err(|_| NET.to_string())?;
+    let resp = agent.get(url).call().map_err(|_| net().to_string())?;
     let host = host_of(resp.get_url());
     if !(local || hosts.contains(&host)) {
-        return Err("공식 배포처가 아닌 곳으로 넘겨져서 받지 않았어요.".into());
+        return Err(crate::tr!("공식 배포처가 아닌 곳으로 넘겨져서 받지 않았어요.").into());
     }
     let total = resp
         .header("Content-Length")
         .and_then(|v| v.parse::<u64>().ok());
     if total.is_some_and(|t| t > limit) {
-        return Err("받을 파일이 예상보다 커서 멈췄어요. 잠시 뒤 다시 눌러 주세요.".into());
+        return Err(
+            crate::tr!("받을 파일이 예상보다 커서 멈췄어요. 잠시 뒤 다시 눌러 주세요.").into(),
+        );
     }
     let mut r = resp.into_reader();
     let mut out = Vec::with_capacity(total.unwrap_or(0).min(limit) as usize);
     let mut buf = vec![0u8; 64 * 1024];
     loop {
         if cancel.load(Ordering::Relaxed) {
-            return Err(CANCELLED.into());
+            return Err(cancelled().into());
         }
-        let n = r.read(&mut buf).map_err(|_| SLOW.to_string())?;
+        let n = r.read(&mut buf).map_err(|_| slow().to_string())?;
         if n == 0 {
             break;
         }
         out.extend_from_slice(&buf[..n]);
         if out.len() as u64 > limit {
-            return Err("받을 파일이 예상보다 커서 멈췄어요. 잠시 뒤 다시 눌러 주세요.".into());
+            return Err(crate::tr!(
+                "받을 파일이 예상보다 커서 멈췄어요. 잠시 뒤 다시 눌러 주세요."
+            )
+            .into());
         }
         progress(out.len() as u64, total);
     }
@@ -203,7 +225,8 @@ fn save_new(
     exec: bool,
 ) -> Result<PathBuf, String> {
     use std::io::Write;
-    std::fs::create_dir_all(dir).map_err(|e| format!("내려받을 폴더를 만들지 못했어요: {e}"))?;
+    std::fs::create_dir_all(dir)
+        .map_err(|e| crate::tr!("내려받을 폴더를 만들지 못했어요: {e}", e))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -224,10 +247,10 @@ fn save_new(
     let _ = exec;
     let mut f = opts
         .open(&path)
-        .map_err(|e| format!("받은 파일을 저장하지 못했어요: {e}"))?;
+        .map_err(|e| crate::tr!("받은 파일을 저장하지 못했어요: {e}", e))?;
     f.write_all(bytes).and_then(|_| f.sync_all()).map_err(|e| {
         let _ = std::fs::remove_file(&path);
-        format!("받은 파일을 저장하지 못했어요: {e}")
+        crate::tr!("받은 파일을 저장하지 못했어요: {e}", e)
     })?;
     Ok(path)
 }
@@ -262,10 +285,17 @@ fn fetch_claude(
     )?;
     let version = String::from_utf8_lossy(&raw).trim().to_string();
     if !version_ok(&version) {
-        return Err("배포처에서 올바른 버전을 받지 못했어요. 잠시 뒤 다시 눌러 주세요.".into());
+        return Err(crate::tr!(
+            "배포처에서 올바른 버전을 받지 못했어요. 잠시 뒤 다시 눌러 주세요."
+        )
+        .into());
     }
-    let platform = claude_platform()
-        .ok_or_else(|| format!("이 컴퓨터 종류는 아직 자동 설치를 지원하지 않아요. {MANUAL}"))?;
+    let platform = claude_platform().ok_or_else(|| {
+        crate::tr!(
+            "이 컴퓨터 종류는 아직 자동 설치를 지원하지 않아요. {manual}",
+            manual = manual()
+        )
+    })?;
     let manifest = get(
         &format!("{base}/{version}/manifest.json"),
         CLAUDE_HOSTS,
@@ -280,11 +310,11 @@ fn fetch_claude(
             let pct = got * 100 / t;
             if pct >= last + 5 || pct == 100 {
                 last = pct;
-                step(format!("받는 중이에요({pct}%)"));
+                step(crate::tr!("받는 중이에요({pct}%)", pct));
             }
         }
     };
-    step("받는 중이에요".into());
+    step(crate::tr!("받는 중이에요").into());
     let bytes = get(
         &format!("{base}/{version}/{platform}/{bin}"),
         CLAUDE_HOSTS,
@@ -292,9 +322,9 @@ fn fetch_claude(
         cancel,
         &mut report,
     )?;
-    step("받은 파일을 확인하는 중이에요".into());
+    step(crate::tr!("받은 파일을 확인하는 중이에요").into());
     if size.is_some_and(|s| s != bytes.len() as u64) || !checksum_ok(&bytes, &sum) {
-        return Err(BAD_FILE.into());
+        return Err(bad_file().into());
     }
     let ext = if bin.ends_with(".exe") { ".exe" } else { "" };
     save_new(
@@ -309,11 +339,17 @@ fn fetch_claude(
 fn setup_fail(f: SetupFail) -> Fail {
     let (message, detail) = match f {
         SetupFail::Timeout => (
-            format!("설치가 너무 오래 걸려 멈췄어요. 다시 눌러 주세요. {MANUAL}"),
+            crate::tr!(
+                "설치가 너무 오래 걸려 멈췄어요. 다시 눌러 주세요. {manual}",
+                manual = manual()
+            ),
             None,
         ),
         SetupFail::Start(d) | SetupFail::Exit(d) => (
-            format!("설치하지 못했어요. 다시 눌러 보고, {MANUAL}"),
+            crate::tr!(
+                "설치하지 못했어요. 다시 눌러 보고, {manual}",
+                manual = manual()
+            ),
             Some(d).filter(|d| !d.is_empty()),
         ),
     };
@@ -334,7 +370,7 @@ pub async fn install(
 ) -> Result<String, Fail> {
     let s = engine::service(id);
     if engine::executable(s.exe).is_some() {
-        return Ok(format!("{} 가 이미 설치돼 있어요.", s.name));
+        return Ok(crate::tr!("{name} 가 이미 설치돼 있어요.", name = s.name));
     }
     let dir = data.join("downloads");
     sweep(
@@ -350,10 +386,12 @@ pub async fn install(
             let (d, c, st) = (dir.clone(), cancel.clone(), step.clone());
             let bin = tokio::task::spawn_blocking(move || fetch_claude(CLAUDE_DIST, &d, &c, &*st))
                 .await
-                .map_err(|_| Fail::from("설치를 시작하지 못했어요. 다시 눌러 주세요."))??;
+                .map_err(|_| {
+                    Fail::from(crate::tr!("설치를 시작하지 못했어요. 다시 눌러 주세요."))
+                })??;
             if cancel.load(Ordering::Relaxed) {
                 let _ = std::fs::remove_file(&bin);
-                return Err(CANCELLED.into());
+                return Err(cancelled().into());
             }
             step(installing());
             let r = engine::run_setup(&bin, &["install".as_ref()], &[], &dir, LIMIT).await;
@@ -361,18 +399,21 @@ pub async fn install(
             r.map_err(setup_fail)?;
         }
         ServiceId::Codex => {
-            step("설치 프로그램을 받는 중이에요".into());
+            step(crate::tr!("설치 프로그램을 받는 중이에요").into());
             let c = cancel.clone();
             let script = tokio::task::spawn_blocking(move || {
                 get(CODEX_SCRIPT, CODEX_HOSTS, 1 << 20, &c, &mut |_, _| {})
             })
             .await
-            .map_err(|_| Fail::from("설치를 시작하지 못했어요. 다시 눌러 주세요."))??;
+            .map_err(|_| Fail::from(crate::tr!("설치를 시작하지 못했어요. 다시 눌러 주세요.")))??;
             if !cfg!(windows) && !script.starts_with(b"#!") {
-                return Err("공식 설치 프로그램을 받지 못했어요. 잠시 뒤 다시 눌러 주세요.".into());
+                return Err(crate::tr!(
+                    "공식 설치 프로그램을 받지 못했어요. 잠시 뒤 다시 눌러 주세요."
+                )
+                .into());
             }
             if cancel.load(Ordering::Relaxed) {
-                return Err(CANCELLED.into());
+                return Err(cancelled().into());
             }
             let ext = if cfg!(windows) { ".ps1" } else { ".sh" };
             let path = save_new(&dir, "codex-install", ext, &script, false)?;
@@ -410,13 +451,13 @@ pub async fn install(
         }
     }
     if engine::executable(s.exe).is_none() {
-        return Err(format!(
-            "설치는 끝났지만 {} 를 찾지 못했어요. Calcifer 를 다시 열어 주세요.",
-            s.name
+        return Err(crate::tr!(
+            "설치는 끝났지만 {name} 를 찾지 못했어요. Calcifer 를 다시 열어 주세요.",
+            name = s.name
         )
         .into());
     }
-    Ok(format!("{} 설치를 마쳤어요.", s.name))
+    Ok(crate::tr!("{name} 설치를 마쳤어요.", name = s.name))
 }
 
 /// 로그인 중에 화면이 보내는 것
@@ -524,13 +565,13 @@ pub async fn login(
         ok
     };
     let Some(exe) = engine::executable(s.exe) else {
-        return done(false, false, "먼저 설치해 주세요.", None);
+        return done(false, false, crate::tr!("먼저 설치해 주세요."), None);
     };
     let Ok(mut child) = engine::spawn_piped(&exe, login_args(id)) else {
         return done(
             false,
             false,
-            "로그인을 시작하지 못했어요. 다시 눌러 주세요.",
+            crate::tr!("로그인을 시작하지 못했어요. 다시 눌러 주세요."),
             None,
         );
     };
@@ -610,22 +651,22 @@ pub async fn login(
                 }
                 LoginCtl::Cancel => {
                     let _ = child.kill().await;
-                    return done(false, true, "로그인을 취소했어요.", None);
+                    return done(false, true, crate::tr!("로그인을 취소했어요."), None);
                 }
             },
             // 3) 끝남: 남은 출력보다 먼저 잡혀도 결과는 같다(빠지는 것은 주소·질문 알림뿐)
             st = child.wait() => {
                 let ok = st.is_ok_and(|s| s.success());
                 if ok {
-                    return done(true, false, "로그인했어요. 이제 보내면 돼요.", None);
+                    return done(true, false, crate::tr!("로그인했어요. 이제 보내면 돼요."), None);
                 }
                 let detail = Some(engine::last_line(&tail)).filter(|d| !d.is_empty() && !d.contains("https://"));
-                return done(false, false, "로그인하지 못했어요. 계정이 없으면 로그인 창에서 만들 수 있어요. 계속 안 되면 '직접 로그인하는 방법'을 봐 주세요.", detail);
+                return done(false, false, crate::tr!("로그인하지 못했어요. 계정이 없으면 로그인 창에서 만들 수 있어요. 계속 안 되면 '직접 로그인하는 방법'을 봐 주세요."), detail);
             }
             // 4) 시간 초과
             _ = &mut deadline => {
                 let _ = child.kill().await;
-                return done(false, false, "로그인이 너무 오래 걸려 멈췄어요. 다시 눌러 주세요.", None);
+                return done(false, false, crate::tr!("로그인이 너무 오래 걸려 멈췄어요. 다시 눌러 주세요."), None);
             }
         }
     }

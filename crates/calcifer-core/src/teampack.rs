@@ -88,8 +88,8 @@ pub fn make(
     part.push(".part");
     let part = PathBuf::from(part);
     let run = || -> Result<usize, String> {
-        let file =
-            fs::File::create(&part).map_err(|e| format!("zip 파일을 만들지 못했어요: {e}"))?;
+        let file = fs::File::create(&part)
+            .map_err(|e| crate::tr!("zip 파일을 만들지 못했어요: {e}", e = e))?;
         let mut zip = zip::ZipWriter::new(file);
         let opt = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         let mut put = |name: &str, bytes: &[u8]| -> Result<(), String> {
@@ -124,13 +124,13 @@ pub fn make(
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .filter(|n| skill_name_ok(n))
-                .ok_or("스킬 폴더 이름에 쓸 수 없는 글자가 있어요.")?;
+                .ok_or(crate::tr!("스킬 폴더 이름에 쓸 수 없는 글자가 있어요."))?;
             if !dir.join("SKILL.md").is_file() {
-                return Err(format!("'{name}' 에 SKILL.md 가 없어요."));
+                return Err(crate::tr!("'{name}' 에 SKILL.md 가 없어요.", name));
             }
             for rel in skill_files(dir)? {
                 let bytes = fs::read(dir.join(&rel))
-                    .map_err(|e| format!("'{name}' 파일을 읽지 못했어요: {e}"))?;
+                    .map_err(|e| crate::tr!("'{name}' 파일을 읽지 못했어요: {e}", name, e = e))?;
                 put(&format!("skills/{name}/{rel}"), &bytes)?;
             }
             count += 1;
@@ -141,7 +141,7 @@ pub fn make(
     match run() {
         Ok(n) => fs::rename(&part, target).map(|_| n).map_err(|e| {
             let _ = fs::remove_file(&part);
-            format!("zip 파일을 저장하지 못했어요: {e}")
+            crate::tr!("zip 파일을 저장하지 못했어요: {e}", e = e)
         }),
         Err(e) => {
             let _ = fs::remove_file(&part);
@@ -155,8 +155,8 @@ fn skill_files(dir: &Path) -> Result<Vec<String>, String> {
     let mut out = vec![];
     let mut stack = vec![PathBuf::new()];
     while let Some(rel) = stack.pop() {
-        let rd =
-            fs::read_dir(dir.join(&rel)).map_err(|e| format!("스킬 폴더를 읽지 못했어요: {e}"))?;
+        let rd = fs::read_dir(dir.join(&rel))
+            .map_err(|e| crate::tr!("스킬 폴더를 읽지 못했어요: {e}", e = e))?;
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().to_string();
             if n.starts_with('.') {
@@ -178,8 +178,9 @@ fn skill_files(dir: &Path) -> Result<Vec<String>, String> {
             }
         }
         if out.len() > MAX_SKILL_FILES {
-            return Err(format!(
-                "스킬 하나에 파일이 {MAX_SKILL_FILES}개보다 많아요."
+            return Err(crate::tr!(
+                "스킬 하나에 파일이 {MAX_SKILL_FILES}개보다 많아요.",
+                MAX_SKILL_FILES
             ));
         }
     }
@@ -197,42 +198,44 @@ fn skill_name_ok(n: &str) -> bool {
 
 /// 받기: 꾸러미를 읽어 미리 보기로. 이상한 꾸러미는 거절한다.
 pub fn read(zip_path: &Path) -> Result<Pack, String> {
-    let bad = |m: &str| format!("이 꾸러미는 열 수 없어요: {m}");
+    let bad = |m: &str| crate::tr!("이 꾸러미는 열 수 없어요: {m}", m);
     let file = fs::File::open(zip_path).map_err(|e| bad(&e.to_string()))?;
-    let mut zip = zip::ZipArchive::new(file).map_err(|_| bad("zip 파일이 아니에요"))?;
+    let mut zip = zip::ZipArchive::new(file).map_err(|_| bad(crate::tr!("zip 파일이 아니에요")))?;
     if zip.len() > MAX_ENTRIES {
-        return Err(bad("항목이 너무 많아요"));
+        return Err(bad(crate::tr!("항목이 너무 많아요")));
     }
     let mut pack = Pack::default();
     let mut total = 0u64;
     let mut marked = false;
     let mut skills: std::collections::BTreeMap<String, Vec<(String, Vec<u8>)>> = Default::default();
     for i in 0..zip.len() {
-        let mut f = zip.by_index(i).map_err(|_| bad("항목을 읽지 못했어요"))?;
+        let mut f = zip
+            .by_index(i)
+            .map_err(|_| bad(crate::tr!("항목을 읽지 못했어요")))?;
         if f.is_dir() {
             continue;
         }
         if f.is_symlink() {
-            return Err(bad("링크가 들어 있어요"));
+            return Err(bad(crate::tr!("링크가 들어 있어요")));
         }
         let name = f.name().map(|n| n.to_string()).unwrap_or_default();
         let Some(path) = f.enclosed_name() else {
-            return Err(bad("폴더 밖을 가리키는 이름이 있어요"));
+            return Err(bad(crate::tr!("폴더 밖을 가리키는 이름이 있어요")));
         };
         if f.size() > MAX_FILE {
-            return Err(bad("너무 큰 파일이 있어요"));
+            return Err(bad(crate::tr!("너무 큰 파일이 있어요")));
         }
         total += f.size();
         if total > MAX_TOTAL {
-            return Err(bad("꾸러미가 너무 커요"));
+            return Err(bad(crate::tr!("꾸러미가 너무 커요")));
         }
         let mut bytes = vec![];
         f.by_ref()
             .take(MAX_FILE + 1)
             .read_to_end(&mut bytes)
-            .map_err(|_| bad("항목을 읽지 못했어요"))?;
+            .map_err(|_| bad(crate::tr!("항목을 읽지 못했어요")))?;
         if bytes.len() as u64 > MAX_FILE {
-            return Err(bad("너무 큰 파일이 있어요"));
+            return Err(bad(crate::tr!("너무 큰 파일이 있어요")));
         }
         let parts: Vec<String> = path
             .components()
@@ -241,7 +244,7 @@ pub fn read(zip_path: &Path) -> Result<Pack, String> {
                 _ => Err(()),
             })
             .collect::<Result<_, _>>()
-            .map_err(|_| bad("이상한 이름이 있어요"))?;
+            .map_err(|_| bad(crate::tr!("이상한 이름이 있어요")))?;
         match parts
             .iter()
             .map(String::as_str)
@@ -249,22 +252,23 @@ pub fn read(zip_path: &Path) -> Result<Pack, String> {
             .as_slice()
         {
             [n] if *n == MARK => {
-                let m: Mark =
-                    serde_json::from_slice(&bytes).map_err(|_| bad("꾸러미 표시가 깨졌어요"))?;
+                let m: Mark = serde_json::from_slice(&bytes)
+                    .map_err(|_| bad(crate::tr!("꾸러미 표시가 깨졌어요")))?;
                 if m.kind != KIND || m.version != 1 {
-                    return Err(bad("Calcifer 꾸러미가 아니거나 새 판이에요"));
+                    return Err(bad(crate::tr!("Calcifer 꾸러미가 아니거나 새 판이에요")));
                 }
                 marked = true;
             }
             ["guide.json"] => {
-                let g: SharedGuide =
-                    serde_json::from_slice(&bytes).map_err(|_| bad("지침이 깨졌어요"))?;
+                let g: SharedGuide = serde_json::from_slice(&bytes)
+                    .map_err(|_| bad(crate::tr!("지침이 깨졌어요")))?;
                 pack.guide = Some(g).filter(|g| !g.is_empty());
             }
             ["links.json"] => {
-                let text = String::from_utf8(bytes).map_err(|_| bad("연결 설정이 깨졌어요"))?;
-                let v: serde_json::Value =
-                    serde_json::from_str(&text).map_err(|_| bad("연결 설정이 깨졌어요"))?;
+                let text = String::from_utf8(bytes)
+                    .map_err(|_| bad(crate::tr!("연결 설정이 깨졌어요")))?;
+                let v: serde_json::Value = serde_json::from_str(&text)
+                    .map_err(|_| bad(crate::tr!("연결 설정이 깨졌어요")))?;
                 pack.link_names = v["mcpServers"]
                     .as_object()
                     .map(|o| o.keys().cloned().collect())
@@ -273,18 +277,18 @@ pub fn read(zip_path: &Path) -> Result<Pack, String> {
             }
             ["skills", skill, rest @ ..] if !rest.is_empty() && skill_name_ok(skill) => {
                 if rest.iter().any(|r| r.starts_with('.')) {
-                    return Err(bad("숨김 파일이 있어요"));
+                    return Err(bad(crate::tr!("숨김 파일이 있어요")));
                 }
                 skills
                     .entry(skill.to_string())
                     .or_default()
                     .push((rest.join("/"), bytes));
             }
-            _ => return Err(bad(&format!("모르는 항목 '{name}'"))),
+            _ => return Err(bad(&crate::tr!("모르는 항목 '{name}'", name))),
         }
     }
     if !marked {
-        return Err(bad("Calcifer 꾸러미 표시가 없어요"));
+        return Err(bad(crate::tr!("Calcifer 꾸러미 표시가 없어요")));
     }
     for (name, data) in skills {
         let Some(body) = data
@@ -292,7 +296,7 @@ pub fn read(zip_path: &Path) -> Result<Pack, String> {
             .find(|(r, _)| r == "SKILL.md")
             .map(|(_, b)| String::from_utf8_lossy(b).to_string())
         else {
-            return Err(bad(&format!("'{name}' 스킬에 SKILL.md 가 없어요")));
+            return Err(bad(&crate::tr!("'{name}' 스킬에 SKILL.md 가 없어요", name)));
         };
         let description = crate::extensions::front(&body)
             .ok()
@@ -315,14 +319,19 @@ pub fn add_skill(root: &Path, skill: &PackSkill) -> Result<bool, String> {
     if root.join(&skill.name).exists() {
         return Ok(false);
     }
-    fs::create_dir_all(root).map_err(|e| format!("스킬 폴더를 만들지 못했어요: {e}"))?;
+    fs::create_dir_all(root).map_err(|e| crate::tr!("스킬 폴더를 만들지 못했어요: {e}", e = e))?;
     for (rel, bytes) in &skill.data {
         let mut dirs: Vec<std::ffi::OsString> = vec![skill.name.clone().into()];
         let parts: Vec<&str> = rel.split('/').collect();
-        let (file, sub) = parts.split_last().ok_or("이름이 비었어요")?;
+        let (file, sub) = parts.split_last().ok_or(crate::tr!("이름이 비었어요"))?;
         dirs.extend(sub.iter().map(std::ffi::OsString::from));
-        crate::office::put_file(root, &dirs, std::ffi::OsStr::new(file), bytes)
-            .map_err(|e| format!("'{}' 스킬을 쓰지 못했어요: {e}", skill.name))?;
+        crate::office::put_file(root, &dirs, std::ffi::OsStr::new(file), bytes).map_err(|e| {
+            crate::tr!(
+                "'{name}' 스킬을 쓰지 못했어요: {e}",
+                name = skill.name,
+                e = e
+            )
+        })?;
     }
     Ok(true)
 }

@@ -194,9 +194,9 @@ pub fn peek(path: &Path, root: &Path) -> Option<Peek> {
             .all(|c| matches!(c, std::path::Component::Normal(_)))
     });
     if under && std::fs::symlink_metadata(path).is_err() {
-        return Some(other(
-            "파일을 찾지 못했어요. 지워졌거나 이름이 바뀌었을 수 있어요.",
-        ));
+        return Some(other(crate::tr!(
+            "파일을 찾지 못했어요. 지워졌거나 이름이 바뀌었을 수 있어요."
+        )));
     }
     if !inside(path, &[root.to_path_buf()]) {
         return None;
@@ -209,16 +209,16 @@ pub fn peek(path: &Path, root: &Path) -> Option<Peek> {
         .components()
         .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
     {
-        return Some(other("숨김 파일은 여기서 보여 주지 않아요."));
+        return Some(other(crate::tr!("숨김 파일은 여기서 보여 주지 않아요.")));
     }
     if crate::share::secret(&rel_s) {
-        return Some(other(
-            "비밀값이 들었을 수 있는 파일이라 여기서 보여 주지 않아요. 꼭 봐야 하면 '앱에서 열기'를 눌러 주세요.",
-        ));
+        return Some(other(crate::tr!(
+            "비밀값이 들었을 수 있는 파일이라 여기서 보여 주지 않아요. 꼭 봐야 하면 '앱에서 열기'를 눌러 주세요."
+        )));
     }
     let meta = std::fs::metadata(&real).ok()?;
     if !meta.is_file() {
-        return Some(other("파일이 아니에요."));
+        return Some(other(crate::tr!("파일이 아니에요.")));
     }
     let e = ext(&real);
     if PAGE.contains(&e.as_str()) {
@@ -227,18 +227,22 @@ pub fn peek(path: &Path, root: &Path) -> Option<Peek> {
     if is_image(&real) {
         return Some(match data_url(&real, &[base]) {
             Some(url) => Peek::Image { url },
-            None => other("사진이 커서(8MB 넘음) 여기서 보여 주지 않아요."),
+            None => other(crate::tr!("사진이 커서(8MB 넘음) 여기서 보여 주지 않아요.")),
         });
     }
     if matches!(e.as_str(), "docx" | "xlsx" | "pptx") {
         return Some(match crate::office::extract(&real) {
             Some(text) => Peek::Office { text },
-            None => other("이 문서에서 글을 읽지 못했어요."),
+            None => other(crate::tr!("이 문서에서 글을 읽지 못했어요.")),
         });
     }
     let (text, cut) = match read_text(&real, meta.len()) {
         Some(t) => t,
-        None => return Some(other("글로 된 파일이 아니라 여기서 보여 주지 않아요.")),
+        None => {
+            return Some(other(crate::tr!(
+                "글로 된 파일이 아니라 여기서 보여 주지 않아요."
+            )));
+        }
     };
     Some(match e.as_str() {
         "csv" | "tsv" => {
@@ -512,6 +516,7 @@ mod tests {
 
 #[cfg(all(test, unix))]
 mod open_tests {
+    // i18n-ok-begin: 시험
     use super::runnable;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
@@ -538,4 +543,5 @@ mod open_tests {
         assert!(!runnable(&dir), "보통 폴더는 묻지 않는다");
         std::fs::remove_dir_all(&dir).unwrap();
     }
+    // i18n-ok-end
 }

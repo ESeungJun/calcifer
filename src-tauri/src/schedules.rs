@@ -79,7 +79,7 @@ fn yes() -> bool {
 #[tauri::command]
 pub fn schedule_save(core: State<Core>, input: JobInput) -> Result<Vec<JobView>, String> {
     if core.store.lock().unwrap().get(&input.chat).is_none() {
-        return Err("대화를 찾지 못했어요.".into());
+        return Err(calcifer_core::tr!("대화를 찾지 못했어요.").into());
     }
     let _held = lock();
     let mut book = Book::open(&core.base);
@@ -161,12 +161,12 @@ async fn tick(app: &AppHandle) {
                 _ => ServiceId::Claude,
             };
             let model = get("model").filter(|m| !m.is_empty());
-            let label = model.clone().unwrap_or_else(|| "기본 모델".into());
+            let label = model.clone().unwrap_or_else(|| "기본 모델".into()); // i18n-ok: 화면이 비교하는 모델 이름
             (
                 service,
                 model,
                 label,
-                get("effort").unwrap_or_else(|| "자동".into()),
+                get("effort").unwrap_or_else(|| "자동".into()), // i18n-ok: 화면이 비교하는 값
             )
         };
         if core.store.lock().unwrap().get(&j.chat).is_none() {
@@ -182,7 +182,7 @@ async fn tick(app: &AppHandle) {
             effort,
         );
         if let Err(e) = crate::commands::send_with(&core, &memory, input).await {
-            eprintln!("예약 요청을 보내지 못했어요({}): {e}", j.when());
+            eprintln!("예약 요청을 보내지 못했어요({}): {e}", j.when()); // i18n-ok: 로그
         }
     }
 }

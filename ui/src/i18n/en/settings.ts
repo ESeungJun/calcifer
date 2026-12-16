@@ -271,6 +271,10 @@ export default {
   "{h}시간 {m}분": "{h}h {m}m",
   "{m}분": "{m}m",
   "방금 받음": "Updated just now",
+  "5시간": "5-hour",
+  "주간": "Weekly",
+  "주간 (Opus)": "Weekly (Opus)",
+  "주간 (Sonnet)": "Weekly (Sonnet)",
   "{n}분 전에 받음": ["Updated {n} minute ago", "Updated {n} minutes ago"],
   "{n}시간 전에 받음": ["Updated {n} hour ago", "Updated {n} hours ago"],
 } satisfies Dict;

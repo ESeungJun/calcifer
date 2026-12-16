@@ -26,7 +26,7 @@ pub const MAX_COPIES: usize = 3;
 pub const MAX_PARTS: usize = 4;
 
 /// 앱이 쓰는 사본 자리: 홈 아래 눈에 보이는 폴더(사용자가 Finder 로 열어 볼 수 있게)
-pub const WORK_DIR_NAME: &str = "Calcifer 작업 공간";
+pub const WORK_DIR_NAME: &str = "Calcifer 작업 공간"; // i18n-ok: 폴더 이름(나중에 이름으로 다시 찾음)
 
 pub fn default_work_root() -> Option<PathBuf> {
     std::env::home_dir().map(|h| h.join(WORK_DIR_NAME))
@@ -73,7 +73,7 @@ pub struct Applied {
 }
 
 fn io(e: impl std::fmt::Display) -> String {
-    format!("작업 공간을 다루지 못했어요. ({e})")
+    crate::tr!("작업 공간을 다루지 못했어요. ({e})", e = e)
 }
 
 /// 상대 경로를 폴더 이름들과 파일 이름으로. '..'·빈 칸·절대 경로는 거절
@@ -133,7 +133,7 @@ impl Workspace {
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Workspace, String> {
         if !origin.is_dir() {
-            return Err("폴더를 찾지 못했어요.".into());
+            return Err(crate::tr!("폴더를 찾지 못했어요.").into());
         }
         // 사본 자리가 원래 폴더 안이면 사본을 뜨는 동안 사본까지 다시 담긴다
         let o = fs::canonicalize(origin).map_err(io)?;
@@ -146,7 +146,10 @@ impl Workspace {
             })
             .unwrap_or_else(|| work_root.to_path_buf());
         if w.starts_with(&o) {
-            return Err("이 폴더 안에 작업 공간 자리가 있어서 따로 된 작업 공간을 만들 수 없어요. 하위 폴더에서 해 주세요.".into());
+            return Err(crate::tr!(
+                "이 폴더 안에 작업 공간 자리가 있어서 따로 된 작업 공간을 만들 수 없어요. 하위 폴더에서 해 주세요."
+            )
+            .into());
         }
         let id = uuid::Uuid::new_v4().simple().to_string();
         let root = base.join(DIR).join(&id);
@@ -154,7 +157,7 @@ impl Workspace {
         let name = origin
             .file_name()
             .map(|n| n.to_os_string())
-            .unwrap_or_else(|| OsString::from("사본"));
+            .unwrap_or_else(|| OsString::from("사본")); // i18n-ok: 폴더 이름
         let ws = Workspace {
             work: work_root.join(&id[..8]).join(name),
             id,
@@ -164,7 +167,7 @@ impl Workspace {
         let made = (|| -> Result<(), String> {
             let snap = snapshot::take(origin, &ws.root, cancelled).map_err(|e| match e {
                 snapshot::SnapError::TooBig(why) => {
-                    format!("{why}. 너무 커서 따로 된 작업 공간을 만들 수 없어요.")
+                    crate::tr!("{why}. 너무 커서 따로 된 작업 공간을 만들 수 없어요.", why)
                 }
                 other => other.to_string(),
             })?;
@@ -246,7 +249,7 @@ impl Workspace {
     /// 덮어쓰거나 지울 원래 파일은 먼저 `kept/<시각>/` 에 복사해 둔다
     pub fn apply(&self, mine: &HashSet<String>) -> Result<Applied, String> {
         if !self.origin.is_dir() {
-            return Err("원래 폴더를 찾지 못했어요. 옮기거나 지웠을 수 있어요.".into());
+            return Err(crate::tr!("원래 폴더를 찾지 못했어요. 옮기거나 지웠을 수 있어요.").into());
         }
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -287,8 +290,9 @@ impl Workspace {
                         done.skipped += 1;
                         continue;
                     };
-                    crate::office::put_file(&self.origin, &dirs, &name, &bytes)
-                        .map_err(|e| format!("'{}' 을(를) 넣지 못했어요. ({e})", f.path))?;
+                    crate::office::put_file(&self.origin, &dirs, &name, &bytes).map_err(|e| {
+                        crate::tr!("'{path}' 을(를) 넣지 못했어요. ({e})", path = f.path, e = e)
+                    })?;
                     done.written += 1;
                 }
                 Kind::Removed => {
@@ -305,7 +309,7 @@ impl Workspace {
     /// 작업 공간을 지운다(사본·보관 파일 모두). 사본은 `<work_root>/<id 앞 8자>/` 째 지운다
     pub fn discard(&self) -> Result<(), String> {
         if self.root.parent().and_then(Path::file_name) != Some(std::ffi::OsStr::new(DIR)) {
-            return Err("작업 공간 자리가 이상해 지우지 않았어요.".into());
+            return Err(crate::tr!("작업 공간 자리가 이상해 지우지 않았어요.").into());
         }
         if let Some(slot) = self.work.parent() {
             // 만든 자리(id 앞 8자)가 맞을 때만, 링크면 링크만 지운다

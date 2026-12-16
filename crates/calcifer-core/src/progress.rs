@@ -2,6 +2,7 @@
 //! '다음에 할 만한 것' 제안. 할 일은 앱 데이터 폴더 `progress.json` 에 폴더 경로별로 둔다
 //! (사용자 프로젝트 폴더에 파일을 만들지 않는다). 제안은 AI 를 따로 부르지 않고 답 글에서 뽑는다.
 
+use crate::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -33,10 +34,13 @@ pub struct Item {
 fn clean(text: &str) -> Result<String, String> {
     let t = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if t.is_empty() {
-        return Err("할 일을 적어 주세요.".into());
+        return Err(tr!("할 일을 적어 주세요.").into());
     }
     if t.chars().count() > TEXT_CHARS {
-        return Err(format!("할 일은 {TEXT_CHARS}자까지 적을 수 있어요."));
+        return Err(tr!(
+            "할 일은 {TEXT_CHARS}자까지 적을 수 있어요.",
+            TEXT_CHARS
+        ));
     }
     Ok(t)
 }
@@ -59,7 +63,7 @@ impl Board {
     fn save(&self) -> Result<(), String> {
         let text = serde_json::to_string_pretty(&self.folders).map_err(|e| e.to_string())?;
         crate::store::write_atomic(&self.path, &text, true)
-            .map_err(|_| "할 일을 저장하지 못했어요. 다시 해 주세요.".to_string())
+            .map_err(|_| tr!("할 일을 저장하지 못했어요. 다시 해 주세요.").to_string())
     }
 
     pub fn items(&self, folder: &str) -> &[Item] {
@@ -77,8 +81,9 @@ impl Board {
             return Ok(());
         }
         if list.len() >= MAX_ITEMS {
-            return Err(format!(
-                "할 일은 {MAX_ITEMS}개까지 둘 수 있어요. 끝난 것을 지워 주세요."
+            return Err(tr!(
+                "할 일은 {MAX_ITEMS}개까지 둘 수 있어요. 끝난 것을 지워 주세요.",
+                MAX_ITEMS
             ));
         }
         list.push(Item {
@@ -95,7 +100,7 @@ impl Board {
             .folders
             .get_mut(folder)
             .and_then(|l| l.iter_mut().find(|i| i.id == id))
-            .ok_or("그 할 일을 찾지 못했어요.")?;
+            .ok_or(tr!("그 할 일을 찾지 못했어요."))?;
         item.state = state;
         self.save()
     }
@@ -140,10 +145,12 @@ fn next_heading(line: &str) -> bool {
     if t.is_empty() || t.chars().count() > 30 {
         return false;
     }
+    // i18n-ok-begin: AI 답에서 찾는 제목
     t.starts_with("다음")
         || t.starts_with("next step")
         || t.starts_with("앞으로 할")
         || t.starts_with("이어서 할")
+    // i18n-ok-end
 }
 
 /// 목록 줄이면 그 글: "- 글", "* 글", "1. 글", "1) 글", "- [ ] 글"

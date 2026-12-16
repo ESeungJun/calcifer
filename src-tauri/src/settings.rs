@@ -18,7 +18,7 @@ fn policy_links() -> Result<(), String> {
     if calcifer_core::policy::current().links_ok() {
         Ok(())
     } else {
-        Err("관리자 정책으로 도구 연결을 쓸 수 없어요.".into())
+        Err(calcifer_core::tr!("관리자 정책으로 도구 연결을 쓸 수 없어요.").into())
     }
 }
 
@@ -58,7 +58,7 @@ fn conv_folder(core: &Core, id: &str) -> Result<String, String> {
         .unwrap()
         .get(id)
         .map(|s| s.folder.clone())
-        .ok_or_else(|| "대화를 찾지 못했어요.".into())
+        .ok_or_else(|| calcifer_core::tr!("대화를 찾지 못했어요.").into())
 }
 
 /// 그 대화 폴더의 설정. 새 요청부터 쓴다.
@@ -113,13 +113,16 @@ pub fn memory_get(memory: State<Memory>) -> MemoryView {
 
 fn why_text(why: Option<&Why>) -> String {
     match why {
-        Some(Why::Empty) => "기억할 글을 적어 주세요.".into(),
-        Some(Why::Risky) => "개인정보나 비밀값처럼 보여서 기억하지 않았어요.".into(),
-        Some(Why::Exists) => "이미 기억하고 있어요.".into(),
-        Some(Why::Full) => {
-            "더 기억할 자리가 없어요. 쓰지 않는 기억을 지운 뒤 다시 더해 주세요.".into()
+        Some(Why::Empty) => calcifer_core::tr!("기억할 글을 적어 주세요.").into(),
+        Some(Why::Risky) => {
+            calcifer_core::tr!("개인정보나 비밀값처럼 보여서 기억하지 않았어요.").into()
         }
-        _ => "기억을 저장하지 못했어요. 잠시 뒤 다시 해 주세요.".into(),
+        Some(Why::Exists) => calcifer_core::tr!("이미 기억하고 있어요.").into(),
+        Some(Why::Full) => calcifer_core::tr!(
+            "더 기억할 자리가 없어요. 쓰지 않는 기억을 지운 뒤 다시 더해 주세요."
+        )
+        .into(),
+        _ => calcifer_core::tr!("기억을 저장하지 못했어요. 잠시 뒤 다시 해 주세요.").into(),
     }
 }
 
@@ -185,7 +188,8 @@ pub async fn usage_refresh(
 ) -> Result<Vec<usage::Limits>, String> {
     // 열쇠 파일(connections.json)이 있는 기록 폴더 말고 빈 폴더에서 띄운다(보안 리뷰)
     let place = core.base.join("probe");
-    std::fs::create_dir_all(&place).map_err(|e| format!("폴더를 만들지 못했어요: {e}"))?;
+    std::fs::create_dir_all(&place)
+        .map_err(|e| calcifer_core::tr!("폴더를 만들지 못했어요: {e}", e = e))?;
     let windows = calcifer_core::engine::probe_limits(service, &place).await?;
     usage::save_limits(&core.base, service, &windows);
     Ok(usage::limits(&core.base))
@@ -224,14 +228,14 @@ pub fn link_add(core: State<Core>, text: String) -> Result<Vec<String>, String> 
     let mut book = links_book(&core);
     let found = connections::parse(&text, &book.names())?;
     if found.is_empty() {
-        return Err("연결 설정을 찾지 못했어요. 서비스 안내의 설정 JSON 이나 명령 줄을 그대로 붙여 넣어 주세요.".into());
+        return Err(calcifer_core::tr!("연결 설정을 찾지 못했어요. 서비스 안내의 설정 JSON 이나 명령 줄을 그대로 붙여 넣어 주세요.").into());
     }
     let names: Vec<String> = found.iter().map(|c| c.name.clone()).collect();
     for c in found {
         book.put(c);
     }
     if !book.save() {
-        return Err("연결을 저장하지 못했어요.".into());
+        return Err(calcifer_core::tr!("연결을 저장하지 못했어요.").into());
     }
     Ok(names)
 }
@@ -249,7 +253,7 @@ pub fn link_import(core: State<Core>) -> Result<Vec<String>, String> {
         book.put(c);
     }
     if !names.is_empty() && !book.save() {
-        return Err("연결을 저장하지 못했어요.".into());
+        return Err(calcifer_core::tr!("연결을 저장하지 못했어요.").into());
     }
     Ok(names)
 }
@@ -261,7 +265,7 @@ pub fn link_remove(core: State<Core>, name: String) -> Result<(), String> {
     if book.save() {
         Ok(())
     } else {
-        Err("연결을 저장하지 못했어요.".into())
+        Err(calcifer_core::tr!("연결을 저장하지 못했어요.").into())
     }
 }
 
@@ -276,7 +280,7 @@ pub fn link_mode(
     if links_book(&core).set_mode(&name, &tool, &mode) {
         Ok(())
     } else {
-        Err("도구 쓰는 방식을 저장하지 못했어요.".into())
+        Err(calcifer_core::tr!("도구 쓰는 방식을 저장하지 못했어요.").into())
     }
 }
 
@@ -284,12 +288,12 @@ pub fn link_mode(
 pub fn link_enable(core: State<Core>, name: String, on: bool) -> Result<(), String> {
     let mut book = links_book(&core);
     if !book.set_enabled(&name, on) {
-        return Err("연결을 찾지 못했어요.".into());
+        return Err(calcifer_core::tr!("연결을 찾지 못했어요.").into());
     }
     if book.save() {
         Ok(())
     } else {
-        Err("연결을 저장하지 못했어요.".into())
+        Err(calcifer_core::tr!("연결을 저장하지 못했어요.").into())
     }
 }
 
@@ -304,16 +308,16 @@ pub fn link_fill(
 ) -> Result<(), String> {
     let mut book = links_book(&core);
     let Some(mut conn) = book.get(&name).cloned() else {
-        return Err("연결을 찾지 못했어요.".into());
+        return Err(calcifer_core::tr!("연결을 찾지 못했어요.").into());
     };
     if !conn.fill(&place, &key, value.trim()) {
-        return Err("채울 칸을 찾지 못했어요.".into());
+        return Err(calcifer_core::tr!("채울 칸을 찾지 못했어요.").into());
     }
     book.put(conn);
     if book.save() {
         Ok(())
     } else {
-        Err("연결을 저장하지 못했어요.".into())
+        Err(calcifer_core::tr!("연결을 저장하지 못했어요.").into())
     }
 }
 
@@ -332,12 +336,12 @@ pub async fn link_login(
     // 관리자 정책(이슈 232): 연결을 막았거나 쓰지 못하게 한 AI 도구면 로그인도 하지 않는다
     policy_links()?;
     if !calcifer_core::policy::current().allows(service) {
-        return Err("관리자 정책으로 쓸 수 없는 AI 도구예요.".into());
+        return Err(calcifer_core::tr!("관리자 정책으로 쓸 수 없는 AI 도구예요.").into());
     }
     let conn = links_book(&core)
         .get(&name)
         .cloned()
-        .ok_or("연결을 찾지 못했어요.")?;
+        .ok_or(calcifer_core::tr!("연결을 찾지 못했어요."))?;
     let cwd = core.base.join("mcp-login");
     let stop = stop.0.clone();
     calcifer_core::mcplogin::login(service, &conn, &cwd, &stop).await
@@ -360,7 +364,7 @@ pub async fn link_probe(
     let mut conn = links_book(&core)
         .get(&name)
         .cloned()
-        .ok_or("연결을 찾지 못했어요.")?;
+        .ok_or(calcifer_core::tr!("연결을 찾지 못했어요."))?;
     if conn.unusual() && !conn.approved {
         if sure != Some(true) {
             return Err("unusual".into());
@@ -369,7 +373,7 @@ pub async fn link_probe(
         let mut book = links_book(&core);
         book.put(conn.clone());
         if !book.save() {
-            return Err("연결을 저장하지 못했어요.".into());
+            return Err(calcifer_core::tr!("연결을 저장하지 못했어요.").into());
         }
     }
     let out =
@@ -416,7 +420,7 @@ fn ext_pick(folder: Option<&str>, path: &str) -> Result<Item, String> {
     items
         .into_iter()
         .find(|i| i.path == Path::new(path))
-        .ok_or_else(|| "목록에 없는 항목이에요.".into())
+        .ok_or_else(|| calcifer_core::tr!("목록에 없는 항목이에요.").into())
 }
 
 #[tauri::command]
@@ -426,20 +430,25 @@ pub fn ext_toggle(folder: Option<String>, path: String) -> Result<(), String> {
         .map(|_| ())
         .map_err(|e| match e.kind() {
             std::io::ErrorKind::AlreadyExists => {
-                "같은 이름이 이미 켜져 있어요. 하나를 지운 뒤 다시 해 주세요.".into()
+                calcifer_core::tr!("같은 이름이 이미 켜져 있어요. 하나를 지운 뒤 다시 해 주세요.")
+                    .into()
             }
             std::io::ErrorKind::PermissionDenied => {
-                "다른 곳을 가리키는 링크라 바꾸지 않았어요.".into()
+                calcifer_core::tr!("다른 곳을 가리키는 링크라 바꾸지 않았어요.").into()
             }
-            _ => format!("바꾸지 못했어요: {}", extensions::reason(&e)),
+            _ => calcifer_core::tr!("바꾸지 못했어요: {reason}", reason = extensions::reason(&e)),
         })
 }
 
 #[tauri::command]
 pub fn ext_trash(folder: Option<String>, path: String) -> Result<(), String> {
     let it = ext_pick(folder.as_deref(), &path)?;
-    extensions::trash(&it)
-        .map_err(|e| format!("휴지통으로 옮기지 못했어요: {}", extensions::reason(&e)))
+    extensions::trash(&it).map_err(|e| {
+        calcifer_core::tr!(
+            "휴지통으로 옮기지 못했어요: {reason}",
+            reason = extensions::reason(&e)
+        )
+    })
 }
 
 /// '새로 만들기' 요청에 붙일 안내. 이 안내가 붙은 요청만 calcifer-new 의 결과를 .claude/ 로 설치한다.
@@ -454,7 +463,7 @@ pub fn shop_list() -> Vec<calcifer_core::skillshop::Shelf> {
 /// 고른 스킬을 '모든 폴더'에 더한다. (더한 것, 이미 있어 건너뛴 것)
 #[tauri::command]
 pub fn shop_install(names: Vec<String>) -> Result<(Vec<String>, Vec<String>), String> {
-    let home = std::env::home_dir().ok_or("홈 폴더를 찾지 못했어요.")?;
+    let home = std::env::home_dir().ok_or(calcifer_core::tr!("홈 폴더를 찾지 못했어요."))?;
     calcifer_core::skillshop::install(&home, &names)
 }
 
@@ -484,7 +493,7 @@ pub async fn share_list(core: State<'_, Core>, id: String) -> Result<share::Cand
         .unwrap()
         .get(&id)
         .map(|s| PathBuf::from(&s.folder))
-        .ok_or("대화를 찾지 못했어요.")?;
+        .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
     tauri::async_runtime::spawn_blocking(move || share::candidates(&folder))
         .await
         .map_err(|e| e.to_string())
@@ -504,18 +513,18 @@ pub async fn share_zip(
         .unwrap()
         .get(&id)
         .map(|s| PathBuf::from(&s.folder))
-        .ok_or("대화를 찾지 못했어요.")?;
+        .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
     let name = format!(
         "{}.zip",
         folder
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or("결과".into())
+            .unwrap_or(calcifer_core::tr!("결과").into())
     );
     let target = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("결과 공유 파일 저장")
+            .set_title(calcifer_core::tr!("결과 공유 파일 저장"))
             .set_file_name(name)
             .add_filter("zip", &["zip"])
             .blocking_save_file()

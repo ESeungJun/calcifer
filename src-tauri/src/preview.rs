@@ -214,9 +214,9 @@ fn window_title(chat: &str, page: &str) -> String {
     let chat: String = chat.split_whitespace().collect::<Vec<_>>().join(" ");
     let chat: String = chat.chars().take(40).collect();
     if chat.is_empty() {
-        format!("미리보기 ({page})")
+        calcifer_core::tr!("미리보기 ({page})", page)
     } else {
-        format!("미리보기 — {chat} ({page})")
+        calcifer_core::tr!("미리보기 — {chat} ({page})", chat, page)
     }
 }
 
@@ -224,16 +224,16 @@ fn window_title(chat: &str, page: &str) -> String {
 fn show(app: &AppHandle, id: &str, url: &str, title: &str) -> Result<(), String> {
     let target: Url = url
         .parse()
-        .map_err(|_| "주소가 올바르지 않아요.".to_string())?;
+        .map_err(|_| calcifer_core::tr!("주소가 올바르지 않아요.").to_string())?;
     if decide(&target, tauri::is_dev()) != Go::Stay || !loopback(&target) {
-        return Err("이 컴퓨터 안 주소만 미리 볼 수 있어요.".into());
+        return Err(calcifer_core::tr!("이 컴퓨터 안 주소만 미리 볼 수 있어요.").into());
     }
     let owner = app.state::<Owner>();
     *owner.id.lock().unwrap() = id.to_string();
     *owner.origin.lock().unwrap() = Some(target.origin().ascii_serialization());
     if let Some(w) = app.get_webview_window(LABEL) {
         w.navigate(target)
-            .map_err(|e| format!("미리보기 창을 옮기지 못했어요: {e}"))?;
+            .map_err(|e| calcifer_core::tr!("미리보기 창을 옮기지 못했어요: {e}", e = e))?;
         let _ = w.set_title(title);
         let _ = w.unminimize();
         if !crate::offscreen() {
@@ -257,7 +257,7 @@ fn show(app: &AppHandle, id: &str, url: &str, title: &str) -> Result<(), String>
     .on_new_window(|_, _| NewWindowResponse::Deny)
     .build()
     .map(|w| crate::push_away(&w))
-    .map_err(|e| format!("미리보기 창을 열지 못했어요: {e}"))?;
+    .map_err(|e| calcifer_core::tr!("미리보기 창을 열지 못했어요: {e}", e = e))?;
     Ok(())
 }
 

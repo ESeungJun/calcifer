@@ -67,7 +67,7 @@ fn clip(s: &str) -> String {
         return t.to_string();
     }
     let mut out: String = t.chars().take(MAX_TEXT).collect();
-    out.push_str("\n\n(길어서 여기까지만 가져왔어요)");
+    out.push_str(crate::tr!("\n\n(길어서 여기까지만 가져왔어요)"));
     out
 }
 
@@ -140,7 +140,11 @@ pub fn read_messages(tool: Tool, path: &Path) -> Vec<Message> {
         return vec![];
     };
     let mut out: Vec<Message> = vec![];
-    let mine_title = format!("{}   ·   {}에서 가져옴", crate::run::MINE, tool.name());
+    let mine_title = crate::tr!(
+        "{mine}   ·   {tool}에서 가져옴",
+        mine = crate::run::MINE,
+        tool = tool.name()
+    );
     for line in BufReader::new(f).lines().map_while(Result::ok) {
         let Ok(d) = serde_json::from_str::<Value>(&line) else {
             continue;

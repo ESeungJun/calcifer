@@ -5,6 +5,7 @@
 //!   답은 `markdown::render`(원문 HTML 을 글자로, 안전한 링크만)를, 내 요청은 글자 그대로(이스케이프) 넣는다.
 
 use crate::store::Session;
+use crate::tr;
 use crate::view;
 
 /// 내보낼 말풍선 하나
@@ -27,9 +28,9 @@ fn parts(s: &Session) -> Vec<Part> {
             let mine = v.kind == "mine";
             let head = if mine {
                 if v.meta.is_empty() {
-                    "나".to_string()
+                    tr!("나").to_string()
                 } else {
-                    format!("나 ({})", v.meta)
+                    tr!("나 ({meta})", meta = v.meta)
                 }
             } else {
                 m.title.clone()
@@ -51,11 +52,15 @@ fn parts(s: &Session) -> Vec<Part> {
 
 /// 마크다운 한 파일
 pub fn markdown(s: &Session) -> String {
-    let mut out = format!("# {}\n\n폴더: {}\n", s.title, s.folder);
+    let mut out = format!(
+        "# {}\n\n{}\n",
+        s.title,
+        tr!("폴더: {folder}", folder = s.folder)
+    );
     for p in parts(s) {
         out.push_str(&format!("\n## {}\n\n{}\n", p.head, p.body));
         for f in &p.files {
-            out.push_str(&format!("\n- 첨부: {f}\n"));
+            out.push_str(&format!("\n- {}\n", tr!("첨부: {f}", f)));
         }
     }
     out
@@ -103,7 +108,7 @@ pub fn html(s: &Session) -> String {
                 "<ul class=\"files\">{}</ul>",
                 p.files
                     .iter()
-                    .map(|f| format!("<li>첨부: {}</li>", escape(f)))
+                    .map(|f| format!("<li>{}</li>", tr!("첨부: {f}", f = escape(f))))
                     .collect::<String>()
             )
         };
@@ -114,12 +119,17 @@ pub fn html(s: &Session) -> String {
         ));
     }
     format!(
-        "<!DOCTYPE html>\n<html lang=\"ko\"><head><meta charset=\"utf-8\">\
+        "<!DOCTYPE html>\n<html lang=\"{lang}\"><head><meta charset=\"utf-8\">\
 <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:\">\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title}</title><style>{STYLE}</style></head>\
-<body><main><h1>{title}</h1><p class=\"folder\">폴더: {folder}</p>\n{body}</main></body></html>\n",
+<body><main><h1>{title}</h1><p class=\"folder\">{folder}</p>\n{body}</main></body></html>\n",
         title = escape(&s.title),
-        folder = escape(&s.folder),
+        folder = tr!("폴더: {folder}", folder = escape(&s.folder)),
+        lang = if crate::i18n::lang() == crate::i18n::Lang::En {
+            "en"
+        } else {
+            "ko"
+        },
     )
 }
 
@@ -131,7 +141,7 @@ pub fn file_stem(title: &str) -> String {
         .collect();
     let t = t.trim().trim_start_matches('.').trim();
     if t.is_empty() {
-        "대화".into()
+        tr!("대화").into()
     } else {
         t.chars().take(80).collect()
     }

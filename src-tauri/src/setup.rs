@@ -126,7 +126,8 @@ impl Drop for Guard {
                 e.state = SetupState {
                     job,
                     failed: true,
-                    message: "예상하지 못한 문제로 멈췄어요. 다시 눌러 주세요.".into(),
+                    message: calcifer_core::tr!("예상하지 못한 문제로 멈췄어요. 다시 눌러 주세요.")
+                        .into(),
                     ..Default::default()
                 };
             });
@@ -157,7 +158,7 @@ pub fn install_service(
     let cancel = Arc::new(AtomicBool::new(false));
     update(&app, service, |e| {
         e.cancel = Some(cancel.clone());
-        e.state.step = "준비하는 중이에요".into();
+        e.state.step = calcifer_core::tr!("준비하는 중이에요").into();
         e.state.cancellable = true;
     });
     let base = core.base.clone();

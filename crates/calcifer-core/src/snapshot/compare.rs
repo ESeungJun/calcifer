@@ -58,12 +58,12 @@ impl Snapshot {
     pub fn compare(&self, rel: &str) -> io::Result<FileDiff> {
         let parts: Vec<Component> = Path::new(rel).components().collect();
         if parts.is_empty() || parts.iter().any(|c| !matches!(c, Component::Normal(_))) {
-            return Err(io::Error::other("폴더 밖 경로예요."));
+            return Err(io::Error::other(crate::tr!("폴더 밖 경로예요.")));
         }
         if crate::share::secret(rel) {
-            return Ok(other(
-                "비밀값이 들었을 수 있는 파일이라 내용을 보여 주지 않아요.",
-            ));
+            return Ok(other(crate::tr!(
+                "비밀값이 들었을 수 있는 파일이라 내용을 보여 주지 않아요."
+            )));
         }
         let store = self.place.join("files");
         let before_path = store.join(rel);
@@ -74,9 +74,9 @@ impl Snapshot {
         let has = after_path.exists()
             && crate::files::inside(&after_path, std::slice::from_ref(&self.folder));
         if !had && !has {
-            return Ok(other(
-                "이 파일을 찾지 못했어요. 그 뒤에 지워졌을 수 있어요.",
-            ));
+            return Ok(other(crate::tr!(
+                "이 파일을 찾지 못했어요. 그 뒤에 지워졌을 수 있어요."
+            )));
         }
         if crate::files::is_image(&after_path) {
             let before = had
@@ -86,7 +86,9 @@ impl Snapshot {
                 .then(|| crate::files::data_url(&after_path, std::slice::from_ref(&self.folder)))
                 .flatten();
             if before.is_none() && after.is_none() {
-                return Ok(other("사진이 커서(8MB 넘음) 여기서 보여 주지 않아요."));
+                return Ok(other(crate::tr!(
+                    "사진이 커서(8MB 넘음) 여기서 보여 주지 않아요."
+                )));
             }
             return Ok(FileDiff::Image { before, after });
         }
@@ -104,9 +106,9 @@ impl Snapshot {
             (read(&before_path, had), read(&after_path, has))
         else {
             return Ok(other(if office {
-                "이 문서에서 글을 읽지 못해 비교하지 못했어요."
+                crate::tr!("이 문서에서 글을 읽지 못해 비교하지 못했어요.")
             } else {
-                "글로 된 파일이 아니라 바뀐 줄을 보여 줄 수 없어요."
+                crate::tr!("글로 된 파일이 아니라 바뀐 줄을 보여 줄 수 없어요.")
             }));
         };
         let (hunks, many) = hunks(&old, &new);

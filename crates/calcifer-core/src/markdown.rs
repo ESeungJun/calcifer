@@ -5,6 +5,7 @@
 //! - 그림은 바깥 주소를 불러오지 않게 대체 글자로만 보인다(CSP 도 막지만 한 번 더).
 //! - 화면은 이 결과만 `ui/src/Markdown.svelte` 의 `{@html}` 로 넣는다(check-security).
 
+use crate::tr;
 use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd, html};
 
 fn safe_link(url: &str) -> bool {
@@ -40,7 +41,7 @@ pub fn render(text: &str) -> String {
             let keep = link_depth.pop().unwrap_or(false);
             keep.then_some(Event::End(TagEnd::Link))
         }
-        Event::Start(Tag::Image { .. }) => Some(Event::Text(CowStr::Borrowed("[그림: "))),
+        Event::Start(Tag::Image { .. }) => Some(Event::Text(CowStr::Borrowed(tr!("[그림: ")))),
         Event::End(TagEnd::Image) => Some(Event::Text(CowStr::Borrowed("]"))),
         other => Some(other),
     });

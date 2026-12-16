@@ -30,9 +30,9 @@ fn workspace_of(core: &Core, id: &str) -> Result<Workspace, String> {
         .unwrap()
         .get(id)
         .and_then(|s| s.workspace())
-        .ok_or("따로 된 작업 공간의 대화가 아니에요.")?;
+        .ok_or(calcifer_core::tr!("따로 된 작업 공간의 대화가 아니에요."))?;
     Workspace::open(&core.base, &ws.0)
-        .ok_or_else(|| "작업 공간을 찾지 못했어요. 지웠을 수 있어요.".into())
+        .ok_or_else(|| calcifer_core::tr!("작업 공간을 찾지 못했어요. 지웠을 수 있어요.").into())
 }
 
 /// 고른 AI·모델·생각할 시간(화면 입력창에서 고른 것)
@@ -47,17 +47,22 @@ struct Choice {
 fn origin_of(core: &Core, id: &str) -> Result<String, String> {
     let origin = {
         let st = core.store.lock().unwrap();
-        let s = st.get(id).ok_or("대화를 찾지 못했어요.")?;
+        let s = st
+            .get(id)
+            .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
         if s.workspace().is_some() {
-            return Err("작업 공간 안에서는 다시 나눌 수 없어요. 원래 대화에서 해 주세요.".into());
+            return Err(calcifer_core::tr!(
+                "작업 공간 안에서는 다시 나눌 수 없어요. 원래 대화에서 해 주세요."
+            )
+            .into());
         }
         s.folder.clone()
     };
     if folders::Guides::open(core.base.join(folders::FILE)).readonly_for(&origin) {
-        return Err(
+        return Err(calcifer_core::tr!(
             "'읽기만' 폴더라 따로 된 작업 공간을 만들 수 없어요. 폴더 지침에서 바꿀 수 있어요."
-                .into(),
-        );
+        )
+        .into());
     }
     Ok(origin)
 }
@@ -73,8 +78,8 @@ async fn spawn(
     let origin = origin_of(core, id)?;
     // 사본 뜨기는 디스크를 많이 읽으니 화면 스레드 밖에서
     let base = core.base.clone();
-    let work_root =
-        calcifer_core::workspace::default_work_root().ok_or("홈 폴더를 찾지 못했어요.")?;
+    let work_root = calcifer_core::workspace::default_work_root()
+        .ok_or(calcifer_core::tr!("홈 폴더를 찾지 못했어요."))?;
     let from = std::path::PathBuf::from(&origin);
     let count = jobs.len();
     let spaces = tauri::async_runtime::spawn_blocking(move || {
@@ -127,13 +132,16 @@ pub async fn workspace_start(
 ) -> Result<Vec<String>, String> {
     let text = input.text.trim().to_string();
     if text.is_empty() {
-        return Err("맡길 일을 적어 주세요.".into());
+        return Err(calcifer_core::tr!("맡길 일을 적어 주세요.").into());
     }
     if !(2..=MAX_COPIES).contains(&input.count) {
-        return Err(format!("안은 2~{MAX_COPIES}개까지 받을 수 있어요."));
+        return Err(calcifer_core::tr!(
+            "안은 2~{max}개까지 받을 수 있어요.",
+            max = MAX_COPIES
+        ));
     }
     let jobs = (1..=input.count)
-        .map(|i| (format!("안 {i}"), text.clone()))
+        .map(|i| (calcifer_core::tr!("안 {i}", i), text.clone()))
         .collect();
     let choice = Choice {
         service: input.service,
@@ -177,12 +185,14 @@ fn split_text(part: &Part, all: &[Part]) -> String {
         .filter(|p| p.title != part.title)
         .map(|p| format!("- {}", p.title))
         .collect();
+    // i18n-ok-begin: AI 에게 보내는 지시
     format!(
         "나눠 맡긴 일 중 '{}' 부분만 해 주세요.\n\n{}\n\n다른 부분은 다른 AI 가 따로 맡고 있어요. 겹치지 않게 아래 일에는 손대지 마세요.\n{}",
         part.title,
         part.task,
         others.join("\n")
     )
+    // i18n-ok-end
 }
 
 /// 나눈 계획의 일마다 따로 된 작업 공간에 맡긴다(이슈 145). 새 대화 id 들을 돌려준다
@@ -202,10 +212,13 @@ pub async fn workspace_split(
         .filter(|p| !p.title.is_empty() && !p.task.is_empty())
         .collect();
     if !(2..=MAX_PARTS).contains(&parts.len()) {
-        return Err(format!("나눈 일은 2~{MAX_PARTS}개를 골라 주세요."));
+        return Err(calcifer_core::tr!(
+            "나눈 일은 2~{max}개를 골라 주세요.",
+            max = MAX_PARTS
+        ));
     }
     if split_list(core.clone(), input.id.clone())?.contains_key(&input.at.to_string()) {
-        return Err("이 계획은 이미 나눠 맡겼어요.".into());
+        return Err(calcifer_core::tr!("이 계획은 이미 나눠 맡겼어요.").into());
     }
     let jobs = parts
         .iter()
@@ -244,7 +257,9 @@ pub fn split_list(
     id: String,
 ) -> Result<std::collections::BTreeMap<String, Vec<SplitJob>>, String> {
     let st = core.store.lock().unwrap();
-    let s = st.get(&id).ok_or("대화를 찾지 못했어요.")?;
+    let s = st
+        .get(&id)
+        .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
     Ok(s.extra
         .get("splits")
         .and_then(|v| serde_json::from_value(v.clone()).ok())
@@ -280,7 +295,7 @@ pub async fn workspace_apply(
     mine: Vec<String>,
 ) -> Result<calcifer_core::workspace::Applied, String> {
     if core.is_running(&id) {
-        return Err("아직 일하는 중이에요. 끝난 뒤 넣어 주세요.".into());
+        return Err(calcifer_core::tr!("아직 일하는 중이에요. 끝난 뒤 넣어 주세요.").into());
     }
     let ws = workspace_of(&core, &id)?;
     let origin = ws.origin.clone();

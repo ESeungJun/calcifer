@@ -31,11 +31,11 @@ pub fn notice(
         return None;
     }
     let body = match kind {
-        "ask" if prefs.ask => "변경을 시작할지 확인해 주세요.",
+        "ask" if prefs.ask => crate::tr!("변경을 시작할지 확인해 주세요."),
         "done" if prefs.done && status == Status::Failed => {
-            "요청이 실패했어요. 열어서 이유를 확인해 주세요."
+            crate::tr!("요청이 실패했어요. 열어서 이유를 확인해 주세요.")
         }
-        "done" if prefs.done => "답이 왔어요.",
+        "done" if prefs.done => crate::tr!("답이 왔어요."),
         _ => return None,
     };
     let shown = if prefs.name { title } else { "" };

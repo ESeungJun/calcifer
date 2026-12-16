@@ -15,8 +15,15 @@ use serde::{Deserialize, Serialize};
 use super::save::{clean, current_branch, on_branch, ready};
 use super::{Mode, executable, gh_cmd, git_exe, git_text, risky_config, run_git_mode};
 
-const NO_REMOTE: &str = "GitHub 저장소와 아직 이어져 있지 않아요. GitHub 에 빈 저장소를 만든 뒤 AI 에게 \"이 폴더를 그 저장소에 올려 줘\"라고 해 주세요.";
-const NOT_UP: &str = "아직 GitHub 에 올리지 않은 갈래예요. 먼저 '올리기'를 해 주세요.";
+fn no_remote() -> &'static str {
+    crate::tr!(
+        "GitHub 저장소와 아직 이어져 있지 않아요. GitHub 에 빈 저장소를 만든 뒤 AI 에게 \"이 폴더를 그 저장소에 올려 줘\"라고 해 주세요."
+    )
+}
+
+fn not_up() -> &'static str {
+    crate::tr!("아직 GitHub 에 올리지 않은 갈래예요. 먼저 '올리기'를 해 주세요.")
+}
 const TITLE_LIMIT: usize = 120;
 const BODY_LIMIT: usize = 4000;
 const GH_TIMEOUT: Duration = Duration::from_secs(30);
@@ -77,7 +84,7 @@ pub(super) fn dest(exe: &Path, folder: &Path, remote: &str) -> Result<String, St
     };
     let urls: Vec<String> = all(false).into_iter().chain(all(true)).collect();
     let Some(first) = urls.first().cloned() else {
-        return Err(NO_REMOTE.into());
+        return Err(no_remote().into());
     };
     // 시험은 이 컴퓨터의 빈 저장소를 원격으로 쓴다
     if cfg!(test) && first.starts_with('/') && urls.iter().all(|u| *u == first) {
@@ -86,7 +93,7 @@ pub(super) fn dest(exe: &Path, folder: &Path, remote: &str) -> Result<String, St
     let web = super::github_web(&first);
     if web.is_none() || urls.iter().any(|u| super::github_web(u) != web) {
         return Err(
-            "GitHub 저장소 주소로 이어진 원격만 올리고 받아요. 이 폴더의 원격 주소가 GitHub 이 아니거나, 올리는 주소가 받는 주소와 달라요."
+            crate::tr!("GitHub 저장소 주소로 이어진 원격만 올리고 받아요. 이 폴더의 원격 주소가 GitHub 이 아니거나, 올리는 주소가 받는 주소와 달라요.")
                 .into(),
         );
     }
@@ -114,8 +121,9 @@ fn count(exe: &Path, folder: &Path, range: &str) -> u32 {
 }
 
 /// 원격에 이 컴퓨터에 없는 기록이 있어 올리기를 거절당했을 때.
-const BEHIND: &str =
-    "GitHub 에 이 컴퓨터에 없는 기록이 있어서 올리지 않았어요. 먼저 '받기'를 해 주세요.";
+fn behind() -> &'static str {
+    crate::tr!("GitHub 에 이 컴퓨터에 없는 기록이 있어서 올리지 않았어요. 먼저 '받기'를 해 주세요.")
+}
 
 /// 원격과 주고받다 난 오류를 쉬운 말로.
 /// 이 컴퓨터와 GitHub 기록이 갈라져 그대로 받을 수 없는 실패
@@ -132,7 +140,10 @@ fn diverged(low: &str) -> bool {
 pub fn net_error(stderr: &str) -> String {
     let low = stderr.to_lowercase();
     if low == "timeout" {
-        return "GitHub 이 제때 답하지 않았어요. 인터넷 연결을 확인하고 다시 해 주세요.".into();
+        return crate::tr!(
+            "GitHub 이 제때 답하지 않았어요. 인터넷 연결을 확인하고 다시 해 주세요."
+        )
+        .into();
     }
     if [
         "could not resolve host",
@@ -144,7 +155,7 @@ pub fn net_error(stderr: &str) -> String {
     .iter()
     .any(|k| low.contains(k))
     {
-        return "GitHub 에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.".into();
+        return crate::tr!("GitHub 에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.").into();
     }
     if [
         "authentication failed",
@@ -157,22 +168,24 @@ pub fn net_error(stderr: &str) -> String {
     .iter()
     .any(|k| low.contains(k))
     {
-        return "GitHub 로그인이 필요하거나 이 저장소를 바꿀 권한이 없어요. GitHub 앱이나 터미널에서 로그인한 뒤 다시 해 주세요.".into();
+        return crate::tr!("GitHub 로그인이 필요하거나 이 저장소를 바꿀 권한이 없어요. GitHub 앱이나 터미널에서 로그인한 뒤 다시 해 주세요.").into();
     }
     if ["non-fast-forward", "fetch first", "rejected"]
         .iter()
         .any(|k| low.contains(k))
     {
-        return BEHIND.into();
+        return behind().into();
     }
     if diverged(&low) {
-        return "이 컴퓨터와 GitHub 에 서로 다른 기록이 있어서 그대로 받을 수 없어요. 아무것도 바꾸지 않았어요. AI 에게 \"GitHub 기록을 받아서 합쳐 줘\"라고 하면 맞춰 줘요.".into();
+        return crate::tr!("이 컴퓨터와 GitHub 에 서로 다른 기록이 있어서 그대로 받을 수 없어요. 아무것도 바꾸지 않았어요. AI 에게 \"GitHub 기록을 받아서 합쳐 줘\"라고 하면 맞춰 줘요.").into();
     }
     if low.contains("transport") && low.contains("not allowed") {
-        return "GitHub 처럼 인터넷 주소(https·ssh)로 이어진 저장소만 올리고 받아요.".into();
+        return crate::tr!("GitHub 처럼 인터넷 주소(https·ssh)로 이어진 저장소만 올리고 받아요.")
+            .into();
     }
     if low.contains("would be overwritten") {
-        return "기록에 안 남긴 변경과 겹쳐서 받지 않았어요. 먼저 기록을 남겨 주세요.".into();
+        return crate::tr!("기록에 안 남긴 변경과 겹쳐서 받지 않았어요. 먼저 기록을 남겨 주세요.")
+            .into();
     }
     // 원격 서버가 보낸 글(remote: …)은 앱이 하는 말처럼 보이지 않게 뺀다(보안 리뷰)
     let first = stderr
@@ -180,10 +193,8 @@ pub fn net_error(stderr: &str) -> String {
         .map(str::trim)
         .find(|l| !l.is_empty() && !l.to_lowercase().starts_with("remote:"))
         .unwrap_or("");
-    format!(
-        "하지 못했어요. ({})",
-        first.chars().take(120).collect::<String>()
-    )
+    let why = first.chars().take(120).collect::<String>();
+    crate::tr!("하지 못했어요. ({why})", why)
 }
 
 /// 원격 갈래를 refs/remotes/<원격>/ 아래로만 받는다. 폴더 설정의 갈래 규칙(remote.*.fetch)은 쓰지 않는다.
@@ -218,7 +229,7 @@ fn net(exe: &Path, folder: &Path, args: &[&str]) -> Result<(), String> {
 pub fn fetch(folder: &Path) -> Result<String, String> {
     let exe = ready(folder)?;
     let branch = current_branch(&exe, folder);
-    let remote = remote_name(&exe, folder, branch.as_deref()).ok_or(NO_REMOTE)?;
+    let remote = remote_name(&exe, folder, branch.as_deref()).ok_or(no_remote())?;
     dest(&exe, folder, &remote)?;
     fetch_into_remotes(&exe, folder, &remote)?;
     let behind = branch
@@ -226,9 +237,9 @@ pub fn fetch(folder: &Path) -> Result<String, String> {
         .and_then(|b| upstream_ref(&exe, folder, b).map(|_| count(&exe, folder, "HEAD..@{u}")))
         .unwrap_or(0);
     Ok(if behind > 0 {
-        format!("GitHub 에 아직 받지 않은 기록이 {behind}개 있어요.")
+        crate::tr!("GitHub 에 아직 받지 않은 기록이 {n}개 있어요.", n = behind)
     } else {
-        "GitHub 과 같아요. 받을 기록이 없어요.".into()
+        crate::tr!("GitHub 과 같아요. 받을 기록이 없어요.").into()
     })
 }
 
@@ -236,16 +247,16 @@ pub fn fetch(folder: &Path) -> Result<String, String> {
 pub fn push(folder: &Path) -> Result<String, String> {
     let exe = ready(folder)?;
     let branch = on_branch(&exe, folder)?;
-    let remote = remote_name(&exe, folder, Some(&branch)).ok_or(NO_REMOTE)?;
+    let remote = remote_name(&exe, folder, Some(&branch)).ok_or(no_remote())?;
     let repo = dest(&exe, folder, &remote)?;
     if git_text(&exe, folder, &["rev-parse", "-q", "--verify", "HEAD"]).is_none() {
-        return Err("올릴 기록이 없어요. 먼저 기록을 남겨 주세요.".into());
+        return Err(crate::tr!("올릴 기록이 없어요. 먼저 기록을 남겨 주세요.").into());
     }
     match upstream_ref(&exe, folder, &branch) {
         Some(up) => {
             let n = count(&exe, folder, "@{u}..HEAD");
             if n == 0 {
-                return Err("올릴 기록이 없어요. GitHub 과 같아요.".into());
+                return Err(crate::tr!("올릴 기록이 없어요. GitHub 과 같아요.").into());
             }
             let spec = format!("refs/heads/{branch}:{up}");
             if let Err(e) = net(
@@ -255,15 +266,19 @@ pub fn push(folder: &Path) -> Result<String, String> {
             ) {
                 // 거절 문구는 git 판·설정마다 달라 CI 에서 다른 문구를 받았다(이슈 217).
                 // 문구로 못 알아봤으면 원격을 받아 와 갈라졌는지 직접 본다
-                if e != BEHIND
+                if e != behind()
                     && fetch_into_remotes(&exe, folder, &remote).is_ok()
                     && count(&exe, folder, "HEAD..@{u}") > 0
                 {
-                    return Err(BEHIND.into());
+                    return Err(behind().into());
                 }
                 return Err(e);
             }
-            Ok(format!("기록 {n}개를 GitHub({repo}) 에 올렸어요."))
+            Ok(crate::tr!(
+                "기록 {n}개를 GitHub({repo}) 에 올렸어요.",
+                n,
+                repo
+            ))
         }
         None => {
             let spec = format!("refs/heads/{branch}:refs/heads/{branch}");
@@ -279,8 +294,10 @@ pub fn push(folder: &Path) -> Result<String, String> {
                     &spec,
                 ],
             )?;
-            Ok(format!(
-                "'{branch}' 갈래를 GitHub({repo}) 에 처음 올렸어요."
+            Ok(crate::tr!(
+                "'{branch}' 갈래를 GitHub({repo}) 에 처음 올렸어요.",
+                branch,
+                repo
             ))
         }
     }
@@ -290,9 +307,9 @@ pub fn push(folder: &Path) -> Result<String, String> {
 pub fn pull(folder: &Path) -> Result<String, String> {
     let exe = ready(folder)?;
     let branch = on_branch(&exe, folder)?;
-    let remote = remote_name(&exe, folder, Some(&branch)).ok_or(NO_REMOTE)?;
+    let remote = remote_name(&exe, folder, Some(&branch)).ok_or(no_remote())?;
     dest(&exe, folder, &remote)?;
-    upstream_ref(&exe, folder, &branch).ok_or(NOT_UP)?;
+    upstream_ref(&exe, folder, &branch).ok_or(not_up())?;
     clean(&exe, folder)?;
     let before = git_text(&exe, folder, &["rev-parse", "HEAD"]).unwrap_or_default();
     // 받아 와서 무엇이 바뀌는지 본 뒤 이어 붙인다. 기록에서 빼 둔 파일이 덮이면 하지 않는다(코드 리뷰)
@@ -319,9 +336,12 @@ pub fn pull(folder: &Path) -> Result<String, String> {
         count(&exe, folder, &format!("{before}..HEAD"))
     };
     Ok(if got > 0 {
-        format!("GitHub 에서 기록 {got}개를 받았어요. 폴더 파일이 그 상태로 바뀌었어요.")
+        crate::tr!(
+            "GitHub 에서 기록 {n}개를 받았어요. 폴더 파일이 그 상태로 바뀌었어요.",
+            n = got
+        )
     } else {
-        "받을 기록이 없어요. GitHub 과 같아요.".into()
+        crate::tr!("받을 기록이 없어요. GitHub 과 같아요.").into()
     })
 }
 
@@ -381,15 +401,16 @@ pub fn parse_checks(json: &str) -> Option<Checks> {
 
 /// gh 를 부르기 전 검사(gh·git 이 있는지, 폴더 설정이 안전한지)와 실행.
 async fn gh(folder: &Path, args: &[&str]) -> Result<std::process::Output, String> {
-    let exe = executable("gh")
-        .ok_or("GitHub 연결 프로그램(gh)이 필요해요. 검토 요청 칸의 안내대로 설치해 주세요.")?;
+    let exe = executable("gh").ok_or(crate::tr!(
+        "GitHub 연결 프로그램(gh)이 필요해요. 검토 요청 칸의 안내대로 설치해 주세요."
+    ))?;
     let dir = folder.to_path_buf();
     let risky =
         tokio::task::spawn_blocking(move || git_exe().is_none_or(|g| risky_config(&g, &dir)))
             .await
             .unwrap_or(true);
     if risky {
-        return Err(super::UNSAFE.into());
+        return Err(super::unsafe_msg().into());
     }
     let mut cmd = gh_cmd(&exe, folder);
     cmd.args(args);
@@ -404,16 +425,16 @@ fn gh_error(out: &std::process::Output) -> String {
     let err = String::from_utf8_lossy(&out.stderr);
     let low = err.to_lowercase();
     if low.contains("auth login") || low.contains("not logged") {
-        return "GitHub 에 로그인해 주세요. 검토 요청 칸의 안내를 따라 주세요.".into();
+        return crate::tr!("GitHub 에 로그인해 주세요. 검토 요청 칸의 안내를 따라 주세요.").into();
     }
     if low.contains("already exists") {
-        return "이 갈래의 검토 요청이 이미 있어요. 목록을 다시 불러와 주세요.".into();
+        return crate::tr!("이 갈래의 검토 요청이 이미 있어요. 목록을 다시 불러와 주세요.").into();
     }
     if low.contains("no commits between") {
-        return "기본 갈래와 다른 기록이 없어서 검토 요청을 만들지 않았어요.".into();
+        return crate::tr!("기본 갈래와 다른 기록이 없어서 검토 요청을 만들지 않았어요.").into();
     }
     if low.contains("head branch was modified") || low.contains("match-head-commit") {
-        return "신호등을 본 뒤 새 기록이 올라와서 합치지 않았어요. 목록을 다시 불러와 검사 결과를 확인해 주세요.".into();
+        return crate::tr!("신호등을 본 뒤 새 기록이 올라와서 합치지 않았어요. 목록을 다시 불러와 검사 결과를 확인해 주세요.").into();
     }
     // 저장소 규칙으로 막힌 것을 부딪힘보다 먼저 본다. gh 는 둘 다 "not mergeable" 로 낼 수 있다(코드 리뷰)
     if [
@@ -426,10 +447,10 @@ fn gh_error(out: &std::process::Output) -> String {
     .iter()
     .any(|k| low.contains(k))
     {
-        return "저장소 규칙(필수 검사·검토) 때문에 아직 합칠 수 없어요. GitHub 페이지에서 무엇이 남았는지 확인해 주세요.".into();
+        return crate::tr!("저장소 규칙(필수 검사·검토) 때문에 아직 합칠 수 없어요. GitHub 페이지에서 무엇이 남았는지 확인해 주세요.").into();
     }
     if low.contains("conflict") || low.contains("cleanly") {
-        return "기본 갈래와 부딪히는 곳이 있어서 합치지 못했어요. AI 에게 기본 갈래를 받아서 맞춰 달라고 해 주세요.".into();
+        return crate::tr!("기본 갈래와 부딪히는 곳이 있어서 합치지 못했어요. AI 에게 기본 갈래를 받아서 맞춰 달라고 해 주세요.").into();
     }
     net_error(&err)
 }
@@ -438,7 +459,7 @@ fn gh_error(out: &std::process::Output) -> String {
 pub async fn pr_create(folder: &Path, title: &str, body: &str) -> Result<String, String> {
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     if title.is_empty() {
-        return Err("검토 요청 제목을 적어 주세요.".into());
+        return Err(crate::tr!("검토 요청 제목을 적어 주세요.").into());
     }
     let title: String = title.chars().take(TITLE_LIMIT).collect();
     let body: String = body.trim().chars().take(BODY_LIMIT).collect();
@@ -446,11 +467,12 @@ pub async fn pr_create(folder: &Path, title: &str, body: &str) -> Result<String,
     let head = tokio::task::spawn_blocking(move || -> Result<String, String> {
         let exe = ready(&dir)?;
         let branch = on_branch(&exe, &dir)?;
-        let up = upstream_ref(&exe, &dir, &branch).ok_or(NOT_UP)?;
+        let up = upstream_ref(&exe, &dir, &branch).ok_or(not_up())?;
         let n = count(&exe, &dir, "@{u}..HEAD");
         if n > 0 {
-            return Err(format!(
-                "아직 올리지 않은 기록이 {n}개 있어요. 먼저 '올리기'를 해 주세요."
+            return Err(crate::tr!(
+                "아직 올리지 않은 기록이 {n}개 있어요. 먼저 '올리기'를 해 주세요.",
+                n
             ));
         }
         Ok(up.trim_start_matches("refs/heads/").to_string())
@@ -472,7 +494,8 @@ pub async fn pr_create(folder: &Path, title: &str, body: &str) -> Result<String,
         .rfind(|l| l.starts_with("https://"))
         .map(str::to_string)
         .ok_or_else(|| {
-            "검토 요청을 만들었는지 확인하지 못했어요. 목록을 다시 불러와 주세요.".into()
+            crate::tr!("검토 요청을 만들었는지 확인하지 못했어요. 목록을 다시 불러와 주세요.")
+                .into()
         })
 }
 
@@ -500,7 +523,7 @@ pub async fn pr_checks(folder: &Path, number: u32) -> Result<Checks, String> {
 /// head 는 사용자가 신호등을 본 요청의 맨 끝 기록이다. 그 사이 새 기록이 올라왔으면 GitHub 이 합치지 않는다(보안 리뷰).
 pub async fn pr_merge(folder: &Path, number: u32, head: &str) -> Result<String, String> {
     if !super::valid_hash(head) {
-        return Err("검토 요청 정보가 오래됐어요. 목록을 다시 불러와 주세요.".into());
+        return Err(crate::tr!("검토 요청 정보가 오래됐어요. 목록을 다시 불러와 주세요.").into());
     }
     let n = number.to_string();
     let m = format!("--match-head-commit={head}");
@@ -515,8 +538,9 @@ pub async fn pr_merge(folder: &Path, number: u32, head: &str) -> Result<String, 
     if !out.status.success() {
         return Err(gh_error(&out));
     }
-    Ok(format!(
-        "#{number} 을 합쳤어요. 이 컴퓨터에도 받으려면 기본 갈래로 옮긴 뒤 '받기'를 눌러 주세요."
+    Ok(crate::tr!(
+        "#{number} 을 합쳤어요. 이 컴퓨터에도 받으려면 기본 갈래로 옮긴 뒤 '받기'를 눌러 주세요.",
+        number
     ))
 }
 
@@ -554,7 +578,7 @@ pub fn valid_cloud_branch(name: &str) -> bool {
 pub fn cloud_branches(folder: &Path) -> Result<Vec<CloudBranch>, String> {
     let exe = ready(folder)?;
     let branch = current_branch(&exe, folder);
-    let remote = remote_name(&exe, folder, branch.as_deref()).ok_or(NO_REMOTE)?;
+    let remote = remote_name(&exe, folder, branch.as_deref()).ok_or(no_remote())?;
     dest(&exe, folder, &remote)?;
     fetch_into_remotes(&exe, folder, &remote)?;
     let pat = format!("refs/remotes/{remote}/{CLOUD_PREFIX}");
@@ -596,17 +620,21 @@ pub fn take_cloud(folder: &Path, name: &str) -> Result<String, String> {
     if !valid_cloud_branch(name)
         || git_text(&exe, folder, &["check-ref-format", "--branch", name]).as_deref() != Some(name)
     {
-        return Err(
-            "클라우드 갈래 이름이 아니에요. '가져오기'를 다시 눌러 목록에서 골라 주세요.".into(),
-        );
+        return Err(crate::tr!(
+            "클라우드 갈래 이름이 아니에요. '가져오기'를 다시 눌러 목록에서 골라 주세요."
+        )
+        .into());
     }
     let from = current_branch(&exe, folder);
-    let remote = remote_name(&exe, folder, from.as_deref()).ok_or(NO_REMOTE)?;
+    let remote = remote_name(&exe, folder, from.as_deref()).ok_or(no_remote())?;
     dest(&exe, folder, &remote)?;
     clean(&exe, folder)?;
     let target = format!("refs/remotes/{remote}/{name}");
     if git_text(&exe, folder, &["rev-parse", "-q", "--verify", &target]).is_none() {
-        return Err("그 갈래를 GitHub 에서 찾지 못했어요. '가져오기'를 다시 눌러 주세요.".into());
+        return Err(crate::tr!(
+            "그 갈래를 GitHub 에서 찾지 못했어요. '가져오기'를 다시 눌러 주세요."
+        )
+        .into());
     }
     let local = format!("refs/heads/{name}");
     let have = git_text(&exe, folder, &["rev-parse", "-q", "--verify", &local]).is_some();
@@ -620,8 +648,9 @@ pub fn take_cloud(folder: &Path, name: &str) -> Result<String, String> {
         )
         .is_ok();
         if !behind_only {
-            return Err(format!(
-                "이 컴퓨터의 '{name}' 갈래에 클라우드에 없는 기록이 있어서 하지 않았어요. AI 에게 \"'{name}' 갈래를 클라우드 갈래와 맞춰 줘\"라고 하면 하나씩 맞춰 줘요."
+            return Err(crate::tr!(
+                "이 컴퓨터의 '{name}' 갈래에 클라우드에 없는 기록이 있어서 하지 않았어요. AI 에게 \"'{name}' 갈래를 클라우드 갈래와 맞춰 줘\"라고 하면 하나씩 맞춰 줘요.",
+                name
             ));
         }
     }
@@ -634,15 +663,20 @@ pub fn take_cloud(folder: &Path, name: &str) -> Result<String, String> {
         step(&["checkout", "-q", "-b", name, "--track", &target, "--"])
     };
     done.map_err(|_| {
-        "클라우드 갈래로 옮기지 못했어요. 저장 기록 칸을 다시 불러와 확인해 주세요.".to_string()
+        crate::tr!("클라우드 갈래로 옮기지 못했어요. 저장 기록 칸을 다시 불러와 확인해 주세요.")
+            .to_string()
     })?;
-    let back = from
-        .filter(|f| f != name)
-        .map(|f| format!(" 원래 '{f}' 갈래는 그대로예요."))
-        .unwrap_or_default();
-    Ok(format!(
-        "클라우드 갈래 '{name}' 로 옮겼어요. 폴더 파일이 클라우드가 한 일 상태로 바뀌었어요.{back}"
-    ))
+    Ok(match from.filter(|f| f != name) {
+        Some(f) => crate::tr!(
+            "클라우드 갈래 '{name}' 로 옮겼어요. 폴더 파일이 클라우드가 한 일 상태로 바뀌었어요. 원래 '{f}' 갈래는 그대로예요.",
+            name,
+            f
+        ),
+        None => crate::tr!(
+            "클라우드 갈래 '{name}' 로 옮겼어요. 폴더 파일이 클라우드가 한 일 상태로 바뀌었어요.",
+            name
+        ),
+    })
 }
 
 #[cfg(test)]
@@ -712,7 +746,11 @@ mod tests {
         let a = temp("a");
         std::fs::write(a.join("메뉴.txt"), "라테\n").unwrap();
         save::start(&a).unwrap();
-        assert_eq!(push(&a).unwrap_err(), NO_REMOTE);
+        assert_eq!(push(&a).unwrap_err(), no_remote());
+        // 엔진 오류는 고른 언어로 나온다(이슈 246): 영어면 영어 사전 글
+        let en = crate::i18n::with_lang(crate::i18n::Lang::En, || push(&a).unwrap_err());
+        assert!(en.starts_with("This folder is not connected"), "{en}");
+        assert!(!en.chars().any(|c| ('가'..='힣').contains(&c)), "{en}");
         plain_git(&a, &["remote", "add", "origin", hub.to_str().unwrap()]);
         assert_eq!(summary(&a).remote.as_deref(), Some("origin"));
         assert!(

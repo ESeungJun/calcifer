@@ -17,7 +17,7 @@
   import { copyText } from "./clipboard";
   import { bugReport, ISSUE_PAGE } from "./report";
   import { MAX_SITES, siteOrigin } from "./sites";
-  import { leftShort } from "./UsageBar.svelte";
+  import { leftShort, windowName } from "./UsageBar.svelte";
 
   // 창을 닫을 때 고른 값마다 무엇이 일어나는지(#155). 아이콘 자리·끝내는 법은 OS 마다 다르다
   // 스킬·에이전트 줄의 종류·범위(엔진 값)를 화면 말로. 하나짜리 꼬리표라 n: 1
@@ -602,7 +602,7 @@
         <div class="card">
           {#each lim?.windows ?? [] as w (w.name)}
             <div class="r">
-              <div class="txt"><div class="name">{w.name}</div>{#if w.resets_at}<div class="sub">{left(w.resets_at)}</div>{/if}</div>
+              <div class="txt"><div class="name">{windowName(w.name)}</div>{#if w.resets_at}<div class="sub">{left(w.resets_at)}</div>{/if}</div>
               <div class="meter">
                 <div class="bar" role="meter" aria-label={t("{service} {window} 사용", { service: sv.name, window: w.name })} aria-valuenow={Math.round(w.used)} aria-valuemin="0" aria-valuemax="100">
                   <i style="width:{Math.min(100, w.used)}%" class:warn={w.used >= 80}></i>

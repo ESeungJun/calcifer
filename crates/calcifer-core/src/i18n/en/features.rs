@@ -1,0 +1,412 @@
+//! 기능(preview·teampack·cloud·lan·runbox·schedule·routes·memory·approve·phone·notice)
+pub const ENTRIES: &[(&str, &str)] = &[
+    (
+        "git 이 없어요. 저장 기록 칸의 안내대로 설치해 주세요.",
+        "git is not installed. Install it by following the steps in the history panel.",
+    ),
+    (
+        "와이파이나 유선 네트워크에 연결돼 있지 않아요.",
+        "This computer is not connected to Wi-Fi or a wired network.",
+    ),
+    (
+        "주소를 열지 못했어요: {e}",
+        "Could not open the address: {e}",
+    ),
+    ("주소를 만들지 못했어요.", "Could not create the address."),
+    ("없는 주소예요.", "This address does not exist."),
+    ("답을 읽지 못했어요.", "Could not read the answer."),
+    ("할 수 없는 요청이에요.", "This request is not supported."),
+    ("너무 커요.", "This is too large."),
+    ("Calcifer 확인", "Calcifer approvals"),
+    ("확인해 주세요", "Please review"),
+    ("불러오는 중이에요.", "Loading..."),
+    (
+        "지울 파일과 명령 실행은 여기서 허락하지 않아요. 필요하면 컴퓨터에서 골라 주세요. 같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요.",
+        "Deleting files and running commands cannot be approved here. If needed, choose on your computer. Anyone on the same Wi-Fi who knows this address can also tap these buttons.",
+    ),
+    (
+        "시작했어요. 컴퓨터에서 진행을 볼 수 있어요.",
+        "Started. You can follow the progress on your computer.",
+    ),
+    ("그대로 두었어요.", "Left as it is."),
+    (
+        "이미 답했거나 끝난 요청이에요.",
+        "This request was already answered or has ended.",
+    ),
+    (
+        "보내지 못했어요. 다시 눌러 주세요.",
+        "Could not send. Please tap again.",
+    ),
+    (
+        "지금 확인을 기다리는 일이 없어요. 이 화면을 열어 두면 새 요청이 오면 바로 보여요.",
+        "Nothing is waiting for your review right now. Keep this page open and new requests will show up right away.",
+    ),
+    (
+        "'${i.folder}' 폴더의 파일을 바꿀게요.",
+        "Calcifer will change files in the '${i.folder}' folder.",
+    ),
+    ("지울 파일 ${i.deletes}개", "${i.deletes} file(s) to delete"),
+    ("실행할 명령 ${i.runs}개", "${i.runs} command(s) to run"),
+    (
+        "는 하지 않고 시작해요.",
+        " will be skipped. The change starts without them.",
+    ),
+    ("1. 변경 시작", "1. Start the change"),
+    ("2. 그대로 두기", "2. Leave it as it is"),
+    (
+        "컴퓨터와 연결이 끊겼어요. 같은 와이파이인지, 컴퓨터에서 '휴대폰으로 확인하기'가 켜져 있는지 봐 주세요.",
+        "Lost connection to your computer. Check that you are on the same Wi-Fi and that 'Approve on your phone' is turned on in Calcifer.",
+    ),
+    (
+        "이 폴더는 아직 저장 기록을 남기지 않았어요. 저장 기록 칸에서 기록을 시작하고 GitHub 에 올려 주세요.",
+        "This folder has no history yet. Start a history in the history panel and upload it to GitHub.",
+    ),
+    (
+        "이 폴더의 git 설정에 명령을 실행하는 항목이 있어 넘기지 않아요.",
+        "This folder's git settings include an entry that runs commands, so it will not be handed off.",
+    ),
+    (
+        "GitHub 저장소와 이어져 있지 않아요. 클라우드는 GitHub 에 올린 기록에서 일을 시작해요.",
+        "This folder is not connected to a GitHub repository. The cloud starts from the history uploaded to GitHub.",
+    ),
+    (
+        "지난 기록 하나를 꺼내 보는 중이에요. 갈래로 돌아간 뒤 넘겨 주세요.",
+        "You are looking at an older checkpoint. Go back to a branch, then hand it off.",
+    ),
+    (
+        "이 갈래를 아직 GitHub 에 올리지 않았어요. 저장 기록 칸에서 '올리기'를 먼저 해 주세요.",
+        "This branch has not been uploaded to GitHub yet. Use 'Upload' in the history panel first.",
+    ),
+    (
+        "GitHub 에 아직 올리지 않은 기록이 {n}개 있어요. 클라우드는 올린 기록까지만 봐요. '올리기'를 먼저 해 주세요.",
+        "{n} checkpoint has not been uploaded to GitHub yet. The cloud only sees what is uploaded. Use 'Upload' first.\u{1f}{n} checkpoints have not been uploaded to GitHub yet. The cloud only sees what is uploaded. Use 'Upload' first.",
+    ),
+    (
+        "기록에 안 남긴 변경이 {n}개 있어요. 클라우드로 가져가지 않으니 기록을 남기고 올린 뒤 넘겨 주세요.",
+        "{n} change is not saved in the history. The cloud will not take it, so save it to the history, upload, then hand off.\u{1f}{n} changes are not saved in the history. The cloud will not take them, so save them to the history, upload, then hand off.",
+    ),
+    (
+        "클라우드는 claude.ai 계정(Pro·Max·Team 등)으로 로그인했을 때만 써요. 지금은 다른 방식(API 키 등)으로 로그인돼 있어요.",
+        "The cloud works only when you are signed in with a claude.ai account (Pro, Max, Team, and so on). You are currently signed in another way (such as an API key).",
+    ),
+    (
+        "Claude Code 에 로그인돼 있지 않아요. 설정 → AI 서비스에서 로그인해 주세요.",
+        "You are not signed in to Claude Code. Sign in under Settings → AI services.",
+    ),
+    (
+        "클라우드에서 할 일을 적어 주세요.",
+        "Write what you want done in the cloud.",
+    ),
+    (
+        "할 일은 {TASK_LIMIT}자까지 적어 주세요.",
+        "Keep the task within {TASK_LIMIT} characters.",
+    ),
+    (
+        "할 일을 문장으로 적어 주세요. 대화 주소·ID 만 적으면 새로 넘기지 않아요.",
+        "Write the task as a sentence. A chat address or ID alone will not start a new handoff.",
+    ),
+    (
+        "Claude Code 를 시작하지 못했어요: {e}",
+        "Could not start Claude Code: {e}",
+    ),
+    (
+        "Claude Code 출력을 읽지 못했어요.",
+        "Could not read the output from Claude Code.",
+    ),
+    (
+        "클라우드 대화를 만들지 못했어요. 3분 동안 답이 없었어요. 잠시 뒤 다시 해 주세요.",
+        "Could not create the cloud chat. There was no answer for 3 minutes. Please try again in a moment.",
+    ),
+    (
+        "클라우드가 GitHub 저장소에 들어가지 못했어요. 터미널에서 Claude Code 를 열어 /web-setup 으로 GitHub 를 이어 준 뒤 다시 해 주세요.",
+        "The cloud could not access the GitHub repository. Open Claude Code in a terminal, connect GitHub with /web-setup, then try again.",
+    ),
+    (
+        "이 계정에서는 클라우드를 쓸 수 없어요. claude.ai 의 Pro·Max·Team 계정이 필요해요.",
+        "The cloud is not available on this account. You need a claude.ai Pro, Max, or Team account.",
+    ),
+    (
+        "claude.ai 계정으로 로그인한 뒤 다시 해 주세요.",
+        "Sign in with a claude.ai account, then try again.",
+    ),
+    (
+        "클라우드 대화를 만들지 못했어요. Claude Code 가 아무것도 알려 주지 않았어요.",
+        "Could not create the cloud chat. Claude Code did not say why.",
+    ),
+    (
+        "클라우드 대화를 만들지 못했어요. Claude Code 가 알려 준 내용: {detail}",
+        "Could not create the cloud chat. Claude Code said: {detail}",
+    ),
+    ("링크를 열지 못했어요: {e}", "Could not open the link: {e}"),
+    ("링크를 만들지 못했어요.", "Could not create the link."),
+    ("읽기만 할 수 있어요.", "This is read-only."),
+    ("없는 링크예요.", "This link does not exist."),
+    (
+        "꺼졌거나 없는 링크예요.",
+        "This link is turned off or does not exist.",
+    ),
+    ("주소를 읽지 못했어요.", "Could not read the address."),
+    ("보여 주지 않는 파일이에요.", "This file is not shown."),
+    ("없는 파일이에요.", "This file does not exist."),
+    (
+        "비밀값이 들었을 수 있는 파일이라 보여 주지 않아요.",
+        "This file may contain secrets, so it is not shown.",
+    ),
+    (
+        "너무 큰 파일이라 보여 주지 않아요.",
+        "This file is too large to show.",
+    ),
+    ("파일을 읽지 못했어요.", "Could not read the file."),
+    ("폴더", "Folder"),
+    ("<a href=\"../\">← 위로</a>", "<a href=\"../\">← Up</a>"),
+    (
+        "개인정보처럼 보이는 기억 {n}개는 보내지 않고 뺐어요.",
+        "{n} memory that looks like personal information was removed and will not be sent.\u{1f}{n} memories that look like personal information were removed and will not be sent.",
+    ),
+    (
+        "기억 파일을 읽지 못해 빈 기억으로 시작했어요. 원래 파일은 옆에 보관했어요.",
+        "Could not read the memory file, so Calcifer started with an empty memory. The original file was kept next to it.",
+    ),
+    (
+        "기억 파일을 읽지 못했어요.",
+        "Could not read the memory file.",
+    ),
+    (
+        "변경을 시작할지 확인해 주세요.",
+        "Please confirm whether to start the change.",
+    ),
+    (
+        "요청이 실패했어요. 열어서 이유를 확인해 주세요.",
+        "The request failed. Open it to see why.",
+    ),
+    ("답이 왔어요.", "An answer is ready."),
+    (
+        "안드로이드 에뮬레이터 ({model})",
+        "Android emulator ({model})",
+    ),
+    ("안드로이드 폰 ({model})", "Android phone ({model})"),
+    ("iOS 시뮬레이터 ({name})", "iOS simulator ({name})"),
+    (
+        "기기 이름이 올바르지 않아요.",
+        "The device name is not valid.",
+    ),
+    (
+        "adb 를 찾지 못했어요. 안드로이드 스튜디오를 설치해 주세요.",
+        "Could not find adb. Please install Android Studio.",
+    ),
+    ("모르는 기기예요.", "Unknown device."),
+    (
+        "화면을 받지 못했어요. 기기가 켜져 있는지 확인해 주세요.",
+        "Could not get the screen. Check that the device is turned on.",
+    ),
+    (
+        "대화 폴더를 찾지 못했어요.",
+        "Could not find the chat folder.",
+    ),
+    ("그 파일을 찾지 못했어요.", "Could not find that file."),
+    (
+        "이 대화 폴더 안의 파일만 미리 볼 수 있어요.",
+        "Only files inside this chat folder can be previewed.",
+    ),
+    (
+        "홈 폴더나 디스크 맨 위에 바로 있는 파일은 미리 볼 수 없어요. 파일을 폴더 하나에 넣어 주세요.",
+        "Files placed directly in your home folder or at the top of a disk cannot be previewed. Put the file in a folder first.",
+    ),
+    (
+        "이 파일은 미리 볼 수 없어요.",
+        "This file cannot be previewed.",
+    ),
+    (
+        "미리보기를 준비하지 못했어요: {e}",
+        "Could not prepare the preview: {e}",
+    ),
+    (
+        "빌드한 화면을 보여 줘요. 고친 뒤에는 AI 에게 다시 빌드를 부탁해야 화면이 바뀌어요.",
+        "This shows the built version. After changes, ask the AI to build again to update the screen.",
+    ),
+    (
+        "아직 빌드하지 않은 웹앱이라 화면이 비어 보일 수 있어요. AI 에게 '설치하고 빌드해 줘'라고 부탁하면 빌드한 화면을 보여 드려요.",
+        "This web app has not been built yet, so the screen may look empty. Ask the AI to 'install and build it' and the built version will be shown.",
+    ),
+    (
+        "아직 빌드하지 않은 웹앱이라 화면이 비어 보일 수 있어요. 이 컴퓨터에서는 앱 안에서 빌드할 수 없어요.",
+        "This web app has not been built yet, so the screen may look empty. Building inside the app is not available on this computer.",
+    ),
+    (
+        "미리보기에서 고른 부분을 고쳐 줘.",
+        "Please change the part I picked in the preview.",
+    ),
+    ("- 페이지: {page}\n", "- Page: {page}\n"),
+    (" (위치: {sel})", " (location: {sel})"),
+    ("- 고른 부분: {what}{place}\n", "- Picked: {what}{place}\n"),
+    (
+        "- 고른 부분: {what} \"{text}\"{place}\n",
+        "- Picked: {what} \"{text}\"{place}\n",
+    ),
+    ("- 바꿀 것: {change}", "- What to change: {change}"),
+    ("제목", "Heading"),
+    ("문단", "Paragraph"),
+    ("단추", "Button"),
+    ("링크", "Link"),
+    ("그림", "Image"),
+    ("영상", "Video"),
+    ("입력칸", "Input field"),
+    ("목록 항목", "List item"),
+    ("목록", "List"),
+    ("메뉴", "Menu"),
+    ("머리 부분", "Header"),
+    ("아래 부분", "Footer"),
+    ("표", "Table"),
+    ("입력 양식", "Form"),
+    ("글자", "Text"),
+    ("부분", "Part"),
+    ("첫 화면", "Home page"),
+    (
+        "이 폴더에서 그 파일을 찾지 못했어요.",
+        "Could not find that file in this folder.",
+    ),
+    ("그 폴더를 찾지 못했어요.", "Could not find that folder."),
+    ("폴더만 붙일 수 있어요.", "Only folders can be linked."),
+    (
+        "컴퓨터 전체나 홈 폴더는 붙일 수 없어요. 일할 폴더를 골라 주세요.",
+        "The whole computer or your home folder cannot be linked. Choose a folder to work in.",
+    ),
+    (
+        "이 대화의 폴더예요. 다른 폴더를 골라 주세요.",
+        "This is the folder of this chat. Choose a different folder.",
+    ),
+    ("이미 붙인 폴더예요.", "This folder is already linked."),
+    (
+        "'{name}' 과 이름이 같은 폴더가 이미 있어요. 폴더 이름으로 일을 나눠서, 이름이 다른 폴더만 붙일 수 있어요.",
+        "A folder named '{name}' is already linked. Work is split by folder name, so only folders with different names can be linked.",
+    ),
+    (
+        "폴더는 {MAX_LINKED}개까지 붙일 수 있어요.",
+        "You can link up to {MAX_LINKED} folders.",
+    ),
+    (
+        "명령은 한 줄로 적어 주세요. 여러 개면 && 로 이어 주세요.",
+        "Write the command on one line. To run several, join them with &&.",
+    ),
+    (
+        "명령은 {COMMAND_CHARS}자까지 적을 수 있어요.",
+        "A command can be up to {COMMAND_CHARS} characters.",
+    ),
+    (
+        "비밀 값처럼 보이는 글이 있어요. 명령에 열쇠·비밀번호를 적지 말아 주세요.",
+        "This looks like it contains a secret. Do not put keys or passwords in a command.",
+    ),
+    (
+        "단추는 {MAX_BUTTONS}개까지 둘 수 있어요.",
+        "You can have up to {MAX_BUTTONS} buttons.",
+    ),
+    ("준비하기(설치)", "Set up (install)"),
+    ("개발 서버 켜기", "Start dev server"),
+    ("시작하기", "Start"),
+    ("빌드하기", "Build"),
+    ("시험 돌리기", "Run tests"),
+    ("검사하기", "Check"),
+    ("빌드 결과 보기", "View build"),
+    ("준비하기(파이썬 설치)", "Set up (install Python packages)"),
+    ("돌릴 명령을 적어 주세요.", "Write a command to run."),
+    (
+        "명령은 한 줄, {COMMAND_CHARS}자까지 돌릴 수 있어요.",
+        "A command must be one line, up to {COMMAND_CHARS} characters.",
+    ),
+    (
+        "폴더를 찾지 못했어요. 옮기거나 지웠을 수 있어요.",
+        "Could not find the folder. It may have been moved or deleted.",
+    ),
+    (
+        "이 폴더에서 다른 명령이 돌고 있어요. 먼저 멈춰 주세요.",
+        "Another command is running in this folder. Stop it first.",
+    ),
+    (
+        "명령을 띄우지 못했어요: {e}",
+        "Could not start the command: {e}",
+    ),
+    ("매일 오전 {h}:{m}", "Every day at {h}:{m} AM"),
+    ("매일 오후 {h}:{m}", "Every day at {h}:{m} PM"),
+    ("평일 오전 {h}:{m}", "Weekdays at {h}:{m} AM"),
+    ("평일 오후 {h}:{m}", "Weekdays at {h}:{m} PM"),
+    ("월", "Monday"),
+    ("화", "Tuesday"),
+    ("수", "Wednesday"),
+    ("목", "Thursday"),
+    ("금", "Friday"),
+    ("토", "Saturday"),
+    ("일", "Sunday"),
+    ("매주 {day}요일 오후 {h}:{m}", "Every {day} at {h}:{m} PM"),
+    ("매주 {day}요일 오전 {h}:{m}", "Every {day} at {h}:{m} AM"),
+    ("돌릴 요청을 적어 주세요.", "Write a request to run."),
+    (
+        "요청은 {TEXT_CHARS}자까지 적을 수 있어요.",
+        "A request can be up to {TEXT_CHARS} characters.",
+    ),
+    ("시간을 다시 골라 주세요.", "Please choose the time again."),
+    (
+        "예약을 저장하지 못했어요. 다시 눌러 주세요.",
+        "Could not save the schedule. Please try again.",
+    ),
+    (
+        "대화 하나에 예약은 {MAX_PER_CHAT}개까지 둘 수 있어요.",
+        "A chat can have up to {MAX_PER_CHAT} schedules.",
+    ),
+    (
+        "스킬 폴더 이름에 쓸 수 없는 글자가 있어요.",
+        "A skill folder name has characters that are not allowed.",
+    ),
+    (
+        "'{name}' 에 SKILL.md 가 없어요.",
+        "'{name}' has no SKILL.md.",
+    ),
+    (
+        "'{name}' 파일을 읽지 못했어요: {e}",
+        "Could not read a file in '{name}': {e}",
+    ),
+    (
+        "스킬 폴더를 읽지 못했어요: {e}",
+        "Could not read the skill folder: {e}",
+    ),
+    (
+        "스킬 하나에 파일이 {MAX_SKILL_FILES}개보다 많아요.",
+        "A skill has more than {MAX_SKILL_FILES} files.",
+    ),
+    (
+        "이 꾸러미는 열 수 없어요: {m}",
+        "This pack cannot be opened: {m}",
+    ),
+    ("zip 파일이 아니에요", "it is not a zip file"),
+    ("항목이 너무 많아요", "it has too many items"),
+    ("항목을 읽지 못했어요", "an item could not be read"),
+    ("링크가 들어 있어요", "it contains links"),
+    (
+        "폴더 밖을 가리키는 이름이 있어요",
+        "a name points outside the folder",
+    ),
+    ("너무 큰 파일이 있어요", "it has a file that is too large"),
+    ("꾸러미가 너무 커요", "the pack is too large"),
+    ("이상한 이름이 있어요", "it has an odd file name"),
+    ("꾸러미 표시가 깨졌어요", "the pack marker is broken"),
+    (
+        "Calcifer 꾸러미가 아니거나 새 판이에요",
+        "it is not a Calcifer pack, or it is a newer version",
+    ),
+    ("지침이 깨졌어요", "the instructions are broken"),
+    ("연결 설정이 깨졌어요", "the connection settings are broken"),
+    ("숨김 파일이 있어요", "it has hidden files"),
+    ("모르는 항목 '{name}'", "unknown item '{name}'"),
+    (
+        "Calcifer 꾸러미 표시가 없어요",
+        "it has no Calcifer pack marker",
+    ),
+    (
+        "'{name}' 스킬에 SKILL.md 가 없어요",
+        "the '{name}' skill has no SKILL.md",
+    ),
+    ("이름이 비었어요", "a name is empty"),
+    (
+        "'{name}' 스킬을 쓰지 못했어요: {e}",
+        "Could not write the '{name}' skill: {e}",
+    ),
+];

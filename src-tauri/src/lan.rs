@@ -10,7 +10,7 @@ fn folder(core: &Core, id: &str) -> Result<PathBuf, String> {
         .unwrap()
         .get(id)
         .map(|s| PathBuf::from(&s.folder))
-        .ok_or_else(|| "대화를 찾지 못했어요.".into())
+        .ok_or_else(|| calcifer_core::tr!("대화를 찾지 못했어요.").into())
 }
 
 /// 켜기 전에 보여 줄 것: 보일 파일 수·예시, 빼는 비밀값 파일, index.html 이 있는지

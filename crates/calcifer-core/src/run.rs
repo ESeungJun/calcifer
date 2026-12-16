@@ -9,6 +9,7 @@
 use crate::engine::{self, Activity, Role, ServiceId, StageRequest, Stop, Usage};
 use crate::snapshot::{self, Snapshot};
 use crate::store::{Message, Prefs, Session, Store};
+use crate::tr;
 use crate::view;
 
 mod queue;
@@ -20,22 +21,25 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::{Notify, oneshot};
 
-pub const MINE: &str = "나";
-pub const ANSWER: &str = "답변";
-pub const PLAN: &str = "변경 계획";
+pub const MINE: &str = "나"; // i18n-ok: 대화 기록 제목(저장·비교)
+pub const ANSWER: &str = "답변"; // i18n-ok: 대화 기록 제목(저장·비교)
+pub const PLAN: &str = "변경 계획"; // i18n-ok: 대화 기록 제목(저장·비교)
 /// 읽기만 폴더에서 AI 가 바꾸자고 했을 때(이슈 140)
-pub const LOCKED_NOTE: &str =
-    "이 폴더는 '읽기만'이라 파일을 바꾸지 않았어요. 바꾸려면 폴더 지침에서 끄고 다시 보내 주세요.";
-pub const NOTE: &str = "안내";
-pub const LOG: &str = "작업 내역";
-pub const SUMMARY: &str = "변경 요약";
-pub const REVERT: &str = "되돌리기";
-pub const FAILED: &str = "요청 확인 실패";
-pub const REMEMBERED: &str = "기억했어요: ";
+pub fn locked_note() -> &'static str {
+    tr!(
+        "이 폴더는 '읽기만'이라 파일을 바꾸지 않았어요. 바꾸려면 폴더 지침에서 끄고 다시 보내 주세요."
+    )
+}
+pub const NOTE: &str = "안내"; // i18n-ok: 대화 기록 제목(저장·비교)
+pub const LOG: &str = "작업 내역"; // i18n-ok: 대화 기록 제목(저장·비교)
+pub const SUMMARY: &str = "변경 요약"; // i18n-ok: 대화 기록 제목(저장·비교)
+pub const REVERT: &str = "되돌리기"; // i18n-ok: 대화 기록 제목(저장·비교)
+pub const FAILED: &str = "요청 확인 실패"; // i18n-ok: 대화 기록 제목(화면이 비교)
+pub const REMEMBERED: &str = "기억했어요: "; // i18n-ok: 저장된 안내 글을 starts_with 로 다시 찾음
 /// AI 에게 참고로 넘긴 같은 폴더의 지난 대화(이슈 138). 본문은 줄마다 `id\t제목`
-pub const RECALLED: &str = "참고한 대화";
+pub const RECALLED: &str = "참고한 대화"; // i18n-ok: 대화 기록 제목(저장·비교)
 /// 사용량 한도 카드. 본문은 {"service": 이름, "resets_at": 유닉스 초 또는 null} (#120 P1-5)
-pub const LIMIT: &str = "한도";
+pub const LIMIT: &str = "한도"; // i18n-ok: 대화 기록 제목(저장·비교)
 const CONTEXT_CHARS: usize = 10_000;
 const REPORT_CHARS: usize = 5_000;
 
@@ -76,7 +80,7 @@ impl Live {
     fn new() -> Self {
         Live {
             status: Status::Running,
-            stage: "요청 확인".into(),
+            stage: "요청 확인".into(), // i18n-ok: 단계 이름(화면이 비교)
             step: 0,
             steps: 0,
             activities: vec![],
@@ -276,7 +280,11 @@ pub struct Calcifer {
 }
 
 /// 믿고 맡기기로 확인 없이 시작했을 때 남기는 안내(이슈 149)
-pub const TRUST_NOTE: &str = "확인 방식이 '믿고 맡기기'라서 바로 바꿔요. 끝난 뒤 '변경 되돌리기'로 돌릴 수 있어요. 설정 › 일반 › 확인 방식에서 바꿀 수 있어요.";
+pub fn trust_note() -> &'static str {
+    tr!(
+        "확인 방식이 '믿고 맡기기'라서 바로 바꿔요. 끝난 뒤 '변경 되돌리기'로 돌릴 수 있어요. 설정 › 일반 › 확인 방식에서 바꿀 수 있어요."
+    )
+}
 
 /// 단계 계획: 0 이면 답만, 아니면 설계·구현(+세 번째마다 유지보수)·보안 검토(1.x plan).
 pub fn plan(number: i64) -> Vec<Role> {
@@ -304,7 +312,7 @@ fn rewind(
             && body.is_none_or(|b| m.body == b)
     });
     if !is_mine {
-        return Err("다시 보낼 요청을 찾지 못했어요. 대화가 바뀌었을 수 있어요.".into());
+        return Err(tr!("다시 보낼 요청을 찾지 못했어요. 대화가 바뀌었을 수 있어요.").into());
     }
     let mut tail = messages.split_off(index);
     let mut mine = tail.remove(0);
@@ -329,6 +337,7 @@ pub struct Recalled {
 const RECALL_MAX: usize = 2;
 const RECALL_CHARS: usize = 600;
 /// 낱말 겹침을 셀 때 뺄 흔한 말
+// i18n-ok-begin: 사용자가 쓴 한국어 요청에서 낱말을 거르는 목록(검색)
 const RECALL_SKIP: &[&str] = &[
     "해줘",
     "해 줘",
@@ -352,6 +361,7 @@ const RECALL_SKIP: &[&str] = &[
     "써줘",
     "보여줘",
 ];
+// i18n-ok-end
 
 /// 요청 글에서 찾을 낱말: 두 글자 이상, 흔한 말 빼고, 끝 한 글자(조사)를 뗀 꼴도 함께 본다.
 fn recall_words(text: &str) -> Vec<String> {
@@ -422,7 +432,7 @@ pub fn recall(sessions: &[Session], me: &str, folder: &str, text: &str) -> Vec<R
                 Recalled {
                     id: s.id.clone(),
                     title: s.title.clone(),
-                    text: format!("요청: {asked}\n답: {answer}"),
+                    text: format!("요청: {asked}\n답: {answer}"), // i18n-ok: AI 에게 보내는 글
                 },
             ))
         })
@@ -436,6 +446,7 @@ pub fn recall(sessions: &[Session], me: &str, folder: &str, text: &str) -> Vec<R
 }
 
 /// '요약하고 이어가기'로 보내는 요청 글(이슈 131). 이 요청부터 뒤만 맥락으로 쓴다.
+// i18n-ok: AI 에게 보내는 요청이자 기록에서 다시 찾는 글
 pub const SUMMARY_ASK: &str = "지금까지 나눈 대화를 다음에 이어서 일할 수 있게 요약해 주세요. 정한 것, 만든 파일, 남은 일, 제 취향을 빠짐없이 짧은 목록으로 적어 주세요.";
 
 /// 맥락에 넣는 기록: 마지막 '요약하고 이어가기' 요청부터(없으면 처음부터).
@@ -486,7 +497,7 @@ fn context_lines(messages: &[Message]) -> Vec<String> {
             let att = if names.is_empty() {
                 String::new()
             } else {
-                format!(" (첨부: {})", names.join(", "))
+                format!(" (첨부: {})", names.join(", ")) // i18n-ok: AI 맥락
             };
             format!("{} {}{att}", m.title, m.body)
         })
@@ -503,10 +514,12 @@ pub fn context(messages: &[Message], text: &str, files_note: &str) -> String {
         .nth(CONTEXT_CHARS - 1)
         .map(|(i, _)| i)
         .unwrap_or(0);
+    // i18n-ok-begin: AI 맥락
     format!(
         "이전 기록\n{}\n현재 요청\n{text}{files_note}",
         &joined[cut..]
     )
+    // i18n-ok-end
 }
 
 /// 작업 내역 한 단계(기록에는 JSON 으로 남긴다).
@@ -766,7 +779,7 @@ impl Calcifer {
         {
             let mut runs = self.runs.lock().unwrap();
             if runs.contains_key(&ask.id) {
-                return Err("이 대화는 아직 일하는 중이에요.".into());
+                return Err(tr!("이 대화는 아직 일하는 중이에요.").into());
             }
             runs.insert(ask.id.clone(), Run::new());
         }
@@ -851,12 +864,12 @@ impl Calcifer {
             // 잠금 안에서 본다: 밖에서 보면 그사이 보내기가 기록을 바꿀 수 있다(코드 리뷰).
             // runs 를 쥔 채 store 를 잠그는 곳은 없어서 이 순서로 잡아도 엇갈리지 않는다
             if self.is_running(id) {
-                return Err("이 대화가 일하는 중이라 바꿀 수 없어요.".into());
+                return Err(tr!("이 대화가 일하는 중이라 바꿀 수 없어요.").into());
             }
-            let s = st.get_mut(id).ok_or("대화를 찾지 못했어요.")?;
+            let s = st.get_mut(id).ok_or(tr!("대화를 찾지 못했어요."))?;
             let total = s.messages.get(index).map_or(0, |m| m.versions.len() + 1);
             if k >= total {
-                return Err("그 판을 찾지 못했어요.".into());
+                return Err(tr!("그 판을 찾지 못했어요.").into());
             }
             let mut all = rewind(&mut s.messages, index, None)?;
             unlink_points_from(s, index);
@@ -867,7 +880,7 @@ impl Calcifer {
             s.messages.push(mine);
             s.messages.extend(chosen.after);
             st.save()
-                .map_err(|e| format!("대화 기록을 저장하지 못했어요: {e}"))?;
+                .map_err(|e| tr!("대화 기록을 저장하지 못했어요: {e}", e))?;
         }
         self.emit(id, "messages");
         Ok(())
@@ -879,13 +892,14 @@ impl Calcifer {
         let (folder, number, ctx) = {
             let mut st = self.store.lock().unwrap();
             let Some(s) = st.get(&id) else {
-                return Err("대화를 찾지 못했어요.".into());
+                return Err(tr!("대화를 찾지 못했어요.").into());
             };
             let folder = PathBuf::from(&s.folder);
             if !folder.is_dir() {
-                return Err(
-                    "폴더를 찾지 못했어요. 폴더가 옮겨졌거나 지워졌는지 확인해 주세요.".into(),
-                );
+                return Err(tr!(
+                    "폴더를 찾지 못했어요. 폴더가 옮겨졌거나 지워졌는지 확인해 주세요."
+                )
+                .into());
             }
             let fstr = s.folder.clone();
             let number = 1 + st
@@ -894,7 +908,7 @@ impl Calcifer {
                 .filter(|x| x.folder == fstr)
                 .map(|x| x.count)
                 .sum::<i64>();
-            let s = st.get_mut(&id).expect("있음");
+            let s = st.get_mut(&id).expect("있음"); // i18n-ok: 개발자용 패닉 글
             // 다시 보내기·고쳐 보내기: 그 요청과 뒤 기록을 이전 판으로 옮기고 그 앞까지만 맥락으로 쓴다
             let earlier = match &ask.rewind {
                 Some(r) => {
@@ -917,7 +931,7 @@ impl Calcifer {
                     .take(32)
                     .collect();
                 if s.title.trim().is_empty() {
-                    s.title = "새 대화".into();
+                    s.title = tr!("새 대화").into();
                 }
             }
             let svc = engine::service(ask.service).name;
@@ -945,6 +959,7 @@ impl Calcifer {
                         .map(|r| format!("[{}]\n{}", r.title, r.text))
                         .collect();
                     ctx = format!(
+                        // i18n-ok: AI 맥락
                         "참고할 지난 대화(같은 폴더, 지금 요청과 관련 있을 때만 참고하세요)\n{}\n{ctx}",
                         refs.join("\n")
                     );
@@ -952,11 +967,11 @@ impl Calcifer {
                         .iter()
                         .map(|r| format!("{}\t{}", r.id, r.title))
                         .collect();
-                    let s = st.get_mut(&id).expect("있음");
+                    let s = st.get_mut(&id).expect("있음"); // i18n-ok: 개발자용 패닉 글
                     s.messages.push(Message::new(RECALLED, lines.join("\n")));
                 }
             }
-            let s = st.get_mut(&id).expect("있음");
+            let s = st.get_mut(&id).expect("있음"); // i18n-ok: 개발자용 패닉 글
             // 다시 보내기는 입력창 글을 쓰지 않으므로 쓰던 초안·첨부는 둔다(코드 리뷰)
             if !resend {
                 s.draft.clear();
@@ -965,7 +980,7 @@ impl Calcifer {
             s.set_status(None);
             s.set_updated(now_secs());
             st.save()
-                .map_err(|e| format!("대화 기록을 저장하지 못했어요: {e}"))?;
+                .map_err(|e| tr!("대화 기록을 저장하지 못했어요: {e}", e))?;
             (folder, number, ctx)
         };
         Ok((folder, number, ctx))
@@ -1111,9 +1126,14 @@ impl Calcifer {
             } else {
                 format!("\n\n{}", blocked_note(&r.blocked))
             };
+            let denied = r.denied.join(", ");
             return Err(format!(
-                "일부 변경이 거부됐어요({}). 실제로 바뀐 파일을 확인해 주세요.{blocked}\n\n{}",
-                r.denied.join(", "),
+                "{}\n\n{}",
+                tr!(
+                    "일부 변경이 거부됐어요({denied}). 실제로 바뀐 파일을 확인해 주세요.{blocked}",
+                    denied,
+                    blocked
+                ),
                 r.text
             ));
         }
@@ -1158,7 +1178,7 @@ impl Calcifer {
             ask.taste
         );
         let answer = match self
-            .stage(ask, Role::Chat, folder, prompt, "요청 확인")
+            .stage(ask, Role::Chat, folder, prompt, "요청 확인") // i18n-ok: 단계 이름(화면이 비교)
             .await
         {
             Ok(r) => r.text,
@@ -1179,7 +1199,8 @@ impl Calcifer {
                         Message::new(
                             NOTE,
                             format!(
-                                "{REMEMBERED}{saved}\n설정 → 기억에서 고치거나 지울 수 있어요."
+                                "{REMEMBERED}{saved}{}",
+                                tr!("\n설정 → 기억에서 고치거나 지울 수 있어요.")
                             ),
                         ),
                     );
@@ -1197,7 +1218,10 @@ impl Calcifer {
             if !shown.is_empty() {
                 // 읽기만 폴더에서 온 계획 글은 '바꿀게요'로 읽히지 않게 시점을 바로잡는다(이슈 140)
                 let shown = if ask.locked && crate::view::is_edit_mark(first) {
-                    format!("이렇게 바꿀 수 있어요(지금은 바꾸지 않았어요).\n\n{shown}")
+                    tr!(
+                        "이렇게 바꿀 수 있어요(지금은 바꾸지 않았어요).\n\n{shown}",
+                        shown
+                    )
                 } else {
                     shown.to_string()
                 };
@@ -1205,18 +1229,18 @@ impl Calcifer {
             }
             remembered(self);
             if ask.locked && crate::view::is_edit_mark(first) {
-                self.push(&ask.id, Message::new(NOTE, LOCKED_NOTE));
+                self.push(&ask.id, Message::new(NOTE, locked_note()));
             }
             return true;
         }
         let proposal = if rest.trim().is_empty() {
-            "구체적인 계획이 없어요. 요청을 더 자세히 적어 주세요.".to_string()
+            tr!("구체적인 계획이 없어요. 요청을 더 자세히 적어 주세요.").to_string()
         } else {
             rest.trim().to_string()
         };
         // 사본은 확인을 묻기 전에 떠 둔다(1.x 와 같음). 사용자 폴더 밖 앱 데이터 폴더에 둔다
         let stop = self.stop_of(&ask.id);
-        self.update_live(&ask.id, |l| l.stage = "사본 보관 중".into());
+        self.update_live(&ask.id, |l| l.stage = tr!("사본 보관 중").into());
         let mark = self.write_mark();
         let base = self.snapshots();
         let f2 = folder.to_path_buf();
@@ -1233,11 +1257,14 @@ impl Calcifer {
             Err(snapshot::SnapError::Cancelled) => (None, String::new()),
             Err(snapshot::SnapError::TooBig(why)) => (
                 None,
-                format!("{why}. 너무 커서 이번 변경은 되돌릴 수 없어요."),
+                tr!("{why}. 너무 커서 이번 변경은 되돌릴 수 없어요.", why),
             ),
             Err(e) => (
                 None,
-                format!("변경 전 사본을 만들지 못해 이번 변경은 되돌릴 수 없어요. ({e})"),
+                tr!(
+                    "변경 전 사본을 만들지 못해 이번 변경은 되돌릴 수 없어요. ({e})",
+                    e
+                ),
             ),
         };
         let stages = plan(number);
@@ -1249,14 +1276,14 @@ impl Calcifer {
         let auto = ask.trust && listed.is_empty() && runs.is_empty() && pending.is_some();
         self.push(&ask.id, Message::new(PLAN, proposal.clone()));
         if !engine::COMMANDS_OK && dropped > 0 {
-            self.push(&ask.id, Message::new(NOTE, NO_COMMANDS_NOTE));
+            self.push(&ask.id, Message::new(NOTE, no_commands_note()));
         }
         remembered(self);
         let answer = if stop.is_stopped() {
             // 사본을 뜨는 중에 중지했으면 확인 카드를 띄우지 않고 끝낸다(코드 리뷰)
             Answer::default()
         } else if auto {
-            self.push(&ask.id, Message::new(NOTE, TRUST_NOTE));
+            self.push(&ask.id, Message::new(NOTE, trust_note()));
             self.update_live(&ask.id, |l| l.plan = names.clone());
             Answer {
                 yes: true,
@@ -1268,7 +1295,7 @@ impl Calcifer {
             if let Some(r) = self.runs.lock().unwrap().get_mut(&ask.id) {
                 r.confirm = Some(tx);
                 r.live.status = Status::Waiting;
-                r.live.stage = "확인 기다림".into();
+                r.live.stage = tr!("확인 기다림").into();
                 r.live.note = note;
                 r.live.plan = names.clone();
             }
@@ -1284,9 +1311,9 @@ impl Calcifer {
                 s.discard();
             }
             let said = if stop.is_stopped() {
-                "중지했어요. 파일은 바꾸지 않았어요."
+                tr!("중지했어요. 파일은 바꾸지 않았어요.")
             } else {
-                "파일을 바꾸지 않았어요."
+                tr!("파일을 바꾸지 않았어요.")
             };
             self.push(&ask.id, Message::new(NOTE, said));
             return true;
@@ -1306,7 +1333,7 @@ impl Calcifer {
                 || {
                     self.update_live(&id, |l| {
                         l.status = Status::Queued;
-                        l.stage = "폴더 차례 기다림".into();
+                        l.stage = tr!("폴더 차례 기다림").into();
                     })
                 },
                 &stop,
@@ -1318,7 +1345,7 @@ impl Calcifer {
             }
             self.push(
                 &ask.id,
-                Message::new(NOTE, "중지했어요. 파일은 바꾸지 않았어요."),
+                Message::new(NOTE, tr!("중지했어요. 파일은 바꾸지 않았어요.")),
             );
             return true;
         }
@@ -1330,7 +1357,7 @@ impl Calcifer {
             }
             self.update_live(&ask.id, |l| {
                 l.status = Status::Running;
-                l.stage = "사본 보관 중".into();
+                l.stage = tr!("사본 보관 중").into();
             });
             let base = self.snapshots();
             let f2 = folder.to_path_buf();
@@ -1349,7 +1376,7 @@ impl Calcifer {
                         &ask.id,
                         Message::new(
                             NOTE,
-                            "그사이 다른 대화가 이 폴더를 바꿔 사본을 다시 만들려 했는데 실패했어요. 되돌릴 수 없어서 파일을 바꾸지 않았어요. 다시 보내 주세요.",
+                            tr!("그사이 다른 대화가 이 폴더를 바꿔 사본을 다시 만들려 했는데 실패했어요. 되돌릴 수 없어서 파일을 바꾸지 않았어요. 다시 보내 주세요."),
                         ),
                     );
                     return true;
@@ -1358,7 +1385,7 @@ impl Calcifer {
                     &ask.id,
                     Message::new(
                         NOTE,
-                        "변경 전 사본을 다시 만들지 못해 이번 변경은 되돌릴 수 없어요.",
+                        tr!("변경 전 사본을 다시 만들지 못해 이번 변경은 되돌릴 수 없어요."),
                     ),
                 );
             }
@@ -1399,17 +1426,21 @@ impl Calcifer {
         // 고른 결과를 기록에 남긴다(나중에 대화를 다시 봐도 지웠는지 남겼는지 알게)
         if !listed.is_empty() {
             let said = if answer.delete {
-                format!("지울 파일 {}개를 지워도 된다고 했어요.", listed.len())
+                let n = listed.len();
+                tr!("지울 파일 {n}개를 지워도 된다고 했어요.", n)
             } else {
-                format!("지울 파일 {}개는 남기기로 했어요.", listed.len())
+                let n = listed.len();
+                tr!("지울 파일 {n}개는 남기기로 했어요.", n)
             };
             self.push(&ask.id, Message::new(NOTE, said));
         }
         if !runs.is_empty() {
             let said = if answer.run {
-                format!("명령 {}개를 실행해도 된다고 했어요.", runs.len())
+                let n = runs.len();
+                tr!("명령 {n}개를 실행해도 된다고 했어요.", n)
             } else {
-                format!("명령 {}개는 실행하지 않기로 했어요.", runs.len())
+                let n = runs.len();
+                tr!("명령 {n}개는 실행하지 않기로 했어요.", n)
             };
             self.push(&ask.id, Message::new(NOTE, said));
         }
@@ -1421,6 +1452,7 @@ impl Calcifer {
         let unchecked = pending.is_none() && !listed.is_empty() && !answer.delete;
         let allowed: Vec<String> = if answer.delete { listed } else { vec![] };
         // 지우기는 AI 가 하지 않는다. 허락한 것은 끝난 뒤 Calcifer 가 지운다(어느 AI 든 같게, 코드 리뷰)
+        // i18n-ok-begin: AI 에게 보내는 지시
         let rule = if allowed.is_empty() {
             "파일을 지우거나 옮기거나 이름을 바꾸지 마세요.".to_string()
         } else {
@@ -1429,6 +1461,7 @@ impl Calcifer {
                 allowed.join(", ")
             )
         };
+        // i18n-ok-end
         let mut granted = ask.clone();
         granted.commands = commands;
         let ok = self
@@ -1436,7 +1469,7 @@ impl Calcifer {
                 &granted,
                 folder,
                 &stages,
-                format!("{ctx}\n승인된 계획\n{plan_text}\n{rule}"),
+                format!("{ctx}\n승인된 계획\n{plan_text}\n{rule}"), // i18n-ok: AI 맥락
             )
             .await;
         // 허락 없이 지운 파일은 사본에서 되살린다(사본이 없으면 되살릴 수 없어 알리기만 한다)
@@ -1461,7 +1494,7 @@ impl Calcifer {
                 Ok(_) => {}
                 Err(e) => self.push(
                     &ask.id,
-                    Message::new(NOTE, format!("지운 파일을 확인하지 못했어요. ({e})")),
+                    Message::new(NOTE, tr!("지운 파일을 확인하지 못했어요. ({e})", e)),
                 ),
             }
             // 허락한 파일은 되살리기 뒤에 Calcifer 가 지운다(사본이 있어 되돌리기로 살릴 수 있다)
@@ -1481,10 +1514,13 @@ impl Calcifer {
                         &ask.id,
                         Message::new(
                             NOTE,
-                            format!(
-                                "지울 파일 {}개는 되돌리기로 살릴 수 없거나 이미 없어서 지우지 않았어요.",
-                                allowed.len() - done.len()
-                            ),
+                            {
+                                let n = allowed.len() - done.len();
+                                tr!(
+                                    "지울 파일 {n}개는 되돌리기로 살릴 수 없거나 이미 없어서 지우지 않았어요.",
+                                    n
+                                )
+                            },
                         ),
                     );
                 }
@@ -1493,10 +1529,13 @@ impl Calcifer {
                         &ask.id,
                         Message::new(
                             NOTE,
-                            format!(
-                                "지워도 된다고 한 파일 {}개를 지웠어요. 되돌리기로 다시 살릴 수 있어요.",
-                                done.len()
-                            ),
+                            {
+                                let n = done.len();
+                                tr!(
+                                    "지워도 된다고 한 파일 {n}개를 지웠어요. 되돌리기로 다시 살릴 수 있어요.",
+                                    n
+                                )
+                            },
                         ),
                     );
                 }
@@ -1506,7 +1545,7 @@ impl Calcifer {
                 &ask.id,
                 Message::new(
                     NOTE,
-                    "변경 전 사본이 없어서 지울 파일은 지우지 않았어요. 필요하면 직접 지워 주세요.",
+                    tr!("변경 전 사본이 없어서 지울 파일은 지우지 않았어요. 필요하면 직접 지워 주세요."),
                 ),
             );
         } else if unchecked {
@@ -1514,7 +1553,9 @@ impl Calcifer {
                 &ask.id,
                 Message::new(
                     NOTE,
-                    "변경 전 사본이 없어서 남기기로 한 파일이 그대로 있는지 확인하지 못했어요.",
+                    tr!(
+                        "변경 전 사본이 없어서 남기기로 한 파일이 그대로 있는지 확인하지 못했어요."
+                    ),
                 ),
             );
         }
@@ -1625,7 +1666,7 @@ impl Calcifer {
                 .nth(REPORT_CHARS - 1)
                 .map(|(i, _)| i)
                 .unwrap_or(0);
-            ctx.push_str(&format!("\n{} 보고서\n{}", role.name(), &text[cut..]));
+            ctx.push_str(&format!("\n{} 보고서\n{}", role.name(), &text[cut..])); // i18n-ok: AI 맥락
         }
         // 허락 밖 명령은 막고 알리기만 한다(만든 파일은 그대로 두고, 무엇을 막았는지 보이게, 이슈 150)
         if !blocked.is_empty() {
@@ -1648,16 +1689,12 @@ impl Calcifer {
         };
         let (body, files, marks) = match snap.filter(|s| s.exists()) {
             None => (
-                "변경 전 사본이 없어서 바뀐 파일 목록을 보여 드릴 수 없어요.".to_string(),
+                tr!("변경 전 사본이 없어서 바뀐 파일 목록을 보여 드릴 수 없어요.").to_string(),
                 vec![],
                 None,
             ),
             Some(s) => match s.diff() {
-                Err(e) => (
-                    format!("바뀐 파일을 비교하지 못했어요. ({e})"),
-                    vec![],
-                    None,
-                ),
+                Err(e) => (tr!("바뀐 파일을 비교하지 못했어요. ({e})", e), vec![], None),
                 Ok(c) => {
                     let previews: Vec<String> = c
                         .added
@@ -1761,18 +1798,18 @@ impl Calcifer {
 
     /// 되돌리기 전 고를 목록.
     pub fn revert_preview(&self, id: &str) -> Result<snapshot::Changes, String> {
-        let snap = self.last_change(id).ok_or("되돌릴 변경이 없어요.")?;
+        let snap = self.last_change(id).ok_or(tr!("되돌릴 변경이 없어요."))?;
         snap.diff()
-            .map_err(|e| format!("바뀐 파일을 비교하지 못했어요. ({e})"))
+            .map_err(|e| tr!("바뀐 파일을 비교하지 못했어요. ({e})", e))
     }
 
     /// 마지막 변경에서 파일 하나가 어떻게 바뀌었는지(이슈 206). 되돌릴 수 있는 사본이 있을 때만.
     pub fn change_diff(&self, id: &str, path: &str) -> Result<snapshot::FileDiff, String> {
         let snap = self
             .last_change(id)
-            .ok_or("바뀐 내용을 볼 수 있는 변경이 없어요.")?;
+            .ok_or(tr!("바뀐 내용을 볼 수 있는 변경이 없어요."))?;
         snap.compare(path)
-            .map_err(|e| format!("바뀐 내용을 비교하지 못했어요. ({e})"))
+            .map_err(|e| tr!("바뀐 내용을 비교하지 못했어요. ({e})", e))
     }
 
     /// 앱이 직접 폴더를 바꾸는 일(저장 기록 쓰기, 이슈 153). 그 폴더에서 AI 가 일하는 중(도는 중·확인 기다림·차례 기다림)이면
@@ -1793,11 +1830,13 @@ impl Calcifer {
                 .any(|s| self.is_running(&s.id))
         };
         if busy {
-            return Err("AI 가 이 폴더에서 일하는 중이에요. 끝난 뒤 다시 해 주세요.".into());
+            return Err(tr!("AI 가 이 폴더에서 일하는 중이에요. 끝난 뒤 다시 해 주세요.").into());
         }
         let key = format!("git:{}", uuid::Uuid::new_v4());
         if !self.locks.try_take(folder, &key) {
-            return Err("다른 대화가 이 폴더를 바꾸는 중이에요. 끝난 뒤 다시 해 주세요.".into());
+            return Err(
+                tr!("다른 대화가 이 폴더를 바꾸는 중이에요. 끝난 뒤 다시 해 주세요.").into(),
+            );
         }
         let result = tokio::task::spawn_blocking(job)
             .await
@@ -1846,13 +1885,15 @@ impl Calcifer {
     /// 되돌리기. only 가 있으면 그 파일만.
     pub async fn revert(&self, id: &str, only: Option<Vec<String>>) -> Result<String, String> {
         if self.is_running(id) {
-            return Err("이 대화가 일하는 중이라 되돌릴 수 없어요.".into());
+            return Err(tr!("이 대화가 일하는 중이라 되돌릴 수 없어요.").into());
         }
-        let snap = self.last_change(id).ok_or("되돌릴 변경이 없어요.")?;
+        let snap = self.last_change(id).ok_or(tr!("되돌릴 변경이 없어요."))?;
         // 다른 대화가 이 폴더를 바꾸는 중이면 기다리지 않고 알려 준다. 열쇠는 부를 때마다 달라 같은 되돌리기 두 번도 막는다(코드 리뷰)
         let key = format!("revert:{id}:{}", uuid::Uuid::new_v4());
         if !self.locks.try_take(&snap.folder, &key) {
-            return Err("다른 대화가 이 폴더를 바꾸는 중이에요. 끝난 뒤 다시 눌러 주세요.".into());
+            return Err(
+                tr!("다른 대화가 이 폴더를 바꾸는 중이에요. 끝난 뒤 다시 눌러 주세요.").into(),
+            );
         }
         let s2 = Snapshot::new(snap.folder.clone(), snap.place.clone());
         let o2 = only.clone();
@@ -1866,12 +1907,18 @@ impl Calcifer {
         .and_then(|r| r.map_err(|e| e.to_string()));
         self.wrote(&snap.folder);
         self.locks.release(&key);
-        let (count, left) = result.map_err(|e| format!("되돌리지 못했어요. ({e})"))?;
+        let (count, left) = result.map_err(|e| tr!("되돌리지 못했어요. ({e})", e))?;
         let partial = only.is_some() && !left.is_empty();
         let body = if partial {
-            format!("고른 파일 {count}개를 변경 전으로 되돌렸어요. 나머지 변경은 그대로예요.")
+            tr!(
+                "고른 파일 {count}개를 변경 전으로 되돌렸어요. 나머지 변경은 그대로예요.",
+                count
+            )
         } else {
-            format!("변경 전으로 되돌렸어요. 파일 {count}개를 원래대로 돌렸어요.")
+            tr!(
+                "변경 전으로 되돌렸어요. 파일 {count}개를 원래대로 돌렸어요.",
+                count
+            )
         };
         self.with_session(id, |s| {
             if partial {
@@ -1890,15 +1937,17 @@ impl Calcifer {
     /// 앞선 변경 시점 찾기: (그 사본, 함께 되돌릴 변경 수). msg 는 그 변경 요약 메시지 자리(이슈 210)
     fn earlier_point(&self, id: &str, msg: usize) -> Result<(Snapshot, usize), String> {
         let st = self.store.lock().unwrap();
-        let s = st.get(id).ok_or("대화를 찾지 못했어요.")?;
+        let s = st.get(id).ok_or(tr!("대화를 찾지 못했어요."))?;
         let points = s.points();
         let k = points
             .iter()
             .position(|p| p.msg == Some(msg) && !p.restored)
-            .ok_or("그 변경으로는 되돌릴 수 없어요. 대화가 바뀌었을 수 있어요.")?;
+            .ok_or(tr!(
+                "그 변경으로는 되돌릴 수 없어요. 대화가 바뀌었을 수 있어요."
+            ))?;
         let snap = Snapshot::new(PathBuf::from(&s.folder), PathBuf::from(&points[k].place));
         if !snap.exists() {
-            return Err("그 변경의 사본을 찾지 못했어요.".into());
+            return Err(tr!("그 변경의 사본을 찾지 못했어요.").into());
         }
         let undo = points[k..].iter().filter(|p| !p.restored).count();
         Ok((snap, undo))
@@ -1913,7 +1962,7 @@ impl Calcifer {
         let (snap, undo) = self.earlier_point(id, msg)?;
         let changes = snap
             .diff()
-            .map_err(|e| format!("바뀐 파일을 비교하지 못했어요. ({e})"))?;
+            .map_err(|e| tr!("바뀐 파일을 비교하지 못했어요. ({e})", e))?;
         Ok((changes, undo))
     }
 
@@ -1921,12 +1970,14 @@ impl Calcifer {
     /// 그 앞 변경 사본은 남아 더 앞으로도 돌아갈 수 있다.
     pub async fn revert_to(&self, id: &str, msg: usize) -> Result<String, String> {
         if self.is_running(id) {
-            return Err("이 대화가 일하는 중이라 되돌릴 수 없어요.".into());
+            return Err(tr!("이 대화가 일하는 중이라 되돌릴 수 없어요.").into());
         }
         let (snap, undo) = self.earlier_point(id, msg)?;
         let key = format!("revert:{id}:{}", uuid::Uuid::new_v4());
         if !self.locks.try_take(&snap.folder, &key) {
-            return Err("다른 대화가 이 폴더를 바꾸는 중이에요. 끝난 뒤 다시 눌러 주세요.".into());
+            return Err(
+                tr!("다른 대화가 이 폴더를 바꾸는 중이에요. 끝난 뒤 다시 눌러 주세요.").into(),
+            );
         }
         let s2 = snap.clone();
         let result = tokio::task::spawn_blocking(move || s2.restore(None))
@@ -1935,7 +1986,7 @@ impl Calcifer {
             .and_then(|r| r.map_err(|e| e.to_string()));
         self.wrote(&snap.folder);
         self.locks.release(&key);
-        let count = result.map_err(|e| format!("되돌리지 못했어요. ({e})"))?;
+        let count = result.map_err(|e| tr!("되돌리지 못했어요. ({e})", e))?;
         let place = snap.place.display().to_string();
         let gone = self
             .with_session(id, |s| {
@@ -1956,8 +2007,10 @@ impl Calcifer {
             })
             .unwrap_or_default();
         let _ = tokio::task::spawn_blocking(move || discard_all(gone)).await;
-        let body = format!(
-            "앞선 변경 전으로 되돌렸어요. 변경 {undo}개를 되돌려 파일 {count}개를 원래대로 돌렸어요."
+        let body = tr!(
+            "앞선 변경 전으로 되돌렸어요. 변경 {undo}개를 되돌려 파일 {count}개를 원래대로 돌렸어요.",
+            undo,
+            count
         );
         self.push(id, Message::new(REVERT, body.clone()));
         Ok(body)
@@ -1971,7 +2024,7 @@ impl Calcifer {
     /// `secret` 이면 기록을 남기지 않는 대화(이슈 136): 기록 파일·기억에 쓰지 않는다.
     pub fn create_with(&self, folder: &Path, secret: bool) -> Result<String, String> {
         if !folder.is_dir() {
-            return Err("폴더를 찾지 못했어요.".into());
+            return Err(tr!("폴더를 찾지 못했어요.").into());
         }
         let mut s = Session::new(folder.display().to_string());
         s.set_secret(secret);
@@ -1979,7 +2032,7 @@ impl Calcifer {
         let mut st = self.store.lock().unwrap();
         st.sessions.insert(0, s);
         st.save()
-            .map_err(|e| format!("대화 기록을 저장하지 못했어요: {e}"))?;
+            .map_err(|e| tr!("대화 기록을 저장하지 못했어요: {e}", e))?;
         drop(st);
         self.emit(&id, "list");
         Ok(id)
@@ -1991,9 +2044,11 @@ impl Calcifer {
     pub fn fork(&self, id: &str, upto: usize, secret: bool) -> Result<String, String> {
         let (folder, title, mut messages, was_secret) = {
             let st = self.store.lock().unwrap();
-            let s = st.get(id).ok_or("대화를 찾지 못했어요.")?;
+            let s = st.get(id).ok_or(tr!("대화를 찾지 못했어요."))?;
             if upto >= s.messages.len() {
-                return Err("이어받을 자리를 찾지 못했어요. 대화가 바뀌었을 수 있어요.".into());
+                return Err(
+                    tr!("이어받을 자리를 찾지 못했어요. 대화가 바뀌었을 수 있어요.").into(),
+                );
             }
             (
                 PathBuf::from(&s.folder),
@@ -2008,13 +2063,17 @@ impl Calcifer {
         }
         let secret = secret || was_secret;
         let new = self.create_with(&folder, secret)?;
-        let head = if secret { "곁가지" } else { "이어서" };
+        let head = if secret {
+            tr!("곁가지")
+        } else {
+            tr!("이어서")
+        };
         let name: String = format!("{title} ({head})").chars().take(80).collect();
         self.with_session(&new, |s| {
             s.title = name;
             s.messages = messages;
         })
-        .ok_or("새 대화를 만들지 못했어요.")?;
+        .ok_or(tr!("새 대화를 만들지 못했어요."))?;
         self.emit(&new, "list");
         Ok(new)
     }
@@ -2030,7 +2089,7 @@ impl Calcifer {
     ) -> Result<String, String> {
         let (title, mut messages, secret, origin) = {
             let st = self.store.lock().unwrap();
-            let s = st.get(id).ok_or("대화를 찾지 못했어요.")?;
+            let s = st.get(id).ok_or(tr!("대화를 찾지 못했어요."))?;
             (
                 s.title.clone(),
                 s.messages.clone(),
@@ -2052,7 +2111,7 @@ impl Calcifer {
                 serde_json::json!({ "id": workspace, "origin": origin, "label": label }),
             );
         })
-        .ok_or("새 대화를 만들지 못했어요.")?;
+        .ok_or(tr!("새 대화를 만들지 못했어요."))?;
         self.emit(&new, "list");
         Ok(new)
     }
@@ -2078,7 +2137,7 @@ impl Calcifer {
         messages: Vec<Message>,
     ) -> Result<String, String> {
         if messages.is_empty() {
-            return Err("가져올 글이 없어요.".into());
+            return Err(tr!("가져올 글이 없어요.").into());
         }
         let new = self.create_with(folder, false)?;
         let name: String = title.chars().take(80).collect();
@@ -2086,7 +2145,7 @@ impl Calcifer {
             s.title = name;
             s.messages = messages;
         })
-        .ok_or("새 대화를 만들지 못했어요.")?;
+        .ok_or(tr!("새 대화를 만들지 못했어요."))?;
         self.emit(&new, "list");
         Ok(new)
     }
@@ -2103,11 +2162,13 @@ impl Calcifer {
     /// 대화 지우기(도는 중이면 거절). 그 대화의 사본도 지운다.
     pub fn remove(&self, id: &str) -> Result<(), String> {
         if self.is_running(id) {
-            return Err("일하는 중인 대화는 지울 수 없어요. 먼저 중지해 주세요.".into());
+            return Err(tr!("일하는 중인 대화는 지울 수 없어요. 먼저 중지해 주세요.").into());
         }
         // 되돌리는 동안 사본을 지우면 치워 둔 지금 파일(undone)까지 사라진다(#211 보안 리뷰)
         if self.locks.held_by(&format!("revert:{id}:")) {
-            return Err("이 대화의 변경을 되돌리는 중이에요. 끝난 뒤 다시 지워 주세요.".into());
+            return Err(
+                tr!("이 대화의 변경을 되돌리는 중이에요. 끝난 뒤 다시 지워 주세요.").into(),
+            );
         }
         // 멈춰 둔 대기열도 같이 버린다(이슈 208)
         self.queue.lock().unwrap().remove(id);
@@ -2127,10 +2188,10 @@ impl Calcifer {
     pub fn rename(&self, id: &str, title: &str) -> Result<(), String> {
         let t: String = title.trim().chars().take(80).collect();
         if t.is_empty() {
-            return Err("이름을 적어 주세요.".into());
+            return Err(tr!("이름을 적어 주세요.").into());
         }
         self.with_session(id, |s| s.title = t)
-            .ok_or("대화를 찾지 못했어요.")?;
+            .ok_or(tr!("대화를 찾지 못했어요."))?;
         self.emit(id, "list");
         Ok(())
     }
@@ -2160,7 +2221,7 @@ impl Calcifer {
 pub const POINTS_MAX: usize = 5;
 
 /// 대화의 변경 사본을 모두 지운다.
-#[must_use = "돌려준 사본은 store 잠금 밖에서 discard_all 로 지운다"]
+#[must_use = "돌려준 사본은 store 잠금 밖에서 discard_all 로 지운다"] // i18n-ok: 개발자용 경고 글
 fn discard_points(s: &mut Session) -> Vec<Snapshot> {
     let gone = s
         .points()
@@ -2202,7 +2263,7 @@ fn unlink_points_from(s: &mut Session, index: usize) {
 }
 
 /// 새 변경 사본을 쌓는다. 되돌린(쓸모없어진) 사본은 버리고, 한도를 넘으면 오래된 것부터 지운다.
-#[must_use = "돌려준 사본은 store 잠금 밖에서 discard_all 로 지운다"]
+#[must_use = "돌려준 사본은 store 잠금 밖에서 discard_all 로 지운다"] // i18n-ok: 개발자용 경고 글
 fn push_point(s: &mut Session, place: String) -> Vec<Snapshot> {
     let mut keep = Vec::new();
     let mut gone = Vec::new();
@@ -2236,14 +2297,18 @@ fn push_point(s: &mut Session, place: String) -> Vec<Snapshot> {
 
 /// 되살린 파일 안내. 경로는 줄마다 하나씩, 5개가 넘으면 줄인다
 pub fn restored_note(gone: &[String]) -> String {
-    let mut s = format!("지우지 않기로 한 파일 {}개를 되살렸어요.", gone.len());
+    let n = gone.len();
+    let mut s = tr!("지우지 않기로 한 파일 {n}개를 되살렸어요.", n);
     for p in gone.iter().take(5) {
         s.push_str(&format!("\n- {p}"));
     }
     if gone.len() > 5 {
-        s.push_str(&format!("\n- 외 {}개", gone.len() - 5));
+        let n = gone.len() - 5;
+        s.push_str(&tr!("\n- 외 {n}개", n));
     }
-    s.push_str("\n지우려면 다시 요청하고 '이 파일들을 지워도 돼요'를 체크해 주세요. 옮기거나 이름을 바꾼 파일이면 옛 파일이 함께 남아 있어요.");
+    s.push_str(tr!(
+        "\n지우려면 다시 요청하고 '이 파일들을 지워도 돼요'를 체크해 주세요. 옮기거나 이름을 바꾼 파일이면 옛 파일이 함께 남아 있어요."
+    ));
     s
 }
 
@@ -2266,8 +2331,9 @@ pub fn unapproved(removed: &[String], allowed: &[String]) -> Vec<String> {
 }
 
 /// 명령을 안전하게 돌릴 수 없는 컴퓨터(`engine::COMMANDS_OK` 가 거짓)에서 계획에 명령이 있었을 때 안내
-pub const NO_COMMANDS_NOTE: &str =
-    "이 컴퓨터에서는 명령을 안전하게 실행할 수 없어서 명령 없이 파일만 바꿔요.";
+pub fn no_commands_note() -> &'static str {
+    tr!("이 컴퓨터에서는 명령을 안전하게 실행할 수 없어서 명령 없이 파일만 바꿔요.")
+}
 
 impl Calcifer {
     /// 문서 만들기 안내(이슈 139). 도우미를 돌릴 수 있으면 명세 쓰는 법을(계획에는 만들 파일만), 아니면 대신 만들 것을 알린다
@@ -2289,16 +2355,15 @@ pub fn made_note(made: &[crate::office::Made]) -> Option<String> {
         .collect();
     let mut parts = vec![];
     if !ok.is_empty() {
-        parts.push(format!(
-            "문서 {}개를 만들었어요: {}.",
-            ok.len(),
-            ok.join(", ")
-        ));
+        let n = ok.len();
+        let files = ok.join(", ");
+        parts.push(tr!("문서 {n}개를 만들었어요: {files}.", n, files));
     }
     if !bad.is_empty() {
-        parts.push(format!(
-            "{} 는 만들지 못했어요. 다시 요청해 주세요.",
-            bad.join(", ")
+        let files = bad.join(", ");
+        parts.push(tr!(
+            "{files} 는 만들지 못했어요. 다시 요청해 주세요.",
+            files
         ));
     }
     (!parts.is_empty()).then(|| parts.join(" "))
@@ -2306,6 +2371,7 @@ pub fn made_note(made: &[crate::office::Made]) -> Option<String> {
 
 /// 단계 프롬프트에 붙이는 명령 규칙(이슈 150). 허락한 명령이 없으면 명령을 돌리지 말라고 한다(셸이 있는 Codex 에 필요).
 /// Claude Code 는 허락 목록 밖 명령을 실제로 막지만, Codex 는 막는 장치가 없어 지시로만 전한다(리뷰)
+// i18n-ok-begin: AI 에게 보내는 지시
 pub fn run_rule(commands: &[String], service: ServiceId) -> String {
     if commands.is_empty() {
         return "파일을 읽고 고치는 것 말고 다른 명령(설치·실행·시험 등)은 실행하지 마세요.".into();
@@ -2324,18 +2390,22 @@ pub fn run_rule(commands: &[String], service: ServiceId) -> String {
         list.join(", ")
     )
 }
+// i18n-ok-end
 
 /// 막힌 명령 안내(이슈 150). 안내는 마크다운이 아닌 글로 보여서 따옴표로 감싼다
 pub fn blocked_note(blocked: &[String]) -> String {
     let shown: Vec<String> = blocked.iter().take(3).map(|c| format!("'{c}'")).collect();
     let more = if blocked.len() > 3 {
-        format!(" 외 {}개", blocked.len() - 3)
+        let n = blocked.len() - 3;
+        tr!(" 외 {n}개", n)
     } else {
         String::new()
     };
-    format!(
-        "허락하지 않은 명령은 막았어요: {}{more}. 그 명령이 꼭 필요하면 다시 요청할 때 그 명령도 실행해 달라고 적고, 계획 카드에서 허락해 주세요.",
-        shown.join(", ")
+    let cmds = shown.join(", ");
+    tr!(
+        "허락하지 않은 명령은 막았어요: {cmds}{more}. 그 명령이 꼭 필요하면 다시 요청할 때 그 명령도 실행해 달라고 적고, 계획 카드에서 허락해 주세요.",
+        cmds,
+        more
     )
 }
 

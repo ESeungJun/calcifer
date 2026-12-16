@@ -5,6 +5,7 @@
 //! 같은 `runs` 잠금 안에서 일어나야, 끝나는 순간에 넣은 요청이 아무도 보내지 않은 채 남지 않는다.
 
 use super::{AfterChange, Ask, Calcifer, Remember};
+use crate::tr;
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -70,13 +71,14 @@ impl Calcifer {
             let runs = self.runs.lock().unwrap();
             if runs.contains_key(&ask.id) {
                 if ask.rewind.is_some() {
-                    return Err("이 대화는 아직 일하는 중이에요.".into());
+                    return Err(tr!("이 대화는 아직 일하는 중이에요.").into());
                 }
                 let mut queue = self.queue.lock().unwrap();
                 let w = queue.entry(ask.id.clone()).or_default();
                 if w.items.len() >= QUEUE_MAX {
-                    return Err(format!(
-                        "맡겨 둔 요청이 {QUEUE_MAX}개라 더 넣을 수 없어요. 앞 요청이 끝난 뒤 보내 주세요."
+                    return Err(tr!(
+                        "맡겨 둔 요청이 {QUEUE_MAX}개라 더 넣을 수 없어요. 앞 요청이 끝난 뒤 보내 주세요.",
+                        QUEUE_MAX
                     ));
                 }
                 let id = ask.id.clone();
@@ -117,9 +119,9 @@ impl Calcifer {
     pub fn queue_remove(&self, id: &str, index: usize) -> Result<(), String> {
         {
             let mut queue = self.queue.lock().unwrap();
-            let w = queue.get_mut(id).ok_or("맡겨 둔 요청이 없어요.")?;
+            let w = queue.get_mut(id).ok_or(tr!("맡겨 둔 요청이 없어요."))?;
             if w.items.remove(index).is_none() {
-                return Err("그 요청을 찾지 못했어요.".into());
+                return Err(tr!("그 요청을 찾지 못했어요.").into());
             }
             if w.items.is_empty() {
                 queue.remove(id);
@@ -133,9 +135,9 @@ impl Calcifer {
     pub fn queue_take(&self, id: &str, index: Option<usize>) -> Result<Taken, String> {
         let got = {
             let mut queue = self.queue.lock().unwrap();
-            let w = queue.get_mut(id).ok_or("맡겨 둔 요청이 없어요.")?;
+            let w = queue.get_mut(id).ok_or(tr!("맡겨 둔 요청이 없어요."))?;
             let i = index.unwrap_or(w.items.len().saturating_sub(1));
-            let q = w.items.remove(i).ok_or("그 요청을 찾지 못했어요.")?;
+            let q = w.items.remove(i).ok_or(tr!("그 요청을 찾지 못했어요."))?;
             if w.items.is_empty() {
                 queue.remove(id);
             }
@@ -159,8 +161,11 @@ impl Calcifer {
         let running = {
             let runs = self.runs.lock().unwrap();
             let mut queue = self.queue.lock().unwrap();
-            let w = queue.get_mut(id).ok_or("맡겨 둔 요청이 없어요.")?;
-            let q = w.items.remove(index).ok_or("그 요청을 찾지 못했어요.")?;
+            let w = queue.get_mut(id).ok_or(tr!("맡겨 둔 요청이 없어요."))?;
+            let q = w
+                .items
+                .remove(index)
+                .ok_or(tr!("그 요청을 찾지 못했어요."))?;
             w.items.push_front(q);
             let running = runs.contains_key(id);
             if running {
@@ -183,12 +188,12 @@ impl Calcifer {
         let next = {
             let mut runs = self.runs.lock().unwrap();
             if runs.contains_key(id) {
-                return Err("이 대화는 아직 일하는 중이에요.".into());
+                return Err(tr!("이 대화는 아직 일하는 중이에요.").into());
             }
             let mut queue = self.queue.lock().unwrap();
-            let w = queue.get_mut(id).ok_or("맡겨 둔 요청이 없어요.")?;
+            let w = queue.get_mut(id).ok_or(tr!("맡겨 둔 요청이 없어요."))?;
             w.held = false;
-            let next = w.items.pop_front().ok_or("맡겨 둔 요청이 없어요.")?;
+            let next = w.items.pop_front().ok_or(tr!("맡겨 둔 요청이 없어요."))?;
             if w.items.is_empty() {
                 queue.remove(id);
             }

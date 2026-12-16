@@ -19,7 +19,6 @@ pub const PROTOCOL: &str = "2025-06-18";
 /// 처음 켤 때 npx 가 내려받느라 오래 걸릴 수 있다.
 pub const TIMEOUT: Duration = Duration::from_secs(90);
 pub const MAX_PAGES: usize = 5;
-pub const MORE: &str = "할 수 있는 일이 많아서 앞의 일부만 확인했어요.";
 /// 답 하나의 최대 크기.
 const LIMIT: usize = 4 << 20;
 /// 오류 원문을 남기는 길이(글자).
@@ -61,7 +60,11 @@ impl Outcome {
         }
     }
     fn done(tools: Vec<Tool>, more: bool) -> Self {
-        let detail = if more { MORE } else { "" };
+        let detail = if more {
+            crate::tr!("할 수 있는 일이 많아서 앞의 일부만 확인했어요.")
+        } else {
+            ""
+        };
         Self {
             ok: true,
             tools,
@@ -198,16 +201,18 @@ fn listing(got: &Value, tools: &mut Vec<Tool>) -> Result<Value, Stop> {
 pub fn probe(conn: &Connection, timeout: Duration) -> Outcome {
     if conn.transport == "sse" {
         return Outcome::fail(
-            "이 연결은 옛 방식(SSE)이라 미리 켜 볼 수 없어요. '확인 없이 저장'으로 저장하면 Claude Code 로 쓸 때 켜져요.",
+            crate::tr!(
+                "이 연결은 옛 방식(SSE)이라 미리 켜 볼 수 없어요. '확인 없이 저장'으로 저장하면 Claude Code 로 쓸 때 켜져요."
+            ),
             "",
         );
     }
     if !conn.risky().is_empty() {
         return Outcome::fail(
-            format!(
-                "'{}' 설정에 프로그램이 켜지는 방식을 바꾸는 값({})이 들어 있어 켜지 않았어요.",
-                conn.name,
-                conn.risky().join(", ")
+            crate::tr!(
+                "'{name}' 설정에 프로그램이 켜지는 방식을 바꾸는 값({keys})이 들어 있어 켜지 않았어요.",
+                name = conn.name,
+                keys = conn.risky().join(", ")
             ),
             "",
         );
@@ -234,9 +239,9 @@ fn secs(timeout: Duration) -> u64 {
 }
 
 fn no_answer(timeout: Duration) -> String {
-    format!(
-        "{}초 동안 답이 없었어요. 인터넷 연결을 확인하고 다시 해 주세요.",
-        secs(timeout)
+    crate::tr!(
+        "{secs}초 동안 답이 없었어요. 인터넷 연결을 확인하고 다시 해 주세요.",
+        secs = secs(timeout)
     )
 }
 
@@ -528,23 +533,30 @@ fn probe_stdio(conn: &Connection, timeout: Duration) -> Outcome {
             format!(" ({where_})")
         };
         return Outcome::fail(
-            format!(
-                "'{}' 이(가) 이 컴퓨터에 없어요. {what} 를 설치한 뒤 다시 확인해 주세요.{more}",
-                conn.command
+            crate::tr!(
+                "'{command}' 이(가) 이 컴퓨터에 없어요. {what} 를 설치한 뒤 다시 확인해 주세요.{more}",
+                command = conn.command,
+                what = what,
+                more = more
             ),
             "",
         );
     };
     let mut server = match spawn(&exe, conn) {
         Ok(s) => s,
-        Err(e) => return Outcome::fail("연결을 확인하지 못했어요.", tail(&e.to_string(), DETAIL)),
+        Err(e) => {
+            return Outcome::fail(
+                crate::tr!("연결을 확인하지 못했어요."),
+                tail(&e.to_string(), DETAIL),
+            );
+        }
     };
     let (Some(stdin), Some(stdout), Some(stderr)) = (
         server.child.stdin.take(),
         server.child.stdout.take(),
         server.child.stderr.take(),
     ) else {
-        return Outcome::fail("연결을 확인하지 못했어요.", "");
+        return Outcome::fail(crate::tr!("연결을 확인하지 못했어요."), "");
     };
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -610,12 +622,18 @@ fn probe_stdio(conn: &Connection, timeout: Duration) -> Outcome {
             // 꺼진 연결의 오류 출력을 마저 읽게 잠깐 기다린다(1.x: 5초 기다림)
             let _ = done_rx.recv_timeout(Duration::from_secs(5));
             let hint = if conn.env.is_empty() {
-                "붙여 넣은 설정이 맞는지 확인해 주세요.".to_string()
+                crate::tr!("붙여 넣은 설정이 맞는지 확인해 주세요.").to_string()
             } else {
                 let keys: Vec<&str> = conn.env.iter().map(|(k, _)| k.as_str()).collect();
-                format!("열쇠({})가 맞는지 확인해 주세요.", keys.join(", "))
+                crate::tr!(
+                    "열쇠({keys})가 맞는지 확인해 주세요.",
+                    keys = keys.join(", ")
+                )
             };
-            Outcome::fail(format!("연결이 켜지자마자 꺼졌어요. {hint}"), stderr_text())
+            Outcome::fail(
+                crate::tr!("연결이 켜지자마자 꺼졌어요. {hint}", hint),
+                stderr_text(),
+            )
         }
         Err(other) => stop_text(other, conn, timeout),
     };
@@ -628,48 +646,59 @@ fn stop_text(stop: Stop, conn: &Connection, timeout: Duration) -> Outcome {
     match stop {
         Stop::Timeout => Outcome::fail(no_answer(timeout), ""),
         Stop::Gone => Outcome::fail(
-            "연결이 켜지자마자 꺼졌어요. 붙여 넣은 설정이 맞는지 확인해 주세요.",
+            crate::tr!("연결이 켜지자마자 꺼졌어요. 붙여 넣은 설정이 맞는지 확인해 주세요."),
             "",
         ),
-        Stop::Refused(detail) => Outcome::fail("연결이 첫 인사를 받지 않았어요.", detail),
+        Stop::Refused(detail) => {
+            Outcome::fail(crate::tr!("연결이 첫 인사를 받지 않았어요."), detail)
+        }
         Stop::NoList(detail) => Outcome::fail(
-            "연결이 할 수 있는 일 목록을 주지 않았어요. 설정이 맞는지 확인해 주세요.",
+            crate::tr!("연결이 할 수 있는 일 목록을 주지 않았어요. 설정이 맞는지 확인해 주세요."),
             detail,
         ),
         Stop::Moved(location) => {
             let place = crate::connections::host_and_port(&location);
             let place = if place.is_empty() {
-                "알 수 없음".to_string()
+                crate::tr!("알 수 없음").to_string()
             } else {
                 place
             };
             Outcome::fail(
-                format!(
-                    "주소가 다른 곳({place})으로 옮겨졌어요. 열쇠를 지키려고 따라가지 않았어요. 사이트에서 새 주소를 확인해 주세요."
+                crate::tr!(
+                    "주소가 다른 곳({place})으로 옮겨졌어요. 열쇠를 지키려고 따라가지 않았어요. 사이트에서 새 주소를 확인해 주세요.",
+                    place
                 ),
                 "",
             )
         }
         Stop::Status(401 | 403) if !conn.headers.is_empty() => Outcome::fail(
-            "열쇠가 맞지 않아요. 사이트에서 새 열쇠(토큰)를 받아 다시 넣어 주세요.",
+            crate::tr!("열쇠가 맞지 않아요. 사이트에서 새 열쇠(토큰)를 받아 다시 넣어 주세요."),
             "",
         ),
         Stop::Status(401 | 403) => Outcome::fail(
-            "이 연결은 사이트 로그인이 필요해요. 아직 Calcifer 는 로그인 연결을 직접 열지 못해요. \
-             사이트에 열쇠(API 토큰)로 쓰는 방법이 있으면 그 설정을 붙여 넣어 주세요.",
+            crate::tr!(
+                "이 연결은 사이트 로그인이 필요해요. 아직 Calcifer 는 로그인 연결을 직접 열지 못해요. \
+             사이트에 열쇠(API 토큰)로 쓰는 방법이 있으면 그 설정을 붙여 넣어 주세요."
+            ),
             "",
         ),
-        Stop::Status(404) => Outcome::fail("주소에 연결이 없어요. 주소를 다시 확인해 주세요.", ""),
+        Stop::Status(404) => Outcome::fail(
+            crate::tr!("주소에 연결이 없어요. 주소를 다시 확인해 주세요."),
+            "",
+        ),
         Stop::Status(code) => Outcome::fail(
-            format!("연결이 오류로 답했어요({code}). 잠시 뒤 다시 해 주세요."),
+            crate::tr!(
+                "연결이 오류로 답했어요({code}). 잠시 뒤 다시 해 주세요.",
+                code
+            ),
             "",
         ),
         Stop::Unreachable(detail) => Outcome::fail(
-            "주소에 닿지 못했어요. 인터넷 연결과 주소를 확인해 주세요.",
+            crate::tr!("주소에 닿지 못했어요. 인터넷 연결과 주소를 확인해 주세요."),
             head(&detail, DETAIL),
         ),
         Stop::Unreadable(detail) => Outcome::fail(
-            "연결의 답을 읽지 못했어요. MCP 주소가 맞는지 확인해 주세요.",
+            crate::tr!("연결의 답을 읽지 못했어요. MCP 주소가 맞는지 확인해 주세요."),
             head(&detail, DETAIL),
         ),
     }
@@ -807,7 +836,7 @@ impl Web {
                 return Ok(data);
             }
         }
-        Err(self.or_timeout(Stop::Unreadable("답을 찾지 못했어요".into())))
+        Err(self.or_timeout(Stop::Unreadable(crate::tr!("답을 찾지 못했어요").into())))
     }
 }
 

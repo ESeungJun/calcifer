@@ -9,6 +9,7 @@
 //! 표준 라이브러리만 쓰는 도우미(`assets/calcifer_docs.py`)로 파일을 만들고 명세를 지운다. AI 가 쓴 코드는 돌지 않아서
 //! 명령 허락이 필요 없고, 폴더에 스크립트가 남지 않는다. 인터넷이 막혀 패키지를 깔 수 없어도 된다.
 
+use crate::tr;
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::reader::Reader;
@@ -19,7 +20,7 @@ use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
 /// 사본 이름 끝(원본 이름 뒤에 붙인다)
-pub const SIDE: &str = ".글.txt";
+pub const SIDE: &str = ".글.txt"; // i18n-ok: 글 사본 파일 이름(나중에 이름으로 찾음)
 /// 압축 안 한 부분 하나를 읽는 한도
 const MAX_PART: u64 = 16 << 20;
 /// 파일 하나에서 압축을 푸는 총량
@@ -39,7 +40,7 @@ const MAX_SLIDES: usize = 500;
 /// 칸 하나·공유 글 하나 한도(글자)
 const MAX_CELL: usize = 2_000;
 /// 글을 자른 끝에 붙이는 말
-const CUT_NOTE: &str = "(글이 길어 여기까지만 옮겼어요)";
+const CUT_NOTE: &str = "(글이 길어 여기까지만 옮겼어요)"; // i18n-ok: AI 가 읽는 글 사본에 붙는 말
 
 /// AI 가 바로 못 읽고 Calcifer 도 글로 못 바꾸는 문서 형식(확장자). 화면의 첨부 칩도 같은 목록을 쓴다(ui/src/app.ts)
 pub const UNREADABLE: &[&str] = &[
@@ -81,6 +82,7 @@ pub fn python() -> Option<PathBuf> {
 }
 
 /// 문서 만들기 안내. `ready` 는 이 컴퓨터에서 도우미를 돌릴 수 있는지, `plan` 은 계획 단계인지(계획에는 만들 파일만 적게 한다)
+// i18n-ok-begin: AI 에게 보내는 지시
 pub fn make_guide(ready: bool, plan: bool) -> String {
     if !ready {
         let mac = if cfg!(target_os = "macos") {
@@ -103,6 +105,7 @@ pub fn make_guide(ready: bool, plan: bool) -> String {
          file 은 이 폴더 기준 경로예요. 표의 첫 줄은 머리줄로 굵게 보이고, 숫자는 따옴표 없이 쓰면 숫자 칸이 돼요. 첨부 내용이 필요하면 먼저 읽고 그 내용을 JSON 에 직접 옮기세요. 모양은 기본이라, 결과를 알릴 때 꾸미기는 엑셀·파워포인트 같은 프로그램에서 하면 된다고 함께 알려 주세요."
     )
 }
+// i18n-ok-end
 
 /// 만들기 결과 하나. `error` 가 있으면 못 만든 까닭
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,8 +132,8 @@ pub async fn make_docs(folder: &Path, stop: &crate::engine::Stop) -> Vec<Made> {
     let mut made = vec![];
     if specs.len() > MAX_SPECS {
         made.push(Made {
-            file: format!("그 밖의 {}개", specs.len() - MAX_SPECS),
-            error: Some(format!("한 번에 {MAX_SPECS}개까지만 만들 수 있어요")),
+            file: tr!("그 밖의 {n}개", n = specs.len() - MAX_SPECS),
+            error: Some(tr!("한 번에 {max}개까지만 만들 수 있어요", max = MAX_SPECS)),
         });
         specs.truncate(MAX_SPECS);
     }
@@ -186,17 +189,17 @@ async fn make_one(folder: &Path, spec: &Path, python: Option<&Path>) -> Made {
         None
     };
     let Some(text) = text else {
-        return fail(label(spec), "만들 내용을 읽지 못했어요");
+        return fail(label(spec), tr!("만들 내용을 읽지 못했어요"));
     };
     let Ok(mut json) = serde_json::from_str::<serde_json::Value>(&text) else {
-        return fail(label(spec), "만들 내용의 모양이 맞지 않아요");
+        return fail(label(spec), tr!("만들 내용의 모양이 맞지 않아요"));
     };
     let Some(file) = json["file"].as_str().map(str::to_string) else {
-        return fail(label(spec), "만들 파일 이름이 없어요");
+        return fail(label(spec), tr!("만들 파일 이름이 없어요"));
     };
     // 도구가 없으면 폴더를 만들기 전에 끝낸다
     let Some(python) = python else {
-        return fail(file, "이 컴퓨터에 파일 만들기 도구가 없어요");
+        return fail(file, tr!("이 컴퓨터에 파일 만들기 도구가 없어요"));
     };
     let (dirs, name) = match plan(&file) {
         Ok(t) => t,
@@ -211,8 +214,8 @@ async fn make_one(folder: &Path, spec: &Path, python: Option<&Path>) -> Made {
     let code = format!("{HELPER}\n_main()\n");
     let bytes = match crate::engine::run_python(python, &code, &input, folder).await {
         Ok(b) if !b.is_empty() => b,
-        Ok(_) => return fail(file, "만든 내용이 비어 있어요"),
-        Err(e) => return fail(file, &format!("만들다가 멈췄어요({e})")),
+        Ok(_) => return fail(file, tr!("만든 내용이 비어 있어요")),
+        Err(e) => return fail(file, &tr!("만들다가 멈췄어요({e})", e)),
     };
     match put_file(folder, &dirs, &name, &bytes) {
         Ok(_) => Made { file, error: None },
@@ -228,28 +231,28 @@ fn plan(file: &str) -> Result<(Vec<OsString>, OsString), &'static str> {
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
         .unwrap_or_default();
     if !MADE.contains(&ext.as_str()) {
-        return Err("엑셀·워드·파워포인트·PDF 파일만 만들 수 있어요");
+        return Err(tr!("엑셀·워드·파워포인트·PDF 파일만 만들 수 있어요"));
     }
     let mut parts = vec![];
     for c in rel.components() {
         match c {
             Component::Normal(p) => parts.push(p.to_os_string()),
             Component::CurDir => {}
-            _ => return Err("이 폴더 밖에는 만들 수 없어요"),
+            _ => return Err(tr!("이 폴더 밖에는 만들 수 없어요")),
         }
     }
     let Some(name) = parts.pop() else {
-        return Err("만들 파일 이름이 없어요");
+        return Err(tr!("만들 파일 이름이 없어요"));
     };
     if parts.len() > 16 {
-        return Err("폴더가 너무 깊어요");
+        return Err(tr!("폴더가 너무 깊어요"));
     }
     // 맥 기본 디스크는 대소문자를 가리지 않아 `.GIT`·`.CALCIFER-MAKE` 도 같은 폴더다. 하위 폴더의 `.git` 도 막는다
     if parts.iter().any(|d| {
         let d = d.to_string_lossy();
         d.eq_ignore_ascii_case(MAKE_DIR) || d.eq_ignore_ascii_case(".git")
     }) {
-        return Err("그 폴더에는 만들 수 없어요");
+        return Err(tr!("그 폴더에는 만들 수 없어요"));
     }
     Ok((parts, name))
 }
@@ -268,8 +271,9 @@ pub(crate) fn put_file(
     use std::io::Write;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
-    let root = fs::canonicalize(folder).map_err(|_| "작업 폴더를 찾지 못했어요")?;
-    let c = |s: &OsStr| CString::new(s.as_bytes()).map_err(|_| "이름에 쓸 수 없는 글자가 있어요");
+    let root = fs::canonicalize(folder).map_err(|_| tr!("작업 폴더를 찾지 못했어요"))?;
+    let c =
+        |s: &OsStr| CString::new(s.as_bytes()).map_err(|_| tr!("이름에 쓸 수 없는 글자가 있어요"));
     let open_dir = |at: libc::c_int, s: &CString| -> Option<OwnedFd> {
         // SAFETY: s 는 NUL 로 끝나는 이름이고, 돌려받은 fd 는 OwnedFd 가 맡아 닫는다
         let fd = unsafe {
@@ -282,7 +286,7 @@ pub(crate) fn put_file(
         (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
     };
     let mut dir =
-        open_dir(libc::AT_FDCWD, &c(root.as_os_str())?).ok_or("작업 폴더를 찾지 못했어요")?;
+        open_dir(libc::AT_FDCWD, &c(root.as_os_str())?).ok_or(tr!("작업 폴더를 찾지 못했어요"))?;
     for d in dirs {
         let cd = c(d)?;
         dir = match open_dir(dir.as_raw_fd(), &cd) {
@@ -291,7 +295,7 @@ pub(crate) fn put_file(
                 // 없으면 만든다. 링크·파일이 있으면 만들기가 실패하고 다시 열기도 실패한다(O_NOFOLLOW)
                 // SAFETY: dir 은 열린 폴더, cd 는 NUL 로 끝나는 이름
                 unsafe { libc::mkdirat(dir.as_raw_fd(), cd.as_ptr(), 0o755) };
-                open_dir(dir.as_raw_fd(), &cd).ok_or("이 폴더 밖에는 만들 수 없어요")?
+                open_dir(dir.as_raw_fd(), &cd).ok_or(tr!("이 폴더 밖에는 만들 수 없어요"))?
             }
         };
     }
@@ -308,14 +312,14 @@ pub(crate) fn put_file(
     } == 0;
     // st_mode·S_IFMT 는 둘 다 그 플랫폼의 mode_t(맥 u16, 리눅스 u32)라 바꾸지 않고 비교한다(이슈 217)
     if found && (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
-        return Err("같은 이름의 링크나 폴더가 있어요");
+        return Err(tr!("같은 이름의 링크나 폴더가 있어요"));
     }
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|t| t.as_nanos())
         .unwrap_or_default();
     let mut tmp = OsString::from(format!(
-        ".calcifer-만드는중-{}-{stamp}-",
+        ".calcifer-만드는중-{}-{stamp}-", // i18n-ok: 임시 파일 이름
         std::process::id()
     ));
     tmp.push(name);
@@ -330,7 +334,7 @@ pub(crate) fn put_file(
         )
     };
     if fd < 0 {
-        return Err("파일을 만들지 못했어요");
+        return Err(tr!("파일을 만들지 못했어요"));
     }
     let mut f = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
     let wrote = f.write_all(bytes).and_then(|_| f.sync_all()).is_ok();
@@ -341,7 +345,7 @@ pub(crate) fn put_file(
             == 0;
     if !moved {
         unsafe { libc::unlinkat(dir.as_raw_fd(), ct.as_ptr(), 0) };
-        return Err("파일을 쓰지 못했어요");
+        return Err(tr!("파일을 쓰지 못했어요"));
     }
     let mut at = root;
     at.extend(dirs);
@@ -356,20 +360,20 @@ pub(crate) fn put_file(
     name: &OsStr,
     bytes: &[u8],
 ) -> Result<PathBuf, &'static str> {
-    let mut at = fs::canonicalize(folder).map_err(|_| "작업 폴더를 찾지 못했어요")?;
+    let mut at = fs::canonicalize(folder).map_err(|_| tr!("작업 폴더를 찾지 못했어요"))?;
     for d in dirs {
         at.push(d);
         match fs::symlink_metadata(&at) {
             Ok(m) if m.is_dir() => {}
-            Ok(_) => return Err("이 폴더 밖에는 만들 수 없어요"),
-            Err(_) => fs::create_dir(&at).map_err(|_| "폴더를 만들지 못했어요")?,
+            Ok(_) => return Err(tr!("이 폴더 밖에는 만들 수 없어요")),
+            Err(_) => fs::create_dir(&at).map_err(|_| tr!("폴더를 만들지 못했어요"))?,
         }
     }
     at.push(name);
     if fs::symlink_metadata(&at).is_ok_and(|m| !m.is_file()) {
-        return Err("같은 이름의 링크나 폴더가 있어요");
+        return Err(tr!("같은 이름의 링크나 폴더가 있어요"));
     }
-    fs::write(&at, bytes).map_err(|_| "파일을 쓰지 못했어요")?;
+    fs::write(&at, bytes).map_err(|_| tr!("파일을 쓰지 못했어요"))?;
     Ok(at)
 }
 
@@ -400,7 +404,7 @@ pub fn save_markdown(folder: &Path, stem: &str, text: &str) -> Result<PathBuf, &
         .take(60)
         .collect();
     let clean = if clean.trim().is_empty() {
-        "답".to_string()
+        tr!("답").to_string()
     } else {
         clean
     };
@@ -414,7 +418,7 @@ pub fn save_markdown(folder: &Path, stem: &str, text: &str) -> Result<PathBuf, &
             return put_file(folder, &[], OsStr::new(&name), text.as_bytes());
         }
     }
-    Err("같은 이름의 파일이 너무 많아요")
+    Err(tr!("같은 이름의 파일이 너무 많아요"))
 }
 
 /// 글 사본 경로: `보고서.docx` → `보고서.docx.글.txt`
@@ -748,7 +752,7 @@ impl Word {
             // 숨긴 글은 사람이 문서를 열어도 안 보인다. 빼지 않고 표시해서 AI 가 그 글을 본문처럼 따르지 않게 한다
             Ev::Text(s) if self.t => {
                 if self.hidden && !self.marked {
-                    self.put(out, "[숨긴 글: ");
+                    self.put(out, "[숨긴 글: "); // i18n-ok: AI 가 읽는 글 사본
                     self.marked = true;
                 }
                 self.put(out, s);
@@ -824,8 +828,10 @@ fn slides(book: &mut Book, out: &mut Out) {
                     head = true;
                     let hidden =
                         local(e) == "sld" && attr(e, "show", false).as_deref() == Some("0");
+                    // i18n-ok-begin: AI 가 읽는 글 사본
                     let mark = if hidden { " (숨긴 슬라이드)" } else { "" };
                     out.push(&format!("\n## 슬라이드 {n}{mark}\n"));
+                    // i18n-ok-end
                 }
                 Ev::Open(e) if local(e) == "t" => t = true,
                 Ev::Empty(e) if local(e) == "br" => out.push("\n"),
@@ -1080,9 +1086,11 @@ fn sheet(xml: &str, shared: &[String], dates: &HashSet<usize>, out: &mut Out) {
         !out.full
     });
     if cut {
+        // i18n-ok-begin: AI 가 읽는 글 사본
         out.push(&format!(
             "(이 시트는 {MAX_ROWS}줄까지만 옮겼어요. 그 뒤 줄은 빠졌어요)\n"
         ));
+        // i18n-ok-end
     }
 }
 
@@ -1125,8 +1133,10 @@ fn excel(book: &mut Book, out: &mut Out) -> Option<()> {
         let Some(xml) = book.part(&path) else {
             continue;
         };
+        // i18n-ok-begin: AI 가 읽는 글 사본
         let mark = if hidden { " (숨긴 시트)" } else { "" };
         out.push(&format!("\n## 시트: {name}{mark}\n"));
+        // i18n-ok-end
         sheet(&xml, &shared, &dates, out);
     }
     Some(())

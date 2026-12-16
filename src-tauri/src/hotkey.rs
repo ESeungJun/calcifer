@@ -23,8 +23,9 @@ pub fn apply(app: &AppHandle, on: bool) -> Result<(), String> {
     let g = app.global_shortcut();
     let held = g.is_registered(KEY);
     if on && !held {
-        g.register(KEY)
-            .map_err(|_| "다른 앱이 이미 이 단축키를 쓰고 있어 걸지 못했어요.".to_string())?;
+        g.register(KEY).map_err(|_| {
+            calcifer_core::tr!("다른 앱이 이미 이 단축키를 쓰고 있어 걸지 못했어요.").to_string()
+        })?;
     } else if !on && held {
         let _ = g.unregister(KEY);
     }

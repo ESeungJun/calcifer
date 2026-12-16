@@ -45,22 +45,25 @@ struct Progress {
 /// 오류를 화면 글로. 서명·버전 문제는 설치하지 않았다고 분명히 알린다.
 fn plain(e: &Error) -> String {
     match e {
-        Error::Minisign(_) | Error::Base64(_) | Error::SignatureUtf8(_) => {
+        Error::Minisign(_) | Error::Base64(_) | Error::SignatureUtf8(_) => calcifer_core::tr!(
             "받은 파일의 서명이 맞지 않아 설치하지 않았어요. 릴리스 페이지에서 직접 받아 주세요."
-                .into()
-        }
-        Error::SignedVersionMismatch { .. } | Error::MissingSignedVersion => {
+        )
+        .into(),
+        Error::SignedVersionMismatch { .. } | Error::MissingSignedVersion => calcifer_core::tr!(
             "받은 파일이 알려 준 버전과 달라 설치하지 않았어요. 릴리스 페이지에서 직접 받아 주세요."
-                .into()
-        }
+        )
+        .into(),
         Error::Reqwest(_) | Error::Network(_) => {
-            "새 버전을 받지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.".into()
+            calcifer_core::tr!("새 버전을 받지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.")
+                .into()
         }
         Error::ReleaseNotFound | Error::TargetNotFound(_) | Error::TargetsNotFound(_) => {
-            "이 컴퓨터에 맞는 업데이트 파일이 아직 없어요. 릴리스 페이지에서 직접 받아 주세요."
-                .into()
+            calcifer_core::tr!(
+                "이 컴퓨터에 맞는 업데이트 파일이 아직 없어요. 릴리스 페이지에서 직접 받아 주세요."
+            )
+            .into()
         }
-        other => format!("업데이트하지 못했어요: {other}"),
+        other => calcifer_core::tr!("업데이트하지 못했어요: {other}", other),
     }
 }
 
@@ -81,7 +84,10 @@ fn failed(e: Error) -> String {
 const LIMIT: Duration = Duration::from_secs(15 * 60);
 
 fn busy_note(n: usize) -> String {
-    format!("{n}개 대화가 일하는 중이에요. 다시 켜면 하던 일이 멈춰서, 끝난 뒤 업데이트해 주세요.")
+    calcifer_core::tr!(
+        "{n}개 대화가 일하는 중이에요. 다시 켜면 하던 일이 멈춰서, 끝난 뒤 업데이트해 주세요.",
+        n
+    )
 }
 
 /// 받은 바이트를 정수 %(모르면 1MB 단위)가 바뀔 때만 알린다. 조각마다 보내면 수천 번 화면에 간다(코드 리뷰).
@@ -96,7 +102,9 @@ fn step(got: u64, total: Option<u64>) -> u64 {
 /// 받는 동안 새 대화가 시작될 수 있어(예약·보내기), 설치 직전에 한 번 더 확인한다(코드 리뷰).
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Result<(), String> {
-    pubkey().ok_or("이 버전은 앱 안 업데이트를 쓰지 않아요. 릴리스 페이지에서 받아 주세요.")?;
+    pubkey().ok_or(calcifer_core::tr!(
+        "이 버전은 앱 안 업데이트를 쓰지 않아요. 릴리스 페이지에서 받아 주세요."
+    ))?;
     let busy = app.state::<Core>().running();
     if busy > 0 {
         return Err(busy_note(busy));
@@ -120,9 +128,10 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
     let Some(u) = up.check().await.map_err(failed)? else {
         // 새 버전이 있다고 알렸는데 목록이 아니라고 하면 이번 실행에서는 릴리스 페이지로 넘긴다
         FAILED.store(true, Ordering::Relaxed);
-        return Err(
-            "앱 안에서 받을 새 버전을 찾지 못했어요. 릴리스 페이지에서 받아 주세요.".into(),
-        );
+        return Err(calcifer_core::tr!(
+            "앱 안에서 받을 새 버전을 찾지 못했어요. 릴리스 페이지에서 받아 주세요."
+        )
+        .into());
     };
     let (mut got, mut last) = (0u64, u64::MAX);
     let tell = app.clone();
@@ -150,8 +159,11 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
         if cleaned.load(Ordering::SeqCst) {
             use tauri_plugin_dialog::DialogExt;
             app.dialog()
-                .message(format!("{} Calcifer 를 다시 켜 주세요.", plain(&e)))
-                .title("업데이트를 시작하지 못했어요")
+                .message(calcifer_core::tr!(
+                    "{reason} Calcifer 를 다시 켜 주세요.",
+                    reason = plain(&e)
+                ))
+                .title(calcifer_core::tr!("업데이트를 시작하지 못했어요"))
                 .blocking_show();
             app.exit(0);
         }

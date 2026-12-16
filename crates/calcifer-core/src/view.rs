@@ -630,21 +630,23 @@ pub fn view(m: &Message) -> View {
             v.head = lines.next().unwrap_or("").to_string();
             for line in lines {
                 let l = line.trim();
-                let (tag, rest) = if let Some(r) = l.strip_prefix("새 파일") {
+                // 저장된 변경 요약 글(snapshot::Changes::summary)을 다시 읽는다. 쓸 때의 언어가 한국어·영어 어느 쪽이어도 알아본다
+                // i18n-ok-begin: 사전 키(원문)로 두 언어 꼴을 찾는다
+                let (tag, rest) = if let Some(r) = strip_line(l, "새 파일  {p}") {
                     ("new", r)
-                } else if let Some(r) = l
-                    .strip_prefix("바뀐 파일")
-                    .or_else(|| l.strip_prefix("고친 파일"))
+                } else if let Some(r) =
+                    strip_line(l, "바뀐 파일  {p}").or_else(|| strip_line(l, "고친 파일  {p}"))
                 {
                     ("mod", r)
-                } else if let Some(r) = l.strip_prefix("지운 파일") {
+                } else if let Some(r) = strip_line(l, "지운 파일  {p}") {
                     ("del", r)
                 } else {
-                    if l.starts_with("외 ") {
+                    if is_more_line(l) {
                         v.more = l.to_string();
                     }
                     continue;
                 };
+                // i18n-ok-end
                 v.changes.push(Change {
                     tag,
                     path: rest.trim().to_string(),
@@ -666,11 +668,13 @@ pub fn view(m: &Message) -> View {
         run::NOTE => base("note", m),
         run::REVERT => base("revert", m),
         run::LIMIT => base("limit", m),
+        // i18n-ok-begin: 대화 기록 제목 비교
         run::FAILED | "오류" => {
             let mut v = base("error", m);
             v.html = Some(markdown::render(&m.body));
             v
         }
+        // i18n-ok-end
         _ if Role::from_name(t).is_some() => {
             let mut v = base("report", m);
             if Role::from_name(t) == Some(Role::Check) {
@@ -686,6 +690,27 @@ pub fn view(m: &Message) -> View {
         }
         _ => base("note", m),
     }
+}
+
+/// 변경 요약 한 줄이 `ko`(예: "새 파일  {p}") 꼴이면 경로 부분. 한국어·영어 둘 다 본다
+fn strip_line<'a>(line: &'a str, ko: &'static str) -> Option<&'a str> {
+    [ko, crate::i18n::english(ko)].into_iter().find_map(|form| {
+        let head = form.trim_end_matches("{p}").trim_end();
+        line.strip_prefix(head)
+    })
+}
+
+/// "외 {n}개" 처럼 다 보이지 못한 파일 수를 알리는 줄인지
+fn is_more_line(line: &str) -> bool {
+    const KO: &str = "\n외 {n}개"; // i18n-ok: 언어와 상관없이 두 말 모두 비교
+    [KO, crate::i18n::english(KO)].into_iter().any(|form| {
+        let head = form
+            .trim_start_matches('\n')
+            .split("{n}")
+            .next()
+            .unwrap_or("");
+        !head.is_empty() && line.starts_with(head)
+    })
 }
 
 #[cfg(test)]
@@ -992,6 +1017,24 @@ mod tests {
         assert_eq!(v.changes.len(), 2);
         assert_eq!(v.changes[1].tag, "mod");
         assert_eq!(v.more, "외 3개");
+    }
+
+    #[test]
+    fn summary_written_in_english_is_read_back() {
+        // 영어로 바꾼 뒤 만든 변경 요약도 파일 목록으로 읽는다(이슈 246)
+        let changes = crate::snapshot::Changes {
+            added: vec!["a.html".into()],
+            modified: (0..13).map(|i| format!("{i}.css")).collect(),
+            ..Default::default()
+        };
+        let text = crate::i18n::with_lang(crate::i18n::Lang::En, || changes.summary());
+        assert!(text.contains("New file  a.html"), "{text}");
+        let v = view(&Message::new("변경 요약", &text));
+        assert_eq!(v.changes.len(), 12, "{text}");
+        assert_eq!(v.changes[0].tag, "new");
+        assert_eq!(v.changes[0].path, "a.html");
+        assert_eq!(v.changes[1].tag, "mod");
+        assert_eq!(v.more, "and 2 more");
     }
 
     #[test]

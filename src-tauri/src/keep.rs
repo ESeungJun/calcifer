@@ -54,10 +54,10 @@ pub fn quit_when_idle(mode: CloseMode, hidden: bool, running: usize) -> bool {
 /// 메뉴 막대 아이콘 메뉴의 첫 줄. waiting 은 그중 변경 확인을 기다리는 수.
 pub fn status_text(running: usize, waiting: usize) -> String {
     match (running, waiting) {
-        (0, _) => "일하는 대화가 없어요".into(),
-        (n, w) if w >= n => format!("{n}개 대화가 확인을 기다려요"),
-        (n, 0) => format!("{n}개 대화가 일하는 중이에요"),
-        (n, w) => format!("{n}개 대화가 일하는 중이에요(확인 기다림 {w}개)"),
+        (0, _) => calcifer_core::tr!("일하는 대화가 없어요").into(),
+        (n, w) if w >= n => calcifer_core::tr!("{n}개 대화가 확인을 기다려요", n),
+        (n, 0) => calcifer_core::tr!("{n}개 대화가 일하는 중이에요", n),
+        (n, w) => calcifer_core::tr!("{n}개 대화가 일하는 중이에요(확인 기다림 {w}개)", n, w),
     }
 }
 
@@ -73,15 +73,18 @@ pub fn nothing_to_do(last: Option<Seen>, now: Seen, awake_held: bool, awake_on: 
 
 /// 끝내기 전에 물을 말.
 pub fn quit_question(running: usize) -> String {
-    format!("{running}개 대화가 아직 일하는 중이에요. 끝내면 하던 일이 멈춰요.")
+    calcifer_core::tr!(
+        "{n}개 대화가 아직 일하는 중이에요. 끝내면 하던 일이 멈춰요.",
+        n = running
+    )
 }
 
 /// 아이콘이 있는 곳 이름.
 fn place() -> &'static str {
     if cfg!(target_os = "macos") {
-        "메뉴 막대"
+        calcifer_core::tr!("메뉴 막대")
     } else {
-        "작업 표시줄 오른쪽 아래"
+        calcifer_core::tr!("작업 표시줄 오른쪽 아래")
     }
 }
 
@@ -137,11 +140,11 @@ fn tray(app: &AppHandle) -> Option<TrayIcon> {
 pub fn setup(app: &AppHandle) {
     app.manage(Keeper::default());
     if let Err(e) = build_tray(app) {
-        eprintln!("메뉴 막대 아이콘을 만들지 못했어요: {e}");
+        eprintln!("메뉴 막대 아이콘을 만들지 못했어요: {e}"); // i18n-ok: 로그
     }
     #[cfg(target_os = "macos")]
     if let Err(e) = app_menu(app) {
-        eprintln!("앱 메뉴를 바꾸지 못했어요: {e}");
+        eprintln!("앱 메뉴를 바꾸지 못했어요: {e}"); // i18n-ok: 로그
     }
     app.on_menu_event(|app, event| match event.id().as_ref() {
         "keep_open" => show(app),
@@ -157,8 +160,20 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         &[
             &status,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "keep_open", "Calcifer 열기", true, None::<&str>)?,
-            &MenuItem::with_id(app, "keep_quit", "끝내기", true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                "keep_open",
+                calcifer_core::tr!("Calcifer 열기"),
+                true,
+                None::<&str>,
+            )?,
+            &MenuItem::with_id(
+                app,
+                "keep_quit",
+                calcifer_core::tr!("끝내기"),
+                true,
+                None::<&str>,
+            )?,
         ],
     )?;
     let mut builder = TrayIconBuilder::with_id(TRAY)
@@ -184,7 +199,7 @@ fn app_menu(app: &AppHandle) -> tauri::Result<()> {
         sub.append(&MenuItem::with_id(
             app,
             "keep_quit",
-            "Calcifer 끝내기",
+            calcifer_core::tr!("Calcifer 끝내기"),
             true,
             Some("CmdOrCtrl+Q"),
         )?)?;
@@ -235,7 +250,9 @@ fn hide(app: &AppHandle) {
         .message(text.1)
         .title(text.0)
         .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCustom("알겠어요".into()))
+        .buttons(MessageDialogButtons::OkCustom(
+            calcifer_core::tr!("알겠어요").into(),
+        ))
         .parent(&window)
         .show(move |_| {
             let h = handle.clone();
@@ -278,8 +295,8 @@ fn first_hint(app: &AppHandle) -> Option<(String, String)> {
     let _ = p.save();
     drop(p);
     let end = match mode(app) {
-        CloseMode::Auto => "일이 다 끝나면 Calcifer 도 저절로 끝나요.",
-        _ => "완전히 끝내려면 아이콘 메뉴의 '끝내기'를 눌러요.",
+        CloseMode::Auto => calcifer_core::tr!("일이 다 끝나면 Calcifer 도 저절로 끝나요."),
+        _ => calcifer_core::tr!("완전히 끝내려면 아이콘 메뉴의 '끝내기'를 눌러요."),
     };
     Some(hint_text(place(), end))
 }
@@ -287,9 +304,11 @@ fn first_hint(app: &AppHandle) -> Option<(String, String)> {
 /// 처음 숨길 때 안내의 (제목, 본문).
 pub fn hint_text(place: &str, end: &str) -> (String, String) {
     (
-        format!("Calcifer 가 {place}에서 계속 일해요"),
-        format!(
-            "창을 닫아도 하던 일은 멈추지 않아요. {place}의 Calcifer 아이콘을 눌러 다시 열 수 있어요. {end}"
+        calcifer_core::tr!("Calcifer 가 {place}에서 계속 일해요", place),
+        calcifer_core::tr!(
+            "창을 닫아도 하던 일은 멈추지 않아요. {place}의 Calcifer 아이콘을 눌러 다시 열 수 있어요. {end}",
+            place,
+            end
         ),
     )
 }
@@ -334,11 +353,11 @@ pub fn request_quit(app: &AppHandle) {
     let handle = app.clone();
     app.dialog()
         .message(quit_question(n))
-        .title("Calcifer 를 끝낼까요?")
+        .title(calcifer_core::tr!("Calcifer 를 끝낼까요?"))
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
-            "끝내기".into(),
-            "계속 일하기".into(),
+            calcifer_core::tr!("끝내기").into(),
+            calcifer_core::tr!("계속 일하기").into(),
         ))
         .parent(&window)
         .show(move |yes| {

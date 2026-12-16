@@ -490,4 +490,37 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "홈 폴더나 디스크 맨 위는 고를 수 없어요. 일할 폴더 하나를 골라 주세요.",
         "You can't choose your home folder or the top of a disk. Choose one working folder.",
     ),
+    ("다른 사람", "Someone else"),
+    (
+        "{who} 님이 이 폴더를 바꾸는 중이라 기다려요",
+        "Waiting while {who} changes this folder",
+    ),
+    (
+        "팀원 표시가 이상해요. 나누기를 다시 켜 주세요.",
+        "Your sharing ID looks wrong. Turn sharing on again.",
+    ),
+    (
+        "함께 쓰는 폴더에 쓰지 못했어요: {e}",
+        "Couldn't write to the shared folder: {e}",
+    ),
+    (
+        "다른 사람에게 보일 이름을 적어 주세요.",
+        "Enter the name others will see.",
+    ),
+    (
+        "이 대화의 폴더를 찾지 못했어요.",
+        "Couldn't find this chat's folder.",
+    ),
+    (
+        "함께 쓰는 폴더에 '바꾸는 중' 표시를 남기지 못했어요. 이번 변경은 다른 사람의 변경과 겹칠 수 있어요.",
+        "Couldn't leave a 'changing' mark in the shared folder. This change may overlap with someone else's.",
+    ),
+    (
+        "함께 쓰는 폴더라 바꾸기 전 사본을 다시 만들려 했는데 실패했어요. 되돌릴 수 없어서 파일을 바꾸지 않았어요. 다시 보내 주세요.",
+        "This is a shared folder, so a fresh copy was needed before changing, but making it failed. Files were left unchanged because the change couldn't be undone. Please send again.",
+    ),
+    (
+        "함께 쓰는 폴더의 '.calcifer-team' 이 다른 곳으로 이어져 있어 쓰지 않았어요.",
+        "'.calcifer-team' in the shared folder points somewhere else, so nothing was written.",
+    ),
 ];

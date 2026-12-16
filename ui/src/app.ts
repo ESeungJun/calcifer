@@ -334,6 +334,20 @@ export type ScheduleJob = {
   on: boolean; created: number; last: number | null; when: string; next: number | null;
 };
 
+/** 함께 쓰는 작업 공간(이슈 248) */
+export type TeamSaid = { kind: string; title: string; body: string };
+export type TeamShared = { id: string; title: string; updated: number; messages: TeamSaid[] };
+export type TeamMember = { id: string; name: string; updated: number; sessions: TeamShared[] };
+export type TeamView = {
+  folder: string;
+  on: boolean;
+  joined: boolean;
+  name: string;
+  /** 지금 이 폴더를 바꾸는 다른 사람 */
+  busy: string | null;
+  others: TeamMember[];
+};
+
 /** 메신저 연결 상태(토큰은 오지 않는다, 이슈 247) */
 export type MessengerView = {
   connected: boolean;
@@ -528,6 +542,10 @@ export const api = {
   approveGet: () => invoke<{ url: string } | null>("approve_get"),
   approveStart: () => invoke<{ url: string }>("approve_start"),
   approveStop: () => invoke<void>("approve_stop"),
+  /** 함께 쓰는 작업 공간(이슈 248) */
+  teamGet: (id: string) => invoke<TeamView>("team_get", { id }),
+  teamJoin: (id: string, name: string) => invoke<TeamView>("team_join", { id, name }),
+  teamLeave: (id: string) => invoke<TeamView>("team_leave", { id }),
   /** 메신저로 일 맡기기(이슈 247) */
   messengerGet: () => invoke<MessengerView>("messenger_get"),
   messengerConnect: (token: string) => invoke<MessengerView>("messenger_connect", { token }),

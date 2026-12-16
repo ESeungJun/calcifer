@@ -207,6 +207,7 @@
                   <button type="button" role="menuitem" onclick={() => exportChat(r.id, "md")}>{t("마크다운으로 내보내기")}</button>
                   <button type="button" role="menuitem" onclick={() => { menu = null; ui.guiding = r.id; }}>{t("폴더 지침")}</button>
                   <button type="button" role="menuitem" onclick={() => { menu = null; ui.packing = { id: r.id }; }}>{t("팀 꾸러미")}</button>
+                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.teaming = r.id; }}>{t("함께 쓰기")}</button>
                   <button type="button" role="menuitem" onclick={() => { menu = null; ui.scheduling = { id: r.id }; }}>{t("정해진 시간마다 돌리기")}</button>
                   <button type="button" role="menuitem" onclick={() => reveal(r.id)}>{t("폴더 열기")}</button>
                   <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(t("'{name}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.", { name: r.title }), t("지우기"), t("그만두기"))) ui.remove(r.id); }}>{t("대화 지우기")}</button>

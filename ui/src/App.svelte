@@ -56,6 +56,11 @@
     <m.default id={ui.packing.id} onclose={() => (ui.packing = null)} />
   {/await}
 {/if}
+{#if ui.teaming}
+  {#await import("./lib/TeamBox.svelte") then m}
+    <m.default id={ui.teaming} onclose={() => (ui.teaming = null)} />
+  {/await}
+{/if}
 {#if ui.branching}
   {#await import("./lib/BranchBox.svelte") then m}
     <m.default id={ui.branching.id} text={ui.branching.text} meta={ui.branching.meta} onclose={() => (ui.branching = null)} />

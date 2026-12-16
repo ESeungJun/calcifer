@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tk } from "../i18n/index.svelte";
   // 되돌리기: 마지막 변경에서 바뀐 파일을 고른다. 다 고르면 통째로, 일부면 그 파일만(F14). 파일마다 바뀐 내용을 펼쳐 볼 수 있다(이슈 206).
   import { api, errText, type Changes } from "../app";
   import { ui } from "./store.svelte";
@@ -27,9 +28,9 @@
   const chosen = $derived(all.filter((p) => picked[p]));
 
   function tag(p: string) {
-    if (changes?.added.includes(p)) return ["new", "새 파일"];
-    if (changes?.modified.includes(p)) return ["mod", "바뀐 파일"];
-    return ["del", "지운 파일"];
+    if (changes?.added.includes(p)) return ["new", tk("새 파일")];
+    if (changes?.modified.includes(p)) return ["mod", tk("바뀐 파일")];
+    return ["del", tk("지운 파일")];
   }
 
   async function run() {
@@ -47,30 +48,30 @@
 </script>
 
 <div class="veil" role="presentation" onclick={() => !busy && onclose()}>
-  <div class="box" role="dialog" aria-modal="true" aria-label="변경 되돌리기" tabindex="-1"
+  <div class="box" role="dialog" aria-modal="true" aria-label={t("변경 되돌리기")} tabindex="-1"
     onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && !busy && onclose()}>
-    <h2>변경 되돌리기</h2>
+    <h2>{t("변경 되돌리기")}</h2>
     {#if !changes}
-      <p>바뀐 파일을 살펴보는 중이에요.</p>
+      <p>{t("바뀐 파일을 살펴보는 중이에요.")}</p>
     {:else if !all.length}
-      <p>되돌릴 변경이 없어요.</p>
+      <p>{t("되돌릴 변경이 없어요.")}</p>
     {:else}
-      <p>되돌릴 파일을 골라 주세요. 지금 내용은 지우지 않고 따로 보관해요.</p>
+      <p>{t("되돌릴 파일을 골라 주세요. 지금 내용은 지우지 않고 따로 보관해요.")}</p>
       <div class="list">
         {#each all as p (p)}
-          {@const [k, t] = tag(p)}
+          {@const [k, label] = tag(p)}
           <div class="row">
-            <label class="f"><input type="checkbox" bind:checked={picked[p]} /><span class="tag {k}">{t}</span><code>{p}</code></label>
-            <button class="see" type="button" aria-expanded={!!seeing[p]} aria-label="{p} 바뀐 내용 {seeing[p] ? '접기' : '보기'}" onclick={() => (seeing[p] = !seeing[p])}>{seeing[p] ? "접기" : "바뀐 내용"}</button>
+            <label class="f"><input type="checkbox" bind:checked={picked[p]} /><span class="tag {k}">{t(label)}</span><code>{p}</code></label>
+            <button class="see" type="button" aria-expanded={!!seeing[p]} aria-label={seeing[p] ? t("{path} 바뀐 내용 접기", { path: p }) : t("{path} 바뀐 내용 보기", { path: p })} onclick={() => (seeing[p] = !seeing[p])}>{seeing[p] ? t("접기") : t("바뀐 내용")}</button>
           </div>
           {#if seeing[p]}<div class="diff"><DiffView {id} path={p} /></div>{/if}
         {/each}
       </div>
     {/if}
     <div class="acts">
-      <button class="btn" type="button" disabled={busy} onclick={onclose}>닫기</button>
+      <button class="btn" type="button" disabled={busy} onclick={onclose}>{t("닫기")}</button>
       <button class="btn primary" type="button" disabled={busy || !chosen.length} onclick={run}>
-        {chosen.length === all.length ? "모두 되돌리기" : `고른 ${chosen.length}개 되돌리기`}
+        {chosen.length === all.length ? t("모두 되돌리기") : t("고른 {n}개 되돌리기", { n: chosen.length })}
       </button>
     </div>
   </div>

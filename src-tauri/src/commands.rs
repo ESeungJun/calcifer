@@ -706,6 +706,7 @@ pub fn efforts() -> Vec<&'static str> {
 /// 화면이 읽고 쓰는 설정 칸. 쓰기는 이 목록에 있는 칸만 받아서, 저장한 칸은 늘 다시 읽힌다(코드 리뷰: 읽기 목록 빠짐)
 const PREF_KEYS: &[&str] = &[
     "theme",
+    "lang",
     "service",
     "model",
     "effort",
@@ -732,6 +733,8 @@ fn pref_ok(key: &str, value: &Value) -> bool {
         "theme" => value
             .as_str()
             .is_some_and(|v| matches!(v, "system" | "light" | "dark")),
+        // 화면 언어(이슈 246)
+        "lang" => value.as_str().is_some_and(|v| matches!(v, "ko" | "en")),
         "service" | "model" | "effort" => value.is_string() || value.is_null(),
         "tabs" => value
             .as_array()
@@ -803,6 +806,8 @@ pub fn set_pref(
     if key == "quick_key" {
         crate::hotkey::apply(&app, value.as_bool() == Some(true))?;
     }
+    // 엔진 언어는 저장에 성공한 뒤에 바꾼다. 실패하면 화면이 이전 언어로 돌아가므로 엔진도 그대로 둔다
+    let lang = (key == "lang").then(|| value.as_str().unwrap_or("ko").to_string());
     let mut p = core.prefs.lock().unwrap();
     let awake = key == "keep_awake";
     p.data.insert(key, value);
@@ -812,6 +817,9 @@ pub fn set_pref(
         crate::keep::refresh(&app);
     }
     if saved {
+        if let Some(l) = lang {
+            calcifer_core::i18n::set(&l);
+        }
         Ok(())
     } else {
         Err("설정을 저장하지 못했어요.".into())
@@ -1173,6 +1181,7 @@ mod tests {
             json!(null),
             json!("짧게"),
             json!(["https://a.example.com"]),
+            json!("en"),
         ];
         for k in PREF_KEYS {
             assert!(
@@ -1187,5 +1196,7 @@ mod tests {
         assert!(!pref_ok("browse_sites", &json!(["file:///etc"])));
         assert!(!pref_ok("browse_sites", &json!(["naver.com"])));
         assert!(pref_ok("tone", &json!("쉽게")) && !pref_ok("tone", &json!("반말")));
+        // 화면 언어(이슈 246): 고를 수 있는 것만
+        assert!(pref_ok("lang", &json!("ko")) && !pref_ok("lang", &json!("fr")));
     }
 }

@@ -50,6 +50,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      # 화면 글 번역 검사와 그 시험(이슈 246). svelte 컴파일러가 필요해 설치 뒤 여기서 돈다
+      - run: bash scripts/harness/check-i18n.sh
+      - run: bash scripts/harness/tests/check-i18n.test.sh
       - run: pnpm test
       - run: pnpm build
       - run: cargo fmt --all --check

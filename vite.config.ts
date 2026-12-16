@@ -11,6 +11,6 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 1420, strictPort: true, host: "127.0.0.1", watch: { ignored: ["**/src-tauri/**", "**/target/**"] } },
   build: { outDir: "../ui-dist", emptyOutDir: true },
-  test: { environment: "jsdom", include: ["src/**/*.test.ts"] },
+  test: { environment: "jsdom", include: ["src/**/*.test.ts"], setupFiles: ["src/test-setup.ts"] },
   resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
 });

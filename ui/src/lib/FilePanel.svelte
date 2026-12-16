@@ -7,6 +7,7 @@
   import Icon from "./Icon.svelte";
   import { fileKind, KIND_ICON } from "./filekind";
   import { findNodes } from "./findfile";
+  import { t } from "../i18n/index.svelte";
 
   let { id, marks, tick }: { id: string; marks: [string[], string[]]; tick: number } = $props();
   let nodes = $state<Node[]>([]);
@@ -52,7 +53,7 @@
     } catch (e) {
       if (errText(e) === "runnable") {
         // 실행되는 파일은 열기 전에 묻는다(1.x RUNNABLE)
-        if (await ui.ask(`'${n.name}' 는 실행되는 파일이에요. 열면 이 컴퓨터에서 실행돼요. 열까요?`, "열기", "그만두기")) {
+        if (await ui.ask(t("'{name}' 는 실행되는 파일이에요. 열면 이 컴퓨터에서 실행돼요. 열까요?", { name: n.name }), t("열기"), t("그만두기"))) {
           api.openFile(id, n.rel, true).catch((err) => ui.say(errText(err), true));
         }
       } else ui.say(errText(e), true);
@@ -65,11 +66,11 @@
     <FileView {id} node={viewing} {tick} onback={back} onopen={open} />
   {:else}
   {#if nodes.length}
-    <input class="find" type="search" bind:value={query} placeholder="파일 이름 찾기" aria-label="파일 이름 찾기"
+    <input class="find" type="search" bind:value={query} placeholder={t("파일 이름 찾기")} aria-label={t("파일 이름 찾기")}
       onkeydown={(e) => e.key === "Escape" && (query = "")} />
   {/if}
   <div class="tree" bind:this={tree}>
-    {#if !nodes.length}<p class="empty">폴더가 비어 있어요.</p>{:else if !shown.length}<p class="empty">'{query.trim()}' 이(가) 든 이름이 없어요.</p>{/if}
+    {#if !nodes.length}<p class="empty">{t("폴더가 비어 있어요.")}</p>{:else if !shown.length}<p class="empty">{t("'{q}' 이(가) 든 이름이 없어요.", { q: query.trim() })}</p>{/if}
     {#each shown as n (n.rel)}
       {#if query.trim() || !hidden(n)}
         <button class="n" class:d={n.dir} type="button" style="padding-left:{6 + n.depth * 14}px"
@@ -81,14 +82,14 @@
             <span class="ic k-{fileKind(n.name)}"><Icon name={KIND_ICON[fileKind(n.name)]} size={18} /></span>
           {/if}
           <span class="nm">{n.name}</span>
-          {#if added.has(n.rel)}<span class="tag new">새 파일</span>{:else if modified.has(n.rel)}<span class="tag mod">바뀐 파일</span>{/if}
+          {#if added.has(n.rel)}<span class="tag new">{t("새 파일")}</span>{:else if modified.has(n.rel)}<span class="tag mod">{t("바뀐 파일")}</span>{/if}
         </button>
       {/if}
     {/each}
   </div>
   <div class="legend">
-    <span class="tag new">새 파일</span><span class="tag mod">바뀐 파일</span>
-    <p>마지막 변경에서 생기거나 바뀐 파일이에요. 누르면 여기서 보여요.</p>
+    <span class="tag new">{t("새 파일")}</span><span class="tag mod">{t("바뀐 파일")}</span>
+    <p>{t("마지막 변경에서 생기거나 바뀐 파일이에요. 누르면 여기서 보여요.")}</p>
   </div>
   {/if}
 </div>

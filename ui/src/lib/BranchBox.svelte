@@ -3,6 +3,7 @@
   // 원래 폴더는 그대로 두고, 마음에 드는 안의 바뀐 것만 나중에 넣는다.
   import { api, errText, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
+  import { t } from "../i18n/index.svelte";
 
   let {
     id,
@@ -36,7 +37,7 @@
       await ui.refresh();
       for (const n of ids) ui.open(n);
       if (ids[0]) ui.open(ids[0]);
-      ui.say(`안 ${ids.length}개를 따로 된 공간에서 만들기 시작했어요. 끝나면 마음에 드는 안을 원래 폴더에 넣어 주세요.`);
+      ui.say(t("안 {n}개를 따로 된 공간에서 만들기 시작했어요. 끝나면 마음에 드는 안을 원래 폴더에 넣어 주세요.", { n: ids.length }));
       onclose();
     } catch (err) {
       ui.say(errText(err), true);
@@ -47,22 +48,22 @@
 </script>
 
 <div class="veil" role="presentation" onclick={() => !busy && onclose()}>
-  <div class="box" role="dialog" aria-modal="true" aria-label="여러 안 받기" tabindex="-1"
+  <div class="box" role="dialog" aria-modal="true" aria-label={t("여러 안 받기")} tabindex="-1"
     onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && !busy && onclose()}>
-    <h2>여러 안 받기</h2>
-    <p>같은 요청을 폴더 사본 여러 개에서 동시에 맡겨요. 원래 폴더는 그대로 두고, 안마다 대화가 따로 열려요. 비교해 보고 마음에 드는 안만 원래 폴더에 넣으면 돼요.</p>
-    <p class="sub">폴더를 안 수만큼 홈의 'Calcifer 작업 공간' 폴더에 복사해서 디스크를 그만큼 더 써요. 너무 큰 폴더(파일 5,000개·200MB 넘음)는 복사하지 않아요.</p>
+    <h2>{t("여러 안 받기")}</h2>
+    <p>{t("같은 요청을 폴더 사본 여러 개에서 동시에 맡겨요. 원래 폴더는 그대로 두고, 안마다 대화가 따로 열려요. 비교해 보고 마음에 드는 안만 원래 폴더에 넣으면 돼요.")}</p>
+    <p class="sub">{t("폴더를 안 수만큼 홈의 'Calcifer 작업 공간' 폴더에 복사해서 디스크를 그만큼 더 써요. 너무 큰 폴더(파일 5,000개·200MB 넘음)는 복사하지 않아요.")}</p>
     <form class="form" onsubmit={go}>
-      <textarea bind:value={text} rows="3" placeholder="예: 소개 페이지를 더 따뜻한 말투로 바꿔 줘" aria-label="맡길 일"></textarea>
+      <textarea bind:value={text} rows="3" placeholder={t("예: 소개 페이지를 더 따뜻한 말투로 바꿔 줘")} aria-label={t("맡길 일")}></textarea>
       <fieldset class="row">
-        <legend>몇 개를 받을까요?</legend>
+        <legend>{t("몇 개를 받을까요?")}</legend>
         {#each [2, 3] as n (n)}
-          <label class="pick"><input type="radio" name="count" value={n} bind:group={count} /> {n}개</label>
+          <label class="pick"><input type="radio" name="count" value={n} bind:group={count} /> {t("{n}개", { n })}</label>
         {/each}
       </fieldset>
       <div class="acts">
-        <button class="btn" type="button" onclick={onclose} disabled={busy}>닫기</button>
-        <button class="btn primary" type="submit" disabled={busy || !text.trim()}>{busy ? "사본 만드는 중…" : `안 ${count}개 받기`}</button>
+        <button class="btn" type="button" onclick={onclose} disabled={busy}>{t("닫기")}</button>
+        <button class="btn primary" type="submit" disabled={busy || !text.trim()}>{busy ? t("사본 만드는 중…") : t("안 {n}개 받기", { n: count })}</button>
       </div>
     </form>
   </div>

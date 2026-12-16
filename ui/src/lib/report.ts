@@ -20,9 +20,11 @@ const stamp = (ms: number) => {
 };
 
 export function bugReport(r: ReportInput): string {
+  // i18n-ok: 개발자에게 가는 깃허브 이슈 본문(한국어 저장소). 화면 언어와 상관없이 한 형식으로 받는다
   const what = r.what.trim() || "(무슨 일이 있었는지 적어 주세요)";
-  const errs = r.errors.length ? r.errors.slice(-10).map((e) => `- ${stamp(e.at)} ${e.text}`).join("\n") : "- 없음";
+  const errs = r.errors.length ? r.errors.slice(-10).map((e) => `- ${stamp(e.at)} ${e.text}`).join("\n") : "- 없음"; // i18n-ok: 깃허브 이슈 본문(위와 같음)
   return maskHome(
+    // i18n-ok: 깃허브 이슈 본문(위와 같음)
     `## 무슨 일이 있었나요\n${what}\n\n## 환경\n- Calcifer ${r.version}\n- ${r.os} (${r.arch})\n\n## 최근 오류 알림\n${errs}\n`,
   );
 }

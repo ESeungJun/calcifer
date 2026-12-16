@@ -5,6 +5,7 @@
   import { ui } from "./store.svelte";
   import Icon from "./Icon.svelte";
   import { ASK_SPLIT } from "./split";
+  import { t, tk } from "../i18n/index.svelte";
 
   let {
     id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder, queued = 0,
@@ -21,7 +22,7 @@
 
   let text = $state("");
   let files = $state<string[]>([]);
-  let models = $state<Choice[]>([{ label: "기본 모델", value: null }]);
+  let models = $state<Choice[]>([{ label: tk("기본 모델"), value: null }]);
   let ready = $state<Readiness | null>(null);
   let box: HTMLTextAreaElement | undefined = $state();
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -46,26 +47,34 @@
 
   const service = $derived<ServiceId>(ui.prefs.service ?? "Claude Code");
   const model = $derived(ui.prefs.model ?? null);
-  const effort = $derived(ui.prefs.effort ?? "자동");
-  const tone = $derived(ui.prefs.tone ?? "보통");
+  const effort = $derived(ui.prefs.effort ?? "자동"); // i18n-ok: 엔진에 저장하는 설정 값(화면에는 t 로)
+  const tone = $derived(ui.prefs.tone ?? "보통"); // i18n-ok: 엔진에 저장하는 설정 값(화면에는 t 로)
 
   // 고르기 전에 무엇이 되는지 보여 준다(이슈 133). 고르는 칸에 들어가 있는 동안 아래 한 줄로 보인다
   const EFFORT_HINT: Record<string, string> = {
-    자동: "AI 가 일에 맞춰 생각할 시간을 정해요.",
-    빠르게: "짧게 생각하고 바로 답해요. 쉬운 일에 좋아요.",
-    균형: "알맞게 생각하고 답해요.",
-    깊게: "오래 생각하고 답해요. 어려운 일에 좋지만 느리고 사용량이 많이 들어요.",
+    자동: tk("AI 가 일에 맞춰 생각할 시간을 정해요."),
+    빠르게: tk("짧게 생각하고 바로 답해요. 쉬운 일에 좋아요."),
+    균형: tk("알맞게 생각하고 답해요."),
+    깊게: tk("오래 생각하고 답해요. 어려운 일에 좋지만 느리고 사용량이 많이 들어요."),
   };
   const TONE_HINT: Record<string, string> = {
-    보통: "AI 가 평소처럼 답해요.",
-    짧게: "핵심만 서너 줄로 짧게 답해요.",
-    쉽게: "처음 배우는 사람에게 말하듯 쉬운 말로 풀어서 답해요.",
+    보통: tk("AI 가 평소처럼 답해요."),
+    짧게: tk("핵심만 서너 줄로 짧게 답해요."),
+    쉽게: tk("처음 배우는 사람에게 말하듯 쉬운 말로 풀어서 답해요."),
   };
   const TONES = Object.keys(TONE_HINT);
+  /** 생각할 시간·말투 값(엔진에 그대로 저장)의 화면 이름 */
+  const NAMES: Record<string, string> = {
+    자동: tk("자동"), 빠르게: tk("빠르게"), 균형: tk("균형"), 깊게: tk("깊게"),
+    보통: tk("보통"), 짧게: tk("짧게"), 쉽게: tk("쉽게"),
+  };
+  const nameOf = (v: string) => t(NAMES[v] ?? v);
+  const effortHint = (v: string) => (EFFORT_HINT[v] ? t(EFFORT_HINT[v]) : "");
+  const toneHint = (v: string) => (TONE_HINT[v] ? t(TONE_HINT[v]) : "");
   let hinting = $state<"model" | "effort" | "tone" | null>(null);
   const modelHint = $derived(models.find((m) => m.value === model)?.hint ?? "");
   const hint = $derived(
-    hinting === "model" ? modelHint : hinting === "effort" ? (EFFORT_HINT[effort] ?? "") : hinting === "tone" ? (TONE_HINT[tone] ?? "") : "",
+    hinting === "model" ? modelHint : hinting === "effort" ? effortHint(effort) : hinting === "tone" ? toneHint(tone) : "",
   );
   const info = $derived(ui.services.find((s) => s.id === service));
 
@@ -82,9 +91,9 @@
   // 어디서나 부르는 단축키(이슈 160): 보이는 대화의 입력창으로 커서를 가져온다
   let quickSeen = ui.quickTick;
   $effect(() => {
-    const t = ui.quickTick;
-    if (t !== quickSeen && id === ui.active) queueMicrotask(() => box?.focus());
-    quickSeen = t;
+    const tick = ui.quickTick;
+    if (tick !== quickSeen && id === ui.active) queueMicrotask(() => box?.focus());
+    quickSeen = tick;
   });
 
   // 창으로 돌아오면(브라우저 로그인·터미널 설치 뒤) 다시 확인한다
@@ -122,6 +131,7 @@
         skillsFor = id;
         skills = null;
         api.extList(folder)
+          // i18n-ok: 엔진이 보내는 종류 이름과 비교
           .then((x) => (skills = x.items.filter((i) => i.kind === "스킬" && i.on).map((i) => ({ name: i.name, description: i.description }))))
           .catch(() => (skills = []));
       }
@@ -174,9 +184,9 @@
   }
 
   /** 입력창에 글을 넣고 끝에 커서를 둔다(예시 요청, 이슈 172). 보내지는 않는다 */
-  export function fill(t: string) {
+  export function fill(add: string) {
     // 쓰던 글이 있으면 덮지 않고 아래에 붙인다(사용자 리뷰)
-    text = text.trim() ? `${text.trimEnd()}\n${t}` : t;
+    text = text.trim() ? `${text.trimEnd()}\n${add}` : add;
     changed();
     queueMicrotask(() => {
       box?.focus();
@@ -185,8 +195,8 @@
   }
 
   /** 맡겨 둔 요청을 입력창에 되돌려 고친다(이슈 259). 쓰던 글은 덮지 않고 아래에 붙인다 */
-  export function restore(t: string, paths: string[]) {
-    fill(t);
+  export function restore(body: string, paths: string[]) {
+    fill(body);
     if (paths.length) files = [...new Set([...files, ...paths])].slice(0, 10);
   }
 
@@ -207,26 +217,27 @@
   /** 지금 고른 AI·모델·생각할 시간(다시 보내기에 씀). 설치·로그인이 안 됐으면 알리고 null */
   export function current(): { service: ServiceId; model: string | null; label: string; effort: string } | null {
     if (ready === "missing" || ready === "logged_out") {
-      ui.say(ready === "missing" ? `${service} 를 먼저 설치해 주세요.` : `${service} 에 먼저 로그인해 주세요.`, true);
+      ui.say(ready === "missing" ? t("{service} 를 먼저 설치해 주세요.", { service }) : t("{service} 에 먼저 로그인해 주세요.", { service }), true);
       return null;
     }
+    // i18n-ok: 엔진에 저장하는 모델 이름(대화 기록에 남음)
     return { service, model, label: models.find((m) => m.value === model)?.label ?? "기본 모델", effort };
   }
 
   async function send() {
-    const t = text.trim();
+    const body = text.trim();
     // 일하는 중이면 대기열에 맡긴다(이슈 208): 엔진이 지금 일이 끝나면 보낸다
-    if (!t) return;
+    if (!body) return;
     // 터미널에서 직접 설치·로그인한 뒤일 수 있어 막기 전에 한 번 더 본다(사용자 리뷰)
     if (ready === "missing" || ready === "logged_out") ready = await api.readiness(service).catch(() => ready);
     if (ready === "missing" || ready === "logged_out") {
-      ui.say(ready === "missing" ? `${service} 를 먼저 설치해 주세요.` : `${service} 에 먼저 로그인해 주세요.`, true);
+      ui.say(ready === "missing" ? t("{service} 를 먼저 설치해 주세요.", { service }) : t("{service} 에 먼저 로그인해 주세요.", { service }), true);
       return;
     }
-    const label = models.find((m) => m.value === model)?.label ?? "기본 모델";
+    const label = models.find((m) => m.value === model)?.label ?? "기본 모델"; // i18n-ok: 엔진에 저장하는 모델 이름(대화 기록에 남음)
     // 0.5초 뒤 초안 저장이 보낸 뒤에 돌면 보낸 글이 초안으로 되살아난다(사용자 리뷰)
     clearTimeout(saveTimer);
-    const ok = await onsend(t, files, { service, model, label, effort, research });
+    const ok = await onsend(body, files, { service, model, label, effort, research });
     if (ok) {
       text = "";
       files = [];
@@ -297,7 +308,7 @@
   export function add(paths: string[]) {
     const next = [...files];
     for (const p of paths) if (!next.includes(p)) next.push(p);
-    if (next.length > 10) ui.say("첨부는 10개까지 할 수 있어요.", true);
+    if (next.length > 10) ui.say(t("첨부는 10개까지 할 수 있어요."), true);
     files = next.slice(0, 10);
     api.setAttaching(id, files).catch(() => {});
   }
@@ -313,8 +324,8 @@
 </script>
 
 {#if ready === "missing" || ready === "logged_out"}
-  <div class="notice" role="region" aria-label="{service} 준비">
-    <b>{ready === "missing" ? `${service} 가 이 컴퓨터에 없어요.` : `${service} 에 로그인해 주세요.`}</b>
+  <div class="notice" role="region" aria-label={t("{service} 준비", { service })}>
+    <b>{ready === "missing" ? t("{service} 가 이 컴퓨터에 없어요.", { service }) : t("{service} 에 로그인해 주세요.", { service })}</b>
     <ServiceSetup {service} {ready} onready={(r) => (ready = r)} />
   </div>
 {/if}
@@ -323,23 +334,23 @@
 <div class="composer">
   {#if research}
     <div class="mode" role="note">
-      <span><b>자세히 조사하기</b> 웹에서 여러 출처를 찾아 비교하고, 출처를 단 보고서로 답해요. 파일은 바꾸지 않고 시간이 더 걸려요.</span>
-      <button class="link" type="button" onclick={() => (research = false)}>끄기</button>
+      <span><b>{t("자세히 조사하기")}</b> {t("웹에서 여러 출처를 찾아 비교하고, 출처를 단 보고서로 답해요. 파일은 바꾸지 않고 시간이 더 걸려요.")}</span>
+      <button class="link" type="button" onclick={() => (research = false)}>{t("끄기")}</button>
     </div>
   {/if}
   {#if files.length}
     <div class="chips">
       {#each files as f (f)}
-        <span class="chip" title={noRead(f) ? `${f}\nAI 가 이 형식은 내용을 못 읽어요. PDF 나 docx 로 저장해 첨부해 주세요.` : f}>
+        <span class="chip" title={noRead(f) ? t("{path}\nAI 가 이 형식은 내용을 못 읽어요. PDF 나 docx 로 저장해 첨부해 주세요.", { path: f }) : f}>
           <span class="nm">{name(f)}</span>
-          {#if noRead(f)}<span class="warn">AI 가 못 읽어요</span>{/if}
-          <button type="button" aria-label="{name(f)} 첨부 빼기" onclick={() => drop(f)}>✕</button>
+          {#if noRead(f)}<span class="warn">{t("AI 가 못 읽어요")}</span>{/if}
+          <button type="button" aria-label={t("{name} 첨부 빼기", { name: name(f) })} onclick={() => drop(f)}>✕</button>
         </span>
       {/each}
     </div>
   {/if}
   {#if mention && matches.length}
-    <ul class="mention" role="listbox" aria-label={mention.slash ? "켜 둔 스킬" : "이 폴더 파일"}>
+    <ul class="mention" role="listbox" aria-label={mention.slash ? t("켜 둔 스킬") : t("이 폴더 파일")}>
       {#each matches as f, i (f)}
         <li role="option" aria-selected={i === sel}>
           <button type="button" class:on={i === sel} onmousedown={(e) => { e.preventDefault(); pickMention(f); }}>
@@ -349,80 +360,80 @@
       {/each}
     </ul>
   {:else if mention && loaded && !matches.length}
-    <div class="mention empty" role="status">{mention.slash ? "켜 둔 스킬이 없어요. 설정 › 스킬·에이전트의 '스킬 모음'에서 더할 수 있어요." : "맞는 파일이 없어요."}</div>
+    <div class="mention empty" role="status">{mention.slash ? t("켜 둔 스킬이 없어요. 설정 › 스킬·에이전트의 '스킬 모음'에서 더할 수 있어요.") : t("맞는 파일이 없어요.")}</div>
   {/if}
   <textarea bind:this={box} bind:value={text} oninput={changed} onkeydown={key} onclick={findMention} onblur={() => (mention = null)} rows="2"
     placeholder={busy
-      ? "다음에 할 일을 적어 두세요. 지금 일이 끝나면 이어서 보내요.\nEnter 로 맡기고, 줄을 바꾸려면 Shift+Enter 를 눌러요."
-      : "하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.\nEnter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요."}
-    aria-label="요청 입력"></textarea>
+      ? t("다음에 할 일을 적어 두세요. 지금 일이 끝나면 이어서 보내요.\nEnter 로 맡기고, 줄을 바꾸려면 Shift+Enter 를 눌러요.")
+      : t("하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.\nEnter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요.")}
+    aria-label={t("요청 입력")}></textarea>
   <div class="row2">
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <span class="plus" onkeydown={plusKey}>
-      <button class="clip" type="button" title="파일 첨부·자세히 조사하기" aria-label="더하기" aria-haspopup="menu" aria-expanded={plus}
+      <button class="clip" type="button" title={t("파일 첨부·자세히 조사하기")} aria-label={t("더하기")} aria-haspopup="menu" aria-expanded={plus}
         onclick={() => (plus = !plus)}>＋</button>
       {#if plus}
-        <div class="menu" role="menu" aria-label="더하기">
+        <div class="menu" role="menu" aria-label={t("더하기")}>
           <button type="button" role="menuitem" onclick={() => { plus = false; void attach(); }}>
-            <b>파일 첨부</b><span>사진·문서를 AI 에게 같이 보내요</span>
+            <b>{t("파일 첨부")}</b><span>{t("사진·문서를 AI 에게 같이 보내요")}</span>
           </button>
           <button type="button" role="menuitem" onclick={() => { plus = false; research = true; box?.focus(); }}>
-            <b>자세히 조사하기</b><span>웹에서 출처를 모아 보고서로 답해요</span>
+            <b>{t("자세히 조사하기")}</b><span>{t("웹에서 출처를 모아 보고서로 답해요")}</span>
           </button>
           <button type="button" role="menuitem" onclick={() => { plus = false; ui.scheduling = { id, text: text.trim() }; }}>
-            <b>정해진 시간마다 돌리기</b><span>매일·평일·매주 같은 요청을 읽기만으로 보내요</span>
+            <b>{t("정해진 시간마다 돌리기")}</b><span>{t("매일·평일·매주 같은 요청을 읽기만으로 보내요")}</span>
           </button>
           <button type="button" role="menuitem" onclick={() => { plus = false; ui.importing = { id }; }}>
-            <b>쓰던 도구의 대화 가져오기</b><span>이 폴더에서 Claude Code·Codex 로 나눈 대화를 가져와요</span>
+            <b>{t("쓰던 도구의 대화 가져오기")}</b><span>{t("이 폴더에서 Claude Code·Codex 로 나눈 대화를 가져와요")}</span>
           </button>
           {#if !space}
             <button type="button" role="menuitem" onclick={() => { plus = false; const meta = current(); if (meta) ui.branching = { id, text: text.trim(), meta }; }}>
-              <b>여러 안 받기</b><span>폴더 사본 여러 개에서 같은 일을 맡기고 비교해요</span>
+              <b>{t("여러 안 받기")}</b><span>{t("폴더 사본 여러 개에서 같은 일을 맡기고 비교해요")}</span>
             </button>
             <button type="button" role="menuitem" onclick={() => { plus = false; text = text.trim() ? `${text.trimEnd()}\n\n${ASK_SPLIT}` : ASK_SPLIT; changed(); box?.focus(); }}>
-              <b>나눠서 맡기기</b><span>큰 일을 AI 가 나누면, 나눈 일마다 다른 AI 에게 동시에 맡겨요</span>
+              <b>{t("나눠서 맡기기")}</b><span>{t("큰 일을 AI 가 나누면, 나눈 일마다 다른 AI 에게 동시에 맡겨요")}</span>
             </button>
             {#if onfolder}
               <button type="button" role="menuitem" onclick={() => { plus = false; onfolder?.(); }}>
-                <b>다른 폴더도 함께 쓰기</b><span>폴더를 더 붙이면 AI 가 폴더마다 알맞은 일을 나눠 맡겨요</span>
+                <b>{t("다른 폴더도 함께 쓰기")}</b><span>{t("폴더를 더 붙이면 AI 가 폴더마다 알맞은 일을 나눠 맡겨요")}</span>
               </button>
             {/if}
           {/if}
         </div>
       {/if}
     </span>
-    <select aria-label="AI 서비스" value={service} onchange={(e) => { ui.setPref("service", e.currentTarget.value as ServiceId); ui.setPref("model", null); }}>
+    <select aria-label={t("AI 서비스")} value={service} onchange={(e) => { ui.setPref("service", e.currentTarget.value as ServiceId); ui.setPref("model", null); }}>
       {#each ui.services as s}<option value={s.id}>{s.name}</option>{/each}
     </select>
-    <select aria-label="모델" aria-describedby={hinting === "model" && hint ? "choice-hint" : undefined} title={modelHint || undefined}
+    <select aria-label={t("모델")} aria-describedby={hinting === "model" && hint ? "choice-hint" : undefined} title={modelHint || undefined}
       value={model ?? ""} onfocus={() => (hinting = "model")} onblur={() => (hinting = null)}
       onchange={(e) => ui.setPref("model", e.currentTarget.value || null)}>
-      {#each models as m}<option value={m.value ?? ""} title={m.hint ?? undefined}>{m.label}</option>{/each}
+      {#each models as m}<option value={m.value ?? ""} title={m.hint ?? undefined}>{t(m.label)}</option>{/each}
     </select>
-    <select aria-label="생각할 시간" aria-describedby={hinting === "effort" && hint ? "choice-hint" : undefined} title={EFFORT_HINT[effort]}
+    <select aria-label={t("생각할 시간")} aria-describedby={hinting === "effort" && hint ? "choice-hint" : undefined} title={effortHint(effort) || undefined}
       value={effort} onfocus={() => (hinting = "effort")} onblur={() => (hinting = null)}
       onchange={(e) => ui.setPref("effort", e.currentTarget.value)}>
-      {#each ui.efforts as f}<option value={f} title={EFFORT_HINT[f]}>생각: {f}</option>{/each}
+      {#each ui.efforts as f}<option value={f} title={effortHint(f) || undefined}>{t("생각: {v}", { v: nameOf(f) })}</option>{/each}
     </select>
-    <select aria-label="답 말투" aria-describedby={hinting === "tone" && hint ? "choice-hint" : undefined} title={TONE_HINT[tone]}
+    <select aria-label={t("답 말투")} aria-describedby={hinting === "tone" && hint ? "choice-hint" : undefined} title={toneHint(tone) || undefined}
       value={tone} onfocus={() => (hinting = "tone")} onblur={() => (hinting = null)}
       onchange={(e) => ui.setPref("tone", e.currentTarget.value)}>
-      {#each TONES as t}<option value={t} title={TONE_HINT[t]}>말투: {t}</option>{/each}
+      {#each TONES as tn}<option value={tn} title={toneHint(tn) || undefined}>{t("말투: {v}", { v: nameOf(tn) })}</option>{/each}
     </select>
-    <button class="mic" type="button" title="말로 입력하기(맥 받아쓰기). 말한 글이 입력창에 들어가요." aria-label="말로 입력하기"
+    <button class="mic" type="button" title={t("말로 입력하기(맥 받아쓰기). 말한 글이 입력창에 들어가요.")} aria-label={t("말로 입력하기")}
       onmousedown={(e) => e.preventDefault()} onclick={dictate}><Icon name="mic" size={17} /></button>
     {#if busy}
       {#if text.trim()}
-        <button class="send later" type="button" title="지금 일이 끝나면 보내기 (Enter)" aria-label="끝나면 보내기" onclick={send}><Icon name="send" size={18} /></button>
+        <button class="send later" type="button" title={t("지금 일이 끝나면 보내기 (Enter)")} aria-label={t("끝나면 보내기")} onclick={send}><Icon name="send" size={18} /></button>
       {/if}
-      <button class="send stop" class:paired={!!text.trim()} type="button" title="중지" aria-label="중지" onclick={onstop}><Icon name="stop" size={18} filled /></button>
+      <button class="send stop" class:paired={!!text.trim()} type="button" title={t("중지")} aria-label={t("중지")} onclick={onstop}><Icon name="stop" size={18} filled /></button>
     {:else}
-      <button class="send" type="button" title="보내기 (Enter)" aria-label="보내기" disabled={!text.trim()} onclick={send}><Icon name="send" size={18} /></button>
+      <button class="send" type="button" title={t("보내기 (Enter)")} aria-label={t("보내기")} disabled={!text.trim()} onclick={send}><Icon name="send" size={18} /></button>
     {/if}
   </div>
 </div>
 {#if hint}<p class="hint" id="choice-hint">{hint}</p>{/if}
-<div class="foot">보낸 내용과 첨부 파일은 고른 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.</div>
+<div class="foot">{t("보낸 내용과 첨부 파일은 고른 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.")}</div>
 
 <style>
   .mention {

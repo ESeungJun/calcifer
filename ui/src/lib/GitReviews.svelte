@@ -6,12 +6,13 @@
   import Icon from "./Icon.svelte";
   import { ui } from "./store.svelte";
   import { ago, isoSec } from "./time";
+  import { t, tk } from "../i18n/index.svelte";
 
   let { id = "", prs, summary = null, onchange = () => {} }:
     { id?: string; prs: Prs | null; summary?: GitSummary | null; onchange?: () => void } = $props();
   const branch = $derived(summary?.branch ?? null);
 
-  const STATE: Record<Pr["state"], string> = { OPEN: "열림", MERGED: "합쳐짐", CLOSED: "닫힘" };
+  const STATE: Record<Pr["state"], string> = { OPEN: tk("열림"), MERGED: tk("합쳐짐"), CLOSED: tk("닫힘") };
   // 열린 것 먼저, 그 안에서는 최근 순
   const sorted = $derived(
     [...(prs?.items ?? [])].sort((a, b) => Number(b.state === "OPEN") - Number(a.state === "OPEN") || isoSec(b.updated_at) - isoSec(a.updated_at)),
@@ -27,10 +28,10 @@
   // gh 원문(영어)은 '자세히' 아래로 두고, 자주 나는 원인만 쉬운 말로
   function plain(detail: string | null): string {
     const d = (detail ?? "").toLowerCase();
-    if (/could not resolve|network|connection|dial tcp/.test(d)) return "GitHub 에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.";
-    if (/rate limit/.test(d)) return "GitHub 에 너무 자주 물어봐서 잠시 막혔어요. 조금 뒤에 다시 불러와 주세요.";
-    if (/not found|permission|403|404/.test(d)) return "이 저장소의 검토 요청을 볼 권한이 없어요.";
-    return "잠시 뒤 다시 불러와 주세요.";
+    if (/could not resolve|network|connection|dial tcp/.test(d)) return t("GitHub 에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.");
+    if (/rate limit/.test(d)) return t("GitHub 에 너무 자주 물어봐서 잠시 막혔어요. 조금 뒤에 다시 불러와 주세요.");
+    if (/not found|permission|403|404/.test(d)) return t("이 저장소의 검토 요청을 볼 권한이 없어요.");
+    return t("잠시 뒤 다시 불러와 주세요.");
   }
 
   function go(url: string) {
@@ -38,7 +39,7 @@
   }
 
   // 검사 신호등: 열린 요청만, 앞에서 5개까지 저절로 읽는다
-  const LIGHT: Record<Checks["state"], string> = { pass: "검사 통과", fail: "검사 실패", pending: "검사 중", none: "검사 없음" };
+  const LIGHT: Record<Checks["state"], string> = { pass: tk("검사 통과"), fail: tk("검사 실패"), pending: tk("검사 중"), none: tk("검사 없음") };
   let checks = $state<Record<number, Checks | "error">>({});
   /** 이미 물어본 요청(반응형이 아니라 다시 그려도 두 번 묻지 않는다). 목록을 새로 받으면 비운다 */
   let asked = new Set<number>();
@@ -85,15 +86,24 @@
 
   async function merge(p: Pr) {
     const c = checks[p.number];
-    const warn = c === "error" || !c ? "검사 결과를 읽지 못했어요." : c.state === "fail" ? "검사가 실패한 채로 합쳐요." : c.state === "pending" ? "검사가 아직 끝나지 않았어요." : "";
-    const ok = await confirm(`#${p.number} '${p.title}' 을 '${p.base}' 갈래에 합칠까요?${warn ? `\n${warn}` : ""}\n바꾼 기록이 한 기록으로 묶여 들어가요.`, "합치기", "그만두기");
+    const warn = c === "error" || !c ? t("검사 결과를 읽지 못했어요.") : c.state === "fail" ? t("검사가 실패한 채로 합쳐요.") : c.state === "pending" ? t("검사가 아직 끝나지 않았어요.") : "";
+    const v = { num: p.number, title: p.title, base: p.base, warn };
+    const text = warn
+      ? t("#{num} '{title}' 을 '{base}' 갈래에 합칠까요?\n{warn}\n바꾼 기록이 한 기록으로 묶여 들어가요.", v)
+      : t("#{num} '{title}' 을 '{base}' 갈래에 합칠까요?\n바꾼 기록이 한 기록으로 묶여 들어가요.", v);
+    const ok = await confirm(text, t("합치기"), t("그만두기"));
     if (ok) act("merge" + p.number, () => api.gitPrMerge(id, p.number, p.head_oid));
   }
 
   function askFix(p: Pr) {
     const c = checks[p.number];
     const failed = c && c !== "error" ? c.items.filter((i) => i.bucket === "fail" || i.bucket === "cancel").map((i) => i.name) : [];
-    ui.fillComposer(id, `검토 요청 #${p.number} 의 검사가 실패했어요${failed.length ? `(${failed.join(", ")})` : ""}. 실패 원인을 찾아 고치고, 기록으로 남겨 줘.`);
+    ui.fillComposer(
+      id,
+      failed.length
+        ? t("검토 요청 #{num} 의 검사가 실패했어요({failed}). 실패 원인을 찾아 고치고, 기록으로 남겨 줘.", { num: p.number, failed: failed.join(", ") })
+        : t("검토 요청 #{num} 의 검사가 실패했어요. 실패 원인을 찾아 고치고, 기록으로 남겨 줘.", { num: p.number }),
+    );
   }
 
   // 지금 갈래로 검토 요청 만들기
@@ -109,103 +119,103 @@
   }
   async function create(e: SubmitEvent) {
     e.preventDefault();
-    if (!(await confirm(`'${branch}' 갈래로 검토 요청을 만들까요?\n저장소를 볼 수 있는 사람이 요청과 바뀐 내용을 볼 수 있어요.`, "만들기", "그만두기"))) return;
+    if (!(await confirm(t("'{branch}' 갈래로 검토 요청을 만들까요?\n저장소를 볼 수 있는 사람이 요청과 바뀐 내용을 볼 수 있어요.", { branch: branch ?? "" }), t("만들기"), t("그만두기")))) return;
     act("create", async () => {
       const url = await api.gitPrCreate(id, title, body);
       making = false;
-      return `검토 요청을 만들었어요. ${url}`;
+      return t("검토 요청을 만들었어요. {url}", { url });
     });
   }
 </script>
 
 {#if !prs}
-  <p class="empty">불러오는 중이에요.</p>
+  <p class="empty">{t("불러오는 중이에요.")}</p>
 {:else if prs.state === "no_gh"}
   <div class="empty">
-    <b>GitHub 연결 프로그램(gh)이 필요해요</b>
-    <p>검토 요청을 보려면 gh 를 설치하고 GitHub 에 로그인해 주세요.</p>
-    <button class="link" type="button" onclick={() => go("https://cli.github.com/")}>설치 안내 보기<Icon name="external" size={12} /></button>
+    <b>{t("GitHub 연결 프로그램(gh)이 필요해요")}</b>
+    <p>{t("검토 요청을 보려면 gh 를 설치하고 GitHub 에 로그인해 주세요.")}</p>
+    <button class="link" type="button" onclick={() => go("https://cli.github.com/")}>{t("설치 안내 보기")}<Icon name="external" size={12} /></button>
   </div>
 {:else if prs.state === "logged_out"}
   <div class="empty">
-    <b>GitHub 에 로그인해 주세요</b>
-    <p>터미널 앱을 열어 아래 명령을 붙여 넣고, 안내대로 로그인한 뒤 다시 불러와 주세요.</p>
-    <div class="cmd"><code>gh auth login</code><button class="link" type="button" onclick={() => copy("gh auth login")}>{copied ? "복사했어요" : "복사"}</button></div>
+    <b>{t("GitHub 에 로그인해 주세요")}</b>
+    <p>{t("터미널 앱을 열어 아래 명령을 붙여 넣고, 안내대로 로그인한 뒤 다시 불러와 주세요.")}</p>
+    <div class="cmd"><code>gh auth login</code><button class="link" type="button" onclick={() => copy("gh auth login")}>{copied ? t("복사했어요") : t("복사")}</button></div>
   </div>
 {:else if prs.state === "no_remote"}
   <div class="empty">
-    <b>GitHub 저장소와 이어져 있지 않아요</b>
-    <p>이 폴더를 GitHub 에 올리면 여기에서 검토 요청을 볼 수 있어요.</p>
+    <b>{t("GitHub 저장소와 이어져 있지 않아요")}</b>
+    <p>{t("이 폴더를 GitHub 에 올리면 여기에서 검토 요청을 볼 수 있어요.")}</p>
   </div>
 {:else if prs.state === "unsafe"}
   <div class="empty">
-    <b>안전을 위해 검토 요청을 읽지 않았어요</b>
-    <p>이 폴더에 프로그램을 실행하게 하는 설정이 들어 있어요. 남에게 받은 폴더라면 그분께 무엇을 넣었는지 확인해 주세요.</p>
+    <b>{t("안전을 위해 검토 요청을 읽지 않았어요")}</b>
+    <p>{t("이 폴더에 프로그램을 실행하게 하는 설정이 들어 있어요. 남에게 받은 폴더라면 그분께 무엇을 넣었는지 확인해 주세요.")}</p>
   </div>
 {:else if prs.state === "timeout"}
   <div class="empty">
-    <b>GitHub 이 제때 답하지 않았어요</b>
-    <p>인터넷 연결을 확인하고 위쪽 ↻ 단추로 다시 불러와 주세요.</p>
+    <b>{t("GitHub 이 제때 답하지 않았어요")}</b>
+    <p>{t("인터넷 연결을 확인하고 위쪽 ↻ 단추로 다시 불러와 주세요.")}</p>
   </div>
 {:else if prs.state === "error"}
   <div class="empty">
-    <b>검토 요청을 불러오지 못했어요</b>
+    <b>{t("검토 요청을 불러오지 못했어요")}</b>
     <p>{plain(prs.detail)}</p>
-    {#if prs.detail}<details><summary>자세히</summary><p class="raw">{prs.detail}</p></details>{/if}
+    {#if prs.detail}<details><summary>{t("자세히")}</summary><p class="raw">{prs.detail}</p></details>{/if}
   </div>
 {:else}
   {#if canMake}
     {#if !summary?.upstream || summary.ahead}
-      <p class="note">'{branch}' 갈래로 검토 요청을 만들려면 먼저 저장 기록 칸에서 GitHub 에 올려 주세요.</p>
+      <p class="note">{t("'{branch}' 갈래로 검토 요청을 만들려면 먼저 저장 기록 칸에서 GitHub 에 올려 주세요.", { branch: branch ?? "" })}</p>
     {:else if making}
       <form class="make" onsubmit={create}>
-        <b>'{branch}' 갈래로 검토 요청 만들기</b>
+        <b>{t("'{branch}' 갈래로 검토 요청 만들기", { branch: branch ?? "" })}</b>
         <!-- svelte-ignore a11y_autofocus -->
-        <input bind:value={title} maxlength="120" placeholder="제목" aria-label="검토 요청 제목" autofocus disabled={!!working} />
-        <textarea bind:value={body} maxlength="4000" rows="3" placeholder="무엇을 왜 바꿨는지 (비워도 돼요)" aria-label="검토 요청 설명" disabled={!!working}></textarea>
+        <input bind:value={title} maxlength="120" placeholder={t("제목")} aria-label={t("검토 요청 제목")} autofocus disabled={!!working} />
+        <textarea bind:value={body} maxlength="4000" rows="3" placeholder={t("무엇을 왜 바꿨는지 (비워도 돼요)")} aria-label={t("검토 요청 설명")} disabled={!!working}></textarea>
         <div class="macts">
-          <button class="btn primary" type="submit" disabled={!!working || !title.trim()}>{working === "create" ? "만드는 중" : "만들기"}</button>
-          <button class="btn" type="button" onclick={() => (making = false)}>취소</button>
+          <button class="btn primary" type="submit" disabled={!!working || !title.trim()}>{working === "create" ? t("만드는 중") : t("만들기")}</button>
+          <button class="btn" type="button" onclick={() => (making = false)}>{t("취소")}</button>
         </div>
       </form>
     {:else}
-      <button class="btn newpr" type="button" onclick={openForm}><Icon name="plus" size={13} />'{branch}' 갈래로 검토 요청 만들기</button>
+      <button class="btn newpr" type="button" onclick={openForm}><Icon name="plus" size={13} />{t("'{branch}' 갈래로 검토 요청 만들기", { branch: branch ?? "" })}</button>
     {/if}
   {/if}
   {#if !sorted.length}
   <div class="empty">
-    <b>아직 검토 요청이 없어요</b>
-    <p>바꾼 내용을 합치기 전에 다른 사람에게 확인받는 요청이에요. 시도 갈래를 GitHub 에 올린 뒤 위 단추로 만들 수 있어요.</p>
+    <b>{t("아직 검토 요청이 없어요")}</b>
+    <p>{t("바꾼 내용을 합치기 전에 다른 사람에게 확인받는 요청이에요. 시도 갈래를 GitHub 에 올린 뒤 위 단추로 만들 수 있어요.")}</p>
   </div>
   {:else}
   <ul class="list">
     {#each sorted as p (p.number)}
       <li>
-        <button class="pr" class:mine={branch !== null && p.head === branch} type="button" title="GitHub 에서 열기" onclick={() => go(p.url)}>
+        <button class="pr" class:mine={branch !== null && p.head === branch} type="button" title={t("GitHub 에서 열기")} onclick={() => go(p.url)}>
           <span class="top">
-            <span class="st {p.draft && p.state === 'OPEN' ? 'draft' : p.state.toLowerCase()}">{p.draft && p.state === "OPEN" ? "초안" : STATE[p.state]}</span>
+            <span class="st {p.draft && p.state === 'OPEN' ? 'draft' : p.state.toLowerCase()}">{p.draft && p.state === "OPEN" ? t("초안") : t(STATE[p.state])}</span>
             <span class="num">#{p.number}</span>
             <span class="when">{ago(isoSec(p.updated_at), ui.now)}</span>
           </span>
           <span class="title">{p.title}</span>
-          <span class="flow" title="{p.head} 갈래를 {p.base} 에 합치려는 요청"><code>{p.head}</code><Icon name="up" size={11} /><code>{p.base}</code></span>
-          {#if branch !== null && p.head === branch}<span class="here">지금 갈래의 요청</span>{/if}
+          <span class="flow" title={t("{head} 갈래를 {base} 에 합치려는 요청", { head: p.head, base: p.base })}><code>{p.head}</code><Icon name="up" size={11} /><code>{p.base}</code></span>
+          {#if branch !== null && p.head === branch}<span class="here">{t("지금 갈래의 요청")}</span>{/if}
         </button>
         {#if p.state === "OPEN"}
           {@const c = checks[p.number]}
           <div class="ops">
             {#if c && c !== "error"}
-              <span class="light {c.state}" title={c.items.map((i) => `${i.name}: ${i.bucket}`).join("\n")}><span class="lamp"></span>{LIGHT[c.state]}</span>
+              <span class="light {c.state}" title={c.items.map((i) => `${i.name}: ${i.bucket}`).join("\n")}><span class="lamp"></span>{t(LIGHT[c.state])}</span>
             {:else if c === "error"}
-              <span class="light none"><span class="lamp"></span>검사 결과를 못 읽음</span>
+              <span class="light none"><span class="lamp"></span>{t("검사 결과를 못 읽음")}</span>
             {:else}
-              <span class="light none"><span class="lamp"></span>검사 확인 중</span>
+              <span class="light none"><span class="lamp"></span>{t("검사 확인 중")}</span>
             {/if}
             {#if c && c !== "error" && c.state === "fail" && p.head === branch}
-              <button class="link" type="button" onclick={() => askFix(p)}>AI 에게 고쳐 달라고 하기</button>
+              <button class="link" type="button" onclick={() => askFix(p)}>{t("AI 에게 고쳐 달라고 하기")}</button>
             {/if}
             {#if !p.draft}
-              <button class="link merge" type="button" disabled={!!working} onclick={() => merge(p)}>{working === "merge" + p.number ? "합치는 중" : "합치기"}</button>
+              <button class="link merge" type="button" disabled={!!working} onclick={() => merge(p)}>{working === "merge" + p.number ? t("합치는 중") : t("합치기")}</button>
             {/if}
           </div>
         {/if}

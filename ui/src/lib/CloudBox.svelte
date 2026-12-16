@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n/index.svelte";
   // 클라우드로 넘기기(이슈 157): 이 폴더의 일을 Claude Code 클라우드로 넘기고, 끝나면 클라우드가 GitHub 에 올린 갈래를 가져온다.
   // 넘기기 전에 남은 준비를 쉬운 말로 보여 주고, 남았으면 넘기기 단추 대신 다시 확인 단추를 둔다.
   import { api, errText, type CloudBranch, type CloudState } from "../app";
@@ -32,7 +33,7 @@
     try {
       const h = await api.cloudSend(id, task);
       task = "";
-      ui.say("클라우드로 넘겼어요. 진행은 claude.ai 에서 볼 수 있어요.");
+      ui.say(t("클라우드로 넘겼어요. 진행은 claude.ai 에서 볼 수 있어요."));
       st = await api.cloudState(id).catch(() => (st ? { ...st, list: [h, ...st.list] } : st));
     } catch (e) {
       ui.say(errText(e), true);
@@ -72,49 +73,49 @@
 <svelte:window onkeydown={(e) => e.key === "Escape" && !e.defaultPrevented && onclose()} />
 
 <div class="veil" role="presentation" onclick={onclose}>
-  <div class="box" role="dialog" aria-modal="true" aria-label="클라우드로 넘기기" tabindex="-1"
+  <div class="box" role="dialog" aria-modal="true" aria-label={t("클라우드로 넘기기")} tabindex="-1"
     onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (e.preventDefault(), onclose())}>
-    <h2>클라우드로 넘기기</h2>
+    <h2>{t("클라우드로 넘기기")}</h2>
     {#if !st}
-      <p>준비가 됐는지 살펴보는 중이에요.</p>
+      <p>{t("준비가 됐는지 살펴보는 중이에요.")}</p>
     {:else}
-      <p>이 폴더의 일을 Claude Code 클라우드로 넘겨요. 맥을 덮어도 클라우드에서 계속하고, 진행은 claude.ai 에서 볼 수 있어요.</p>
+      <p>{t("이 폴더의 일을 Claude Code 클라우드로 넘겨요. 맥을 덮어도 클라우드에서 계속하고, 진행은 claude.ai 에서 볼 수 있어요.")}</p>
       {#if ready}
-        <p>클라우드는 GitHub 에 올린 '{st.branch}' 갈래에서 시작해요. 끝나면 GitHub 에 새 갈래로 올려요.</p>
+        <p>{t("클라우드는 GitHub 에 올린 '{branch}' 갈래에서 시작해요. 끝나면 GitHub 에 새 갈래로 올려요.", { branch: st.branch ?? "" })}</p>
         <label class="field">
-          <span>클라우드에서 할 일</span>
-          <textarea rows="3" maxlength="4000" bind:value={task} placeholder="예: 메뉴판에 가격을 넣고 모바일에서도 보기 좋게 바꿔 줘"></textarea>
+          <span>{t("클라우드에서 할 일")}</span>
+          <textarea rows="3" maxlength="4000" bind:value={task} placeholder={t("예: 메뉴판에 가격을 넣고 모바일에서도 보기 좋게 바꿔 줘")}></textarea>
         </label>
         <div class="acts">
-          <button class="btn" type="button" onclick={onclose}>닫기</button>
-          <button class="btn primary" type="button" disabled={!!busy || !task.trim()} onclick={send}>{busy === "send" ? "넘기는 중" : "클라우드로 넘기기"}</button>
+          <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
+          <button class="btn primary" type="button" disabled={!!busy || !task.trim()} onclick={send}>{busy === "send" ? t("넘기는 중") : t("클라우드로 넘기기")}</button>
         </div>
       {:else}
-        <p class="warn">넘기기 전에 해 주셔야 하는 것 {st.problems.length}개</p>
+        <p class="warn">{t("넘기기 전에 해 주셔야 하는 것 {n}개", { n: st.problems.length })}</p>
         <ul class="todo">{#each st.problems as p (p)}<li>{p}</li>{/each}</ul>
         <div class="acts">
-          <button class="btn" type="button" onclick={onclose}>닫기</button>
-          <button class="btn primary" type="button" disabled={!!busy} onclick={load}>{busy === "check" ? "확인하는 중" : "다시 확인"}</button>
+          <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
+          <button class="btn primary" type="button" disabled={!!busy} onclick={load}>{busy === "check" ? t("확인하는 중") : t("다시 확인")}</button>
         </div>
       {/if}
 
       {#if st.list.length}
-        <h3>넘긴 일</h3>
+        <h3>{t("넘긴 일")}</h3>
         <ul class="rows">
           {#each st.list as h (h.id)}
             <li>
               <span class="what">
                 <span class="task">{h.task}</span>
-                <span class="sub">{ago(Math.floor(h.at / 1000), now())}{h.branch ? ` ('${h.branch}' 갈래에서)` : ""}</span>
+                <span class="sub">{h.branch ? t("{ago} ('{branch}' 갈래에서)", { ago: ago(Math.floor(h.at / 1000), now()), branch: h.branch }) : ago(Math.floor(h.at / 1000), now())}</span>
               </span>
-              <button class="btn" type="button" onclick={() => open(h.url)}>클라우드에서 보기</button>
+              <button class="btn" type="button" onclick={() => open(h.url)}>{t("클라우드에서 보기")}</button>
             </li>
           {/each}
         </ul>
       {/if}
 
-      <h3>결과 가져오기</h3>
-      <p>클라우드가 GitHub 에 올린 갈래를 받아 그 갈래로 옮겨요. 지금 갈래는 그대로 남아요.</p>
+      <h3>{t("결과 가져오기")}</h3>
+      <p>{t("클라우드가 GitHub 에 올린 갈래를 받아 그 갈래로 옮겨요. 지금 갈래는 그대로 남아요.")}</p>
       {#if branches}
         {#if branches.length}
           <ul class="rows">
@@ -122,22 +123,22 @@
               <li>
                 <span class="what">
                   <code class="task">{b.name}</code>
-                  <span class="sub">{b.subject || "설명 없음"} ({ago(b.at, now())})</span>
+                  <span class="sub">{b.subject || t("설명 없음")} ({ago(b.at, now())})</span>
                 </span>
                 {#if b.current}
-                  <span class="here">지금 갈래</span>
+                  <span class="here">{t("지금 갈래")}</span>
                 {:else}
-                  <button class="btn" type="button" disabled={!!busy} onclick={() => take(b.name)}>이 갈래로 옮기기</button>
+                  <button class="btn" type="button" disabled={!!busy} onclick={() => take(b.name)}>{t("이 갈래로 옮기기")}</button>
                 {/if}
               </li>
             {/each}
           </ul>
         {:else}
-          <p class="sub">클라우드가 올린 갈래가 아직 없어요. 클라우드에서 일이 끝나면 다시 가져와 주세요.</p>
+          <p class="sub">{t("클라우드가 올린 갈래가 아직 없어요. 클라우드에서 일이 끝나면 다시 가져와 주세요.")}</p>
         {/if}
       {/if}
       <div class="acts">
-        <button class="btn" type="button" disabled={!!busy} onclick={fetchBranches}>{busy === "fetch" ? "받는 중" : branches ? "다시 가져오기" : "가져오기"}</button>
+        <button class="btn" type="button" disabled={!!busy} onclick={fetchBranches}>{busy === "fetch" ? t("받는 중") : branches ? t("다시 가져오기") : t("가져오기")}</button>
       </div>
     {/if}
   </div>

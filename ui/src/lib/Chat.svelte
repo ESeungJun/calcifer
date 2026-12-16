@@ -14,6 +14,7 @@
   import Thumb from "./Thumb.svelte";
   import { ui } from "./store.svelte";
   import { chatUsage, group, usageLine } from "./turns";
+  import { t, tk } from "../i18n/index.svelte";
 
   let { id }: { id: string } = $props();
 
@@ -129,7 +130,7 @@
     try {
       const ids = await api.workspaceSplit({ id, at, parts, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort });
       await ui.refresh();
-      ui.say(`${ids.length}개로 나눠 맡겼어요. 줄마다 진행을 계획 카드에서 볼 수 있어요.`);
+      ui.say(t("{n}개로 나눠 맡겼어요. 줄마다 진행을 계획 카드에서 볼 수 있어요.", { n: ids.length }));
       return true;
     } catch (e) {
       ui.say(errText(e), true);
@@ -152,7 +153,7 @@
     if (!f) return;
     try {
       linked = await api.foldersAdd(id, f);
-      ui.say("폴더를 함께 쓰게 했어요. 다른 폴더의 일을 말하면 AI 가 폴더마다 나눠 맡길 계획을 보여 줘요.");
+      ui.say(t("폴더를 함께 쓰게 했어요. 다른 폴더의 일을 말하면 AI 가 폴더마다 나눠 맡길 계획을 보여 줘요."));
     } catch (e) {
       ui.say(errText(e), true);
     }
@@ -172,7 +173,7 @@
     try {
       const ids = await api.routeSend({ id, at, parts: parts.map((p) => ({ folder: p.title, task: p.task })), service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort });
       await ui.refresh();
-      ui.say(`폴더 ${ids.length}곳에 맡겼어요. 진행은 계획 카드에서 볼 수 있어요.`);
+      ui.say(t("폴더 {n}곳에 맡겼어요. 진행은 계획 카드에서 볼 수 있어요.", { n: ids.length }));
       return true;
     } catch (e) {
       ui.say(errText(e), true);
@@ -185,7 +186,7 @@
     const l = conv?.live;
     if (!l || l.status !== "running") return false;
     const last = l.activities[l.activities.length - 1];
-    return !!last && last.kind === "연결" && last.detail.startsWith("browser ");
+    return !!last && last.kind === "연결" && last.detail.startsWith("browser "); // i18n-ok: 엔진이 보내는 작업 종류와 비교
   });
 
   async function send(text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean }) {
@@ -216,16 +217,16 @@
   let quote = $state<{ text: string; x: number; y: number } | null>(null);
   function selected() {
     const sel = window.getSelection();
-    const t = sel?.toString().trim() ?? "";
+    const picked = sel?.toString().trim() ?? "";
     const node = sel?.anchorNode;
     const el = node instanceof Element ? node : node?.parentElement;
-    if (!sel || sel.isCollapsed || !t || !el?.closest(".ai") || !thread) {
+    if (!sel || sel.isCollapsed || !picked || !el?.closest(".ai") || !thread) {
       quote = null;
       return;
     }
     const r = sel.getRangeAt(0).getBoundingClientRect?.() ?? { left: 0, bottom: 0 };
     const box = thread.getBoundingClientRect();
-    quote = { text: t.slice(0, 2000), x: Math.max(8, r.left - box.left), y: r.bottom - box.top + thread.scrollTop + 6 };
+    quote = { text: picked.slice(0, 2000), x: Math.max(8, r.left - box.left), y: r.bottom - box.top + thread.scrollTop + 6 };
   }
   function askQuote() {
     if (!quote || !composer) return;
@@ -287,7 +288,7 @@
       await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files, rewind: index, rewind_body: bodyAt(index) });
       stick = true;
       editing = null;
-      if (!revertFirst) ui.say("앞 답은 요청 아래 ‹ › 로 다시 볼 수 있어요.");
+      if (!revertFirst) ui.say(t("앞 답은 요청 아래 ‹ › 로 다시 볼 수 있어요."));
       return true;
     } catch (e) {
       ui.say(errText(e), true);
@@ -328,9 +329,9 @@
   // 빈 대화의 예시 요청(이슈 172): 누르면 입력창에 들어가고, 고쳐서 보낸다
   const EXAMPLES = [
     // 빈 폴더에서도 말이 되는 것만(사용자 리뷰): 다듬기는 글을 붙여 넣게 끝에 줄을 비운다
-    { kind: "묻기", text: "이 폴더로 무엇을 할 수 있는지 알려 줘" },
-    { kind: "만들기", text: "가게 소개 페이지를 만들어 줘. 영업시간과 대표 메뉴를 넣어 줘" },
-    { kind: "다듬기", text: "아래 글을 읽기 쉬운 말로 다듬어 줘:\n" },
+    { kind: tk("묻기"), text: tk("이 폴더로 무엇을 할 수 있는지 알려 줘") },
+    { kind: tk("만들기"), text: tk("가게 소개 페이지를 만들어 줘. 영업시간과 대표 메뉴를 넣어 줘") },
+    { kind: tk("다듬기"), text: tk("아래 글을 읽기 쉬운 말로 다듬어 줘:\n") },
   ];
 
   async function chooseFolder() {
@@ -342,85 +343,85 @@
 <svelte:window bind:innerWidth={width} />
 
 {#if missing}
-  <div class="gone"><p>이 대화를 찾지 못했어요. 목록에서 지워졌을 수 있어요.</p></div>
+  <div class="gone"><p>{t("이 대화를 찾지 못했어요. 목록에서 지워졌을 수 있어요.")}</p></div>
 {:else if conv}
   <div class="body">
     <div class="center">
       {#if !conv.folder_ok}
         <div class="warn" role="alert">
-          폴더를 찾지 못했어요. 옮겼거나 지웠다면 폴더를 다시 골라 새 대화를 시작해 주세요.
-          <button class="link" type="button" onclick={chooseFolder}>폴더 고르기</button>
+          {t("폴더를 찾지 못했어요. 옮겼거나 지웠다면 폴더를 다시 골라 새 대화를 시작해 주세요.")}
+          <button class="link" type="button" onclick={chooseFolder}>{t("폴더 고르기")}</button>
         </div>
       {/if}
       {#if conv.workspace}
         <!-- 따로 된 작업 공간(이슈 144): 원래 폴더가 아니라는 것과 넣는 길을 늘 보이게 -->
         <div class="space" role="note">
-          <span>따로 된 작업 공간이에요({conv.workspace.label}). 여기서 바뀐 것은 원래 폴더 '{conv.workspace.origin_name}'에 아직 들어가지 않았어요.</span>
-          <button class="link" type="button" onclick={() => (ui.merging = { id })}>원래 폴더에 넣기</button>
+          <span>{t("따로 된 작업 공간이에요({label}). 여기서 바뀐 것은 원래 폴더 '{origin}'에 아직 들어가지 않았어요.", { label: conv.workspace.label, origin: conv.workspace.origin_name })}</span>
+          <button class="link" type="button" onclick={() => (ui.merging = { id })}>{t("원래 폴더에 넣기")}</button>
         </div>
       {/if}
       {#if linked.length}
         <!-- 함께 쓰는 폴더(이슈 178): 지금 어느 폴더들이 연결돼 있는지 늘 보이게 -->
-        <div class="linked" role="group" aria-label="함께 쓰는 폴더">
-          <span class="lab">함께 쓰는 폴더</span>
+        <div class="linked" role="group" aria-label={t("함께 쓰는 폴더")}>
+          <span class="lab">{t("함께 쓰는 폴더")}</span>
           {#each linked as l (l.path)}
-            <span class="chip" title={l.path}>{l.name}<button type="button" aria-label="{l.name} 폴더 떼기" title="떼기(폴더 안 파일은 그대로)" onclick={() => removeFolder(l)}>×</button></span>
+            <span class="chip" title={l.path}>{l.name}<button type="button" aria-label={t("{name} 폴더 떼기", { name: l.name })} title={t("떼기(폴더 안 파일은 그대로)")} onclick={() => removeFolder(l)}>×</button></span>
           {/each}
-          <button class="link" type="button" onclick={addFolder}>＋ 폴더 더하기</button>
+          <button class="link" type="button" onclick={addFolder}>{t("＋ 폴더 더하기")}</button>
         </div>
       {/if}
       {#if browsing}
         <div class="space browsing" role="status">
-          <span>AI 가 허락한 사이트에서 브라우저를 조작하는 중이에요.</span>
-          <button class="link" type="button" onclick={() => api.stop(id)}>멈추기</button>
+          <span>{t("AI 가 허락한 사이트에서 브라우저를 조작하는 중이에요.")}</span>
+          <button class="link" type="button" onclick={() => api.stop(id)}>{t("멈추기")}</button>
         </div>
       {/if}
       {#if ui.lanLinks[id]}
         <!-- 같은 와이파이로 보여 주는 중(이슈 142): 켜 둔 것을 잊지 않게 늘 보이고 바로 끌 수 있게 -->
         <div class="space" role="status">
-          <span>같은 와이파이에 이 폴더를 보여 주는 중이에요.</span>
-          <button class="link" type="button" onclick={() => (ui.lanning = id)}>링크 보기</button>
-          <button class="link" type="button" onclick={() => api.lanStop(id).then(() => { const n = { ...ui.lanLinks }; delete n[id]; ui.lanLinks = n; }).catch((e) => ui.say(errText(e), true))}>끄기</button>
+          <span>{t("같은 와이파이에 이 폴더를 보여 주는 중이에요.")}</span>
+          <button class="link" type="button" onclick={() => (ui.lanning = id)}>{t("링크 보기")}</button>
+          <button class="link" type="button" onclick={() => api.lanStop(id).then(() => { const n = { ...ui.lanLinks }; delete n[id]; ui.lanLinks = n; }).catch((e) => ui.say(errText(e), true))}>{t("끄기")}</button>
         </div>
       {/if}
       {#if conv.secret}
         <!-- 기록을 남기지 않는 대화(이슈 136): 무엇이 다른지 늘 보이게 -->
-        <div class="secret" role="note">기록을 남기지 않는 대화예요. 기억에도 쓰지 않고, 탭을 닫거나 앱을 끄면 사라져요.</div>
+        <div class="secret" role="note">{t("기록을 남기지 않는 대화예요. 기억에도 쓰지 않고, 탭을 닫거나 앱을 끄면 사라져요.")}</div>
       {/if}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="thread" bind:this={thread} onmouseup={selected} onkeyup={selected} onscroll={() => (quote = null)}>
         {#if quote}
           <button class="quote" type="button" style="left:{quote.x}px; top:{quote.y}px"
-            onmousedown={(e) => e.preventDefault()} onclick={askQuote}>이 부분으로 묻기</button>
+            onmousedown={(e) => e.preventDefault()} onclick={askQuote}>{t("이 부분으로 묻기")}</button>
         {/if}
         {#if !conv.messages.length && !conv.live}
           <div class="hello">
-            <h2>'{conv.folder_name}' 폴더에서 무엇을 할까요?</h2>
+            <h2>{t("'{folder}' 폴더에서 무엇을 할까요?", { folder: conv.folder_name })}</h2>
             <p>{ui.prefs.confirm === "trust"
-              ? "질문엔 바로 답하고, 파일도 바로 바꿔요. '변경 되돌리기'로 돌릴 수 있어요."
-              : "질문엔 바로 답하고, 파일을 바꿀 땐 계획을 먼저 보여 드려요."}</p>
-            <p class="exhint" id="ex-hint">예시를 누르면 입력창에 들어가요. 고쳐서 보내도, 그대로 보내도 돼요.</p>
-            <div class="examples" role="group" aria-label="예시 요청">
+              ? t("질문엔 바로 답하고, 파일도 바로 바꿔요. '변경 되돌리기'로 돌릴 수 있어요.")
+              : t("질문엔 바로 답하고, 파일을 바꿀 땐 계획을 먼저 보여 드려요.")}</p>
+            <p class="exhint" id="ex-hint">{t("예시를 누르면 입력창에 들어가요. 고쳐서 보내도, 그대로 보내도 돼요.")}</p>
+            <div class="examples" role="group" aria-label={t("예시 요청")}>
               {#each EXAMPLES as ex}
-                <button class="ex" type="button" aria-describedby="ex-hint" onclick={() => composer?.fill(ex.text)}><b>{ex.kind}</b><span>{ex.text.trim()}</span></button>
+                <button class="ex" type="button" aria-describedby="ex-hint" onclick={() => composer?.fill(t(ex.text))}><b>{t(ex.kind)}</b><span>{t(ex.text).trim()}</span></button>
               {/each}
             </div>
           </div>
         {/if}
-        {#each turns as t, i}
-          {#if t.mine}
-            {@const m = t.mine}
+        {#each turns as tn, i}
+          {#if tn.mine}
+            {@const m = tn.mine}
             {@const paths = m.files.map((f) => f.path)}
             <div class="mine" class:lastm={m.index === lastMine} class:flash={flash === m.index} data-index={m.index}>
               {#if editing === m.index}
                 <!-- svelte-ignore a11y_autofocus -->
-                <textarea class="edit" aria-label="고칠 요청" bind:value={editText} autofocus rows="3"
+                <textarea class="edit" aria-label={t("고칠 요청")} bind:value={editText} autofocus rows="3"
                   onkeydown={(e) => editKey(e, m.index, paths)}></textarea>
-                {#if m.files.length}<p class="ehint">첨부는 그대로 보내요.</p>{/if}
+                {#if m.files.length}<p class="ehint">{t("첨부는 그대로 보내요.")}</p>{/if}
                 <div class="macts">
-                  <button class="btn" type="button" onclick={() => (editing = null)}>취소</button>
+                  <button class="btn" type="button" onclick={() => (editing = null)}>{t("취소")}</button>
                   <button class="btn primary" type="button" disabled={!editText.trim() || busy}
-                    onclick={() => resend(m.index, editText.trim(), paths)}>고쳐 보내기</button>
+                    onclick={() => resend(m.index, editText.trim(), paths)}>{t("고쳐 보내기")}</button>
                 </div>
               {:else}
                 <div class="b">{m.body}</div>
@@ -429,7 +430,7 @@
                 {@const unread = m.files.filter((f) => f.read === false && !f.unreadable)}
                 <div class="thumbs">
                   {#each m.files as f, k}
-                    {@const tag = f.unreadable ? "못 읽는 형식" : f.read === undefined ? "" : f.read ? "읽음" : "안 읽음"}
+                    {@const tag = f.unreadable ? t("못 읽는 형식") : f.read === undefined ? "" : f.read ? t("읽음") : t("안 읽음")}
                     <div class="att">
                       <Thumb {id} file={f} size={88} describedby={tag ? `rd-${m.index}-${k}` : undefined} />
                       {#if tag}<span id="rd-{m.index}-{k}" class="read" class:no={f.read === false} class:bad={f.unreadable}>{tag}</span>{/if}
@@ -437,67 +438,67 @@
                   {/each}
                 </div>
                 {#if m.files.some((f) => f.unreadable)}
-                  <p class="ehint rhint">AI 가 못 읽는 형식이 있어요. PDF 나 docx 로 저장해 다시 첨부해 주세요.</p>
+                  <p class="ehint rhint">{t("AI 가 못 읽는 형식이 있어요. PDF 나 docx 로 저장해 다시 첨부해 주세요.")}</p>
                 {/if}
                 {#if unread.length}
-                  <p class="ehint rhint">안 읽은 첨부가 있어요. 그 파일도 보고 답하게 하려면 '{unread[0].name}도 읽어 줘'라고 보내 주세요.</p>
+                  <p class="ehint rhint">{t("안 읽은 첨부가 있어요. 그 파일도 보고 답하게 하려면 '{name}도 읽어 줘'라고 보내 주세요.", { name: unread[0].name })}</p>
                 {/if}
               {/if}
               {#if editing !== m.index}
                 <div class="macts small">
                   {#if m.versions > 1}
-                    <span class="ver" title="판을 바꿔도 폴더 파일은 그대로예요.">
-                      <button type="button" class="arrow" aria-label="앞 답 보기" disabled={busy || m.at === 0}
+                    <span class="ver" title={t("판을 바꿔도 폴더 파일은 그대로예요.")}>
+                      <button type="button" class="arrow" aria-label={t("앞 답 보기")} disabled={busy || m.at === 0}
                         onclick={() => switchTo(m.index, m.at - 1)}>‹</button>
-                      <span aria-label="보낸 답 {m.versions}개 중 {m.at + 1}번째">{m.at + 1}/{m.versions}</span>
-                      <button type="button" class="arrow" aria-label="다음 답 보기" disabled={busy || m.at === m.versions - 1}
+                      <span aria-label={t("보낸 답 {n}개 중 {k}번째", { n: m.versions, k: m.at + 1 })}>{m.at + 1}/{m.versions}</span>
+                      <button type="button" class="arrow" aria-label={t("다음 답 보기")} disabled={busy || m.at === m.versions - 1}
                         onclick={() => switchTo(m.index, m.at + 1)}>›</button>
                     </span>
                   {/if}
                   {#if !busy}
-                    <button class="link" type="button" title="이 요청을 고쳐서 다시 보내요. 지금 답은 ‹ › 로 다시 볼 수 있어요."
-                      onclick={() => startEdit(m.index, m.body)}>고치기</button>
-                    <button class="link" type="button" title="같은 요청을 다시 보내 새 답을 받아요. 지금 답은 ‹ › 로 다시 볼 수 있어요."
-                      onclick={() => resend(m.index, m.body, paths)}>다시 보내기</button>
+                    <button class="link" type="button" title={t("이 요청을 고쳐서 다시 보내요. 지금 답은 ‹ › 로 다시 볼 수 있어요.")}
+                      onclick={() => startEdit(m.index, m.body)}>{t("고치기")}</button>
+                    <button class="link" type="button" title={t("같은 요청을 다시 보내 새 답을 받아요. 지금 답은 ‹ › 로 다시 볼 수 있어요.")}
+                      onclick={() => resend(m.index, m.body, paths)}>{t("다시 보내기")}</button>
                   {/if}
                 </div>
                 {#if m.versions > 1 && m.at < m.versions - 1}
-                  <p class="ehint">앞 답을 보고 있어요. 폴더 파일은 가장 최근 상태 그대로예요.</p>
+                  <p class="ehint">{t("앞 답을 보고 있어요. 폴더 파일은 가장 최근 상태 그대로예요.")}</p>
                 {/if}
               {/if}
             </div>
           {/if}
-          <AiTurn {id} turn={t.ai} live={i === turns.length - 1 ? conv.live : null} last={i === turns.length - 1}
+          <AiTurn {id} turn={tn.ai} live={i === turns.length - 1 ? conv.live : null} last={i === turns.length - 1}
             canRevert={conv.can_revert && !busy} {revertAt} folderName={conv.folder_name} onrevert={() => (reverting = true)} onchanges={() => (viewingChanges = true)}
             earlier={busy ? [] : (conv.earlier ?? [])} onrevertto={(msg: number) => (revertingTo = msg)}
-            onresend={t.mine && !busy ? () => t.mine && resend(t.mine.index, t.mine.body, t.mine.files.map((f) => f.path)) : undefined}
-            onlater={t.mine ? (at: number) => t.mine && ui.resumeAt(id, at, { index: t.mine.index, text: t.mine.body, files: t.mine.files.map((f) => f.path), body: t.mine.body }) : undefined}
+            onresend={tn.mine && !busy ? () => tn.mine && resend(tn.mine.index, tn.mine.body, tn.mine.files.map((f) => f.path)) : undefined}
+            onlater={tn.mine ? (at: number) => tn.mine && ui.resumeAt(id, at, { index: tn.mine.index, text: tn.mine.body, files: tn.mine.files.map((f) => f.path), body: tn.mine.body }) : undefined}
             onpick={busy || choosing ? undefined : choose}
             onwrite={() => composer?.focus()}
             onfork={busy ? undefined : (upto: number, secret: boolean) => ui.fork(id, upto, secret)}
             onsplit={busy || conv.workspace ? undefined : split}
             onroute={busy || conv.workspace ? undefined : route}
             space={!!conv.workspace}
-            service={serviceOf(t.mine?.meta, ui.prefs.service ?? "Claude Code")} />
+            service={serviceOf(tn.mine?.meta, ui.prefs.service ?? "Claude Code")} />
         {/each}
-        {#if used && !busy}<p class="used" title="단계마다 AI 서비스가 알려 준 양을 더했어요. 비용은 서비스가 계산한 추정값이에요.">{usageLine(used)}</p>{/if}
+        {#if used && !busy}<p class="used" title={t("단계마다 AI 서비스가 알려 준 양을 더했어요. 비용은 서비스가 계산한 추정값이에요.")}>{usageLine(used)}</p>{/if}
       </div>
       {#if locked}
         <div class="locked" role="note">
-          <span>이 폴더는 읽기만 해요. AI 가 답만 하고 파일은 바꾸지 않아요.</span>
-          <button class="link" type="button" onclick={() => (ui.guiding = id)}>폴더 지침</button>
+          <span>{t("이 폴더는 읽기만 해요. AI 가 답만 하고 파일은 바꾸지 않아요.")}</span>
+          <button class="link" type="button" onclick={() => (ui.guiding = id)}>{t("폴더 지침")}</button>
         </div>
       {/if}
       {#if (conv.length ?? 0) > 0 && !busy}
         <div class="long" class:over={conv.length === 2} role="note">
           <span>{conv.length === 2
-            ? "대화가 길어서 AI 가 앞부분을 못 보고 있어요. 요약하고 이어가면 지금까지 정한 것을 놓치지 않아요."
-            : "대화가 길어지고 있어요. 더 길어지면 AI 가 앞부분을 못 봐요."}</span>
-          <button class="btn" type="button" disabled={choosing} title="지금까지 대화를 요약받고, 그 요약부터 이어서 일해요. 파일은 바꾸지 않아요."
-            onclick={summarize}>요약하고 이어가기</button>
+            ? t("대화가 길어서 AI 가 앞부분을 못 보고 있어요. 요약하고 이어가면 지금까지 정한 것을 놓치지 않아요.")
+            : t("대화가 길어지고 있어요. 더 길어지면 AI 가 앞부분을 못 봐요.")}</span>
+          <button class="btn" type="button" disabled={choosing} title={t("지금까지 대화를 요약받고, 그 요약부터 이어서 일해요. 파일은 바꾸지 않아요.")}
+            onclick={summarize}>{t("요약하고 이어가기")}</button>
         </div>
       {/if}
-      {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} onedit={(t, f) => composer?.restore(t, f)} />{/if}
+      {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} onedit={(text, f) => composer?.restore(text, f)} />{/if}
       <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace} queued={conv.queued?.items.length ?? 0}
         onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace ? undefined : addFolder} />
     </div>

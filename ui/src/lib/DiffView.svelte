@@ -2,6 +2,7 @@
   // 파일 하나의 바뀐 내용(이슈 206): 지운 줄은 빨강, 더한 줄은 초록, 앞뒤 몇 줄만. 사진은 전후를 나란히.
   // 자료는 Rust snapshot::compare 가 마지막 변경의 사본과 지금 파일로 만든다.
   import { api, errText, type FileDiff } from "../app";
+  import { t, tk } from "../i18n/index.svelte";
 
   let { id, path }: { id: string; path: string } = $props();
   let diff = $state<FileDiff | null>(null);
@@ -17,43 +18,43 @@
   });
 
   const sign = { same: " ", del: "−", add: "+" } as const;
-  const said = { same: "", del: "지운 줄", add: "더한 줄" } as const;
+  const said = { same: "", del: tk("지운 줄"), add: tk("더한 줄") } as const;
 </script>
 
 <div class="dv">
   {#if error}
     <p class="msg warn">{error}</p>
   {:else if !diff}
-    <p class="msg">비교하는 중…</p>
+    <p class="msg">{t("비교하는 중…")}</p>
   {:else if diff.kind === "text"}
-    {#if diff.office}<p class="msg">문서에서 글만 뽑아 비교했어요. 모양 바뀜은 보이지 않아요.</p>{/if}
+    {#if diff.office}<p class="msg">{t("문서에서 글만 뽑아 비교했어요. 모양 바뀜은 보이지 않아요.")}</p>{/if}
     {#if diff.same}
-      <p class="msg">글은 그대로예요. 저장 시각만 바뀌었을 수 있어요.</p>
+      <p class="msg">{t("글은 그대로예요. 저장 시각만 바뀌었을 수 있어요.")}</p>
     {:else}
       {#each diff.hunks as hunk, h}
         {#if h > 0}<div class="gap" aria-hidden="true">⋯</div>{/if}
-        <div class="hunk" role="table" aria-label="바뀐 곳 {h + 1}">
+        <div class="hunk" role="table" aria-label={t("바뀐 곳 {n}", { n: h + 1 })}>
           {#each hunk as l}
             <div class="ln {l.op}" role="row">
               <span class="no" role="cell">{l.old ?? ""}</span>
               <span class="no" role="cell">{l.new ?? ""}</span>
-              <span class="sg" role="cell" aria-label={said[l.op]}>{sign[l.op]}</span>
+              <span class="sg" role="cell" aria-label={said[l.op] ? t(said[l.op]) : ""}>{sign[l.op]}</span>
               <span class="tx" role="cell">{l.text}</span>
             </div>
           {/each}
         </div>
       {/each}
     {/if}
-    {#if diff.cut}<p class="msg cut">바뀐 곳이 많거나 파일이 길어 앞부분만 보여 줘요.</p>{/if}
+    {#if diff.cut}<p class="msg cut">{t("바뀐 곳이 많거나 파일이 길어 앞부분만 보여 줘요.")}</p>{/if}
   {:else if diff.kind === "image"}
     <div class="pics">
       <figure>
-        <figcaption>바꾸기 전</figcaption>
-        {#if diff.before}<img src={diff.before} alt="{path} 바꾸기 전" />{:else}<p class="msg">없던 사진이에요.</p>{/if}
+        <figcaption>{t("바꾸기 전")}</figcaption>
+        {#if diff.before}<img src={diff.before} alt={t("{path} 바꾸기 전", { path })} />{:else}<p class="msg">{t("없던 사진이에요.")}</p>{/if}
       </figure>
       <figure>
-        <figcaption>지금</figcaption>
-        {#if diff.after}<img src={diff.after} alt="{path} 지금" />{:else}<p class="msg">지운 사진이에요.</p>{/if}
+        <figcaption>{t("지금")}</figcaption>
+        {#if diff.after}<img src={diff.after} alt={t("{path} 지금", { path })} />{:else}<p class="msg">{t("지운 사진이에요.")}</p>{/if}
       </figure>
     </div>
   {:else}

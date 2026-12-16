@@ -9,11 +9,12 @@
   import { copyText } from "./clipboard";
   import { ui } from "./store.svelte";
   import { upcoming } from "./time";
-  import { seconds, summary, tokens, type AiTurn } from "./turns";
+  import { seconds, stageName, summary, tokens, type AiTurn } from "./turns";
   import DecideBox from "./DecideBox.svelte";
   import SplitCard from "./SplitCard.svelte";
   import { parseRoute, parseSplit, type Part } from "./split";
   import Buddy from "./Buddy.svelte";
+  import { t } from "../i18n/index.svelte";
 
   let {
     id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onfork, onsplit, onroute, onwrite, space = false, service = "claude",
@@ -51,20 +52,20 @@
   function limitOf(v: View): { service: string; at: number | null } {
     try {
       const j = JSON.parse(v.body);
-      return { service: j.service ?? "AI 서비스", at: typeof j.resets_at === "number" ? j.resets_at : null };
+      return { service: j.service ?? t("AI 서비스"), at: typeof j.resets_at === "number" ? j.resets_at : null };
     } catch {
-      return { service: "AI 서비스", at: null };
+      return { service: t("AI 서비스"), at: null };
     }
   }
 
   /** 생각 글의 첫 줄(접힌 줄·진행 줄에 보임) */
-  function firstLine(t: string): string {
+  function firstLine(text: string): string {
     // 요약된 생각은 '**제목**'·'# 제목' 줄로 시작하기도 해서 꾸밈 기호를 벗긴다
-    const line = t.split("\n").find((l) => l.trim())?.trim() ?? "";
+    const line = text.split("\n").find((l) => l.trim())?.trim() ?? "";
     return line.replace(/^#+\s*/, "").replace(/^\*\*(.*)\*\*$/, "$1").replace(/^[*_]+|[*_]+$/g, "");
   }
   /** 아직 일하는 하위 에이전트(이슈 132) */
-  const agents = $derived(live?.activities.filter((a) => a.kind === "에이전트" && !a.done) ?? []);
+  const agents = $derived(live?.activities.filter((a) => a.kind === "에이전트" && !a.done) ?? []); // i18n-ok: 엔진이 보내는 작업 종류와 비교
 
   const scheduled = $derived(ui.resume[id] ?? null);
   /** 한도 카드가 있으면 오류 카드는 따로 띄우지 않고, 원문은 한도 카드의 '자세히'에 접는다 */
@@ -77,15 +78,15 @@
 
   $effect(() => {
     if (!live) return;
-    const t = setInterval(() => (now = Date.now() / 1000), 1000);
-    return () => clearInterval(t);
+    const iv = setInterval(() => (now = Date.now() / 1000), 1000);
+    return () => clearInterval(iv);
   });
 
   // 한도 카드의 남은 시간은 분 단위라 30초마다만 다시 센다
   $effect(() => {
     if (!turn.shown.some((v) => v.kind === "limit")) return;
-    const t = setInterval(() => (now = Date.now() / 1000), 30_000);
-    return () => clearInterval(t);
+    const iv = setInterval(() => (now = Date.now() / 1000), 30_000);
+    return () => clearInterval(iv);
   });
 
   /** 보기 단추를 붙일 답: 이 차례의 마지막 답이고 그 뒤에는 '기억했어요' 같은 안내만 있을 때(이슈 120 P1-3) */
@@ -106,23 +107,25 @@
   function startLabel(v: View): string {
     const noDelete = !!v.deletes?.length && !allowDelete;
     const noRun = !!v.runs?.length && !allowRun;
-    if (noDelete && noRun) return "지우기·명령 없이 시작";
-    if (noDelete) return "지우지 않고 시작";
-    if (noRun) return "명령 없이 시작";
-    return "변경 시작";
+    if (noDelete && noRun) return t("지우기·명령 없이 시작");
+    if (noDelete) return t("지우지 않고 시작");
+    if (noRun) return t("명령 없이 시작");
+    return t("변경 시작");
   }
   /** 시작 선택지 설명: 체크한 허락을 한 줄로(이슈 260) */
   function allowNote(v: View): string {
-    const on: string[] = [];
-    if (v.deletes?.length && allowDelete) on.push(`파일 ${v.deletes.length}개 지우기`);
-    if (v.runs?.length && allowRun) on.push(`명령 ${v.runs.length}개 실행`);
-    return on.length ? `${on.join("와 ")}까지 허락해요.` : "계획대로 파일을 바꿔요.";
+    const d = v.deletes?.length && allowDelete ? v.deletes.length : 0;
+    const r = v.runs?.length && allowRun ? v.runs.length : 0;
+    if (d && r) return t("파일 {files} 지우기와 명령 {cmds} 실행까지 허락해요.", { files: t("{n}개", { n: d }), cmds: t("{n}개", { n: r }) });
+    if (d) return t("파일 {n}개 지우기까지 허락해요.", { n: d });
+    if (r) return t("명령 {n}개 실행까지 허락해요.", { n: r });
+    return t("계획대로 파일을 바꿔요.");
   }
   /** 검토 결과 카드에서 펼친 보고서(이슈 149) */
   let openReview = $state<number | null>(null);
   /** 검토가 꼽은 고칠 것을 그대로 고쳐 달라는 요청 글 */
   function fixRequest(fixes: string[]): string {
-    return `검토에서 나온 고칠 것을 고쳐 줘.\n${fixes.map((f) => `- ${f}`).join("\n")}`;
+    return t("검토에서 나온 고칠 것을 고쳐 줘.\n{list}", { list: fixes.map((f) => `- ${f}`).join("\n") });
   }
   // 계획이 바뀌면(다시 보내기로 같은 자리에 새 계획) 체크를 다시 끈다
   const planKey = $derived.by(() => {
@@ -146,8 +149,8 @@
     }
   }
 
-  function tag(t: string) {
-    return t === "new" ? "새 파일" : t === "mod" ? "바뀐 파일" : "지운 파일";
+  function tag(kind: string) {
+    return kind === "new" ? t("새 파일") : kind === "mod" ? t("바뀐 파일") : t("지운 파일");
   }
 
   // 만든 웹페이지는 Calcifer 미리보기 창에 띄운다(이슈 141). 창 안 도구줄에 '브라우저로 열기'가 있다
@@ -160,12 +163,12 @@
     }
   }
 
-  const copy = (text: string) => copyText(text, "답을 복사했어요.");
+  const copy = (text: string) => copyText(text, t("답을 복사했어요."));
   // 답을 폴더에 .md 로 저장(이슈 128). 글은 엔진이 기록에서 읽는다
   async function saveAnswer(index: number) {
     try {
       const name = await api.saveAnswer(id, index);
-      ui.say(`'${name}' 파일로 저장했어요.`);
+      ui.say(t("'{name}' 파일로 저장했어요.", { name }));
     } catch (e) {
       ui.say(errText(e), true);
     }
@@ -173,7 +176,17 @@
 
   function openRecalled(rid: string) {
     if (ui.rows.some((r) => r.id === rid)) ui.open(rid);
-    else ui.say("그 대화를 찾지 못했어요. 지웠을 수 있어요.", true);
+    else ui.say(t("그 대화를 찾지 못했어요. 지웠을 수 있어요."), true);
+  }
+
+  /** 작업 내역의 단계 한 줄: 끝·실패, 걸린 시간, 토큰 */
+  function stageMeta(log: { failed: boolean; seconds: number; tokens?: number | null }): string {
+    const time = seconds(log.seconds);
+    if (log.tokens) {
+      const tok = tokens(log.tokens);
+      return log.failed ? t("실패 ({time}, 토큰 {tokens})", { time, tokens: tok }) : t("끝 ({time}, 토큰 {tokens})", { time, tokens: tok });
+    }
+    return log.failed ? t("실패 ({time})", { time }) : t("끝 ({time})", { time });
   }
 </script>
 
@@ -184,17 +197,18 @@
       {#if turn.stages.length}
         <div class="log">
           <button class="head" type="button" onclick={() => (open = !open)} aria-expanded={open}>
-            <span class="caret">{open ? "▾" : "▸"}</span><b>작업 내역</b><span class="sum">{summary(turn.stages)}</span>
+            <span class="caret">{open ? "▾" : "▸"}</span><b>{t("작업 내역")}</b><span class="sum">{summary(turn.stages)}</span>
           </button>
           {#if open}
             <div class="items">
               {#each turn.stages as st, i}
                 {#if st.log}
                   {#each st.log.items as it}
+                    <!-- i18n-ok: 엔진이 보내는 작업 종류와 비교 -->
                     {#if it.kind === "생각"}
                       <!-- AI 가 생각한 글은 길어서 첫 줄만 보이고 눌러 펼친다(이슈 132) -->
                       <details class="it think">
-                        <summary><span class="k">생각</span><span class="first">{firstLine(it.detail)}</span></summary>
+                        <summary><span class="k">{t("생각")}</span><span class="first">{firstLine(it.detail)}</span></summary>
                         <p>{it.detail}</p>
                       </details>
                     {:else}
@@ -202,17 +216,17 @@
                     {/if}
                   {/each}
                   {#if st.log.denied.length}
-                    <div class="it"><span class="k">막힘</span><span>{st.log.denied.join(", ")} 사용을 막았어요. 파일은 바뀌지 않았어요.</span></div>
+                    <div class="it"><span class="k">{t("막힘")}</span><span>{t("{tools} 사용을 막았어요. 파일은 바뀌지 않았어요.", { tools: st.log.denied.join(", ") })}</span></div>
                   {/if}
                 {/if}
                 <div class="stage">
-                  <b>{st.log?.stage ?? st.report?.title}</b>
+                  <b>{stageName(st.log?.stage ?? st.report?.title ?? "")}</b>
                   {#if st.log}
-                    <span class="meta">{st.log.failed ? "실패" : "끝"} ({seconds(st.log.seconds)}{st.log.tokens ? `, 토큰 ${tokens(st.log.tokens)}` : ""})</span>
+                    <span class="meta">{stageMeta(st.log)}</span>
                   {/if}
                   {#if st.report}
                     <button class="link" type="button" onclick={() => (openStage = openStage === i ? null : i)}>
-                      {openStage === i ? "보고서 접기" : "보고서 보기"}
+                      {openStage === i ? t("보고서 접기") : t("보고서 보기")}
                     </button>
                   {/if}
                 </div>
@@ -228,22 +242,23 @@
       {#each turn.shown as v, i}
         {#if v.kind === "answer" && v.html}
           <div class="b">
-            {#if v.title === "결과 보고"}<div class="role">결과 보고</div>{/if}
+            <!-- i18n-ok: turns.ts 가 붙인 표시 값과 비교 -->
+            {#if v.title === "결과 보고"}<div class="role">{t("결과 보고")}</div>{/if}
             <Markdown html={v.html} />
             <div class="acts-mini">
-              <button class="link" type="button" onclick={() => copy(v.body)}>복사</button>
+              <button class="link" type="button" onclick={() => copy(v.body)}>{t("복사")}</button>
               {#if speaker.ok}
                 {@const key = `${id}:${v.index}`}
-                <button class="link" type="button" aria-pressed={speaker.now === key} title="이 답을 소리 내어 읽어요"
-                  onclick={() => speaker.toggle(key, v.html, v.body)}>{speaker.now === key ? "듣기 멈추기" : "소리로 듣기"}</button>
+                <button class="link" type="button" aria-pressed={speaker.now === key} title={t("이 답을 소리 내어 읽어요")}
+                  onclick={() => speaker.toggle(key, v.html, v.body)}>{speaker.now === key ? t("듣기 멈추기") : t("소리로 듣기")}</button>
               {/if}
-              <button class="link" type="button" title="이 답을 '{folderName}' 폴더에 .md 파일로 저장해요. 같은 이름이 있으면 새 이름으로 저장해요."
-                onclick={() => saveAnswer(v.index)}>파일로 저장</button>
+              <button class="link" type="button" title={t("이 답을 '{folder}' 폴더에 .md 파일로 저장해요. 같은 이름이 있으면 새 이름으로 저장해요.", { folder: folderName })}
+                onclick={() => saveAnswer(v.index)}>{t("파일로 저장")}</button>
               {#if onfork}
-                <button class="link" type="button" title="이 답까지 이어받은 임시 대화를 열어요. 원래 대화에는 남지 않고, 탭을 닫으면 사라져요."
-                  onclick={() => onfork(v.index, true)}>곁가지로 묻기</button>
-                <button class="link" type="button" title="이 답까지 이어받은 새 대화를 열어요. 원래 대화는 그대로예요."
-                  onclick={() => onfork(v.index, false)}>여기서 새 대화로</button>
+                <button class="link" type="button" title={t("이 답까지 이어받은 임시 대화를 열어요. 원래 대화에는 남지 않고, 탭을 닫으면 사라져요.")}
+                  onclick={() => onfork(v.index, true)}>{t("곁가지로 묻기")}</button>
+                <button class="link" type="button" title={t("이 답까지 이어받은 새 대화를 열어요. 원래 대화는 그대로예요.")}
+                  onclick={() => onfork(v.index, false)}>{t("여기서 새 대화로")}</button>
               {/if}
             </div>
           </div>
@@ -258,75 +273,75 @@
           {#if v.choices?.length && last && i === lastAnswer}
             <!-- AI 가 고르라고 낸 보기: 누르면 그 말을 그대로 보낸다(이슈 120 P1-3). 마지막 답에만, 일하는 중이면 잠금 -->
             <!-- 번호·키보드로 고르는 확인 상자(이슈 260). 마지막은 '직접 쓰기' -->
-            {@const opts = [...v.choices.map((c) => ({ label: c })), { label: "직접 쓰기", desc: "보기에 없으면 입력창에 적어 주세요" }]}
+            {@const opts = [...v.choices.map((c) => ({ label: c })), { label: t("직접 쓰기"), desc: t("보기에 없으면 입력창에 적어 주세요") }]}
             <div class="choices">
-              <DecideBox label="보기" title="하나를 골라 주세요" options={opts} disabled={!onpick} active={!waiting && !!onpick}
+              <DecideBox label={t("보기")} title={t("하나를 골라 주세요")} options={opts} disabled={!onpick} active={!waiting && !!onpick}
                 onpick={(k) => (k < v.choices!.length ? onpick?.(v.choices![k]) : onwrite?.())} />
             </div>
           {/if}
         {:else if v.kind === "plan"}
           {@const asking = waiting && last && i === lastPlan}
           <div class="card plan" class:done={!asking}>
-            <div class="role"><StatusIcon status={asking ? "waiting" : "none"} />변경 계획{asking ? ", 확인해 주세요" : ""}</div>
-            <div class="lead">'{folderName}' 폴더의 파일을 바꿀게요.</div>
+            <div class="role"><StatusIcon status={asking ? "waiting" : "none"} />{asking ? t("변경 계획, 확인해 주세요") : t("변경 계획")}</div>
+            <div class="lead">{t("'{folder}' 폴더의 파일을 바꿀게요.", { folder: folderName })}</div>
             {#if v.html}<Markdown html={v.html} />{/if}
             {#if asking && ui.prefs.confirm === "trust" && (v.deletes?.length || v.runs?.length)}
-              <div class="hint">믿고 맡기기여도 {v.deletes?.length && v.runs?.length ? "지우기·명령은" : v.deletes?.length ? "파일을 지울 때는" : "명령을 실행할 때는"} 꼭 여쭤봐요.</div>
+              <div class="hint">{v.deletes?.length && v.runs?.length ? t("믿고 맡기기여도 지우기·명령은 꼭 여쭤봐요.") : v.deletes?.length ? t("믿고 맡기기여도 파일을 지울 때는 꼭 여쭤봐요.") : t("믿고 맡기기여도 명령을 실행할 때는 꼭 여쭤봐요.")}</div>
             {/if}
             {#if v.deletes?.length}
               <!-- 지울 파일(이슈 140): 5개까지 보이고 나머지는 접는다. 체크 줄은 목록 밖에 둬서 늘 보이게 -->
               <div class="dels" class:done={!asking}>
-                <div class="dh">지울 파일 {v.deletes.length}개</div>
+                <div class="dh">{t("지울 파일 {n}개", { n: v.deletes.length })}</div>
                 <ul>{#each v.deletes.slice(0, 5) as d (d)}<li>{d}</li>{/each}</ul>
                 {#if v.deletes.length > 5}
-                  <details><summary>나머지 {v.deletes.length - 5}개 보기</summary>
+                  <details><summary>{t("나머지 {n}개 보기", { n: v.deletes.length - 5 })}</summary>
                     <ul>{#each v.deletes.slice(5) as d (d)}<li>{d}</li>{/each}</ul>
                   </details>
                 {/if}
               </div>
               {#if asking && live?.note}
-                <div class="hint">변경 전 사본이 없어서 이번에는 파일을 지우지 않아요. 필요하면 끝난 뒤 직접 지워 주세요.</div>
+                <div class="hint">{t("변경 전 사본이 없어서 이번에는 파일을 지우지 않아요. 필요하면 끝난 뒤 직접 지워 주세요.")}</div>
               {:else if asking}
-                <label class="allow"><input type="checkbox" bind:checked={allowDelete} /> 이 파일들을 지워도 돼요</label>
-                <div class="hint">체크하면 바꾸기가 끝난 뒤 Calcifer 가 지워요(되돌리기로 살릴 수 있어요). 체크하지 않으면 남겨요.</div>
+                <label class="allow"><input type="checkbox" bind:checked={allowDelete} /> {t("이 파일들을 지워도 돼요")}</label>
+                <div class="hint">{t("체크하면 바꾸기가 끝난 뒤 Calcifer 가 지워요(되돌리기로 살릴 수 있어요). 체크하지 않으면 남겨요.")}</div>
               {/if}
             {/if}
             {#if v.runs?.length}
               <!-- 실행할 명령(이슈 150): 무엇을 하는지 쉬운 말을 먼저, 실제 명령도 같은 크기로. 허락은 지우기와 따로 -->
               <div class="runs" class:done={!asking}>
-                <div class="rh">실행할 명령 {v.runs.length}개</div>
+                <div class="rh">{t("실행할 명령 {n}개", { n: v.runs.length })}</div>
                 <ul>
                   {#each v.runs as r (r.cmd)}
-                    <li><span class="why">{r.why || "무엇을 하는지 설명이 없어요. 모르면 체크하지 마세요."}</span><code>{r.cmd}</code></li>
+                    <li><span class="why">{r.why || t("무엇을 하는지 설명이 없어요. 모르면 체크하지 마세요.")}</span><code>{r.cmd}</code></li>
                   {/each}
                 </ul>
-                {#if v.runs_dropped}<div class="hint">안전을 위해 뺀 명령 {v.runs_dropped}개는 실행하지 않아요(지우기·전역 설치·서버 띄우기·이어 붙인 명령 등).</div>{/if}
+                {#if v.runs_dropped}<div class="hint">{t("안전을 위해 뺀 명령 {n}개는 실행하지 않아요(지우기·전역 설치·서버 띄우기·이어 붙인 명령 등).", { n: v.runs_dropped })}</div>{/if}
               </div>
               {#if asking}
-                <label class="allow"><input type="checkbox" bind:checked={allowRun} /> {v.runs.length > 1 ? "이 명령들을" : "이 명령을"} 실행해도 돼요</label>
+                <label class="allow"><input type="checkbox" bind:checked={allowRun} /> {v.runs.length > 1 ? t("이 명령들을 실행해도 돼요") : t("이 명령을 실행해도 돼요")}</label>
                 <div class="hint">
                   {#if service === "codex"}
-                    Codex 는 명령을 하나하나 막지 못해요. 목록은 AI 에게 지시로 전하고, 이 폴더 밖 파일 바꾸기와 인터넷이 막혀요. 그래서 의존성 설치는 Claude Code 에서만 돼요. 체크하지 않으면 명령을 실행하지 말라고 전해요.
+                    {t("Codex 는 명령을 하나하나 막지 못해요. 목록은 AI 에게 지시로 전하고, 이 폴더 밖 파일 바꾸기와 인터넷이 막혀요. 그래서 의존성 설치는 Claude Code 에서만 돼요. 체크하지 않으면 명령을 실행하지 말라고 전해요.")}
                   {:else}
-                    명령은 AI 가 이번에 만든 코드를 실행할 수 있어요. 그래도 이 폴더 밖 파일은 바꾸지 못해요. 의존성 설치처럼 인터넷은 쓸 수 있어요. 목록에 없는 명령은 막고, 명령을 실행하는 동안에는 연결한 도구를 쓰지 않아요. 체크하지 않으면 확인 명령 없이 파일만 바꿔요.
+                    {t("명령은 AI 가 이번에 만든 코드를 실행할 수 있어요. 그래도 이 폴더 밖 파일은 바꾸지 못해요. 의존성 설치처럼 인터넷은 쓸 수 있어요. 목록에 없는 명령은 막고, 명령을 실행하는 동안에는 연결한 도구를 쓰지 않아요. 체크하지 않으면 확인 명령 없이 파일만 바꿔요.")}
                   {/if}
-                  {#if live?.note}변경 전 사본이 없어서 명령이 바꾼 것도 되돌릴 수 없어요.{/if}
+                  {#if live?.note}{t("변경 전 사본이 없어서 명령이 바꾼 것도 되돌릴 수 없어요.")}{/if}
                 </div>
               {/if}
             {:else if v.runs_dropped}
-              <div class="hint">계획에 있던 명령 {v.runs_dropped}개는 안전을 위해 실행하지 않아요(지우기·전역 설치·서버 띄우기·이어 붙인 명령 등).</div>
+              <div class="hint">{t("계획에 있던 명령 {n}개는 안전을 위해 실행하지 않아요(지우기·전역 설치·서버 띄우기·이어 붙인 명령 등).", { n: v.runs_dropped })}</div>
             {/if}
             {#if asking && live}
               <div class="hint">
-                단계: {live.plan.join(" → ")}. 단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요.
-                {live.note || "바꾸기 전 사본을 보관해서 끝난 뒤 되돌릴 수 있어요."}
+                {t("단계: {steps}. 단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요.", { steps: live.plan.join(" → ") })}
+                {live.note || t("바꾸기 전 사본을 보관해서 끝난 뒤 되돌릴 수 있어요.")}
               </div>
               <!-- 허락 상자(이슈 260): 무엇을 정하는지 한 줄, 번호 선택지, 숫자·↑↓·Enter·Esc -->
-              <DecideBox title="이대로 바꿀까요?" cancel={1} disabled={answering !== null}
+              <DecideBox title={t("이대로 바꿀까요?")} cancel={1} disabled={answering !== null}
                 options={[
-                  { label: answering === true ? "시작하는 중" : startLabel(v), primary: true, desc: allowNote(v) },
-                  { label: "그대로 두기", desc: "아무 파일도 바꾸지 않아요." },
-                  { label: "다르게 해 달라고 하기", desc: "그대로 둔 뒤 입력창에서 바라는 점을 적어 주세요." },
+                  { label: answering === true ? t("시작하는 중") : startLabel(v), primary: true, desc: allowNote(v) },
+                  { label: t("그대로 두기"), desc: t("아무 파일도 바꾸지 않아요.") },
+                  { label: t("다르게 해 달라고 하기"), desc: t("그대로 둔 뒤 입력창에서 바라는 점을 적어 주세요.") },
                 ]}
                 onpick={(k) => (k === 0 ? answer(true) : k === 1 ? answer(false) : answer(false).then(() => onwrite?.()))} />
             {/if}
@@ -334,30 +349,32 @@
         {:else if v.kind === "review"}
           <!-- 검토 결과(이슈 149): 고칠 것을 목록으로, 마지막 차례면 한 번에 고쳐 달라고 보낼 수 있다 -->
           <div class="card review">
-            <div class="role" class:has-fix={v.fixes?.length}>검토 결과{v.fixes?.length ? `: 고칠 것 ${v.fixes.length + (v.fixes_left ?? 0)}건` : ""}</div>
+            <div class="role" class:has-fix={v.fixes?.length}>{v.fixes?.length ? t("검토 결과: 고칠 것 {n}건", { n: v.fixes.length + (v.fixes_left ?? 0) }) : t("검토 결과")}</div>
             {#if v.fixes?.length}
               <ul class="fixes">{#each v.fixes as f}<li>{f}</li>{/each}</ul>
-              {#if v.fixes_left}<div class="hint">그 밖에 {v.fixes_left}건은 보고서에 있어요.</div>{/if}
+              {#if v.fixes_left}<div class="hint">{t("그 밖에 {n}건은 보고서에 있어요.", { n: v.fixes_left })}</div>{/if}
               {#if last}
                 <div class="acts">
-                  <button class="btn" type="button" disabled={!onpick} title={onpick ? undefined : "지금 일이 끝나면 누를 수 있어요"}
-                    onclick={() => onpick?.(fixRequest(v.fixes ?? []))}>모두 고쳐 달라고 하기</button>
+                  <button class="btn" type="button" disabled={!onpick} title={onpick ? undefined : t("지금 일이 끝나면 누를 수 있어요")}
+                    onclick={() => onpick?.(fixRequest(v.fixes ?? []))}>{t("모두 고쳐 달라고 하기")}</button>
                 </div>
                 <div class="hint">
-                  목록을 새 요청으로 보내요({ui.prefs.confirm === "trust" ? "바로 고쳐요" : "계획을 먼저 보여 드려요"}). 고치고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.
+                  {ui.prefs.confirm === "trust"
+                    ? t("목록을 새 요청으로 보내요(바로 고쳐요). 고치고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.")
+                    : t("목록을 새 요청으로 보내요(계획을 먼저 보여 드려요). 고치고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.")}
                 </div>
               {/if}
             {:else}
-              <div>목록으로 정리된 고칠 것은 없어요. 자세한 내용은 '보고서 보기'에서 확인해 주세요.</div>
+              <div>{t("목록으로 정리된 고칠 것은 없어요. 자세한 내용은 '보고서 보기'에서 확인해 주세요.")}</div>
             {/if}
             {#if v.html}
-              <button class="link" type="button" aria-expanded={openReview === i} onclick={() => (openReview = openReview === i ? null : i)}>{openReview === i ? "보고서 접기" : "보고서 보기"}</button>
+              <button class="link" type="button" aria-expanded={openReview === i} onclick={() => (openReview = openReview === i ? null : i)}>{openReview === i ? t("보고서 접기") : t("보고서 보기")}</button>
               {#if openReview === i}<div class="report"><Markdown html={v.html} /></div>{/if}
             {/if}
           </div>
         {:else if v.kind === "summary"}
           <div class="card">
-            <div class="role"><StatusIcon status="unread" />변경 요약</div>
+            <div class="role"><StatusIcon status="unread" />{t("변경 요약")}</div>
             <div>{v.head}</div>
             {#if v.changes.length}
               <div class="files">
@@ -374,66 +391,67 @@
             {/if}
             <div class="acts">
               {#each v.files.filter((f) => f.page) as f}
-                <button class="btn" type="button" onclick={() => openPage(f.path)}>{f.name} 미리보기</button>
+                <button class="btn" type="button" onclick={() => openPage(f.path)}>{t("{name} 미리보기", { name: f.name })}</button>
               {/each}
               {#if i === lastSummary}
-                <button class="btn" type="button" onclick={() => ui.share(id)}>결과 공유</button>
+                <button class="btn" type="button" onclick={() => ui.share(id)}>{t("결과 공유")}</button>
               {/if}
               {#if canRevert && (revertAt === undefined ? i === lastSummary : v.index === revertAt)}
-                {#if onchanges}<button class="btn" type="button" onclick={onchanges}>바뀐 내용 보기</button>{/if}
-                <button class="btn" type="button" onclick={onrevert}>변경 되돌리기</button>
+                {#if onchanges}<button class="btn" type="button" onclick={onchanges}>{t("바뀐 내용 보기")}</button>{/if}
+                <button class="btn" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>
               {:else if onrevertto && earlier.includes(v.index)}
-                <button class="btn" type="button" onclick={() => onrevertto(v.index)}>이 변경 전으로 되돌리기</button>
+                <button class="btn" type="button" onclick={() => onrevertto(v.index)}>{t("이 변경 전으로 되돌리기")}</button>
               {/if}
             </div>
           </div>
         {:else if v.kind === "error"}
           {#if !hasLimit}
             <div class="card error">
-              <div class="role">{v.title === "요청 확인 실패" ? "요청을 처리하지 못했어요" : `${v.title} 단계가 끝나지 않았어요`}</div>
+              <!-- i18n-ok: 엔진이 보내는 단계 이름과 비교 -->
+              <div class="role">{v.title === "요청 확인 실패" ? t("요청을 처리하지 못했어요") : t("{stage} 단계가 끝나지 않았어요", { stage: stageName(v.title) })}</div>
               {#if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
-              {#if canRevert}<p class="next">바뀐 파일은 '변경 되돌리기'로 되돌릴 수 있어요.</p>{/if}
+              {#if canRevert}<p class="next">{t("바뀐 파일은 '변경 되돌리기'로 되돌릴 수 있어요.")}</p>{/if}
               {#if last && onresend}
-                <div class="acts"><button class="btn" type="button" onclick={onresend}>같은 요청 다시 보내기</button></div>
+                <div class="acts"><button class="btn" type="button" onclick={onresend}>{t("같은 요청 다시 보내기")}</button></div>
               {/if}
             </div>
           {/if}
         {:else if v.kind === "limit"}
           {@const lim = limitOf(v)}
           <div class="card limit">
-            <div class="role">{lim.service} 사용량 한도</div>
+            <div class="role">{t("{service} 사용량 한도", { service: lim.service })}</div>
             {#if lim.at && lim.at > now}
-              <p class="when">{upcoming(lim.at, now)}에 풀려요.</p>
+              <p class="when">{t("{when}에 풀려요.", { when: upcoming(lim.at, now) })}</p>
             {:else if lim.at}
-              <p class="when">한도가 풀렸어요. 다시 보내 보세요.</p>
+              <p class="when">{t("한도가 풀렸어요. 다시 보내 보세요.")}</p>
             {:else}
-              <p class="when">언제 풀리는지 알 수 없어요. 잠시 뒤 다시 보내 보세요.</p>
+              <p class="when">{t("언제 풀리는지 알 수 없어요. 잠시 뒤 다시 보내 보세요.")}</p>
             {/if}
             {#if last && onresend}
               {#if scheduled}
-                <p class="hint">{upcoming(scheduled, now)}에 이 요청을 다시 보내요. 파일은 그때 상태 그대로 두고 보내요.</p>
-                <p class="hint">Calcifer 를 끄면 예약이 사라지고, 컴퓨터가 잠들어 있으면 깨어난 뒤 보내요.</p>
-                <div class="acts"><button class="btn" type="button" onclick={() => ui.cancelResume(id)}>예약 취소</button></div>
+                <p class="hint">{t("{when}에 이 요청을 다시 보내요. 파일은 그때 상태 그대로 두고 보내요.", { when: upcoming(scheduled, now) })}</p>
+                <p class="hint">{t("Calcifer 를 끄면 예약이 사라지고, 컴퓨터가 잠들어 있으면 깨어난 뒤 보내요.")}</p>
+                <div class="acts"><button class="btn" type="button" onclick={() => ui.cancelResume(id)}>{t("예약 취소")}</button></div>
               {:else}
                 <div class="acts">
                   {#if lim.at && lim.at > now}
-                    {#if onlater}<button class="btn primary" type="button" onclick={() => lim.at && onlater(lim.at)}>풀리면 다시 보내기</button>{/if}
+                    {#if onlater}<button class="btn primary" type="button" onclick={() => lim.at && onlater(lim.at)}>{t("풀리면 다시 보내기")}</button>{/if}
                   {/if}
-                  <button class="btn" type="button" onclick={onresend}>지금 다시 보내기</button>
+                  <button class="btn" type="button" onclick={onresend}>{t("지금 다시 보내기")}</button>
                 </div>
-                <p class="hint">다른 AI 로 보내려면 입력창 아래에서 서비스를 바꾸고 '지금 다시 보내기'를 눌러 주세요.</p>
+                <p class="hint">{t("다른 AI 로 보내려면 입력창 아래에서 서비스를 바꾸고 '지금 다시 보내기'를 눌러 주세요.")}</p>
               {/if}
             {/if}
             {#if limitError}
-              <details class="raw"><summary>자세히</summary>{#if limitError.html}<Markdown html={limitError.html} />{:else}<p>{limitError.body}</p>{/if}</details>
+              <details class="raw"><summary>{t("자세히")}</summary>{#if limitError.html}<Markdown html={limitError.html} />{:else}<p>{limitError.body}</p>{/if}</details>
             {/if}
           </div>
         {:else if v.kind === "recalled"}
           <!-- 같은 폴더의 지난 대화를 참고로 넘겼어요(이슈 138). 누르면 그 대화를 연다 -->
-          <div class="recalled" role="group" aria-label="참고한 지난 대화">
-            <span>참고한 지난 대화</span>
+          <div class="recalled" role="group" aria-label={t("참고한 지난 대화")}>
+            <span>{t("참고한 지난 대화")}</span>
             {#each v.recalled ?? [] as [rid, name]}
-              <button class="link" type="button" title="이 대화를 열어요" onclick={() => openRecalled(rid)}>{name}</button>
+              <button class="link" type="button" title={t("이 대화를 열어요")} onclick={() => openRecalled(rid)}>{name}</button>
             {/each}
           </div>
         {:else if v.kind === "memory"}
@@ -447,15 +465,16 @@
         <div class="running" role="status">
           {#if ui.prefs.buddy ?? true}<Buddy status={live.status} />{:else}<StatusIcon status={live.status} />{/if}
           {#if live.status === "waiting"}
-            <span>변경을 시작할지 확인해 주세요</span>
+            <span>{t("변경을 시작할지 확인해 주세요")}</span>
           {:else if live.status === "queued"}
-            <span>같은 폴더를 쓰는 다른 대화가 끝나면 시작해요</span>
+            <span>{t("같은 폴더를 쓰는 다른 대화가 끝나면 시작해요")}</span>
           {:else}
-            <span>{live.steps ? `${live.step}/${live.steps} ` : ""}{live.stage} 중</span>
+            <span>{live.steps ? t("{step}/{steps} {stage} 중", { step: live.step, steps: live.steps, stage: stageName(live.stage) }) : t("{stage} 중", { stage: stageName(live.stage) })}</span>
             {#if live.activities.length}
               {@const a = live.activities[live.activities.length - 1]}
+              <!-- i18n-ok: 엔진이 보내는 작업 종류와 비교 -->
               {#if a.kind === "생각"}
-                <span class="steps">생각하는 중 <span class="first">{firstLine(a.detail)}</span></span>
+                <span class="steps">{t("생각하는 중")} <span class="first">{firstLine(a.detail)}</span></span>
               {:else}
                 <span class="steps">{a.kind} <code>{a.detail}</code></span>
               {/if}
@@ -466,9 +485,9 @@
         {#if live.status === "running" && agents.length}
           <!-- 일을 나눠 맡은 하위 에이전트 중 아직 일하는 것(이슈 132) -->
           <div class="agents">
-            <b>일하는 도우미 {agents.length}</b>
+            <b>{t("일하는 도우미 {n}", { n: agents.length })}</b>
             <ul>
-              {#each agents as a}<li>{a.detail || "도우미"}</li>{/each}
+              {#each agents as a}<li>{a.detail || t("도우미")}</li>{/each}
             </ul>
           </div>
         {/if}

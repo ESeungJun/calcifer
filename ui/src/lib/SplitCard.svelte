@@ -6,6 +6,7 @@
   import type { Part } from "./split";
   import { ui } from "./store.svelte";
   import StatusIcon from "./StatusIcon.svelte";
+  import { t, tk } from "../i18n/index.svelte";
 
   let {
     id,
@@ -38,13 +39,13 @@
   let busy = $state(false);
 
   const STATE: Record<Status | "gone", string> = {
-    running: "하는 중",
-    queued: "차례 기다림",
-    waiting: "확인해 주세요",
-    unread: "끝남, 새 답",
-    failed: "끝나지 못함",
-    idle: "끝남",
-    gone: "지운 대화",
+    running: tk("하는 중"),
+    queued: tk("차례 기다림"),
+    waiting: tk("확인해 주세요"),
+    unread: tk("끝남, 새 답"),
+    failed: tk("끝나지 못함"),
+    idle: tk("끝남"),
+    gone: tk("지운 대화"),
   };
 
   const tick = $derived(ui.ticks[id] ?? 0);
@@ -71,31 +72,31 @@
   }
 </script>
 
-<div class="card split" role="group" aria-label={route ? "폴더별 계획" : "나눈 계획"}>
+<div class="card split" role="group" aria-label={route ? t("폴더별 계획") : t("나눈 계획")}>
   {#if jobs}
-    <div class="head"><b>{route ? "폴더마다 맡긴 일" : "나눠 맡긴 일"}</b><span>{finished}/{rows.length} 끝남</span></div>
+    <div class="head"><b>{route ? t("폴더마다 맡긴 일") : t("나눠 맡긴 일")}</b><span>{t("{done}/{total} 끝남", { done: finished, total: rows.length })}</span></div>
     {#each rows as r (r.chat)}
       <div class="line">
         <StatusIcon status={r.row ? (r.row.status === "idle" ? "none" : r.row.status) : "none"} />
         <span class="title">{r.title}</span>
-        <small>({STATE[r.row?.status ?? "gone"]})</small>
+        <small>({t(STATE[r.row?.status ?? "gone"])})</small>
         {#if r.row}
           <span class="gap"></span>
-          <button class="link" type="button" onclick={() => ui.open(r.chat)}>열기</button>
+          <button class="link" type="button" onclick={() => ui.open(r.chat)}>{t("열기")}</button>
           {#if !route}
             <button class="link" type="button" disabled={r.row.status === "running" || r.row.status === "queued"}
-              onclick={() => (ui.merging = { id: r.chat })}>원래 폴더에 넣기</button>
+              onclick={() => (ui.merging = { id: r.chat })}>{t("원래 폴더에 넣기")}</button>
           {/if}
         {/if}
       </div>
     {/each}
     {#if route}
-      <p class="sub">폴더마다 대화를 따로 만들어 맡겼어요. 바꾸기 전 계획은 그 대화에서 확인해 주세요.</p>
+      <p class="sub">{t("폴더마다 대화를 따로 만들어 맡겼어요. 바꾸기 전 계획은 그 대화에서 확인해 주세요.")}</p>
     {:else}
-      <p class="sub">일마다 폴더 사본에서 따로 해요. 끝난 일부터 '원래 폴더에 넣기'로 넣어 주세요.</p>
+      <p class="sub">{t("일마다 폴더 사본에서 따로 해요. 끝난 일부터 '원래 폴더에 넣기'로 넣어 주세요.")}</p>
     {/if}
   {:else}
-    <div class="head"><b>{route ? "폴더별 계획" : "나눈 계획"}</b><span>{parts.length}개</span></div>
+    <div class="head"><b>{route ? t("폴더별 계획") : t("나눈 계획")}</b><span>{t("{n}개", { n: parts.length })}</span></div>
     {#each parts as p (p.title)}
       <label class="line pick">
         <input type="checkbox" value={p.title} bind:group={picked} />
@@ -104,13 +105,13 @@
       </label>
     {/each}
     {#if route}
-      <p class="sub">고른 폴더마다 새 대화를 만들어 맡겨요. 일은 그 폴더 안에서만 하고, 바꾸기 전에 계획을 확인받아요.</p>
+      <p class="sub">{t("고른 폴더마다 새 대화를 만들어 맡겨요. 일은 그 폴더 안에서만 하고, 바꾸기 전에 계획을 확인받아요.")}</p>
     {:else}
-      <p class="sub">고른 일마다 폴더 사본을 만들어 다른 AI 에게 동시에 맡겨요. 원래 폴더는 그대로예요.</p>
+      <p class="sub">{t("고른 일마다 폴더 사본을 만들어 다른 AI 에게 동시에 맡겨요. 원래 폴더는 그대로예요.")}</p>
     {/if}
     <div class="acts">
       <button class="btn primary" type="button" disabled={!onsplit || busy || picked.length < min} onclick={go}>
-        {busy ? "맡기는 중…" : route ? `폴더 ${picked.length}곳에 맡기기` : `${picked.length}개로 나눠서 맡기기`}
+        {busy ? t("맡기는 중…") : route ? t("폴더 {n}곳에 맡기기", { n: picked.length }) : t("{n}개로 나눠서 맡기기", { n: picked.length })}
       </button>
     </div>
   {/if}

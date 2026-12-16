@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from "../i18n/index.svelte";
   // 이 폴더 지침(이슈 137): 지침·항상 지킬 것·늘 참고할 파일·기억 범위.
   // 값은 앱 데이터 폴더(folders.json)에 두고, 이 폴더에서 보내는 새 요청부터 모든 단계 앞에 붙는다.
   // 미리 보기는 엔진이 저장 없이 만든 글을 그대로 보여 준다(실제로 붙는 글과 같게).
@@ -47,7 +48,7 @@
   const guideLen = $derived([...guide.trim()].length);
   const guideOver = $derived(guideLen > GUIDE_MAX);
   const keepOver = $derived(
-    keepLines.length > KEEP_MAX ? `${KEEP_MAX}줄까지 적을 수 있어요.` : keepLines.some((k) => [...k].length > KEEP_CHARS) ? `한 줄에 ${KEEP_CHARS}자까지 적을 수 있어요.` : "",
+    keepLines.length > KEEP_MAX ? t("{n}줄까지 적을 수 있어요.", { n: KEEP_MAX }) : keepLines.some((k) => [...k].length > KEEP_CHARS) ? t("한 줄에 {n}자까지 적을 수 있어요.", { n: KEEP_CHARS }) : "",
   );
 
   $effect(() => {
@@ -77,12 +78,12 @@
   $effect(() => {
     if (!loaded || guideOver || keepOver) return;
     const g = next;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       api.folderGuidePreview(id, g)
         .then((p) => ((preview = p), (previewErr = "")))
         .catch((e) => (previewErr = errText(e)));
     }, 250);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   });
 
   function finish() {
@@ -92,7 +93,7 @@
 
   async function close() {
     if (busy) return;
-    if (dirty && !(await ui.ask("고친 내용을 저장하지 않고 닫을까요?", "닫기", "계속 쓰기"))) {
+    if (dirty && !(await ui.ask(t("고친 내용을 저장하지 않고 닫을까요?"), t("닫기"), t("계속 쓰기")))) {
       first?.focus();
       return;
     }
@@ -129,8 +130,13 @@
     try {
       const v = await api.setFolderGuide(id, next);
       const empty = !v.preview && !v.guide.own_memory && !v.guide.readonly;
-      const tail = dropped ? ` 없어진 파일 ${dropped}개는 뺐어요.` : "";
-      ui.say(empty ? `'${name}' 폴더 지침을 비웠어요.` : `'${name}' 폴더 지침을 저장했어요. 새 요청부터 써요.${tail}`);
+      ui.say(
+        empty
+          ? t("'{name}' 폴더 지침을 비웠어요.", { name })
+          : dropped
+            ? t("'{name}' 폴더 지침을 저장했어요. 새 요청부터 써요. 없어진 파일 {n}개는 뺐어요.", { name, n: dropped })
+            : t("'{name}' 폴더 지침을 저장했어요. 새 요청부터 써요.", { name }),
+      );
       finish();
     } catch (e) {
       ui.say(errText(e), true);
@@ -170,83 +176,83 @@
 <div class="veil" role="presentation"
   onmousedown={(e) => (downOnVeil = e.target === e.currentTarget)}
   onclick={(e) => { if (downOnVeil && e.target === e.currentTarget) void close(); }}>
-  <div class="box" bind:this={box} role="dialog" aria-modal="true" aria-label="폴더 지침" tabindex="-1" onkeydown={onkey}>
-    <h2>폴더 지침</h2>
+  <div class="box" bind:this={box} role="dialog" aria-modal="true" aria-label={t("폴더 지침")} tabindex="-1" onkeydown={onkey}>
+    <h2>{t("폴더 지침")}</h2>
     {#if !loaded}
-      <p>불러오는 중이에요.</p>
+      <p>{t("불러오는 중이에요.")}</p>
     {:else}
-      <p>'{name}' 폴더에서 보내는 요청마다 AI 에게 먼저 전해요. 이 컴퓨터에만 저장하고, 새 요청부터 써요.</p>
+      <p>{t("'{name}' 폴더에서 보내는 요청마다 AI 에게 먼저 전해요. 이 컴퓨터에만 저장하고, 새 요청부터 써요.", { name })}</p>
       <div class="body">
         <label class="field">
-          <b>하는 일과 원하는 방식</b>
-          <span class="sub">자유롭게 적어 주세요.</span>
-          <textarea bind:this={first} rows="3" class:bad={guideOver} bind:value={guide} placeholder="예: 동네 카페 홍보 자료를 만드는 폴더예요. 손님에게 보내는 글은 존댓말로 써 주세요."></textarea>
+          <b>{t("하는 일과 원하는 방식")}</b>
+          <span class="sub">{t("자유롭게 적어 주세요.")}</span>
+          <textarea bind:this={first} rows="3" class:bad={guideOver} bind:value={guide} placeholder={t("예: 동네 카페 홍보 자료를 만드는 폴더예요. 손님에게 보내는 글은 존댓말로 써 주세요.")}></textarea>
           {#if guideLen >= GUIDE_MAX - 200}
-            <span class="count" class:over={guideOver}>{guideLen.toLocaleString()}/{GUIDE_MAX.toLocaleString()}자{guideOver ? ". 넘친 만큼 줄여 주세요." : ""}</span>
+            <span class="count" class:over={guideOver}>{guideOver ? t("{len}/{max}자. 넘친 만큼 줄여 주세요.", { len: guideLen.toLocaleString(), max: GUIDE_MAX.toLocaleString() }) : t("{len}/{max}자", { len: guideLen.toLocaleString(), max: GUIDE_MAX.toLocaleString() })}</span>
           {/if}
         </label>
         <label class="field">
-          <b>항상 지킬 것</b>
-          <span class="sub">한 줄에 하나씩, {KEEP_MAX}줄까지 적어요.</span>
-          <textarea rows="3" class:bad={!!keepOver} bind:value={keep} placeholder={"예: 가격은 원 단위로\n예: 이모지는 쓰지 않기"}></textarea>
-          <span class="count" class:over={!!keepOver}>{keepLines.length}/{KEEP_MAX}줄{keepOver ? `. ${keepOver}` : ""}</span>
+          <b>{t("항상 지킬 것")}</b>
+          <span class="sub">{t("한 줄에 하나씩, {n}줄까지 적어요.", { n: KEEP_MAX })}</span>
+          <textarea rows="3" class:bad={!!keepOver} bind:value={keep} placeholder={t("예: 가격은 원 단위로\n예: 이모지는 쓰지 않기")}></textarea>
+          <span class="count" class:over={!!keepOver}>{keepOver ? t("{len}/{max}줄. {why}", { len: keepLines.length, max: KEEP_MAX, why: keepOver }) : t("{len}/{max}줄", { len: keepLines.length, max: KEEP_MAX })}</span>
         </label>
         <div class="field">
-          <b>늘 참고할 파일</b>
-          <span class="sub">일과 관련 있으면 AI 가 먼저 읽어요. {REFS_MAX}개까지 고를 수 있고, 비밀값이 보이는 파일은 고를 수 없어요.</span>
+          <b>{t("늘 참고할 파일")}</b>
+          <span class="sub">{t("일과 관련 있으면 AI 가 먼저 읽어요. {n}개까지 고를 수 있고, 비밀값이 보이는 파일은 고를 수 없어요.", { n: REFS_MAX })}</span>
           {#if refs.length}
             <ul class="refs">
               {#each refs as r (r)}
                 <li>
                   <span class="path">{r}</span>
-                  {#if missing.includes(r)}<span class="gone">지금 없어요</span>{/if}
-                  <button class="link" type="button" aria-label={`${r} 빼기`} onclick={() => (refs = refs.filter((x) => x !== r))}>빼기</button>
+                  {#if missing.includes(r)}<span class="gone">{t("지금 없어요")}</span>{/if}
+                  <button class="link" type="button" aria-label={t("{path} 빼기", { path: r })} onclick={() => (refs = refs.filter((x) => x !== r))}>{t("빼기")}</button>
                 </li>
               {/each}
             </ul>
           {/if}
           {#if picking}
             <div class="picker">
-              <input bind:this={search} type="search" placeholder="파일 이름으로 찾기" bind:value={filter} aria-label="파일 이름으로 찾기" />
+              <input bind:this={search} type="search" placeholder={t("파일 이름으로 찾기")} bind:value={filter} aria-label={t("파일 이름으로 찾기")} />
               {#if !list}
-                <p>폴더를 살펴보는 중이에요.</p>
+                <p>{t("폴더를 살펴보는 중이에요.")}</p>
               {:else if !shown.length}
-                <p>{filter.trim() ? `'${filter.trim()}'에 맞는 파일이 없어요.` : "폴더에 고를 파일이 없어요."}</p>
+                <p>{filter.trim() ? t("'{q}'에 맞는 파일이 없어요.", { q: filter.trim() }) : t("폴더에 고를 파일이 없어요.")}</p>
               {:else}
-                {#if list.cut || matched.length > LIST_MAX}<p class="sub">파일이 많아 앞부분만 보여요. 이름으로 찾아 주세요.</p>{/if}
+                {#if list.cut || matched.length > LIST_MAX}<p class="sub">{t("파일이 많아 앞부분만 보여요. 이름으로 찾아 주세요.")}</p>{/if}
                 <div class="list">
                   {#each shown as f (f.rel)}
                     <button type="button" class="pick" disabled={refs.length >= REFS_MAX} onclick={() => pick(f.rel)}>{f.rel}</button>
                   {/each}
                 </div>
               {/if}
-              {#if refs.length >= REFS_MAX}<p class="sub">{REFS_MAX}개를 다 골랐어요. 더 넣으려면 하나를 빼 주세요.</p>{/if}
-              <button class="link" type="button" onclick={() => (picking = false)}>다 골랐어요</button>
+              {#if refs.length >= REFS_MAX}<p class="sub">{t("{n}개를 다 골랐어요. 더 넣으려면 하나를 빼 주세요.", { n: REFS_MAX })}</p>{/if}
+              <button class="link" type="button" onclick={() => (picking = false)}>{t("다 골랐어요")}</button>
             </div>
           {:else if refs.length < REFS_MAX}
-            <button class="btn small" type="button" onclick={openPicker}>＋ 파일 고르기</button>
+            <button class="btn small" type="button" onclick={openPicker}>{t("＋ 파일 고르기")}</button>
           {:else}
-            <p class="sub">{REFS_MAX}개를 다 골랐어요. 더 넣으려면 하나를 빼 주세요.</p>
+            <p class="sub">{t("{n}개를 다 골랐어요. 더 넣으려면 하나를 빼 주세요.", { n: REFS_MAX })}</p>
           {/if}
         </div>
         <label class="opt check">
-          <input type="checkbox" bind:checked={readonly} /> <b>읽기만 하기</b>
-          <span class="sub">AI 가 파일을 바꾸지 않고 답만 해요. AI 가 바꾸자고 해도 Calcifer 가 막아요.</span>
+          <input type="checkbox" bind:checked={readonly} /> <b>{t("읽기만 하기")}</b>
+          <span class="sub">{t("AI 가 파일을 바꾸지 않고 답만 해요. AI 가 바꾸자고 해도 Calcifer 가 막아요.")}</span>
         </label>
         <fieldset class="field" disabled={!memoryOn}>
-          <legend><b>기억 범위</b></legend>
-          {#if !memoryOn}<p class="sub">설정에서 기억이 꺼져 있어서 지금은 쓰지 않아요.</p>{/if}
-          <label class="opt"><input type="radio" name="scope" checked={!own} onchange={() => (own = false)} /> 모든 폴더 기억 함께 쓰기<span class="sub">설정 › 기억의 취향을 이 폴더에도 함께 써요.</span></label>
-          <label class="opt"><input type="radio" name="scope" checked={own} onchange={() => (own = true)} /> 이 폴더 기억만 따로<span class="sub">설정 › 기억의 공통 취향은 붙이지 않고, 이 폴더에서 배운 것만 써요.</span></label>
+          <legend><b>{t("기억 범위")}</b></legend>
+          {#if !memoryOn}<p class="sub">{t("설정에서 기억이 꺼져 있어서 지금은 쓰지 않아요.")}</p>{/if}
+          <label class="opt"><input type="radio" name="scope" checked={!own} onchange={() => (own = false)} /> {t("모든 폴더 기억 함께 쓰기")}<span class="sub">{t("설정 › 기억의 취향을 이 폴더에도 함께 써요.")}</span></label>
+          <label class="opt"><input type="radio" name="scope" checked={own} onchange={() => (own = true)} /> {t("이 폴더 기억만 따로")}<span class="sub">{t("설정 › 기억의 공통 취향은 붙이지 않고, 이 폴더에서 배운 것만 써요.")}</span></label>
         </fieldset>
         <details class="preview">
-          <summary>AI 에게 이렇게 전해요</summary>
-          {#if previewErr}<p class="err">{previewErr}</p>{:else if preview}<pre>{preview}</pre>{:else}<p>적은 것이 없어서 아무것도 붙이지 않아요.</p>{/if}
+          <summary>{t("AI 에게 이렇게 전해요")}</summary>
+          {#if previewErr}<p class="err">{previewErr}</p>{:else if preview}<pre>{preview}</pre>{:else}<p>{t("적은 것이 없어서 아무것도 붙이지 않아요.")}</p>{/if}
         </details>
       </div>
       <div class="acts">
-        <button class="btn" type="button" onclick={close}>취소</button>
-        <button class="btn primary" type="button" disabled={busy || guideOver || !!keepOver} onclick={save}>저장</button>
+        <button class="btn" type="button" onclick={close}>{t("취소")}</button>
+        <button class="btn primary" type="button" disabled={busy || guideOver || !!keepOver} onclick={save}>{t("저장")}</button>
       </div>
     {/if}
   </div>

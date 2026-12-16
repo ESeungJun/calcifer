@@ -1,6 +1,7 @@
 // 기록 → 화면 묶음. 내 요청 하나와 그 뒤 AI 쪽 기록을 한 차례(turn)로 묶고,
 // 시스템 기록(작업 내역·단계 보고서)은 접히는 '작업 내역'으로, 사람이 볼 것은 밖으로 나눈다(#99).
 import type { StageLog, View } from "../app";
+import { t, tk } from "../i18n/index.svelte";
 
 export type Stage = { log: StageLog | null; report: View | null };
 export type AiTurn = {
@@ -10,7 +11,12 @@ export type AiTurn = {
 };
 export type Turn = { mine: View | null; ai: AiTurn };
 
-const STAGE_NAMES = ["설계", "구현", "유지보수", "보안 검토"];
+const STAGE_NAMES = ["설계", "구현", "유지보수", "보안 검토"]; // i18n-ok: 엔진이 보내는 단계 이름과 비교
+// 엔진 단계 이름(run.rs "요청 확인", engine.rs Role::name)을 화면에 보일 때 쓰는 번역. 엔진 값은 그대로 두고 그릴 때만 바꾼다
+const STAGE_LABELS: readonly string[] = [tk("요청 확인"), tk("답변"), tk("설계"), tk("구현"), tk("유지보수"), tk("보안 검토")];
+export function stageName(stage: string): string {
+  return STAGE_LABELS.includes(stage) ? t(stage) : stage;
+}
 
 export function group(views: View[]): Turn[] {
   const turns: Turn[] = [];
@@ -38,10 +44,11 @@ export function group(views: View[]): Turn[] {
       const ran = last?.log?.stage === v.title;
       const failed = ran && last?.log?.failed;
       if (failed) ai.shown.push({ ...v, kind: "error" });
+      // i18n-ok: 엔진 단계 이름과 비교하고, AiTurn 이 알아보는 표시 값(그릴 때 t 로 바꿈)
       else if (v.title === "구현") ai.shown.push({ ...v, kind: "answer", title: "결과 보고" });
       // 보안 검토는 결과 카드로 밖에 둔다(이슈 149). 돌지 않은 검토(중지)는 '고칠 것 없음'으로 보이지 않게 오류로.
       // 작업 내역이 아예 없는 1.x 기록은 예전처럼 접어 둔다
-      else if (v.title === "보안 검토") {
+      else if (v.title === "보안 검토") { // i18n-ok: 엔진 단계 이름과 비교
         if (ran) ai.shown.push({ ...v, kind: "review" });
         else if (ai.stages.some((s) => s.log)) ai.shown.push({ ...v, kind: "error" });
       }
@@ -53,15 +60,15 @@ export function group(views: View[]): Turn[] {
 }
 
 export function seconds(n: number): string {
-  if (n < 60) return `${n}초`;
+  if (n < 60) return t("{n}초", { n });
   const m = Math.floor(n / 60);
   const s = n % 60;
-  return s ? `${m}분 ${s}초` : `${m}분`;
+  return s ? t("{m}분 {s}초", { m, s }) : t("{m}분", { m });
 }
 
 export function tokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}백만`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}천`;
+  if (n >= 1_000_000) return t("{v}백만", { v: (n / 1_000_000).toFixed(1) });
+  if (n >= 1000) return t("{v}천", { v: (n / 1000).toFixed(1) });
   return `${n}`;
 }
 
@@ -74,17 +81,21 @@ export function summary(stages: Stage[]): string {
   const items = logs.flatMap((l) => l.items);
   const count = (k: string) => items.filter((i) => i.kind === k).length;
   const parts: string[] = [];
+  // i18n-ok: 엔진이 보내는 작업 종류 이름과 비교
   const read = count("읽기");
-  const wrote = count("쓰기") + count("고치기");
-  const skills = count("스킬");
-  const agents = count("에이전트");
-  if (read) parts.push(`읽은 파일 ${read}개`);
-  if (wrote) parts.push(`쓴 파일 ${wrote}개`);
-  if (skills) parts.push(`스킬 ${skills}개`);
-  if (agents) parts.push(`에이전트 ${agents}번`);
-  const steps = names.some((n) => STAGE_NAMES.includes(n)) ? names.filter((n) => n !== "요청 확인").join(" → ") : "";
+  const wrote = count("쓰기") + count("고치기"); // i18n-ok: 위와 같음
+  const skills = count("스킬"); // i18n-ok: 위와 같음
+  const agents = count("에이전트"); // i18n-ok: 위와 같음
+  if (read) parts.push(t("읽은 파일 {n}개", { n: read }));
+  if (wrote) parts.push(t("쓴 파일 {n}개", { n: wrote }));
+  if (skills) parts.push(t("스킬 {n}개", { n: skills }));
+  if (agents) parts.push(t("에이전트 {n}번", { n: agents }));
+  // i18n-ok: 엔진 단계 이름과 비교
+  const steps = names.some((n) => STAGE_NAMES.includes(n)) ? names.filter((n) => n !== "요청 확인").map(stageName).join(" → ") : "";
   const failed = logs.some((l) => l.failed);
-  const head = steps ? `${steps} ${failed ? "중 실패" : "끝"}` : failed ? "요청 확인 실패" : "요청 확인 끝";
+  const head = steps
+    ? failed ? t("{steps} 중 실패", { steps }) : t("{steps} 끝", { steps })
+    : failed ? t("요청 확인 실패") : t("요청 확인 끝");
   const what = parts.length ? `, ${parts.join(", ")}` : "";
   return `${head}${what} (${seconds(total)})`;
 }
@@ -103,6 +114,8 @@ export function chatUsage(messages: View[]): { tokens: number; cost: number } | 
 
 /** 이 대화 사용량 한 줄 */
 export function usageLine(u: { tokens: number; cost: number }): string {
-  const won = u.cost >= 0.01 ? ` (추정 비용 ${"$"}${u.cost.toFixed(2)})` : "";
-  return `이 대화에서 쓴 양: 토큰 ${tokens(u.tokens)}${won}`;
+  const tk = tokens(u.tokens);
+  return u.cost >= 0.01
+    ? t("이 대화에서 쓴 양: 토큰 {tokens} (추정 비용 {cost})", { tokens: tk, cost: `$${u.cost.toFixed(2)}` })
+    : t("이 대화에서 쓴 양: 토큰 {tokens}", { tokens: tk });
 }

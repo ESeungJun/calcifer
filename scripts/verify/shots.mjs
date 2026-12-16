@@ -62,7 +62,9 @@ let count = 0;
 try {
   for (const scene of scenes.filter((s) => !pick || s.name.includes(pick))) {
     for (const [w, h] of sizes) {
+      // 처음 켠 장면은 컴퓨터 언어를 따르므로 한국어로 고정한다(영어 장면은 prefs.lang 으로, 이슈 246)
       const page = await browser.newPage({
+        locale: "ko-KR",
         viewport: { width: w, height: h },
         deviceScaleFactor: 2,
         colorScheme: scene.prefs?.theme === "dark" ? "dark" : "light",

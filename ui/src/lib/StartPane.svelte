@@ -1,6 +1,7 @@
 <script lang="ts">
   // 새 대화 시작: 일할 폴더를 고르거나 새로 만든다(F1). 고르면 그 폴더의 대화가 열린다.
   import logo from "../assets/calcifer.svg";
+  import { t } from "../i18n/index.svelte";
   import { api, errText, type Readiness } from "../app";
   import { ui } from "./store.svelte";
   import Switch from "./Switch.svelte";
@@ -50,41 +51,41 @@
 
 <section class="start">
   <img class="logo" src={logo} alt="" />
-  <h1>어느 폴더에서 일할까요?</h1>
+  <h1>{t("어느 폴더에서 일할까요?")}</h1>
   {#if first}
-    <p>폴더를 고르면 AI 가 그 폴더 안에서만 읽고 써요.</p>
+    <p>{t("폴더를 고르면 AI 가 그 폴더 안에서만 읽고 써요.")}</p>
     <!-- 첫 실행 안내(이슈 172): 대화가 하나도 없을 때만. 설치·로그인 전이면 그것을 첫 단계로(이슈 124: 입력창 위 단추로 끝냄) -->
-    <ol class="steps" aria-label="처음 쓰는 방법">
-      {#if needLogin}<li><b>{readiness === "missing" ? "AI 프로그램 설치·로그인" : "AI 서비스 로그인"}</b><span>처음 한 번만 해요. 폴더를 고르면 입력창 위의 {readiness === "missing" ? "'설치하기'와 '로그인하기'" : "'로그인하기'"}로 끝낼 수 있어요.</span></li>{/if}
-      <li><b>폴더 고르기</b><span>일할 폴더를 고르거나 새로 만들어요.</span></li>
-      <li><b>하고 싶은 일 쓰기</b><span>질문도 되고, 파일을 만들거나 고쳐 달라고 해도 돼요.</span></li>
-      <li><b>{trust ? "결과 확인하기" : "바꿀 땐 계획 확인"}</b><span>{trust ? "마음에 안 들면 '변경 되돌리기'로 돌려요." : "'변경 시작'을 눌러야 바꿔요."}</span></li>
+    <ol class="steps" aria-label={t("처음 쓰는 방법")}>
+      {#if needLogin}<li><b>{readiness === "missing" ? t("AI 프로그램 설치·로그인") : t("AI 서비스 로그인")}</b><span>{readiness === "missing" ? t("처음 한 번만 해요. 폴더를 고르면 입력창 위의 '설치하기'와 '로그인하기'로 끝낼 수 있어요.") : t("처음 한 번만 해요. 폴더를 고르면 입력창 위의 '로그인하기'로 끝낼 수 있어요.")}</span></li>{/if}
+      <li><b>{t("폴더 고르기")}</b><span>{t("일할 폴더를 고르거나 새로 만들어요.")}</span></li>
+      <li><b>{t("하고 싶은 일 쓰기")}</b><span>{t("질문도 되고, 파일을 만들거나 고쳐 달라고 해도 돼요.")}</span></li>
+      <li><b>{trust ? t("결과 확인하기") : t("바꿀 땐 계획 확인")}</b><span>{trust ? t("마음에 안 들면 '변경 되돌리기'로 돌려요.") : t("'변경 시작'을 눌러야 바꿔요.")}</span></li>
     </ol>
   {:else}
-    <p>폴더를 고르면 AI 가 그 폴더 안에서만 읽고 써요. {trust ? "파일을 바꿔야 하면 바로 바꾸고, 끝난 뒤 되돌릴 수 있어요." : "파일을 바꾸기 전에는 계획을 먼저 보여 드려요."}</p>
+    <p>{t("폴더를 고르면 AI 가 그 폴더 안에서만 읽고 써요.")} {trust ? t("파일을 바꿔야 하면 바로 바꾸고, 끝난 뒤 되돌릴 수 있어요.") : t("파일을 바꾸기 전에는 계획을 먼저 보여 드려요.")}</p>
   {/if}
   <div class="acts">
-    <button class="btn primary" type="button" disabled={busy} onclick={choose}>폴더 고르기</button>
-    <button class="btn" type="button" disabled={busy} onclick={() => (naming = !naming)}>새 폴더 만들기</button>
+    <button class="btn primary" type="button" disabled={busy} onclick={choose}>{t("폴더 고르기")}</button>
+    <button class="btn" type="button" disabled={busy} onclick={() => (naming = !naming)}>{t("새 폴더 만들기")}</button>
   </div>
   <div class="secret">
-    <Switch label="기록 남기지 않기" checked={secret} onchange={(v) => (secret = v)} />
+    <Switch label={t("기록 남기지 않기")} checked={secret} onchange={(v) => (secret = v)} />
     <div>
-      <b>기록 남기지 않기</b>
-      <span>{secret ? "이 대화는 저장하지 않고 기억에도 쓰지 않아요. 탭을 닫거나 앱을 끄면 사라져요." : "켜면 이 대화를 저장하지 않아요."}</span>
+      <b>{t("기록 남기지 않기")}</b>
+      <span>{secret ? t("이 대화는 저장하지 않고 기억에도 쓰지 않아요. 탭을 닫거나 앱을 끄면 사라져요.") : t("켜면 이 대화를 저장하지 않아요.")}</span>
     </div>
   </div>
   {#if naming}
     <form class="name" onsubmit={(e) => { e.preventDefault(); make(); }}>
       <!-- svelte-ignore a11y_autofocus -->
-      <input bind:value={name} placeholder="폴더 이름 (예: 가게 홈페이지)" maxlength="40" autofocus aria-label="새 폴더 이름" />
-      <button class="btn primary" type="submit" disabled={busy || !name.trim()}>만들기</button>
-      <span class="hint">문서 폴더 안 Calcifer 폴더에 만들어요.</span>
+      <input bind:value={name} placeholder={t("폴더 이름 (예: 가게 홈페이지)")} maxlength="40" autofocus aria-label={t("새 폴더 이름")} />
+      <button class="btn primary" type="submit" disabled={busy || !name.trim()}>{t("만들기")}</button>
+      <span class="hint">{t("문서 폴더 안 Calcifer 폴더에 만들어요.")}</span>
     </form>
   {/if}
   {#if recent.length}
     <div class="recent">
-      <div class="lbl">최근 폴더</div>
+      <div class="lbl">{t("최근 폴더")}</div>
       {#each recent as [folder, fname] (folder)}
         <button class="row" type="button" title={folder} onclick={() => ui.startIn(folder, secret)}>
           <b>{fname}</b><span>{folder}</span>

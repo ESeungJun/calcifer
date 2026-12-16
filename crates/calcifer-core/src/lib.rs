@@ -13,6 +13,7 @@ pub mod extensions;
 pub mod files;
 pub mod folders;
 pub mod gitview;
+pub mod i18n;
 pub mod images;
 pub mod imports;
 pub mod install;

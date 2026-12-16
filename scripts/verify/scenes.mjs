@@ -663,6 +663,15 @@ export const scenes = [
     name: "설정-일반",
     prefs: { theme: "light", tabs: ["settings"] },
   },
+  // 설정 › 화면(이슈 246): 테마·언어
+  {
+    name: "설정-화면",
+    prefs: { theme: "light", tabs: ["settings"] },
+    act: async (page) => {
+      await page.getByRole("button", { name: /^(화면|Display)$/ }).first().click();
+      await page.waitForTimeout(200);
+    },
+  },
   {
     // 설정 › 일반을 맨 아래까지 내린 모습(알림 칸 #122, 창을 닫을 때 칸 #155)
     name: "설정-일반-아래",
@@ -780,6 +789,12 @@ export const scenes = [
     },
   })),
 ];
+
+// 영어 화면(이슈 246): 몇 장면을 English 로 한 번 더 찍는다. 대화 내용·파일 이름은 자료라 한국어 그대로다
+for (const name of ["설정-화면", "설정-일반", "시작-처음", "대화-표답", "목록-상태"]) {
+  const base = scenes.find((s) => s.name === name);
+  if (base) scenes.push({ ...base, name: `${name}-영어`, prefs: { ...base.prefs, lang: "en" } });
+}
 
 export function dataFor(scene) {
   return {

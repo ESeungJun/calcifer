@@ -20,6 +20,8 @@ jobs:
       - run: bash scripts/harness/check-map.sh
       - run: bash scripts/harness/check-security.sh
       - run: for t in scripts/harness/tests/*.test.sh; do bash "$t" || exit 1; done
+      # 앱 안 업데이트 목록(latest.json) 만들기(이슈 251)
+      - run: node --test scripts/release/latest-json.test.mjs
   rust:
     # 2.0(Rust + Tauri 2, #100): 엔진·화면 시험, 린트, 의존성 점검. 공개 저장소라 기본 러너만 쓴다.
     # 플랫폼과 상관없는 검사는 ubuntu 에서 돌린다. macOS arm64 러너는 자리가 없어 15분 기다리다 취소되는 일이 잦았다(이슈 217)

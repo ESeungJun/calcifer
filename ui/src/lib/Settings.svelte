@@ -807,10 +807,12 @@
           <span class="ibox"><Icon name="about" size={18} /></span>
           <div class="txt">
             <div class="name">Calcifer {ui.version}{#if !ui.update}<span class="pill ok"><Icon name="check" size={12} />최신</span>{/if}</div>
-            <div class="sub">{ui.update ? `새 버전 ${ui.update.version} 이 나왔어요.` : "새 버전은 하루에 한 번 확인해요."}</div>
+            <div class="sub">{ui.update ? (ui.canInstall ? `새 버전 ${ui.update.version} 이 나왔어요. 받아서 확인한 뒤 앱을 다시 켜요.` : `새 버전 ${ui.update.version} 이 나왔어요.`) : "새 버전은 하루에 한 번 확인해요."}</div>
           </div>
           {#if ui.update}
-            <button class="btn primary" type="button" onclick={() => ui.openUpdate()}><Icon name="download" />새 버전 받기</button>
+            <button class="btn primary" type="button" disabled={ui.installing !== null} onclick={() => ui.openUpdate()}>
+              <Icon name="download" />{ui.installing === null ? (ui.canInstall ? "업데이트하고 다시 켜기" : "새 버전 받기") : ui.installing < 0 ? "받는 중" : `받는 중 ${ui.installing}%`}
+            </button>
           {:else}
             <button class="btn" type="button" disabled={checking} onclick={checkUpdate}><Icon name="refresh" />{checking ? "확인하는 중" : "지금 확인"}</button>
           {/if}

@@ -487,6 +487,10 @@ export const api = {
   approveStart: () => invoke<{ url: string }>("approve_start"),
   approveStop: () => invoke<void>("approve_stop"),
   updateCheck: () => invoke<Update | null>("update_check"),
+  /** 앱 안 업데이트(이슈 251): 서명 공개 키가 있는 판에서만 true */
+  updateCanInstall: () => invoke<boolean>("update_can_install"),
+  /** 받아 서명을 확인하고 설치한 뒤 다시 켠다(끝나면 돌아오지 않음). 받는 동안 update-progress 이벤트 */
+  updateInstall: () => invoke<void>("update_install"),
 };
 
 /** 예전 이름(P0 시험·다른 곳에서 씀) */

@@ -227,7 +227,7 @@
       </button>
     </div>
     {#if ui.update}
-      <button class="update" type="button" onclick={() => ui.openUpdate()}>새 버전 {ui.update.version} 받기</button>
+      <button class="update" type="button" disabled={ui.installing !== null} onclick={() => ui.openUpdate()}>{ui.installing === null ? `새 버전 ${ui.update.version} ${ui.canInstall ? "업데이트" : "받기"}` : ui.installing < 0 ? "새 버전 받는 중" : `새 버전 받는 중 ${ui.installing}%`}</button>
     {/if}
   </div>
 {/if}

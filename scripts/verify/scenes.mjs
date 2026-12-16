@@ -36,6 +36,7 @@ export const defaults = {
   usage_get: { today: 0, week: 0, week_cost: 0, limits: [] },
   usage_refresh: [],
   update_check: null,
+  update_can_install: false,
   tree: [],
   git_summary: { state: "no_git", branch: null, upstream: null, ahead: 0, behind: 0, changed: [], commits: [], web: null },
   git_prs: { state: "no_remote", items: [], detail: null },
@@ -751,6 +752,20 @@ export const scenes = [
       await page.waitForTimeout(200);
     },
   },
+  // 앱 안 업데이트(이슈 251): 새 버전이 있을 때 설정 › 정보. 키가 없는 판은 '새 버전 받기'(릴리스 페이지), 있는 판은 '업데이트하고 다시 켜기'
+  ...[
+    ["설정-정보-새버전", false, "light"],
+    ["설정-정보-업데이트", true, "light"],
+    ["설정-정보-업데이트-다크", true, "dark"],
+  ].map(([name, can, theme]) => ({
+    name,
+    prefs: { theme, tabs: ["settings"] },
+    mocks: { update_check: { version: "2.1.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v2.1.0" }, update_can_install: can },
+    act: async (page) => {
+      await page.getByRole("button", { name: "정보", exact: true }).click();
+      await page.waitForTimeout(300);
+    },
+  })),
   // 대화 내용 검색(#120 P1-7): '가격' 은 첫 대화 제목에, 셋째 대화 답 안에 있다
   ...["light", "dark"].map((theme) => ({
     name: theme === "dark" ? "목록-검색-다크" : "목록-검색",

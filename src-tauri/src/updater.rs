@@ -1,0 +1,164 @@
+//! 앱 안 업데이트(이슈 251): 새 버전을 받아 서명을 확인하고 설치한 뒤 다시 켠다.
+//!
+//! - 받은 파일은 `updater.pub`(minisign 공개 키)로 서명을 확인한 뒤에만 설치한다. 확인은 tauri-plugin-updater 가 한다.
+//! - 서명에 적힌 버전이 알려 준 버전과 같아야 한다(`requireSignedVersion`, tauri.conf.json). 목록(latest.json)은
+//!   서명되지 않아서, 옛 버전 파일에 새 버전 번호를 붙여 내려가게 하는 길을 막는다.
+//! - 공개 키가 비어 있으면(저장소 주인이 아직 키를 만들지 않음) 이 기능은 꺼져 있고, 화면은 예전처럼 릴리스 페이지를 연다.
+//! - 다시 켜면 하던 일이 멈추므로, 일하는 중인 대화가 있으면 하지 않는다.
+//! - 화면(JS)은 플러그인 명령을 직접 부르지 못한다(권한 목록에 넣지 않음). 이 파일의 명령만 쓴다.
+use crate::commands::Core;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_updater::{Error, UpdaterExt};
+
+/// 업데이트 서명 공개 키(`pnpm tauri signer generate` 의 .pub 내용). 비었으면 앱 안 업데이트를 끈다.
+const PUBKEY: &str = include_str!("../updater.pub");
+
+pub fn pubkey() -> Option<&'static str> {
+    let k = PUBKEY.trim();
+    (!k.is_empty()).then_some(k)
+}
+
+/// 플러그인. 공개 키가 있을 때만 넣는다(없으면 설정의 빈 키로 남아 무엇도 설치하지 못한다).
+pub fn plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R, tauri_plugin_updater::Config> {
+    let b = tauri_plugin_updater::Builder::new();
+    match pubkey() {
+        Some(k) => b.pubkey(k),
+        None => b,
+    }
+    .build()
+}
+
+/// 받는 중 알림(update-progress)
+#[derive(Clone, Serialize)]
+struct Progress {
+    got: u64,
+    total: Option<u64>,
+}
+
+/// 오류를 화면 글로. 서명·버전 문제는 설치하지 않았다고 분명히 알린다.
+fn plain(e: &Error) -> String {
+    match e {
+        Error::Minisign(_) | Error::Base64(_) | Error::SignatureUtf8(_) => {
+            "받은 파일의 서명이 맞지 않아 설치하지 않았어요. 릴리스 페이지에서 직접 받아 주세요."
+                .into()
+        }
+        Error::SignedVersionMismatch { .. } | Error::MissingSignedVersion => {
+            "받은 파일이 알려 준 버전과 달라 설치하지 않았어요. 릴리스 페이지에서 직접 받아 주세요."
+                .into()
+        }
+        Error::Reqwest(_) | Error::Network(_) => {
+            "새 버전을 받지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.".into()
+        }
+        Error::ReleaseNotFound | Error::TargetNotFound(_) | Error::TargetsNotFound(_) => {
+            "이 컴퓨터에 맞는 업데이트 파일이 아직 없어요. 릴리스 페이지에서 직접 받아 주세요."
+                .into()
+        }
+        other => format!("업데이트하지 못했어요: {other}"),
+    }
+}
+
+/// 앱 안에서 업데이트할 수 있는지(공개 키가 있는지). 아니면 화면은 릴리스 페이지를 연다.
+#[tauri::command]
+pub fn update_can_install() -> bool {
+    pubkey().is_some()
+}
+
+/// 새 버전을 받아 서명을 확인하고 설치한 뒤 다시 켠다.
+#[tauri::command]
+pub async fn update_install(app: AppHandle) -> Result<(), String> {
+    pubkey().ok_or("이 버전은 앱 안 업데이트를 쓰지 않아요. 릴리스 페이지에서 받아 주세요.")?;
+    let busy = app.state::<Core>().running();
+    if busy > 0 {
+        return Err(format!(
+            "{busy}개 대화가 일하는 중이에요. 다시 켜면 하던 일이 멈춰서, 끝난 뒤 업데이트해 주세요."
+        ));
+    }
+    let up = app.updater().map_err(|e| plain(&e))?;
+    let Some(u) = up.check().await.map_err(|e| plain(&e))? else {
+        return Err("지금 쓰는 버전이 가장 새 버전이에요.".into());
+    };
+    let mut got = 0u64;
+    let tell = app.clone();
+    u.download_and_install(
+        move |n, total| {
+            got += n as u64;
+            let _ = tell.emit("update-progress", Progress { got, total });
+        },
+        || {},
+    )
+    .await
+    .map_err(|e| plain(&e))?;
+    app.restart()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEST_PUB: &str = include_str!("../tests-data/updater/test.pub");
+    const FIXTURE: &[u8] = include_bytes!("../tests-data/updater/fixture.bin");
+    /// 시험용 일회 키로 fixture.bin 을 `--app-version 99.0.0` 으로 서명한 것(개인 키는 버렸다)
+    const SIG: &str = include_str!("../tests-data/updater/fixture.bin.sig");
+
+    fn update(version: &str) -> tauri_plugin_updater::Update {
+        let mut ctx = tauri::test::mock_context(tauri::test::noop_assets());
+        // 실제 설정(tauri.conf.json 의 plugins.updater)에 시험용 공개 키만 바꿔 넣는다
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let mut updater = conf["plugins"]["updater"].clone();
+        assert_eq!(
+            updater["requireSignedVersion"], true,
+            "버전 묶기를 꺼 두면 안 돼요"
+        );
+        updater["pubkey"] = TEST_PUB.trim().into();
+        ctx.config_mut().plugins.0.insert("updater".into(), updater);
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(ctx)
+            .unwrap();
+        let up = app.updater().unwrap();
+        let mut platforms = serde_json::Map::new();
+        for t in [
+            "darwin-aarch64",
+            "darwin-x86_64",
+            "windows-x86_64",
+            "linux-x86_64",
+        ] {
+            platforms.insert(
+                t.into(),
+                serde_json::json!({ "signature": SIG.trim(), "url": "https://github.com/ESeungJun/calcifer/releases/download/v99.0.0/x" }),
+            );
+        }
+        up.restore_update(serde_json::json!({ "version": version, "platforms": platforms }))
+            .unwrap()
+            .expect("시험 버전이 지금 버전보다 새것이어야 해요")
+    }
+
+    #[test]
+    fn signed_file_passes() {
+        update("99.0.0").verify(FIXTURE).unwrap();
+    }
+
+    /// 서명이 틀린 파일은 설치하지 않는다(완료 기준 "서명 틀림")
+    #[test]
+    fn wrong_signature_is_refused() {
+        let mut other = FIXTURE.to_vec();
+        other.push(b'!');
+        let e = update("99.0.0").verify(&other).unwrap_err();
+        assert!(plain(&e).contains("서명이 맞지 않아"), "{e}");
+    }
+
+    /// 옛 버전 파일에 새 버전 번호를 붙여도 설치하지 않는다
+    #[test]
+    fn version_must_match_the_signature() {
+        let e = update("99.0.1").verify(FIXTURE).unwrap_err();
+        assert!(plain(&e).contains("버전과 달라"), "{e}");
+    }
+
+    #[test]
+    fn off_without_a_public_key() {
+        // 저장소의 updater.pub 가 비어 있으면 꺼져 있다(키는 저장소 주인이 넣는다)
+        assert_eq!(update_can_install(), !PUBKEY.trim().is_empty());
+    }
+}

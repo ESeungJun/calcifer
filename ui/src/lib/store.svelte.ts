@@ -50,6 +50,10 @@ class Ui {
   settingsPage = $state("general");
   /** 새 버전(있으면) */
   update = $state<{ version: string; url: string } | null>(null);
+  /** 앱 안 업데이트를 쓸 수 있는 판인지(이슈 251). 아니면 릴리스 페이지를 연다 */
+  canInstall = $state(false);
+  /** 받는 중이면 받은 비율(0~100, 전체 크기를 모르면 -1). 아니면 null */
+  installing = $state<number | null>(null);
   /** 결과 공유 창을 띄운 대화(목록 ⋯ 메뉴, 변경 요약 카드에서 연다) */
   sharing = $state<string | null>(null);
   /** 같은 와이파이로 보여 주기 창을 연 대화(이슈 142) */
@@ -142,6 +146,10 @@ class Ui {
       });
       await listen<{ id: string; text: string }>("page-pick", (e) => this.onPick(e.payload));
       await listen("quick-input", () => this.quick());
+      await listen<{ got: number; total: number | null }>("update-progress", (e) => {
+        const { got, total } = e.payload;
+        this.installing = total ? Math.min(100, Math.floor((got / total) * 100)) : -1;
+      });
     } catch {
       // 시험(mockIPC)에서는 이벤트가 없다
     }
@@ -153,6 +161,7 @@ class Ui {
     }, 30_000);
     setTimeout(() => this.autoUsage(), 5_000);
     api.updateCheck().then((u) => (this.update = u ?? null)).catch(() => {});
+    api.updateCanInstall().then((v) => (this.canInstall = !!v)).catch(() => {});
   }
 
   onEvent(e: RunEvent) {
@@ -371,8 +380,22 @@ class Ui {
     else if (!this.active) this.openStart();
   }
 
-  openUpdate() {
-    if (this.update) api.openUrl(this.update.url).catch((e) => this.say(errText(e), true));
+  /** 새 버전 받기: 앱 안 업데이트를 쓸 수 있으면 받아 설치하고 다시 켠다(이슈 251), 아니면 릴리스 페이지를 연다 */
+  async openUpdate() {
+    if (!this.update) return;
+    if (!this.canInstall) {
+      api.openUrl(this.update.url).catch((e) => this.say(errText(e), true));
+      return;
+    }
+    if (this.installing !== null) return;
+    this.installing = 0;
+    try {
+      await api.updateInstall();
+    } catch (e) {
+      this.say(errText(e), true);
+    } finally {
+      this.installing = null;
+    }
   }
 
   /** 한도가 풀리면 다시 보내기로 한 대화(대화 → 보낼 시각, 유닉스 초). Calcifer 가 켜져 있는 동안만 기다린다(#120 P1-5) */

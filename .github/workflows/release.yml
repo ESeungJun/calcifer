@@ -55,6 +55,7 @@ jobs:
       - run: cargo test --workspace --locked
       - run: |
           for s in scripts/harness/check-*.sh; do bash "$s" || exit 1; done
+      - run: node --test scripts/release/latest-json.test.mjs
 
   mac:
     needs: test
@@ -112,10 +113,30 @@ jobs:
           export SIGN_IDENTITY=$(security find-identity -v -p codesigning "$keychain" | grep -o '"Developer ID Application[^"]*"' | head -1 | tr -d '"')
           [ -n "$SIGN_IDENTITY" ] || { echo "Developer ID Application 인증서를 찾지 못했어요"; exit 1; }
           bash scripts/release/mac.sh sign
+      # 앱 안 업데이트(이슈 251): 서명·공증한 앱을 묶어 업데이트 키로 서명한다. 키는 이 단계에만 넘긴다
+      - name: 앱 안 업데이트 파일 서명
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          ARCH_NAME: ${{ matrix.arch }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::notice::업데이트 서명 키가 없어 앱 안 업데이트 파일을 만들지 않아요(docs/배포.md)"; exit 0
+          fi
+          [ -s src-tauri/updater.pub ] || { echo "src-tauri/updater.pub 에 업데이트 공개 키를 넣어 주세요(docs/배포.md)"; exit 1; }
+          version=$(node -p 'require("./package.json").version')
+          out="dist/Calcifer-mac-$ARCH_NAME.app.tar.gz"
+          # 확장 속성(._ 파일)을 넣지 않는다
+          COPYFILE_DISABLE=1 tar -czf "$out" -C dist Calcifer.app
+          pnpm tauri signer sign --app-version "$version" "$out" >/dev/null
+          test -s "$out.sig"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mac-${{ matrix.arch }}
-          path: dist/*.dmg
+          path: |
+            dist/*.dmg
+            dist/*.app.tar.gz
+            dist/*.app.tar.gz.sig
           if-no-files-found: error
           retention-days: 1
 
@@ -141,10 +162,27 @@ jobs:
           mkdir -p dist
           cp target/release/bundle/nsis/*-setup.exe dist/Calcifer-setup.exe
           cd dist && 7z a -tzip "Calcifer-windows.zip" Calcifer-setup.exe >/dev/null && rm Calcifer-setup.exe
+      - name: 앱 안 업데이트 파일 서명
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::notice::업데이트 서명 키가 없어 앱 안 업데이트 파일을 만들지 않아요(docs/배포.md)"; exit 0
+          fi
+          [ -s src-tauri/updater.pub ] || { echo "src-tauri/updater.pub 에 업데이트 공개 키를 넣어 주세요(docs/배포.md)"; exit 1; }
+          version=$(node -p 'require("./package.json").version')
+          cp target/release/bundle/nsis/*-setup.exe dist/Calcifer-windows-update.exe
+          pnpm tauri signer sign --app-version "$version" dist/Calcifer-windows-update.exe >/dev/null
+          test -s dist/Calcifer-windows-update.exe.sig
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/Calcifer-windows-update.exe
+            dist/Calcifer-windows-update.exe.sig
           if-no-files-found: error
           retention-days: 1
 
@@ -156,10 +194,22 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
           merge-multiple: true
+      - name: 앱 안 업데이트 목록(latest.json, 이슈 251)
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          if ls dist/*.sig >/dev/null 2>&1; then
+            node scripts/release/latest-json.mjs "$VERSION" dist > dist/latest.json && cat dist/latest.json
+          else
+            echo "::notice::서명된 업데이트 파일이 없어 latest.json 을 만들지 않아요"
+          fi
       - name: 체크섬
         run: cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
       - name: 릴리스 초안 v${{ needs.test.outputs.version }}
@@ -181,6 +231,8 @@ jobs:
 
           Mac 은 dmg 를 열어 Calcifer 를 응용 프로그램 폴더로 끌어다 놓으면 돼요(공증된 앱).
           Windows 는 아직 서명 전이라 SmartScreen 이 막으면 **추가 정보 → 실행**을 눌러 주세요.
+
+          `*.app.tar.gz`·`Calcifer-windows-update.exe`·`latest.json` 은 앱 안 업데이트가 쓰는 파일이에요. 직접 받지 않아도 돼요.
 
           Calcifer 를 쓰려면 Claude Code 또는 Codex CLI 를 먼저 설치하고 로그인해 주세요.
           1.x 에서 쓰던 대화 기록은 그대로 이어서 열려요.

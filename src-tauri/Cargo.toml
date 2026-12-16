@@ -28,6 +28,12 @@ tauri-plugin-deep-link = "2"
 serde = { version = "1", features = ["derive"] }
 tauri-plugin-notification = "2"
 tauri-plugin-global-shortcut = "2"
+# 앱 안 업데이트(이슈 251): 받은 파일의 서명(minisign)을 공개 키로 확인한 뒤에만 설치한다
+tauri-plugin-updater = "2"
+
+[dev-dependencies]
+# 업데이트 시험(이슈 251): 창 없이 앱 상태를 만든다
+tauri = { version = "2", features = ["tray-icon", "test"] }
 
 [lints]
 workspace = true

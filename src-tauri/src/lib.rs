@@ -21,6 +21,7 @@ mod schedules;
 mod settings;
 mod setup;
 mod teampack;
+mod updater;
 mod workspaces;
 
 use std::sync::Arc;
@@ -127,6 +128,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(updater::plugin())
         .plugin(hotkey::plugin())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Focused(true) = event {
@@ -366,6 +368,8 @@ pub fn run() {
             settings::folder_guide_preview,
             settings::share_zip,
             settings::update_check,
+            updater::update_can_install,
+            updater::update_install,
             preview::page_preview,
             runs::run_panel,
             runs::run_save,

@@ -151,6 +151,12 @@ export type Pr = {
   head_oid: string;
 };
 export type Prs = { state: "ok" | "no_gh" | "logged_out" | "no_remote" | "unsafe" | "timeout" | "error"; items: Pr[]; detail: string | null };
+/** 진행 상황 칸(이슈 112) */
+export type ProgressState = "todo" | "doing" | "done";
+export type ProgressItem = { id: string; text: string; state: ProgressState; created: number };
+export type ProgressView = { items: ProgressItem[]; suggestions: string[] };
+export type Issue = { number: number; title: string; url: string; labels: string[]; updated_at: string };
+export type Issues = { state: Prs["state"]; items: Issue[]; detail: string | null };
 export type Changes = { added: string[]; modified: string[]; removed: string[] };
 /** 바뀐 내용 전후 비교(이슈 206, Rust snapshot::FileDiff). 줄 번호는 1부터 */
 export type DiffLine = { op: "same" | "del" | "add"; old: number | null; new: number | null; text: string };
@@ -316,6 +322,13 @@ export const api = {
   gitSummary: (id: string) => invoke<GitSummary>("git_summary", { id }),
   gitCommitFiles: (id: string, hash: string) => invoke<GitChange[]>("git_commit_files", { id, hash }),
   gitPrs: (id: string) => invoke<Prs>("git_prs", { id }),
+  /** 진행 상황 칸(이슈 112): 폴더별 할 일과 마지막 답의 제안, GitHub 열린 이슈(읽기만) */
+  progressGet: (id: string) => invoke<ProgressView>("progress_get", { id }),
+  progressAdd: (id: string, text: string) => invoke<ProgressView>("progress_add", { id, text }),
+  progressMove: (id: string, item: string, state: ProgressState) => invoke<ProgressView>("progress_move", { id, item, state }),
+  progressRemove: (id: string, item: string) => invoke<ProgressView>("progress_remove", { id, item }),
+  progressClearDone: (id: string) => invoke<ProgressView>("progress_clear_done", { id }),
+  gitIssues: (id: string) => invoke<Issues>("git_issues", { id }),
   // 저장 기록 쓰기(이슈 153). 돌려주는 글은 끝난 뒤 알림으로 보인다
   gitStart: (id: string) => invoke<string>("git_start", { id }),
   gitRecord: (id: string, message: string) => invoke<string>("git_record", { id, message }),

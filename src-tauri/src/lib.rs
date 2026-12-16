@@ -6,6 +6,7 @@ mod keep;
 mod notify;
 mod pdf;
 mod preview;
+mod progress;
 mod runs;
 /// 화면 밖 캡처용 장면 자료(examples/scene_dump.rs 가 씀)
 pub mod scene;
@@ -243,6 +244,12 @@ pub fn run() {
             commands::git_summary,
             commands::git_commit_files,
             commands::git_prs,
+            progress::progress_get,
+            progress::progress_add,
+            progress::progress_move,
+            progress::progress_remove,
+            progress::progress_clear_done,
+            progress::git_issues,
             commands::git_start,
             commands::git_record,
             commands::git_restore_preview,

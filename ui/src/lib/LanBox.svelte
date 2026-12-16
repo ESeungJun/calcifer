@@ -52,7 +52,7 @@
   }
 </script>
 
-<!-- 켜기·끄기를 누르면 그 단추가 사라져 포커스가 창 밖으로 나간다. Esc 는 창 어디서든 받는다(#269) -->
+<!-- 켜기·끄기를 누르면 그 단추가 사라져 포커스가 창 밖으로 나간다. Esc 는 창 어디서든 받는다(이슈 269) -->
 <svelte:window onkeydown={(e) => e.key === "Escape" && !e.defaultPrevented && onclose()} />
 
 <div class="veil" role="presentation" onclick={onclose}>

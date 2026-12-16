@@ -280,12 +280,15 @@ async fn image_guide_reaches_plan_and_write_stages() {
     );
     assert!(calcifer.confirm(&id, true, false, false));
     assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
-    for file in ["계획지시.txt", "받은지시.txt"] {
-        let got = std::fs::read_to_string(folder.join(file)).unwrap_or_default();
-        assert!(
-            got.contains("[그림]") && got.contains("SVG") && got.contains("images/"),
-            "{file} 에 그림 안내가 없어요"
-        );
+    // 계획(승인 전)은 만들 그림을 적게만 하고 그리지 않는다. 쓰는 단계에서 SVG 로 그리게 한다
+    let plan = std::fs::read_to_string(folder.join("계획지시.txt")).unwrap_or_default();
+    assert!(plan.contains("[그림]") && plan.contains("images/") && plan.contains("그리지 마세요"));
+    let write = std::fs::read_to_string(folder.join("받은지시.txt")).unwrap_or_default();
+    assert!(
+        write.contains("[그림]") && write.contains("SVG") && write.contains("images/"),
+        "쓰는 단계에 그림 안내가 없어요"
+    );
+    for got in [&plan, &write] {
         assert!(
             !got.contains("image_gen"),
             "Claude Code 에 Codex 도구를 말하지 않아요"

@@ -1148,7 +1148,7 @@ impl Calcifer {
                 engine::DELETE_GUIDE,
                 engine::RUN_GUIDE,
                 Self::make_guide(true),
-                engine::image_guide(ask.service)
+                engine::image_guide(ask.service, true)
             )
         };
         let prompt = format!(
@@ -1562,7 +1562,7 @@ impl Calcifer {
                 format!(
                     "\n{}\n{}",
                     Self::make_guide(false),
-                    engine::image_guide(ask.service)
+                    engine::image_guide(ask.service, false)
                 )
             } else {
                 String::new()
@@ -1574,6 +1574,7 @@ impl Calcifer {
                 run_rule(allowed, ask.service)
             );
             // 중지해도 보안 검토는 이미 바뀐 파일을 보도록 따로 돈다(1.x 와 같음)
+            let mut thread = None;
             let result = if *role == Role::Check && stop.is_stopped() {
                 Err(engine::STOPPED.to_string())
             } else {
@@ -1581,6 +1582,7 @@ impl Calcifer {
                     .await
                     .map(|r| {
                         blocked.extend(r.blocked);
+                        thread = r.thread;
                         r.text
                     })
             };
@@ -1603,6 +1605,16 @@ impl Calcifer {
                 };
                 if let Some(n) = made_note(&made) {
                     self.push(&ask.id, Message::new(NOTE, n));
+                }
+                // Codex 가 내장 그림 도구로 만든 그림을 이 폴더 images/ 로 옮긴다(이슈 249). AI 에게 복사 명령을 맡기지 않는다
+                if !stop.is_stopped()
+                    && let Some(t) = &thread
+                    && let Some(home) = std::env::home_dir()
+                {
+                    let taken = crate::images::take_codex(&engine::codex_home(&home), t, folder);
+                    if let Some(n) = crate::images::note(&taken) {
+                        self.push(&ask.id, Message::new(NOTE, n));
+                    }
                 }
             }
             let cut = text

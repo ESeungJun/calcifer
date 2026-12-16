@@ -1,6 +1,6 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
 import { listen } from "@tauri-apps/api/event";
-import { api, errText, type Limits, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
+import { api, errText, type Limits, type Policy, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
 
 export const SETTINGS = "settings";
 export const START = "start";
@@ -32,6 +32,8 @@ class Ui {
   prefs = $state<Prefs>({});
   version = $state("");
   services = $state<ServiceInfo[]>([]);
+  /** 관리자 정책(이슈 232). 없으면 null */
+  policy = $state<Policy | null>(null);
   efforts = $state<string[]>(["자동", "빠르게", "균형", "깊게"]);
   toast = $state<{ text: string; error: boolean } | null>(null);
   /** 대화마다 바뀐 횟수. Chat 이 보고 다시 읽는다 */
@@ -107,6 +109,7 @@ class Ui {
   async init() {
     api.appInfo().then((i) => (this.version = i?.version ?? "")).catch(() => {});
     api.services().then((s) => (this.services = s ?? [])).catch(() => {});
+    api.policy().then((p) => (this.policy = p?.active ? p : null)).catch(() => {});
     api.efforts().then((e) => e?.length && (this.efforts = e)).catch(() => {});
     try {
       this.prefs = (await api.prefs()) ?? {};

@@ -295,6 +295,13 @@
       <p>{LEAD[ui.settingsPage] ?? ""}</p>
     </header>
 
+    {#if ui.policy && (ui.settingsPage === "general" || ui.settingsPage === "links")}
+      <div class="notice" role="note">
+        <b>관리자 정책이 적용돼 있어요.</b>
+        {#if ui.policy.message}{ui.policy.message}{:else}회사·학교 관리자가 일부 설정을 잠갔어요.{/if}
+        잠긴 설정은 바꿀 수 없어요.
+      </div>
+    {/if}
     {#if ui.settingsPage === "general"}
       <div class="sec">
         <div class="st"><h3>AI 서비스</h3><p>Calcifer 는 이 컴퓨터에 설치한 AI 프로그램으로 일해요.</p></div>
@@ -401,7 +408,7 @@
             <div class="name">스킬·에이전트 쓰기</div>
             <div class="sub">컴퓨터와 이 폴더에 깔린 스킬·에이전트를 AI 가 골라 써요.</div>
           </div>
-          <Switch label="스킬·에이전트 쓰기" checked={ui.prefs.extensions ?? true} onchange={(v) => ui.setPref("extensions", v)} />
+          <Switch label="스킬·에이전트 쓰기" checked={ui.prefs.extensions ?? true} disabled={ui.policy?.extensions != null} onchange={(v) => ui.setPref("extensions", v)} />
         </div>
       </div>
 
@@ -442,7 +449,7 @@
             <div class="name">질문에 답할 때 웹에서 찾아보기</div>
             <div class="sub">최신 정보가 필요하면 AI 가 웹을 검색하고 답 끝에 출처 링크를 달아요. 검색어는 검색 서비스로 보내지고 작업 내역에 보여요. 파일을 바꾸는 단계에서는 찾지 않아요.</div>
           </div>
-          <Switch label="질문에 답할 때 웹에서 찾아보기" checked={ui.prefs.web ?? true} onchange={(v) => ui.setPref("web", v)} />
+          <Switch label="질문에 답할 때 웹에서 찾아보기" checked={ui.prefs.web ?? true} disabled={ui.policy?.web != null} onchange={(v) => ui.setPref("web", v)} />
         </div>
       </div>
 
@@ -569,6 +576,9 @@
       {/if}
 
     {:else if ui.settingsPage === "links"}
+      {#if ui.policy?.connections === false}
+        <div class="notice">관리자 정책으로 도구 연결을 쓸 수 없어요. 더해 둔 연결도 AI 에게 넘기지 않아요.</div>
+      {/if}
       <div class="sec"><div class="st"><h3>자주 쓰는 연결</h3><p>눌러서 더한 뒤 토큰만 넣으면 돼요. 읽기 도구는 그냥 쓰고, 바꾸는 도구는 확인한 뒤에만 써요.</p></div></div>
       <div class="cards">
         {#each LINK_CARDS as c (c.name)}
@@ -577,7 +587,7 @@
             <div class="name">{c.title}</div>
             <p>{c.what}</p>
             <p class="sub">열쇠: {c.key}</p>
-            <button class="btn" type="button" disabled={have} onclick={() => addCard(c)}>{have ? "더해 둠" : "더하기"}</button>
+            <button class="btn" type="button" disabled={have || ui.policy?.connections === false} onclick={() => addCard(c)}>{have ? "더해 둠" : "더하기"}</button>
           </div>
         {/each}
       </div>

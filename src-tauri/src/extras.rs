@@ -45,7 +45,12 @@ pub fn keep_files(core: &Core, files: &[String]) -> Result<Kept, String> {
 /// 켜진 도구 연결을 단계에 넘길 꼴로(읽기 단계·쓰기 단계).
 fn links(core: &Core, service: calcifer_core::engine::ServiceId) -> (LinkSet, LinkSet) {
     let book = Links::open(core.base.join("connections.json"));
-    let items: Vec<connections::Connection> = book.items.clone();
+    // 관리자 정책이 도구 연결을 막으면 아무 연결도 넘기지 않는다(이슈 232)
+    let items: Vec<connections::Connection> = if calcifer_core::policy::current().links_ok() {
+        book.items.clone()
+    } else {
+        vec![]
+    };
     let paths: Vec<PathBuf> = connections::commands(&items)
         .iter()
         .filter_map(|c| mcpprobe::find_program(c))

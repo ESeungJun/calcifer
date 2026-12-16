@@ -1849,3 +1849,22 @@ test("쓰던 도구의 대화 가져오기: 이 폴더에서 찾은 대화를 �
   await waitFor(() => expect(ui.importing).toBeNull());
   ui.tabs = [];
 });
+
+test("관리자 정책: 안내를 보여 주고, 잠긴 웹 검색 스위치와 연결 카드는 누를 수 없다(이슈 232)", async () => {
+  mockIPC(() => undefined);
+  ui.policy = { services: ["Claude Code"], web: false, extensions: null, connections: false, message: "회사 보안 정책이에요.", active: true, broken: false };
+  ui.settingsPage = "general";
+  const { unmount } = render(Settings);
+  expect(await screen.findByText("관리자 정책이 적용돼 있어요.")).toBeTruthy();
+  expect(screen.getByText(/회사 보안 정책이에요/)).toBeTruthy();
+  expect((screen.getByRole("switch", { name: "질문에 답할 때 웹에서 찾아보기" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("switch", { name: "스킬·에이전트 쓰기" }) as HTMLButtonElement).disabled).toBe(false);
+  unmount();
+  ui.settingsPage = "links";
+  render(Settings);
+  expect(await screen.findByText(/관리자 정책으로 도구 연결을 쓸 수 없어요/)).toBeTruthy();
+  const github = (screen.getByText("GitHub").closest(".lcard")) as HTMLElement;
+  expect((within(github).getByRole("button", { name: "더하기" }) as HTMLButtonElement).disabled).toBe(true);
+  ui.policy = null;
+  ui.settingsPage = "general";
+});

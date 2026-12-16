@@ -215,6 +215,11 @@ export type Tool = { name: string; description: string; read_only: boolean };
 export type Slot = { place: string; key: string; label: string; path: boolean };
 /** 도구 쓰기 방식(이슈 146): 그냥 쓰기 · 확인한 뒤에만 · 막기 */
 export type ToolMode = "auto" | "ask" | "block";
+/** 관리자 정책(이슈 232, Rust policy::Policy) */
+export type Policy = {
+  services: ServiceId[]; web: boolean | null; extensions: boolean | null; connections: boolean | null;
+  message: string; active: boolean; broken: boolean;
+};
 export type LinkView = {
   name: string; kind: string; summary: string; enabled: boolean; source: string; transport: string;
   tools: Tool[]; read_tools: string[];
@@ -417,6 +422,8 @@ export const api = {
   /** 브라우저 로그인(이슈 234): AI 도구가 로그인 창을 열고, 끝나면 돌아온다 */
   linkLogin: (name: string, service: ServiceId) => invoke<void>("link_login", { name, service }),
   linkLoginCancel: () => invoke<void>("link_login_cancel"),
+  /** 관리자 정책(이슈 232) */
+  policy: () => invoke<Policy>("policy_get"),
   extList: (folder: string | null) => invoke<{ items: ExtItem[]; unread: string[] }>("ext_list", { folder }),
   extToggle: (folder: string | null, path: string) => invoke<void>("ext_toggle", { folder, path }),
   extTrash: (folder: string | null, path: string) => invoke<void>("ext_trash", { folder, path }),

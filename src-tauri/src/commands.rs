@@ -450,6 +450,10 @@ pub(crate) async fn send_with(
     if text.is_empty() {
         return Err("보낼 글을 적어 주세요.".into());
     }
+    let policy = calcifer_core::policy::current();
+    if !policy.allows(input.service) {
+        return Err("관리자 정책으로 이 AI 는 쓸 수 없어요. 다른 AI 를 골라 주세요.".into());
+    }
     // 조사는 요청 글 앞에 표시를 붙여 말풍선과 다시 보내기에도 남게 한다(이슈 128)
     let text = if input.research && !text.starts_with(engine::RESEARCH_PREFIX) {
         format!("{}{text}", engine::RESEARCH_PREFIX)
@@ -470,7 +474,13 @@ pub(crate) async fn send_with(
         let on = |k: &str| p.data.get(k).and_then(Value::as_bool).unwrap_or(true);
         let trust = p.data.get("confirm").and_then(Value::as_str) == Some("trust");
         let tone = engine::tone_guide(p.data.get("tone").and_then(Value::as_str).unwrap_or(""));
-        (on("extensions"), on("web") || research, trust, tone)
+        // 관리자 정책이 잠근 칸은 그 값으로(이슈 232). 웹을 잠그면 조사도 웹을 쓰지 않는다
+        (
+            policy.locked("extensions").unwrap_or(on("extensions")),
+            policy.locked("web").unwrap_or(on("web") || research),
+            trust,
+            tone,
+        )
     };
     let kept = crate::extras::keep_files(core, &input.files)?;
     let ask = Ask {
@@ -659,8 +669,10 @@ pub struct ServiceInfo {
 
 #[tauri::command]
 pub fn services() -> Vec<ServiceInfo> {
+    let policy = calcifer_core::policy::current();
     engine::SERVICES
         .iter()
+        .filter(|s| policy.allows(s.id))
         .map(|s| ServiceInfo {
             id: s.id,
             name: s.name,
@@ -732,7 +744,19 @@ pub fn prefs(core: State<Core>) -> Value {
             out[k] = v.clone();
         }
     }
+    let policy = calcifer_core::policy::current();
+    for k in PREF_KEYS {
+        if let Some(v) = policy.locked(k) {
+            out[k] = json!(v);
+        }
+    }
     out
+}
+
+/// 관리자 정책(이슈 232): 화면이 잠긴 칸과 안내를 보여 준다
+#[tauri::command]
+pub fn policy_get() -> &'static calcifer_core::policy::Policy {
+    calcifer_core::policy::current()
 }
 
 /// 화면 설정 한 칸 쓰기. 정해진 칸만 받는다.
@@ -746,6 +770,9 @@ pub fn set_pref(
     let ok = PREF_KEYS.contains(&key.as_str()) && pref_ok(&key, &value);
     if !ok {
         return Err("저장할 수 없는 설정이에요.".into());
+    }
+    if calcifer_core::policy::current().locked(&key).is_some() {
+        return Err("관리자 정책으로 잠긴 설정이에요.".into());
     }
     // 단축키는 먼저 걸어 보고, 못 걸면 켬으로 저장하지 않는다(이슈 160)
     if key == "quick_key" {

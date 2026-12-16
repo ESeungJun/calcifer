@@ -264,6 +264,7 @@ pub fn run() {
             commands::services,
             commands::efforts,
             commands::prefs,
+            commands::policy_get,
             commands::set_pref,
             commands::tree,
             commands::git_summary,

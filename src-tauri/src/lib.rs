@@ -3,6 +3,7 @@
 mod commands;
 mod deeplink;
 mod extras;
+mod hotkey;
 mod keep;
 mod notify;
 mod pdf;
@@ -121,6 +122,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(hotkey::plugin())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Focused(true) = event {
                 notify::on_focus(window.app_handle());
@@ -179,6 +181,7 @@ pub fn run() {
                 let h = app.handle().clone();
                 app.deep_link().on_open_url(move |e| deeplink::handle(&h, &urls(e.urls())));
             }
+            hotkey::start(app.handle(), &app.state::<commands::Core>());
             // Tauri 가 개발 주소를 앱 안 주소로 보는 기준(cfg(dev))과 맞춘다(보안 리뷰)
             let dev = tauri::is_dev();
             let nav = app.handle().clone();

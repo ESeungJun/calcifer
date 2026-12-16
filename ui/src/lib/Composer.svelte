@@ -75,6 +75,14 @@
     }
   });
 
+  // 어디서나 부르는 단축키(이슈 160): 보이는 대화의 입력창으로 커서를 가져온다
+  let quickSeen = ui.quickTick;
+  $effect(() => {
+    const t = ui.quickTick;
+    if (t !== quickSeen && id === ui.active) queueMicrotask(() => box?.focus());
+    quickSeen = t;
+  });
+
   // 창으로 돌아오면(브라우저 로그인·터미널 설치 뒤) 다시 확인한다
   $effect(() => {
     const again = () => {

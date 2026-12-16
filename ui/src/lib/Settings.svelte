@@ -409,6 +409,14 @@
           </div>
           <Switch label="일하는 동안 잠들지 않기" checked={ui.prefs.keep_awake ?? true} onchange={(v) => ui.setPref("keep_awake", v)} />
         </div>
+        <div class="r">
+          <span class="ibox"><Icon name="keyboard" size={18} /></span>
+          <div class="txt">
+            <div class="name">어디서나 Calcifer 부르기</div>
+            <div class="sub">다른 앱을 쓰다가도 {isMac ? "⌘ Shift Space" : "Ctrl+Shift+Space"} 를 누르면 Calcifer 가 앞으로 와서 입력창에 바로 적을 수 있어요. 다른 앱이 같은 단축키를 쓰면 켜지지 않아요.</div>
+          </div>
+          <Switch label="어디서나 Calcifer 부르기" checked={ui.prefs.quick_key ?? false} onchange={(v) => ui.setPref("quick_key", v)} />
+        </div>
       </div>
 
       <div class="sec"><div class="st"><h3>웹 검색</h3></div></div>

@@ -27,6 +27,8 @@ class Ui {
   loaded = $state(false);
   tabs = $state<string[]>([]);
   active = $state<string | null>(null);
+  /** 어디서나 부르는 단축키를 누를 때마다 올라간다(이슈 160): 입력창이 이것을 보고 커서를 가져간다 */
+  quickTick = $state(0);
   prefs = $state<Prefs>({});
   version = $state("");
   services = $state<ServiceInfo[]>([]);
@@ -128,6 +130,7 @@ class Ui {
         if (this.rows.some((r) => r.id === e.payload)) this.open(e.payload);
       });
       await listen<{ id: string; text: string }>("page-pick", (e) => this.onPick(e.payload));
+      await listen("quick-input", () => this.quick());
     } catch {
       // 시험(mockIPC)에서는 이벤트가 없다
     }
@@ -202,11 +205,15 @@ class Ui {
   }
 
   async setPref<K extends keyof Prefs>(key: K, value: Prefs[K]) {
+    const before = this.prefs[key];
     this.prefs[key] = value;
     if (key === "theme") this.applyTheme();
     try {
       await api.setPref(key, value ?? null);
     } catch (e) {
+      // 저장하지 못했으면(단축키를 걸지 못함 등) 화면도 되돌린다
+      this.prefs[key] = before;
+      if (key === "theme") this.applyTheme();
       this.say(errText(e), true);
     }
   }
@@ -228,6 +235,16 @@ class Ui {
     if (!this.row(p.id)) return;
     this.open(p.id);
     this.picked = p;
+  }
+
+  /** 단축키로 불렀을 때: 보던 대화가 없으면 최근 대화를 열고 입력창으로 간다(이슈 160) */
+  quick() {
+    const chat = this.active && this.active !== SETTINGS && this.active !== START;
+    if (!chat) {
+      if (this.rows.length) this.open(this.rows[0].id);
+      else this.openStart();
+    }
+    this.quickTick += 1;
   }
 
   open(id: string) {

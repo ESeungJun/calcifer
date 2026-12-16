@@ -63,6 +63,8 @@ pub struct View {
     pub fixes: Vec<String>,
     /// 목록이 길어 카드에 못 실은 고칠 것 수(보고서에서 본다)
     pub fixes_left: usize,
+    /// 참고한 지난 대화 (id, 제목)(이슈 138, kind "recalled")
+    pub recalled: Vec<(String, String)>,
 }
 
 /// 답 끝 보기 목록의 표식(engine::CHOICE_GUIDE 가 쓰게 한다)
@@ -573,6 +575,7 @@ fn base(kind: &'static str, m: &Message) -> View {
         fixes: vec![],
         fixes_left: 0,
         runs_dropped: 0,
+        recalled: vec![],
     }
 }
 
@@ -650,6 +653,16 @@ pub fn view(m: &Message) -> View {
             v
         }
         run::NOTE if m.body.starts_with(run::REMEMBERED) => base("memory", m),
+        run::RECALLED => {
+            let mut v = base("recalled", m);
+            v.recalled = m
+                .body
+                .lines()
+                .filter_map(|l| l.split_once('\t'))
+                .map(|(id, t)| (id.to_string(), t.to_string()))
+                .collect();
+            v
+        }
         run::NOTE => base("note", m),
         run::REVERT => base("revert", m),
         run::LIMIT => base("limit", m),
@@ -679,6 +692,22 @@ pub fn view(m: &Message) -> View {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn recalled_lists_chats() {
+        let v = view(&Message::new(
+            run::RECALLED,
+            "a1\t메뉴판 만들기\nb2\t가격표",
+        ));
+        assert_eq!(v.kind, "recalled");
+        assert_eq!(
+            v.recalled,
+            [
+                ("a1".to_string(), "메뉴판 만들기".to_string()),
+                ("b2".to_string(), "가격표".to_string())
+            ]
+        );
+    }
 
     #[test]
     fn reads_new_marks_and_old_moru_marks() {

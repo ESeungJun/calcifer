@@ -454,7 +454,7 @@
         <div class="card">
           <div class="r">
             <span class="ibox"><Icon name="memory" size={18} /></span>
-            <div class="txt"><div class="name">취향 기억하기</div><div class="sub">끄면 기억한 것을 AI 에 보내지 않고 새로 기억하지도 않아요.</div></div>
+            <div class="txt"><div class="name">취향 기억하기</div><div class="sub">켜 두면 같은 폴더의 지난 대화 중 관련 있는 것도 찾아 참고해요. 끄면 기억한 것을 AI 에 보내지 않고 새로 기억하지도 않아요.</div></div>
             <Switch label="취향 기억하기" checked={memory.on} onchange={(v) => act(async () => { await api.memoryTurn(v); await loadMemory(); })} />
           </div>
         </div>

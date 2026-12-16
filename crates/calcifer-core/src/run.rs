@@ -32,6 +32,8 @@ pub const SUMMARY: &str = "변경 요약";
 pub const REVERT: &str = "되돌리기";
 pub const FAILED: &str = "요청 확인 실패";
 pub const REMEMBERED: &str = "기억했어요: ";
+/// AI 에게 참고로 넘긴 같은 폴더의 지난 대화(이슈 138). 본문은 줄마다 `id\t제목`
+pub const RECALLED: &str = "참고한 대화";
 /// 사용량 한도 카드. 본문은 {"service": 이름, "resets_at": 유닉스 초 또는 null} (#120 P1-5)
 pub const LIMIT: &str = "한도";
 const CONTEXT_CHARS: usize = 10_000;
@@ -173,6 +175,8 @@ pub struct Ask {
     pub trust: bool,
     /// 답에서 새 취향을 받을지
     pub remember: bool,
+    /// 같은 폴더의 지난 대화를 찾아 참고로 넘길지(이슈 138, 기억이 켜져 있을 때)
+    pub recall: bool,
     pub read_links: LinkSet,
     pub write_links: LinkSet,
     pub extensions: bool,
@@ -313,6 +317,124 @@ fn rewind(
     Ok(all)
 }
 
+/// 참고로 넘길 지난 대화 하나(이슈 138)
+#[derive(Debug, Clone, PartialEq)]
+pub struct Recalled {
+    pub id: String,
+    pub title: String,
+    /// AI 에게 넘길 글(그 대화의 요청과 가장 잘 맞는 답 앞부분)
+    pub text: String,
+}
+
+const RECALL_MAX: usize = 2;
+const RECALL_CHARS: usize = 600;
+/// 낱말 겹침을 셀 때 뺄 흔한 말
+const RECALL_SKIP: &[&str] = &[
+    "해줘",
+    "해 줘",
+    "주세요",
+    "해주세요",
+    "이거",
+    "그거",
+    "저거",
+    "지금",
+    "다시",
+    "그리고",
+    "어떻게",
+    "무엇",
+    "뭐야",
+    "알려",
+    "있어",
+    "없어",
+    "좀",
+    "만들어",
+    "정리해",
+    "써줘",
+    "보여줘",
+];
+
+/// 요청 글에서 찾을 낱말: 두 글자 이상, 흔한 말 빼고, 끝 한 글자(조사)를 뗀 꼴도 함께 본다.
+fn recall_words(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for w in text.split(|c: char| !c.is_alphanumeric()) {
+        let w = w.to_lowercase();
+        let n = w.chars().count();
+        if n < 2 || RECALL_SKIP.contains(&w.as_str()) {
+            continue;
+        }
+        // '메뉴판을' → '메뉴판'(한국어 조사), 영어·숫자는 그대로
+        let stem: String = if n >= 3 && w.chars().last().is_some_and(|c| !c.is_ascii()) {
+            w.chars().take(n - 1).collect()
+        } else {
+            w
+        };
+        if !out.contains(&stem) {
+            out.push(stem);
+        }
+    }
+    out
+}
+
+/// 같은 폴더의 다른 대화 중 요청 낱말이 잘 겹치는 것을 최대 두 개 고른다(AI 호출 없이, 이슈 138).
+/// 기록 남기지 않는 대화는 고르지 않는다. 낱말이 둘 이상, 그리고 요청 낱말의 3분의 1 이상 겹쳐야 한다.
+pub fn recall(sessions: &[Session], me: &str, folder: &str, text: &str) -> Vec<Recalled> {
+    let words = recall_words(text);
+    if words.len() < 2 {
+        return vec![];
+    }
+    let need = 2.max(words.len().div_ceil(3));
+    let mut scored: Vec<(usize, u64, Recalled)> = sessions
+        .iter()
+        .filter(|s| s.id != me && s.folder == folder && !s.secret() && !s.messages.is_empty())
+        .filter_map(|s| {
+            let said = |m: &Message| m.title == ANSWER || m.title.starts_with(MINE);
+            let all: String = s
+                .messages
+                .iter()
+                .filter(|m| said(m))
+                .map(|m| m.body.to_lowercase())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let hits = words.iter().filter(|w| all.contains(w.as_str())).count();
+            if hits < need {
+                return None;
+            }
+            // 가장 잘 맞는 답과 그 앞 요청을 넘긴다
+            let best = s
+                .messages
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.title == ANSWER)
+                .max_by_key(|(_, m)| {
+                    let b = m.body.to_lowercase();
+                    words.iter().filter(|w| b.contains(w.as_str())).count()
+                })?;
+            let asked = s.messages[..best.0]
+                .iter()
+                .rev()
+                .find(|m| m.title.starts_with(MINE))
+                .map(|m| m.body.chars().take(200).collect::<String>())
+                .unwrap_or_default();
+            let answer: String = best.1.body.chars().take(RECALL_CHARS).collect();
+            Some((
+                hits,
+                s.updated(),
+                Recalled {
+                    id: s.id.clone(),
+                    title: s.title.clone(),
+                    text: format!("요청: {asked}\n답: {answer}"),
+                },
+            ))
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    scored
+        .into_iter()
+        .take(RECALL_MAX)
+        .map(|(_, _, r)| r)
+        .collect()
+}
+
 /// '요약하고 이어가기'로 보내는 요청 글(이슈 131). 이 요청부터 뒤만 맥락으로 쓴다.
 pub const SUMMARY_ASK: &str = "지금까지 나눈 대화를 다음에 이어서 일할 수 있게 요약해 주세요. 정한 것, 만든 파일, 남은 일, 제 취향을 빠짐없이 짧은 목록으로 적어 주세요.";
 
@@ -348,6 +470,7 @@ fn context_lines(messages: &[Message]) -> Vec<String> {
         .filter(|m| {
             m.title != LOG
                 && m.title != LIMIT
+                && m.title != RECALLED
                 && !(m.title == NOTE && m.body.starts_with(REMEMBERED))
         })
         .map(|m| {
@@ -746,7 +869,7 @@ impl Calcifer {
                 }
                 None => None,
             };
-            let ctx = context(&s.messages, &ask.text, &ask.files_note);
+            let mut ctx = context(&s.messages, &ask.text, &ask.files_note);
             let resend = earlier.is_some();
             // 제목은 처음 보낼 때만 정한다(맨 앞 요청을 고쳐 보내도 대화 이름은 그대로)
             if s.messages.is_empty() && !resend {
@@ -778,6 +901,27 @@ impl Calcifer {
                 mine.versions = versions;
             }
             s.messages.push(mine);
+            // 같은 폴더의 지난 대화를 참고로 넘기고, 무엇을 참고했는지 남긴다(이슈 138)
+            if ask.recall {
+                let found = recall(&st.sessions, &id, &fstr, &ask.text);
+                if !found.is_empty() {
+                    let refs: Vec<String> = found
+                        .iter()
+                        .map(|r| format!("[{}]\n{}", r.title, r.text))
+                        .collect();
+                    ctx = format!(
+                        "참고할 지난 대화(같은 폴더, 지금 요청과 관련 있을 때만 참고하세요)\n{}\n{ctx}",
+                        refs.join("\n")
+                    );
+                    let lines: Vec<String> = found
+                        .iter()
+                        .map(|r| format!("{}\t{}", r.id, r.title))
+                        .collect();
+                    let s = st.get_mut(&id).expect("있음");
+                    s.messages.push(Message::new(RECALLED, lines.join("\n")));
+                }
+            }
+            let s = st.get_mut(&id).expect("있음");
             // 다시 보내기는 입력창 글을 쓰지 않으므로 쓰던 초안·첨부는 둔다(코드 리뷰)
             if !resend {
                 s.draft.clear();
@@ -2207,6 +2351,7 @@ mod tests {
             locked: false,
             trust: false,
             remember: false,
+            recall: false,
             read_links: Default::default(),
             write_links: Default::default(),
             extensions: false,
@@ -2495,6 +2640,53 @@ mod tests {
         ];
         assert!(context(&plain, "q", "").contains("다음"));
         assert_eq!(context_level(&[]), 0);
+    }
+
+    #[test]
+    fn recall_picks_matching_chats_in_same_folder() {
+        let chat = |id: &str, folder: &str, title: &str, ask: &str, answer: &str| {
+            let mut s = Session::new(folder);
+            s.id = id.into();
+            s.title = title.into();
+            s.messages = vec![Message::new(MINE, ask), Message::new(ANSWER, answer)];
+            s
+        };
+        let mut secret = chat(
+            "숨김",
+            "/가게",
+            "숨긴 대화",
+            "메뉴판 가격",
+            "메뉴판 가격 표",
+        );
+        secret.set_secret(true);
+        let all = vec![
+            chat("지금", "/가게", "지금 대화", "메뉴판 가격", "-"),
+            chat(
+                "메뉴",
+                "/가게",
+                "메뉴판 만들기",
+                "메뉴판 만들어 줘",
+                "메뉴판에 라테 가격 4500원을 적었어요",
+            ),
+            chat("날씨", "/가게", "날씨", "오늘 날씨", "맑아요"),
+            chat(
+                "남의",
+                "/다른",
+                "다른 폴더",
+                "메뉴판 가격",
+                "메뉴판 가격 표",
+            ),
+            secret,
+        ];
+        let got = recall(&all, "지금", "/가게", "메뉴판에 라테 가격을 다시 알려 줘");
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].id, "메뉴");
+        assert!(
+            got[0].text.contains("4500원") && got[0].text.starts_with("요청: 메뉴판 만들어 줘")
+        );
+        // 낱말이 하나뿐이거나 겹침이 모자라면 고르지 않는다
+        assert!(recall(&all, "지금", "/가게", "메뉴판").is_empty());
+        assert!(recall(&all, "지금", "/가게", "강아지 산책 시간").is_empty());
     }
 
     #[test]

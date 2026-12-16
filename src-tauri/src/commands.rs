@@ -240,6 +240,46 @@ pub fn create(core: State<Core>, folder: String, secret: Option<bool>) -> Result
     core.create_with(Path::new(&folder), secret.unwrap_or(false))
 }
 
+/// 말로 입력하기(이슈 134): 맥의 받아쓰기(편집 메뉴 '받아쓰기 시작')를 켠다. 글은 OS 가 지금 입력창에 바로 넣는다.
+/// 받아쓰기를 꺼 두었으면 켜는 곳을 알려 준다
+#[tauri::command]
+pub async fn dictate(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.run_on_main_thread(move || {
+            use objc2::MainThreadMarker;
+            use objc2::sel;
+            use objc2_app_kit::NSApplication;
+            let handled = MainThreadMarker::new().is_some_and(|mtm| {
+                // 안전: 메인 스레드에서, 대상 없이(지금 입력 중인 곳으로) 표준 동작 이름을 보낸다
+                unsafe {
+                    NSApplication::sharedApplication(mtm).sendAction_to_from(
+                        sel!(startDictation:),
+                        None,
+                        None,
+                    )
+                }
+            });
+            let _ = tx.send(handled);
+        })
+        .map_err(|e| e.to_string())?;
+        match rx.recv_timeout(std::time::Duration::from_secs(3)) {
+            Ok(true) => Ok(()),
+            _ => Err(DICTATION_OFF.into()),
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Err("Windows 에서는 입력창을 누르고 Windows 키 + H 를 누르면 말로 입력할 수 있어요.".into())
+    }
+}
+
+#[cfg(target_os = "macos")]
+const DICTATION_OFF: &str =
+    "받아쓰기를 켜지 못했어요. 시스템 설정 → 키보드 → 받아쓰기를 켠 뒤 다시 눌러 주세요.";
+
 #[tauri::command]
 pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String> {
     core.rename(&id, &title)

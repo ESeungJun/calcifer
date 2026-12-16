@@ -1,6 +1,7 @@
 <script lang="ts">
   // AI 쪽 한 차례: 접힌 작업 내역 + 답 말풍선·변경 계획 카드·변경 요약 카드·안내. 지금 도는 차례면 진행 줄.
   import { api, errText, type Live, type View } from "../app";
+  import { speaker } from "./speak.svelte";
   import Markdown from "../Markdown.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
   import StatusIcon from "./StatusIcon.svelte";
@@ -194,7 +195,14 @@
           <div class="b">
             {#if v.title === "결과 보고"}<div class="role">결과 보고</div>{/if}
             <Markdown html={v.html} />
-            <div class="acts-mini"><button class="link" type="button" onclick={() => copy(v.body)}>복사</button></div>
+            <div class="acts-mini">
+              <button class="link" type="button" onclick={() => copy(v.body)}>복사</button>
+              {#if speaker.ok}
+                {@const key = `${id}:${v.index}`}
+                <button class="link" type="button" aria-pressed={speaker.now === key} title="이 답을 소리 내어 읽어요"
+                  onclick={() => speaker.toggle(key, v.html, v.body)}>{speaker.now === key ? "듣기 멈추기" : "소리로 듣기"}</button>
+              {/if}
+            </div>
           </div>
           {#if v.choices?.length && last && i === lastAnswer}
             <!-- AI 가 고르라고 낸 보기: 누르면 그 말을 그대로 보낸다(이슈 120 P1-3). 마지막 답에만, 일하는 중이면 잠금 -->
@@ -413,7 +421,7 @@
     background: var(--ai-bubble); border: 1px solid var(--border);
     border-radius: var(--r-xs) var(--r-xl) var(--r-xl) var(--r-xl); padding: 12px 16px;
   }
-  .acts-mini { display: flex; justify-content: flex-end; margin-top: 4px; }
+  .acts-mini { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; margin-top: 4px; }
   .choices { display: flex; flex-wrap: wrap; gap: 8px; }
   .choices button {
     border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); border-radius: var(--r-xl);

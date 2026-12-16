@@ -202,6 +202,7 @@ pub fn run() {
             commands::pick_folder,
             commands::make_folder,
             commands::create,
+            commands::dictate,
             commands::rename,
             commands::remove,
             commands::save_draft,

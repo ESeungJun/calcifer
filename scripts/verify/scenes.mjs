@@ -747,6 +747,24 @@ export const scenes = [
     conversations: { [ids[0]]: { ...conv0, messages: [], live: null, can_revert: false, draft: "" } },
     mocks: { accounts_get: ACCOUNTS, usage_get: { today: 0, week: 0, week_cost: 0, limits: ACCOUNT_LIMITS() } },
   },
+  // 입력창 아래 설정 팝업(이슈 290): 단추를 눌러 연 모습. 모델 설명이 보이게 모델 둘
+  ...[["입력창-설정팝업", "light"], ["입력창-설정팝업-다크", "dark"]].map(([name, theme]) => ({
+    name,
+    prefs: { theme, tabs: [ids[0]], accounts: { "Claude Code": ACCOUNTS[0].id } },
+    conversations: { [ids[0]]: { ...conv0, messages: [], live: null, can_revert: false, draft: "" } },
+    mocks: {
+      accounts_get: ACCOUNTS,
+      models: [
+        { label: "기본 모델", value: null, hint: "서비스가 정한 모델을 써요." },
+        { label: "Opus (최신)", value: "opus", hint: "가장 똑똑해요. 어려운 일에 좋아요." },
+        { label: "Haiku (최신)", value: "haiku", hint: "가장 빨라요. 짧은 일에 좋아요." },
+      ],
+    },
+    act: async (page) => {
+      await page.getByRole("button", { name: /^(요청 설정|Request settings)/ }).click();
+      await page.waitForTimeout(250);
+    },
+  })),
 
   // 설정 › 화면(이슈 246): 테마·언어
   {

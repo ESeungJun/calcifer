@@ -1,6 +1,8 @@
 <script lang="ts">
-  // 입력창: Enter 로 보내기(#95, 한글 조합 중에는 무시), Shift+Enter 줄바꿈, 첨부, 서비스·모델·생각할 시간, 중지.
+  // 입력창: Enter 로 보내기(#95, 한글 조합 중에는 무시), Shift+Enter 줄바꿈, 첨부, 중지.
+  // 서비스·계정·모델·생각할 시간·말투는 입력창 아래 줄의 팝업(ComposerOptions, 이슈 290)에서 고른다.
   import ServiceSetup from "./ServiceSetup.svelte";
+  import ComposerOptions from "./ComposerOptions.svelte";
   import { api, errText, UNREADABLE, type Choice, type Readiness, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
   import Icon from "./Icon.svelte";
@@ -54,32 +56,6 @@
   const effort = $derived(ui.prefs.effort ?? "자동"); // i18n-ok: 엔진에 저장하는 설정 값(화면에는 t 로)
   const tone = $derived(ui.prefs.tone ?? "보통"); // i18n-ok: 엔진에 저장하는 설정 값(화면에는 t 로)
 
-  // 고르기 전에 무엇이 되는지 보여 준다(이슈 133). 고르는 칸에 들어가 있는 동안 아래 한 줄로 보인다
-  const EFFORT_HINT: Record<string, string> = {
-    자동: tk("AI 가 일에 맞춰 생각할 시간을 정해요."),
-    빠르게: tk("짧게 생각하고 바로 답해요. 쉬운 일에 좋아요."),
-    균형: tk("알맞게 생각하고 답해요."),
-    깊게: tk("오래 생각하고 답해요. 어려운 일에 좋지만 느리고 사용량이 많이 들어요."),
-  };
-  const TONE_HINT: Record<string, string> = {
-    보통: tk("AI 가 평소처럼 답해요."),
-    짧게: tk("핵심만 서너 줄로 짧게 답해요."),
-    쉽게: tk("처음 배우는 사람에게 말하듯 쉬운 말로 풀어서 답해요."),
-  };
-  const TONES = Object.keys(TONE_HINT);
-  /** 생각할 시간·말투 값(엔진에 그대로 저장)의 화면 이름 */
-  const NAMES: Record<string, string> = {
-    자동: tk("자동"), 빠르게: tk("빠르게"), 균형: tk("균형"), 깊게: tk("깊게"),
-    보통: tk("보통"), 짧게: tk("짧게"), 쉽게: tk("쉽게"),
-  };
-  const nameOf = (v: string) => t(NAMES[v] ?? v);
-  const effortHint = (v: string) => (EFFORT_HINT[v] ? t(EFFORT_HINT[v]) : "");
-  const toneHint = (v: string) => (TONE_HINT[v] ? t(TONE_HINT[v]) : "");
-  let hinting = $state<"model" | "effort" | "tone" | null>(null);
-  const modelHint = $derived(models.find((m) => m.value === model)?.hint ?? "");
-  const hint = $derived(
-    hinting === "model" ? modelHint : hinting === "effort" ? effortHint(effort) : hinting === "tone" ? toneHint(tone) : "",
-  );
   const info = $derived(ui.services.find((s) => s.id === service));
 
   // 대화를 바꾸면 그 대화의 초안·첨부를 불러온다(F10)
@@ -412,34 +388,6 @@
         </div>
       {/if}
     </span>
-    <select aria-label={t("AI 서비스")} value={service} onchange={(e) => { ui.setPref("service", e.currentTarget.value as ServiceId); ui.setPref("model", null); }}>
-      {#each ui.services as s}<option value={s.id}>{s.name}</option>{/each}
-    </select>
-    {#if accounts.length}
-      <!-- 계정을 더했을 때만(이슈 252). 바꾸면 모델 목록·로그인 상태를 그 계정으로 다시 본다 -->
-      <select aria-label={t("계정")} value={account ?? ""} onchange={(e) => ui.pickAccount(service, e.currentTarget.value || null)}>
-        <option value="">{t("기본 계정")}</option>
-        {#each accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
-      </select>
-    {/if}
-    <select aria-label={t("모델")} aria-describedby={hinting === "model" && hint ? "choice-hint" : undefined} title={modelHint || undefined}
-      value={model ?? ""} onfocus={() => (hinting = "model")} onblur={() => (hinting = null)}
-      onchange={(e) => ui.setPref("model", e.currentTarget.value || null)}>
-      {#each models as m}<option value={m.value ?? ""} title={m.hint ?? undefined}>{t(m.label)}</option>{/each}
-    </select>
-    <!-- Gemini CLI 는 생각할 시간을 받지 않아 고르게 하지 않는다(이슈 253 코드 리뷰) -->
-    {#if service !== "Gemini CLI"}
-    <select aria-label={t("생각할 시간")} aria-describedby={hinting === "effort" && hint ? "choice-hint" : undefined} title={effortHint(effort) || undefined}
-      value={effort} onfocus={() => (hinting = "effort")} onblur={() => (hinting = null)}
-      onchange={(e) => ui.setPref("effort", e.currentTarget.value)}>
-      {#each ui.efforts as f}<option value={f} title={effortHint(f) || undefined}>{t("생각: {v}", { v: nameOf(f) })}</option>{/each}
-    </select>
-    {/if}
-    <select aria-label={t("답 말투")} aria-describedby={hinting === "tone" && hint ? "choice-hint" : undefined} title={toneHint(tone) || undefined}
-      value={tone} onfocus={() => (hinting = "tone")} onblur={() => (hinting = null)}
-      onchange={(e) => ui.setPref("tone", e.currentTarget.value)}>
-      {#each TONES as tn}<option value={tn} title={toneHint(tn) || undefined}>{t("말투: {v}", { v: nameOf(tn) })}</option>{/each}
-    </select>
     <button class="mic" type="button" title={t("말로 입력하기(맥 받아쓰기). 말한 글이 입력창에 들어가요.")} aria-label={t("말로 입력하기")}
       onmousedown={(e) => e.preventDefault()} onclick={dictate}><Icon name="mic" size={17} /></button>
     {#if busy}
@@ -452,7 +400,7 @@
     {/if}
   </div>
 </div>
-{#if hint}<p class="hint" id="choice-hint">{hint}</p>{/if}
+<ComposerOptions {service} {accounts} {account} {models} {model} {effort} {tone} />
 <div class="foot">{t("보낸 내용과 첨부 파일은 고른 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.")}</div>
 
 <style>
@@ -522,12 +470,6 @@
     word-break: keep-all; text-wrap: pretty;
   }
   .mode span { flex: 1 1 16em; }
-  select {
-    font: inherit; font-size: var(--fs-small); color: var(--text-2); padding: 5px 6px; border-radius: var(--r-md);
-    border: 1px solid transparent; background: transparent; cursor: pointer; max-width: 160px;
-  }
-  select:hover { background: var(--surface-hover); }
-  .hint { margin: 6px 28px 0; font-size: var(--fs-small); color: var(--text-2); word-break: keep-all; text-wrap: pretty; }
   .send {
     margin-left: auto; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--primary);
     color: var(--text-on-primary); display: grid; place-items: center; font-weight: 700; cursor: pointer;

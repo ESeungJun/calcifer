@@ -667,15 +667,25 @@ impl Prefs {
     }
 }
 
-/// 1.x 와 같은 잠금 파일(`sessions.json.lock`, Qt QLockFile 꼴: "pid\n앱 이름\n호스트\n").
-/// 1.x 나 다른 2.0 이 기록을 쓰고 있으면 잡지 못한다. 놓을 때 지운다.
+/// 기록 잠금(이슈 277). 두 겹이다.
+/// - OS 파일 잠금(`sessions.json.guard`): 2.x 끼리는 이것이 기준이다. 잡은 프로세스가 어떻게 끝나든
+///   (강제 종료·전원·충돌·Windows 업데이트) OS 가 풀어 주므로 잠금이 남아 앱이 안 켜지는 일이 없다.
+/// - 1.x 와 같은 잠금 파일(`sessions.json.lock`, Qt QLockFile 꼴: "pid\n앱 이름\n호스트\n"): 1.x 와 함께
+///   켜지지 않게 그대로 둔다. 2.x 는 앱 이름 칸에 [`MARK`] 를 쓰고, OS 잠금을 잡은 뒤 이 표시가 있는 파일은
+///   주인이 끝난 것으로 본다(살아 있었다면 OS 잠금을 쥐고 있었을 것이다).
+///
+/// 놓을 때 `.lock` 을 지우고 OS 잠금을 푼다.
 pub struct Lock {
     path: PathBuf,
+    _guard: fs::File,
 }
+
+/// 2.x 가 `.lock` 의 앱 이름 칸에 쓰는 표시
+const MARK: &str = "Calcifer-2";
 
 #[derive(Debug)]
 pub enum LockError {
-    /// 다른 Calcifer 가 기록을 쓰고 있다(그 프로세스 번호).
+    /// 다른 Calcifer 가 기록을 쓰고 있다(그 프로세스 번호, 모르면 0).
     Held(u32),
     Io(std::io::Error),
 }
@@ -689,9 +699,17 @@ fn alive(pid: u32) -> bool {
     }
     #[cfg(not(unix))]
     {
+        // 1.x·예전 2.0 이 남긴 잠금만 여기로 온다(2.x 는 OS 잠금으로 판단). 모르면 살아 있다고 본다
         let _ = pid;
-        true // Windows 는 보수적으로 살아 있다고 본다(오래된 잠금은 아래 시간 규칙으로)
+        true
     }
+}
+
+fn holder(path: &Path) -> u32 {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|t| t.lines().next().and_then(|l| l.trim().parse().ok()))
+        .unwrap_or(0)
 }
 
 impl Lock {
@@ -700,11 +718,18 @@ impl Lock {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(LockError::Io)?;
         }
+        let guard = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(format!("{}.guard", db.display()))
+            .map_err(LockError::Io)?;
+        match guard.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => return Err(LockError::Held(holder(&path))),
+            Err(fs::TryLockError::Error(e)) => return Err(LockError::Io(e)),
+        }
         let me = std::process::id();
-        let exe = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
-            .unwrap_or_else(|| "Calcifer".into());
         let host = hostname();
         for _ in 0..2 {
             match fs::OpenOptions::new()
@@ -713,17 +738,23 @@ impl Lock {
                 .open(&path)
             {
                 Ok(mut f) => {
-                    let _ = write!(f, "{me}\n{exe}\n{host}\n");
-                    return Ok(Lock { path });
+                    let _ = write!(f, "{me}\n{MARK}\n{host}\n");
+                    return Ok(Lock {
+                        path,
+                        _guard: guard,
+                    });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                     let text = fs::read_to_string(&path).unwrap_or_default();
                     let mut lines = text.lines();
                     let pid = lines.next().and_then(|l| l.trim().parse::<u32>().ok());
-                    let their_host = lines.nth(1).unwrap_or("");
+                    let app = lines.next().unwrap_or("").trim();
+                    let their_host = lines.next().unwrap_or("");
                     let stale = match pid {
                         None => true,
                         Some(p) if p == me => true,
+                        // OS 잠금을 우리가 쥐었으니 이 표시를 쓴 2.x 는 이미 끝났다
+                        Some(_) if app == MARK => true,
                         Some(p) => (their_host.is_empty() || their_host == host) && !alive(p),
                     };
                     if !stale {
@@ -740,6 +771,7 @@ impl Lock {
 
 impl Drop for Lock {
     fn drop(&mut self) {
+        // .lock 을 먼저 지운 뒤 OS 잠금을 푼다(필드가 끝나며 파일이 닫힘)
         let _ = fs::remove_file(&self.path);
     }
 }
@@ -932,6 +964,32 @@ mod tests {
         assert!(Path::new(&format!("{}.lock", db.display())).exists());
         drop(lock);
         assert!(!Path::new(&format!("{}.lock", db.display())).exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 이슈 277: 살아 있는 2.x 가 잡고 있으면 Held, 끝난 2.x 가 남긴 잠금은 다시 잡힌다
+    #[test]
+    fn live_owner_holds_and_dead_owner_is_taken() {
+        let dir = temp("oslock");
+        let db = dir.join("sessions.json");
+        let first = Lock::acquire(&db).unwrap();
+        // 같은 기기의 다른 2.x(여기서는 같은 프로세스의 다른 파일 열기)는 OS 잠금에 막힌다
+        assert!(matches!(
+            Lock::acquire(&db),
+            Err(LockError::Held(p)) if p == std::process::id()
+        ));
+        drop(first);
+        // 강제 종료처럼 .lock 만 남은 경우: 주인 번호가 살아 있어도(pid 1) 2.x 표시면 OS 잠금이 기준이다.
+        // Windows 에서 alive() 가 늘 true 라 영영 안 켜지던 길(코드 리뷰, 이슈 251)
+        fs::write(
+            format!("{}.lock", db.display()),
+            format!("1\n{MARK}\n{}\n", hostname()),
+        )
+        .unwrap();
+        let again = Lock::acquire(&db).unwrap();
+        let text = fs::read_to_string(format!("{}.lock", db.display())).unwrap();
+        assert!(text.starts_with(&format!("{}\n{MARK}\n", std::process::id())));
+        drop(again);
         fs::remove_dir_all(dir).unwrap();
     }
 

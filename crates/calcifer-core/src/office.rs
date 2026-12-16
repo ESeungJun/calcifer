@@ -306,7 +306,8 @@ fn put_file(
             libc::AT_SYMLINK_NOFOLLOW,
         )
     } == 0;
-    if found && (st.st_mode as u32 & libc::S_IFMT as u32) != libc::S_IFREG as u32 {
+    // st_mode·S_IFMT 는 둘 다 그 플랫폼의 mode_t(맥 u16, 리눅스 u32)라 바꾸지 않고 비교한다(이슈 217)
+    if found && (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
         return Err("같은 이름의 링크나 폴더가 있어요");
     }
     let stamp = std::time::SystemTime::now()

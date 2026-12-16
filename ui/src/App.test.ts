@@ -1283,7 +1283,7 @@ test("'소리로 듣기'는 답의 글자만 한국어로 읽고, 다시 누르�
     vi.unstubAllGlobals();
   }
 });
-test("모델·생각 시간·답 말투를 고르는 동안 무엇이 되는지 쉬운 말로 보여 주고, 말투를 저장한다(이슈 133)", async () => {
+test("입력창 아래 설정 팝업: 서비스·모델·생각 시간·말투를 한 장에서 보고 고르며, 무엇이 되는지 쉬운 말로 보인다(이슈 133·290)", async () => {
   const saved: [string, unknown][] = [];
   mockIPC((cmd, args) => {
     if (cmd === "readiness") return "ready";
@@ -1294,24 +1294,45 @@ test("모델·생각 시간·답 말투를 고르는 동안 무엇이 되는지 
     if (cmd === "set_pref") saved.push([(args as { key: string }).key, (args as { value: unknown }).value]);
     return undefined;
   });
+  ui.services = [
+    { id: "Claude Code", name: "Claude Code", login: "", guide: "" },
+    { id: "Codex", name: "Codex", login: "", guide: "" },
+  ];
   render(Composer, { id: "a", busy: false, onsend: async () => true, onstop: () => {} });
-  const modelBox = screen.getByRole("combobox", { name: "모델" });
-  await screen.findByRole("option", { name: "Haiku (최신)" });
-  await fireEvent.focus(modelBox);
-  expect(screen.getByText("서비스가 정한 모델을 써요.")).toBeTruthy();
-  await fireEvent.change(modelBox, { target: { value: "haiku" } });
-  expect(await screen.findByText("가장 빨라요.")).toBeTruthy();
-  await fireEvent.blur(modelBox);
-  expect(screen.queryByText("가장 빨라요.")).toBeNull();
-  const toneBox = screen.getByRole("combobox", { name: "답 말투" });
-  await fireEvent.focus(toneBox);
-  await fireEvent.change(toneBox, { target: { value: "쉽게" } });
-  expect(await screen.findByText(/쉬운 말로 풀어서 답해요/)).toBeTruthy();
+  // 입력창 안에는 고르기 칸이 없다
+  expect(screen.queryByRole("combobox", { name: "모델" })).toBeNull();
+  const open = screen.getByRole("button", { name: /^요청 설정/ });
+  expect(open.textContent).toContain("Claude Code");
+  expect(open.textContent).toContain("말투: 보통");
+  await fireEvent.click(open);
+  const pop = await screen.findByRole("dialog", { name: "요청 설정" });
+  expect(open.getAttribute("aria-expanded")).toBe("true");
+  // 한 장에 모두 보인다: 서비스·모델(설명 포함)·생각할 시간·말투
+  expect(within(pop).getByRole("radio", { name: /Codex/ })).toBeTruthy();
+  expect(await within(pop).findByText("가장 빨라요.")).toBeTruthy();
+  expect(within(pop).getByText(/생각할 시간을 정해요/)).toBeTruthy();
+  // 초점은 고른 항목에 있어 화살표로 바로 바꿀 수 있다
+  expect(document.activeElement?.getAttribute("type")).toBe("radio");
+  await fireEvent.click(within(pop).getByRole("radio", { name: /Haiku/ }));
+  expect(saved).toContainEqual(["model", "haiku"]);
+  await fireEvent.click(within(pop).getByRole("radio", { name: "쉽게" }));
   expect(saved).toContainEqual(["tone", "쉽게"]);
-  await fireEvent.focus(screen.getByRole("combobox", { name: "생각할 시간" }));
-  expect(screen.getByText(/생각할 시간을 정해요/)).toBeTruthy();
+  expect(await within(pop).findByText(/쉬운 말로 풀어서 답해요/)).toBeTruthy();
+  await fireEvent.click(within(pop).getByRole("radio", { name: /Codex/ }));
+  expect(saved).toContainEqual(["service", "Codex"]);
+  expect(saved).toContainEqual(["model", null]);
+  // Esc 로 닫으면 단추로 초점이 돌아온다
+  await fireEvent.keyDown(pop, { key: "Escape" });
+  expect(screen.queryByRole("dialog", { name: "요청 설정" })).toBeNull();
+  expect(document.activeElement).toBe(open);
+  // 바깥을 누르면 닫힌다
+  await fireEvent.click(open);
+  await screen.findByRole("dialog", { name: "요청 설정" });
+  await fireEvent.click(document.body);
+  expect(screen.queryByRole("dialog", { name: "요청 설정" })).toBeNull();
   ui.prefs.model = null;
   ui.prefs.tone = undefined;
+  ui.prefs.service = undefined;
 });
 test("＋ 메뉴의 '자세히 조사하기'를 켜고 보내면 조사로 보내고 한 번 뒤 꺼지며, 답은 '파일로 저장'으로 폴더에 남긴다(이슈 128)", async () => {
   const calls: { cmd: string; args: any }[] = [];
@@ -2331,15 +2352,16 @@ test("계정 고르기: 계정 두 개를 더하고 입력창에서 고르면 �
 
   // 입력창에서 계정을 고른다
   render(Composer, { id: "a", busy: false, onsend: async () => true, onstop: () => {} });
-  const pick = (await screen.findByLabelText("계정")) as HTMLSelectElement;
-  expect([...pick.options].map((o) => o.text)).toEqual(["기본 계정", "회사", "개인"]);
-  await fireEvent.change(pick, { target: { value: HOME.id } });
+  await fireEvent.click(screen.getByRole("button", { name: /^요청 설정/ }));
+  const group = await screen.findByRole("radiogroup", { name: "계정" });
+  expect(within(group).getAllByRole("radio").map((r) => r.closest("label")?.textContent?.trim())).toEqual(["기본 계정", "회사", "개인"]);
+  await fireEvent.click(within(group).getByRole("radio", { name: "개인" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "set_pref" && c.args.key === "accounts" && (c.args.value as Record<string, string>)["Claude Code"] === HOME.id)).toBe(true));
   // 고른 계정으로 로그인 상태를 다시 보고, 로그인 전이면 그 계정 이름으로 안내한다
   await waitFor(() => expect(calls.some((c) => c.cmd === "readiness" && c.args.account === HOME.id)).toBe(true));
   expect(await screen.findByText("Claude Code 의 '개인' 계정에 로그인해 주세요.")).toBeTruthy();
   // 기본 계정으로 돌리면 설정에서 뺀다
-  await fireEvent.change(pick, { target: { value: "" } });
+  await fireEvent.click(within(await screen.findByRole("radiogroup", { name: "계정" })).getByRole("radio", { name: "기본 계정" }));
   await waitFor(() => expect(ui.accountOf("Claude Code")).toBeNull());
 });
 
@@ -2358,8 +2380,9 @@ test("계정이 없으면 입력창에 계정 칸이 없고, 지운 계정을 �
   expect(ui.prefs.accounts).toEqual({});
   expect(calls.some((c) => c.cmd === "set_pref" && c.args.key === "accounts")).toBe(true);
   render(Composer, { id: "a", busy: false, onsend: async () => true, onstop: () => {} });
-  await screen.findByLabelText("모델");
-  expect(screen.queryByLabelText("계정")).toBeNull();
+  await fireEvent.click(await screen.findByRole("button", { name: /^요청 설정/ }));
+  await screen.findByRole("dialog", { name: "요청 설정" });
+  expect(screen.queryByRole("radiogroup", { name: "계정" })).toBeNull();
 });
 
 test("사용량 줄은 더한 계정의 사용량을 따로 보이고, 접힌 줄은 고른 계정 값을 보인다(이슈 252)", async () => {

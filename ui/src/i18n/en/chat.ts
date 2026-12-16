@@ -301,4 +301,6 @@ export default {
   "계정": "Account",
   "기본 계정": "Default account",
   "{service} 의 '{name}' 계정에 먼저 로그인해 주세요.": "Sign in to the '{name}' account of {service} first.",
+  "AI 서비스·모델·생각할 시간·말투 고르기": "Choose the AI service, model, thinking time and tone",
+  "요청 설정": "Request settings",
 } satisfies Dict;

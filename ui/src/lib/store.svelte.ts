@@ -393,6 +393,8 @@ class Ui {
       await api.updateInstall();
     } catch (e) {
       this.say(errText(e), true);
+      // 받기·확인에 실패했으면 단추를 '새 버전 받기'(릴리스 페이지)로 되돌린다. 일하는 중이라 거절한 것은 그대로
+      this.canInstall = await api.updateCanInstall().catch(() => false);
     } finally {
       this.installing = null;
     }

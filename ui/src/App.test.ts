@@ -2113,6 +2113,7 @@ test("새 버전 받기: 앱 안 업데이트를 쓸 수 있으면 받아 설치
   mockIPC((cmd, args) => {
     calls.push([cmd, args]);
     if (cmd === "update_install" && fail) throw "받은 파일의 서명이 맞지 않아 설치하지 않았어요. 릴리스 페이지에서 직접 받아 주세요.";
+    if (cmd === "update_can_install") return false;
     return null;
   });
   ui.update = { version: "2.1.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v2.1.0" };
@@ -2123,9 +2124,12 @@ test("새 버전 받기: 앱 안 업데이트를 쓸 수 있으면 받아 설치
   calls.length = 0;
   ui.canInstall = true;
   await ui.openUpdate();
-  expect(calls.map(([c]) => c)).toEqual(["update_install"]);
+  expect(calls.map(([c]) => c)).toEqual(["update_install", "update_can_install"]);
   expect(ui.toast?.text).toContain("서명이 맞지 않아");
   expect(ui.installing).toBeNull();
+  // 실패하면 단추가 '새 버전 받기'(릴리스 페이지)로 돌아간다
+  expect(ui.canInstall).toBe(false);
+  ui.canInstall = true;
 
   // 받는 중에 또 눌러도 한 번만 받는다
   calls.length = 0;

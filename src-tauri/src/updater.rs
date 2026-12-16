@@ -8,11 +8,15 @@
 //! - 화면(JS)은 플러그인 명령을 직접 부르지 못한다(권한 목록에 넣지 않음). 이 파일의 명령만 쓴다.
 use crate::commands::Core;
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::{Error, UpdaterExt};
 
 /// 업데이트 서명 공개 키(`pnpm tauri signer generate` 의 .pub 내용). 비었으면 앱 안 업데이트를 끈다.
 const PUBKEY: &str = include_str!("../updater.pub");
+
+/// 받기·확인·설치에 한 번 실패하면 이번 실행 동안은 릴리스 페이지로 안내한다(같은 실패를 되풀이하지 않게)
+static FAILED: AtomicBool = AtomicBool::new(false);
 
 pub fn pubkey() -> Option<&'static str> {
     let k = PUBKEY.trim();
@@ -61,7 +65,13 @@ fn plain(e: &Error) -> String {
 /// 앱 안에서 업데이트할 수 있는지(공개 키가 있는지). 아니면 화면은 릴리스 페이지를 연다.
 #[tauri::command]
 pub fn update_can_install() -> bool {
-    pubkey().is_some()
+    pubkey().is_some() && !FAILED.load(Ordering::Relaxed)
+}
+
+/// 받기·확인·설치 실패: 쉬운 말로 바꾸고, 화면이 다시 물으면 릴리스 페이지로 안내하게 한다
+fn failed(e: Error) -> String {
+    FAILED.store(true, Ordering::Relaxed);
+    plain(&e)
 }
 
 /// 새 버전을 받아 서명을 확인하고 설치한 뒤 다시 켠다.
@@ -74,8 +84,8 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
             "{busy}개 대화가 일하는 중이에요. 다시 켜면 하던 일이 멈춰서, 끝난 뒤 업데이트해 주세요."
         ));
     }
-    let up = app.updater().map_err(|e| plain(&e))?;
-    let Some(u) = up.check().await.map_err(|e| plain(&e))? else {
+    let up = app.updater().map_err(failed)?;
+    let Some(u) = up.check().await.map_err(failed)? else {
         return Err("지금 쓰는 버전이 가장 새 버전이에요.".into());
     };
     let mut got = 0u64;
@@ -88,7 +98,7 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
         || {},
     )
     .await
-    .map_err(|e| plain(&e))?;
+    .map_err(failed)?;
     app.restart()
 }
 
@@ -159,6 +169,9 @@ mod tests {
     #[test]
     fn off_without_a_public_key() {
         // 저장소의 updater.pub 가 비어 있으면 꺼져 있다(키는 저장소 주인이 넣는다)
-        assert_eq!(update_can_install(), !PUBKEY.trim().is_empty());
+        assert_eq!(update_can_install(), pubkey().is_some());
+        // 한 번 실패하면 이번 실행 동안은 꺼진다
+        let _ = failed(Error::ReleaseNotFound);
+        assert!(!update_can_install());
     }
 }

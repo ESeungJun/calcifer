@@ -15,6 +15,7 @@
   import { ago } from "./time";
   import { copyText } from "./clipboard";
   import { bugReport, ISSUE_PAGE } from "./report";
+  import { MAX_SITES, siteOrigin } from "./sites";
 
   // 창을 닫을 때 고른 값마다 무엇이 일어나는지(#155). 아이콘 자리·끝내는 법은 OS 마다 다르다
   const place = isMac ? "메뉴 막대" : "작업 표시줄 오른쪽 아래";
@@ -39,6 +40,17 @@
   const svcKey = (id: ServiceId) => (id === "Codex" ? "codex" : "claude");
   let models = $state<Choice[]>([{ label: "기본 모델", value: null }]);
   let ready = $state<Record<string, Readiness | "checking">>({});
+  // 웹사이트 대신 조작(이슈 148)
+  let siteText = $state("");
+  const browseSites = $derived(ui.prefs.browse_sites ?? []);
+  function addSite() {
+    const o = siteOrigin(siteText);
+    if (!o) return ui.say("사이트 주소로 읽지 못했어요. 예: naver.com", true);
+    if (browseSites.includes(o)) return ui.say("이미 허락한 사이트예요.");
+    if (browseSites.length >= MAX_SITES) return ui.say(`사이트는 ${MAX_SITES}곳까지 허락할 수 있어요.`, true);
+    ui.setPref("browse_sites", [...browseSites, o]);
+    siteText = "";
+  }
   let dataDir = $state<string | null>(null);
   let info = $state<AppInfo | null>(null);
   /** 문제 알리기(이슈 160) */
@@ -453,6 +465,26 @@
         </div>
       </div>
 
+      <div class="sec"><div class="st"><h3>웹사이트 대신 조작</h3></div></div>
+      <div class="card" id="browse">
+        <div class="r">
+          <div class="txt">
+            <div class="name">허락한 사이트에서 AI 가 대신 눌러 보기</div>
+            <div class="sub">여기 더한 사이트만 AI 가 새 브라우저 창으로 열어 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 평소 쓰는 브라우저의 로그인은 쓰지 않아요. 컴퓨터에 Chrome 과 Node.js 가 있어야 해요.</div>
+          </div>
+        </div>
+        <form class="r add" onsubmit={(e) => { e.preventDefault(); addSite(); }}>
+          <input bind:value={siteText} placeholder="예: naver.com" aria-label="허락할 사이트" maxlength="200" spellcheck="false" />
+          <button class="btn" type="submit" disabled={!siteText.trim()}><Icon name="plus" />허락하기</button>
+        </form>
+        {#each browseSites as site (site)}
+          <div class="r">
+            <span class="grow site">{site}</span>
+            <button class="btn ghost" type="button" aria-label="{site} 허락 거두기" onclick={() => ui.setPref("browse_sites", browseSites.filter((x) => x !== site))}>거두기</button>
+          </div>
+        {/each}
+      </div>
+
     {:else if ui.settingsPage === "screen"}
       <div class="card">
         <div class="r">
@@ -837,6 +869,7 @@
   }
   textarea { resize: vertical; font: var(--fs-small)/1.5 "SF Mono", Menlo, monospace; }
   .add input, .r .grow { flex: 1 1 auto; }
+  .site { overflow-wrap: anywhere; min-width: 5em; }
   .fill { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--text-3); }
   .fill input { flex: 1 1 auto; }
   .end { display: flex; justify-content: flex-end; }

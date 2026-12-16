@@ -723,6 +723,7 @@ const PREF_KEYS: &[&str] = &[
     "tone",
     "buddy",
     "quick_key",
+    "browse_sites",
 ];
 
 /// 설정 한 칸의 값이 맞는 꼴인지
@@ -737,6 +738,14 @@ fn pref_ok(key: &str, value: &Value) -> bool {
             .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
         "extensions" | "files_open" | "usage_auto" | "web" | "keep_awake" | "notify_done"
         | "notify_ask" | "notify_name" | "buddy" | "quick_key" => value.is_boolean(),
+        // 허락한 사이트(이슈 148): 사이트 주소로 읽히는 것만
+        "browse_sites" => value.as_array().is_some_and(|a| {
+            a.len() <= calcifer_core::browse::MAX_SITES
+                && a.iter().all(|v| {
+                    v.as_str()
+                        .is_some_and(|s| calcifer_core::browse::origin(s).as_deref() == Ok(s))
+                })
+        }),
         "close_mode" => value
             .as_str()
             .is_some_and(|v| matches!(v, "auto" | "tray" | "quit")),
@@ -1163,6 +1172,7 @@ mod tests {
             json!(["a"]),
             json!(null),
             json!("짧게"),
+            json!(["https://a.example.com"]),
         ];
         for k in PREF_KEYS {
             assert!(
@@ -1172,6 +1182,10 @@ mod tests {
         }
         assert!(PREF_KEYS.contains(&"confirm") && PREF_KEYS.contains(&"usage_auto"));
         assert!(!pref_ok("confirm", &json!("yolo")));
+        // 허락한 사이트(이슈 148): 맞춘 꼴만, 파일 주소·맞추지 않은 꼴은 받지 않는다
+        assert!(pref_ok("browse_sites", &json!([])));
+        assert!(!pref_ok("browse_sites", &json!(["file:///etc"])));
+        assert!(!pref_ok("browse_sites", &json!(["naver.com"])));
         assert!(pref_ok("tone", &json!("쉽게")) && !pref_ok("tone", &json!("반말")));
     }
 }

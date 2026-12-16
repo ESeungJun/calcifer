@@ -3,6 +3,7 @@
 
 pub mod apikeys;
 pub mod attach;
+pub mod browse;
 pub mod connections;
 pub mod engine;
 pub mod exportdoc;

@@ -1946,3 +1946,43 @@ test("대기열: 입력창이 비었을 때 ↑ 키로 마지막 요청을 꺼�
   await fireEvent.click(screen.getByRole("button", { name: "바로 보내기: 사진 정리해 줘" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "queue_now")?.args).toEqual({ id: "a", index: 1 }));
 });
+
+test("설정 › 일반에서 허락한 사이트를 주소 꼴로 맞춰 저장하고 거둘 수 있다(이슈 148)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    return cmd === "list" ? [] : undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start"));
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  const box = (await screen.findByLabelText("허락할 사이트")) as HTMLInputElement;
+  await fireEvent.input(box, { target: { value: "Shop.example.com/items?x=1" } });
+  await fireEvent.click(screen.getByRole("button", { name: "허락하기" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.cmd === "set_pref" && c.args.key === "browse_sites")?.args).toEqual({ key: "browse_sites", value: ["https://shop.example.com"] }),
+  );
+  await fireEvent.click(await screen.findByRole("button", { name: "https://shop.example.com 허락 거두기" }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "set_pref" && c.args.key === "browse_sites").at(-1)?.args.value).toEqual([]));
+  ui.prefs.browse_sites = undefined;
+});
+
+test("AI 가 브라우저를 조작하는 동안 대화 위에 띠가 보이고 멈출 수 있다(이슈 148)", async () => {
+  const calls: string[] = [];
+  const live = {
+    status: "running", stage: "구현", step: 1, steps: 2, note: "", plan: [], started: Math.floor(Date.now() / 1000),
+    activities: [{ kind: "연결", detail: "browser browser_click" }],
+  };
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "주문", status: "running", meta: "", updated: 0, live }];
+    if (cmd === "conversation") return { ...chat("a", "주문", [{ ...view("mine", "주문 넣어 줘"), index: 0 }]), live };
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "주문" }));
+  expect(await screen.findByText("AI 가 허락한 사이트에서 브라우저를 조작하는 중이에요.")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "멈추기" }));
+  await waitFor(() => expect(calls).toContain("stop"));
+  ui.tabs = [];
+});

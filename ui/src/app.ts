@@ -321,6 +321,9 @@ export const api = {
   send: (input: SendInput) => invoke<"now" | "queued">("send", { input }),
   queueRemove: (id: string, index: number) => invoke<void>("queue_remove", { id, index }),
   queueResume: (id: string) => invoke<void>("queue_resume", { id }),
+  /** 맡겨 둔 요청 꺼내 고치기·바로 보내기(이슈 259) */
+  queueTake: (id: string, index?: number) => invoke<{ text: string; files: string[] }>("queue_take", { id, index: index ?? null }),
+  queueNow: (id: string, index: number) => invoke<void>("queue_now", { id, index }),
   stop: (id: string) => invoke<void>("stop", { id }),
   switchVersion: (id: string, index: number, k: number) => invoke<void>("switch_version", { id, index, k }),
   search: (query: string) => invoke<Hit[]>("search", { query }),

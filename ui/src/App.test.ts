@@ -1917,3 +1917,32 @@ test("함께 쓰는 폴더: 대화 위에 붙인 폴더를 보여 주고, 떼면
   await waitFor(() => expect(screen.queryByRole("group", { name: "함께 쓰는 폴더" })).toBeNull());
   ui.tabs = [];
 });
+
+test("대기열: 입력창이 비었을 때 ↑ 키로 마지막 요청을 꺼내 고치고, 줄마다 '고치기'·'바로 보내기'가 있다(이슈 259)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "readiness") return "ready";
+    if (cmd === "models") return [{ label: "기본 모델", value: null }];
+    if (cmd === "queue_take") return { text: args.index === null ? "사진 정리해 줘" : "가격표도 넣어 줘", files: [] };
+    return null;
+  });
+  render(Composer, { props: { id: "a", busy: true, queued: 2, onsend: async () => true, onstop: () => {} } });
+  const box = screen.getByLabelText("요청 입력") as HTMLTextAreaElement;
+  await fireEvent.keyDown(box, { key: "ArrowUp" });
+  await waitFor(() => expect(box.value).toBe("사진 정리해 줘"));
+  expect(calls.find((c) => c.cmd === "queue_take")?.args).toEqual({ id: "a", index: null });
+  // 글이 있으면 ↑ 는 평소처럼 커서만 옮긴다
+  await fireEvent.keyDown(box, { key: "ArrowUp" });
+  expect(calls.filter((c) => c.cmd === "queue_take")).toHaveLength(1);
+  cleanup();
+
+  const edited: string[] = [];
+  const items = [{ text: "가격표도 넣어 줘", files: 0 }, { text: "사진 정리해 줘", files: 0 }];
+  render(QueueStrip, { props: { id: "a", queued: { items, held: false }, busy: true, onedit: (t: string) => edited.push(t) } });
+  expect(screen.getByText(/↑ 키로 마지막 요청을 다시 고칠 수 있어요/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "고치기: 가격표도 넣어 줘" }));
+  await waitFor(() => expect(edited).toEqual(["가격표도 넣어 줘"]));
+  await fireEvent.click(screen.getByRole("button", { name: "바로 보내기: 사진 정리해 줘" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "queue_now")?.args).toEqual({ id: "a", index: 1 }));
+});

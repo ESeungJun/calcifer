@@ -7,10 +7,12 @@
   import { ASK_SPLIT } from "./split";
 
   let {
-    id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder,
+    id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder, queued = 0,
   }: {
     /** 다른 폴더도 함께 쓰기(이슈 178). 작업 공간 대화에서는 없다 */
     onfolder?: () => void;
+    /** 맡겨 둔 요청 수(이슈 259). 입력창이 비었을 때 ↑ 키로 마지막 것을 꺼내 고친다 */
+    queued?: number;
     /** space: 따로 된 작업 공간의 대화(이슈 144). 그 안에서는 다시 나누지 않는다 */
     id: string; busy: boolean; draft?: string; attaching?: string[]; space?: boolean;
     onsend: (text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean }) => Promise<boolean>;
@@ -182,6 +184,21 @@
     });
   }
 
+  /** 맡겨 둔 요청을 입력창에 되돌려 고친다(이슈 259). 쓰던 글은 덮지 않고 아래에 붙인다 */
+  export function restore(t: string, paths: string[]) {
+    fill(t);
+    if (paths.length) files = [...new Set([...files, ...paths])].slice(0, 10);
+  }
+
+  async function recall() {
+    try {
+      const got = await api.queueTake(id);
+      restore(got.text, got.files);
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
+
   /** 지금 고른 AI·모델·생각할 시간(다시 보내기에 씀). 설치·로그인이 안 됐으면 알리고 null */
   export function current(): { service: ServiceId; model: string | null; label: string; effort: string } | null {
     if (ready === "missing" || ready === "logged_out") {
@@ -231,6 +248,12 @@
       e.preventDefault();
       e.stopPropagation();
       mention = null;
+      return;
+    }
+    // 입력창이 비었을 때 ↑: 마지막에 맡겨 둔 요청을 꺼내 고친다(이슈 259, 터미널과 같은 손버릇)
+    if (e.key === "ArrowUp" && !e.isComposing && queued > 0 && !text.trim()) {
+      e.preventDefault();
+      recall();
       return;
     }
     // 한글 조합 중 Enter 는 글자를 확정하는 키라 보내지 않는다(isComposing, 옛 웹뷰는 keyCode 229)

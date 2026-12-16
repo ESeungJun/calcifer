@@ -4,6 +4,7 @@ mod commands;
 mod extras;
 mod keep;
 mod notify;
+mod pdf;
 mod preview;
 mod runs;
 /// 화면 밖 캡처용 장면 자료(examples/scene_dump.rs 가 씀)

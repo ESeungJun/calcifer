@@ -474,8 +474,8 @@
             onclick={summarize}>요약하고 이어가기</button>
         </div>
       {/if}
-      {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} />{/if}
-      <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace}
+      {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} onedit={(t, f) => composer?.restore(t, f)} />{/if}
+      <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace} queued={conv.queued?.items.length ?? 0}
         onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace ? undefined : addFolder} />
     </div>
     {#if showFiles}

@@ -4,7 +4,11 @@
   import { api, errText, type QueueView } from "../app";
   import { ui } from "./store.svelte";
 
-  let { id, queued, busy }: { id: string; queued: QueueView; busy: boolean } = $props();
+  let { id, queued, busy, onedit }: {
+    id: string; queued: QueueView; busy: boolean;
+    /** 꺼낸 요청을 입력창에 넣는다(이슈 259) */
+    onedit?: (text: string, files: string[]) => void;
+  } = $props();
   let working = $state(false);
 
   async function act(f: () => Promise<void>) {
@@ -26,7 +30,7 @@
       <span>앞 요청이 끝나지 않아 맡겨 둔 요청을 보내지 않았어요.</span>
       <button class="btn" type="button" disabled={busy || working} onclick={() => act(() => api.queueResume(id))}>지금 보내기</button>
     {:else}
-      <span>지금 일이 끝나면 차례로 보낼게요 ({queued.items.length}개)</span>
+      <span>지금 일이 끝나면 차례로 보낼게요 ({queued.items.length}개). 입력창이 비었을 때 ↑ 키로 마지막 요청을 다시 고칠 수 있어요.</span>
     {/if}
   </div>
   <ol>
@@ -34,6 +38,10 @@
       <li>
         <span class="tx" title={q.text}>{q.text}</span>
         {#if q.files}<span class="fs">(첨부 {q.files}개)</span>{/if}
+        <button class="lk" type="button" aria-label="고치기: {q.text}" title="입력창으로 꺼내 고치기" disabled={working}
+          onclick={() => act(async () => { const t = await api.queueTake(id, i); onedit?.(t.text, t.files); })}>고치기</button>
+        <button class="lk" type="button" aria-label="바로 보내기: {q.text}" title={busy ? "지금 일을 멈추고 이 요청부터 보내요" : "이 요청부터 보내요"} disabled={working}
+          onclick={() => act(() => api.queueNow(id, i))}>바로 보내기</button>
         <button class="x" type="button" aria-label="맡겨 둔 요청 빼기: {q.text}" title="빼기" disabled={working}
           onclick={() => act(() => api.queueRemove(id, i))}>✕</button>
       </li>
@@ -47,6 +55,8 @@
     background: var(--surface); font-size: var(--fs-small); display: flex; flex-direction: column; gap: 6px;
   }
   .qs.held { border-color: var(--danger); }
+  .lk { flex: none; background: none; border: 0; padding: 0 2px; color: var(--accent-text); font: inherit; cursor: pointer; }
+  .lk:disabled { color: var(--text-3); cursor: default; }
   .hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--text-2); word-break: keep-all; }
   .hd span { flex: 1; min-width: 12em; }
   .held .hd span { color: var(--danger-text); }

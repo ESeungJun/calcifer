@@ -12,7 +12,7 @@ use crate::store::{Message, Prefs, Session, Store};
 use crate::view;
 
 mod queue;
-pub use queue::{QUEUE_MAX, QueueView, QueuedItem, Sent};
+pub use queue::{QUEUE_MAX, QueueView, QueuedItem, Sent, Taken};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

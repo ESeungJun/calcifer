@@ -24,6 +24,15 @@ pub(super) struct Queued {
 pub(super) struct Waiting {
     items: VecDeque<Queued>,
     held: bool,
+    /// '바로 보내기'(이슈 259): 지금 일을 멈춘 뒤 멈추지 않고 맨 앞을 이어 보낸다
+    jump: bool,
+}
+
+/// 고치려고 꺼낸 요청(이슈 259): 입력창에 다시 넣을 글과 첨부
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Taken {
+    pub text: String,
+    pub files: Vec<String>,
 }
 
 /// 화면에 보일 대기열(글과 첨부 수)
@@ -120,6 +129,55 @@ impl Calcifer {
         Ok(())
     }
 
+    /// 맡겨 둔 요청 하나를 꺼내 돌려준다(고치기, 이슈 259). index 가 없으면 마지막 것
+    pub fn queue_take(&self, id: &str, index: Option<usize>) -> Result<Taken, String> {
+        let got = {
+            let mut queue = self.queue.lock().unwrap();
+            let w = queue.get_mut(id).ok_or("맡겨 둔 요청이 없어요.")?;
+            let i = index.unwrap_or(w.items.len().saturating_sub(1));
+            let q = w.items.remove(i).ok_or("그 요청을 찾지 못했어요.")?;
+            if w.items.is_empty() {
+                queue.remove(id);
+            }
+            Taken {
+                text: q.ask.text,
+                files: q
+                    .ask
+                    .files
+                    .iter()
+                    .map(|(p, _)| p.display().to_string())
+                    .collect(),
+            }
+        };
+        self.emit(id, "messages");
+        Ok(got)
+    }
+
+    /// 맡겨 둔 요청 하나를 맨 앞으로 당겨 바로 보낸다(이슈 259). 일하는 중이면 지금 일을 멈추고,
+    /// 멈춘 뒤 대기열을 세우지 않고 그 요청부터 이어 보낸다.
+    pub fn queue_now(self: &Arc<Self>, id: &str, index: usize) -> Result<(), String> {
+        let running = {
+            let runs = self.runs.lock().unwrap();
+            let mut queue = self.queue.lock().unwrap();
+            let w = queue.get_mut(id).ok_or("맡겨 둔 요청이 없어요.")?;
+            let q = w.items.remove(index).ok_or("그 요청을 찾지 못했어요.")?;
+            w.items.push_front(q);
+            let running = runs.contains_key(id);
+            if running {
+                w.jump = true;
+                w.held = false;
+            }
+            running
+        };
+        if running {
+            self.stop(id);
+            self.emit(id, "messages");
+            Ok(())
+        } else {
+            self.queue_resume(id)
+        }
+    }
+
     /// 멈춘 대기열의 맨 앞을 지금 보낸다. 남은 것은 그 일이 잘 끝나면 이어서 간다.
     pub fn queue_resume(self: &Arc<Self>, id: &str) -> Result<(), String> {
         let next = {
@@ -154,10 +212,13 @@ impl Calcifer {
         let Some(w) = queue.get_mut(id) else {
             return (stopped, None);
         };
-        if !ok || stopped || w.held {
+        // '바로 보내기'로 멈춘 것이면 대기열을 세우지 않고 이어 보낸다
+        let jump = std::mem::take(&mut w.jump);
+        if !jump && (!ok || stopped || w.held) {
             w.held = true;
             return (stopped, None);
         }
+        w.held = false;
         let next = w.items.pop_front();
         if w.items.is_empty() {
             queue.remove(id);

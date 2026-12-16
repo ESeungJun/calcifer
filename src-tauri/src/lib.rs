@@ -251,6 +251,8 @@ pub fn run() {
             commands::change_diff,
             commands::queue_remove,
             commands::queue_resume,
+            commands::queue_take,
+            commands::queue_now,
             commands::revert_to_preview,
             commands::revert_to,
             commands::revert,

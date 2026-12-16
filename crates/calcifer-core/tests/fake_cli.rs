@@ -999,3 +999,55 @@ async fn folder_job_drops_earlier_points_from_disk() {
     assert_eq!(calcifer.last_card(&a), None);
     std::fs::remove_dir_all(&root).ok();
 }
+
+/// 맡겨 둔 요청은 꺼내 고칠 수 있고, '바로 보내기'는 지금 일을 멈추고 그 요청부터 보내요(이슈 259).
+#[tokio::test(flavor = "multi_thread")]
+async fn queue_take_and_send_now() {
+    let (calcifer, root, dirs) = setup("queue-now", &["가게"]);
+    let a = calcifer.create(&dirs[0]).unwrap();
+    calcifer.submit(ask(&a, "안녕"), None, None).unwrap();
+    for t in ["첫째", "둘째"] {
+        assert_eq!(
+            calcifer.send_or_queue(ask(&a, t), None, None),
+            Ok(Sent::Queued)
+        );
+    }
+    let taken = calcifer.queue_take(&a, None).unwrap();
+    assert_eq!(taken.text, "둘째", "번호가 없으면 마지막 것");
+    assert_eq!(calcifer.queued(&a).items.len(), 1);
+    assert_eq!(
+        calcifer.send_or_queue(ask(&a, "급한 것"), None, None),
+        Ok(Sent::Queued)
+    );
+    calcifer.queue_now(&a, 1).unwrap();
+    assert!(
+        until(Duration::from_secs(30), || answers(&calcifer, &a) == 2
+            && !calcifer.is_running(&a)
+            && calcifer.queued(&a).items.is_empty())
+        .await,
+        "멈춘 뒤 대기열을 세우지 않고 이어 가요: {:?}",
+        calcifer.queued(&a)
+    );
+    let mine: Vec<String> = calcifer
+        .store
+        .lock()
+        .unwrap()
+        .get(&a)
+        .unwrap()
+        .messages
+        .iter()
+        .filter(|m| m.title.starts_with(calcifer_core::run::MINE))
+        .map(|m| m.body.clone())
+        .collect();
+    let pos = |t: &str| {
+        mine.iter()
+            .position(|b| b == t)
+            .unwrap_or_else(|| panic!("{t} 없음: {mine:?}"))
+    };
+    assert!(
+        pos("급한 것") < pos("첫째"),
+        "바로 보낸 것이 먼저: {mine:?}"
+    );
+    assert!(!mine.iter().any(|b| b == "둘째"), "꺼낸 것은 보내지 않아요");
+    std::fs::remove_dir_all(&root).ok();
+}

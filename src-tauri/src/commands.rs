@@ -527,6 +527,22 @@ pub fn queue_remove(core: State<Core>, id: String, index: usize) -> Result<(), S
     core.queue_remove(&id, index)
 }
 
+/// 맡겨 둔 요청을 꺼내 입력창에서 고치기(이슈 259). index 가 없으면 마지막 것
+#[tauri::command]
+pub fn queue_take(
+    core: State<Core>,
+    id: String,
+    index: Option<usize>,
+) -> Result<calcifer_core::run::Taken, String> {
+    core.queue_take(&id, index)
+}
+
+/// 맡겨 둔 요청을 바로 보내기: 지금 일을 멈추고 그 요청부터(이슈 259)
+#[tauri::command]
+pub fn queue_now(core: State<Core>, id: String, index: usize) -> Result<(), String> {
+    core.queue_now(&id, index)
+}
+
 /// 멈춘 대기열의 맨 앞을 지금 보내기(이슈 208).
 #[tauri::command]
 pub fn queue_resume(core: State<Core>, id: String) -> Result<(), String> {

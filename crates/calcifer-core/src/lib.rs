@@ -13,6 +13,7 @@ pub mod gitview;
 pub mod imports;
 pub mod install;
 pub mod markdown;
+pub mod mcplogin;
 pub mod mcpprobe;
 pub mod memory;
 pub mod notice;

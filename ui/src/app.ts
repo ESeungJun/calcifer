@@ -221,6 +221,8 @@ export type LinkView = {
   /** 도구마다 쓰기 방식(이슈 146) */
   modes?: Record<string, ToolMode>;
   missing: Slot[]; values: string[]; unusual: boolean; needs_ok: boolean; program: string;
+  /** 열쇠 없이 브라우저 로그인으로 쓰는 주소 연결(이슈 234) */
+  login?: boolean;
 };
 export type Outcome = { ok: boolean; tools: Tool[]; problem: string; detail: string };
 export type ExtItem = {
@@ -412,6 +414,9 @@ export const api = {
   linkFill: (name: string, place: string, key: string, value: string) =>
     invoke<void>("link_fill", { name, place, key, value }),
   linkProbe: (name: string, sure = false) => invoke<Outcome>("link_probe", { name, sure }),
+  /** 브라우저 로그인(이슈 234): AI 도구가 로그인 창을 열고, 끝나면 돌아온다 */
+  linkLogin: (name: string, service: ServiceId) => invoke<void>("link_login", { name, service }),
+  linkLoginCancel: () => invoke<void>("link_login_cancel"),
   extList: (folder: string | null) => invoke<{ items: ExtItem[]; unread: string[] }>("ext_list", { folder }),
   extToggle: (folder: string | null, path: string) => invoke<void>("ext_toggle", { folder, path }),
   extTrash: (folder: string | null, path: string) => invoke<void>("ext_trash", { folder, path }),

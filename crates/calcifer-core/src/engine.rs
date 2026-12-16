@@ -312,7 +312,7 @@ pub enum Readiness {
     Unknown,
 }
 
-fn command(exe: &Path) -> Command {
+pub(crate) fn command(exe: &Path) -> Command {
     let mut cmd = Command::new(exe);
     cmd.env("PATH", path_with(exe, &[]));
     #[cfg(unix)]

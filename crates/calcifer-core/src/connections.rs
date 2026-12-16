@@ -205,6 +205,8 @@ pub struct LinkView {
     pub needs_ok: bool,
     /// 켜는 프로그램 이름(경로 없이).
     pub program: String,
+    /// 열쇠 없이 브라우저 로그인으로 쓸 수 있는 주소 연결인지(이슈 234)
+    pub login: bool,
 }
 
 fn base_name(path: &str) -> &str {
@@ -485,6 +487,15 @@ impl Connection {
         out
     }
 
+    /// 열쇠 없이 브라우저 로그인(OAuth)으로 쓸 수 있는 주소 연결인지(이슈 234): https 주소이고 Authorization 헤더가 없을 때
+    pub fn login_ok(&self) -> bool {
+        self.url.starts_with("https://")
+            && !self
+                .headers
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+    }
+
     /// 화면에 보낼 한 줄(열쇠 값 없음).
     pub fn view(&self) -> LinkView {
         let missing = self
@@ -516,6 +527,7 @@ impl Connection {
             unusual: self.unusual(),
             needs_ok: self.unusual() && !self.approved,
             program: base_name(&self.command).to_string(),
+            login: self.login_ok(),
         }
     }
 
@@ -1323,7 +1335,7 @@ pub fn for_claude(links: &[Connection], write: bool) -> (Vec<String>, Vec<(Strin
 }
 
 /// Codex `-c` 값(TOML 조각).
-fn toml(value: &Value) -> String {
+pub(crate) fn toml(value: &Value) -> String {
     match value {
         Value::Array(list) => format!("[{}]", list.iter().map(toml).collect::<Vec<_>>().join(", ")),
         Value::Object(map) => {

@@ -171,6 +171,7 @@ pub fn run() {
             app.manage(calcifer_core::preview::Previews::default());
             app.manage(preview::Owner::default());
             schedules::start(app.handle().clone());
+            app.manage(settings::LoginStop::default());
             workspaces::prune(&app.state::<commands::Core>());
             app.manage(deeplink::Pending::default());
             {
@@ -325,6 +326,8 @@ pub fn run() {
             settings::link_enable,
             settings::link_fill,
             settings::link_probe,
+            settings::link_login,
+            settings::link_login_cancel,
             settings::ext_list,
             settings::ext_toggle,
             settings::ext_trash,

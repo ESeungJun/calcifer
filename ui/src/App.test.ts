@@ -1594,6 +1594,32 @@ test("연결: 자주 쓰는 연결 카드로 더하고, 도구마다 그냥 쓰�
   ui.settingsPage = "general";
 });
 
+test("연결: Notion 카드는 열쇠 없이 더하고, '브라우저로 로그인'으로 그 AI 에 로그인한다(이슈 234)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  let release: () => void = () => {};
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "links_get")
+      return [{ name: "notion", kind: "http", summary: "https://mcp.notion.com/mcp", enabled: true, source: "붙여넣기", transport: "",
+        tools: [], read_tools: [], modes: {}, missing: [], values: [], unusual: false, needs_ok: false, program: "", login: true }];
+    if (cmd === "link_login") return new Promise<void>((r) => (release = r));
+    return undefined;
+  });
+  ui.services = [{ id: "Claude Code", name: "Claude Code", login: "", guide: "" }];
+  ui.settingsPage = "links";
+  render(SettingsLinks);
+  const notion = (await screen.findByText("Notion")).closest(".lcard") as HTMLElement;
+  expect(within(notion).getByText(/열쇠: 필요 없어요/)).toBeTruthy();
+  await fireEvent.click(await screen.findByRole("button", { name: "브라우저로 로그인" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "link_login")?.args).toEqual({ name: "notion", service: "Claude Code" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "로그인 그만두기" }));
+  await waitFor(() => expect(calls.some((c) => c.cmd === "link_login_cancel")).toBe(true));
+  release();
+  await waitFor(() => expect(ui.toast?.text).toContain("로그인했어요"));
+  ui.services = [];
+  ui.settingsPage = "general";
+});
+
 test("정해진 시간마다 돌리기: 평일 오전 9시로 두고, 끄고, 지운다(이슈 159)", async () => {
   const calls: { cmd: string; args: any }[] = [];
   const saved = { id: "j1", chat: "a", text: "오늘 메일 요약", repeat: "weekdays", hour: 9, minute: 0, weekday: 0, on: true, created: 0, last: null, when: "평일 오전 9:00", next: null };

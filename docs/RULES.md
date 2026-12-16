@@ -26,6 +26,8 @@
 | 11 | 프로세스는 engine·mcpprobe·gitview 에서만 띄운다 | 설계서 S2 | `scripts/harness/check-rust.sh` | `scripts/harness/tests/check-rust.test.sh` | `process::Command`(별칭 가져오기 포함)·`Command::new` 를 찾고, 주석·문자열 속은 보지 않는다. 허용: `crates/calcifer-core/src/engine`·`mcpprobe`·`gitview`(파일 또는 폴더, gitview 는 git·gh 만. 쓰기는 `gitview/save.rs` 의 기록 시작·남기기·돌아가기·시도 갈래뿐, #153), 엔진 통합 시험 `crates/calcifer-core/tests/`(가짜 CLI). shell 플러그인 의존은 어디서든 금지 |
 | 12 | 웹뷰 보안 기본값: CSP 를 끄지 않고 `unsafe-eval`·바깥 주소를 넣지 않으며, capabilities 는 허용 목록(화면이 쓰는 core 권한, `core:default`·`core:tray`·`core:menu` 제외, #155) 안에서만, `remote` 금지 | 리뷰 2026-12-14 #102 | `scripts/harness/check-security.sh` | `scripts/harness/tests/check-security.test.sh` | 설계서 「신뢰 경계」. 권한을 더하면 검사기의 `allow_perms` 와 설계서를 같은 PR 에서 고친다. 창 이동 막기는 `src-tauri/src/lib.rs` 의 `is_app_url` 시험(cargo test)이 지킨다 |
 | 13 | 의존성은 알려진 취약점·허용 밖 라이선스·crates.io 밖 출처가 없어야 한다 | 사용자 2026-12-15 | `scripts/harness/check-deps.sh` | `scripts/harness/tests/check-deps.test.sh` | 설정 `deny.toml`(cargo-deny). 쓰지 않는 길의 알림은 이유와 함께 `ignore` 에. CI 는 rust 작업에서 설치해 돌린다. 로컬은 `cargo install cargo-deny --locked` |
+| 14 | 문서가 코드 전환을 따라오고, 실수 기록이 멈추지 않는다(경고) | keel #108·#110 | `scripts/harness/check-drift.sh` | `scripts/harness/tests/check-drift.test.sh` | 문서를 고친 뒤 새 폴더, 규칙표 뒤 fix 커밋 10개 초과, 같은 범위 fix 3번을 알림. 관계없는 폴더는 `scripts/harness/drift.ignore`. review-all 이 리뷰 시작 때 돌림 |
+| 15 | CI 자리가 하네스 검사·시험을 다 부른다 | keel #121 | `scripts/harness/check-ci.sh` | `scripts/harness/tests/check-ci.test.sh` | CI 자리는 `.github/workflows/desktop.yml` 의 harness 작업(check-rust·check-deps 는 rust 작업). 검사를 더하거나 CI 를 옮기면 같은 PR 에서 고친다 |
 
 ## 실수 기록
 

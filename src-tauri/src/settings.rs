@@ -13,6 +13,15 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
+/// 관리자 정책이 도구 연결을 막았으면 더하지 않는다(이슈 232)
+fn policy_links() -> Result<(), String> {
+    if calcifer_core::policy::current().links_ok() {
+        Ok(())
+    } else {
+        Err("관리자 정책으로 도구 연결을 쓸 수 없어요.".into())
+    }
+}
+
 fn links_book(core: &Core) -> Links {
     Links::open(core.base.join("connections.json"))
 }
@@ -211,6 +220,7 @@ pub fn links_get(core: State<Core>) -> Vec<LinkView> {
 /// 붙여 넣은 설정(JSON·명령 줄)에서 연결을 더한다. 더한 이름들.
 #[tauri::command]
 pub fn link_add(core: State<Core>, text: String) -> Result<Vec<String>, String> {
+    policy_links()?;
     let mut book = links_book(&core);
     let found = connections::parse(&text, &book.names())?;
     if found.is_empty() {
@@ -229,6 +239,7 @@ pub fn link_add(core: State<Core>, text: String) -> Result<Vec<String>, String> 
 /// Claude Code 에 이미 있는 연결 중 아직 없는 것을 가져온다.
 #[tauri::command]
 pub fn link_import(core: State<Core>) -> Result<Vec<String>, String> {
+    policy_links()?;
     let mut book = links_book(&core);
     let found = book.not_yet(connections::from_claude(None, None));
     let names: Vec<String> = found.iter().map(|c| c.name.clone()).collect();
@@ -318,6 +329,11 @@ pub async fn link_login(
     name: String,
     service: calcifer_core::engine::ServiceId,
 ) -> Result<(), String> {
+    // 관리자 정책(이슈 232): 연결을 막았거나 쓰지 못하게 한 AI 도구면 로그인도 하지 않는다
+    policy_links()?;
+    if !calcifer_core::policy::current().allows(service) {
+        return Err("관리자 정책으로 쓸 수 없는 AI 도구예요.".into());
+    }
     let conn = links_book(&core)
         .get(&name)
         .cloned()

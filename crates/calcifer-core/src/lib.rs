@@ -19,6 +19,7 @@ pub mod memory;
 pub mod notice;
 pub mod office;
 pub mod paths;
+pub mod policy;
 pub mod preview;
 pub mod progress;
 pub mod run;

@@ -1144,10 +1144,11 @@ impl Calcifer {
             String::new()
         } else {
             format!(
-                "\n{}\n{}\n{}",
+                "\n{}\n{}\n{}\n{}",
                 engine::DELETE_GUIDE,
                 engine::RUN_GUIDE,
-                Self::make_guide(true)
+                Self::make_guide(true),
+                engine::image_guide(ask.service)
             )
         };
         let prompt = format!(
@@ -1556,9 +1557,13 @@ impl Calcifer {
             }
             // 명령 지시는 명령이 열리는 쓰는 단계에만 허락 목록을 준다. 읽는 단계에는 명령을 돌리지 말라고만 한다(코드 리뷰)
             let allowed: &[String] = if role.writes() { &ask.commands } else { &[] };
-            // 쓰는 단계에는 엑셀·워드 같은 문서를 명세로 남기는 법을 준다(이슈 139). 명령 허락과 상관없다
+            // 쓰는 단계에는 엑셀·워드 같은 문서를 명세로 남기는 법(이슈 139)과 그림을 만들어 두는 법(이슈 249)을 준다. 명령 허락과 상관없다
             let make = if role.writes() {
-                format!("\n{}", Self::make_guide(false))
+                format!(
+                    "\n{}\n{}",
+                    Self::make_guide(false),
+                    engine::image_guide(ask.service)
+                )
             } else {
                 String::new()
             };

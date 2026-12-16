@@ -1023,6 +1023,19 @@ pub fn web_on(req: &StageRequest) -> bool {
 /// 변경 계획에 지울 파일을 따로 적게 하는 안내(이슈 140). 화면이 이 목록만 따로 확인받고, 허락한 것은 끝난 뒤 Calcifer 가 지운다
 pub const DELETE_GUIDE: &str = "CALCIFER_EDIT 계획에 파일을 지우거나 옮기거나 이름을 바꾸는 일이 있으면, 계획 맨 끝에 CALCIFER_DELETE 한 줄과 그 아래 지울(옮기기 전) 파일 경로를 '- 경로' 로 한 줄에 하나씩 적으세요. 경로는 이 폴더 기준으로 쓰고, 지울 파일이 없으면 이 표식을 쓰지 마세요. 옮기기·이름 바꾸기는 새 파일을 만들고 옛 파일을 이 목록에 적으면 돼요. 사용자가 허락하면 바꾸기가 끝난 뒤 Calcifer 가 지워요.";
 /// 변경 계획에 돌릴 명령을 따로 적게 하는 안내(이슈 150). 화면이 쉬운 설명과 함께 따로 확인받고, 허락한 명령만 만들기 단계에서 열린다
+/// 그림 만들기 안내(이슈 249): 별도 이미지 서비스·열쇠 없이 사용자가 로그인한 AI 의 능력으로 그린다.
+/// Codex 는 ChatGPT 로그인으로 쓰는 내장 `image_gen` 이 있고 결과를 `$CODEX_HOME/generated_images/` 에 두므로
+/// 작업 폴더로 복사하게 한다(Codex 내장 imagegen 스킬과 같은 규칙). Claude Code 는 비트맵을 만들지 못해 SVG 로 그린다.
+pub fn image_guide(service: ServiceId) -> &'static str {
+    match service {
+        ServiceId::Codex => {
+            "[그림] 사진·일러스트·포스터처럼 그림 파일이 필요하면 내장 image_gen 도구로 만드세요(따로 열쇠가 필요 없어요). 만든 그림은 이 폴더의 images/ 아래에 내용을 알 수 있는 이름(.png)으로 복사하세요. 이 복사는 허락받은 명령이 없어도 해도 되고, 다른 명령은 그대로 지키세요. 같은 이름이 있으면 덮어쓰지 말고 이름 끝에 -2 를 붙이세요. 아이콘·도식처럼 단순한 그림은 SVG 로 직접 그려도 돼요. 답에 만든 파일 이름을 적으세요."
+        }
+        ServiceId::Claude => {
+            "[그림] 그림 파일이 필요하면 SVG 로 직접 그려 이 폴더의 images/ 아래에 내용을 알 수 있는 이름(.svg)으로 저장하세요(포스터·썸네일·아이콘·도식). 글자는 text 요소로 넣고 크기(viewBox)는 쓰임에 맞추세요(포스터 1080×1350, 썸네일 1280×720). 사진처럼 보이는 그림은 만들 수 없으니, 그런 그림이 꼭 필요하면 그렇다고 알리고 AI 를 Codex 로 바꾸면 만들 수 있다고 안내하세요. 같은 이름이 있으면 덮어쓰지 말고 이름 끝에 -2 를 붙이세요. 답에 만든 파일 이름을 적으세요."
+        }
+    }
+}
 pub const RUN_GUIDE: &str = "만든 것이 잘 되는지 확인할 명령(시험·형식 확인 등)이 있으면, CALCIFER_EDIT 계획 맨 끝에 CALCIFER_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 받는 명령은 확인용 꼴뿐이에요: npm·pnpm·yarn·bun 의 test 와 run 스크립트, node --test 나 node 파일, python3 파일이나 python3 -m pytest·unittest·json.tool, pytest·mypy·flake8·tsc·ruff check, cargo test·check·build·clippy, go test·vet·build, git status·diff·log·show, ./스크립트, ls·cat·head·tail·wc·diff. 명령은 꼭 백틱으로 감싸고, 하나씩 따로 쓰고 &&·;·|·>·*·따옴표로 잇지 말고, 이 폴더 밖 경로(~ · / · ..)를 쓰지 마세요. 파일 지우기·옮기기는 명령 대신 CALCIFER_DELETE 목록에 적으세요. 의존성 설치는 npm·pnpm·yarn·bun 의 install·ci·add 로 받아요(전역 설치 -g 는 빼고, 인터넷이 열린 Claude Code 에서만 돼요). 서버 띄우기·코드를 바로 실행하는 옵션(-c·-e)은 받지 않아요. 웹앱(package.json 이 있는 폴더)을 만들거나 고쳤으면 의존성 설치와 빌드 명령(`npm install`·`npm run build` 등)도 적어 주세요. 사용자는 빌드한 화면(dist·build·out)을 미리보기로 봐요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있어요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
 /// 질문 단계에서 사용자가 고를 것을 물을 때 쓰는 보기 목록 안내(#120 P1-3). 화면이 단추로 보인다
 pub const CHOICE_GUIDE: &str = "사용자에게 둘 이상 중 하나를 고르게 물을 때만, 답 맨 끝에 CALCIFER_CHOICES 한 줄과 그 아래 '- 보기' 줄을 2~6개 적으세요. 보기는 사용자가 그대로 보낼 짧은 말(40자 안쪽)로 쓰고, 그 밖에는 이 표식을 쓰지 마세요.";
@@ -2042,6 +2055,19 @@ mod tests {
     fn run_guide_mentions_build() {
         // #180: 개발 서버 없이 빌드 결과를 미리 보므로, 웹앱을 고치면 설치·빌드 명령을 적게 한다
         assert!(RUN_GUIDE.contains("npm run build"));
+    }
+
+    /// 그림 안내(이슈 249): AI 마다 만들 수 있는 방법과 저장 자리
+    #[test]
+    fn image_guide_per_service() {
+        let codex = image_guide(ServiceId::Codex);
+        assert!(codex.contains("image_gen") && codex.contains("images/") && codex.contains("복사"));
+        let claude = image_guide(ServiceId::Claude);
+        assert!(claude.contains("SVG") && claude.contains("images/") && claude.contains("Codex"));
+        assert!(
+            !claude.contains("image_gen"),
+            "Claude Code 에는 없는 도구를 말하지 않아요"
+        );
         assert!(RUN_GUIDE.contains("package.json"));
         assert!(RUN_GUIDE.contains("미리보기"));
     }

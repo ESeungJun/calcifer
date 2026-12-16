@@ -1460,3 +1460,26 @@ test("설정 › 스킬 모음: 꾸러미를 고르고 미리 본 뒤 더하면,
   await waitFor(() => expect(ui.toast?.text).toMatch(/보고서 다듬기 을\(를\) 더했어요.*회의록 정리 은\(는\) 이미 있어서/));
   expect(await screen.findByText("더함")).toBeTruthy();
 });
+test("답 아래 '곁가지로 묻기'는 기록 없는 대화로, '여기서 새 대화로'는 보통 대화로 그 답까지 이어받아 연다(이슈 130)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  const mine = { ...view("mine", "메뉴 정리해 줘"), index: 0 };
+  const answer = { ...view("answer", "정리했어요", "<p>정리했어요</p>"), index: 1 };
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle", meta: "", updated: 0, live: null }];
+    if (cmd === "conversation") return chat((args as { id: string }).id, "메뉴판", [mine, answer]);
+    if (cmd === "fork") return (args as { secret: boolean }).secret ? "s1" : "n1";
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "메뉴판" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "곁가지로 묻기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "fork")?.args).toEqual({ id: "a", upto: 1, secret: true }));
+  await waitFor(() => expect(ui.active).toBe("s1"));
+  expect(await screen.findByText(/곁가지 대화를 열었어요/)).toBeTruthy();
+  ui.select("a");
+  await fireEvent.click(await screen.findByRole("button", { name: "여기서 새 대화로" }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "fork").at(-1)?.args).toEqual({ id: "a", upto: 1, secret: false }));
+  await waitFor(() => expect(ui.active).toBe("n1"));
+  ui.tabs = [];
+});

@@ -12,7 +12,7 @@
   import { seconds, summary, tokens, type AiTurn } from "./turns";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onfork, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean; folderName: string;
     service?: "claude" | "codex";
@@ -27,6 +27,8 @@
     onrevertto?: (msg: number) => void;
     /** 이 차례의 요청을 그대로 다시 보내기(실패·중지·한도 뒤, #120 P1-8) */
     onresend?: () => void;
+    /** 여기서 새 대화로·곁가지로 묻기(이슈 130). 일하는 중이면 주지 않는다 */
+    onfork?: (upto: number, secret: boolean) => void;
     /** 한도가 풀리는 시각에 다시 보내기 예약(store 가 보낸다) */
     onlater?: (at: number) => void;
     /** 보기 단추를 누르면 그 말을 보낸다(일하는 중이면 없음, #120 P1-3) */
@@ -213,6 +215,12 @@
               {/if}
               <button class="link" type="button" title="이 답을 '{folderName}' 폴더에 .md 파일로 저장해요. 같은 이름이 있으면 새 이름으로 저장해요."
                 onclick={() => saveAnswer(v.index)}>파일로 저장</button>
+              {#if onfork}
+                <button class="link" type="button" title="이 답까지 이어받은 임시 대화를 열어요. 원래 대화에는 남지 않고, 탭을 닫으면 사라져요."
+                  onclick={() => onfork(v.index, true)}>곁가지로 묻기</button>
+                <button class="link" type="button" title="이 답까지 이어받은 새 대화를 열어요. 원래 대화는 그대로예요."
+                  onclick={() => onfork(v.index, false)}>여기서 새 대화로</button>
+              {/if}
             </div>
           </div>
           {#if v.choices?.length && last && i === lastAnswer}

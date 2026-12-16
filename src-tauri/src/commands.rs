@@ -314,6 +314,12 @@ pub fn save_answer(core: State<Core>, id: String, index: usize) -> Result<String
         .unwrap_or_default())
 }
 
+/// 여기서 새 대화로·곁가지로 묻기(이슈 130). 새 대화 id 를 돌려준다
+#[tauri::command]
+pub fn fork(core: State<Core>, id: String, upto: usize, secret: bool) -> Result<String, String> {
+    core.fork(&id, upto, secret)
+}
+
 #[tauri::command]
 pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String> {
     core.rename(&id, &title)

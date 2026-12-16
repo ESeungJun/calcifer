@@ -256,6 +256,8 @@ export const api = {
   dictate: () => invoke<void>("dictate"),
   /** 답을 이 대화 폴더에 .md 로 저장(이슈 128). 저장한 파일 이름 */
   saveAnswer: (id: string, index: number) => invoke<string>("save_answer", { id, index }),
+  /** 여기서 새 대화로·곁가지로 묻기(이슈 130): upto 자리까지 이어받은 새 대화 id */
+  fork: (id: string, upto: number, secret: boolean) => invoke<string>("fork", { id, upto, secret }),
   rename: (id: string, title: string) => invoke<void>("rename", { id, title }),
   remove: (id: string) => invoke<void>("remove", { id }),
   saveDraft: (id: string, draft: string) => invoke<void>("save_draft", { id, draft }),

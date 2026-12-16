@@ -88,3 +88,21 @@ export function summary(stages: Stage[]): string {
   const what = parts.length ? `, ${parts.join(", ")}` : "";
   return `${head}${what} (${seconds(total)})`;
 }
+
+/** 이 대화에서 쓴 양(이슈 158): 단계 기록의 토큰·추정 비용을 더한다. 쓴 것이 없으면 null */
+export function chatUsage(messages: View[]): { tokens: number; cost: number } | null {
+  let tokens = 0;
+  let cost = 0;
+  for (const m of messages) {
+    if (!m.log) continue;
+    tokens += m.log.tokens || 0;
+    cost += m.log.cost || 0;
+  }
+  return tokens > 0 ? { tokens, cost } : null;
+}
+
+/** 이 대화 사용량 한 줄 */
+export function usageLine(u: { tokens: number; cost: number }): string {
+  const won = u.cost >= 0.01 ? ` (추정 비용 ${"$"}${u.cost.toFixed(2)})` : "";
+  return `이 대화에서 쓴 양: 토큰 ${tokens(u.tokens)}${won}`;
+}

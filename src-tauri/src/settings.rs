@@ -182,6 +182,25 @@ pub async fn usage_refresh(
     Ok(usage::limits(&core.base))
 }
 
+// ── 회사 키(이슈 158) ─────────────────────────────────────
+
+#[tauri::command]
+pub fn keys_get(core: State<Core>) -> Vec<calcifer_core::apikeys::KeyView> {
+    calcifer_core::apikeys::Keys::open(&core.base).views()
+}
+
+/// 넣거나(key 있음) 지운다(key 없음). 키 값은 돌려주지 않는다.
+#[tauri::command]
+pub fn key_set(
+    core: State<Core>,
+    service: calcifer_core::engine::ServiceId,
+    key: Option<String>,
+) -> Result<Vec<calcifer_core::apikeys::KeyView>, String> {
+    let mut keys = calcifer_core::apikeys::Keys::open(&core.base);
+    keys.set(service, key.as_deref())?;
+    Ok(keys.views())
+}
+
 // ── 도구 연결 ─────────────────────────────────────────
 
 #[tauri::command]

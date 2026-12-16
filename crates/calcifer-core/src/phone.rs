@@ -123,6 +123,26 @@ async fn run(exe: &Path, args: &[&str], secs: u64) -> Option<Vec<u8>> {
     out.status.success().then_some(out.stdout)
 }
 
+/// simctl 은 `-` 를 표준 출력이 아니라 파일 이름으로 보고 작업 폴더에 저장한다(#267).
+/// 매번 새 이름의 임시 파일에 받게 하고, 읽은 뒤 성공·실패와 상관없이 지운다
+async fn via_file(exe: &Path, args: &[&str], dir: &Path, secs: u64) -> Option<Vec<u8>> {
+    let file = dir.join(format!(
+        "calcifer-shot-{}.png",
+        uuid::Uuid::new_v4().simple()
+    ));
+    let path = file.to_string_lossy().into_owned();
+    let mut all = args.to_vec();
+    all.push(&path);
+    let ok = run(exe, &all, secs).await.is_some();
+    let bytes = if ok {
+        tokio::fs::read(&file).await.ok()
+    } else {
+        None
+    };
+    let _ = tokio::fs::remove_file(&file).await;
+    bytes
+}
+
 /// 켜져 있는 기기들. 도구가 없으면 그쪽은 빈 목록
 pub async fn list() -> Vec<Device> {
     let mut out = vec![];
@@ -166,9 +186,10 @@ pub async fn shot(kind: &str, id: &str) -> Result<String, String> {
             run(&adb, &["-s", id, "exec-out", "screencap", "-p"], 8).await
         }
         "ios" if cfg!(target_os = "macos") => {
-            run(
+            via_file(
                 Path::new("/usr/bin/xcrun"),
-                &["simctl", "io", id, "screenshot", "--type=png", "-"],
+                &["simctl", "io", id, "screenshot", "--type=png"],
+                &std::env::temp_dir(),
                 8,
             )
             .await
@@ -212,5 +233,40 @@ mod tests {
                 .starts_with("data:image/png;base64,")
         );
         assert!(data_url(b"<html>").is_none());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn simctl_shot_goes_through_a_temp_file_that_is_removed() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!(
+            "calcifer-phone-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 마지막 인자(파일 경로)에 PNG 머리를 쓰는 가짜 simctl
+        let fake = dir.join("fake-simctl");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\nfor a; do last=$a; done\nprintf '\\211PNG\\r\\n\\032\\nxx' > \"$last\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let got = via_file(&fake, &["io", "X", "screenshot", "--type=png"], &out, 5)
+            .await
+            .unwrap();
+        assert!(data_url(&got).is_some(), "받은 바이트가 PNG 여야 해요");
+        assert_eq!(
+            std::fs::read_dir(&out).unwrap().count(),
+            0,
+            "임시 파일이 남으면 안 돼요"
+        );
+        // 실패해도 남기지 않는다
+        let none = via_file(Path::new("/nonexistent/simctl"), &["x"], &out, 5).await;
+        assert!(none.is_none());
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -472,6 +472,10 @@ export const api = {
   lanGet: (id: string) => invoke<{ url: string } | null>("lan_get", { id }),
   lanStart: (id: string) => invoke<{ url: string }>("lan_start", { id }),
   lanStop: (id: string) => invoke<void>("lan_stop", { id }),
+  /** 휴대폰으로 확인하기(이슈 156) */
+  approveGet: () => invoke<{ url: string } | null>("approve_get"),
+  approveStart: () => invoke<{ url: string }>("approve_start"),
+  approveStop: () => invoke<void>("approve_stop"),
   updateCheck: () => invoke<Update | null>("update_check"),
 };
 

@@ -2081,3 +2081,25 @@ test("같은 와이파이로 보여 주기: 켜기 전에 보일 파일과 뺀 �
   await waitFor(() => expect(ui.lanLinks.a).toBeUndefined());
   ui.lanLinks = {};
 });
+
+test("설정 › 일반 '휴대폰으로 확인하기': 켜면 주소와 경고가 보이고 끌 수 있다(이슈 156)", async () => {
+  const calls: string[] = [];
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "list") return [];
+    if (cmd === "approve_get") return null;
+    if (cmd === "approve_start") return { url: "http://192.168.0.5:52000/a/key/" };
+    return undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start"));
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  const card = (await screen.findByText("자리를 비워도 휴대폰에서 변경 시작·그대로 두기")).closest(".card") as HTMLElement;
+  expect(within(card).getByText(/지울 파일과 명령 실행은 컴퓨터에서만/)).toBeTruthy();
+  await fireEvent.click(within(card).getByRole("button", { name: "켜기" }));
+  expect(await within(card).findByText("http://192.168.0.5:52000/a/key/")).toBeTruthy();
+  expect(within(card).getByText(/이 주소를 아는 사람도 누를 수 있어요/)).toBeTruthy();
+  await fireEvent.click(within(card).getByRole("button", { name: "끄기" }));
+  await waitFor(() => expect(calls).toContain("approve_stop"));
+  await waitFor(() => expect(within(card).getByRole("button", { name: "켜기" })).toBeTruthy());
+});

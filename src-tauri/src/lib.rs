@@ -171,6 +171,7 @@ pub fn run() {
             keep::setup(app.handle());
             app.manage(setup::Setups::default());
             app.manage(calcifer_core::lan::Lan::default());
+            app.manage(calcifer_core::approve::Approve::default());
             app.manage(teampack::Opened::default());
             app.manage(calcifer_core::preview::Previews::default());
             app.manage(preview::Owner::default());
@@ -334,6 +335,9 @@ pub fn run() {
             lan::lan_get,
             lan::lan_start,
             lan::lan_stop,
+            lan::approve_get,
+            lan::approve_start,
+            lan::approve_stop,
             deeplink::link_pending,
             importer::import_list,
             importer::import_chat,

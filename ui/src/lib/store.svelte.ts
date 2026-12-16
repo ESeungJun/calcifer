@@ -54,6 +54,8 @@ class Ui {
   sharing = $state<string | null>(null);
   /** 같은 와이파이로 보여 주기 창을 연 대화(이슈 142) */
   lanning = $state<string | null>(null);
+  /** 클라우드로 넘기기 창을 연 대화(이슈 157) */
+  clouding = $state<string | null>(null);
   /** 대화별 켜 둔 와이파이 링크(앱을 끄면 서버도 꺼지므로 메모리에만) */
   lanLinks = $state<Record<string, string>>({});
   /** 팀 꾸러미 창(이슈 143). id 는 지침을 담거나 더할 대화, 없으면 null */

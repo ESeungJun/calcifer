@@ -1,5 +1,6 @@
 //! Tauri 앱 진입점. 화면이 부르는 명령과 창만 둔다. 일은 calcifer-core 가 한다(설계서 S1).
 
+mod cloud;
 mod commands;
 mod deeplink;
 mod extras;
@@ -331,6 +332,10 @@ pub fn run() {
             routes::folders_remove,
             routes::route_send,
             routes::route_list,
+            cloud::cloud_state,
+            cloud::cloud_send,
+            cloud::cloud_branches,
+            cloud::cloud_take,
             lan::lan_preview,
             lan::lan_get,
             lan::lan_start,

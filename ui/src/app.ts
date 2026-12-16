@@ -112,6 +112,11 @@ export type SpacePlan = { files: SpaceFile[]; origin_name: string };
 export type ImportFound = { key: string; tool: ServiceId; title: string; when: number; asks: number };
 /** 대화에 붙인 다른 폴더(이슈 178) */
 export type Linked = { path: string; name: string };
+/** 클라우드로 넘긴 일 하나(이슈 157). url 은 엔진이 ID 로 만든 claude.ai 주소 */
+export type Handoff = { id: string; url: string; at: number; task: string; branch: string };
+export type CloudState = { problems: string[]; branch: string | null; web: string | null; list: Handoff[] };
+/** 클라우드가 GitHub 에 올린 갈래(claude/…). at 은 초 */
+export type CloudBranch = { name: string; at: number; subject: string; current: boolean };
 /** 폴더마다 맡긴 일과 그 대화(이슈 178) */
 export type RouteJob = { folder: string; chat: string };
 /** 켜져 있는 에뮬레이터·시뮬레이터·폰(이슈 152) */
@@ -472,6 +477,11 @@ export const api = {
   lanGet: (id: string) => invoke<{ url: string } | null>("lan_get", { id }),
   lanStart: (id: string) => invoke<{ url: string }>("lan_start", { id }),
   lanStop: (id: string) => invoke<void>("lan_stop", { id }),
+  /** 클라우드로 넘기기(이슈 157) */
+  cloudState: (id: string) => invoke<CloudState>("cloud_state", { id }),
+  cloudSend: (id: string, task: string) => invoke<Handoff>("cloud_send", { id, task }),
+  cloudBranches: (id: string) => invoke<CloudBranch[]>("cloud_branches", { id }),
+  cloudTake: (id: string, name: string) => invoke<string>("cloud_take", { id, name }),
   /** 휴대폰으로 확인하기(이슈 156) */
   approveGet: () => invoke<{ url: string } | null>("approve_get"),
   approveStart: () => invoke<{ url: string }>("approve_start"),

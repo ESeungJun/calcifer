@@ -2,7 +2,7 @@
   // 창 안 설정 페이지(#99). 메뉴는 왼쪽 패널(Sidebar)이 설정 메뉴로 바뀌어 보여 준다.
   import ServiceSetup from "./ServiceSetup.svelte";
   import {
-    api, errText, type Choice, type ExtItem, type ShopShelf, type LinkView, type MemoryView, type Readiness, type ServiceId,
+    api, errText, type AppInfo, type Choice, type ExtItem, type ShopShelf, type LinkView, type MemoryView, type Readiness, type ServiceId,
     type KeyView,
     type ToolMode,
   } from "../app";
@@ -13,6 +13,8 @@
   import { SETTINGS_PAGES, ui } from "./store.svelte";
   import { isMac } from "./os";
   import { ago } from "./time";
+  import { copyText } from "./clipboard";
+  import { bugReport, ISSUE_PAGE } from "./report";
 
   // 창을 닫을 때 고른 값마다 무엇이 일어나는지(#155). 아이콘 자리·끝내는 법은 OS 마다 다르다
   const place = isMac ? "메뉴 막대" : "작업 표시줄 오른쪽 아래";
@@ -38,6 +40,13 @@
   let models = $state<Choice[]>([{ label: "기본 모델", value: null }]);
   let ready = $state<Record<string, Readiness | "checking">>({});
   let dataDir = $state<string | null>(null);
+  let info = $state<AppInfo | null>(null);
+  /** 문제 알리기(이슈 160) */
+  let what = $state("");
+  const report = $derived(bugReport({ what, version: ui.version, os: info?.os ?? "", arch: info?.arch ?? "", errors: ui.errors }));
+  async function sendReport() {
+    if (await copyText(report, "알림 글을 복사했어요. GitHub 페이지에 붙여 넣어 주세요.")) api.openUrl(ISSUE_PAGE).catch((e) => ui.say(errText(e), true));
+  }
   let checking = $state(false);
 
   // 지금 보는 대화의 폴더(스킬·에이전트 '이 폴더' 칸에 쓴다)
@@ -97,7 +106,7 @@
   $effect(() => {
     const p = ui.settingsPage;
     if (p === "general") recheck();
-    if (p === "about") api.appInfo().then((i) => (dataDir = i?.data_dir ?? null)).catch(() => {});
+    if (p === "about") api.appInfo().then((i) => { info = i; dataDir = i?.data_dir ?? null; }).catch(() => {});
     if (p === "usage") recheck();
     if (p === "usage") ui.loadLimits();
     if (p === "usage") api.keysGet().then((k) => (keys = k)).catch(() => {});
@@ -685,6 +694,16 @@
           <div class="txt"><div class="name">기록 폴더</div><div class="sub">대화 기록·기억·연결 설정은 이 컴퓨터의 이 폴더에만 저장돼요.</div><code class="mono">{dataDir ?? ""}</code></div>
         </div>
       </div>
+      <div class="sec"><div class="st"><h3>문제 알리기</h3><p>무슨 일이 있었는지 적으면 앱 버전·운영체제·최근 오류 알림을 붙인 글을 만들어요. 보내기 전에 글을 다 볼 수 있고, 경로의 사용자 이름은 가려요.</p></div></div>
+      <div class="card report">
+        <textarea bind:value={what} rows="3" placeholder="예: 보내기를 눌렀는데 답이 오지 않아요" aria-label="무슨 일이 있었나요"></textarea>
+        <details class="peek"><summary>보낼 글 보기</summary><pre>{report}</pre></details>
+        <div class="acts">
+          <button class="btn" type="button" onclick={() => copyText(report, "알림 글을 복사했어요.")}>글 복사</button>
+          <button class="btn primary" type="button" onclick={sendReport}>GitHub 에 알리기</button>
+        </div>
+        <p class="sub">GitHub 에 알리면 글을 복사한 뒤 새 이슈 페이지를 열어요. 붙여 넣고 올리면 누구나 볼 수 있으니 비밀값은 지워 주세요.</p>
+      </div>
       <div class="sec"><div class="st"><h3>Calcifer 가 일하는 순서</h3></div></div>
       <ol class="card steps">
         {#each WORKFLOW as [head, text], i}
@@ -775,6 +794,10 @@
   .role { border: 1px solid var(--border); background: var(--surface); color: var(--text-2); border-radius: var(--r-xl); padding: 4px 12px; font: inherit; font-size: var(--fs-small); cursor: pointer; }
   .role[aria-selected="true"] { background: var(--surface-selected); color: var(--text-1); border-color: var(--border-strong); }
   .peek { margin-top: 6px; }
+  .report { padding: 12px 20px; display: flex; flex-direction: column; gap: 8px; }
+  .report textarea { font: inherit; font-size: var(--fs-small); color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 7px 9px; resize: vertical; }
+  .report .acts { justify-content: flex-end; }
+  .report .sub { margin: 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
   .peek summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
   .peek pre { margin: 6px 0 0; padding: 8px 10px; max-height: 240px; overflow: auto; white-space: pre-wrap; border-radius: var(--r-sm); background: var(--surface-hover); font: var(--fs-tiny)/1.5 "SF Mono", Menlo, Consolas, monospace; color: var(--text-1); }
   .txt code { font: var(--fs-tiny)/1.4 "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }

@@ -1732,3 +1732,26 @@ test("나눈 계획 카드: 고른 일만 맡기고, 맡긴 뒤에는 줄마다 
   expect(screen.getByText("(하는 중)")).toBeTruthy();
   expect(screen.getByText("(끝남)")).toBeTruthy();
 });
+test("문제 알리기: 적은 글·버전·운영체제·최근 오류를 붙여 복사하고 이슈 페이지를 연다(이슈 160)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "app_info") return { version: "2.1.0", data_dir: "/Users/me/Library/Calcifer", os: "macos", arch: "aarch64" };
+    return undefined;
+  });
+  let copied = "";
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (t: string) => void (copied = t) } });
+  ui.version = "2.1.0";
+  ui.say("'/Users/me/가게' 폴더를 열지 못했어요.", true);
+  ui.settingsPage = "about";
+  render(Settings);
+  await fireEvent.input(await screen.findByRole("textbox", { name: "무슨 일이 있었나요" }), { target: { value: "보내기가 멈춰요" } });
+  await waitFor(() => expect(calls.some((c) => c.cmd === "app_info")).toBe(true));
+  await fireEvent.click(screen.getByRole("button", { name: "GitHub 에 알리기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "open_url")?.args).toEqual({ url: "https://github.com/ESeungJun/calcifer/issues/new" }));
+  expect(copied).toContain("보내기가 멈춰요");
+  expect(copied).toContain("- macos (aarch64)");
+  expect(copied).toContain("'~/가게' 폴더를 열지 못했어요.");
+  expect(copied).not.toContain("/Users/me");
+  vi.unstubAllGlobals();
+});

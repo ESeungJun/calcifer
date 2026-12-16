@@ -244,8 +244,6 @@ export default {
 
   // ResendBox
   "다시 보내기 전에": "Before sending again",
-  "이 요청 뒤의 대화는 숨겨져요. 요청 아래 ‹ › 로 다시 볼 수 있어요.":
-    "The chat after this request will be hidden. You can see it again with ‹ › under the request.",
   "이 요청 뒤에 파일을 바꿨어요. 다시 보내도 파일은 지금 그대로예요.":
     "Files were changed after this request. Sending again leaves the files as they are now.",
   "이 요청 뒤에 파일을 {n}번 바꿨어요. 다시 보내도 파일은 지금 그대로예요.": [

@@ -133,11 +133,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("파일을 만들지 못했어요", "Couldn't create the file"),
     ("파일을 쓰지 못했어요", "Couldn't write the file"),
     ("폴더를 만들지 못했어요", "Couldn't create the folder"),
-    ("답", "Answer"),
-    (
-        "같은 이름의 파일이 너무 많아요",
-        "There are too many files with the same name",
-    ),
     // exportdoc.rs
     ("나", "Me"),
     ("나 ({meta})", "Me ({meta})"),

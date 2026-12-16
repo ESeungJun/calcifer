@@ -164,14 +164,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "받아쓰기를 켜지 못했어요. 시스템 설정 → 키보드 → 받아쓰기를 켠 뒤 다시 눌러 주세요.",
         "Couldn't turn on dictation. Turn it on in System Settings → Keyboard → Dictation, then try again.",
     ),
-    (
-        "저장할 답을 찾지 못했어요. 대화가 바뀌었을 수 있어요.",
-        "Couldn't find the answer to save. The chat may have changed.",
-    ),
-    (
-        "이 폴더는 '읽기만'이라 저장하지 않았어요. 폴더 지침에서 끄면 저장할 수 있어요.",
-        "This folder is read-only, so nothing was saved. Turn that off in folder instructions to save.",
-    ),
     ("보낼 글을 적어 주세요.", "Please write a message to send."),
     (
         "관리자 정책으로 이 AI 는 쓸 수 없어요. 다른 AI 를 골라 주세요.",

@@ -109,9 +109,6 @@ export default {
   "최근 폴더": "Recent folders",
 
   // 알림
-  "곁가지 대화를 열었어요. 원래 대화에는 남지 않고, 탭을 닫으면 사라져요.":
-    "Opened a side chat. It won't be added to the original chat and disappears when you close the tab.",
-  "여기까지 이어받은 새 대화를 열었어요.": "Opened a new chat that continues from here.",
   "한도가 풀려 예약한 요청을 다시 보냈어요.": "Your limit reset, so the scheduled request was sent again.",
   "예약한 요청을 보내지 못했어요. {err}": "Couldn't send the scheduled request. {err}",
   "한도가 풀리면 보내기로 한 예약을 취소했어요.": "Canceled the request scheduled for when your limit resets.",

@@ -311,48 +311,6 @@ fn dictation_off() -> &'static str {
     )
 }
 
-/// 답을 이 대화 폴더에 마크다운 파일로 저장(이슈 128). 글은 화면에서 받지 않고 기록의 답에서 읽는다.
-/// 읽기만 폴더면 저장하지 않는다. 돌려주는 것은 저장한 파일 이름
-#[tauri::command]
-pub fn save_answer(core: State<Core>, id: String, index: usize) -> Result<String, String> {
-    let (folder, title, body) = {
-        let st = core.store.lock().unwrap();
-        let s = st
-            .get(&id)
-            .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
-        let m = s
-            .messages
-            .get(index)
-            .filter(|m| m.title == calcifer_core::run::ANSWER)
-            .ok_or(calcifer_core::tr!(
-                "저장할 답을 찾지 못했어요. 대화가 바뀌었을 수 있어요."
-            ))?;
-        (PathBuf::from(&s.folder), s.title.clone(), m.body.clone())
-    };
-    let guides = calcifer_core::folders::Guides::open(core.base.join(calcifer_core::folders::FILE));
-    if guides.readonly_for(&folder.display().to_string()) {
-        return Err(calcifer_core::tr!(
-            "이 폴더는 '읽기만'이라 저장하지 않았어요. 폴더 지침에서 끄면 저장할 수 있어요."
-        )
-        .into());
-    }
-    let (body, _) = calcifer_core::view::take_choices(&body);
-    let day = calcifer_core::office::today();
-    let saved =
-        calcifer_core::office::save_markdown(&folder, &format!("{title} {day}"), body.trim())
-            .map_err(String::from)?;
-    Ok(saved
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default())
-}
-
-/// 여기서 새 대화로·곁가지로 묻기(이슈 130). 새 대화 id 를 돌려준다
-#[tauri::command]
-pub fn fork(core: State<Core>, id: String, upto: usize, secret: bool) -> Result<String, String> {
-    core.fork(&id, upto, secret)
-}
-
 #[tauri::command]
 pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String> {
     core.rename(&id, &title)

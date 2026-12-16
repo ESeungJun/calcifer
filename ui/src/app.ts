@@ -376,10 +376,6 @@ export const api = {
   create: (folder: string, secret = false) => invoke<string>("create", { folder, secret }),
   /** 말로 입력하기(이슈 134): 맥 받아쓰기를 켠다. 글은 OS 가 지금 입력창에 넣는다 */
   dictate: () => invoke<void>("dictate"),
-  /** 답을 이 대화 폴더에 .md 로 저장(이슈 128). 저장한 파일 이름 */
-  saveAnswer: (id: string, index: number) => invoke<string>("save_answer", { id, index }),
-  /** 여기서 새 대화로·곁가지로 묻기(이슈 130): upto 자리까지 이어받은 새 대화 id */
-  fork: (id: string, upto: number, secret: boolean) => invoke<string>("fork", { id, upto, secret }),
   rename: (id: string, title: string) => invoke<void>("rename", { id, title }),
   remove: (id: string) => invoke<void>("remove", { id }),
   saveDraft: (id: string, draft: string) => invoke<void>("save_draft", { id, draft }),

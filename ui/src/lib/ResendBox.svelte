@@ -1,12 +1,9 @@
 <script lang="ts">
   import { t } from "../i18n/index.svelte";
-  // 다시 보내기 전 확인(#129). 두 경우에 뜬다.
-  // 1) 더 앞 요청을 다시 보낼 때: 그 뒤 대화가 숨겨진다는 것을 알린다.
-  // 2) 이 요청 뒤에 파일을 바꿨을 때: 파일을 둘지, 가장 최근 변경을 되돌릴지 묻는다.
-  //    되돌리기는 가장 최근 변경 한 번만 되므로, 뒤에 변경이 둘 이상이면 되돌리기를 내지 않는다.
-  let { hides, changes, files, canRevert, onpick }: {
-    /** 이 요청 뒤에 다른 요청이 있어 숨겨지는지 */
-    hides: boolean;
+  // 다시 보내기 전 확인(#129). 실패·한도 카드에서 마지막 요청을 다시 보내는데, 그 요청 뒤에 파일을 바꿨을 때 뜬다:
+  // 파일을 둘지, 가장 최근 변경을 되돌릴지 묻는다. 되돌리기는 가장 최근 변경 한 번만 되므로,
+  // 뒤에 변경이 둘 이상이면 되돌리기를 내지 않는다(말풍선의 다시 보내기는 이슈 299 에서 뺐다).
+  let { changes, files, canRevert, onpick }: {
     /** 이 요청 뒤 파일 변경 횟수 */
     changes: number;
     /** 가장 최근 변경에서 바뀐 파일 이름 */
@@ -24,9 +21,6 @@
   <div class="box" role="dialog" aria-modal="true" aria-label={t("다시 보내기 전에")} tabindex="-1"
     onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && onpick(null)}>
     <h2>{t("다시 보내기 전에")}</h2>
-    {#if hides}
-      <p>{t("이 요청 뒤의 대화는 숨겨져요. 요청 아래 ‹ › 로 다시 볼 수 있어요.")}</p>
-    {/if}
     {#if changes > 0}
       <p>{changes === 1 ? t("이 요청 뒤에 파일을 바꿨어요. 다시 보내도 파일은 지금 그대로예요.") : t("이 요청 뒤에 파일을 {n}번 바꿨어요. 다시 보내도 파일은 지금 그대로예요.", { n: changes })}</p>
       {#if revertable && files.length}

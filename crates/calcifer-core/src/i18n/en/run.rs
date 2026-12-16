@@ -166,12 +166,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Went back to before an earlier change. Undid {undo} change(s) and restored {count} file(s) to how they were.",
     ),
     // run.rs: 이어받기·지우기·이름
-    (
-        "이어받을 자리를 찾지 못했어요. 대화가 바뀌었을 수 있어요.",
-        "Couldn't find where to continue from. The chat may have changed.",
-    ),
-    ("곁가지", "side chat"),
-    ("이어서", "continued"),
     ("새 대화를 만들지 못했어요.", "Couldn't create a new chat."),
     ("가져올 글이 없어요.", "There's nothing to import."),
     (

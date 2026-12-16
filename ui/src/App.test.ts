@@ -446,7 +446,7 @@ test("목록 줄 진행 정보: 도는 대화는 단계·모델·지난 시간, 
   expect(screen.getByRole("button", { name: "빈 대화" }).querySelector(".sub"), "보낸 것이 없으면 둘째 줄이 없어요").toBeNull();
 });
 
-// 이슈 129·120(P1-5·P1-8): 다시 보내기·고쳐 보내기·판 넘기기·한도 카드
+// 이슈 129·120(P1-5·P1-8)·299: 실패·한도 카드의 다시 보내기·판 넘기기. 말풍선 단추(고치기·다시 보내기 등)는 두지 않는다
 function resendScene(messages: unknown[], calls: { cmd: string; args: unknown }[]) {
   mockIPC((cmd, args) => {
     calls.push({ cmd, args });
@@ -461,16 +461,15 @@ function resendScene(messages: unknown[], calls: { cmd: string; args: unknown }[
 const sent = (calls: { cmd: string; args: unknown }[]) =>
   calls.filter((c) => c.cmd === "send").map((c) => (c.args as { input: { text: string; rewind?: number } }).input);
 
-test("내 요청을 고쳐 보내면 그 자리부터 새 판으로 보낸다(이슈 129)", async () => {
+test("답 말풍선과 내 말 아래에는 단추가 없다(이슈 299)", async () => {
   const calls: { cmd: string; args: unknown }[] = [];
   resendScene([view("mine", "소개글 써 줘"), { ...view("answer", "옛 답", "<p>옛 답</p>"), index: 1 }], calls);
   await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
-  await fireEvent.click(await screen.findByRole("button", { name: "고치기" }));
-  const box = screen.getByLabelText("고칠 요청") as HTMLTextAreaElement;
-  expect(box.value).toBe("소개글 써 줘");
-  await fireEvent.input(box, { target: { value: "짧게 써 줘" } });
-  await fireEvent.click(screen.getByRole("button", { name: "고쳐 보내기" }));
-  await waitFor(() => expect(sent(calls)).toEqual([expect.objectContaining({ text: "짧게 써 줘", rewind: 0, rewind_body: "소개글 써 줘" })]));
+  expect(await screen.findByText("옛 답")).toBeTruthy();
+  for (const name of ["복사", "소리로 듣기", "파일로 저장", "곁가지로 묻기", "여기서 새 대화로", "고치기", "다시 보내기"]) {
+    expect(screen.queryByRole("button", { name }), name).toBeNull();
+  }
+  expect(document.querySelector(".acts-mini"), "답 아래 단추 줄이 없어요").toBeNull();
 });
 
 test("판이 여럿이면 ‹ › 로 앞 판을 본다(이슈 129)", async () => {
@@ -483,13 +482,14 @@ test("판이 여럿이면 ‹ › 로 앞 판을 본다(이슈 129)", async () =
   await waitFor(() => expect(calls.find((c) => c.cmd === "switch_version")?.args).toEqual({ id: "a", index: 0, k: 0 }));
 });
 
-test("뒤에서 파일을 바꿨으면 다시 보내기 전에 되돌릴지 묻는다(이슈 129)", async () => {
+test("파일을 바꾼 뒤 실패한 차례를 다시 보내면 먼저 되돌릴지 묻는다(이슈 129)", async () => {
   const calls: { cmd: string; args: unknown }[] = [];
   const summary = { ...view("summary", "파일 1개를 고쳤어요."), index: 1, head: "파일 1개를 고쳤어요." };
+  const error = { ...view("error", "실행 실패. 연결이 끊겼어요.", "<p>실행 실패.</p>"), title: "요청 확인 실패", index: 2 };
   mockIPC((cmd, args) => {
     calls.push({ cmd, args });
     if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개글", status: "idle" }];
-    if (cmd === "conversation") return { ...chat("a", "소개글", [view("mine", "고쳐 줘"), summary]), can_revert: true };
+    if (cmd === "conversation") return { ...chat("a", "소개글", [view("mine", "고쳐 줘"), summary, error]), can_revert: true };
     if (cmd === "readiness") return "ready";
     if (cmd === "models") return [{ label: "기본 모델", value: null }];
     if (cmd === "revert") return "되돌렸어요.";
@@ -497,7 +497,7 @@ test("뒤에서 파일을 바꿨으면 다시 보내기 전에 되돌릴지 묻�
   });
   render(App);
   await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
-  await fireEvent.click(await screen.findByRole("button", { name: "다시 보내기" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "같은 요청 다시 보내기" }));
   expect(await screen.findByRole("dialog", { name: "다시 보내기 전에" })).toBeTruthy();
   expect(sent(calls)).toEqual([]);
   expect(screen.getByRole("button", { name: "파일은 두고 보내기" }), "기본 단추는 파일을 두는 쪽").toBe(document.activeElement);
@@ -554,17 +554,6 @@ test("예약은 탭을 바꿔도 남고, 그 대화에서 새로 보내면 지�
   } finally {
     vi.useRealTimers();
   }
-});
-
-test("더 앞 요청을 다시 보내면 뒤 대화가 숨겨진다고 먼저 알린다(이슈 129)", async () => {
-  const calls: { cmd: string; args: unknown }[] = [];
-  resendScene([view("mine", "첫 요청"), { ...view("answer", "첫 답", "<p>첫 답</p>"), index: 1 }, { ...view("mine", "둘째 요청"), index: 2 }], calls);
-  await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
-  await fireEvent.click((await screen.findAllByRole("button", { name: "다시 보내기" }))[0]);
-  expect(await screen.findByText(/이 요청 뒤의 대화는 숨겨져요/)).toBeTruthy();
-  const dlg = screen.getByRole("dialog", { name: "다시 보내기 전에" });
-  await fireEvent.click(within(dlg).getByRole("button", { name: "보내기" }));
-  await waitFor(() => expect(sent(calls)).toEqual([expect.objectContaining({ text: "첫 요청", rewind: 0 })]));
 });
 
 test("설정 › 일반에서 웹 검색을 끄면 설정에 저장한다(이슈 127)", async () => {
@@ -1266,24 +1255,6 @@ test("마이크 단추는 입력창에 커서를 두고 받아쓰기를 켜고, 
   expect(ui.toast?.error).toBe(true);
 });
 
-test("'소리로 듣기'는 답의 글자만 한국어로 읽고, 다시 누르면 멈춘다(이슈 134)", async () => {
-  const spoken: { text: string; lang: string }[] = [];
-  let cancels = 0;
-  class Utter { text: string; lang = ""; onend: (() => void) | null = null; onerror: (() => void) | null = null; constructor(t: string) { this.text = t; } }
-  vi.stubGlobal("SpeechSynthesisUtterance", Utter);
-  vi.stubGlobal("speechSynthesis", { speak: (u: Utter) => spoken.push({ text: u.text, lang: u.lang }), cancel: () => cancels++ });
-  try {
-    const answer = { ...view("answer", "**라테** 4500원", "<p><strong>라테</strong> 4500원</p>"), index: 1 };
-    render(AiTurn, { id: "a", turn: { stages: [], shown: [answer] }, folderName: "카페", last: true } as any);
-    await fireEvent.click(screen.getByRole("button", { name: "소리로 듣기" }));
-    expect(spoken).toEqual([{ text: "라테 4500원", lang: "ko-KR" }]);
-    await fireEvent.click(screen.getByRole("button", { name: "듣기 멈추기" }));
-    expect(screen.getByRole("button", { name: "소리로 듣기" })).toBeTruthy();
-    expect(cancels).toBeGreaterThan(0);
-  } finally {
-    vi.unstubAllGlobals();
-  }
-});
 test("입력창 아래 설정 팝업: 서비스·모델·생각 시간·말투를 한 장에서 보고 고르며, 무엇이 되는지 쉬운 말로 보인다(이슈 133·290)", async () => {
   const saved: [string, unknown][] = [];
   mockIPC((cmd, args) => {
@@ -1335,7 +1306,7 @@ test("입력창 아래 설정 팝업: 서비스·모델·생각 시간·말투�
   ui.prefs.tone = undefined;
   ui.prefs.service = undefined;
 });
-test("＋ 메뉴의 '자세히 조사하기'를 켜고 보내면 조사로 보내고 한 번 뒤 꺼지며, 답은 '파일로 저장'으로 폴더에 남긴다(이슈 128)", async () => {
+test("＋ 메뉴의 '자세히 조사하기'를 켜고 보내면 조사로 보내고 한 번 뒤 꺼진다(이슈 128)", async () => {
   const calls: { cmd: string; args: any }[] = [];
   const mine = { ...view("mine", "라테 가격 시세"), index: 0 };
   const answer = { ...view("answer", "## 한눈에 요약", "<h2>한눈에 요약</h2>"), index: 1 };
@@ -1344,7 +1315,6 @@ test("＋ 메뉴의 '자세히 조사하기'를 켜고 보내면 조사로 보�
     if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "시세", status: "idle", meta: "", updated: 0, live: null }];
     if (cmd === "conversation") return chat("a", "시세", [mine, answer]);
     if (cmd === "send") return "now";
-    if (cmd === "save_answer") return "시세 2026-12-16.md";
     return undefined;
   });
   render(App);
@@ -1358,9 +1328,6 @@ test("＋ 메뉴의 '자세히 조사하기'를 켜고 보내면 조사로 보�
   await fireEvent.keyDown(box, { key: "Enter" });
   await waitFor(() => expect(calls.find((c) => c.cmd === "send")?.args.input).toMatchObject({ text: "동네 카페 라테 가격", research: true }));
   await waitFor(() => expect(screen.queryByText(/출처를 단 보고서로 답해요/)).toBeNull());
-  await fireEvent.click(screen.getByRole("button", { name: "파일로 저장" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "save_answer")?.args).toEqual({ id: "a", index: 1 }));
-  expect(await screen.findByText(/'시세 2026-12-16.md' 파일로 저장했어요/)).toBeTruthy();
 });
 test("대화가 길면 단계별로 알려 주고, '요약하고 이어가기'는 요약 요청을 읽기만으로 보낸다(이슈 131)", async () => {
   const calls: { cmd: string; args: any }[] = [];
@@ -1505,28 +1472,6 @@ test("설정 › 스킬 모음: 꾸러미를 고르고 미리 본 뒤 더하면,
   await waitFor(() => expect(calls.find((c) => c.cmd === "shop_install")?.args.names).toEqual(["report-polish", "meeting-notes"]));
   await waitFor(() => expect(ui.toast?.text).toMatch(/보고서 다듬기 을\(를\) 더했어요.*회의록 정리 은\(는\) 이미 있어서/));
   expect(await screen.findByText("더함")).toBeTruthy();
-});
-test("답 아래 '곁가지로 묻기'는 기록 없는 대화로, '여기서 새 대화로'는 보통 대화로 그 답까지 이어받아 연다(이슈 130)", async () => {
-  const calls: { cmd: string; args: any }[] = [];
-  const mine = { ...view("mine", "메뉴 정리해 줘"), index: 0 };
-  const answer = { ...view("answer", "정리했어요", "<p>정리했어요</p>"), index: 1 };
-  mockIPC((cmd, args) => {
-    calls.push({ cmd, args });
-    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle", meta: "", updated: 0, live: null }];
-    if (cmd === "conversation") return chat((args as { id: string }).id, "메뉴판", [mine, answer]);
-    if (cmd === "fork") return (args as { secret: boolean }).secret ? "s1" : "n1";
-    return undefined;
-  });
-  render(App);
-  await fireEvent.click(await screen.findByRole("button", { name: "메뉴판" }));
-  await fireEvent.click(await screen.findByRole("button", { name: "곁가지로 묻기" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "fork")?.args).toEqual({ id: "a", upto: 1, secret: true }));
-  await waitFor(() => expect(ui.active).toBe("s1"));
-  expect(await screen.findByText(/곁가지 대화를 열었어요/)).toBeTruthy();
-  ui.select("a");
-  await fireEvent.click(await screen.findByRole("button", { name: "여기서 새 대화로" }));
-  await waitFor(() => expect(calls.filter((c) => c.cmd === "fork").at(-1)?.args).toEqual({ id: "a", upto: 1, secret: false }));
-  await waitFor(() => expect(ui.active).toBe("n1"));
 });
 test("AI 가 참고한 같은 폴더 지난 대화를 답 위에 보이고, 누르면 그 대화를 연다(이슈 138)", async () => {
   const mine = { ...view("mine", "메뉴판 라테 가격 알려 줘"), index: 0 };

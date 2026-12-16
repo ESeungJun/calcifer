@@ -9,6 +9,7 @@ import UsageBar from "./lib/UsageBar.svelte";
 import GitReviews from "./lib/GitReviews.svelte";
 import GitHistory from "./lib/GitHistory.svelte";
 import RightPanel from "./lib/RightPanel.svelte";
+import StatusPanel from "./lib/StatusPanel.svelte";
 import Settings from "./lib/Settings.svelte";
 import FilePanel from "./lib/FilePanel.svelte";
 import ChangesBox from "./lib/ChangesBox.svelte";
@@ -1356,6 +1357,39 @@ test("대화가 길면 단계별로 알려 주고, '요약하고 이어가기'�
   await screen.findByText("메뉴판 만들어 줘");
   expect(screen.queryByRole("button", { name: "요약하고 이어가기" })).toBeNull();
 });
+test("대화 상태 칸: 맥락이 얼마나 찼는지와 쓴 양을 패널에서 보고, 대화 끝에는 쓴 양 줄이 없다(이슈 300)", async () => {
+  localStorage.clear();
+  const calls: { cmd: string; args: any }[] = [];
+  const log = (stage: string, tokens: number, cost: number) => ({ ...view("log", "작업 내역"), log: { stage, seconds: 3, tokens, cost, items: [], denied: [], failed: false } });
+  const msgs = [{ ...view("mine", "메뉴판 만들어 줘"), index: 0 }, { ...log("답", 1200, 0.004), index: 1 }, { ...log("구현", 3400, 0.31), index: 2 }, { ...view("answer", "만들었어요", "<p>만들었어요</p>"), index: 3 }];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle", meta: "", updated: 0, live: null }];
+    if (cmd === "conversation") return { ...chat("a", "메뉴판", msgs), length: 1, context: [6500, 10000] };
+    if (cmd === "send") return "now";
+    if (cmd === "tree") return [];
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "메뉴판" }));
+  await screen.findByText("만들었어요");
+  expect(screen.queryByText(/이 대화에서 쓴 양: 토큰/), "대화 끝 줄은 없어요").toBeNull();
+  ui.panelNarrow = true; // jsdom 은 창 폭이 0 이라 좁은 창 패널로 연다
+  await fireEvent.click(await screen.findByRole("tab", { name: "대화 상태(맥락·토큰)" }));
+  const meter = screen.getByRole("meter", { name: "AI 가 기억하는 대화" });
+  expect(meter.getAttribute("aria-valuenow")).toBe("65");
+  expect(screen.getByText("65% 찼어요")).toBeTruthy();
+  expect(screen.getByText("4.6천")).toBeTruthy();
+  expect(screen.getByText("$0.31")).toBeTruthy();
+  expect(screen.getByText("1번")).toBeTruthy();
+  expect(screen.getByText("2개")).toBeTruthy();
+  expect(screen.queryByText(/이 대화에서 쓴 양: 토큰/), "패널로 옮겨도 대화 끝 줄은 없어요").toBeNull();
+  const panel = screen.getByRole("tabpanel");
+  await fireEvent.click(within(panel).getByRole("button", { name: "요약하고 이어가기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "send")?.args.input).toMatchObject({ id: "a", summary: true }));
+  ui.panelNarrow = false;
+  localStorage.clear();
+});
 test("실행 칸: 제안을 '두기'로 단추로 만들고, 누르면 그 폴더에서 돌며 결과 줄을 보여 주고 멈출 수 있다(이슈 151)", async () => {
   const { emit } = await import("@tauri-apps/api/event");
   const calls: { cmd: string; args: any }[] = [];
@@ -2496,4 +2530,17 @@ test("함께 쓰기: 이름을 적고 나누기를 켜면 함께 쓰는 사람�
   ui.answer(true);
   await waitFor(() => expect(calls.some((c) => c.cmd === "team_leave")).toBe(true));
   expect(await screen.findByRole("button", { name: "나누기 켜기" })).toBeTruthy();
+});
+
+test("대화 상태 칸: 한도를 넘으면 100% 로 두고 앞부분을 못 본다고 알리며, 한도를 모르면 맥락 칸을 두지 않는다(이슈 300)", async () => {
+  const stat = { used: 12_300, limit: 10_000, level: 2, tokens: 0, cost: 0, asks: 3, stages: 0 };
+  const { unmount } = render(StatusPanel, { props: { stat } });
+  expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("100");
+  expect(screen.getByText("100% 찼어요")).toBeTruthy();
+  expect(screen.getByText(/앞부분을 AI 가 못 보고 있어요/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "요약하고 이어가기" }), "일하는 중이면 단추를 숨겨요").toBeNull();
+  unmount();
+  render(StatusPanel, { props: { stat: { ...stat, used: 0, limit: 0, level: 0 } } });
+  expect(screen.queryByRole("meter")).toBeNull();
+  expect(screen.getByText("3번")).toBeTruthy();
 });

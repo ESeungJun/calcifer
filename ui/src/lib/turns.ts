@@ -1,6 +1,6 @@
 // 기록 → 화면 묶음. 내 요청 하나와 그 뒤 AI 쪽 기록을 한 차례(turn)로 묶고,
 // 시스템 기록(작업 내역·단계 보고서)은 접히는 '작업 내역'으로, 사람이 볼 것은 밖으로 나눈다(#99).
-import type { StageLog, View } from "../app";
+import type { Conversation, StageLog, View } from "../app";
 import { t, tk } from "../i18n/index.svelte";
 
 export type Stage = { log: StageLog | null; report: View | null };
@@ -112,10 +112,19 @@ export function chatUsage(messages: View[]): { tokens: number; cost: number } | 
   return tokens > 0 ? { tokens, cost } : null;
 }
 
-/** 이 대화 사용량 한 줄 */
-export function usageLine(u: { tokens: number; cost: number }): string {
-  const tk = tokens(u.tokens);
-  return u.cost >= 0.01
-    ? t("이 대화에서 쓴 양: 토큰 {tokens} (추정 비용 {cost})", { tokens: tk, cost: `$${u.cost.toFixed(2)}` })
-    : t("이 대화에서 쓴 양: 토큰 {tokens}", { tokens: tk });
+/** 대화 상태 칸(이슈 300)에 보일 값: 맥락(엔진이 잰 글자 수·한도·길이 단계)과 쓴 양(토큰·추정 비용·요청·단계) */
+export type ChatStat = { used: number; limit: number; level: number; tokens: number; cost: number; asks: number; stages: number };
+
+export function chatStat(conv: Conversation): ChatStat {
+  const u = chatUsage(conv.messages);
+  const [used, limit] = conv.context ?? [0, 0];
+  return {
+    used,
+    limit,
+    level: conv.length ?? 0,
+    tokens: u?.tokens ?? 0,
+    cost: u?.cost ?? 0,
+    asks: conv.messages.filter((m) => m.kind === "mine").length,
+    stages: conv.messages.filter((m) => !!m.log).length,
+  };
 }

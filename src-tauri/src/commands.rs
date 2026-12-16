@@ -146,6 +146,8 @@ pub struct Conversation {
     secret: bool,
     /// 대화 길이 단계 0·1·2(이슈 131, `run::context_level`)
     length: u8,
+    /// 맥락으로 넘길 지난 기록 글자 수와 한도(대화 상태 칸, 이슈 300)
+    context: (usize, usize),
     /// 따로 된 작업 공간의 대화면 그 이름과 원래 폴더(이슈 144)
     workspace: Option<SpaceView>,
 }
@@ -205,6 +207,10 @@ pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
             origin,
         }),
         length: calcifer_core::run::context_level(&s.messages),
+        context: (
+            calcifer_core::run::context_used(&s.messages),
+            calcifer_core::run::CONTEXT_CHARS,
+        ),
     })
 }
 

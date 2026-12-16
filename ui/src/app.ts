@@ -116,6 +116,8 @@ export type Conversation = {
   secret?: boolean;
   /** 대화 길이 단계(이슈 131): 0 짧음, 1 길어지는 중, 2 앞부분을 AI 가 못 봄 */
   length?: number;
+  /** 맥락으로 넘길 지난 기록 글자 수와 한도(대화 상태 칸, 이슈 300). 예전 장면 자료에는 없을 수 있다 */
+  context?: [number, number];
   /** 따로 된 작업 공간의 대화(이슈 144): 이름("안 1")과 원래 폴더 */
   workspace?: { label: string; origin: string; origin_name: string } | null;
 };

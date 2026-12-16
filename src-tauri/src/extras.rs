@@ -104,6 +104,8 @@ pub fn prepare(
         let book = memory.lock().unwrap();
         // 스킬 추천·점검 요청에서는 취향을 새로 기억하지 않는다(1.x 와 같음)
         ask.remember = book.on && ask.guide.is_empty();
+        // 같은 폴더 지난 대화 참고(이슈 138): 기억을 켰을 때만. 스킬 추천·점검 요청에는 넣지 않는다
+        ask.recall = book.on && ask.guide.is_empty();
         ask.taste = book.prompt_for(folder.as_deref(), fg.own_memory);
     }
     let (read, write) = links(core, ask.service);

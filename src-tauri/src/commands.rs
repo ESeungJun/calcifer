@@ -420,6 +420,7 @@ pub async fn send(
         locked: false,
         trust,
         remember: false,
+        recall: false,
         read_links: Default::default(),
         write_links: Default::default(),
         extensions,

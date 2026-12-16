@@ -143,6 +143,7 @@ fn ask(id: &str, text: &str) -> Ask {
         readonly: false,
         taste: String::new(),
         remember: false,
+        recall: false,
         read_links: Default::default(),
         write_links: Default::default(),
         extensions: false,

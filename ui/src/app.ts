@@ -40,7 +40,7 @@ export type FileRef = { path: string; name: string; image: boolean; page: boolea
 export const UNREADABLE = ["hwp", "hwpx", "xls", "doc", "ppt", "key", "numbers", "pages", "odt", "ods", "odp"];
 export type Change = { tag: "new" | "mod" | "del"; path: string };
 export type View = {
-  kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert" | "limit" | "review";
+  kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert" | "limit" | "review" | "recalled";
   title: string;
   body: string;
   html: string | null;
@@ -67,6 +67,8 @@ export type View = {
   fixes?: string[];
   /** 목록이 길어 카드에 못 실은 고칠 것 수 */
   fixes_left?: number;
+  /** 참고한 지난 대화 [id, 제목](이슈 138, kind "recalled") */
+  recalled?: [string, string][];
 };
 export type Live = {
   status: Status;

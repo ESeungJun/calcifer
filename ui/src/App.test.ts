@@ -1481,5 +1481,25 @@ test("답 아래 '곁가지로 묻기'는 기록 없는 대화로, '여기서 �
   await fireEvent.click(await screen.findByRole("button", { name: "여기서 새 대화로" }));
   await waitFor(() => expect(calls.filter((c) => c.cmd === "fork").at(-1)?.args).toEqual({ id: "a", upto: 1, secret: false }));
   await waitFor(() => expect(ui.active).toBe("n1"));
+});
+test("AI 가 참고한 같은 폴더 지난 대화를 답 위에 보이고, 누르면 그 대화를 연다(이슈 138)", async () => {
+  const mine = { ...view("mine", "메뉴판 라테 가격 알려 줘"), index: 0 };
+  const recalled = { ...view("recalled", ""), index: 1, recalled: [["m1", "메뉴판 만들기"], ["x9", "지운 대화"]] };
+  const answer = { ...view("answer", "4500원이에요", "<p>4500원이에요</p>"), index: 2 };
+  mockIPC((cmd, args) => {
+    if (cmd === "list") return [
+      { id: "a", folder: "/x/카페", folder_name: "카페", title: "가격 묻기", status: "idle", meta: "", updated: 0, live: null },
+      { id: "m1", folder: "/x/카페", folder_name: "카페", title: "메뉴판 만들기", status: "idle", meta: "", updated: 0, live: null },
+    ];
+    if (cmd === "conversation") return chat((args as { id: string }).id, "가격 묻기", [mine, recalled, answer]);
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "가격 묻기" }));
+  const group = await screen.findByRole("group", { name: "참고한 지난 대화" });
+  await fireEvent.click(within(group).getByRole("button", { name: "지운 대화" }));
+  expect(await screen.findByText(/그 대화를 찾지 못했어요/)).toBeTruthy();
+  await fireEvent.click(within(group).getByRole("button", { name: "메뉴판 만들기" }));
+  await waitFor(() => expect(ui.active).toBe("m1"));
   ui.tabs = [];
 });

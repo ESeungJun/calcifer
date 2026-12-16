@@ -151,6 +151,11 @@
       ui.say(errText(e), true);
     }
   }
+
+  function openRecalled(rid: string) {
+    if (ui.rows.some((r) => r.id === rid)) ui.open(rid);
+    else ui.say("그 대화를 찾지 못했어요. 지웠을 수 있어요.", true);
+  }
 </script>
 
 {#if turn.stages.length || turn.shown.length || live}
@@ -391,6 +396,14 @@
               <details class="raw"><summary>자세히</summary>{#if limitError.html}<Markdown html={limitError.html} />{:else}<p>{limitError.body}</p>{/if}</details>
             {/if}
           </div>
+        {:else if v.kind === "recalled"}
+          <!-- 같은 폴더의 지난 대화를 참고로 넘겼어요(이슈 138). 누르면 그 대화를 연다 -->
+          <div class="recalled" role="group" aria-label="참고한 지난 대화">
+            <span>참고한 지난 대화</span>
+            {#each v.recalled ?? [] as [rid, name]}
+              <button class="link" type="button" title="이 대화를 열어요" onclick={() => openRecalled(rid)}>{name}</button>
+            {/each}
+          </div>
         {:else if v.kind === "memory"}
           <div class="note memory">{v.body}</div>
         {:else}
@@ -440,6 +453,7 @@
     background: var(--ai-bubble); border: 1px solid var(--border);
     border-radius: var(--r-xs) var(--r-xl) var(--r-xl) var(--r-xl); padding: 12px 16px;
   }
+  .recalled { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: var(--fs-small); color: var(--text-3); word-break: keep-all; }
   .acts-mini { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; margin-top: 4px; }
   .choices { display: flex; flex-wrap: wrap; gap: 8px; }
   .choices button {

@@ -705,6 +705,23 @@ fn alive(pid: u32) -> bool {
     }
 }
 
+/// 파일 시스템이 잠금을 지원하지 않는다는 오류인지
+fn unsupported(e: &std::io::Error) -> bool {
+    if e.kind() == std::io::ErrorKind::Unsupported {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        // 맥은 ENOTSUP 와 EOPNOTSUPP 가 다르다(리눅스는 같음)
+        e.raw_os_error()
+            .is_some_and(|c| [libc::ENOTSUP, libc::EOPNOTSUPP, libc::ENOLCK].contains(&c))
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
+
 fn holder(path: &Path) -> u32 {
     fs::read_to_string(path)
         .ok()
@@ -724,11 +741,13 @@ impl Lock {
             .write(true)
             .open(format!("{}.guard", db.display()))
             .map_err(LockError::Io)?;
-        match guard.try_lock() {
-            Ok(()) => {}
+        // 파일 잠금을 못 쓰는 디스크(일부 네트워크 홈)면 예전처럼 .lock 만으로 판단한다(2회차 리뷰)
+        let os_locked = match guard.try_lock() {
+            Ok(()) => true,
             Err(fs::TryLockError::WouldBlock) => return Err(LockError::Held(holder(&path))),
+            Err(fs::TryLockError::Error(e)) if unsupported(&e) => false,
             Err(fs::TryLockError::Error(e)) => return Err(LockError::Io(e)),
-        }
+        };
         let me = std::process::id();
         let host = hostname();
         for _ in 0..2 {
@@ -754,7 +773,7 @@ impl Lock {
                         None => true,
                         Some(p) if p == me => true,
                         // OS 잠금을 우리가 쥐었으니 이 표시를 쓴 2.x 는 이미 끝났다
-                        Some(_) if app == MARK => true,
+                        Some(_) if os_locked && app == MARK => true,
                         Some(p) => (their_host.is_empty() || their_host == host) && !alive(p),
                     };
                     if !stale {
@@ -965,6 +984,21 @@ mod tests {
         drop(lock);
         assert!(!Path::new(&format!("{}.lock", db.display())).exists());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 잠금을 못 쓰는 디스크의 오류만 예전 방식으로 넘긴다(다른 오류는 그대로 실패)
+    #[test]
+    fn lock_unsupported_errors() {
+        assert!(unsupported(&std::io::Error::from(
+            std::io::ErrorKind::Unsupported
+        )));
+        #[cfg(unix)]
+        assert!(unsupported(&std::io::Error::from_raw_os_error(
+            libc::ENOLCK
+        )));
+        assert!(!unsupported(&std::io::Error::from(
+            std::io::ErrorKind::PermissionDenied
+        )));
     }
 
     /// 이슈 277: 살아 있는 2.x 가 잡고 있으면 Held, 끝난 2.x 가 남긴 잠금은 다시 잡힌다

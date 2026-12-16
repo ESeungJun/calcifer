@@ -8,6 +8,7 @@
 //! - 화면(JS)은 플러그인 명령을 직접 부르지 못한다(권한 목록에 넣지 않음). 이 파일의 명령만 쓴다.
 use crate::commands::Core;
 use serde::Serialize;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
@@ -102,11 +103,18 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
     }
     // Windows 는 설치본을 띄운 뒤 플러그인이 곧바로 process::exit 해서 RunEvent::Exit 가 오지 않는다.
     // 그 전에 보통 종료와 같은 정리를 돌려 기록 잠금이 남지 않게 한다(코드 리뷰: 다음 실행이 막힘)
+    // 플러그인 기본값(cleanup_before_exit: 트레이 아이콘·창 정리)을 덮어쓰므로 함께 부른다(2회차 리뷰)
     let h = app.clone();
+    let cleaned = Arc::new(AtomicBool::new(false));
+    let mark = cleaned.clone();
     let up = app
         .updater_builder()
         .timeout(LIMIT)
-        .on_before_exit(move || crate::shutdown(&h))
+        .on_before_exit(move || {
+            mark.store(true, Ordering::SeqCst);
+            crate::shutdown(&h);
+            h.cleanup_before_exit();
+        })
         .build()
         .map_err(failed)?;
     let Some(u) = up.check().await.map_err(failed)? else {
@@ -136,7 +144,19 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
     if busy > 0 {
         return Err(busy_note(busy));
     }
-    u.install(bytes).map_err(failed)?;
+    if let Err(e) = u.install(bytes) {
+        // Windows: 정리(잠금 놓기·대화 멈춤)를 마친 뒤 설치본 실행이 실패했다. 이대로 쓰면 잠금 없이 기록을
+        // 쓰게 되므로 알리고 끝낸다(2회차 리뷰). 다시 켜면 잠금을 새로 잡는다
+        if cleaned.load(Ordering::SeqCst) {
+            use tauri_plugin_dialog::DialogExt;
+            app.dialog()
+                .message(format!("{} Calcifer 를 다시 켜 주세요.", plain(&e)))
+                .title("업데이트를 시작하지 못했어요")
+                .blocking_show();
+            app.exit(0);
+        }
+        return Err(failed(e));
+    }
     app.restart()
 }
 
@@ -197,9 +217,6 @@ mod tests {
         assert!(plain(&e).contains("서명이 맞지 않아"), "{e}");
     }
 
-    /// 옛 버전 파일에 새 버전 번호를 붙여도 설치하지 않는다.
-    /// restore_update 는 설정과 상관없이 버전 묶기를 켠다. 실제 경로(check)가 켜는지는 위 설정 단언
-    /// (`requireSignedVersion == true`)이 지킨다(코드 리뷰)
     #[test]
     fn progress_steps_only_when_percent_changes() {
         assert_eq!(step(0, Some(1000)), 0);
@@ -211,6 +228,9 @@ mod tests {
         assert_eq!(step(3 * 1024 * 1024, Some(0)), 3);
     }
 
+    /// 옛 버전 파일에 새 버전 번호를 붙여도 설치하지 않는다.
+    /// restore_update 는 설정과 상관없이 버전 묶기를 켠다. 실제 경로(check)가 켜는지는 위 설정 단언
+    /// (`requireSignedVersion == true`)이 지킨다(코드 리뷰)
     #[test]
     fn version_must_match_the_signature() {
         let e = update("99.0.1").verify(FIXTURE).unwrap_err();

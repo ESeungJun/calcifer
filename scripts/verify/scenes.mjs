@@ -310,6 +310,21 @@ export const scenes = [
       await page.waitForTimeout(300);
     },
   })),
+  // 메신저로 일 맡기기(이슈 247): 연결 전·묶기 코드·묶인 뒤
+  ...[
+    ["설정-메신저-연결전", "light", null],
+    ["설정-메신저-묶기", "light", { connected: true, bot: "calci_shop_bot", folder: null, paired: false, code: "K7PQ2M9X", code_left: 540, problem: null }],
+    ["설정-메신저-묶임", "light", { connected: true, bot: "calci_shop_bot", folder: "/Users/me/Documents/가게 운영/2026 메뉴와 가격표", paired: true, code: null, code_left: 0, problem: null }],
+    ["설정-메신저-묶임-다크", "dark", { connected: true, bot: "calci_shop_bot", folder: "/Users/me/Documents/가게 운영/2026 메뉴와 가격표", paired: true, code: null, code_left: 0, problem: null }],
+  ].map(([name, theme, view]) => ({
+    name,
+    prefs: { theme, tabs: ["settings"] },
+    mocks: { approve_get: null, messenger_get: view ?? { connected: false, bot: "", folder: null, paired: false, code: null, code_left: 0, problem: null } },
+    act: async (page) => {
+      await page.evaluate(() => document.querySelector("#messenger")?.scrollIntoView({ block: "end" }));
+      await page.waitForTimeout(300);
+    },
+  })),
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "브라우저-조작-띠" : "브라우저-조작-띠-다크",
     prefs: { theme, tabs: [ids[0]] },

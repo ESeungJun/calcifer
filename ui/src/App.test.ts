@@ -2250,6 +2250,56 @@ test("설정 › 일반 '휴대폰으로 확인하기': 켜면 주소와 경고�
   await waitFor(() => expect(within(card).getByRole("button", { name: "켜기" })).toBeTruthy());
 });
 
+test("설정 › 일반 '메신저로 일 맡기기': 토큰으로 연결하면 묶기 코드가 보이고, 묶인 뒤 폴더를 고르고 끊을 수 있다(이슈 247)", async () => {
+  const calls: [string, unknown][] = [];
+  let view = { connected: false, bot: "", folder: null as string | null, paired: false, code: null as string | null, code_left: 0, problem: null as string | null };
+  mockIPC((cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd === "list") return [];
+    if (cmd === "messenger_get") return view;
+    if (cmd === "messenger_connect") {
+      if ((args as { token: string }).token === "bad") throw "봇 토큰이 맞지 않아요. BotFather 가 준 토큰을 다시 붙여 넣어 주세요.";
+      view = { ...view, connected: true, bot: "calci_bot", code: "K7PQ2M9X", code_left: 600 };
+      return view;
+    }
+    if (cmd === "pick_folder") return "/Users/me/가게";
+    if (cmd === "messenger_folder") return (view = { ...view, folder: (args as { folder: string }).folder });
+    if (cmd === "messenger_disconnect") {
+      view = { connected: false, bot: "", folder: null, paired: false, code: null, code_left: 0, problem: null };
+      return undefined;
+    }
+    return undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start"));
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  const card = (await screen.findByText("텔레그램 봇 연결")).closest(".card") as HTMLElement;
+  const input = within(card).getByLabelText("텔레그램 봇 토큰") as HTMLInputElement;
+  expect(input.type).toBe("password");
+  // 틀린 토큰은 알림만 띄우고 연결하지 않는다
+  await fireEvent.input(input, { target: { value: "bad" } });
+  await fireEvent.click(within(card).getByRole("button", { name: "연결하기" }));
+  await waitFor(() => expect(ui.toast?.text ?? "").toMatch(/토큰이 맞지 않아요/));
+  await fireEvent.input(input, { target: { value: " 123:abc " } });
+  await fireEvent.click(within(card).getByRole("button", { name: "연결하기" }));
+  expect(await within(card).findByText("/start K7PQ2M9X")).toBeTruthy();
+  expect(calls.find(([c, a]) => c === "messenger_connect" && (a as { token: string }).token === "123:abc")).toBeTruthy();
+  expect(within(card).getByText(/보낸 사람만 묶여요\(10분 안에\)/)).toBeTruthy();
+  // 텔레그램 시작 링크로 코드를 실어 연다
+  await fireEvent.click(within(card).getByRole("button", { name: "텔레그램에서 열기" }));
+  await waitFor(() => expect(calls.find(([c]) => c === "open_url")?.[1]).toEqual({ url: "https://t.me/calci_bot?start=K7PQ2M9X" }));
+  // 폴더를 고르기 전에는 일을 시작하지 않는다고 알린다
+  expect(within(card).getByText(/고르기 전에는 맡긴 일을 시작하지 않아요/)).toBeTruthy();
+  // 받기가 실패하면 까닭을 보인다
+  view = { ...view, problem: "봇 토큰이 맞지 않아요." };
+  await fireEvent.click(within(card).getByRole("button", { name: "폴더 고르기" }));
+  expect(await within(card).findByText("/Users/me/가게")).toBeTruthy();
+  expect(within(card).getByText(/글을 받지 못하고 있어요: 봇 토큰이 맞지 않아요/)).toBeTruthy();
+  await fireEvent.click(within(card).getByRole("button", { name: "연결 끊기" }));
+  expect(await within(card).findByText("텔레그램 봇 연결")).toBeTruthy();
+  expect(calls.map(([c]) => c)).toContain("messenger_disconnect");
+});
+
 test("설정 › 화면에서 English 를 고르면 다시 켜지 않아도 화면 글이 바뀌고, 저장에 실패하면 되돌린다(이슈 246)", async () => {
   const saved: [string, unknown][] = [];
   let fail = false;

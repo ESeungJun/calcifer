@@ -26,6 +26,9 @@ impl Sink for AppSink {
             "done" | "ask" => {
                 let app = self.0.clone();
                 tauri::async_runtime::spawn(async move {
+                    if event.kind == "done" {
+                        crate::messenger::on_done(&app, &event.id);
+                    }
                     crate::notify::on_event(&app, &event.id, event.kind)
                 });
             }
@@ -401,6 +404,10 @@ pub struct SendInput {
     /// 고른 계정 id(#252). 비어 있으면 기본 계정
     #[serde(default)]
     account: Option<String>,
+    /// 메신저처럼 밖에서 온 요청(#247): 읽기만에 더해 연결 도구·웹 검색·스킬·기억(읽기·쓰기)·지난 대화를 빼고
+    /// 그 폴더만 보고 답한다. 화면에서는 켤 수 없다
+    #[serde(skip)]
+    remote: bool,
 }
 
 impl SendInput {
@@ -441,6 +448,22 @@ impl SendInput {
             research: false,
             summary: false,
             account: None,
+            remote: false,
+        }
+    }
+
+    /// 메신저로 맡긴 일(#247): 읽기만, 연결·웹·스킬·기억 없이
+    pub(crate) fn remote(
+        id: String,
+        text: String,
+        service: ServiceId,
+        model: Option<String>,
+        model_label: String,
+        effort: String,
+    ) -> SendInput {
+        SendInput {
+            remote: true,
+            ..SendInput::plain(id, text, service, model, model_label, effort, true)
         }
     }
 }
@@ -494,7 +517,7 @@ pub(crate) async fn send_with(
     // 확인 방식(이슈 149): 기본은 꼼꼼히(계획을 확인받음)
     // 답 말투(이슈 133): 기본 '보통'
     // 고른 계정(#252): 요청에 없으면 화면 설정의 서비스별 고른 계정. 나눠 맡기기·예약도 같은 계정으로 간다
-    let (extensions, web, trust, tone, account) = {
+    let (mut extensions, mut web, trust, tone, account) = {
         let p = core.prefs.lock().unwrap();
         let service_name = serde_json::to_value(input.service).unwrap_or_default();
         let picked = service_name.as_str().and_then(|n| {
@@ -517,6 +540,11 @@ pub(crate) async fn send_with(
             account,
         )
     };
+    let remote = input.remote;
+    if remote {
+        extensions = false;
+        web = false;
+    }
     let kept = crate::extras::keep_files(core, &input.files)?;
     let ask = Ask {
         id: input.id,
@@ -547,7 +575,17 @@ pub(crate) async fn send_with(
             body: input.rewind_body.clone(),
         }),
     };
-    let (mut ask, remember, after) = crate::extras::prepare(core, memory, ask);
+    let (mut ask, mut remember, after) = crate::extras::prepare(core, memory, ask);
+    if remote {
+        // 밖에서 온 글이 기억을 남겨 이 컴퓨터의 다른 요청에 섞이거나, 연결 도구·지난 대화·기억으로
+        // 폴더 밖 내용을 답에 실어 내보내지 않게 한다
+        ask.read_links = Default::default();
+        ask.write_links = Default::default();
+        ask.remember = false;
+        ask.recall = false;
+        ask.taste = String::new();
+        remember = None;
+    }
     if !tone.is_empty() {
         ask.taste = format!("{}\n{tone}", ask.taste);
     }
@@ -1275,6 +1313,33 @@ pub fn set_attaching(core: State<Core>, id: String, files: Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn messenger_requests_are_readonly() {
+        // 메신저 대화는 readonly: 밖에서 맡긴 일은 늘 읽기만이고 원격 표시가 붙는다(이슈 247)
+        let r = SendInput::remote(
+            "a".into(),
+            "메뉴 요약".into(),
+            ServiceId::Claude,
+            None,
+            "기본 모델".into(),
+            "자동".into(),
+        );
+        assert!(r.readonly && r.remote);
+        assert!(
+            !r.research
+                && !r.summary
+                && r.files.is_empty()
+                && r.guide.is_empty()
+                && r.rewind.is_none()
+        );
+        // 화면에서 보낸 JSON 으로는 원격 표시를 켤 수 없다(좁히는 표시라 해도 화면이 정하지 않게)
+        let ui: SendInput = serde_json::from_value(serde_json::json!({
+            "id": "a", "text": "x", "service": "Claude Code", "model": null, "model_label": "m", "effort": "자동", "remote": true
+        }))
+        .unwrap();
+        assert!(!ui.remote);
+    }
 
     #[test]
     fn git_error_handoff_mark_becomes_flag() {

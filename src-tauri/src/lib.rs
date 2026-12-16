@@ -8,6 +8,7 @@ mod hotkey;
 mod importer;
 mod keep;
 mod lan;
+mod messenger;
 mod notify;
 mod pdf;
 mod phone;
@@ -196,6 +197,7 @@ pub fn run() {
             app.manage(calcifer_core::preview::Previews::default());
             app.manage(preview::Owner::default());
             schedules::start(app.handle().clone());
+            messenger::start(app.handle().clone());
             app.manage(settings::LoginStop::default());
             workspaces::prune(&app.state::<commands::Core>());
             app.manage(deeplink::Pending::default());
@@ -396,6 +398,11 @@ pub fn run() {
             runs::run_save,
             runs::run_start,
             runs::run_stop,
+            messenger::messenger_get,
+            messenger::messenger_connect,
+            messenger::messenger_code,
+            messenger::messenger_folder,
+            messenger::messenger_disconnect,
             phone::phone_list,
             phone::phone_shot,
         ])

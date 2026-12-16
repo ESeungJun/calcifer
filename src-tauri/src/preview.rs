@@ -154,10 +154,43 @@ fn same_origin(app: &AppHandle, url: &Url) -> bool {
 }
 
 /// 이 대화의 미리보기 창이 열려 있으면 다시 읽는다. AI 가 파일을 바꾼 뒤 옛 화면이 남지 않게(사용자 리뷰).
+///
+/// 빌드 전에 연 웹앱 첫 화면(빈 화면)이면, 빌드가 끝난 뒤 빌드 결과로 옮긴다(#180 코드 리뷰). 빌드 결과는 다른 주소
+/// (포트)에서 보여 주므로 창 주인의 주소도 바꾼다. 창을 앞으로 가져오지는 않는다(새로 고침일 뿐이라)
 pub fn refresh(app: &AppHandle, id: &str) {
-    if let Some(w) = owned_window(app, id) {
+    let Some(w) = owned_window(app, id) else {
+        return;
+    };
+    let built = w
+        .url()
+        .ok()
+        .and_then(|u| open_target(app, &u))
+        .and_then(|file| {
+            let folder = folder_of(&app.state::<Core>(), id).ok()?;
+            let (page, _) = calcifer_core::preview::web_app_page(&folder, &file);
+            (page != file).then_some((folder, page))
+        });
+    let Some((folder, page)) = built else {
         let _ = w.reload();
-    }
+        return;
+    };
+    let app = app.clone();
+    let id = id.to_string();
+    tauri::async_runtime::spawn(async move {
+        let Ok(url) = app.state::<Previews>().page_url(&folder, &page).await else {
+            let _ = w.reload();
+            return;
+        };
+        let Ok(target) = url.parse::<Url>() else {
+            return;
+        };
+        // 그사이 다른 대화가 창을 가져갔으면 건드리지 않는다
+        if owned_window(&app, &id).is_none() {
+            return;
+        }
+        *app.state::<Owner>().origin.lock().unwrap() = Some(target.origin().ascii_serialization());
+        let _ = w.navigate(target);
+    });
 }
 
 /// 이 대화의 미리보기 창을 닫는다(대화를 지울 때). 고른 곳을 받을 대화가 없어지기 때문이다(사용자 리뷰).
@@ -228,7 +261,7 @@ fn show(app: &AppHandle, id: &str, url: &str, title: &str) -> Result<(), String>
     Ok(())
 }
 
-/// 대화 폴더의 웹페이지를 미리보기 창에 띄운다. 개발 서버로 켜야 제대로 보일 폴더면 알림 글을 돌려준다.
+/// 대화 폴더의 웹페이지를 미리보기 창에 띄운다. 웹앱 첫 화면이면 빌드 결과를 띄우고, 안내 글이 있으면 돌려준다(#180).
 #[tauri::command]
 pub async fn page_preview(
     app: AppHandle,
@@ -239,6 +272,8 @@ pub async fn page_preview(
 ) -> Result<Option<String>, String> {
     let folder = folder_of(&core, &id)?;
     let file = resolve(&core, &id, &path)?;
+    // 웹앱 첫 화면이면 빌드 결과로 바꾸고, 빌드 전이면 안내를 붙인다(#180)
+    let (file, note) = calcifer_core::preview::web_app_page(&folder, &file);
     let url = previews.page_url(&folder, &file).await?;
     let chat = core
         .store
@@ -252,12 +287,7 @@ pub async fn page_preview(
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default();
     show(&app, &id, &url, &window_title(&chat, &page))?;
-    let built = file
-        .parent()
-        .is_some_and(|d| d.join("package.json").exists() || folder.join("package.json").exists());
-    Ok(built.then(|| {
-        "이 폴더는 실행해서 보는 웹앱이라 화면이 비어 보일 수 있어요. 지금은 파일 그대로 보여 줘요.".to_string()
-    }))
+    Ok(note.map(str::to_string))
 }
 
 #[cfg(test)]

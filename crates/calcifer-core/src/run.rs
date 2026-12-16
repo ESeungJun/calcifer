@@ -1035,6 +1035,7 @@ impl Calcifer {
             extensions: ask.extensions,
             web: ask.web,
             commands: ask.commands.clone(),
+            data: Some(self.base.clone()),
         };
         engine::seal_for_commands(&mut req);
         // 웹 검색을 여는 단계면 출처를 적으라는 안내를 붙인다(#127). 여는지는 engine::web_on 한 곳에서 정한다
@@ -2373,14 +2374,15 @@ pub fn made_note(made: &[crate::office::Made]) -> Option<String> {
 /// Claude Code 는 허락 목록 밖 명령을 실제로 막지만, Codex 는 막는 장치가 없어 지시로만 전한다(리뷰)
 // i18n-ok-begin: AI 에게 보내는 지시
 pub fn run_rule(commands: &[String], service: ServiceId) -> String {
-    if commands.is_empty() {
+    // Gemini CLI 는 명령을 열지 않는다(#253)
+    if commands.is_empty() || service == ServiceId::Gemini {
         return "파일을 읽고 고치는 것 말고 다른 명령(설치·실행·시험 등)은 실행하지 마세요.".into();
     }
     let list: Vec<String> = commands.iter().map(|c| format!("`{c}`")).collect();
     let (others, net) = match service {
         ServiceId::Claude => ("다른 명령은 막혀요", "인터넷은 쓸 수 있어요"),
         // Codex 는 폴더 밖 읽기를 막지 못해 인터넷을 열지 않는다(#214 보안 리뷰)
-        ServiceId::Codex => (
+        ServiceId::Codex | ServiceId::Gemini => (
             "다른 명령은 실행하지 마세요",
             "인터넷은 쓸 수 없어 설치는 안 돼요",
         ),

@@ -4,6 +4,8 @@ import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import App from "./App.svelte";
 import AiTurn from "./lib/AiTurn.svelte";
 import Composer from "./lib/Composer.svelte";
+import ServiceSetup from "./lib/ServiceSetup.svelte";
+import UsageBar from "./lib/UsageBar.svelte";
 import GitReviews from "./lib/GitReviews.svelte";
 import GitHistory from "./lib/GitHistory.svelte";
 import RightPanel from "./lib/RightPanel.svelte";
@@ -2254,4 +2256,37 @@ test("설정 › 화면에서 English 를 고르면 다시 켜지 않아도 화�
   setLang("ko");
   ui.prefs.lang = undefined;
   ui.settingsPage = "general";
+});
+
+test("Gemini CLI 는 앱 안 설치·로그인 대신 설치 명령과 키 넣기로 안내한다(이슈 253)", async () => {
+  const calls: string[] = [];
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "setup_state") return IDLE_SETUP;
+    return undefined;
+  });
+  ui.services = [{ id: "Gemini CLI", name: "Gemini CLI", login: "gemini", guide: "https://example.invalid/guide" }];
+  const missing = render(ServiceSetup, { service: "Gemini CLI", ready: "missing", onready: () => {} });
+  expect(await screen.findByText("npm install -g @google/gemini-cli")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "설치하기" }), "설치는 터미널에서").toBeNull();
+  missing.unmount();
+  render(ServiceSetup, { service: "Gemini CLI", ready: "logged_out", onready: () => {} });
+  expect(screen.queryByRole("button", { name: "로그인하기" }), "앱 안 로그인 없음").toBeNull();
+  await fireEvent.click(await screen.findByRole("button", { name: "API 키 넣기" }));
+  expect(ui.settingsPage).toBe("usage");
+  expect(calls).not.toContain("login_start");
+  expect(calls).not.toContain("install_service");
+});
+
+test("사용량 줄은 한도를 알려 주는 서비스만 보인다(Gemini CLI 는 빠짐, 이슈 253)", async () => {
+  mockIPC(() => undefined);
+  ui.services = [
+    { id: "Claude Code", name: "Claude Code", login: "claude auth login", guide: "" },
+    { id: "Gemini CLI", name: "Gemini CLI", login: "gemini", guide: "" },
+  ];
+  render(UsageBar);
+  await fireEvent.click(screen.getByRole("button", { name: /사용/ }));
+  const pop = await screen.findByRole("dialog");
+  expect(within(pop).getByText("Claude Code")).toBeTruthy();
+  expect(within(pop).queryByText("Gemini CLI")).toBeNull();
 });

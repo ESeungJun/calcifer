@@ -426,4 +426,40 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "{mine}   ·   {tool}에서 가져옴",
         "{mine}   ·   Imported from {tool}",
     ),
+    (
+        "키 모양이 맞지 않아요. Google AI Studio 에서 받은 'AIza' 로 시작하는 키를 그대로 붙여 넣어 주세요.",
+        "That doesn't look like a key. Paste the key from Google AI Studio that starts with 'AIza' as is.",
+    ),
+    (
+        "이 폴더의 .gemini/settings.json 에 실행을 바꾸는 설정이 있어 Gemini CLI 로 열지 않았어요. 그 파일을 확인하거나 다른 AI 를 골라 주세요.",
+        "This folder's .gemini/settings.json changes how Gemini CLI runs, so Calcifer didn't open it with Gemini CLI. Check that file or choose another AI.",
+    ),
+    (
+        "이 폴더의 {name} 에 AI 연결을 바꾸는 값이 있어 Gemini CLI 로 열지 않았어요. 그 값을 지우거나 다른 AI 를 골라 주세요.",
+        "This folder's {name} changes where the AI connects, so Calcifer didn't open it with Gemini CLI. Remove that value or choose another AI.",
+    ),
+    (
+        "상위 폴더의 {path} 에 AI 연결을 바꾸는 값이 있어 Gemini CLI 로 열지 않았어요. 그 값을 지우거나 다른 폴더·다른 AI 를 골라 주세요.",
+        "{path} in a parent folder changes where the AI connects, so Calcifer didn't open it with Gemini CLI. Remove that value, or choose another folder or AI.",
+    ),
+    (
+        "Gemini CLI 응답을 확인하세요.",
+        "Check the Gemini CLI response.",
+    ),
+    (
+        "Gemini CLI 는 터미널에서 설치해요. Node.js 20 이상을 깐 뒤 'npm install -g @google/gemini-cli' 를 실행하고 '다시 확인'을 눌러 주세요.",
+        "Install Gemini CLI in the Terminal. Install Node.js 20 or later, run 'npm install -g @google/gemini-cli', then click 'Check again'.",
+    ),
+    (
+        "Gemini CLI 는 앱 안에서 로그인하지 못해요. 설정 › 사용량에서 Gemini API 키를 넣거나, 터미널에서 'gemini' 를 한 번 실행해 구글 계정으로 로그인한 뒤 '다시 확인'을 눌러 주세요.",
+        "Gemini CLI can't sign in inside the app. Add a Gemini API key in Settings › Usage, or run 'gemini' once in the Terminal and sign in with your Google account, then click 'Check again'.",
+    ),
+    (
+        "Gemini CLI 에는 아직 도구를 연결하지 않아요.",
+        "Tools can't be connected to Gemini CLI yet.",
+    ),
+    (
+        "Gemini CLI 실행 준비 파일을 쓰지 못했어요. 다시 보내 주세요.",
+        "Couldn't prepare Gemini CLI to run. Please send again.",
+    ),
 ];

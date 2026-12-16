@@ -16,6 +16,7 @@ fn key(s: ServiceId) -> &'static str {
     match s {
         ServiceId::Claude => "claude",
         ServiceId::Codex => "codex",
+        ServiceId::Gemini => "gemini",
     }
 }
 

@@ -1,7 +1,7 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
 import { listen } from "@tauri-apps/api/event";
 import { isLang, setLang, systemLang, t, tk } from "../i18n/index.svelte";
-import { api, errText, type Limits, type Policy, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
+import { api, errText, hasLimits, svcKind, type Limits, type Policy, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
 
 export const SETTINGS = "settings";
 export const START = "start";
@@ -208,7 +208,8 @@ class Ui {
     if (this.prefs.usage_auto === false || this.refreshingUsage) return;
     if (this.rows.some((r) => r.status === "running" || r.status === "waiting")) return;
     for (const sv of this.services) {
-      const key = sv.id === "Codex" ? "codex" : "claude";
+      if (!hasLimits(sv.id)) continue;
+      const key = svcKind(sv.id);
       const at = this.limits.find((l) => l.service === key)?.at ?? 0;
       if (this.now - at < USAGE_STALE) continue;
       const ready = await api.readiness(sv.id).catch(() => "unknown");

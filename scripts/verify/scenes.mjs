@@ -24,6 +24,12 @@ function thread(...rest) {
 const limitError = view("error", "요청 확인 실패", "사용량 한도에 걸렸어요. 풀리는 시각에 다시 보내거나 다른 AI 서비스를 골라 주세요.\n\n자세한 내용\nClaude AI usage limit reached");
 const in2h = () => Math.floor(Date.now() / 1000) + 2 * 3600 + 600;
 
+const GEMINI_SERVICES = [
+  { id: "Claude Code", name: "Claude Code", login: "claude auth login", guide: "https://docs.claude.com/claude-code" },
+  { id: "Codex", name: "Codex", login: "codex login", guide: "https://developers.openai.com/codex" },
+  { id: "Gemini CLI", name: "Gemini CLI", login: "gemini", guide: "https://github.com/google-gemini/gemini-cli" },
+];
+
 export const defaults = {
   app_info: { version: "2.0.0", data_dir: "/Users/me/Library/Application Support/Calcifer" },
   services: [
@@ -663,6 +669,37 @@ export const scenes = [
     name: "설정-일반",
     prefs: { theme: "light", tabs: ["settings"] },
   },
+  // 세 번째 AI 서비스 Gemini CLI(이슈 253): 설정 › 일반 목록, 설정 › 사용량(한도 없음·API 키), 입력창 위 안내 띠
+  ...[["설정-일반-gemini", "general"], ["설정-사용량-gemini", "usage"]].map(([name, page]) => ({
+    name,
+    prefs: { theme: "light", tabs: ["settings"] },
+    mocks: {
+      services: GEMINI_SERVICES,
+      usage_get: { today: 0, week: 0, week_cost: 0, limits: [{ service: "claude", at: Math.floor(Date.now() / 1000) - 300, windows: [{ name: "5시간", used: 42, resets_at: in2h() }] }] },
+      keys_get: [
+        { service: "Claude Code", supported: true, tail: null },
+        { service: "Codex", supported: false, tail: null },
+        { service: "Gemini CLI", supported: true, tail: null },
+      ],
+    },
+    act: async (page2) => {
+      if (page === "general") return;
+      await page2.getByRole("button", { name: /^(사용량|Usage)$/ }).first().click();
+      await page2.waitForTimeout(300);
+      await page2.evaluate(() => {
+        const h = [...document.querySelectorAll("h3")].find((e) => e.textContent?.includes("Gemini CLI"));
+        h?.scrollIntoView({ block: "start" });
+      });
+      await page2.waitForTimeout(200);
+    },
+  })),
+  ...[["설치필요", "missing"], ["로그인필요", "logged_out"]].map(([name, readiness]) => ({
+    name: `띠-gemini-${name}`,
+    prefs: { theme: "light", tabs: [ids[0]], service: "Gemini CLI" },
+    conversations: { [ids[0]]: { ...conv0, messages: [], live: null, can_revert: false, draft: "" } },
+    mocks: { readiness, services: GEMINI_SERVICES },
+  })),
+
   // 설정 › 화면(이슈 246): 테마·언어
   {
     name: "설정-화면",

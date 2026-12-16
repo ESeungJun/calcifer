@@ -158,6 +158,7 @@ async fn tick(app: &AppHandle) {
             let get = |k: &str| p.data.get(k).and_then(|v| v.as_str()).map(String::from);
             let service = match get("service").as_deref() {
                 Some("Codex") => ServiceId::Codex,
+                Some("Gemini CLI") => ServiceId::Gemini,
                 _ => ServiceId::Claude,
             };
             let model = get("model").filter(|m| !m.is_empty());

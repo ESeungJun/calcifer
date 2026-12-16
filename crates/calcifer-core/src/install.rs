@@ -372,16 +372,20 @@ pub async fn install(
     if engine::executable(s.exe).is_some() {
         return Ok(crate::tr!("{name} 가 이미 설치돼 있어요.", name = s.name));
     }
+    if id == ServiceId::Gemini {
+        return Err(gemini_install_note().into());
+    }
     let dir = data.join("downloads");
     sweep(
         &dir,
         match id {
             ServiceId::Claude => "claude-",
-            ServiceId::Codex => "codex-install-",
+            ServiceId::Codex | ServiceId::Gemini => "codex-install-",
         },
     );
     let step = std::sync::Arc::new(step);
     match id {
+        ServiceId::Gemini => unreachable!("위에서 돌려보냄"), // i18n-ok: 패닉
         ServiceId::Claude => {
             let (d, c, st) = (dir.clone(), cancel.clone(), step.clone());
             let bin = tokio::task::spawn_blocking(move || fetch_claude(CLAUDE_DIST, &d, &c, &*st))
@@ -489,7 +493,23 @@ fn login_args(id: ServiceId) -> &'static [&'static str] {
     match id {
         ServiceId::Claude => &["auth", "login"],
         ServiceId::Codex => &["login"],
+        // 로그인 명령이 없다. login() 이 먼저 안내로 돌려보낸다
+        ServiceId::Gemini => &[],
     }
+}
+
+/// Gemini CLI 는 Node.js 꾸러미로만 배포된다(#253). 앱 안 설치 대신 공식 설치 명령을 안내한다
+pub fn gemini_install_note() -> &'static str {
+    crate::tr!(
+        "Gemini CLI 는 터미널에서 설치해요. Node.js 20 이상을 깐 뒤 'npm install -g @google/gemini-cli' 를 실행하고 '다시 확인'을 눌러 주세요."
+    )
+}
+
+/// Gemini CLI 는 구글 로그인이 대화형 화면에서만 된다(#253). 키 넣기나 터미널 로그인을 안내한다
+pub fn gemini_login_note() -> &'static str {
+    crate::tr!(
+        "Gemini CLI 는 앱 안에서 로그인하지 못해요. 설정 › 사용량에서 Gemini API 키를 넣거나, 터미널에서 'gemini' 를 한 번 실행해 구글 계정으로 로그인한 뒤 '다시 확인'을 눌러 주세요."
+    )
 }
 
 /// 로그인 주소로 알릴 호스트(보안 리뷰: CLI 가 먼저 찍는 다른 주소를 걸지 않게)
@@ -498,6 +518,7 @@ fn login_host_ok(id: ServiceId, host: &str) -> bool {
     match id {
         ServiceId::Claude => under("claude.ai") || under("claude.com") || under("anthropic.com"),
         ServiceId::Codex => under("openai.com") || under("chatgpt.com"),
+        ServiceId::Gemini => false,
     }
 }
 
@@ -567,6 +588,9 @@ pub async fn login(
     let Some(exe) = engine::executable(s.exe) else {
         return done(false, false, crate::tr!("먼저 설치해 주세요."), None);
     };
+    if id == ServiceId::Gemini {
+        return done(false, false, gemini_login_note(), None);
+    }
     let Ok(mut child) = engine::spawn_piped(&exe, login_args(id)) else {
         return done(
             false,

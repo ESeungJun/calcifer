@@ -1,6 +1,6 @@
 //! 회사 키(API 키, 이슈 158). 요금제 로그인 대신 회사·팀이 준 API 키로 AI 를 쓰게 한다.
 //!
-//! - 지금은 Claude Code 만 받는다. 실행할 때 `ANTHROPIC_API_KEY` 환경 변수로만 넘기고(대화 기록·로그에 남기지 않음),
+//! - Claude Code 와 Gemini CLI(#253, `GEMINI_API_KEY`)를 받는다. 실행할 때 `ANTHROPIC_API_KEY` 환경 변수로만 넘기고(대화 기록·로그에 남기지 않음),
 //!   Codex 는 키 로그인 방식이 달라 받지 않는다.
 //! - 저장은 연결 열쇠와 같이 앱 데이터 폴더의 `keys.json`(권한 600)에 한다. 화면에는 끝 4글자만 보인다.
 
@@ -11,11 +11,13 @@ use std::path::{Path, PathBuf};
 
 pub const FILE: &str = "keys.json";
 const CLAUDE_ENV: &str = "ANTHROPIC_API_KEY";
+const GEMINI_ENV: &str = "GEMINI_API_KEY";
 
 fn slot(s: ServiceId) -> Option<&'static str> {
     match s {
         ServiceId::Claude => Some("claude"),
         ServiceId::Codex => None,
+        ServiceId::Gemini => Some("gemini"),
     }
 }
 
@@ -67,7 +69,7 @@ impl Keys {
     }
 
     pub fn views(&self) -> Vec<KeyView> {
-        [ServiceId::Claude, ServiceId::Codex]
+        [ServiceId::Claude, ServiceId::Codex, ServiceId::Gemini]
             .into_iter()
             .map(|s| KeyView {
                 service: s,
@@ -84,6 +86,7 @@ impl Keys {
     pub fn env(&self, s: ServiceId) -> Vec<(String, String)> {
         match (s, self.get(s)) {
             (ServiceId::Claude, Some(k)) => vec![(CLAUDE_ENV.into(), k.into())],
+            (ServiceId::Gemini, Some(k)) => vec![(GEMINI_ENV.into(), k.into())],
             _ => vec![],
         }
     }
@@ -98,9 +101,18 @@ fn check(s: ServiceId, k: &str) -> Result<(), String> {
                     .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
         }
         ServiceId::Codex => false,
+        // Google AI Studio 키: 'AIza' 로 시작하는 39글자
+        ServiceId::Gemini => {
+            k.starts_with("AIza")
+                && k.len() == 39
+                && k.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        }
     };
     if ok {
         Ok(())
+    } else if s == ServiceId::Gemini {
+        Err(crate::tr!("키 모양이 맞지 않아요. Google AI Studio 에서 받은 'AIza' 로 시작하는 키를 그대로 붙여 넣어 주세요.").into())
     } else {
         Err(crate::tr!("키 모양이 맞지 않아요. 회사에서 받은 'sk-ant-' 로 시작하는 키를 그대로 붙여 넣어 주세요.").into())
     }

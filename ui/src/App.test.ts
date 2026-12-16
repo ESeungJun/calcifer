@@ -1784,5 +1784,22 @@ test("calcifer:// 링크: 대화 ⋯ '링크 복사'로 링크를 담고, 링크
   await fireEvent.click(await screen.findByRole("button", { name: "가격 정리 메뉴" }));
   await fireEvent.click(screen.getByRole("menuitem", { name: "링크 복사" }));
   await waitFor(() => expect(copied).toEqual(["calcifer://chat/a"]));
+});
+
+test("어디서나 부르는 단축키: 켜기를 못 하면 스위치가 돌아가고, 부르면 보던 대화가 없을 때 최근 대화를 연다(이슈 160)", async () => {
+  mockIPC((cmd, args: any) => {
+    if (cmd === "set_pref" && args.key === "quick_key") throw "다른 앱이 이미 이 단축키를 쓰고 있어 걸지 못했어요.";
+    return undefined;
+  });
+  ui.prefs = {};
+  await ui.setPref("quick_key", true);
+  expect(ui.prefs.quick_key).toBeUndefined();
+  expect(ui.toast?.text).toContain("다른 앱이 이미");
+  ui.rows = [{ id: "r1", folder: "/x", folder_name: "x", title: "t", status: "idle", meta: "", updated: 0, live: null }];
+  ui.active = null;
+  const before = ui.quickTick;
+  ui.quick();
+  expect(ui.active).toBe("r1");
+  expect(ui.quickTick).toBe(before + 1);
   ui.tabs = [];
 });

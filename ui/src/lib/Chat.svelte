@@ -171,6 +171,22 @@
   // 다른 대화로 옮기면 읽던 답을 멈춘다(이슈 134)
   $effect(() => () => speaker.stop());
 
+  // 요약하고 이어가기(이슈 131): 엔진이 정한 요약 요청을 읽기만으로 보내고, 그 요약부터 맥락으로 쓴다
+  async function summarize() {
+    const meta = composer?.current();
+    if (!meta || busy || choosing) return;
+    choosing = true;
+    try {
+      ui.cancelResume(id, true);
+      const how = await api.send({ id, text: "", service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files: [], summary: true });
+      if (how === "now") stick = true;
+    } catch (e) {
+      ui.say(errText(e), true);
+    } finally {
+      choosing = false;
+    }
+  }
+
   async function choose(text: string) {
     const meta = composer?.current();
     if (!meta || busy || choosing) return; // 두 번 빨리 눌러도 한 번만 보낸다
@@ -368,6 +384,15 @@
           <button class="link" type="button" onclick={() => (ui.guiding = id)}>폴더 지침</button>
         </div>
       {/if}
+      {#if (conv.length ?? 0) > 0 && !busy}
+        <div class="long" class:over={conv.length === 2} role="note">
+          <span>{conv.length === 2
+            ? "대화가 길어서 AI 가 앞부분을 못 보고 있어요. 요약하고 이어가면 지금까지 정한 것을 놓치지 않아요."
+            : "대화가 길어지고 있어요. 더 길어지면 AI 가 앞부분을 못 봐요."}</span>
+          <button class="btn" type="button" disabled={choosing} title="지금까지 대화를 요약받고, 그 요약부터 이어서 일해요. 파일은 바꾸지 않아요."
+            onclick={summarize}>요약하고 이어가기</button>
+        </div>
+      {/if}
       {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} />{/if}
       <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching}
         onsend={send} onstop={() => api.stop(id)} />
@@ -426,6 +451,9 @@
   .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
   .btn:disabled { opacity: .5; cursor: default; }
   .gone { margin: auto; color: var(--text-2); }
+  .long { margin: 0 28px 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-md); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; font-size: var(--fs-small); color: var(--text-2); word-break: keep-all; text-wrap: pretty; }
+  .long.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+  .long span { flex: 1 1 16em; }
   .secret { margin: 10px 16px 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
   .mine.flash .b { outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color .3s; }
   .examples { display: flex; flex-direction: column; gap: 6px; width: min(520px, 100%); margin: 8px auto 0; }

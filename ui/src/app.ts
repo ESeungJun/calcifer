@@ -98,6 +98,8 @@ export type Conversation = {
   queued?: QueueView;
   /** 기록을 남기지 않는 대화(이슈 136): 탭을 닫거나 앱을 끄면 사라져요 */
   secret?: boolean;
+  /** 대화 길이 단계(이슈 131): 0 짧음, 1 길어지는 중, 2 앞부분을 AI 가 못 봄 */
+  length?: number;
 };
 /** 맡겨 둔 요청(Rust run::QueueView). held 면 앞 일이 실패·중지돼 저절로 보내지 않는다 */
 export type QueueView = { items: { text: string; files: number }[]; held: boolean };
@@ -229,6 +231,8 @@ export type SendInput = {
   rewind_body?: string;
   /** 자세히 조사하기(이슈 128): 읽기만·웹 검색·깊게, 보고서 꼴 */
   research?: boolean;
+  /** '요약하고 이어가기'(이슈 131): 글은 엔진이 정하고 읽기만 한다 */
+  summary?: boolean;
 };
 
 export const api = {

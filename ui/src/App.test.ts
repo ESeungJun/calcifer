@@ -1315,3 +1315,30 @@ test("＋ 메뉴의 '자세히 조사하기'를 켜고 보내면 조사로 보�
   await waitFor(() => expect(calls.find((c) => c.cmd === "save_answer")?.args).toEqual({ id: "a", index: 1 }));
   expect(await screen.findByText(/'시세 2026-12-16.md' 파일로 저장했어요/)).toBeTruthy();
 });
+test("대화가 길면 단계별로 알려 주고, '요약하고 이어가기'는 요약 요청을 읽기만으로 보낸다(이슈 131)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  let length = 1;
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "긴 대화", status: "idle", meta: "", updated: 0, live: null }];
+    if (cmd === "conversation") return { ...chat("a", "긴 대화", [{ ...view("mine", "메뉴판 만들어 줘"), index: 0 }]), length };
+    if (cmd === "send") return "now";
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "긴 대화" }));
+  expect(await screen.findByText(/대화가 길어지고 있어요/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "요약하고 이어가기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "send")?.args.input).toMatchObject({ id: "a", summary: true, files: [] }));
+  cleanup();
+  length = 2;
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "긴 대화" }));
+  expect(await screen.findByText(/앞부분을 못 보고 있어요/)).toBeTruthy();
+  cleanup();
+  length = 0;
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "긴 대화" }));
+  await screen.findByText("메뉴판 만들어 줘");
+  expect(screen.queryByRole("button", { name: "요약하고 이어가기" })).toBeNull();
+});

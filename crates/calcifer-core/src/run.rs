@@ -313,9 +313,37 @@ fn rewind(
     Ok(all)
 }
 
-/// 이전 기록 → 요청 맥락(1.x 와 같은 꼴). 작업 내역과 기억 안내 줄은 넣지 않는다.
-pub fn context(messages: &[Message], text: &str, files_note: &str) -> String {
-    let lines: Vec<String> = messages
+/// '요약하고 이어가기'로 보내는 요청 글(이슈 131). 이 요청부터 뒤만 맥락으로 쓴다.
+pub const SUMMARY_ASK: &str = "지금까지 나눈 대화를 다음에 이어서 일할 수 있게 요약해 주세요. 정한 것, 만든 파일, 남은 일, 제 취향을 빠짐없이 짧은 목록으로 적어 주세요.";
+
+/// 맥락에 넣는 기록: 마지막 '요약하고 이어가기' 요청부터(없으면 처음부터).
+fn since_summary(messages: &[Message]) -> &[Message] {
+    let at = messages
+        .iter()
+        .rposition(|m| {
+            (m.title == MINE || m.title.starts_with(&format!("{MINE} "))) && m.body == SUMMARY_ASK
+        })
+        .unwrap_or(0);
+    &messages[at..]
+}
+
+/// 대화 길이 단계(이슈 131): 0 짧음, 1 길어지는 중(맥락 한도의 60% 넘음), 2 앞부분을 AI 가 못 봄.
+pub fn context_level(messages: &[Message]) -> u8 {
+    let n: usize = context_lines(messages)
+        .iter()
+        .map(|l| l.chars().count() + 1)
+        .sum();
+    if n > CONTEXT_CHARS {
+        2
+    } else if n * 10 > CONTEXT_CHARS * 6 {
+        1
+    } else {
+        0
+    }
+}
+
+fn context_lines(messages: &[Message]) -> Vec<String> {
+    since_summary(messages)
         .iter()
         .filter(|m| {
             m.title != LOG
@@ -339,8 +367,13 @@ pub fn context(messages: &[Message], text: &str, files_note: &str) -> String {
             };
             format!("{} {}{att}", m.title, m.body)
         })
-        .collect();
-    let joined = lines.join("\n");
+        .collect()
+}
+
+/// 이전 기록 → 요청 맥락(1.x 와 같은 꼴). 작업 내역과 기억 안내 줄은 넣지 않는다.
+/// '요약하고 이어가기'를 했으면 그 요약부터만 넣는다(이슈 131).
+pub fn context(messages: &[Message], text: &str, files_note: &str) -> String {
+    let joined = context_lines(messages).join("\n");
     let cut = joined
         .char_indices()
         .rev()
@@ -2359,6 +2392,32 @@ mod tests {
         assert!(c.ends_with("현재 요청\n다음 질문"));
         assert!(!c.contains("stage"));
         assert!(!c.contains("짧게"));
+    }
+
+    #[test]
+    fn context_starts_at_last_summary() {
+        let mut m = vec![
+            Message::new(MINE, "처음 요청"),
+            Message::new(ANSWER, "가".repeat(7_000)),
+        ];
+        assert_eq!(context_level(&m), 1);
+        m.push(Message::new(ANSWER, "나".repeat(4_000)));
+        assert_eq!(context_level(&m), 2);
+        m.push(Message::new(
+            format!("{MINE}   ·   Claude Code"),
+            SUMMARY_ASK,
+        ));
+        m.push(Message::new(ANSWER, "요약: 메뉴판을 만들기로 함"));
+        assert_eq!(context_level(&m), 0, "요약 뒤로는 짧아진다");
+        let c = context(&m, "이어서", "");
+        assert!(!c.contains("처음 요청") && c.contains("요약: 메뉴판"));
+        // 요약 요청이 아닌 같은 글자는 자르는 지점이 아니다
+        let plain = vec![
+            Message::new(ANSWER, SUMMARY_ASK),
+            Message::new(MINE, "다음"),
+        ];
+        assert!(context(&plain, "q", "").contains("다음"));
+        assert_eq!(context_level(&[]), 0);
     }
 
     #[test]

@@ -52,6 +52,10 @@ class Ui {
   update = $state<{ version: string; url: string } | null>(null);
   /** 결과 공유 창을 띄운 대화(목록 ⋯ 메뉴, 변경 요약 카드에서 연다) */
   sharing = $state<string | null>(null);
+  /** 같은 와이파이로 보여 주기 창을 연 대화(이슈 142) */
+  lanning = $state<string | null>(null);
+  /** 대화별 켜 둔 와이파이 링크(앱을 끄면 서버도 꺼지므로 메모리에만) */
+  lanLinks = $state<Record<string, string>>({});
   /** 팀 꾸러미 창(이슈 143). id 는 지침을 담거나 더할 대화, 없으면 null */
   packing = $state<{ id: string | null } | null>(null);
   /** 정해진 시간마다 돌리기 창(이슈 159): 대화와 처음 넣어 둘 요청 글 */

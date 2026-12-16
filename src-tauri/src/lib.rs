@@ -6,6 +6,7 @@ mod extras;
 mod hotkey;
 mod importer;
 mod keep;
+mod lan;
 mod notify;
 mod pdf;
 mod phone;
@@ -169,6 +170,7 @@ pub fn run() {
             app.manage(core);
             keep::setup(app.handle());
             app.manage(setup::Setups::default());
+            app.manage(calcifer_core::lan::Lan::default());
             app.manage(teampack::Opened::default());
             app.manage(calcifer_core::preview::Previews::default());
             app.manage(preview::Owner::default());
@@ -328,6 +330,10 @@ pub fn run() {
             routes::folders_remove,
             routes::route_send,
             routes::route_list,
+            lan::lan_preview,
+            lan::lan_get,
+            lan::lan_start,
+            lan::lan_stop,
             deeplink::link_pending,
             importer::import_list,
             importer::import_chat,

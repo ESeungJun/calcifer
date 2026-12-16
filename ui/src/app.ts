@@ -252,6 +252,8 @@ export type Peek =
   | { kind: "other"; reason: string };
 export type Candidate = { rel: string; size: number; secret: boolean; why: "name" | "content" | null };
 export type Candidates = { files: Candidate[]; cut: boolean; partial: boolean };
+/** 같은 와이파이로 보여 주기 전에 볼 것(이슈 142) */
+export type LanPreview = { shown: number; sample: string[]; secret: string[]; app: boolean };
 /** 이 폴더 지침(이슈 137) */
 export type FolderGuide = { guide: string; keep: string[]; refs: string[]; own_memory: boolean; readonly?: boolean };
 export type FolderView = { folder: string; folder_name: string; guide: FolderGuide; preview: string; missing: string[] };
@@ -465,6 +467,11 @@ export const api = {
   setFolderGuide: (id: string, guide: FolderGuide) => invoke<FolderView>("folder_guide_set", { id, guide }),
   folderGuidePreview: (id: string, guide: FolderGuide) => invoke<string>("folder_guide_preview", { id, guide }),
   shareZip: (id: string, rels: string[]) => invoke<string | null>("share_zip", { id, rels }),
+  /** 같은 와이파이로 보여 주기(이슈 142) */
+  lanPreview: (id: string) => invoke<LanPreview>("lan_preview", { id }),
+  lanGet: (id: string) => invoke<{ url: string } | null>("lan_get", { id }),
+  lanStart: (id: string) => invoke<{ url: string }>("lan_start", { id }),
+  lanStop: (id: string) => invoke<void>("lan_stop", { id }),
   updateCheck: () => invoke<Update | null>("update_check"),
 };
 

@@ -14,7 +14,7 @@
   import { parseSplit, type Part } from "./split";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onfork, onsplit, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onfork, onsplit, space = false, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean; folderName: string;
     service?: "claude" | "codex";
@@ -37,6 +37,8 @@
     onpick?: (text: string) => void;
     /** 나눈 계획의 일을 따로 된 작업 공간에 맡긴다(이슈 145). 일하는 중이거나 작업 공간 안이면 없다 */
     onsplit?: (index: number, parts: Part[]) => Promise<boolean>;
+    /** 따로 된 작업 공간의 대화(이어받은 계획 카드는 보이지 않게, 이슈 145) */
+    space?: boolean;
   } = $props();
 
   /** 한도 카드 본문: {"service", "resets_at"} */
@@ -233,7 +235,7 @@
             </div>
           </div>
           {@const parts = parseSplit(v.body)}
-          {#if parts.length}
+          {#if parts.length && !space}
             <SplitCard {id} index={v.index} {parts} {onsplit} />
           {/if}
           {#if v.choices?.length && last && i === lastAnswer}

@@ -400,6 +400,7 @@
             onpick={busy || choosing ? undefined : choose}
             onfork={busy ? undefined : (upto: number, secret: boolean) => ui.fork(id, upto, secret)}
             onsplit={busy || conv.workspace ? undefined : split}
+            space={!!conv.workspace}
             service={serviceOf(t.mine?.meta, ui.prefs.service ?? "Claude Code")} />
         {/each}
         {#if used && !busy}<p class="used" title="단계마다 AI 서비스가 알려 준 양을 더했어요. 비용은 서비스가 계산한 추정값이에요.">{usageLine(used)}</p>{/if}

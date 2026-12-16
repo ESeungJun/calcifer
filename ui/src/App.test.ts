@@ -2107,6 +2107,48 @@ test("같은 와이파이로 보여 주기: 켜기 전에 보일 파일과 뺀 �
   ui.lanLinks = {};
 });
 
+test("새 버전 받기: 앱 안 업데이트를 쓸 수 있으면 받아 설치하고, 아니면 릴리스 페이지를 연다(이슈 251)", async () => {
+  const calls: [string, unknown][] = [];
+  let fail = true;
+  mockIPC((cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd === "update_install" && fail) throw "받은 파일의 서명이 맞지 않아 설치하지 않았어요. 릴리스 페이지에서 직접 받아 주세요.";
+    if (cmd === "update_can_install") return false;
+    return null;
+  });
+  ui.update = { version: "2.1.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v2.1.0" };
+  ui.canInstall = false;
+  await ui.openUpdate();
+  expect(calls.map(([c]) => c)).toEqual(["open_url"]);
+
+  calls.length = 0;
+  ui.canInstall = true;
+  await ui.openUpdate();
+  expect(calls.map(([c]) => c)).toEqual(["update_install", "update_can_install"]);
+  expect(ui.toast?.text).toContain("서명이 맞지 않아");
+  expect(ui.installing).toBeNull();
+  // 실패하면 단추가 '새 버전 받기'(릴리스 페이지)로 돌아간다
+  expect(ui.canInstall).toBe(false);
+  ui.canInstall = true;
+
+  // 받는 중에 또 눌러도 한 번만 받는다
+  calls.length = 0;
+  fail = false;
+  let done: () => void = () => {};
+  mockIPC((cmd) => {
+    calls.push([cmd, null]);
+    return cmd === "update_install" ? new Promise<void>((r) => (done = r)) : null;
+  });
+  const first = ui.openUpdate();
+  await ui.openUpdate();
+  expect(calls.filter(([c]) => c === "update_install").length).toBe(1);
+  expect(ui.installing).toBe(0);
+  done();
+  await first;
+  ui.update = null;
+  ui.canInstall = false;
+});
+
 test("클라우드로 넘기기: 준비가 남았으면 할 일 목록과 다시 확인만 보이고, 준비되면 넘기고 클라우드 갈래로 옮긴다(이슈 157)", async () => {
   const calls: [string, unknown][] = [];
   let problems = ["GitHub 에 아직 올리지 않은 기록이 2개 있어요. 클라우드는 올린 기록까지만 봐요. '올리기'를 먼저 해 주세요."];

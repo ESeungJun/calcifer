@@ -27,6 +27,9 @@ use tauri_plugin_opener::OpenerExt;
 struct AppInfo {
     version: String,
     data_dir: Option<String>,
+    /// 문제 알리기 글에 붙인다(이슈 160)
+    os: &'static str,
+    arch: &'static str,
 }
 
 /// 기록 잠금. 앱이 끝날 때(RunEvent::Exit) 일을 멈춘 뒤 놓는다. 앱은 끝날 때 관리 상태를
@@ -40,6 +43,8 @@ fn app_info(app: tauri::AppHandle) -> AppInfo {
         version: app.package_info().version.to_string(),
         data_dir: calcifer_core::paths::default_base()
             .map(|base| calcifer_core::paths::current(&base).display().to_string()),
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
     }
 }
 

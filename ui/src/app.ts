@@ -1,7 +1,7 @@
 // 화면이 Rust 쪽 명령을 부르는 곳. 명령 이름은 src-tauri/src/lib.rs·commands.rs 와 맞춘다.
 import { invoke } from "@tauri-apps/api/core";
 
-export type AppInfo = { version: string; data_dir: string | null };
+export type AppInfo = { version: string; data_dir: string | null; os: string; arch: string };
 export type Status = "idle" | "running" | "waiting" | "queued" | "unread" | "failed";
 export type ServiceId = "Claude Code" | "Codex";
 export type Readiness = "ready" | "missing" | "logged_out" | "unknown";

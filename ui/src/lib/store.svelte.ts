@@ -396,8 +396,12 @@ class Ui {
     if (cur?.phase === "logging" && next.phase === "idle" && next.job === "login" && !next.failed && !next.cancelled && next.message) this.say(next.message);
   }
 
+  /** 최근 오류 알림 10개(문제 알리기 글에 붙임, 이슈 160). 이 컴퓨터 메모리에만 */
+  errors: { at: number; text: string }[] = [];
+
   say(text: string, error = false) {
     this.toast = { text, error };
+    if (error) this.errors = [...this.errors, { at: Date.now(), text }].slice(-10);
     const mine = this.toast;
     setTimeout(() => {
       if (this.toast === mine) this.toast = null;

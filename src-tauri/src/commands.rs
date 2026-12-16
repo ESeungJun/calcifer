@@ -280,6 +280,37 @@ pub async fn dictate(app: AppHandle) -> Result<(), String> {
 const DICTATION_OFF: &str =
     "받아쓰기를 켜지 못했어요. 시스템 설정 → 키보드 → 받아쓰기를 켠 뒤 다시 눌러 주세요.";
 
+/// 답을 이 대화 폴더에 마크다운 파일로 저장(이슈 128). 글은 화면에서 받지 않고 기록의 답에서 읽는다.
+/// 읽기만 폴더면 저장하지 않는다. 돌려주는 것은 저장한 파일 이름
+#[tauri::command]
+pub fn save_answer(core: State<Core>, id: String, index: usize) -> Result<String, String> {
+    let (folder, title, body) = {
+        let st = core.store.lock().unwrap();
+        let s = st.get(&id).ok_or("대화를 찾지 못했어요.")?;
+        let m = s
+            .messages
+            .get(index)
+            .filter(|m| m.title == calcifer_core::run::ANSWER)
+            .ok_or("저장할 답을 찾지 못했어요. 대화가 바뀌었을 수 있어요.")?;
+        (PathBuf::from(&s.folder), s.title.clone(), m.body.clone())
+    };
+    let guides = calcifer_core::folders::Guides::open(core.base.join(calcifer_core::folders::FILE));
+    if guides.readonly_for(&folder.display().to_string()) {
+        return Err(
+            "이 폴더는 '읽기만'이라 저장하지 않았어요. 폴더 지침에서 끄면 저장할 수 있어요.".into(),
+        );
+    }
+    let (body, _) = calcifer_core::view::take_choices(&body);
+    let day = calcifer_core::office::today();
+    let saved =
+        calcifer_core::office::save_markdown(&folder, &format!("{title} {day}"), body.trim())
+            .map_err(String::from)?;
+    Ok(saved
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default())
+}
+
 #[tauri::command]
 pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String> {
     core.rename(&id, &title)
@@ -317,6 +348,9 @@ pub struct SendInput {
     /// 다시 보낼 자리에 있어야 할 요청 글(다르면 엔진이 거절)
     #[serde(default)]
     rewind_body: Option<String>,
+    /// 자세히 조사하기(이슈 128): 읽기만·웹 검색·깊게로 보내고 보고서 꼴로 받는다
+    #[serde(default)]
+    research: bool,
 }
 
 /// 첨부 보관(오피스 파일의 글 사본 만들기 포함)이 시간이 걸릴 수 있어 화면 스레드 밖에서 돈다(async, 이슈 139)
@@ -330,6 +364,18 @@ pub async fn send(
     if text.is_empty() {
         return Err("보낼 글을 적어 주세요.".into());
     }
+    // 조사는 요청 글 앞에 표시를 붙여 말풍선과 다시 보내기에도 남게 한다(이슈 128)
+    let text = if input.research && !text.starts_with(engine::RESEARCH_PREFIX) {
+        format!("{}{text}", engine::RESEARCH_PREFIX)
+    } else {
+        text
+    };
+    let research = input.research || text.starts_with(engine::RESEARCH_PREFIX);
+    let effort = if research && input.effort == "자동" {
+        "깊게".to_string()
+    } else {
+        input.effort
+    };
     // 켜고 끄는 설정(기본 켬): 스킬·에이전트, 질문 단계 웹 검색(#127)
     // 확인 방식(이슈 149): 기본은 꼼꼼히(계획을 확인받음)
     // 답 말투(이슈 133): 기본 '보통'
@@ -338,7 +384,7 @@ pub async fn send(
         let on = |k: &str| p.data.get(k).and_then(Value::as_bool).unwrap_or(true);
         let trust = p.data.get("confirm").and_then(Value::as_str) == Some("trust");
         let tone = engine::tone_guide(p.data.get("tone").and_then(Value::as_str).unwrap_or(""));
-        (on("extensions"), on("web"), trust, tone)
+        (on("extensions"), on("web") || research, trust, tone)
     };
     let kept = crate::extras::keep_files(&core, &input.files)?;
     let ask = Ask {
@@ -347,12 +393,12 @@ pub async fn send(
         service: input.service,
         model: input.model.filter(|m| !m.is_empty()),
         model_label: input.model_label,
-        effort: input.effort,
+        effort,
         files: kept.files,
         dirs: kept.dirs,
         files_note: kept.note,
         guide: input.guide,
-        readonly: input.readonly,
+        readonly: input.readonly || research,
         taste: String::new(),
         folder_note: String::new(),
         locked: false,
@@ -371,6 +417,9 @@ pub async fn send(
     let (mut ask, remember, after) = crate::extras::prepare(&core, &memory, ask);
     if !tone.is_empty() {
         ask.taste = format!("{}\n{tone}", ask.taste);
+    }
+    if research {
+        ask.taste = format!("{}\n{}", ask.taste, engine::RESEARCH_GUIDE);
     }
     core.send_or_queue(ask, remember, after)
 }

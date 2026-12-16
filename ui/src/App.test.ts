@@ -1288,3 +1288,30 @@ test("모델·생각 시간·답 말투를 고르는 동안 무엇이 되는지 
   ui.prefs.model = null;
   ui.prefs.tone = undefined;
 });
+test("＋ 메뉴의 '자세히 조사하기'를 켜고 보내면 조사로 보내고 한 번 뒤 꺼지며, 답은 '파일로 저장'으로 폴더에 남긴다(이슈 128)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  const mine = { ...view("mine", "라테 가격 시세"), index: 0 };
+  const answer = { ...view("answer", "## 한눈에 요약", "<h2>한눈에 요약</h2>"), index: 1 };
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "시세", status: "idle", meta: "", updated: 0, live: null }];
+    if (cmd === "conversation") return chat("a", "시세", [mine, answer]);
+    if (cmd === "send") return "now";
+    if (cmd === "save_answer") return "시세 2026-12-16.md";
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "시세" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "더하기" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: /자세히 조사하기/ }));
+  expect(screen.getByRole("note")).toBeTruthy();
+  expect(screen.getByText(/출처를 단 보고서로 답해요/)).toBeTruthy();
+  const box = screen.getByLabelText("요청 입력") as HTMLTextAreaElement;
+  await fireEvent.input(box, { target: { value: "동네 카페 라테 가격" } });
+  await fireEvent.keyDown(box, { key: "Enter" });
+  await waitFor(() => expect(calls.find((c) => c.cmd === "send")?.args.input).toMatchObject({ text: "동네 카페 라테 가격", research: true }));
+  await waitFor(() => expect(screen.queryByText(/출처를 단 보고서로 답해요/)).toBeNull());
+  await fireEvent.click(screen.getByRole("button", { name: "파일로 저장" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "save_answer")?.args).toEqual({ id: "a", index: 1 }));
+  expect(await screen.findByText(/'시세 2026-12-16.md' 파일로 저장했어요/)).toBeTruthy();
+});

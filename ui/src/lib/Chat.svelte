@@ -121,11 +121,11 @@
     };
   });
 
-  async function send(text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string }) {
+  async function send(text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean }) {
     // 새 요청을 보내면 한도 예약은 지운다. 남겨 두면 나중에 옛 요청이 다시 가며 지금 대화를 앞 판으로 밀어낸다
     ui.cancelResume(id, true);
     try {
-      const how = await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files });
+      const how = await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files, research: meta.research || undefined });
       if (how === "now") stick = true;
       return true;
     } catch (e) {

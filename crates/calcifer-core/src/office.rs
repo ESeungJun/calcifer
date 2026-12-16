@@ -373,6 +373,50 @@ fn put_file(
     Ok(at)
 }
 
+/// 오늘 날짜(YYYY-MM-DD, 이 컴퓨터 시간대). 저장 파일 이름에 붙인다
+pub fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+/// 답을 이 폴더 맨 위에 마크다운 파일로 저장한다(이슈 128). 이름에 못 쓰는 글자는 빼고, 같은 이름이 있으면
+/// `이름 (2).md` 처럼 새 이름을 찾아 덮어쓰지 않는다. 쓰기는 `put_file`(링크를 따라가지 않음)로 한다.
+pub fn save_markdown(folder: &Path, stem: &str, text: &str) -> Result<PathBuf, &'static str> {
+    let clean: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_control() || "/\\:*?\"<>|".contains(c) {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let clean: String = clean
+        .trim_start_matches(|c: char| c == '.' || c.is_whitespace())
+        .chars()
+        .take(60)
+        .collect();
+    let clean = if clean.trim().is_empty() {
+        "답".to_string()
+    } else {
+        clean
+    };
+    for n in 1..100 {
+        let name = if n == 1 {
+            format!("{clean}.md")
+        } else {
+            format!("{clean} ({n}).md")
+        };
+        if fs::symlink_metadata(folder.join(&name)).is_err() {
+            return put_file(folder, &[], OsStr::new(&name), text.as_bytes());
+        }
+    }
+    Err("같은 이름의 파일이 너무 많아요")
+}
+
 /// 글 사본 경로: `보고서.docx` → `보고서.docx.글.txt`
 pub fn sidecar(p: &Path) -> PathBuf {
     let mut name = p.file_name().unwrap_or_default().to_os_string();
@@ -1093,6 +1137,25 @@ mod tests {
     use super::*;
     use std::io::Write;
     use std::time::Instant;
+
+    #[test]
+    fn save_markdown_never_overwrites() {
+        let d = dir("save-md");
+        let a = save_markdown(&d, "메뉴 조사: 라테/가격?", "# 가").unwrap();
+        assert_eq!(a.file_name().unwrap(), "메뉴 조사 라테 가격.md");
+        let b = save_markdown(&d, "메뉴 조사: 라테/가격?", "# 나").unwrap();
+        assert_eq!(b.file_name().unwrap(), "메뉴 조사 라테 가격 (2).md");
+        assert_eq!(fs::read_to_string(&a).unwrap(), "# 가");
+        // 숨김 파일이나 폴더 밖 이름은 만들지 않는다
+        let c = save_markdown(&d, "../../.bashrc", "x").unwrap();
+        assert_eq!(c.parent().unwrap(), fs::canonicalize(&d).unwrap());
+        assert!(!c.file_name().unwrap().to_string_lossy().starts_with('.'));
+        assert_eq!(
+            save_markdown(&d, "  ", "x").unwrap().file_name().unwrap(),
+            "답.md"
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
 
     fn make(path: &Path, parts: &[(&str, &str)]) {
         let mut z = zip::ZipWriter::new(fs::File::create(path).unwrap());

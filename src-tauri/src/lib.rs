@@ -203,6 +203,7 @@ pub fn run() {
             commands::make_folder,
             commands::create,
             commands::dictate,
+            commands::save_answer,
             commands::rename,
             commands::remove,
             commands::save_draft,

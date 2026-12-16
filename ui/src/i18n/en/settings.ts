@@ -2,7 +2,10 @@ import type { Dict } from "../index.svelte";
 
 export default {
   "언어": "Language",
-  "화면에 쓰는 말을 골라요. 다시 켜지 않아도 바로 바뀌어요.": "Choose the language for Calcifer. It changes right away, no restart needed.",
+  "에이전트": "Agent",
+  "모든 폴더": "All folders",
+  "이 폴더": "This folder",
+  "화면에 쓰는 말을 골라요. 다시 켜지 않아도 바로 바뀌어요.": "Choose Calcifer's language. It changes right away.",
   "관리자 정책이 적용돼 있어요.": "An admin policy is in effect.",
   "회사·학교 관리자가 일부 설정을 잠갔어요.": "Your company or school admin has locked some settings.",
   "잠긴 설정은 바꿀 수 없어요.": "Locked settings can't be changed.",
@@ -69,7 +72,7 @@ export default {
   "켜기": "Turn on",
   "테마": "Theme",
   "밝게·어둡게 중 고르거나 컴퓨터 설정을 따라가요.": "Pick light or dark, or follow your computer's setting.",
-  "컴퓨터 설정": "System",
+  "컴퓨터 설정": "Match computer",
   "밝게": "Light",
   "어둡게": "Dark",
   "일하는 동안 불씨 친구 보이기": "Show the little flame while working",

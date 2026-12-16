@@ -3,7 +3,7 @@
 import type { Row } from "../app";
 import { t } from "../i18n/index.svelte";
 import { ago, clockAt } from "./time";
-import { seconds } from "./turns";
+import { seconds, stageName } from "./turns";
 
 export type RowLine = { state: string; model: string; time: string };
 
@@ -23,7 +23,8 @@ export function rowLine(r: Row, now: number, resume?: number): RowLine | null {
     return { state: t("확인을 기다려요"), model, time: r.live ? seconds(Math.max(0, now - r.live.started)) : "" };
   }
   if (r.live && r.status === "running") {
-    const { stage, step, steps } = r.live;
+    const { step, steps } = r.live;
+    const stage = stageName(r.live.stage);
     const state = steps > 1 ? t("{stage} 중 ({step}/{steps}단계)", { stage, step, steps }) : t("{stage} 중", { stage });
     return { state, model, time: seconds(Math.max(0, now - r.live.started)) };
   }

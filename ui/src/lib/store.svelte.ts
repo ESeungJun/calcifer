@@ -123,10 +123,12 @@ class Ui {
     api.services().then((s) => (this.services = s ?? [])).catch(() => {});
     api.policy().then((p) => (this.policy = p?.active ? p : null)).catch(() => {});
     api.efforts().then((e) => e?.length && (this.efforts = e)).catch(() => {});
+    let prefsRead = true;
     try {
       this.prefs = (await api.prefs()) ?? {};
     } catch {
       this.prefs = {};
+      prefsRead = false;
     }
     this.applyTheme();
     if (isLang(this.prefs.lang)) setLang(this.prefs.lang);
@@ -134,7 +136,8 @@ class Ui {
     this.loaded = await this.refresh();
     // 언어를 아직 안 정했으면(이슈 246): 이미 쓰던 사람은 한국어 그대로, 처음 켠 사람은 컴퓨터 언어.
     // 영어 맥을 쓰던 한국 사용자가 업데이트 뒤 갑자기 영어 화면을 보지 않게
-    if (!isLang(this.prefs.lang) && this.loaded) this.setPref("lang", this.rows.length ? "ko" : systemLang());
+    // 설정을 못 읽었으면 저장된 언어를 덮어쓰지 않게 건너뛴다(코드 리뷰)
+    if (!isLang(this.prefs.lang) && this.loaded && prefsRead) this.setPref("lang", this.rows.length ? "ko" : systemLang());
     const ids = new Set(this.rows.map((r) => r.id));
     this.tabs = (this.prefs.tabs ?? []).filter((t) => ids.has(t) || t === SETTINGS);
     if (this.tabs.length) this.select(this.tabs[0]);

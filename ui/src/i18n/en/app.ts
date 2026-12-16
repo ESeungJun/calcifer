@@ -75,7 +75,7 @@ export default {
   "{stage} 중 ({step}/{steps}단계)": "{stage}… (step {step}/{steps})",
   "차례를 기다려요": "Waiting its turn",
   "실패했어요": "Failed",
-  "새 답이 있어요": "New reply",
+  "새 답이 있어요": "New answer",
   "끝났어요": "Done",
 
   // 시작 화면
@@ -117,19 +117,20 @@ export default {
   "한도가 풀리면 보내기로 한 예약을 취소했어요.": "Canceled the request scheduled for when your limit resets.",
 
   // 시간
-  "방금": "Just now",
-  "{n}분 전": ["{n} minute ago", "{n} minutes ago"],
-  "{n}시간 전": ["{n} hour ago", "{n} hours ago"],
-  "{n}일 전": ["{n} day ago", "{n} days ago"],
+  "방금": "just now",
+  "{n}분 전": ["{n}m ago", "{n}m ago"],
+  "{n}시간 전": ["{n}h ago", "{n}h ago"],
+  "{n}일 전": ["{n}d ago", "{n}d ago"],
   "{m}월 {d}일": "{m}/{d}",
   "{y}년 {m}월 {d}일": "{m}/{d}/{y}",
   "오전 {h}:{m}": "{h}:{m} AM",
   "오후 {h}:{m}": "{h}:{m} PM",
-  "오늘": "Today",
-  "내일": "Tomorrow",
+  "오늘": "today",
+  "내일": "tomorrow",
   "곧": "soon",
   "{n}일 뒤": ["in {n} day", "in {n} days"],
   "{n}시간 뒤": ["in {n} hour", "in {n} hours"],
   "{h}시간 {m}분 뒤": "in {h} hr {m} min",
+  "{clock}({rel})": "{clock} ({rel})",
   "{n}분 뒤": ["in {n} minute", "in {n} minutes"],
 } satisfies Dict;

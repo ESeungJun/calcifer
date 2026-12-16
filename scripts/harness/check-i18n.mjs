@@ -79,7 +79,8 @@ for (const path of files(root).sort()) {
   }
   const { src, shift, tree } = parsed;
   const lines = src.split("\n");
-  const ok = (line) => /i18n-ok/.test(lines[line - 1] ?? "") || /i18n-ok/.test(lines[line - 2] ?? "");
+  // 같은 줄의 i18n-ok, 또는 주석만 있는 바로 윗줄의 i18n-ok. 코드 줄 끝의 i18n-ok 는 그 줄만 면제한다(코드 리뷰)
+  const ok = (line) => /i18n-ok/.test(lines[line - 1] ?? "") || /^\s*(\/\/|\/\*|\*|<!--).*i18n-ok/.test(lines[line - 2] ?? "");
   const report = (at, msg) => {
     const line = lineOf(src, at - shift);
     if (!ok(line)) problems.push(`${rel}:${line}: ${msg}`);
@@ -92,6 +93,8 @@ for (const path of files(root).sort()) {
       const s = strOf(a);
       if (s !== null && !used.has(s)) used.set(s, `${rel}:${lineOf(src, a.start - shift)}`);
       else if (s === null && a?.type === "TemplateLiteral") report(a.start, "t 안에서는 `…${x}` 대신 t(\"…{x}…\", { x }) 로 써요");
+      // t(x ? "가" : "나")·t("가" + x) 처럼 첫 칸이 식이면 안의 한국어도 본다(사전과 대조할 수 없으니 t 를 바깥으로)
+      else if (s === null && a) walk(a, visitor);
       for (const rest of n.arguments.slice(1)) walk(rest, visitor);
       return false;
     }

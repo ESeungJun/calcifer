@@ -20,6 +20,9 @@
   import { leftShort } from "./UsageBar.svelte";
 
   // 창을 닫을 때 고른 값마다 무엇이 일어나는지(#155). 아이콘 자리·끝내는 법은 OS 마다 다르다
+  // 스킬·에이전트 줄의 종류·범위(엔진 값)를 화면 말로. 하나짜리 꼬리표라 n: 1
+  const EXT_WORDS: readonly string[] = [tk("스킬"), tk("에이전트"), tk("모든 폴더"), tk("이 폴더")];
+  const extWord = (v: string) => (EXT_WORDS.includes(v) ? t(v, { n: 1 }) : v);
   const place = $derived(isMac ? t("메뉴 막대") : t("작업 표시줄 오른쪽 아래"));
   const CLOSE_SUB = $derived({
     auto: t("AI 가 일하는 중이면 {place}에 남아 끝까지 일하고, 다 끝나면 Calcifer 도 끝나요.", { place }),
@@ -800,7 +803,7 @@
             <!-- i18n-ok: 엔진이 보내는 종류 값과 비교 -->
             <span class="ibox"><Icon name={it.kind === "에이전트" ? "bot" : "extensions"} size={18} /></span>
             <div class="txt">
-              <div class="name">{it.name}<span class="pill plain">{it.kind}</span><span class="pill plain">{it.scope}</span></div>
+              <div class="name">{it.name}<span class="pill plain">{extWord(it.kind)}</span><span class="pill plain">{extWord(it.scope)}</span></div>
               <div class="sub">{it.description || t("설명이 없어요. 언제 쓰는지 적어 두면 AI 가 더 잘 골라요.")}</div>
               {#each it.problems as p}<div class="sub warn"><Icon name="warn" size={13} />{p}</div>{/each}
             </div>

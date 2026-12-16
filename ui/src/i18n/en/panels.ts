@@ -67,7 +67,7 @@ export default {
   "기록에 아직 안 남긴 변경 {n}개": ["{n} change not saved as a checkpoint yet", "{n} changes not saved as a checkpoint yet"],
   "열린 검토 요청 {n}개": ["{n} open review request", "{n} open review requests"],
   "다음에 할 만한 것": "What to do next",
-  "마지막 답에서 찾았어요. 넣을 것만 눌러 주세요.": "Found in the last reply. Click the ones you want to add.",
+  "마지막 답에서 찾았어요. 넣을 것만 눌러 주세요.": "Found in the last answer. Click the ones you want to add.",
   "'{s}' 할 일에 넣기": "Add '{s}' to to-dos",
   "넣기": "Add",
   "AI 에게 물어보면 답에 나온 목록이 여기 떠요. 보내기 전에 입력창에서 고칠 수 있어요.":
@@ -238,7 +238,7 @@ export default {
   "{head} 갈래를 {base} 에 합치려는 요청": "Request to merge {head} into {base}",
   "지금 갈래의 요청": "Request from current branch",
   "검사 결과를 못 읽음": "Couldn't read checks",
-  "검사 확인 중": "Checking checks",
+  "검사 확인 중": "Checking test results",
   "AI 에게 고쳐 달라고 하기": "Ask the AI to fix it",
   "합치는 중": "Merging",
   "열림": "Open",
@@ -295,7 +295,7 @@ export default {
   "'{name}' 단추를 뺐어요.": "Removed the '{name}' button.",
   "돌고 있어요": "Running",
   "멈췄어요": "Stopped",
-  "끝났어요(오류 번호 {code})": "Done (error code {code})",
+  "끝났어요(오류 번호 {code})": "Stopped with error {code}",
 
   // 바뀐 내용 보기(ChangesBox·DiffView)
   "바뀐 내용": "Changes",

@@ -80,14 +80,14 @@ export default {
   "더했어요: {list}": "Added: {list}",
   "더한 것이 없어요.": "Nothing was added.",
   "(같은 이름이 있어 건너뜀: {names})": "(Skipped because the name already exists: {names})",
-  "연결은 설정 › 연결에서 내 열쇠를 채워 주세요.": "For connections, fill in your own keys in Settings › Connections.",
+  "연결은 설정 › 도구 연결에서 내 열쇠를 채워 주세요.": "For connections, fill in your own keys in Settings › Connected tools.",
   "팀 꾸러미": "Team pack",
   "받은 꾸러미 열기": "Open a pack you received",
   "팀원에게 줄 zip 하나로 묶어요. 연결의 열쇠 값은 담지 않아요.":
     "Bundles everything into one zip for your teammates. Connection keys aren't included.",
   "살펴보는 중이에요.": "Taking a look.",
   "이 폴더 지침(지침·항상 지킬 것·읽기만)": "This folder's instructions (instructions, always follow, read only)",
-  "스킬": "Skills",
+  "스킬": ["Skill", "Skills"],
   "켜 둔 스킬이 없어요.": "No skills are turned on.",
   "연결": "Connections",
   "연결이 없어요.": "No connections.",
@@ -122,7 +122,7 @@ export default {
   "차례가 되면 이 대화에 같은 요청을 보내고, 끝나면 알려 드려요. 자동으로 도는 요청은 읽기만 해서 파일을 바꾸지 않아요.":
     "When it's time, the same request is sent to this chat and you'll be told when it's done. Scheduled requests only read, so they don't change files.",
   "Calcifer 가 켜져 있을 때만 돌아요. 창을 닫아도 돌게 하려면 설정 › 일반 › '창을 닫으면'을 '늘 남기'로 두세요.":
-    "It runs only while Calcifer is open. To keep it running after you close the window, set Settings › General › 'When closing the window' to 'Keep running'.",
+    "It runs only while Calcifer is open. To keep it running after you close the window, set 'When you close the window' to 'Always stay' in Settings › General.",
   "{when} 예약 켜기": "Turn on schedule for {when}",
   "고치기": "Edit",
   "예: 받은편지함에서 오늘 온 메일을 요약해 줘": "e.g. Summarize today's emails in my inbox",
@@ -146,7 +146,7 @@ export default {
   "원래 폴더 '{name}'에 바뀐 것 없음. 덮어쓴 원래 파일은 작업 공간에 보관해 두었어요.":
     "Nothing changed in the original folder '{name}'. The original files that were overwritten are kept in the workspace.",
   "작업 공간과 그 대화를 지웠어요. 원래 폴더는 그대로예요.": "Deleted the workspace and its chat. The original folder is unchanged.",
-  "원래 폴더에 넣기": "Put into original folder",
+  "원래 폴더에 넣기": "Add to original folder",
   "바뀐 파일을 살펴보는 중이에요…": "Looking at the changed files…",
   "이 작업 공간에서 바뀐 파일이 없어요. 원래 폴더 '{name}'와 같아요.":
     "No files changed in this workspace. It's the same as the original folder '{name}'.",

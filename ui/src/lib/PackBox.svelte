@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "../i18n/index.svelte";
   // 팀 꾸러미(이슈 143): 이 폴더 지침·스킬·연결을 zip 하나로 만들거나, 받은 꾸러미를 열어 보고 고른 것만 더한다.
-  // 연결은 열쇠 값 없이 담기고, 받는 사람은 설정 › 연결에서 자기 열쇠를 채운다.
+  // 연결은 열쇠 값 없이 담기고, 받는 사람은 설정 › 도구 연결에서 자기 열쇠를 채운다.
   import { api, errText, type PackChoices, type Pack } from "../app";
   import { ui } from "./store.svelte";
 
@@ -81,7 +81,7 @@
       // 따로 읽는 문장끼리만 빈칸으로 잇는다
       const lines = [said.length ? t("더했어요: {list}", { list: said.join(" / ") }) : t("더한 것이 없어요.")];
       if (r.skipped.length) lines.push(t("(같은 이름이 있어 건너뜀: {names})", { names: r.skipped.join(", ") }));
-      if (r.links.length) lines.push(t("연결은 설정 › 연결에서 내 열쇠를 채워 주세요."));
+      if (r.links.length) lines.push(t("연결은 설정 › 도구 연결에서 내 열쇠를 채워 주세요."));
       ui.say(lines.join(" "));
       onclose();
     } catch (e) {

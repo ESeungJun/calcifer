@@ -9,7 +9,7 @@
   import { copyText } from "./clipboard";
   import { ui } from "./store.svelte";
   import { upcoming } from "./time";
-  import { seconds, summary, tokens, type AiTurn } from "./turns";
+  import { seconds, stageName, summary, tokens, type AiTurn } from "./turns";
   import DecideBox from "./DecideBox.svelte";
   import SplitCard from "./SplitCard.svelte";
   import { parseRoute, parseSplit, type Part } from "./split";
@@ -116,7 +116,7 @@
   function allowNote(v: View): string {
     const d = v.deletes?.length && allowDelete ? v.deletes.length : 0;
     const r = v.runs?.length && allowRun ? v.runs.length : 0;
-    if (d && r) return t("파일 {d}개 지우기와 명령 {r}개 실행까지 허락해요.", { d, r });
+    if (d && r) return t("파일 {files} 지우기와 명령 {cmds} 실행까지 허락해요.", { files: t("{n}개", { n: d }), cmds: t("{n}개", { n: r }) });
     if (d) return t("파일 {n}개 지우기까지 허락해요.", { n: d });
     if (r) return t("명령 {n}개 실행까지 허락해요.", { n: r });
     return t("계획대로 파일을 바꿔요.");
@@ -220,7 +220,7 @@
                   {/if}
                 {/if}
                 <div class="stage">
-                  <b>{st.log?.stage ?? st.report?.title}</b>
+                  <b>{stageName(st.log?.stage ?? st.report?.title ?? "")}</b>
                   {#if st.log}
                     <span class="meta">{stageMeta(st.log)}</span>
                   {/if}
@@ -408,7 +408,7 @@
           {#if !hasLimit}
             <div class="card error">
               <!-- i18n-ok: 엔진이 보내는 단계 이름과 비교 -->
-              <div class="role">{v.title === "요청 확인 실패" ? t("요청을 처리하지 못했어요") : t("{stage} 단계가 끝나지 않았어요", { stage: v.title })}</div>
+              <div class="role">{v.title === "요청 확인 실패" ? t("요청을 처리하지 못했어요") : t("{stage} 단계가 끝나지 않았어요", { stage: stageName(v.title) })}</div>
               {#if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
               {#if canRevert}<p class="next">{t("바뀐 파일은 '변경 되돌리기'로 되돌릴 수 있어요.")}</p>{/if}
               {#if last && onresend}
@@ -469,7 +469,7 @@
           {:else if live.status === "queued"}
             <span>{t("같은 폴더를 쓰는 다른 대화가 끝나면 시작해요")}</span>
           {:else}
-            <span>{live.steps ? t("{step}/{steps} {stage} 중", { step: live.step, steps: live.steps, stage: live.stage }) : t("{stage} 중", { stage: live.stage })}</span>
+            <span>{live.steps ? t("{step}/{steps} {stage} 중", { step: live.step, steps: live.steps, stage: stageName(live.stage) }) : t("{stage} 중", { stage: stageName(live.stage) })}</span>
             {#if live.activities.length}
               {@const a = live.activities[live.activities.length - 1]}
               <!-- i18n-ok: 엔진이 보내는 작업 종류와 비교 -->

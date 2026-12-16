@@ -45,5 +45,5 @@ export function upcoming(at: number, now: number): string {
     : hours && mins ? t("{h}시간 {m}분 뒤", { h: hours, m: mins })
     : hours ? t("{n}시간 뒤", { n: hours })
     : t("{n}분 뒤", { n: mins });
-  return `${clockAt(at, now, t("오늘"))}(${rel})`;
+  return t("{clock}({rel})", { clock: clockAt(at, now, t("오늘")), rel });
 }

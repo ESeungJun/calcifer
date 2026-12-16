@@ -806,9 +806,8 @@ pub fn set_pref(
     if key == "quick_key" {
         crate::hotkey::apply(&app, value.as_bool() == Some(true))?;
     }
-    if key == "lang" {
-        calcifer_core::i18n::set(value.as_str().unwrap_or("ko"));
-    }
+    // 엔진 언어는 저장에 성공한 뒤에 바꾼다. 실패하면 화면이 이전 언어로 돌아가므로 엔진도 그대로 둔다
+    let lang = (key == "lang").then(|| value.as_str().unwrap_or("ko").to_string());
     let mut p = core.prefs.lock().unwrap();
     let awake = key == "keep_awake";
     p.data.insert(key, value);
@@ -818,6 +817,9 @@ pub fn set_pref(
         crate::keep::refresh(&app);
     }
     if saved {
+        if let Some(l) = lang {
+            calcifer_core::i18n::set(&l);
+        }
         Ok(())
     } else {
         Err("설정을 저장하지 못했어요.".into())

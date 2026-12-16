@@ -55,6 +55,22 @@ reset; put src/i18n/en/a.ts 'export default { "가": "A" };'; put src/i18n/en/b.
 put src/A.svelte '<script lang="ts">import { t } from "./i18n/index.svelte";</script>{t("가")}'
 check "같은 문장을 다르게 번역하면 잡음" 'run | grep -q "다르게 번역"'
 
+reset; dict ''; put src/b.ts 'declare const t: (s: string) => string; declare const x: boolean;
+export const m = t(x ? "가나다" : "라마바");'
+check "t 첫 칸이 식이면 안의 한국어를 잡음" '! run >/dev/null'
+
+reset; dict ''; put src/b.ts 'declare const t: (s: string) => string; declare const y: string;
+export const m = t("사아자 " + y);'
+check "t 첫 칸을 이어 붙이면 잡음" '! run >/dev/null'
+
+reset; dict ''; put src/b.ts 'export const stage = "구현"; // i18n-ok: 엔진 값과 비교
+export const shown = "보이는 글";'
+check "코드 줄 끝의 i18n-ok 는 다음 줄을 면제하지 않음" '! run >/dev/null'
+
+reset; dict ''; put src/b.ts '// i18n-ok: 엔진 값과 비교
+export const stage = "구현";'
+check "주석만 있는 윗줄의 i18n-ok 는 면제함" 'run >/dev/null'
+
 reset; dict ''; put src/A.test.ts 'it("한국어", () => {});'
 check "시험 파일은 보지 않음" 'run >/dev/null'
 

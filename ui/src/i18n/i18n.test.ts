@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, test } from "vitest";
 import { dictFor, isLang, setLang, systemLang, t, tk } from "./index.svelte";
 import { parts } from "./en";
 
@@ -59,4 +59,12 @@ describe("화면 언어(이슈 246)", () => {
       }
     }
   });
+});
+
+test("사전에 없는 상속 이름(constructor·toString)도 한국어 그대로 두고 깨지지 않는다", () => {
+  setLang("en");
+  expect(t("constructor")).toBe("constructor");
+  expect(t("toString", { n: 2 })).toBe("toString");
+  expect(t("{constructor}", {})).toBe("{constructor}");
+  setLang("ko");
 });

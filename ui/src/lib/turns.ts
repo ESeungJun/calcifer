@@ -1,7 +1,7 @@
 // 기록 → 화면 묶음. 내 요청 하나와 그 뒤 AI 쪽 기록을 한 차례(turn)로 묶고,
 // 시스템 기록(작업 내역·단계 보고서)은 접히는 '작업 내역'으로, 사람이 볼 것은 밖으로 나눈다(#99).
 import type { StageLog, View } from "../app";
-import { t } from "../i18n/index.svelte";
+import { t, tk } from "../i18n/index.svelte";
 
 export type Stage = { log: StageLog | null; report: View | null };
 export type AiTurn = {
@@ -12,6 +12,11 @@ export type AiTurn = {
 export type Turn = { mine: View | null; ai: AiTurn };
 
 const STAGE_NAMES = ["설계", "구현", "유지보수", "보안 검토"]; // i18n-ok: 엔진이 보내는 단계 이름과 비교
+// 엔진 단계 이름(run.rs "요청 확인", engine.rs Role::name)을 화면에 보일 때 쓰는 번역. 엔진 값은 그대로 두고 그릴 때만 바꾼다
+const STAGE_LABELS: readonly string[] = [tk("요청 확인"), tk("답변"), tk("설계"), tk("구현"), tk("유지보수"), tk("보안 검토")];
+export function stageName(stage: string): string {
+  return STAGE_LABELS.includes(stage) ? t(stage) : stage;
+}
 
 export function group(views: View[]): Turn[] {
   const turns: Turn[] = [];
@@ -86,7 +91,7 @@ export function summary(stages: Stage[]): string {
   if (skills) parts.push(t("스킬 {n}개", { n: skills }));
   if (agents) parts.push(t("에이전트 {n}번", { n: agents }));
   // i18n-ok: 엔진 단계 이름과 비교
-  const steps = names.some((n) => STAGE_NAMES.includes(n)) ? names.filter((n) => n !== "요청 확인").join(" → ") : "";
+  const steps = names.some((n) => STAGE_NAMES.includes(n)) ? names.filter((n) => n !== "요청 확인").map(stageName).join(" → ") : "";
   const failed = logs.some((l) => l.failed);
   const head = steps
     ? failed ? t("{steps} 중 실패", { steps }) : t("{steps} 끝", { steps })

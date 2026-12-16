@@ -19,7 +19,17 @@ export type Dict = Record<string, Entry>;
 
 const dicts: Record<Exclude<Lang, "ko">, Dict> = { en };
 
-const state = $state<{ lang: Lang }>({ lang: "ko" });
+// 켤 때 설정(ui.json)을 읽기 전에도 지난번 언어로 그리려고 마지막 언어를 이 기기에 적어 둔다(코드 리뷰)
+const LAST = "calcifer.lang";
+function lastLang(): Lang {
+  try {
+    const v = globalThis.localStorage?.getItem(LAST);
+    return v === "en" ? "en" : "ko";
+  } catch {
+    return "ko";
+  }
+}
+const state = $state<{ lang: Lang }>({ lang: lastLang() });
 
 /** 지금 화면 언어 */
 export function lang(): Lang {
@@ -39,6 +49,11 @@ export function isLang(v: unknown): v is Lang {
 export function setLang(l: Lang) {
   state.lang = l;
   if (typeof document !== "undefined") document.documentElement.lang = l;
+  try {
+    globalThis.localStorage?.setItem(LAST, l);
+  } catch {
+    /* 저장소를 못 쓰면 다음에 켤 때 한국어로 시작했다가 설정을 읽고 바뀐다 */
+  }
 }
 
 /** 번역할 문장이라고 표시만 한다(그릴 때 t 로 바꾼다) */
@@ -51,7 +66,8 @@ export function t(text: string, vars?: Record<string, string | number>): string 
   const l = state.lang;
   let out = text;
   if (l !== "ko") {
-    const e = dicts[l][text];
+    const d = dicts[l];
+    const e = Object.hasOwn(d, text) ? d[text] : undefined;
     if (typeof e === "string") out = e;
     else if (e) out = vars?.n === 1 ? e[0] : e[1];
   }
@@ -59,7 +75,7 @@ export function t(text: string, vars?: Record<string, string | number>): string 
 }
 
 function fill(s: string, vars: Record<string, string | number>): string {
-  return s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+  return s.replace(/\{(\w+)\}/g, (m, k: string) => (Object.hasOwn(vars, k) ? String(vars[k]) : m));
 }
 
 /** 시험용: 사전 내용 */

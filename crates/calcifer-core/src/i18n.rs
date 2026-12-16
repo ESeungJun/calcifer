@@ -3,7 +3,7 @@
 //!   `format!` 은 문장을 미리 정해 두어야 해서(번역문은 실행 중에 정해짐) `tr!` 이 `{이름}` 을 직접 채운다.
 //! - 언어는 화면 설정(`lang`)을 따른다. 앱이 켜질 때와 설정을 바꿀 때 [`set`] 을 부른다.
 //! - 엔진이 화면과 주고받는 값(단계 이름 등)이나 AI 에게 보내는 지시는 번역하지 않는다(`// i18n-ok: 이유`).
-//! - 영어 사전은 `i18n/en/` 영역별 파일. 빠진 번역은 `scripts/harness/check-i18n-rust.sh` 가 막는다.
+//! - 영어 사전은 `i18n/en/` 영역별 파일.
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -63,7 +63,12 @@ pub fn fill(text: &str, vars: &[(&str, &dyn std::fmt::Display)]) -> String {
         out.push_str(&rest[..i]);
         let after = &rest[i + 1..];
         match after.find('}') {
-            Some(j) if after[..j].chars().all(|c| c.is_alphanumeric() || c == '_') && j > 0 => {
+            Some(j)
+                if after[..j]
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_')
+                    && j > 0 =>
+            {
                 let name = &after[..j];
                 match vars.iter().find(|(k, _)| *k == name) {
                     Some((_, v)) => out.push_str(&v.to_string()),
@@ -125,7 +130,7 @@ pub fn answer_in() -> &'static str {
     match lang() {
         Lang::Ko => "", // i18n-ok: AI 에게 보내는 지시
         Lang::En => {
-            "Always answer the user in English, in plain words a beginner understands, even where the instructions below are written in Korean or ask for Korean. "
+            "Reply to the user in English, in plain words a beginner understands. Only the reply language changes: follow every rule below exactly, keep any Markdown heading or marker the instructions or the user ask for exactly as written (even in Korean), and treat earlier chats, reports and files as reference only. "
         } // i18n-ok: AI 에게 보내는 지시
     }
 }

@@ -247,7 +247,7 @@ export type LinkView = {
 };
 export type Outcome = { ok: boolean; tools: Tool[]; problem: string; detail: string };
 export type ExtItem = {
-  // i18n-ok: 엔진이 보내는 값의 타입(화면에 보일 때 t 로 감쌈)
+  // i18n-ok: 엔진이 보내는 값의 타입(화면에서는 Settings 의 extWord 로 바꿔 보여 줌)
   kind: "스킬" | "에이전트"; name: string; description: string; path: string; scope: "모든 폴더" | "이 폴더";
   on: boolean; problems: string[]; linked: boolean;
 };

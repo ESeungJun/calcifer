@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { View } from "../app";
-import { chatUsage, group, summary, usageLine } from "./turns";
+import { chatUsage, group, stageName, summary, usageLine } from "./turns";
+import { setLang } from "../i18n/index.svelte";
 
 const v = (kind: View["kind"], title = "", extra: Partial<View> = {}): View => ({
   kind, title, body: title, html: null, meta: "", files: [], log: null, head: "", changes: [], more: "", index: 0, versions: 1, at: 0, ...extra,
@@ -66,4 +67,13 @@ test("이 대화에서 쓴 양은 단계 기록을 더해 한 줄로 보인다(�
   expect(u.tokens).toBe(4600);
   expect(usageLine(u)).toBe("이 대화에서 쓴 양: 토큰 4.6천 (추정 비용 $0.31)");
   expect(usageLine({ tokens: 50, cost: 0 })).toBe("이 대화에서 쓴 양: 토큰 50");
+});
+
+test("엔진 단계 이름은 화면 언어로 보이고 모르는 이름은 그대로 둔다(이슈 246)", () => {
+  setLang("en");
+  expect(stageName("보안 검토")).toBe("Security review");
+  expect(stageName("구현")).toBe("Build");
+  expect(stageName("새 단계")).toBe("새 단계");
+  setLang("ko");
+  expect(stageName("보안 검토")).toBe("보안 검토");
 });

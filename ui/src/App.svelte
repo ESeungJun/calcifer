@@ -80,6 +80,11 @@
     <m.default id={ui.sharing} onclose={() => (ui.sharing = null)} />
   {/await}
 {/if}
+{#if ui.lanning}
+  {#await import("./lib/LanBox.svelte") then m}
+    <m.default id={ui.lanning} onclose={() => (ui.lanning = null)} />
+  {/await}
+{/if}
 
 {#if ui.toast}
   <div class="toast" class:error={ui.toast.error} role={ui.toast.error ? "alert" : "status"}>{ui.toast.text}</div>

@@ -375,6 +375,14 @@
           <button class="link" type="button" onclick={() => api.stop(id)}>멈추기</button>
         </div>
       {/if}
+      {#if ui.lanLinks[id]}
+        <!-- 같은 와이파이로 보여 주는 중(이슈 142): 켜 둔 것을 잊지 않게 늘 보이고 바로 끌 수 있게 -->
+        <div class="space" role="status">
+          <span>같은 와이파이에 이 폴더를 보여 주는 중이에요.</span>
+          <button class="link" type="button" onclick={() => (ui.lanning = id)}>링크 보기</button>
+          <button class="link" type="button" onclick={() => api.lanStop(id).then(() => { const n = { ...ui.lanLinks }; delete n[id]; ui.lanLinks = n; }).catch((e) => ui.say(errText(e), true))}>끄기</button>
+        </div>
+      {/if}
       {#if conv.secret}
         <!-- 기록을 남기지 않는 대화(이슈 136): 무엇이 다른지 늘 보이게 -->
         <div class="secret" role="note">기록을 남기지 않는 대화예요. 기억에도 쓰지 않고, 탭을 닫거나 앱을 끄면 사라져요.</div>

@@ -210,6 +210,11 @@ fn base_name(rel: &str) -> &str {
     rel.rsplit(['/', '\\']).next().unwrap_or(rel)
 }
 
+/// 공유에서 빼는 이름인지: 숨김(점으로 시작)·사본에서 빼는 폴더·파일(같은 와이파이로 보여 주기, 이슈 142).
+pub fn skipped(name: &str) -> bool {
+    name.starts_with('.') || SKIP_DIRS.contains(&name) || SKIP_FILES.contains(&name)
+}
+
 /// 비밀값이 들었을 법한 파일인지(이름으로만 본다).
 pub fn secret(rel: &str) -> bool {
     let name = base_name(rel).to_lowercase();

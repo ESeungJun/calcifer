@@ -22,6 +22,7 @@ import PhonePanel from "./lib/PhonePanel.svelte";
 import BranchBox from "./lib/BranchBox.svelte";
 import MergeBox from "./lib/MergeBox.svelte";
 import SplitCard from "./lib/SplitCard.svelte";
+import LanBox from "./lib/LanBox.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -2052,4 +2053,31 @@ test("확인 상자: AI 가 낸 보기도 번호로 고르고, '직접 쓰기'�
   expect(picked).toEqual(["짧은 말투"]);
   await fireEvent.click(within(group).getByRole("button", { name: "직접 쓰기" }));
   expect(wrote).toBe(1);
+});
+test("같은 와이파이로 보여 주기: 켜기 전에 보일 파일과 뺀 비밀값 파일·경고를 보여 주고, 켜면 링크와 끄기가 생긴다(이슈 142)", async () => {
+  const calls: string[] = [];
+  let on: string | null = null;
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "lan_preview") return { shown: 3, sample: ["index.html", "메뉴.md", "사진/가게.png"], secret: [".env"], app: true };
+    if (cmd === "lan_get") return on ? { url: on } : null;
+    if (cmd === "lan_start") return { url: (on = "http://192.168.0.5:51000/s/abc/") };
+    if (cmd === "lan_stop") on = null;
+    return null;
+  });
+  ui.lanLinks = {};
+  let closed = 0;
+  render(LanBox, { props: { id: "a", onclose: () => closed++ } });
+  expect(await screen.findByText(/파일 3개를 같은 와이파이의/)).toBeTruthy();
+  expect(screen.getByText(/index.html 이 있어서/)).toBeTruthy();
+  expect(screen.getByText(/비밀값이 들어 있을 것 같은 파일 1개는 보여 주지 않아요/)).toBeTruthy();
+  expect(screen.getByText(".env")).toBeTruthy();
+  expect(screen.getByText(/공용 와이파이에서는 켜지 마세요/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "링크 켜기" }));
+  expect(await screen.findByText("http://192.168.0.5:51000/s/abc/")).toBeTruthy();
+  expect(ui.lanLinks.a).toBe("http://192.168.0.5:51000/s/abc/");
+  await fireEvent.click(screen.getByRole("button", { name: "끄기" }));
+  await waitFor(() => expect(calls).toContain("lan_stop"));
+  await waitFor(() => expect(ui.lanLinks.a).toBeUndefined());
+  ui.lanLinks = {};
 });

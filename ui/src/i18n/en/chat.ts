@@ -228,8 +228,6 @@ export default {
   "구현": "Build",
   "유지보수": "Maintenance",
   "보안 검토": "Security review",
-  "이 대화에서 쓴 양: 토큰 {tokens} (추정 비용 {cost})": "Used in this chat: {tokens} tokens (estimated cost {cost})",
-  "이 대화에서 쓴 양: 토큰 {tokens}": "Used in this chat: {tokens} tokens",
   "맡겨 둔 요청": "Queued requests",
   "앞 요청이 끝나지 않아 맡겨 둔 요청을 보내지 않았어요.": "The previous request didn't finish, so the queued requests weren't sent.",
   "지금 보내기": "Send now",

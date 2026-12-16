@@ -40,7 +40,8 @@ pub const REMEMBERED: &str = "기억했어요: "; // i18n-ok: 저장된 안내 �
 pub const RECALLED: &str = "참고한 대화"; // i18n-ok: 대화 기록 제목(저장·비교)
 /// 사용량 한도 카드. 본문은 {"service": 이름, "resets_at": 유닉스 초 또는 null} (#120 P1-5)
 pub const LIMIT: &str = "한도"; // i18n-ok: 대화 기록 제목(저장·비교)
-const CONTEXT_CHARS: usize = 10_000;
+/// 요청마다 AI 에게 넘기는 지난 기록의 끝 글자 수(이슈 131). 화면의 대화 상태 칸도 이 값으로 잰다(이슈 300)
+pub const CONTEXT_CHARS: usize = 10_000;
 const REPORT_CHARS: usize = 5_000;
 
 /// 화면에 보이는 대화 상태(#96).
@@ -462,12 +463,17 @@ fn since_summary(messages: &[Message]) -> &[Message] {
     &messages[at..]
 }
 
-/// 대화 길이 단계(이슈 131): 0 짧음, 1 길어지는 중(맥락 한도의 60% 넘음), 2 앞부분을 AI 가 못 봄.
-pub fn context_level(messages: &[Message]) -> u8 {
-    let n: usize = context_lines(messages)
+/// 지금 맥락으로 넘길 지난 기록의 글자 수(요약하고 이어가기 뒤부터, 이슈 300). `CONTEXT_CHARS` 를 넘으면 앞부분은 잘린다
+pub fn context_used(messages: &[Message]) -> usize {
+    context_lines(messages)
         .iter()
         .map(|l| l.chars().count() + 1)
-        .sum();
+        .sum()
+}
+
+/// 대화 길이 단계(이슈 131): 0 짧음, 1 길어지는 중(맥락 한도의 60% 넘음), 2 앞부분을 AI 가 못 봄.
+pub fn context_level(messages: &[Message]) -> u8 {
+    let n = context_used(messages);
     if n > CONTEXT_CHARS {
         2
     } else if n * 10 > CONTEXT_CHARS * 6 {
@@ -2856,6 +2862,9 @@ mod tests {
         ));
         m.push(Message::new(ANSWER, "요약: 메뉴판을 만들기로 함"));
         assert_eq!(context_level(&m), 0, "요약 뒤로는 짧아진다");
+        // 대화 상태 칸(이슈 300)의 글자 수도 같은 기준: 요약 요청과 그 답만 센다
+        let used = context_used(&m);
+        assert!(used > 0 && used < 200, "{used}");
         let c = context(&m, "이어서", "");
         assert!(!c.contains("처음 요청") && c.contains("요약: 메뉴판"));
         // 요약 요청이 아닌 같은 글자는 자르는 지점이 아니다

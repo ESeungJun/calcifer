@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 오른쪽 패널(이슈 111): 위쪽 아이콘 줄로 칸을 바꾼다(파일, 진행 상황, 저장 기록, 검토 요청, 실행). 칸마다 제목 줄과 아이콘 버튼.
+  // 오른쪽 패널(이슈 111): 위쪽 아이콘 줄로 칸을 바꾼다(파일, 진행 상황, 대화 상태, 저장 기록, 검토 요청, 실행, 폰 화면). 칸마다 제목 줄과 아이콘 버튼.
   // 패널은 대화마다 새로 만들어진다(App 의 {#key}). 저장 기록은 대화 내용이 바뀔 때(msgTicks)만 다시 읽고(활동마다 읽지 않음),
   // 읽는 중에 또 오면 끝난 뒤 한 번만 더 읽는다. 검토 요청은 네트워크를 쓰니 받아 둔 것을 1분 동안 쓴다(ui.prsCache).
   import { untrack } from "svelte";
@@ -8,13 +8,22 @@
   import GitHistory from "./GitHistory.svelte";
   import GitReviews from "./GitReviews.svelte";
   import ProgressPanel from "./ProgressPanel.svelte";
+  import StatusPanel from "./StatusPanel.svelte";
+  import type { ChatStat } from "./turns";
   import RunPanel from "./RunPanel.svelte";
   import PhonePanel from "./PhonePanel.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import { ui } from "./store.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
-  let { id, marks, tick, onclose, overlay = false }: { id: string; marks: [string[], string[]]; tick: number; onclose: () => void; overlay?: boolean } = $props();
+  let { id, marks, tick, stat = null, onsummary, onclose, overlay = false }: {
+    id: string; marks: [string[], string[]]; tick: number;
+    /** 대화 상태 칸에 보일 값(이슈 300). 대화 화면이 읽은 것 */
+    stat?: ChatStat | null;
+    /** '요약하고 이어가기'(이슈 131). 일하는 중이면 없음 */
+    onsummary?: () => void;
+    onclose: () => void; overlay?: boolean;
+  } = $props();
 
   // 이 폴더에 지침이 있는지(아이콘 점, 이슈 137). 창을 닫으면 다시 본다
   let guided = $state(false);
@@ -31,11 +40,11 @@
       .catch(() => (guided = locked = false));
   });
 
-  type View = "files" | "progress" | "history" | "reviews" | "run" | "phone";
+  type View = "files" | "progress" | "status" | "history" | "reviews" | "run" | "phone";
   // 앱 이름이 Moru 이던 때 저장한 키도 읽는다(#183)
   const KEY = "calcifer.panel";
   const saved = localStorage.getItem(KEY) ?? localStorage.getItem("moru.panel");
-  let view = $state<View>(saved === "progress" || saved === "history" || saved === "reviews" || saved === "run" || saved === "phone" ? saved : "files");
+  let view = $state<View>(saved === "progress" || saved === "status" || saved === "history" || saved === "reviews" || saved === "run" || saved === "phone" ? saved : "files");
   let summary = $state<GitSummary | null>(null);
   let prs = $state<Prs | null>(null);
   let tablist: HTMLElement | undefined = $state();
@@ -48,12 +57,13 @@
   const VIEWS: { id: View; icon: IconName; name: string }[] = [
     { id: "files", icon: "files", name: tk("파일") },
     { id: "progress", icon: "tasks", name: tk("진행 상황·할 일") },
+    { id: "status", icon: "usage", name: tk("대화 상태(맥락·토큰)") },
     { id: "history", icon: "commit", name: tk("저장 기록(커밋)") },
     { id: "reviews", icon: "pr", name: tk("검토 요청(PR)") },
     { id: "run", icon: "terminal", name: tk("실행 단추·명령 창") },
     { id: "phone", icon: "phone", name: tk("폰 화면") },
   ];
-  const TITLE: Record<View, string> = { files: "", progress: tk("진행 상황"), history: tk("저장 기록"), reviews: tk("검토 요청"), run: tk("실행"), phone: tk("폰 화면") };
+  const TITLE: Record<View, string> = { files: "", progress: tk("진행 상황"), status: tk("대화 상태"), history: tk("저장 기록"), reviews: tk("검토 요청"), run: tk("실행"), phone: tk("폰 화면") };
 
   function pick(v: View) {
     view = v;
@@ -174,7 +184,8 @@
         <button class="ib" type="button" title={t("클라우드로 넘기기·결과 가져오기")} aria-label={t("클라우드로 넘기기")} onclick={() => (ui.clouding = id)}><Icon name="cloud" size={15} /></button>
         <button class="ib" type="button" title={t("GitHub 에서 보기")} aria-label={t("GitHub 에서 보기")} onclick={() => api.openUrl(summary!.web!).catch((e) => ui.say(errText(e), true))}><Icon name="external" size={15} /></button>
       {/if}
-      <button class="ib" class:spin={loading} type="button" title={t("다시 불러오기")} aria-label={loading ? t("불러오는 중") : t("다시 불러오기")} disabled={loading} onclick={reload}><Icon name="refresh" size={15} /></button>
+      <!-- 대화 상태 칸은 대화 화면이 늘 새 값을 넘겨 다시 불러올 것이 없다(이슈 300) -->
+      {#if view !== "status"}<button class="ib" class:spin={loading} type="button" title={t("다시 불러오기")} aria-label={loading ? t("불러오는 중") : t("다시 불러오기")} disabled={loading} onclick={reload}><Icon name="refresh" size={15} /></button>{/if}
     </div>
   </div>
 
@@ -185,6 +196,8 @@
       <GitHistory {id} {summary} error={summaryError} onchange={() => { fileTick++; loadSummary(); }} />
     {:else if view === "progress"}
       <ProgressPanel {id} tick={progressTick} {changed} {openPrs} />
+    {:else if view === "status"}
+      <StatusPanel {stat} onsummary={stat && stat.level > 0 ? onsummary : undefined} />
     {:else if view === "run"}
       {#key runTick}<RunPanel {id} />{/key}
     {:else if view === "phone"}
@@ -200,7 +213,7 @@
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
   .views { display: flex; gap: 2px; outline: none; }
   .vb {
-    position: relative; width: 34px; height: 30px; display: grid; place-items: center; border: 0; background: none;
+    position: relative; width: 32px; height: 30px; display: grid; place-items: center; border: 0; background: none;
     color: var(--text-3); border-radius: var(--r-md); cursor: pointer;
   }
   .vb:hover { background: var(--surface-hover); color: var(--text-1); }

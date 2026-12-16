@@ -641,6 +641,23 @@ export const scenes = [
       return t;
     })(),
   },
+  // 대화 상태 칸(이슈 300): 맥락이 길어지는 중(65%)이고 두 단계에서 토큰을 쓴 대화
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "패널-대화상태" : "패널-대화상태-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    conversations: (() => {
+      const lg = (stage, tokens, cost) => view("log", "작업 내역", "", { log: { stage, seconds: 12, tokens, cost, items: [], denied: [], failed: false } });
+      const t = thread(lg("답", 1200, 0.004), lg("구현", 3400, 0.31), view("answer", "답변", "메뉴판을 만들었어요.", { html: "<p>메뉴판을 만들었어요.</p>" }));
+      t[ids[0]] = { ...t[ids[0]], length: 1, context: [6500, 10000] };
+      return t;
+    })(),
+    act: async (page) => {
+      // 이 칸이 없는 판(전 캡처)에서는 파일 칸 그대로 찍는다
+      if (!(await page.locator("#rp-tab-status").count())) return;
+      if (!(await page.locator("#rp-tab-status").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
+      await page.locator("#rp-tab-status").click();
+    },
+  })),
   // 생각 과정 보기(#132): 작업 내역을 펼치고 생각 줄 하나를 펼친 모습
   {
     name: "대화-생각",

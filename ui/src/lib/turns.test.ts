@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { View } from "../app";
-import { chatUsage, group, stageName, summary, usageLine } from "./turns";
+import { chatStat, chatUsage, group, stageName, summary } from "./turns";
+import type { Conversation } from "../app";
 import { setLang } from "../i18n/index.svelte";
 
 const v = (kind: View["kind"], title = "", extra: Partial<View> = {}): View => ({
@@ -59,14 +60,15 @@ test("작업 내역이 없는 1.x 기록의 보안 검토는 예전처럼 접어
   expect(turns[0].ai.shown.map((s) => s.title)).toEqual(["결과 보고"]);
 });
 
-test("이 대화에서 쓴 양은 단계 기록을 더해 한 줄로 보인다(이슈 158)", () => {
+test("이 대화에서 쓴 양은 단계 기록을 더하고, 대화 상태 칸 값으로 모인다(이슈 158·300)", () => {
   expect(chatUsage([v("mine", "요청"), v("answer", "답")])).toBeNull();
   const a = v("log", "작업 내역", { log: { stage: "답", seconds: 1, tokens: 1200, cost: 0.004, items: [], denied: [], failed: false } });
   const b = v("log", "작업 내역", { log: { stage: "구현", seconds: 1, tokens: 3400, cost: 0.31, items: [], denied: [], failed: true } });
   const u = chatUsage([v("mine", "요청"), a, b])!;
   expect(u.tokens).toBe(4600);
-  expect(usageLine(u)).toBe("이 대화에서 쓴 양: 토큰 4.6천 (추정 비용 $0.31)");
-  expect(usageLine({ tokens: 50, cost: 0 })).toBe("이 대화에서 쓴 양: 토큰 50");
+  expect(u.cost).toBeCloseTo(0.314);
+  const conv = { messages: [v("mine", "요청"), a, b, v("mine", "또")], context: [6000, 10000], length: 1 } as unknown as Conversation;
+  expect(chatStat(conv)).toEqual({ used: 6000, limit: 10000, level: 1, tokens: 4600, cost: expect.closeTo(0.314), asks: 2, stages: 2 });
 });
 
 test("엔진 단계 이름은 화면 언어로 보이고 모르는 이름은 그대로 둔다(이슈 246)", () => {

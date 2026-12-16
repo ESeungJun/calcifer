@@ -13,7 +13,7 @@
   import { serviceOf } from "./ServiceIcon.svelte";
   import Thumb from "./Thumb.svelte";
   import { ui } from "./store.svelte";
-  import { chatUsage, group, usageLine } from "./turns";
+  import { chatStat, group } from "./turns";
   import { t, tk } from "../i18n/index.svelte";
 
   let { id }: { id: string } = $props();
@@ -46,7 +46,7 @@
 
   const tick = $derived(ui.ticks[id] ?? 0);
   const turns = $derived(conv ? group(conv.messages) : []);
-  const used = $derived(conv ? chatUsage(conv.messages) : null);
+  const stat = $derived(conv ? chatStat(conv) : null);
   // '변경 되돌리기'는 마지막 변경을 되돌리므로 그 변경의 요약 카드에만 붙인다(엔진이 자리를 알려 줌, #211 리뷰).
   // 자리를 주지 않는 예전 자료면 마지막 요약 카드. 앞 카드는 '이 변경 전으로 되돌리기'(이슈 210)
   const revertAt = $derived(
@@ -444,7 +444,6 @@
             space={!!conv.workspace}
             service={serviceOf(tn.mine?.meta, ui.prefs.service ?? "Claude Code")} />
         {/each}
-        {#if used && !busy}<p class="used" title={t("단계마다 AI 서비스가 알려 준 양을 더했어요. 비용은 서비스가 계산한 추정값이에요.")}>{usageLine(used)}</p>{/if}
       </div>
       {#if locked}
         <div class="locked" role="note">
@@ -466,7 +465,7 @@
         onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace ? undefined : addFolder} />
     </div>
     {#if showFiles}
-      <RightPanel {id} marks={conv.marks} {tick} overlay={width < 1100} onclose={() => ui.setPanel(width, false)} />
+      <RightPanel {id} marks={conv.marks} {tick} {stat} onsummary={busy || choosing ? undefined : summarize} overlay={width < 1100} onclose={() => ui.setPanel(width, false)} />
     {/if}
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}
@@ -478,7 +477,6 @@
 <style>
   .body { flex: 1; display: flex; min-height: 0; position: relative; }
   .center { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  .used { margin: 4px 0 0; font-size: var(--fs-tiny); color: var(--text-3); text-align: center; }
   .locked { margin: 0 28px 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: var(--fs-small); color: var(--text-2); }
   .locked .link { background: none; border: 0; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: inherit; }
   .warn { margin: 12px 28px 8px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--r-md); color: var(--danger); font-size: var(--fs-small); }

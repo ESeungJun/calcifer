@@ -5,6 +5,7 @@ pub mod apikeys;
 pub mod approve;
 pub mod attach;
 pub mod browse;
+pub mod cloud;
 pub mod connections;
 pub mod engine;
 pub mod exportdoc;

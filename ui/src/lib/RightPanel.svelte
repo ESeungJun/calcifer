@@ -168,6 +168,7 @@
         <button class="ib" type="button" title="폴더 열기" aria-label="폴더 열기" onclick={() => api.reveal(id).catch((e) => ui.say(errText(e), true))}><Icon name="folder" size={15} /></button>
       {/if}
       {#if view === "history" && summary?.web}
+        <button class="ib" type="button" title="클라우드로 넘기기·결과 가져오기" aria-label="클라우드로 넘기기" onclick={() => (ui.clouding = id)}><Icon name="cloud" size={15} /></button>
         <button class="ib" type="button" title="GitHub 에서 보기" aria-label="GitHub 에서 보기" onclick={() => api.openUrl(summary!.web!).catch((e) => ui.say(errText(e), true))}><Icon name="external" size={15} /></button>
       {/if}
       <button class="ib" class:spin={loading} type="button" title="다시 불러오기" aria-label={loading ? "불러오는 중" : "다시 불러오기"} disabled={loading} onclick={reload}><Icon name="refresh" size={15} /></button>

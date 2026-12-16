@@ -508,6 +508,131 @@ pub async fn pr_merge(folder: &Path, number: u32, head: &str) -> Result<String, 
     ))
 }
 
+/// 클라우드(이슈 157)가 GitHub 에 올리는 갈래 이름 앞머리
+pub const CLOUD_PREFIX: &str = "claude/";
+const CLOUD_LIST: usize = 20;
+
+/// 클라우드가 올린 갈래 하나
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CloudBranch {
+    pub name: String,
+    /// 마지막 기록 시각(초)
+    pub at: i64,
+    /// 마지막 기록 설명
+    pub subject: String,
+    /// 지금 갈래인지
+    pub current: bool,
+}
+
+/// 클라우드 갈래로 받을 이름인지. 앞머리·글자·모양만 받는다(옵션·경로로 읽히지 않게).
+pub fn valid_cloud_branch(name: &str) -> bool {
+    name.starts_with(CLOUD_PREFIX)
+        && name.len() > CLOUD_PREFIX.len()
+        && name.len() <= 200
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c))
+        && !name.contains("..")
+        && !name.contains("//")
+        && !name.ends_with('/')
+        && !name.ends_with(".lock")
+}
+
+/// GitHub 에서 새 기록을 받은 뒤, 클라우드가 만든 갈래(claude/…)를 최근 것부터 돌려준다(폴더 파일은 바꾸지 않는다).
+pub fn cloud_branches(folder: &Path) -> Result<Vec<CloudBranch>, String> {
+    let exe = ready(folder)?;
+    let branch = current_branch(&exe, folder);
+    let remote = remote_name(&exe, folder, branch.as_deref()).ok_or(NO_REMOTE)?;
+    dest(&exe, folder, &remote)?;
+    fetch_into_remotes(&exe, folder, &remote)?;
+    let pat = format!("refs/remotes/{remote}/{CLOUD_PREFIX}");
+    let count = format!("--count={CLOUD_LIST}");
+    let out = git_text(
+        &exe,
+        folder,
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            &count,
+            "--format=%(refname)%09%(committerdate:unix)%09%(subject)",
+            &pat,
+        ],
+    )
+    .unwrap_or_default();
+    let strip = format!("refs/remotes/{remote}/");
+    Ok(out
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.splitn(3, '\t');
+            let name = it.next()?.strip_prefix(&strip)?.to_string();
+            let at = it.next()?.parse().ok()?;
+            let subject = it.next().unwrap_or("").chars().take(120).collect();
+            valid_cloud_branch(&name).then(|| CloudBranch {
+                current: branch.as_deref() == Some(name.as_str()),
+                name,
+                at,
+                subject,
+            })
+        })
+        .collect())
+}
+
+/// 클라우드 갈래로 옮긴다. 이 컴퓨터에 같은 갈래가 있으면 클라우드 기록을 이어 붙일 수 있을 때만 옮긴다.
+/// 기록에 안 남긴 변경이 있거나, 기록에서 빼 둔 파일이 덮이면 하지 않는다.
+pub fn take_cloud(folder: &Path, name: &str) -> Result<String, String> {
+    let exe = ready(folder)?;
+    if !valid_cloud_branch(name)
+        || git_text(&exe, folder, &["check-ref-format", "--branch", name]).as_deref() != Some(name)
+    {
+        return Err(
+            "클라우드 갈래 이름이 아니에요. '가져오기'를 다시 눌러 목록에서 골라 주세요.".into(),
+        );
+    }
+    let from = current_branch(&exe, folder);
+    let remote = remote_name(&exe, folder, from.as_deref()).ok_or(NO_REMOTE)?;
+    dest(&exe, folder, &remote)?;
+    clean(&exe, folder)?;
+    let target = format!("refs/remotes/{remote}/{name}");
+    if git_text(&exe, folder, &["rev-parse", "-q", "--verify", &target]).is_none() {
+        return Err("그 갈래를 GitHub 에서 찾지 못했어요. '가져오기'를 다시 눌러 주세요.".into());
+    }
+    let local = format!("refs/heads/{name}");
+    let have = git_text(&exe, folder, &["rev-parse", "-q", "--verify", &local]).is_some();
+    if have {
+        // 이 컴퓨터의 같은 갈래에만 있는 기록이 있으면 덮지 않는다
+        let behind_only = run_git_mode(
+            &exe,
+            folder,
+            &["merge-base", "--is-ancestor", &local, &target],
+            Mode::Read,
+        )
+        .is_ok();
+        if !behind_only {
+            return Err(format!(
+                "이 컴퓨터의 '{name}' 갈래에 클라우드에 없는 기록이 있어서 하지 않았어요. AI 에게 \"'{name}' 갈래를 클라우드 갈래와 맞춰 줘\"라고 하면 하나씩 맞춰 줘요."
+            ));
+        }
+    }
+    super::save::ignored_guard(&exe, folder, &["HEAD", &target])?;
+    let step = |args: &[&str]| run_git_mode(&exe, folder, args, Mode::Write).map(|_| ());
+    let done = if have {
+        step(&["checkout", "-q", name, "--"])
+            .and_then(|_| step(&["merge", "-q", "--ff-only", "--no-edit", &target]))
+    } else {
+        step(&["checkout", "-q", "-b", name, "--track", &target, "--"])
+    };
+    done.map_err(|_| {
+        "클라우드 갈래로 옮기지 못했어요. 저장 기록 칸을 다시 불러와 확인해 주세요.".to_string()
+    })?;
+    let back = from
+        .filter(|f| f != name)
+        .map(|f| format!(" 원래 '{f}' 갈래는 그대로예요."))
+        .unwrap_or_default();
+    Ok(format!(
+        "클라우드 갈래 '{name}' 로 옮겼어요. 폴더 파일이 클라우드가 한 일 상태로 바뀌었어요.{back}"
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::save;
@@ -727,5 +852,102 @@ mod tests {
             "라테\n유자차\n"
         );
         std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// 클라우드로 넘기기(이슈 157): 클라우드가 올린 claude/… 갈래를 받아 그 갈래로 옮긴다
+    #[test]
+    fn takes_a_branch_the_cloud_pushed() {
+        if git_exe().is_none() {
+            return;
+        }
+        let hub = temp("cloud-hub");
+        plain_git(&hub, &["init", "-q", "--bare", "-b", "main"]);
+        let a = temp("cloud-a");
+        std::fs::write(a.join("메뉴.txt"), "라테\n").unwrap();
+        save::start(&a).unwrap();
+        plain_git(&a, &["remote", "add", "origin", hub.to_str().unwrap()]);
+        push(&a).unwrap();
+
+        // 클라우드 대신: 다른 폴더에서 claude/ 갈래를 만들어 올린다
+        let c = temp("cloud-c");
+        plain_git(&c, &["clone", "-q", hub.to_str().unwrap(), "."]);
+        plain_git(&c, &["checkout", "-q", "-b", "claude/menu-price"]);
+        std::fs::write(c.join("메뉴.txt"), "라테 4500원\n").unwrap();
+        save::record(&c, "가격 더함").unwrap();
+        plain_git(&c, &["push", "-q", "origin", "claude/menu-price"]);
+        plain_git(&c, &["checkout", "-q", "-b", "feature-x"]);
+        plain_git(&c, &["push", "-q", "origin", "feature-x"]);
+
+        let list = cloud_branches(&a).unwrap();
+        assert_eq!(list.len(), 1, "claude/ 갈래만 보여 준다: {list:?}");
+        assert_eq!(list[0].name, "claude/menu-price");
+        assert_eq!(list[0].subject, "가격 더함");
+        assert!(!list[0].current);
+
+        assert!(
+            take_cloud(&a, "feature-x").is_err(),
+            "claude/ 가 아닌 갈래는 받지 않는다"
+        );
+        assert!(take_cloud(&a, "claude/../main").is_err());
+        assert!(take_cloud(&a, "claude/없음").is_err());
+        std::fs::write(a.join("임시.txt"), "x").unwrap();
+        assert!(
+            take_cloud(&a, "claude/menu-price").is_err(),
+            "안 남긴 변경이 있으면 옮기지 않는다"
+        );
+        std::fs::remove_file(a.join("임시.txt")).unwrap();
+
+        let msg = take_cloud(&a, "claude/menu-price").unwrap();
+        assert!(msg.contains("'main' 갈래는 그대로"), "{msg}");
+        assert_eq!(
+            std::fs::read_to_string(a.join("메뉴.txt")).unwrap(),
+            "라테 4500원\n"
+        );
+        assert!(cloud_branches(&a).unwrap()[0].current);
+
+        // 클라우드가 더 일하면 다시 가져와 이어 붙인다
+        plain_git(&c, &["checkout", "-q", "claude/menu-price"]);
+        std::fs::write(c.join("메뉴.txt"), "라테 4500원\n모카 5000원\n").unwrap();
+        save::record(&c, "모카").unwrap();
+        plain_git(&c, &["push", "-q", "origin", "claude/menu-price"]);
+        plain_git(&a, &["checkout", "-q", "main"]);
+        cloud_branches(&a).unwrap();
+        take_cloud(&a, "claude/menu-price").unwrap();
+        assert!(
+            std::fs::read_to_string(a.join("메뉴.txt"))
+                .unwrap()
+                .contains("모카")
+        );
+
+        // 이 컴퓨터 갈래에만 있는 기록이 있으면 덮지 않는다
+        std::fs::write(a.join("메뉴.txt"), "녹차\n").unwrap();
+        save::record(&a, "녹차").unwrap();
+        plain_git(&a, &["checkout", "-q", "main"]);
+        let err = take_cloud(&a, "claude/menu-price").unwrap_err();
+        assert!(err.contains("클라우드에 없는 기록"), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(a.join("메뉴.txt")).unwrap(),
+            "라테\n"
+        );
+        for d in [hub, a, c] {
+            std::fs::remove_dir_all(&d).ok();
+        }
+    }
+
+    #[test]
+    fn cloud_branch_names() {
+        assert!(valid_cloud_branch("claude/fix-menu_2"));
+        for bad in [
+            "claude/",
+            "main",
+            "claude/../x",
+            "claude/a b",
+            "claude/x.lock",
+            "claude//x",
+            "-claude/x",
+            "claude/x/",
+        ] {
+            assert!(!valid_cloud_branch(bad), "{bad}");
+        }
     }
 }

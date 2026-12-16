@@ -197,6 +197,8 @@
                   <button type="button" role="menuitem" onclick={() => { menu = null; ui.share(r.id); }}>결과 공유</button>
                   <button type="button" role="menuitem" title="같은 와이파이의 휴대폰·컴퓨터에서 이 폴더를 링크로 열어요"
                     onclick={() => { menu = null; ui.lanning = r.id; }}>같은 와이파이로 보여 주기</button>
+                  <button type="button" role="menuitem" title="이 폴더의 일을 Claude Code 클라우드로 넘겨 맥을 덮어도 계속해요"
+                    onclick={() => { menu = null; ui.clouding = r.id; }}>클라우드로 넘기기</button>
                   <button type="button" role="menuitem" title="메모·문서에 붙여 두면 눌러서 이 대화를 바로 열 수 있어요"
                     onclick={() => { menu = null; void copyText(`calcifer://chat/${r.id}`, "대화 링크를 복사했어요. 메모에 붙여 두면 눌러서 바로 열 수 있어요."); }}>링크 복사</button>
                   <button type="button" role="menuitem" onclick={() => exportChat(r.id, "pdf")}>PDF 로 내보내기</button>

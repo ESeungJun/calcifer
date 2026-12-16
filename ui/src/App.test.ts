@@ -23,6 +23,7 @@ import BranchBox from "./lib/BranchBox.svelte";
 import MergeBox from "./lib/MergeBox.svelte";
 import SplitCard from "./lib/SplitCard.svelte";
 import LanBox from "./lib/LanBox.svelte";
+import CloudBox from "./lib/CloudBox.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -2104,6 +2105,51 @@ test("같은 와이파이로 보여 주기: 켜기 전에 보일 파일과 뺀 �
   await fireEvent.keyDown(document.body, { key: "Escape" });
   expect(closed).toBe(1);
   ui.lanLinks = {};
+});
+
+test("클라우드로 넘기기: 준비가 남았으면 할 일 목록과 다시 확인만 보이고, 준비되면 넘기고 클라우드 갈래로 옮긴다(이슈 157)", async () => {
+  const calls: [string, unknown][] = [];
+  let problems = ["GitHub 에 아직 올리지 않은 기록이 2개 있어요. 클라우드는 올린 기록까지만 봐요. '올리기'를 먼저 해 주세요."];
+  let list: unknown[] = [];
+  let took = false;
+  mockIPC((cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd === "cloud_state") return { problems, branch: "main", web: "https://github.com/someone/cafe", list };
+    if (cmd === "cloud_send") {
+      const h = { id: "session_abc12345", url: "https://claude.ai/code/session_abc12345", at: Date.now(), task: (args as { task: string }).task, branch: "main" };
+      list = [h];
+      return h;
+    }
+    if (cmd === "cloud_branches") return [{ name: "claude/menu-price", at: Math.floor(Date.now() / 1000) - 120, subject: "가격 더함", current: took }];
+    if (cmd === "cloud_take") {
+      took = true;
+      return "클라우드 갈래 'claude/menu-price' 로 옮겼어요.";
+    }
+    return null;
+  });
+  render(CloudBox, { props: { id: "a", onclose: () => {} } });
+  expect(await screen.findByText("넘기기 전에 해 주셔야 하는 것 1개")).toBeTruthy();
+  expect(screen.getByText(/올리지 않은 기록이 2개/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "클라우드로 넘기기" })).toBeNull();
+
+  problems = [];
+  await fireEvent.click(screen.getByRole("button", { name: "다시 확인" }));
+  const send = await screen.findByRole("button", { name: "클라우드로 넘기기" });
+  expect((send as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText(/GitHub 에 올린 'main' 갈래에서 시작해요/)).toBeTruthy();
+  await fireEvent.input(screen.getByLabelText("클라우드에서 할 일"), { target: { value: "메뉴판에 가격 넣어 줘" } });
+  await fireEvent.click(send);
+  expect(await screen.findByText("메뉴판에 가격 넣어 줘")).toBeTruthy();
+  expect(calls.find(([c]) => c === "cloud_send")?.[1]).toEqual({ id: "a", task: "메뉴판에 가격 넣어 줘" });
+  await fireEvent.click(screen.getByRole("button", { name: "클라우드에서 보기" }));
+  await waitFor(() => expect(calls.find(([c]) => c === "open_url")?.[1]).toEqual({ url: "https://claude.ai/code/session_abc12345" }));
+
+  await fireEvent.click(screen.getByRole("button", { name: "가져오기" }));
+  expect(await screen.findByText("claude/menu-price")).toBeTruthy();
+  expect(screen.getByText(/가격 더함 \(2분 전\)/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "이 갈래로 옮기기" }));
+  await waitFor(() => expect(calls.find(([c]) => c === "cloud_take")?.[1]).toEqual({ id: "a", name: "claude/menu-price" }));
+  expect(await screen.findByText("지금 갈래")).toBeTruthy();
 });
 
 test("설정 › 일반 '휴대폰으로 확인하기': 켜면 주소와 경고가 보이고 끌 수 있다(이슈 156)", async () => {

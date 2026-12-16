@@ -195,9 +195,52 @@ const openLan = async (page) => {
   await page.getByRole("menuitem", { name: "같은 와이파이로 보여 주기" }).click();
   await page.waitForTimeout(400);
 };
+const cloudReady = {
+  problems: [],
+  branch: "main",
+  web: "https://github.com/someone/cafe",
+  list: [{ id: "session_01Ab3xY9", url: "https://claude.ai/code/session_01Ab3xY9", at: Date.now() - 40 * 60 * 1000, task: "메뉴판에 계절 음료 가격을 넣고 휴대폰에서도 보기 좋게 바꿔 줘", branch: "main" }],
+};
+const cloudMocks = (st) => ({
+  cloud_state: st,
+  cloud_branches: [
+    { name: "claude/menu-season-price-k3d9", at: Math.floor(Date.now() / 1000) - 600, subject: "계절 음료 가격과 휴대폰 화면 맞춤", current: false },
+    { name: "claude/fix-photo-size", at: Math.floor(Date.now() / 1000) - 86400 * 2, subject: "사진 크기 줄이기", current: true },
+  ],
+});
+const openCloud = async (page) => {
+  await page.getByRole("button", { name: /메뉴$/ }).first().click();
+  await page.getByRole("menuitem", { name: "클라우드로 넘기기" }).click();
+  await page.waitForTimeout(400);
+};
 const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8+P9/PQAJYwN1Yd8gRQAAAABJRU5ErkJggg==";
 
 export const scenes = [
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "클라우드-준비" : "클라우드-준비-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    mocks: cloudMocks({
+      problems: [
+        "GitHub 에 아직 올리지 않은 기록이 2개 있어요. 클라우드는 올린 기록까지만 봐요. '올리기'를 먼저 해 주세요.",
+        "기록에 안 남긴 변경이 3개 있어요. 클라우드로 가져가지 않으니 기록을 남기고 올린 뒤 넘겨 주세요.",
+      ],
+      branch: "main",
+      web: "https://github.com/someone/cafe",
+      list: [],
+    }),
+    act: openCloud,
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "클라우드-가져오기" : "클라우드-가져오기-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    mocks: cloudMocks(cloudReady),
+    act: async (page) => {
+      await openCloud(page);
+      await page.getByLabel("클라우드에서 할 일").fill("사진 아래에 짧은 설명을 붙여 줘");
+      await page.getByRole("button", { name: "가져오기" }).click();
+      await page.waitForTimeout(400);
+    },
+  })),
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "대기열-고치기" : "대기열-고치기-다크",
     prefs: { theme, tabs: [ids[0]] },

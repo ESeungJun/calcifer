@@ -80,6 +80,11 @@
     <m.default id={ui.sharing} onclose={() => (ui.sharing = null)} />
   {/await}
 {/if}
+{#if ui.clouding}
+  {#await import("./lib/CloudBox.svelte") then m}
+    <m.default id={ui.clouding} onclose={() => (ui.clouding = null)} />
+  {/await}
+{/if}
 {#if ui.lanning}
   {#await import("./lib/LanBox.svelte") then m}
     <m.default id={ui.lanning} onclose={() => (ui.lanning = null)} />

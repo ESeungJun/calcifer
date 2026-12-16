@@ -4,6 +4,7 @@ name: Release
 #   Cargo.toml·package.json 의 version 을 올려 main 에 합친 뒤 v<version> 태그를 push 하면 돈다.
 #   시험 → 맥 dmg 2개(Apple 칩·Intel, Developer ID 서명·공증) + Windows 설치본 zip → 릴리스 초안.
 # 빌드 잡은 읽기 권한만 가지고, 서명 인증서·공증 키는 맥 서명 단계에만 넘긴다.
+# 앱 안 업데이트 서명 키는 빌드·의존성 설치가 돈 잡과 떨어진 sign-updater 잡에만 넘긴다(이슈 278).
 # 출시 빌드는 캐시를 쓰지 않는다(설계서 P6: 남이 바꿀 수 있는 캐시가 서명 파일에 섞이지 않게).
 # 초안을 확인한 뒤 공개한다(gh release edit v<version> --draft=false).
 # 손으로 돌리면(workflow_dispatch) 시험·빌드·서명·공증까지만 하고 초안은 만들지 않는다.
@@ -25,6 +26,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       version: ${{ steps.v.outputs.version }}
+      tauri_cli: ${{ steps.v.outputs.tauri_cli }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -49,6 +51,10 @@ jobs:
             echo "태그 $REF_NAME 와 버전($version)이 달라요"; exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # 업데이트 파일 서명 도구 버전(sign-updater 잡, 이슈 278): 잠금 파일에 고정된 @tauri-apps/cli 와 같게
+          tauri_cli=$(sed -n "s/^  '@tauri-apps\/cli@\([0-9.]*\)':$/\1/p" pnpm-lock.yaml | head -1)
+          echo "$tauri_cli" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "pnpm-lock.yaml 에서 @tauri-apps/cli 버전을 찾지 못했어요"; exit 1; }
+          echo "tauri_cli=$tauri_cli" >> "$GITHUB_OUTPUT"
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm test
@@ -69,6 +75,9 @@ jobs:
             arch: intel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env:
+      # 키 값이 아니라 있는지(true/false)만 넘긴다
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -113,30 +122,20 @@ jobs:
           export SIGN_IDENTITY=$(security find-identity -v -p codesigning "$keychain" | grep -o '"Developer ID Application[^"]*"' | head -1 | tr -d '"')
           [ -n "$SIGN_IDENTITY" ] || { echo "Developer ID Application 인증서를 찾지 못했어요"; exit 1; }
           bash scripts/release/mac.sh sign
-      # 앱 안 업데이트(이슈 251): 서명·공증한 앱을 묶어 업데이트 키로 서명한다. 키는 이 단계에만 넘긴다
-      - name: 앱 안 업데이트 파일 서명
+      # 앱 안 업데이트(이슈 251): 서명·공증한 앱을 묶기만 한다. 업데이트 키 서명은 sign-updater 잡에서(이슈 278)
+      - name: 앱 안 업데이트 파일 묶기
+        if: env.HAS_UPDATER_KEY == 'true'
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           ARCH_NAME: ${{ matrix.arch }}
         run: |
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "::notice::업데이트 서명 키가 없어 앱 안 업데이트 파일을 만들지 않아요(docs/배포.md)"; exit 0
-          fi
-          [ -s src-tauri/updater.pub ] || { echo "src-tauri/updater.pub 에 업데이트 공개 키를 넣어 주세요(docs/배포.md)"; exit 1; }
-          version=$(node -p 'require("./package.json").version')
-          out="dist/Calcifer-mac-$ARCH_NAME.app.tar.gz"
           # 확장 속성(._ 파일)을 넣지 않는다
-          COPYFILE_DISABLE=1 tar -czf "$out" -C dist Calcifer.app
-          pnpm tauri signer sign --app-version "$version" "$out" >/dev/null
-          test -s "$out.sig"
+          COPYFILE_DISABLE=1 tar -czf "dist/Calcifer-mac-$ARCH_NAME.app.tar.gz" -C dist Calcifer.app
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mac-${{ matrix.arch }}
           path: |
             dist/*.dmg
             dist/*.app.tar.gz
-            dist/*.app.tar.gz.sig
           if-no-files-found: error
           retention-days: 1
 
@@ -144,6 +143,8 @@ jobs:
     needs: test
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -162,34 +163,83 @@ jobs:
           mkdir -p dist
           cp target/release/bundle/nsis/*-setup.exe dist/Calcifer-setup.exe
           cd dist && 7z a -tzip "Calcifer-windows.zip" Calcifer-setup.exe >/dev/null && rm Calcifer-setup.exe
-      - name: 앱 안 업데이트 파일 서명
+      # 업데이트 키 서명은 sign-updater 잡에서(이슈 278). 여기서는 설치본만 옮겨 둔다
+      - name: 앱 안 업데이트 파일
+        if: env.HAS_UPDATER_KEY == 'true'
         shell: bash
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: |
-          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
-            echo "::notice::업데이트 서명 키가 없어 앱 안 업데이트 파일을 만들지 않아요(docs/배포.md)"; exit 0
-          fi
-          [ -s src-tauri/updater.pub ] || { echo "src-tauri/updater.pub 에 업데이트 공개 키를 넣어 주세요(docs/배포.md)"; exit 1; }
-          version=$(node -p 'require("./package.json").version')
-          cp target/release/bundle/nsis/*-setup.exe dist/Calcifer-windows-update.exe
-          pnpm tauri signer sign --app-version "$version" dist/Calcifer-windows-update.exe >/dev/null
-          test -s dist/Calcifer-windows-update.exe.sig
+        run: cp target/release/bundle/nsis/*-setup.exe dist/Calcifer-windows-update.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows
           path: |
             dist/*.zip
             dist/Calcifer-windows-update.exe
-            dist/Calcifer-windows-update.exe.sig
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-updater:
+    # 앱 안 업데이트 파일 서명(이슈 278). 업데이트 키는 이 잡에만 넘긴다. 이 잡은 빌드 결과만 받고
+    # 저장소 코드·의존성을 설치하거나 실행하지 않는다(서명 도구는 버전을 고정하고 설치 스크립트를 끈다).
+    # 빌드 잡에서 돈 의존성 코드가 키를 읽을 길을 막는다(보안 리뷰).
+    needs: [test, mac, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+    steps:
+      - name: 키 확인
+        if: env.HAS_UPDATER_KEY != 'true'
+        run: echo "::notice::업데이트 서명 키가 없어 앱 안 업데이트 파일을 만들지 않아요(docs/배포.md)"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.HAS_UPDATER_KEY == 'true'
+        with:
+          persist-credentials: false
+          sparse-checkout: src-tauri/updater.pub
+          sparse-checkout-cone-mode: false
+      - name: 공개 키 확인
+        if: env.HAS_UPDATER_KEY == 'true'
+        run: '[ -s src-tauri/updater.pub ] || { echo "src-tauri/updater.pub 에 업데이트 공개 키를 넣어 주세요(docs/배포.md)"; exit 1; }'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: env.HAS_UPDATER_KEY == 'true'
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: env.HAS_UPDATER_KEY == 'true'
+        with:
+          node-version: 24
+      - name: 서명 도구(버전 고정, 설치 스크립트 끔)
+        if: env.HAS_UPDATER_KEY == 'true'
+        env:
+          TAURI_CLI: ${{ needs.test.outputs.tauri_cli }}
+        run: npm install --prefix "$RUNNER_TEMP/signer" --ignore-scripts --no-audit --no-fund --no-save "@tauri-apps/cli@$TAURI_CLI"
+      - name: 업데이트 파일 서명
+        if: env.HAS_UPDATER_KEY == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          shopt -s nullglob
+          files=(dist/*.app.tar.gz dist/Calcifer-windows-update.exe)
+          # 맥 두 개(Apple 칩·Intel) + Windows 하나
+          [ "${#files[@]}" -eq 3 ] || { echo "업데이트 파일이 ${#files[@]}개예요(3개여야 해요)"; exit 1; }
+          for f in "${files[@]}"; do
+            "$RUNNER_TEMP/signer/node_modules/.bin/tauri" signer sign --app-version "$VERSION" "$f" >/dev/null
+            test -s "$f.sig"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: env.HAS_UPDATER_KEY == 'true'
+        with:
+          name: updater-sigs
+          path: dist/*.sig
           if-no-files-found: error
           retention-days: 1
 
   publish:
     # 손으로 돌린 시험 실행(workflow_dispatch)은 빌드까지만. 릴리스 초안은 v 태그에서만 만든다
     if: github.ref_type == 'tag'
-    needs: [test, mac, windows]
+    needs: [test, mac, windows, sign-updater]
     runs-on: ubuntu-latest
     permissions:
       contents: write

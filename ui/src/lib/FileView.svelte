@@ -62,6 +62,8 @@
   <header class="bar">
     <button class="ib" type="button" bind:this={backBtn} onclick={onback} aria-label="파일 목록으로" title="파일 목록으로"><Icon name="back" /></button>
     <span class="nm" title={node.rel}>{node.name}</span>
+    <!-- 이 파일로 묻기(이슈 135): 입력창에 '@경로' 를 넣는다. 보내기는 사용자 -->
+    <button class="ask" type="button" onclick={() => ui.fillComposer(id, /\s/.test(node.rel) ? `@"${node.rel}" ` : `@${node.rel} `)} title="입력창에 이 파일을 넣어요">이 파일로 묻기</button>
     <button class="ib" type="button" onclick={() => onopen(node)} aria-label="앱에서 열기" title="앱에서 열기"><Icon name="external" /></button>
     <button class="ib" type="button" onclick={() => api.reveal(id, node.rel).catch((e) => ui.say(errText(e), true))} aria-label="Finder 에서 보기" title="Finder 에서 보기"><Icon name="folder" /></button>
   </header>
@@ -109,6 +111,8 @@
     border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2); cursor: pointer;
   }
   .ib:hover { background: var(--surface-hover); color: var(--text-1); }
+  .ask { flex: none; padding: 4px 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: var(--text-1); font: inherit; font-size: var(--fs-small); cursor: pointer; white-space: nowrap; }
+  .ask:hover { background: var(--surface-hover); }
   .body { flex: 1; overflow: auto; min-height: 0; padding-top: 10px; word-break: keep-all; }
   .msg { color: var(--text-2); margin: 0 0 8px; text-wrap: pretty; }
   .msg.warn { color: var(--danger-text); }

@@ -20,6 +20,16 @@
   let box: HTMLTextAreaElement | undefined = $state();
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastId = "";
+  // '@' 로 폴더 파일 고르기(이슈 135). 파일 목록은 '@' 를 처음 칠 때 한 번 읽는다
+  let mention = $state<{ start: number; q: string } | null>(null);
+  let folderFiles = $state<string[] | null>(null);
+  let filesFor = "";
+  let sel = $state(0);
+  const matches = $derived(
+    mention && folderFiles
+      ? folderFiles.filter((f) => f.toLowerCase().includes(mention!.q.toLowerCase())).slice(0, 8)
+      : [],
+  );
 
   const service = $derived<ServiceId>(ui.prefs.service ?? "Claude Code");
   const model = $derived(ui.prefs.model ?? null);
@@ -58,8 +68,45 @@
     box.style.height = `${Math.min(box.scrollHeight, 220)}px`;
   }
 
+  /** 커서 앞이 '@글자' 면 파일 고르기를 연다 */
+  function findMention() {
+    const at = box?.selectionStart ?? text.length;
+    const before = text.slice(0, at);
+    const m = /(^|\s)@([^\s@]*)$/.exec(before);
+    if (!m) {
+      mention = null;
+      return;
+    }
+    const start = at - m[2].length - 1;
+    if (mention?.q !== m[2]) sel = 0;
+    mention = { start, q: m[2] };
+    if (filesFor !== id) {
+      filesFor = id;
+      folderFiles = null;
+      api.tree(id)
+        .then((nodes) => (folderFiles = nodes.filter((n) => !n.dir).map((n) => n.rel)))
+        .catch(() => (folderFiles = []));
+    }
+  }
+
+  /** 고른 파일을 '@경로 ' 로 넣는다(빈칸이 든 이름은 따옴표로) */
+  function pickMention(rel: string) {
+    if (!mention || !box) return;
+    const at = box.selectionStart ?? text.length;
+    const word = /\s/.test(rel) ? `@"${rel}" ` : `@${rel} `;
+    const pos = mention.start + word.length;
+    text = text.slice(0, mention.start) + word + text.slice(at);
+    mention = null;
+    changed();
+    queueMicrotask(() => {
+      box?.focus();
+      box?.setSelectionRange(pos, pos);
+    });
+  }
+
   function changed() {
     grow();
+    findMention();
     clearTimeout(saveTimer);
     const at = id;
     const v = text;
@@ -113,6 +160,25 @@
   }
 
   function key(e: KeyboardEvent) {
+    // 파일 고르기가 열려 있으면 화살표·Enter·Tab·Esc 는 고르기에 쓴다(이슈 135)
+    if (mention && matches.length && !e.isComposing) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        pickMention(matches[Math.min(sel, matches.length - 1)]);
+        return;
+      }
+    }
+    if (mention && e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      mention = null;
+      return;
+    }
     // 한글 조합 중 Enter 는 글자를 확정하는 키라 보내지 않는다(isComposing, 옛 웹뷰는 keyCode 229)
     if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
     if (e.shiftKey) return;
@@ -166,7 +232,18 @@
       {/each}
     </div>
   {/if}
-  <textarea bind:this={box} bind:value={text} oninput={changed} onkeydown={key} rows="2"
+  {#if mention && matches.length}
+    <ul class="mention" role="listbox" aria-label="이 폴더 파일">
+      {#each matches as f, i (f)}
+        <li role="option" aria-selected={i === sel}>
+          <button type="button" class:on={i === sel} onmousedown={(e) => { e.preventDefault(); pickMention(f); }}>{f}</button>
+        </li>
+      {/each}
+    </ul>
+  {:else if mention && folderFiles && !matches.length}
+    <div class="mention empty" role="status">맞는 파일이 없어요.</div>
+  {/if}
+  <textarea bind:this={box} bind:value={text} oninput={changed} onkeydown={key} onclick={findMention} onblur={() => (mention = null)} rows="2"
     placeholder={busy
       ? "다음에 할 일을 적어 두세요. 지금 일이 끝나면 이어서 보내요.\nEnter 로 맡기고, 줄을 바꾸려면 Shift+Enter 를 눌러요."
       : "하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.\nEnter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요."}
@@ -195,12 +272,23 @@
 <div class="foot">보낸 내용과 첨부 파일은 고른 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.</div>
 
 <style>
+  .mention {
+    position: absolute; left: 12px; right: 12px; bottom: calc(100% + 4px); z-index: 5; margin: 0; padding: 4px; list-style: none;
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-md);
+    max-height: 240px; overflow-y: auto;
+  }
+  .mention.empty { padding: 8px 12px; font-size: var(--fs-small); color: var(--text-2); }
+  .mention button {
+    display: block; width: 100%; text-align: left; padding: 6px 10px; border: 0; border-radius: var(--r-sm); background: none;
+    color: var(--text-1); font: inherit; font-size: var(--fs-small); cursor: pointer; overflow-wrap: anywhere;
+  }
+  .mention button.on, .mention button:hover { background: var(--surface-hover); }
   .notice {
     margin: 0 28px 8px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--r-lg);
     background: var(--accent-soft); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: var(--fs-small);
   }
   .notice b { color: var(--accent-text); }
-  .composer { margin: 0 28px 6px; border: 1px solid var(--border); border-radius: var(--r-xl); padding: 10px 10px 10px 14px; background: var(--surface); }
+  .composer { position: relative; margin: 0 28px 6px; border: 1px solid var(--border); border-radius: var(--r-xl); padding: 10px 10px 10px 14px; background: var(--surface); }
   .composer:focus-within { border-color: var(--border-strong); }
   textarea {
     width: 100%; min-height: 40px; resize: none; border: 0; outline: none; background: transparent;

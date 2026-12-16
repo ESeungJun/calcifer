@@ -13,6 +13,7 @@ pub mod folders;
 pub mod gitview;
 pub mod imports;
 pub mod install;
+pub mod lan;
 pub mod markdown;
 pub mod mcplogin;
 pub mod mcpprobe;

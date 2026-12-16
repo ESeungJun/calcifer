@@ -118,6 +118,17 @@ const BEHIND: &str =
     "GitHub 에 이 컴퓨터에 없는 기록이 있어서 올리지 않았어요. 먼저 '받기'를 해 주세요.";
 
 /// 원격과 주고받다 난 오류를 쉬운 말로.
+/// 이 컴퓨터와 GitHub 기록이 갈라져 그대로 받을 수 없는 실패
+fn diverged(low: &str) -> bool {
+    [
+        "not possible to fast-forward",
+        "diverg",
+        "unrelated histories",
+    ]
+    .iter()
+    .any(|k| low.contains(k))
+}
+
 pub fn net_error(stderr: &str) -> String {
     let low = stderr.to_lowercase();
     if low == "timeout" {
@@ -154,14 +165,7 @@ pub fn net_error(stderr: &str) -> String {
     {
         return BEHIND.into();
     }
-    if [
-        "not possible to fast-forward",
-        "diverg",
-        "unrelated histories",
-    ]
-    .iter()
-    .any(|k| low.contains(k))
-    {
+    if diverged(&low) {
         return "이 컴퓨터와 GitHub 에 서로 다른 기록이 있어서 그대로 받을 수 없어요. 아무것도 바꾸지 않았어요. AI 에게 \"GitHub 기록을 받아서 합쳐 줘\"라고 하면 맞춰 줘요.".into();
     }
     if low.contains("transport") && low.contains("not allowed") {
@@ -300,7 +304,15 @@ pub fn pull(folder: &Path) -> Result<String, String> {
         &["merge", "-q", "--ff-only", "--no-edit", "@{u}"],
         Mode::Write,
     )
-    .map_err(|e| net_error(&e))?;
+    .map_err(|e| {
+        let msg = net_error(&e);
+        // 갈라진 기록은 AI 에게 넘겨 합치게 한다(화면이 '맞춰 달라고 하기'를 보임)
+        if diverged(&e.to_lowercase()) {
+            super::handoff(msg)
+        } else {
+            msg
+        }
+    })?;
     let got = if before.is_empty() {
         0
     } else {

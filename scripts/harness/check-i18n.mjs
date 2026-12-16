@@ -136,6 +136,7 @@ if (problems.length) {
   console.log(
     "Fix: 한국어 문장을 t(\"…\") 로 감싸고(목록은 tk), ui/src/i18n/en/<영역>.ts 에 영어를 더해요. 번역하면 안 되는 글(AI 에게 보내는 지시 등)은 그 줄이나 윗줄에 `// i18n-ok: 이유` 를 적어요.",
   );
-  process.exit(1);
+  process.exitCode = 1; // exit(1) 은 파이프로 보낸 긴 출력을 다 쓰기 전에 끊는다
+} else {
+  console.log(`화면 글 번역 검사: 통과(문장 ${used.size}개)`);
 }
-console.log(`화면 글 번역 검사: 통과(문장 ${used.size}개)`);

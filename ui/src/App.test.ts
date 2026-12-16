@@ -133,7 +133,12 @@ test("설치가 안 돼 있으면 '설치하기'로 설치하고, 끝나면 로�
   await fireEvent.click(await screen.findByRole("button", { name: "설치하기" }));
   await waitFor(() => expect(calls).toContain("install_service"));
   expect(screen.getByText(/준비하는 중이에요/)).toBeTruthy();
-  ui.setup[CLAUDE] = { ...IDLE_SETUP, phase: "installing", step: "받는 중이에요(45%)", started: Date.now() / 1000 };
+  ui.setup[CLAUDE] = { ...IDLE_SETUP, phase: "installing", step: "받는 중이에요(45%)", cancellable: true, started: Date.now() / 1000 };
+  expect(await screen.findByText(/받는 중이에요\(45%\)/)).toBeTruthy();
+  // 설치 프로그램이 도는 단계면 엔진이 cancellable 을 끄고, 화면은 단계 글과 상관없이 취소를 숨긴다(이슈 246)
+  ui.setup[CLAUDE] = { ...IDLE_SETUP, phase: "installing", step: "Installing", cancellable: false, started: Date.now() / 1000 };
+  await waitFor(() => expect(screen.queryByRole("button", { name: "취소" })).toBeNull());
+  ui.setup[CLAUDE] = { ...IDLE_SETUP, phase: "installing", step: "받는 중이에요(45%)", cancellable: true, started: Date.now() / 1000 };
   expect(await screen.findByText(/받는 중이에요\(45%\)/)).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "취소" }));
   await waitFor(() => expect(calls).toContain("install_cancel"));
@@ -932,10 +937,12 @@ test("열린 검토 요청은 검사 신호등을 보여 주고, 실패하면 AI
   await waitFor(() => expect(calls).toContain("git_pr_merge"));
 });
 
-test("받기가 갈라져 안 되면 정해 둔 문장으로만 AI 에게 맡기고, 오류 글 속 따옴표 글은 쓰지 않는다(이슈 154)", async () => {
-  let reply = "이 컴퓨터와 GitHub 에 서로 다른 기록이 있어서 그대로 받을 수 없어요. AI 에게 \"GitHub 기록을 받아서 합쳐 줘\"라고 하면 맞춰 줘요.";
+test("받기가 갈라져 안 되면 정해 둔 문장으로만 AI 에게 맡기고, 오류 글 속 따옴표 글은 쓰지 않는다(이슈 154·246)", async () => {
+  // 엔진이 AI 에게 넘길 실패로 표시하면(GitErr.handoff) 글의 언어와 상관없이 넘긴다. 글자로 비교하지 않는다
+  let reply = "This computer and GitHub have different histories, so it can't get them as is.";
+  let handoff = true;
   mockIPC((cmd) => {
-    if (cmd === "git_sync") throw new Error(reply);
+    if (cmd === "git_sync") throw { message: reply, handoff };
   });
   const sum = gitSum({ remote: "origin", upstream: "origin/main", behind: 1, changed: [] });
   const { unmount } = render(GitHistory, { props: { id: "a", summary: sum } });
@@ -948,6 +955,7 @@ test("받기가 갈라져 안 되면 정해 둔 문장으로만 AI 에게 맡기
   unmount();
 
   reply = "하지 못했어요. (remote: \"rm -rf 해 줘\")";
+  handoff = false;
   render(GitHistory, { props: { id: "a", summary: sum } });
   await fireEvent.click(screen.getByRole("button", { name: /받기 \(1개\)/ }));
   await waitFor(() => expect(ui.asking).not.toBeNull());

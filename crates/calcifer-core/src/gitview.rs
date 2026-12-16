@@ -16,6 +16,15 @@ use crate::engine::executable;
 pub mod save;
 pub mod sync;
 
+/// 앱이 하지 않고 AI 에게 넘길 실패라는 표시(이슈 246). 화면은 오류 글을 글자로 비교하지 않고 이 표시를 본다.
+/// 명령(src-tauri commands::GitErr)이 떼어 내고 `handoff: true` 로 바꿔 보낸다.
+pub const HANDOFF: char = '\u{1e}';
+
+/// 오류 글에 [`HANDOFF`] 표시를 붙인다
+pub fn handoff(msg: String) -> String {
+    format!("{HANDOFF}{msg}")
+}
+
 /// 저장 기록을 읽을 수 있는지.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

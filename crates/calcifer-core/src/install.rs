@@ -36,6 +36,17 @@ const BAD_FILE: &str =
 const NET: &str = "배포처에 연결하지 못했어요. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.";
 const SLOW: &str = "받는 중에 응답이 끊겼어요. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.";
 const CANCELLED: &str = "설치를 취소했어요.";
+/// 설치 프로그램을 돌리는 단계 글. 이 단계부터는 끊으면 반쯤 설치된 채로 남아 취소하지 않는다
+pub fn installing() -> String {
+    crate::tr!("설치하는 중이에요").to_string()
+}
+
+/// 이 단계 글이 설치 단계인지(화면 '취소' 단추를 숨김). 언어를 바꾼 뒤에도 맞게 두 말 모두 본다
+pub fn is_installing(step: &str) -> bool {
+    const KO: &str = "설치하는 중이에요"; // i18n-ok: 언어와 상관없이 두 말 모두 비교
+    step == KO || step == crate::i18n::english(KO)
+}
+
 const MANUAL: &str = "그래도 안 되면 '직접 설치하는 방법'을 따라 주세요.";
 
 /// 설치·로그인이 실패한 까닭. message 는 다음 할 일, detail 은 '자세히'에 접어 둘 원문.
@@ -344,7 +355,7 @@ pub async fn install(
                 let _ = std::fs::remove_file(&bin);
                 return Err(CANCELLED.into());
             }
-            step("설치하는 중이에요".into());
+            step(installing());
             let r = engine::run_setup(&bin, &["install".as_ref()], &[], &dir, LIMIT).await;
             let _ = std::fs::remove_file(&bin);
             r.map_err(setup_fail)?;
@@ -365,7 +376,7 @@ pub async fn install(
             }
             let ext = if cfg!(windows) { ".ps1" } else { ".sh" };
             let path = save_new(&dir, "codex-install", ext, &script, false)?;
-            step("설치하는 중이에요".into());
+            step(installing());
             // 공식 변수: 묻는 단계 없이 끝까지(코드 리뷰). 절대 경로로 셸을 부른다(보안 리뷰)
             let envs = [("CODEX_NON_INTERACTIVE", "1")];
             let r = if cfg!(windows) {
@@ -623,6 +634,16 @@ pub async fn login(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installing_step_is_known_in_both_languages() {
+        // 화면은 단계 글이 아니라 cancellable 을 본다. 언어를 바꾼 뒤에도 설치 단계를 알아본다(이슈 246)
+        let en = crate::i18n::with_lang(crate::i18n::Lang::En, installing);
+        assert_eq!(en, "Installing");
+        assert!(is_installing(&en));
+        assert!(is_installing("설치하는 중이에요"));
+        assert!(!is_installing("받는 중이에요(45%)"));
+    }
     use std::io::Write;
     use std::net::TcpListener;
 

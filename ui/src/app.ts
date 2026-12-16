@@ -134,6 +134,8 @@ export type ServiceInfo = { id: ServiceId; name: string; login: string; guide: s
 export type SetupState = {
   phase: "idle" | "installing" | "logging";
   step: string;
+  /** 지금 단계에서 설치를 취소할 수 있는지(엔진이 정함) */
+  cancellable?: boolean;
   message: string;
   failed: boolean;
   cancelled: boolean;
@@ -147,7 +149,7 @@ export type SetupState = {
   /** 갱신 순번(늦게 온 이벤트 버리기) */
   seq: number;
 };
-export const IDLE_SETUP: SetupState = { phase: "idle", step: "", message: "", failed: false, cancelled: false, detail: null, url: null, need_code: false, code_wrong: false, started: 0, job: "", seq: 0 };
+export const IDLE_SETUP: SetupState = { phase: "idle", step: "", cancellable: false, message: "", failed: false, cancelled: false, detail: null, url: null, need_code: false, code_wrong: false, started: 0, job: "", seq: 0 };
 /** 엔진이 받는 로그인 코드인지(install::code_ok 와 같은 기준) */
 export const codeOk = (c: string) => { const t = c.trim(); return !!t && t.length <= 2000 && !/[\u0000-\u001f\u007f]/.test(t); };
 export type Node = { name: string; rel: string; dir: boolean; depth: number };
@@ -506,5 +508,7 @@ export function appInfo(): Promise<AppInfo> {
 export function errText(e: unknown): string {
   if (typeof e === "string") return e;
   if (e instanceof Error) return e.message;
+  // 엔진이 글과 표시를 함께 보낸 오류(git 받기·합치기의 GitErr)
+  if (e && typeof e === "object" && typeof (e as { message?: unknown }).message === "string") return (e as { message: string }).message;
   return t("알 수 없는 오류가 났어요.");
 }

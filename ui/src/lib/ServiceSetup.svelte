@@ -98,7 +98,7 @@
   }
 
   // 설치 단계에 들어가면 끊지 않는다(반쯤 설치된 채로 남아서). 받는 동안만 취소할 수 있다
-  const canCancel = $derived(st.phase === "installing" && !st.step.startsWith("설치하는")); // i18n-ok: 엔진이 보내는 단계 글과 비교
+  const canCancel = $derived(st.phase === "installing" && st.cancellable === true);
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->

@@ -539,9 +539,9 @@ pub fn merge(folder: &Path, name: &str) -> Result<String, String> {
         if !conflict {
             return Err("합치지 못하고 멈췄어요. 저장 기록 칸을 다시 불러와 확인해 주세요.".into());
         }
-        return Err(format!(
+        return Err(super::handoff(format!(
             "두 갈래가 같은 곳을 서로 다르게 바꿔서 합치지 못했어요. 아무것도 바꾸지 않았어요. AI 에게 \"'{n}' 갈래를 '{into}' 에 합쳐 줘\"라고 하면 하나씩 맞춰 줘요."
-        ));
+        )));
     }
     Ok(format!(
         "'{n}' 시도의 기록 {only}개를 '{into}' 갈래에 합쳤어요."

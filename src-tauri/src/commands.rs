@@ -924,6 +924,29 @@ pub async fn git_restore(
     git_job(&core, &id, true, move |f| gitview::save::restore(f, &hash)).await
 }
 
+/// 받기·합치기 실패. 엔진이 AI 에게 넘길 실패로 표시했으면(gitview::HANDOFF) handoff 가 참이다.
+/// 화면은 오류 글을 글자로 비교하지 않고 이 값을 본다(이슈 246: 엔진 글은 고른 언어로 바뀜)
+#[derive(Debug, serde::Serialize)]
+pub struct GitErr {
+    pub message: String,
+    pub handoff: bool,
+}
+
+impl From<String> for GitErr {
+    fn from(e: String) -> Self {
+        match e.strip_prefix(gitview::HANDOFF) {
+            Some(m) => GitErr {
+                message: m.to_string(),
+                handoff: true,
+            },
+            None => GitErr {
+                message: e,
+                handoff: false,
+            },
+        }
+    }
+}
+
 /// 시도 갈래: kind 는 new(새 시도)·switch(옮기기)·merge(지금 갈래에 합치기)·drop(지우기).
 #[tauri::command]
 pub async fn git_branch(
@@ -931,30 +954,30 @@ pub async fn git_branch(
     id: String,
     kind: String,
     name: String,
-) -> Result<String, String> {
+) -> Result<String, GitErr> {
     use gitview::save;
     let job: fn(&Path, &str) -> Result<String, String> = match kind.as_str() {
         "new" => save::new_try,
         "switch" => save::switch,
         "merge" => save::merge,
         "drop" => save::drop,
-        _ => return Err("알 수 없는 갈래 일이에요.".into()),
+        _ => return Err(GitErr::from("알 수 없는 갈래 일이에요.".to_string())),
     };
     let moves = matches!(kind.as_str(), "switch" | "merge");
-    git_job(&core, &id, moves, move |f| job(f, &name)).await
+    Ok(git_job(&core, &id, moves, move |f| job(f, &name)).await?)
 }
 
 /// 올리기·받기(이슈 154): kind 는 fetch(새 기록 확인)·push(올리기)·pull(받기). 같은 폴더 AI 와 겹치지 않게 돈다.
 #[tauri::command]
-pub async fn git_sync(core: State<'_, Core>, id: String, kind: String) -> Result<String, String> {
+pub async fn git_sync(core: State<'_, Core>, id: String, kind: String) -> Result<String, GitErr> {
     use gitview::sync;
     let job: fn(&Path) -> Result<String, String> = match kind.as_str() {
         "fetch" => sync::fetch,
         "push" => sync::push,
         "pull" => sync::pull,
-        _ => return Err("알 수 없는 일이에요.".into()),
+        _ => return Err(GitErr::from("알 수 없는 일이에요.".to_string())),
     };
-    git_job(&core, &id, kind == "pull", job).await
+    Ok(git_job(&core, &id, kind == "pull", job).await?)
 }
 
 /// 지금 갈래로 검토 요청 만들기. 만든 요청 주소를 돌려준다.
@@ -1168,6 +1191,17 @@ pub fn set_attaching(core: State<Core>, id: String, files: Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_error_handoff_mark_becomes_flag() {
+        // 엔진이 AI 에게 넘길 실패로 표시한 오류는 표시를 떼고 handoff 로 보낸다(이슈 246)
+        let e = GitErr::from(calcifer_core::gitview::handoff("합치지 못했어요".into()));
+        assert!(e.handoff);
+        assert_eq!(e.message, "합치지 못했어요");
+        let e = GitErr::from("다른 오류".to_string());
+        assert!(!e.handoff);
+        assert_eq!(e.message, "다른 오류");
+    }
 
     #[test]
     fn every_saved_pref_is_read_back() {

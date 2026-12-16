@@ -11,6 +11,14 @@ export const svcKind = (name: string): ServiceKind => (/gemini/i.test(name) ? "g
 /** 요금제 한도(5시간·주간)를 알려 주는 서비스인지. Gemini CLI 는 알려 주지 않는다(이슈 253) */
 export const hasLimits = (id: ServiceId) => id !== "Gemini CLI";
 export type Readiness = "ready" | "missing" | "logged_out" | "unknown";
+/** 더한 계정(이슈 252). 기본 계정은 목록에 없고 null 로 부른다 */
+export type Account = { id: string; service: ServiceId; name: string };
+/** 계정을 여러 개 둘 수 있는 서비스인지. Gemini CLI 는 설정 폴더를 바꾸는 수단이 없다 */
+export const multiAccount = (id: ServiceId) => id !== "Gemini CLI";
+/** 설치·로그인 진행 자리: 서비스, 더한 계정이면 `서비스#id` */
+export const setupKey = (service: ServiceId, account?: string | null) => (account ? `${service}#${account}` : service);
+/** 사용량 한도 이름: 엔진의 usage_key 와 같게 `claude`, 더한 계정은 `claude@id` */
+export const limitKey = (service: ServiceId, account?: string | null) => (account ? `${svcKind(service)}@${account}` : svcKind(service));
 
 /** 대화 내용 검색 결과(#120 P1-7): 대화마다 처음 맞은 자리와 미리보기 */
 export type Hit = { id: string; index: number; snippet: string; count: number };
@@ -205,6 +213,8 @@ export type Prefs = {
   lang?: "ko" | "en";
   service?: ServiceId;
   model?: string | null;
+  /** 서비스마다 고른 계정 id(이슈 252). 없으면 기본 계정 */
+  accounts?: Partial<Record<ServiceId, string>>;
   effort?: string;
   /** 답 말투(이슈 133): 보통(기본) · 짧게 · 쉽게 */
   tone?: string;
@@ -293,6 +303,8 @@ export type SendInput = {
   research?: boolean;
   /** '요약하고 이어가기'(이슈 131): 글은 엔진이 정하고 읽기만 한다 */
   summary?: boolean;
+  /** 고른 계정(이슈 252). 빼면 엔진이 화면 설정의 고른 계정을 쓴다 */
+  account?: string | null;
 };
 
 /** 실행 단추(이슈 151) */
@@ -356,14 +368,20 @@ export const api = {
   changeDiff: (id: string, path: string) => invoke<FileDiff>("change_diff", { id, path }),
   revertToPreview: (id: string, msg: number) => invoke<{ changes: Changes; undo: number }>("revert_to_preview", { id, msg }),
   revertTo: (id: string, msg: number) => invoke<string>("revert_to", { id, msg }),
-  readiness: (service: ServiceId) => invoke<Readiness>("readiness", { service }),
-  setupState: (service: ServiceId) => invoke<SetupState>("setup_state", { service }),
+  readiness: (service: ServiceId, account: string | null = null) => invoke<Readiness>("readiness", { service, account }),
+  setupState: (service: ServiceId, account: string | null = null) => invoke<SetupState>("setup_state", { service, account }),
   installService: (service: ServiceId) => invoke<void>("install_service", { service }),
   installCancel: (service: ServiceId) => invoke<void>("install_cancel", { service }),
-  loginStart: (service: ServiceId) => invoke<void>("login_start", { service }),
-  loginCode: (service: ServiceId, code: string) => invoke<void>("login_code", { service, code }),
-  loginCancel: (service: ServiceId) => invoke<void>("login_cancel", { service }),
-  models: (service: ServiceId) => invoke<Choice[]>("models", { service }),
+  loginStart: (service: ServiceId, account: string | null = null) => invoke<void>("login_start", { service, account }),
+  loginCode: (service: ServiceId, code: string, account: string | null = null) => invoke<void>("login_code", { service, code, account }),
+  loginCancel: (service: ServiceId, account: string | null = null) => invoke<void>("login_cancel", { service, account }),
+  models: (service: ServiceId, account: string | null = null) => invoke<Choice[]>("models", { service, account }),
+  /** 계정 여러 개(이슈 252) */
+  accountsGet: () => invoke<Account[]>("accounts_get"),
+  accountAdd: (service: ServiceId, name: string) => invoke<Account>("account_add", { service, name }),
+  accountRename: (id: string, name: string) => invoke<void>("account_rename", { id, name }),
+  /** 로그아웃까지 끝냈으면 true. false 면 지우기는 했지만 로그인 정보 일부가 남았을 수 있다 */
+  accountRemove: (id: string) => invoke<boolean>("account_remove", { id }),
   services: () => invoke<ServiceInfo[]>("services"),
   efforts: () => invoke<string[]>("efforts"),
   prefs: () => invoke<Prefs>("prefs"),
@@ -448,7 +466,7 @@ export const api = {
   memoryTurn: (on: boolean) => invoke<void>("memory_turn", { on }),
   usage: () => invoke<UsageView>("usage_get"),
   notifyTest: () => invoke<void>("notify_test"),
-  usageRefresh: (service: ServiceId) => invoke<Limits[]>("usage_refresh", { service }),
+  usageRefresh: (service: ServiceId, account: string | null = null) => invoke<Limits[]>("usage_refresh", { service, account }),
   links: () => invoke<LinkView[]>("links_get"),
   linkAdd: (text: string) => invoke<string[]>("link_add", { text }),
   linkImport: () => invoke<string[]>("link_import"),

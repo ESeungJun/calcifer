@@ -37,6 +37,11 @@ if [ "$1" = auth ] && [ "$2" = login ]; then
   done
   exit 1
 fi
+# 로그인 확인(#252): 더한 계정 폴더는 그 안에 logged 가 있을 때만 로그인돼 있다
+if [ "$1" = auth ] && [ "$2" = status ]; then
+  case "$CLAUDE_CONFIG_DIR" in */accounts/*) [ -f "$CLAUDE_CONFIG_DIR/logged" ] && exit 0; exit 1 ;; esac
+  exit 0
+fi
 prompt=$(cat)
 write=no
 # 쓰는 단계: 도구 목록에 Edit 가 있다(명령을 연 단계는 acceptEdits 대신 dontAsk 라서 권한 모드로는 못 가린다)
@@ -71,6 +76,8 @@ else
     # 첫 읽기 단계(계획)의 지시만 남긴다. 뒤의 보안 검토도 읽기 단계라 덮어쓰지 않게
     *그림시험*) [ -f "계획지시.txt" ] || printf '%s' "$prompt" > "계획지시.txt"; text='CALCIFER_EDIT\n포스터를 images/ 에 그려요' ;;
     *고쳐*) text='CALCIFER_EDIT\n바뀜.txt 를 새로 만들어요' ;;
+    # 계정 시험(#252): 받은 설정 폴더 환경 변수를 남긴다
+    *계정시험*) printf '%s' "${CLAUDE_CONFIG_DIR:-없음}" > "계정폴더.txt"; text='답이에요' ;;
     # 대기열 시험(이슈 208): 폴더마다 처음 한 번만 답 없이 실패한다(뒤 요청의 앞 기록에도 이 글이 남아서)
     *실패해*)
       if [ ! -f 실패함 ]; then : > 실패함; echo "가짜 실패" >&2; exit 1; fi
@@ -189,6 +196,7 @@ fn ask(id: &str, text: &str) -> Ask {
         locked: false,
         trust: false,
         commands: vec![],
+        account: None,
         rewind: None,
     }
 }
@@ -646,7 +654,7 @@ async fn login_reports_url_asks_again_on_wrong_code_and_succeeds() {
     let (tx, rx) = tokio::sync::mpsc::channel(4);
     let s2 = seen.clone();
     let tx2 = tx.clone();
-    let ok = login(ServiceId::Claude, rx, move |e| {
+    let ok = login(ServiceId::Claude, None, rx, move |e| {
         // 처음에는 틀린 코드를 넣고, 다시 물으면 맞는 코드를 넣는다
         if let LoginEvent::NeedCode { again } = e {
             let code = if again { "good" } else { "wrong" };
@@ -679,7 +687,7 @@ async fn login_can_be_cancelled() {
     fake_path();
     let (tx, rx) = tokio::sync::mpsc::channel(4);
     let tx2 = tx.clone();
-    let ok = login(ServiceId::Claude, rx, move |e| {
+    let ok = login(ServiceId::Claude, None, rx, move |e| {
         if matches!(e, LoginEvent::NeedCode { .. }) {
             let _ = tx2.try_send(LoginCtl::Cancel);
         }
@@ -1255,6 +1263,62 @@ async fn gemini_refuses_risky_folder_settings() {
         msgs.iter()
             .any(|m| m.body.contains(".gemini/settings.json")),
         "{msgs:?}"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 고른 계정의 설정 폴더가 CLI 에 환경 변수로 가고, 고르지 않으면 가지 않는다(#252 "계정 폴더 환경 변수")
+#[tokio::test(flavor = "multi_thread")]
+async fn account_folder_env_reaches_the_cli() {
+    use calcifer_core::accounts::Accounts;
+    use calcifer_core::engine::{Readiness, readiness};
+    let (calcifer, root, dirs) = setup("account", &["회사", "개인"]);
+    let base = root.join("data");
+    let acc = Accounts::open(&base)
+        .add(ServiceId::Claude, "회사")
+        .unwrap();
+    let dir = Accounts::open(&base).dir(&acc.id).unwrap();
+
+    // 더한 계정을 고르면 그 폴더로
+    let id = calcifer.create(&dirs[0]).unwrap();
+    let mut a = ask(&id, "계정시험");
+    a.account = Some(acc.id.clone());
+    calcifer.submit(a, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    let got = std::fs::read_to_string(dirs[0].join("계정폴더.txt")).unwrap();
+    assert_eq!(Path::new(&got), dir.as_path());
+
+    // 고르지 않으면 기본 계정(계정 폴더를 넣지 않음)
+    let id2 = calcifer.create(&dirs[1]).unwrap();
+    calcifer.submit(ask(&id2, "계정시험"), None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id2)).await);
+    let got = std::fs::read_to_string(dirs[1].join("계정폴더.txt")).unwrap();
+    assert!(
+        !got.contains(&acc.id),
+        "기본 계정은 계정 폴더를 쓰지 않음: {got}"
+    );
+
+    // 로그인 확인도 그 계정 폴더로 한다
+    assert_eq!(
+        readiness(ServiceId::Claude, false, Some(&dir)).await,
+        Readiness::LoggedOut
+    );
+    std::fs::write(dir.join("logged"), "").unwrap();
+    assert_eq!(
+        readiness(ServiceId::Claude, false, Some(&dir)).await,
+        Readiness::Ready
+    );
+
+    // 지운 계정을 고른 요청은 기본 계정으로 몰래 돌지 않고 멈춘다
+    Accounts::open(&base).remove(&acc.id).unwrap();
+    std::fs::remove_file(dirs[0].join("계정폴더.txt")).unwrap();
+    let mut a = ask(&id, "계정시험");
+    a.account = Some(acc.id.clone());
+    calcifer.submit(a, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    assert!(
+        !dirs[0].join("계정폴더.txt").exists(),
+        "지운 계정으로는 실행하지 않음"
     );
     std::fs::remove_dir_all(&root).ok();
 }

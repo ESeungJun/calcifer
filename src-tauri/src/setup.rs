@@ -1,5 +1,6 @@
 //! AI 프로그램 설치·로그인 명령(이슈 124). 진행 상태는 서비스마다 여기 하나만 두고 "setup" 이벤트로 알린다.
 //! 화면 부품이 탭 이동으로 다시 생겨도 setup_state 로 지금 상태를 읽어 이어 보인다(코드·사용자 리뷰).
+//! 설치는 서비스마다 하나, 로그인은 (서비스, 계정)마다 하나다(#252).
 
 use crate::commands::Core;
 use calcifer_core::engine::ServiceId;
@@ -54,15 +55,29 @@ struct Entry {
     cancel: Option<Arc<AtomicBool>>,
 }
 
+/// 진행 상태 자리: 서비스와 계정(기본 계정은 None, #252)
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
+struct Slot {
+    service: ServiceId,
+    account: Option<String>,
+}
+
+impl Slot {
+    fn new(service: ServiceId, account: Option<String>) -> Slot {
+        Slot {
+            service,
+            account: account.filter(|a| !a.is_empty()),
+        }
+    }
+}
+
 #[derive(Default)]
-pub struct Setups(
-    Mutex<HashMap<ServiceId, Entry>>,
-    std::sync::atomic::AtomicU64,
-);
+pub struct Setups(Mutex<HashMap<Slot, Entry>>, std::sync::atomic::AtomicU64);
 
 #[derive(Clone, Serialize)]
 struct SetupMsg {
     service: ServiceId,
+    account: Option<String>,
     state: SetupState,
 }
 
@@ -74,24 +89,31 @@ fn now() -> u64 {
 }
 
 /// 상태를 바꾸고 화면에 알린다.
-fn update(app: &AppHandle, service: ServiceId, f: impl FnOnce(&mut Entry)) {
+fn update(app: &AppHandle, slot: &Slot, f: impl FnOnce(&mut Entry)) {
     let setups = app.state::<Setups>();
     let state = {
         let Ok(mut map) = setups.0.lock() else { return };
-        let e = map.entry(service).or_default();
+        let e = map.entry(slot.clone()).or_default();
         f(e);
         e.state.seq = setups.1.fetch_add(1, Ordering::Relaxed) + 1;
         e.state.clone()
     };
-    let _ = app.emit("setup", SetupMsg { service, state });
+    let _ = app.emit(
+        "setup",
+        SetupMsg {
+            service: slot.service,
+            account: slot.account.clone(),
+            state,
+        },
+    );
 }
 
 /// 새 일을 시작할 수 있으면 상태를 그 일로 바꾸고 true. 이미 다른 일이 돌고 있으면 false(같은 설치가 겹치지 않게).
-fn begin(setups: &Setups, service: ServiceId, phase: Phase) -> bool {
+fn begin(setups: &Setups, slot: &Slot, phase: Phase) -> bool {
     let Ok(mut map) = setups.0.lock() else {
         return false;
     };
-    let e = map.entry(service).or_default();
+    let e = map.entry(slot.clone()).or_default();
     if e.state.phase != Phase::Idle {
         return false;
     }
@@ -111,7 +133,7 @@ fn begin(setups: &Setups, service: ServiceId, phase: Phase) -> bool {
 /// 작업이 끝 갱신 없이 빠져나가면(패닉) 상태를 되돌려 다시 누를 수 있게 한다(2회차 리뷰).
 struct Guard {
     app: AppHandle,
-    service: ServiceId,
+    slot: Slot,
     job: &'static str,
     done: bool,
 }
@@ -120,7 +142,7 @@ impl Drop for Guard {
     fn drop(&mut self) {
         if !self.done {
             let job = self.job;
-            update(&self.app, self.service, |e| {
+            update(&self.app, &self.slot, |e| {
                 e.login = None;
                 e.cancel = None;
                 e.state = SetupState {
@@ -136,12 +158,17 @@ impl Drop for Guard {
 }
 
 #[tauri::command]
-pub fn setup_state(setups: State<'_, Setups>, service: ServiceId) -> SetupState {
+pub fn setup_state(
+    setups: State<'_, Setups>,
+    service: ServiceId,
+    account: Option<String>,
+) -> SetupState {
+    let slot = Slot::new(service, account);
     setups
         .0
         .lock()
         .ok()
-        .and_then(|m| m.get(&service).map(|e| e.state.clone()))
+        .and_then(|m| m.get(&slot).map(|e| e.state.clone()))
         .unwrap_or_default()
 }
 
@@ -152,11 +179,12 @@ pub fn install_service(
     setups: State<'_, Setups>,
     service: ServiceId,
 ) {
-    if !begin(&setups, service, Phase::Installing) {
+    let slot = Slot::new(service, None);
+    if !begin(&setups, &slot, Phase::Installing) {
         return; // 이미 도는 중이면 그 결과를 함께 기다린다
     }
     let cancel = Arc::new(AtomicBool::new(false));
-    update(&app, service, |e| {
+    update(&app, &slot, |e| {
         e.cancel = Some(cancel.clone());
         e.state.step = calcifer_core::tr!("준비하는 중이에요").into();
         e.state.cancellable = true;
@@ -165,20 +193,21 @@ pub fn install_service(
     tauri::async_runtime::spawn(async move {
         let mut guard = Guard {
             app: app.clone(),
-            service,
+            slot: slot.clone(),
             job: "install",
             done: false,
         };
         let a = app.clone();
+        let step_slot = slot.clone();
         let step = move |s: String| {
-            update(&a, service, |e| {
+            update(&a, &step_slot, |e| {
                 e.state.cancellable = !install::is_installing(&s);
                 e.state.step = s;
             })
         };
         let r = install::install(service, &base, cancel, step).await;
         guard.done = true;
-        update(&app, service, |e| {
+        update(&app, &slot, |e| {
             e.cancel = None;
             e.state = SetupState {
                 job: "install",
@@ -199,33 +228,60 @@ pub fn install_service(
 
 #[tauri::command]
 pub fn install_cancel(setups: State<'_, Setups>, service: ServiceId) {
-    if let Some(c) = setups
-        .0
-        .lock()
-        .ok()
-        .and_then(|m| m.get(&service).and_then(|e| e.cancel.clone()))
-    {
+    if let Some(c) = setups.0.lock().ok().and_then(|m| {
+        m.get(&Slot::new(service, None))
+            .and_then(|e| e.cancel.clone())
+    }) {
         c.store(true, Ordering::Relaxed);
     }
 }
 
+/// `account` 는 더한 계정 id(#252). 그 계정 폴더로 로그인한다
 #[tauri::command]
-pub fn login_start(app: AppHandle, setups: State<'_, Setups>, service: ServiceId) {
-    if !begin(&setups, service, Phase::Logging) {
+pub fn login_start(
+    app: AppHandle,
+    core: State<'_, Core>,
+    setups: State<'_, Setups>,
+    service: ServiceId,
+    account: Option<String>,
+) {
+    let slot = Slot::new(service, account);
+    let dir = match calcifer_core::accounts::resolve(&core.base, service, slot.account.as_deref()) {
+        Ok(d) => d,
+        Err(message) => {
+            // 자리 표에는 넣지 않고 알리기만 한다: 돌던 로그인 상태를 덮거나, 웹뷰가 준 아무 id 로 표가 커지지 않게
+            let _ = app.emit(
+                "setup",
+                SetupMsg {
+                    service: slot.service,
+                    account: slot.account.clone(),
+                    state: SetupState {
+                        job: "login",
+                        failed: true,
+                        message,
+                        seq: setups.1.fetch_add(1, Ordering::Relaxed) + 1,
+                        ..Default::default()
+                    },
+                },
+            );
+            return;
+        }
+    };
+    if !begin(&setups, &slot, Phase::Logging) {
         return; // 이미 도는 로그인이면 그 상태(주소·코드 칸)를 setup_state 로 이어 보인다
     }
     let (tx, rx) = mpsc::channel(4);
-    update(&app, service, |e| e.login = Some(tx));
+    update(&app, &slot, |e| e.login = Some(tx));
     tauri::async_runtime::spawn(async move {
         let mut guard = Guard {
             app: app.clone(),
-            service,
+            slot: slot.clone(),
             job: "login",
             done: false,
         };
         let a = app.clone();
-        install::login(service, rx, move |event| {
-            update(&a, service, |e| match event {
+        install::login(service, dir, rx, move |event| {
+            update(&a, &slot, |e| match event {
                 LoginEvent::Url { url } => e.state.url = Some(url),
                 LoginEvent::NeedCode { again } => {
                     e.state.need_code = true;
@@ -258,23 +314,39 @@ pub fn login_start(app: AppHandle, setups: State<'_, Setups>, service: ServiceId
     });
 }
 
-fn send(setups: &Setups, service: ServiceId, msg: LoginCtl) {
+/// 그 (서비스, 계정) 자리에서 로그인이 도는 중인지(계정 지우기 전에 본다, #252)
+pub fn busy(setups: &Setups, service: ServiceId, account: &str) -> bool {
+    let slot = Slot::new(service, Some(account.to_string()));
+    setups
+        .0
+        .lock()
+        .ok()
+        .and_then(|m| m.get(&slot).map(|e| e.state.phase != Phase::Idle))
+        .unwrap_or(false)
+}
+
+fn send(setups: &Setups, slot: &Slot, msg: LoginCtl) {
     let tx = setups
         .0
         .lock()
         .ok()
-        .and_then(|m| m.get(&service).and_then(|e| e.login.clone()));
+        .and_then(|m| m.get(slot).and_then(|e| e.login.clone()));
     if let Some(tx) = tx {
         let _ = tx.try_send(msg);
     }
 }
 
 #[tauri::command]
-pub fn login_code(setups: State<'_, Setups>, service: ServiceId, code: String) {
-    send(&setups, service, LoginCtl::Code(code)); // 코드 칸은 엔진이 실제로 넘긴 뒤(CodeSent) 닫힌다
+pub fn login_code(
+    setups: State<'_, Setups>,
+    service: ServiceId,
+    account: Option<String>,
+    code: String,
+) {
+    send(&setups, &Slot::new(service, account), LoginCtl::Code(code)); // 코드 칸은 엔진이 실제로 넘긴 뒤(CodeSent) 닫힌다
 }
 
 #[tauri::command]
-pub fn login_cancel(setups: State<'_, Setups>, service: ServiceId) {
-    send(&setups, service, LoginCtl::Cancel);
+pub fn login_cancel(setups: State<'_, Setups>, service: ServiceId, account: Option<String>) {
+    send(&setups, &Slot::new(service, account), LoginCtl::Cancel);
 }

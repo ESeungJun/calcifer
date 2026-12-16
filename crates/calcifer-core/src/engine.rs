@@ -224,13 +224,21 @@ pub const CLAUDE_MODELS: &[(&str, &str)] = &[
 /// Codex 가 내려받아 둔 모델 목록(~/.codex/models_cache.json). 없으면 빈 목록.
 /// Codex 설정 폴더(`CODEX_HOME`, 없으면 ~/.codex).
 pub fn codex_home(home: &Path) -> PathBuf {
+    codex_home_for(home, None)
+}
+
+/// 고른 계정의 Codex 설정 폴더(#252). 계정을 고르지 않았으면 기본 폴더
+pub fn codex_home_for(home: &Path, account: Option<&Path>) -> PathBuf {
+    if let Some(dir) = account {
+        return dir.to_path_buf();
+    }
     std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join(".codex"))
 }
 
-pub fn codex_models(home: &Path) -> Vec<String> {
-    let base = codex_home(home);
+pub fn codex_models(home: &Path, account: Option<&Path>) -> Vec<String> {
+    let base = codex_home_for(home, account);
     let Ok(text) = std::fs::read_to_string(base.join("models_cache.json")) else {
         return vec![];
     };
@@ -443,8 +451,13 @@ pub async fn run_python(
 }
 
 /// 서비스 명령을 표준 입출력을 연 채로 띄운다(로그인, 이슈 124).
-pub fn spawn_piped(exe: &Path, args: &[&str]) -> std::io::Result<tokio::process::Child> {
+pub fn spawn_piped(
+    exe: &Path,
+    args: &[&str],
+    account: Option<(ServiceId, &Path)>,
+) -> std::io::Result<tokio::process::Child> {
     let mut cmd = command(exe);
+    set_account(&mut cmd, account);
     cmd.args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -452,9 +465,19 @@ pub fn spawn_piped(exe: &Path, args: &[&str]) -> std::io::Result<tokio::process:
     cmd.spawn()
 }
 
+/// 고른 계정의 설정 폴더를 환경 변수로 넣는다(#252). 계정을 받지 않는 서비스면 넣지 않는다
+fn set_account(cmd: &mut tokio::process::Command, account: Option<(ServiceId, &Path)>) {
+    if let Some((id, dir)) = account
+        && let Some(name) = crate::accounts::env_name(id)
+    {
+        cmd.env(name, dir);
+    }
+}
+
 /// 설치와 로그인을 확인한다. 로그인 상태 명령은 로그인돼 있으면 0, 아니면 1 로 끝난다.
-/// `has_key` 는 Calcifer 에 그 서비스의 API 키를 넣었는지(Gemini CLI 는 상태 명령이 없어 설정 파일로 본다, #253)
-pub async fn readiness(id: ServiceId, has_key: bool) -> Readiness {
+/// `has_key` 는 Calcifer 에 그 서비스의 API 키를 넣었는지(Gemini CLI 는 상태 명령이 없어 설정 파일로 본다, #253).
+/// `account` 는 고른 계정의 설정 폴더(#252)
+pub async fn readiness(id: ServiceId, has_key: bool, account: Option<&Path>) -> Readiness {
     let s = service(id);
     let Some(exe) = executable(s.exe) else {
         return Readiness::Missing;
@@ -465,6 +488,7 @@ pub async fn readiness(id: ServiceId, has_key: bool) -> Readiness {
             .unwrap_or(Readiness::Unknown);
     }
     let mut cmd = command(&exe);
+    set_account(&mut cmd, account.map(|d| (id, d)));
     cmd.args(s.status_args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -851,6 +875,8 @@ pub struct StageRequest {
     pub commands: Vec<String>,
     /// 앱 데이터 폴더. Gemini CLI 정책 파일을 여기에 둔다(#253). 없으면 Gemini 단계는 돌지 않는다
     pub data: Option<PathBuf>,
+    /// 고른 계정의 설정 폴더(#252). None 이면 기본 계정. `link_env` 와 달리 명령 단계에서도 비우지 않는다
+    pub account: Option<PathBuf>,
 }
 
 /// 명령을 안전하게 돌릴 수 있는 컴퓨터인지(이슈 150). Claude Code 샌드박스는 macOS·Linux 에만 있어서 Windows 에서는 명령을 열지 않는다
@@ -1471,6 +1497,7 @@ pub fn claude_line(
 pub async fn probe_limits(
     id: ServiceId,
     folder: &Path,
+    account: Option<PathBuf>,
 ) -> Result<Vec<crate::usage::Window>, String> {
     // Gemini CLI 는 요금제 한도를 알려 주지 않는다(#253)
     if id == ServiceId::Gemini {
@@ -1495,6 +1522,7 @@ pub async fn probe_limits(
         web: false,
         commands: vec![],
         data: None,
+        account,
     };
     let r = run_stage(&req, &Stop::new(), &mut |_| {}).await?;
     if r.limits.is_empty() {
@@ -1626,6 +1654,8 @@ pub async fn run_stage(
     for (k, v) in &req.link_env {
         cmd.env(k, v);
     }
+    // 고른 계정(#252). 연결 환경 변수 뒤에 넣어 연결 설정이 계정 폴더를 덮지 못하게 한다
+    set_account(&mut cmd, req.account.as_deref().map(|d| (req.service, d)));
     // 명령을 연 Claude 단계는 꾸러미 캐시를 이 폴더 전용 캐시로 돌린다(#214). 샌드박스가 쓰기를 여는 곳과 같다
     if req.service == ServiceId::Claude
         && !commands_on(req).is_empty()
@@ -1821,6 +1851,7 @@ mod tests {
             web: false,
             commands: vec![],
             data: None,
+            account: None,
         }
     }
 

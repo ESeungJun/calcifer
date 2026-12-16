@@ -53,6 +53,7 @@ async fn claude_answers_a_question_end_to_end() {
         locked: false,
         trust: false,
         commands: vec![],
+        account: None,
         rewind: None,
     };
     calcifer.submit(ask, None, None).unwrap();
@@ -131,6 +132,7 @@ async fn claude_changes_files_after_confirm_and_reverts() {
         locked: false,
         trust: false,
         commands: vec![],
+        account: None,
         rewind: None,
     };
     calcifer.submit(ask, None, None).unwrap();

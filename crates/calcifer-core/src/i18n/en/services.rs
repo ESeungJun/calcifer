@@ -462,4 +462,42 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Gemini CLI 실행 준비 파일을 쓰지 못했어요. 다시 보내 주세요.",
         "Couldn't prepare Gemini CLI to run. Please send again.",
     ),
+    ("계정 이름을 적어 주세요.", "Please enter an account name."),
+    (
+        "계정 이름은 {n}자까지 적을 수 있어요.",
+        "Account names can be up to {n} characters.",
+    ),
+    (
+        "계정 목록을 저장하지 못했어요: {e}",
+        "Couldn't save the account list: {e}",
+    ),
+    (
+        "이 서비스는 아직 계정을 여러 개 두지 못해요.",
+        "This service can't have more than one account yet.",
+    ),
+    (
+        "계정은 서비스마다 {n}개까지 더할 수 있어요.",
+        "You can add up to {n} accounts per service.",
+    ),
+    ("그 계정을 찾지 못했어요.", "Couldn't find that account."),
+    (
+        "고른 계정을 찾지 못했어요. 입력창에서 계정을 다시 골라 주세요.",
+        "Couldn't find the chosen account. Please pick an account again in the message box.",
+    ),
+    (
+        "계정 폴더를 만들지 못했어요: {e}",
+        "Couldn't create the account folder: {e}",
+    ),
+    (
+        "계정 이름에 줄바꿈 같은 특수 문자는 넣을 수 없어요.",
+        "Account names can't contain special characters such as line breaks.",
+    ),
+    (
+        "이 계정으로 로그인하는 중이에요. 로그인을 끝내거나 취소한 뒤 지워 주세요.",
+        "This account is signing in. Finish or cancel the sign-in, then remove it.",
+    ),
+    (
+        "일하는 대화가 끝난 뒤 지워 주세요.",
+        "Remove it after the conversations that are working finish.",
+    ),
 ];

@@ -26,23 +26,30 @@
 
 <script lang="ts">
   // 왼쪽 아래 늘 보이는 사용량 줄. 서비스마다 아이콘과 5시간 사용 %를 보이고, 누르면 서비스별 요약·자세히를 펼친다.
-  import { hasLimits, svcKind, type ServiceId, type Window } from "../app";
+  import { hasLimits, limitKey, svcKind, type ServiceId, type Window } from "../app";
   import Icon from "./Icon.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
   import { ui } from "./store.svelte";
 
+  /** 사용량 한 줄: 서비스와 계정(기본 계정은 null, 이슈 252) */
+  type Entry = { id: ServiceId; account: string | null; name: string };
+
   let open = $state(false);
-  let detail = $state<ServiceId | null>(null);
+  let detail = $state<Entry | null>(null);
   let box = $state<HTMLDivElement>();
 
-  const key = svcKind;
   const kind = svcKind;
   /** 한도를 알려 주는 서비스만 보인다(Gemini CLI 는 빠짐, 이슈 253) */
   const shown = $derived(ui.services.filter((s) => hasLimits(s.id)));
-  const limitOf = (id: ServiceId) => ui.limits.find((l) => l.service === key(id));
-  /** 대표 값: 5시간 칸, 없으면 첫 칸 */
-  const main = (id: ServiceId): Window | undefined => {
-    const w = limitOf(id)?.windows ?? [];
+  /** 펼친 목록: 서비스마다 기본 계정과 더한 계정 */
+  const entries = $derived<Entry[]>(shown.flatMap((sv) => [
+    { id: sv.id, account: null, name: sv.name },
+    ...ui.accountsOf(sv.id).map((a) => ({ id: sv.id, account: a.id, name: t("{service} ({name})", { service: sv.name, name: a.name }) })),
+  ]));
+  const limitOf = (id: ServiceId, account: string | null) => ui.limits.find((l) => l.service === limitKey(id, account));
+  /** 대표 값: 5시간 칸, 없으면 첫 칸. 접힌 줄은 입력창에서 고른 계정의 값을 보인다 */
+  const main = (id: ServiceId, account: string | null = ui.accountOf(id)): Window | undefined => {
+    const w = limitOf(id, account)?.windows ?? [];
     // i18n-ok: 엔진이 보내는 사용량 칸 이름과 비교
     return w.find((x) => x.name === "5시간") ?? w[0];
   };
@@ -76,13 +83,13 @@
   {#if open}
     <div class="pop" role="dialog" aria-label={t("요금제 사용량")}>
       {#if detail}
-        {@const lim = limitOf(detail)}
-        {@const sv = ui.services.find((s) => s.id === detail)}
+        {@const d = detail}
+        {@const lim = limitOf(d.id, d.account)}
         <div class="head">
           <button class="ib" type="button" aria-label={t("뒤로")} onclick={() => (detail = null)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" /></svg></button>
-          <ServiceIcon kind={kind(detail)} size={20} /><b>{sv?.name}</b>
+          <ServiceIcon kind={kind(d.id)} size={20} /><b>{d.name}</b>
           <span class="when">{lim ? agoShort(lim.at, ui.now) : ""}</span>
-          <button class="ib" type="button" aria-label={t("새로 받기")} disabled={!!ui.refreshingUsage} onclick={() => ui.refreshUsage(detail!)}><Icon name="refresh" size={14} /></button>
+          <button class="ib" type="button" aria-label={t("새로 받기")} disabled={!!ui.refreshingUsage} onclick={() => ui.refreshUsage(d.id, false, d.account)}><Icon name="refresh" size={14} /></button>
         </div>
         <div class="list">
           {#each lim?.windows ?? [] as w (w.name)}
@@ -100,11 +107,11 @@
           <b>{t("사용량")}</b><span class="when">{t("요금제 한도")}</span>
         </div>
         <div class="list">
-          {#each shown as sv (sv.id)}
-            {@const w = main(sv.id)}
-            <button class="row" type="button" onclick={() => (detail = sv.id)}>
-              <ServiceIcon kind={kind(sv.id)} size={22} />
-              <span class="name">{sv.name}</span>
+          {#each entries as en (limitKey(en.id, en.account))}
+            {@const w = main(en.id, en.account)}
+            <button class="row" type="button" onclick={() => (detail = en)}>
+              <ServiceIcon kind={kind(en.id)} size={22} />
+              <span class="name">{en.name}</span>
               {#if w}
                 <span class="left">{leftShort(w.resets_at, ui.now)}</span>
                 <span class="mini"><i class={tone(w.used)} style="width:{Math.min(100, w.used)}%"></i></span>

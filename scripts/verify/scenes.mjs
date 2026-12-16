@@ -30,6 +30,19 @@ const GEMINI_SERVICES = [
   { id: "Gemini CLI", name: "Gemini CLI", login: "gemini", guide: "https://github.com/google-gemini/gemini-cli" },
 ];
 
+// 계정 여러 개 장면(이슈 252): 회사 계정은 로그인됨, 개인 계정(Codex)은 로그인 전
+const ACCOUNTS = [
+  { id: "aaaaaaaaaaaa", service: "Claude Code", name: "회사" },
+  { id: "bbbbbbbbbbbb", service: "Codex", name: "개인" },
+];
+const ACCOUNT_LIMITS = () => {
+  const at = Math.floor(Date.now() / 1000) - 300;
+  return [
+    { service: "claude", at, windows: [{ name: "5시간", used: 18, resets_at: in2h() }, { name: "주간", used: 35, resets_at: in2h() + 86400 * 3 }] },
+    { service: `claude@${ACCOUNTS[0].id}`, at, windows: [{ name: "5시간", used: 72, resets_at: in2h() }, { name: "주간", used: 51, resets_at: in2h() + 86400 * 2 }] },
+  ];
+};
+
 export const defaults = {
   app_info: { version: "2.0.0", data_dir: "/Users/me/Library/Application Support/Calcifer" },
   services: [
@@ -41,6 +54,7 @@ export const defaults = {
   efforts: ["자동", "보통", "깊게"],
   usage_get: { today: 0, week: 0, week_cost: 0, limits: [] },
   usage_refresh: [],
+  accounts_get: [],
   update_check: null,
   update_can_install: false,
   tree: [],
@@ -699,6 +713,40 @@ export const scenes = [
     conversations: { [ids[0]]: { ...conv0, messages: [], live: null, can_revert: false, draft: "" } },
     mocks: { readiness, services: GEMINI_SERVICES },
   })),
+
+  // 계정 여러 개(이슈 252): 설정 › 일반 계정 목록, 입력창 계정 칸, 설정 › 사용량 계정별
+  ...[["설정-일반-계정", "general"], ["설정-사용량-계정", "usage"]].map(([name, page]) => ({
+    name,
+    prefs: { theme: "light", tabs: ["settings"] },
+    mocks: {
+      accounts_get: ACCOUNTS,
+      readiness: { $by: "account", map: { [ACCOUNTS[1].id]: "logged_out" }, else: "ready" },
+      keys_get: [
+        { service: "Claude Code", supported: true, tail: null },
+        { service: "Codex", supported: false, tail: null },
+      ],
+      usage_get: { today: 0, week: 0, week_cost: 0, limits: ACCOUNT_LIMITS() },
+    },
+    act: async (page2) => {
+      await page2.waitForTimeout(300);
+      if (page === "general") {
+        await page2.evaluate(() => {
+          const h = [...document.querySelectorAll("h3")].find((e) => /^(계정|Accounts?)$/.test(e.textContent?.trim() ?? ""));
+          h?.scrollIntoView({ block: "start" });
+        });
+      } else {
+        await page2.getByRole("button", { name: /^(사용량|Usage)$/ }).first().click();
+        await page2.waitForTimeout(300);
+      }
+      await page2.waitForTimeout(200);
+    },
+  })),
+  {
+    name: "입력창-계정",
+    prefs: { theme: "light", tabs: [ids[0]], accounts: { "Claude Code": ACCOUNTS[0].id } },
+    conversations: { [ids[0]]: { ...conv0, messages: [], live: null, can_revert: false, draft: "" } },
+    mocks: { accounts_get: ACCOUNTS, usage_get: { today: 0, week: 0, week_cost: 0, limits: ACCOUNT_LIMITS() } },
+  },
 
   // 설정 › 화면(이슈 246): 테마·언어
   {

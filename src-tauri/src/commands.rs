@@ -398,6 +398,9 @@ pub struct SendInput {
     /// '요약하고 이어가기'(이슈 131): 글은 엔진의 요약 요청으로 바꾸고 읽기만 한다
     #[serde(default)]
     summary: bool,
+    /// 고른 계정 id(#252). 비어 있으면 기본 계정
+    #[serde(default)]
+    account: Option<String>,
 }
 
 impl SendInput {
@@ -437,6 +440,7 @@ impl SendInput {
             rewind_body: None,
             research: false,
             summary: false,
+            account: None,
         }
     }
 }
@@ -489,8 +493,18 @@ pub(crate) async fn send_with(
     // 켜고 끄는 설정(기본 켬): 스킬·에이전트, 질문 단계 웹 검색(#127)
     // 확인 방식(이슈 149): 기본은 꼼꼼히(계획을 확인받음)
     // 답 말투(이슈 133): 기본 '보통'
-    let (extensions, web, trust, tone) = {
+    // 고른 계정(#252): 요청에 없으면 화면 설정의 서비스별 고른 계정. 나눠 맡기기·예약도 같은 계정으로 간다
+    let (extensions, web, trust, tone, account) = {
         let p = core.prefs.lock().unwrap();
+        let service_name = serde_json::to_value(input.service).unwrap_or_default();
+        let picked = service_name.as_str().and_then(|n| {
+            p.data
+                .get("accounts")
+                .and_then(|a| a.get(n))
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        });
+        let account = input.account.clone().or(picked).filter(|a| !a.is_empty());
         let on = |k: &str| p.data.get(k).and_then(Value::as_bool).unwrap_or(true);
         let trust = p.data.get("confirm").and_then(Value::as_str) == Some("trust");
         let tone = engine::tone_guide(p.data.get("tone").and_then(Value::as_str).unwrap_or(""));
@@ -500,6 +514,7 @@ pub(crate) async fn send_with(
             policy.locked("web").unwrap_or(on("web") || research),
             trust,
             tone,
+            account,
         )
     };
     let kept = crate::extras::keep_files(core, &input.files)?;
@@ -526,6 +541,7 @@ pub(crate) async fn send_with(
         extensions,
         web,
         commands: vec![],
+        account,
         rewind: input.rewind.map(|index| calcifer_core::run::Rewind {
             index,
             body: input.rewind_body.clone(),
@@ -656,13 +672,22 @@ pub async fn revert_to(core: State<'_, Core>, id: String, msg: usize) -> Result<
     c.revert_to(&id, msg).await
 }
 
+/// `account` 는 더한 계정 id(#252). 없거나 지운 계정이면 기본 계정을 본다
 #[tauri::command]
-pub async fn readiness(app: tauri::AppHandle, service: ServiceId) -> Readiness {
+pub async fn readiness(
+    app: tauri::AppHandle,
+    service: ServiceId,
+    account: Option<String>,
+) -> Readiness {
     use tauri::Manager;
-    let has_key = calcifer_core::apikeys::Keys::open(&app.state::<Core>().base)
+    let base = app.state::<Core>().base.clone();
+    let has_key = calcifer_core::apikeys::Keys::open(&base)
         .get(service)
         .is_some();
-    engine::readiness(service, has_key).await
+    let dir = calcifer_core::accounts::resolve(&base, service, account.as_deref())
+        .ok()
+        .flatten();
+    engine::readiness(service, has_key, dir.as_deref()).await
 }
 
 #[derive(Serialize)]
@@ -673,8 +698,9 @@ pub struct Choice {
     hint: Option<&'static str>,
 }
 
+/// Codex 는 고른 계정 폴더의 모델 목록을 본다(#252)
 #[tauri::command]
-pub fn models(service: ServiceId) -> Vec<Choice> {
+pub fn models(core: State<Core>, service: ServiceId, account: Option<String>) -> Vec<Choice> {
     let mut out = vec![Choice {
         label: "기본 모델".into(), // i18n-ok: 화면이 비교하는 모델 이름
         value: None,
@@ -690,11 +716,18 @@ pub fn models(service: ServiceId) -> Vec<Choice> {
         })),
         ServiceId::Codex => {
             if let Some(home) = std::env::home_dir() {
-                out.extend(engine::codex_models(&home).into_iter().map(|m| Choice {
-                    label: m.clone(),
-                    value: Some(m),
-                    hint: None,
-                }));
+                let dir = calcifer_core::accounts::resolve(&core.base, service, account.as_deref())
+                    .ok()
+                    .flatten();
+                out.extend(
+                    engine::codex_models(&home, dir.as_deref())
+                        .into_iter()
+                        .map(|m| Choice {
+                            label: m.clone(),
+                            value: Some(m),
+                            hint: None,
+                        }),
+                );
             }
         }
         // 모델 이름이 자주 바뀌어 고정 목록을 두지 않는다(#253). 기본 모델은 Gemini CLI 가 고른다
@@ -753,6 +786,8 @@ const PREF_KEYS: &[&str] = &[
     "buddy",
     "quick_key",
     "browse_sites",
+    // 서비스마다 고른 계정(#252)
+    "accounts",
 ];
 
 /// 설정 한 칸의 값이 맞는 꼴인지
@@ -775,6 +810,16 @@ fn pref_ok(key: &str, value: &Value) -> bool {
                 && a.iter().all(|v| {
                     v.as_str()
                         .is_some_and(|s| calcifer_core::browse::origin(s).as_deref() == Ok(s))
+                })
+        }),
+        // 고른 계정(#252): {서비스 이름: 계정 id}. 서비스 이름은 아는 것만, id 는 Calcifer 가 만든 꼴만
+        "accounts" => value.as_object().is_some_and(|m| {
+            m.len() <= engine::SERVICES.len()
+                && m.iter().all(|(k, v)| {
+                    engine::SERVICES
+                        .iter()
+                        .any(|s| s.name == k && calcifer_core::accounts::env_name(s.id).is_some())
+                        && v.as_str().is_some_and(calcifer_core::accounts::valid_id)
                 })
         }),
         "close_mode" => value
@@ -1255,6 +1300,7 @@ mod tests {
             json!("짧게"),
             json!(["https://a.example.com"]),
             json!("en"),
+            json!({}),
         ];
         for k in PREF_KEYS {
             assert!(
@@ -1271,5 +1317,18 @@ mod tests {
         assert!(pref_ok("tone", &json!("쉽게")) && !pref_ok("tone", &json!("반말")));
         // 화면 언어(이슈 246): 고를 수 있는 것만
         assert!(pref_ok("lang", &json!("ko")) && !pref_ok("lang", &json!("fr")));
+        // 고른 계정(#252): 아는 서비스 이름과 Calcifer 가 만든 id 꼴만
+        assert!(pref_ok("accounts", &json!({"Claude Code": "0123456789ab"})));
+        assert!(!pref_ok("accounts", &json!({"Claude Code": "../x"})));
+        assert!(!pref_ok(
+            "accounts",
+            &json!({"없는 서비스": "0123456789ab"})
+        ));
+        assert!(!pref_ok("accounts", &json!({"Codex": 1})));
+        assert!(
+            !pref_ok("accounts", &json!({"Gemini CLI": "0123456789ab"})),
+            "계정을 받지 않는 서비스"
+        );
+        assert!(!pref_ok("accounts", &json!(["0123456789ab"])));
     }
 }

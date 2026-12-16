@@ -225,7 +225,14 @@ pub fn windows_in(service: ServiceId, line: &str) -> Vec<Window> {
 
 /// 한도에 걸렸을 때 풀리는 시각(유닉스 초). 오류 글에 `…|1797243000` 꼴 시각이 있으면 그것,
 /// 없으면 그 서비스의 마지막 한도 값 중 다 쓴 창(99.5% 이상)의 가장 늦은 초기화 시각. 모르면 빈칸.
-pub fn reset_time(base: &Path, service: ServiceId, error: &str, now: i64) -> Option<i64> {
+/// `account` 는 고른 계정 id(#252). 한도는 계정마다 따로 남는다
+pub fn reset_time(
+    base: &Path,
+    service: ServiceId,
+    account: Option<&str>,
+    error: &str,
+    now: i64,
+) -> Option<i64> {
     // 오류 글의 `|10자리` 중 앞으로 올 첫 시각. 8일보다 먼 값은 믿지 않는다(주간 한도보다 김, 코드 리뷰)
     let from_text = error.split('|').skip(1).find_map(|part| {
         let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
@@ -239,7 +246,7 @@ pub fn reset_time(base: &Path, service: ServiceId, error: &str, now: i64) -> Opt
     }
     limits(base)
         .into_iter()
-        .find(|l| l.service == key(service))?
+        .find(|l| l.service == crate::accounts::usage_key(key(service), account))?
         .windows
         .iter()
         .filter(|w| w.used >= 99.5)
@@ -248,8 +255,9 @@ pub fn reset_time(base: &Path, service: ServiceId, error: &str, now: i64) -> Opt
         .max()
 }
 
-/// 마지막 한도 값을 남긴다(limits.json).
-pub fn save_limits(base: &Path, service: ServiceId, windows: &[Window]) {
+/// 마지막 한도 값을 남긴다(limits.json). 더한 계정은 `claude@<id>` 처럼 따로 둔다(#252)
+pub fn save_limits(base: &Path, service: ServiceId, account: Option<&str>, windows: &[Window]) {
+    let name = crate::accounts::usage_key(key(service), account);
     let _g = WRITE.lock().unwrap();
     let path = base.join("limits.json");
     let mut all: Map<String, Value> = std::fs::read_to_string(&path)
@@ -258,15 +266,29 @@ pub fn save_limits(base: &Path, service: ServiceId, windows: &[Window]) {
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
     let item = Limits {
-        service: key(service).into(),
+        service: name.clone(),
         at: chrono::Utc::now().timestamp(),
         windows: windows.to_vec(),
     };
-    all.insert(
-        key(service).into(),
-        serde_json::to_value(item).unwrap_or_default(),
-    );
+    all.insert(name, serde_json::to_value(item).unwrap_or_default());
     let _ = crate::store::write_atomic(&path, &Value::Object(all).to_string(), false);
+}
+
+/// 지운 계정의 한도 값을 뺀다(#252). 서비스 이름 그대로인 기본 계정 값은 건드리지 않는다
+pub fn forget_limits(base: &Path, service: ServiceId, account: &str) {
+    let name = crate::accounts::usage_key(key(service), Some(account));
+    let _g = WRITE.lock().unwrap();
+    let path = base.join("limits.json");
+    let Some(mut all) = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| v.as_object().cloned())
+    else {
+        return;
+    };
+    if all.remove(&name).is_some() {
+        let _ = crate::store::write_atomic(&path, &Value::Object(all).to_string(), false);
+    }
 }
 
 /// 서비스별 마지막 한도 값.
@@ -299,6 +321,7 @@ mod tests {
             reset_time(
                 &base,
                 ServiceId::Claude,
+                None,
                 "Claude AI usage limit reached|1797243000",
                 now
             ),
@@ -309,24 +332,26 @@ mod tests {
             reset_time(
                 &base,
                 ServiceId::Claude,
+                None,
                 "limit|1700000000 then|1797243000",
                 now
             ),
             Some(1797243000)
         );
         assert_eq!(
-            reset_time(&base, ServiceId::Claude, "limit|9999999999", now),
+            reset_time(&base, ServiceId::Claude, None, "limit|9999999999", now),
             None
         );
         // 기록이 없으면 모름
         assert_eq!(
-            reset_time(&base, ServiceId::Claude, "rate limit", now),
+            reset_time(&base, ServiceId::Claude, None, "rate limit", now),
             None
         );
         // 다 쓴 창의 초기화 시각(지난 시각은 빼고 가장 늦은 것)
         save_limits(
             &base,
             ServiceId::Claude,
+            None,
             &[
                 Window {
                     name: "5시간".into(),
@@ -346,11 +371,14 @@ mod tests {
             ],
         );
         assert_eq!(
-            reset_time(&base, ServiceId::Claude, "rate limit", now),
+            reset_time(&base, ServiceId::Claude, None, "rate limit", now),
             Some(now + 600)
         );
         // 다른 서비스 기록은 보지 않는다
-        assert_eq!(reset_time(&base, ServiceId::Codex, "rate limit", now), None);
+        assert_eq!(
+            reset_time(&base, ServiceId::Codex, None, "rate limit", now),
+            None
+        );
         std::fs::remove_dir_all(&base).ok();
     }
 
@@ -379,6 +407,49 @@ mod tests {
     }
 
     #[test]
+    fn limits_are_kept_per_account() {
+        let dir = std::env::temp_dir().join(format!("calcifer-limits-acc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let w = |used: f64| {
+            vec![Window {
+                name: "five_hour".into(),
+                used,
+                resets_at: Some(4_000_000_000),
+            }]
+        };
+        save_limits(&dir, ServiceId::Claude, None, &w(10.0));
+        save_limits(&dir, ServiceId::Claude, Some("0123456789ab"), &w(100.0));
+        let all = limits(&dir);
+        assert_eq!(all.len(), 2);
+        assert!(
+            all.iter()
+                .any(|l| l.service == "claude" && l.windows[0].used == 10.0)
+        );
+        assert!(all.iter().any(|l| l.service == "claude@0123456789ab"));
+        // 다 쓴 것은 그 계정만
+        assert_eq!(
+            reset_time(&dir, ServiceId::Claude, None, "rate limit", 0),
+            None
+        );
+        assert_eq!(
+            reset_time(
+                &dir,
+                ServiceId::Claude,
+                Some("0123456789ab"),
+                "rate limit",
+                0
+            ),
+            Some(4_000_000_000)
+        );
+        // 지운 계정의 값만 빠진다
+        forget_limits(&dir, ServiceId::Claude, "0123456789ab");
+        let all = limits(&dir);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].service, "claude");
+    }
+
+    #[test]
     fn keeps_last_limits_per_service() {
         let dir = std::env::temp_dir().join(format!("calcifer-limits-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -388,16 +459,17 @@ mod tests {
             used: 10.0,
             resets_at: None,
         }];
-        save_limits(&dir, ServiceId::Claude, &w);
+        save_limits(&dir, ServiceId::Claude, None, &w);
         save_limits(
             &dir,
             ServiceId::Claude,
+            None,
             &[Window {
                 used: 20.0,
                 ..w[0].clone()
             }],
         );
-        save_limits(&dir, ServiceId::Codex, &w);
+        save_limits(&dir, ServiceId::Codex, None, &w);
         let all = limits(&dir);
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].service, "claude");
@@ -443,7 +515,7 @@ mod tests {
             resets_at: None,
         };
         std::fs::write(dir.join("limits.json"), "{깨짐").unwrap();
-        save_limits(&dir, ServiceId::Claude, &[w]);
+        save_limits(&dir, ServiceId::Claude, None, &[w]);
         assert_eq!(limits(&dir)[0].windows[0].used, 1.0);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -457,7 +529,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("calcifer-limits-leak-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        save_limits(&dir, ServiceId::Claude, &w);
+        save_limits(&dir, ServiceId::Claude, None, &w);
         let saved = std::fs::read_to_string(dir.join("limits.json")).unwrap();
         for bad in ["secret", "sk-ant", "a@b.c", "accountUuid", "token"] {
             assert!(!saved.contains(bad), "{bad} 가 남았어요: {saved}");

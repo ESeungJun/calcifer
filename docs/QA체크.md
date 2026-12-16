@@ -55,6 +55,7 @@
 | QA-213 | 회귀 | 엔진 글이 고른 언어로 나오고 한국어는 그대로 | `cargo test --workspace`(한국어 단언 그대로), `gitview::sync` 시험의 영어 오류, `view` 시험의 영어 변경 요약 읽기, `check-i18n-rust.sh` | 영어면 엔진 오류·안내가 영어, 한국어 출력은 한 글자도 안 바뀜, 영어로 저장한 변경 요약도 파일 목록으로 보임 | P2 | ✅ | 이슈 246 2단계: 엔진 시험 350·23·18·3 통과, 화면 시험 138 통과, 검사기 690문장 통과 |
 | QA-214 | 핵심 흐름·보안 | Gemini CLI 로 보내고 답 받기, 질문 단계는 읽기만, 위험한 폴더 설정이면 띄우지 않음 | `cargo test -p calcifer-core gemini`(단위 6), `cargo test --test fake_cli gemini`(가짜 Gemini 끝까지 3), `pnpm test`(안내 띠·사용량 줄 2) | 답을 받음, 질문 단계는 default 승인·쓰기·명령 거절 정책, 승인 뒤에만 auto_edit 로 바뀜, 위험한 `.gemini/settings.json` 이면 실행 안 함 | P1 | ✅ | 단위 6·끝까지 3·화면 2 통과. 실제 Gemini CLI 는 실계정이 필요해 SC-57(릴리스 QA) |
 | QA-215 | 보안 | Gemini CLI 를 올린 뒤에도 Calcifer 정책이 이기고 폴더 설정을 같은 방식으로 읽는지 | Gemini CLI 새 버전 소스에서 `findEnvFile`·`loadEnvironment`·작업 공간 정책(`disableWorkspacePolicies`)·기본 정책(`plan.toml`·`read-only.toml`) 확인, `cargo test -p calcifer-core gemini` | `.env` 찾는 순서·dotenv 해석이 같음, 작업 공간 정책이 꺼져 있거나 Calcifer 999 보다 낮음, 새 읽기 도구 이름이 허용 목록에 필요한지 | P1 | ✅ | 0.74.0 소스로 확인(보안 리뷰), 단위 7·끝까지 3 통과. 새 버전마다 다시 |
+| QA-216 | 핵심 흐름·보안 | 더한 계정의 설정 폴더로 실행·로그인 확인·사용량, 고르지 않으면 기본 계정, 지운 계정이면 멈춤 | `cargo test -p calcifer-core accounts`(단위 5), `cargo test --test fake_cli account`(가짜 CLI 1), `cargo test -p calcifer-app pref`, `pnpm test`(이슈 252 화면 3) | 고른 계정이면 `CLAUDE_CONFIG_DIR`·`CODEX_HOME` 이 계정 폴더, 기본 계정은 넣지 않음, 지운 계정은 실행 안 함, 계정 폴더 0700, 조작한 목록·설정 값은 거절 | P1 | ✅ | 단위 5·가짜 CLI 1·설정 1·화면 3 통과. 실제 계정 두 개는 SC-58(실계정) |
 
 ## 결과 (2026-12-16)
 

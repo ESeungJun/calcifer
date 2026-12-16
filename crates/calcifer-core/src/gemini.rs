@@ -559,6 +559,7 @@ mod tests {
             web,
             commands: vec!["npm test".into()],
             data: None,
+            account: None,
         }
     }
 

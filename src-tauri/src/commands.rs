@@ -332,11 +332,13 @@ pub async fn send(
     }
     // 켜고 끄는 설정(기본 켬): 스킬·에이전트, 질문 단계 웹 검색(#127)
     // 확인 방식(이슈 149): 기본은 꼼꼼히(계획을 확인받음)
-    let (extensions, web, trust) = {
+    // 답 말투(이슈 133): 기본 '보통'
+    let (extensions, web, trust, tone) = {
         let p = core.prefs.lock().unwrap();
         let on = |k: &str| p.data.get(k).and_then(Value::as_bool).unwrap_or(true);
         let trust = p.data.get("confirm").and_then(Value::as_str) == Some("trust");
-        (on("extensions"), on("web"), trust)
+        let tone = engine::tone_guide(p.data.get("tone").and_then(Value::as_str).unwrap_or(""));
+        (on("extensions"), on("web"), trust, tone)
     };
     let kept = crate::extras::keep_files(&core, &input.files)?;
     let ask = Ask {
@@ -366,7 +368,10 @@ pub async fn send(
             body: input.rewind_body.clone(),
         }),
     };
-    let (ask, remember, after) = crate::extras::prepare(&core, &memory, ask);
+    let (mut ask, remember, after) = crate::extras::prepare(&core, &memory, ask);
+    if !tone.is_empty() {
+        ask.taste = format!("{}\n{tone}", ask.taste);
+    }
     core.send_or_queue(ask, remember, after)
 }
 
@@ -478,6 +483,8 @@ pub async fn readiness(service: ServiceId) -> Readiness {
 pub struct Choice {
     label: String,
     value: Option<String>,
+    /// 고르기 전에 보여 주는 쉬운 설명(이슈 133)
+    hint: Option<&'static str>,
 }
 
 #[tauri::command]
@@ -485,17 +492,20 @@ pub fn models(service: ServiceId) -> Vec<Choice> {
     let mut out = vec![Choice {
         label: "기본 모델".into(),
         value: None,
+        hint: Some("서비스가 정한 모델을 써요. 잘 모르겠으면 이대로 두세요."),
     }];
     match service {
         ServiceId::Claude => out.extend(engine::CLAUDE_MODELS.iter().map(|(l, v)| Choice {
             label: (*l).into(),
             value: Some((*v).into()),
+            hint: engine::model_hint(v),
         })),
         ServiceId::Codex => {
             if let Some(home) = std::env::home_dir() {
                 out.extend(engine::codex_models(&home).into_iter().map(|m| Choice {
                     label: m.clone(),
                     value: Some(m),
+                    hint: None,
                 }));
             }
         }
@@ -546,6 +556,7 @@ const PREF_KEYS: &[&str] = &[
     "notify_done",
     "notify_ask",
     "notify_name",
+    "tone",
 ];
 
 /// 설정 한 칸의 값이 맞는 꼴인지
@@ -566,6 +577,9 @@ fn pref_ok(key: &str, value: &Value) -> bool {
         "confirm" => value
             .as_str()
             .is_some_and(|v| matches!(v, "careful" | "trust")),
+        "tone" => value
+            .as_str()
+            .is_some_and(|v| engine::TONES.iter().any(|(n, _)| *n == v)),
         _ => false,
     }
 }
@@ -964,6 +978,7 @@ mod tests {
             json!("auto"),
             json!(["a"]),
             json!(null),
+            json!("짧게"),
         ];
         for k in PREF_KEYS {
             assert!(
@@ -973,5 +988,6 @@ mod tests {
         }
         assert!(PREF_KEYS.contains(&"confirm") && PREF_KEYS.contains(&"usage_auto"));
         assert!(!pref_ok("confirm", &json!("yolo")));
+        assert!(pref_ok("tone", &json!("쉽게")) && !pref_ok("tone", &json!("반말")));
     }
 }

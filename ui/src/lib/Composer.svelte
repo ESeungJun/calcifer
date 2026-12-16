@@ -34,6 +34,26 @@
   const service = $derived<ServiceId>(ui.prefs.service ?? "Claude Code");
   const model = $derived(ui.prefs.model ?? null);
   const effort = $derived(ui.prefs.effort ?? "자동");
+  const tone = $derived(ui.prefs.tone ?? "보통");
+
+  // 고르기 전에 무엇이 되는지 보여 준다(이슈 133). 고르는 칸에 들어가 있는 동안 아래 한 줄로 보인다
+  const EFFORT_HINT: Record<string, string> = {
+    자동: "AI 가 일에 맞춰 생각할 시간을 정해요.",
+    빠르게: "짧게 생각하고 바로 답해요. 쉬운 일에 좋아요.",
+    균형: "알맞게 생각하고 답해요.",
+    깊게: "오래 생각하고 답해요. 어려운 일에 좋지만 느리고 사용량이 많이 들어요.",
+  };
+  const TONE_HINT: Record<string, string> = {
+    보통: "AI 가 평소처럼 답해요.",
+    짧게: "핵심만 서너 줄로 짧게 답해요.",
+    쉽게: "처음 배우는 사람에게 말하듯 쉬운 말로 풀어서 답해요.",
+  };
+  const TONES = Object.keys(TONE_HINT);
+  let hinting = $state<"model" | "effort" | "tone" | null>(null);
+  const modelHint = $derived(models.find((m) => m.value === model)?.hint ?? "");
+  const hint = $derived(
+    hinting === "model" ? modelHint : hinting === "effort" ? (EFFORT_HINT[effort] ?? "") : hinting === "tone" ? (TONE_HINT[tone] ?? "") : "",
+  );
   const info = $derived(ui.services.find((s) => s.id === service));
 
   // 대화를 바꾸면 그 대화의 초안·첨부를 불러온다(F10)
@@ -57,7 +77,7 @@
 
   $effect(() => {
     const s = service;
-    api.models(s).then((m) => (models = m)).catch(() => {});
+    api.models(s).then((m) => { if (Array.isArray(m) && m.length) models = m; }).catch(() => {});
     ready = null;
     api.readiness(s).then((r) => (ready = r)).catch(() => (ready = "unknown"));
   });
@@ -263,11 +283,20 @@
     <select aria-label="AI 서비스" value={service} onchange={(e) => { ui.setPref("service", e.currentTarget.value as ServiceId); ui.setPref("model", null); }}>
       {#each ui.services as s}<option value={s.id}>{s.name}</option>{/each}
     </select>
-    <select aria-label="모델" value={model ?? ""} onchange={(e) => ui.setPref("model", e.currentTarget.value || null)}>
-      {#each models as m}<option value={m.value ?? ""}>{m.label}</option>{/each}
+    <select aria-label="모델" aria-describedby={hinting === "model" && hint ? "choice-hint" : undefined} title={modelHint || undefined}
+      value={model ?? ""} onfocus={() => (hinting = "model")} onblur={() => (hinting = null)}
+      onchange={(e) => ui.setPref("model", e.currentTarget.value || null)}>
+      {#each models as m}<option value={m.value ?? ""} title={m.hint ?? undefined}>{m.label}</option>{/each}
     </select>
-    <select aria-label="생각할 시간" value={effort} onchange={(e) => ui.setPref("effort", e.currentTarget.value)}>
-      {#each ui.efforts as f}<option value={f}>{f}</option>{/each}
+    <select aria-label="생각할 시간" aria-describedby={hinting === "effort" && hint ? "choice-hint" : undefined} title={EFFORT_HINT[effort]}
+      value={effort} onfocus={() => (hinting = "effort")} onblur={() => (hinting = null)}
+      onchange={(e) => ui.setPref("effort", e.currentTarget.value)}>
+      {#each ui.efforts as f}<option value={f} title={EFFORT_HINT[f]}>생각: {f}</option>{/each}
+    </select>
+    <select aria-label="답 말투" aria-describedby={hinting === "tone" && hint ? "choice-hint" : undefined} title={TONE_HINT[tone]}
+      value={tone} onfocus={() => (hinting = "tone")} onblur={() => (hinting = null)}
+      onchange={(e) => ui.setPref("tone", e.currentTarget.value)}>
+      {#each TONES as t}<option value={t} title={TONE_HINT[t]}>말투: {t}</option>{/each}
     </select>
     <button class="mic" type="button" title="말로 입력하기(맥 받아쓰기). 말한 글이 입력창에 들어가요." aria-label="말로 입력하기"
       onmousedown={(e) => e.preventDefault()} onclick={dictate}><Icon name="mic" size={17} /></button>
@@ -281,6 +310,7 @@
     {/if}
   </div>
 </div>
+{#if hint}<p class="hint" id="choice-hint">{hint}</p>{/if}
 <div class="foot">보낸 내용과 첨부 파일은 고른 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.</div>
 
 <style>
@@ -337,6 +367,7 @@
     border: 1px solid transparent; background: transparent; cursor: pointer; max-width: 160px;
   }
   select:hover { background: var(--surface-hover); }
+  .hint { margin: 6px 28px 0; font-size: var(--fs-small); color: var(--text-2); word-break: keep-all; text-wrap: pretty; }
   .send {
     margin-left: auto; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--primary);
     color: var(--text-on-primary); display: grid; place-items: center; font-weight: 700; cursor: pointer;

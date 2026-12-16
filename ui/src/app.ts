@@ -101,7 +101,8 @@ export type Conversation = {
 };
 /** 맡겨 둔 요청(Rust run::QueueView). held 면 앞 일이 실패·중지돼 저절로 보내지 않는다 */
 export type QueueView = { items: { text: string; files: number }[]; held: boolean };
-export type Choice = { label: string; value: string | null };
+/** 모델 고르기 칸. hint 는 고르기 전에 보여 주는 쉬운 설명(이슈 133) */
+export type Choice = { label: string; value: string | null; hint?: string | null };
 export type ServiceInfo = { id: ServiceId; name: string; login: string; guide: string };
 /** 서비스 하나의 설치·로그인 진행(이슈 124). 엔진이 서비스마다 하나만 두고 "setup" 이벤트로 알린다 */
 export type SetupState = {
@@ -164,6 +165,8 @@ export type Prefs = {
   service?: ServiceId;
   model?: string | null;
   effort?: string;
+  /** 답 말투(이슈 133): 보통(기본) · 짧게 · 쉽게 */
+  tone?: string;
   tabs?: string[];
   extensions?: boolean;
   /** 질문 단계 웹 검색(#127), 기본 켬 */

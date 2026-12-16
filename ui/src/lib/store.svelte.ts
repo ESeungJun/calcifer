@@ -285,6 +285,20 @@ class Ui {
     }
   }
 
+  /** 여기서 새 대화로(secret=false)·곁가지로 묻기(secret=true, 이슈 130): 이어받은 새 대화를 탭으로 연다 */
+  async fork(id: string, upto: number, secret: boolean) {
+    try {
+      const next = await api.fork(id, upto, secret);
+      await this.refresh();
+      this.open(next);
+      this.say(secret ? "곁가지 대화를 열었어요. 원래 대화에는 남지 않고, 탭을 닫으면 사라져요." : "여기까지 이어받은 새 대화를 열었어요.");
+      return next;
+    } catch (e) {
+      this.say(errText(e), true);
+      return null;
+    }
+  }
+
   async newChat() {
     this.openStart();
   }

@@ -193,9 +193,14 @@ export type Limits = { service: string; at: number; windows: Window[] };
 export type UsageView = { today: number; week: number; week_cost: number; limits: Limits[] };
 export type Tool = { name: string; description: string; read_only: boolean };
 export type Slot = { place: string; key: string; label: string; path: boolean };
+/** 도구 쓰기 방식(이슈 146): 그냥 쓰기 · 확인한 뒤에만 · 막기 */
+export type ToolMode = "auto" | "ask" | "block";
 export type LinkView = {
   name: string; kind: string; summary: string; enabled: boolean; source: string; transport: string;
-  tools: Tool[]; read_tools: string[]; missing: Slot[]; values: string[]; unusual: boolean; needs_ok: boolean; program: string;
+  tools: Tool[]; read_tools: string[];
+  /** 도구마다 쓰기 방식(이슈 146) */
+  modes?: Record<string, ToolMode>;
+  missing: Slot[]; values: string[]; unusual: boolean; needs_ok: boolean; program: string;
 };
 export type Outcome = { ok: boolean; tools: Tool[]; problem: string; detail: string };
 export type ExtItem = {
@@ -349,6 +354,7 @@ export const api = {
   linkImport: () => invoke<string[]>("link_import"),
   linkRemove: (name: string) => invoke<void>("link_remove", { name }),
   linkEnable: (name: string, on: boolean) => invoke<void>("link_enable", { name, on }),
+  linkMode: (name: string, tool: string, mode: ToolMode) => invoke<void>("link_mode", { name, tool, mode }),
   linkFill: (name: string, place: string, key: string, value: string) =>
     invoke<void>("link_fill", { name, place, key, value }),
   linkProbe: (name: string, sure = false) => invoke<Outcome>("link_probe", { name, sure }),

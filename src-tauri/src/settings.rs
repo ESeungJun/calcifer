@@ -254,6 +254,21 @@ pub fn link_remove(core: State<Core>, name: String) -> Result<(), String> {
     }
 }
 
+/// 도구 하나의 쓰는 방식을 정한다(이슈 146): auto 그냥 쓰기 · ask 확인한 뒤에만 · block 막기.
+#[tauri::command]
+pub fn link_mode(
+    core: State<Core>,
+    name: String,
+    tool: String,
+    mode: String,
+) -> Result<(), String> {
+    if links_book(&core).set_mode(&name, &tool, &mode) {
+        Ok(())
+    } else {
+        Err("도구 쓰는 방식을 저장하지 못했어요.".into())
+    }
+}
+
 #[tauri::command]
 pub fn link_enable(core: State<Core>, name: String, on: bool) -> Result<(), String> {
     let mut book = links_book(&core);

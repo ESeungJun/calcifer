@@ -140,6 +140,8 @@ pub struct Conversation {
     queued: calcifer_core::run::QueueView,
     /// 기록을 남기지 않는 대화(이슈 136)
     secret: bool,
+    /// 대화 길이 단계 0·1·2(이슈 131, `run::context_level`)
+    length: u8,
 }
 
 #[tauri::command]
@@ -181,6 +183,7 @@ pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
         marks: s.marks(),
         queued: core.queued(id),
         secret: s.secret(),
+        length: calcifer_core::run::context_level(&s.messages),
     })
 }
 
@@ -351,6 +354,9 @@ pub struct SendInput {
     /// 자세히 조사하기(이슈 128): 읽기만·웹 검색·깊게로 보내고 보고서 꼴로 받는다
     #[serde(default)]
     research: bool,
+    /// '요약하고 이어가기'(이슈 131): 글은 엔진의 요약 요청으로 바꾸고 읽기만 한다
+    #[serde(default)]
+    summary: bool,
 }
 
 /// 첨부 보관(오피스 파일의 글 사본 만들기 포함)이 시간이 걸릴 수 있어 화면 스레드 밖에서 돈다(async, 이슈 139)
@@ -360,7 +366,11 @@ pub async fn send(
     memory: State<'_, crate::extras::Memory>,
     input: SendInput,
 ) -> Result<calcifer_core::run::Sent, String> {
-    let text = input.text.trim().to_string();
+    let text = if input.summary {
+        calcifer_core::run::SUMMARY_ASK.to_string()
+    } else {
+        input.text.trim().to_string()
+    };
     if text.is_empty() {
         return Err("보낼 글을 적어 주세요.".into());
     }
@@ -398,7 +408,7 @@ pub async fn send(
         dirs: kept.dirs,
         files_note: kept.note,
         guide: input.guide,
-        readonly: input.readonly || research,
+        readonly: input.readonly || research || input.summary,
         taste: String::new(),
         folder_note: String::new(),
         locked: false,

@@ -274,6 +274,7 @@ pub fn run() {
             teampack::pack_apply,
             settings::keys_get,
             settings::key_set,
+            settings::link_mode,
             settings::link_import,
             settings::link_remove,
             settings::link_enable,

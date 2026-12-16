@@ -12,7 +12,7 @@
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -139,6 +139,9 @@ pub struct Connection {
     pub headers: Pairs,
     pub enabled: bool,
     pub tools: Vec<Tool>,
+    /// 도구마다 정한 쓰기 방식(이슈 146): "auto" 그냥 쓰기 · "ask" 확인한 뒤에만 · "block" 막기.
+    /// 정하지 않은 도구는 읽기 도구면 그냥 쓰기, 아니면 확인한 뒤에만.
+    pub policy: BTreeMap<String, String>,
     pub source: String,
     /// `"sse"` 면 옛 방식 주소 연결(Claude Code 만).
     pub transport: String,
@@ -159,6 +162,7 @@ impl Default for Connection {
             headers: vec![],
             enabled: true,
             tools: vec![],
+            policy: BTreeMap::new(),
             source: "붙여넣기".into(),
             transport: String::new(),
             secret: vec![],
@@ -190,6 +194,8 @@ pub struct LinkView {
     pub transport: String,
     pub tools: Vec<Tool>,
     pub read_tools: Vec<String>,
+    /// 도구마다 지금 쓰기 방식(정하지 않은 것도 채워서)
+    pub modes: BTreeMap<String, String>,
     pub missing: Vec<Slot>,
     /// 함께 넘기는 값 `이름=값`. 열쇠로 보이는 값은 `••••` 로 가린다.
     pub values: Vec<String>,
@@ -385,13 +391,38 @@ impl Connection {
         true
     }
 
-    /// 질문 단계에 쓸 수 있는 읽기 도구 이름들.
+    /// 도구 하나의 쓰기 방식(이슈 146). 정하지 않았으면 읽기 도구는 "auto", 나머지는 "ask".
+    pub fn mode(&self, tool: &Tool) -> &'static str {
+        match self.policy.get(&tool.name).map(String::as_str) {
+            Some("auto") => "auto",
+            Some("ask") => "ask",
+            Some("block") => "block",
+            _ if tool.read_only => "auto",
+            _ => "ask",
+        }
+    }
+
+    /// 질문 단계(확인 없이)에 쓸 수 있는 도구 이름들: '그냥 쓰기'인 것.
     pub fn read_tools(&self) -> Vec<String> {
         self.tools
             .iter()
-            .filter(|t| t.read_only && tool_name_ok(&t.name))
+            .filter(|t| self.mode(t) == "auto" && tool_name_ok(&t.name))
             .map(|t| t.name.clone())
             .collect()
+    }
+
+    /// 확인한 뒤 단계에 쓸 도구. 막은 도구가 없으면 None(연결의 모든 도구), 있으면 막지 않은 것만.
+    pub fn write_tools(&self) -> Option<Vec<String>> {
+        if !self.tools.iter().any(|t| self.mode(t) == "block") {
+            return None;
+        }
+        Some(
+            self.tools
+                .iter()
+                .filter(|t| self.mode(t) != "block" && tool_name_ok(&t.name))
+                .map(|t| t.name.clone())
+                .collect(),
+        )
     }
 
     /// 받지 않는 환경 변수 이름들(설정이 프로그램 실행 방식을 바꾸려 할 때, 이름 꼴이 이상할 때).
@@ -475,6 +506,11 @@ impl Connection {
             transport: self.transport.clone(),
             tools: self.tools.clone(),
             read_tools: self.read_tools(),
+            modes: self
+                .tools
+                .iter()
+                .map(|t| (t.name.clone(), self.mode(t).to_string()))
+                .collect(),
             missing,
             values: self.shown_values(),
             unusual: self.unusual(),
@@ -501,6 +537,9 @@ impl Connection {
         // 1.x 파일과 같은 모양을 지키려고 승인했을 때만 적는다
         if self.approved {
             v["approved"] = Value::Bool(true);
+        }
+        if !self.policy.is_empty() {
+            v["policy"] = json!(self.policy);
         }
         v
     }
@@ -1077,6 +1116,20 @@ impl Book {
             headers: table("headers"),
             enabled: item.get("enabled").and_then(Value::as_bool).unwrap_or(true),
             tools,
+            policy: item
+                .get("policy")
+                .and_then(Value::as_object)
+                .map(|m| {
+                    m.iter()
+                        .filter_map(|(k, v)| {
+                            let v = v.as_str()?;
+                            ["auto", "ask", "block"]
+                                .contains(&v)
+                                .then(|| (k.clone(), v.to_string()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
             source: text("source").unwrap_or(base.source),
             transport: text("transport").unwrap_or_default(),
             secret: texts("secret"),
@@ -1105,6 +1158,21 @@ impl Book {
     /// 지운다. 저장하지 못하면 거짓.
     pub fn remove(&mut self, name: &str) -> bool {
         self.items.retain(|c| c.name != name);
+        self.save()
+    }
+
+    /// 도구 하나의 쓰기 방식을 정한다(이슈 146). 그런 연결·도구가 없거나 모르는 방식이면 거짓.
+    pub fn set_mode(&mut self, name: &str, tool: &str, mode: &str) -> bool {
+        if !["auto", "ask", "block"].contains(&mode) {
+            return false;
+        }
+        let Some(conn) = self.items.iter_mut().find(|c| c.name == name) else {
+            return false;
+        };
+        if !conn.tools.iter().any(|t| t.name == tool) {
+            return false;
+        }
+        conn.policy.insert(tool.to_string(), mode.to_string());
         self.save()
     }
 
@@ -1177,7 +1245,11 @@ pub fn usable(links: &[Connection], write: bool) -> Vec<&Connection> {
                 && c.missing().is_empty()
                 && c.risky().is_empty()
                 && tool_name_ok(&c.name)
-                && (write || !c.read_tools().is_empty())
+                && (if write {
+                    c.write_tools().is_none_or(|t| !t.is_empty())
+                } else {
+                    !c.read_tools().is_empty()
+                })
         })
         .collect()
 }
@@ -1224,7 +1296,10 @@ pub fn for_claude(links: &[Connection], write: bool) -> (Vec<String>, Vec<(Strin
         };
         servers.insert(c.name.clone(), server);
         if write {
-            allowed.push(format!("mcp__{}__*", c.name));
+            match c.write_tools() {
+                None => allowed.push(format!("mcp__{}__*", c.name)),
+                Some(list) => allowed.extend(list.iter().map(|t| format!("mcp__{}__{t}", c.name))),
+            }
         } else {
             allowed.extend(
                 c.read_tools()
@@ -1318,6 +1393,8 @@ pub fn for_codex(links: &[Connection], write: bool) -> (Vec<String>, Vec<(String
         count = keys.count;
         if !write {
             sets.push(("enabled_tools", json!(c.read_tools())));
+        } else if let Some(list) = c.write_tools() {
+            sets.push(("enabled_tools", json!(list)));
         }
         for (key, value) in sets {
             args.push("-c".into());
@@ -1401,6 +1478,46 @@ mod tests {
         );
         let back = parse(&text, &none()).unwrap();
         assert_eq!(back.len(), 2, "받는 쪽 '연결 더하기'가 그대로 읽는다");
+    }
+
+    /// 도구마다 그냥 쓰기·묻기·막기(이슈 146): 질문 단계·확인한 뒤 단계에 넘기는 도구가 바뀐다.
+    #[test]
+    fn tool_modes_decide_what_each_stage_gets() {
+        let mut c = Connection {
+            name: "notion".into(),
+            command: "npx".into(),
+            tools: vec![
+                Tool::new("search", "", true),
+                Tool::new("create_page", "", false),
+                Tool::new("delete_page", "", false),
+            ],
+            ..Connection::default()
+        };
+        assert_eq!(c.read_tools(), ["search"]);
+        assert_eq!(c.write_tools(), None, "막은 것이 없으면 모든 도구");
+        c.policy.insert("create_page".into(), "auto".into());
+        c.policy.insert("delete_page".into(), "block".into());
+        c.policy.insert("search".into(), "weird".into());
+        assert_eq!(c.read_tools(), ["search", "create_page"]);
+        assert_eq!(c.write_tools().unwrap(), ["search", "create_page"]);
+        let (args, _) = for_claude(std::slice::from_ref(&c), true);
+        let allowed = &args[args.iter().position(|a| a == "--allowedTools").unwrap() + 1];
+        assert!(!allowed.contains("delete_page") && !allowed.contains("mcp__notion__*"));
+        let back = [Book::read_item(&c.record()).unwrap()];
+        assert_eq!(
+            back[0].policy.get("delete_page").map(String::as_str),
+            Some("block")
+        );
+        assert!(
+            !back[0].policy.contains_key("search"),
+            "모르는 방식은 버린다"
+        );
+        c.policy.insert("search".into(), "block".into());
+        c.policy.insert("create_page".into(), "block".into());
+        assert!(
+            usable(std::slice::from_ref(&c), true).is_empty(),
+            "모두 막으면 넘기지 않는다"
+        );
     }
 
     const NOTION_JSON: &str = r#"

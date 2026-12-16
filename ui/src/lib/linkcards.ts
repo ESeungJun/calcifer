@@ -1,0 +1,33 @@
+// 자주 쓰는 연결 카드(이슈 146). 주소는 각 서비스의 공식 안내에서 확인한 것만 둔다(2026-12-16 확인).
+// 누르면 '연결 더하기'와 같은 길(link_add)로 더하고, 열쇠 칸은 비워 둬 화면이 채울 칸을 보인다.
+
+export type LinkCard = {
+  name: string;
+  title: string;
+  /** 무엇을 할 수 있는지 한 줄 */
+  what: string;
+  /** 열쇠를 어디서 받는지 */
+  key: string;
+  /** link_add 에 그대로 넣을 설정 */
+  config: string;
+};
+
+const http = (name: string, url: string) =>
+  JSON.stringify({ mcpServers: { [name]: { type: "http", url, headers: { Authorization: "Bearer <토큰>" } } } });
+
+export const LINK_CARDS: LinkCard[] = [
+  {
+    name: "github",
+    title: "GitHub",
+    what: "저장소·이슈·PR 을 찾고 읽어요. 쓰기 도구는 확인한 뒤에만 써요.",
+    key: "GitHub 설정 › Developer settings › Personal access tokens 에서 만든 토큰",
+    config: http("github", "https://api.githubcopilot.com/mcp/"),
+  },
+  {
+    name: "linear",
+    title: "Linear",
+    what: "이슈·프로젝트를 찾고 읽어요. 만들기·고치기는 확인한 뒤에만 써요.",
+    key: "Linear 설정 › API 에서 만든 개인 API 키",
+    config: http("linear", "https://mcp.linear.app/mcp"),
+  },
+];

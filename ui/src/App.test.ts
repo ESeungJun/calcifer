@@ -14,6 +14,7 @@ import RevertBox from "./lib/RevertBox.svelte";
 import QueueStrip from "./lib/QueueStrip.svelte";
 import RevertToBox from "./lib/RevertToBox.svelte";
 import PackBox from "./lib/PackBox.svelte";
+import SettingsLinks from "./lib/Settings.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -1559,4 +1560,30 @@ test("팀 꾸러미: 고른 지침·스킬·연결로 만들고, 받은 꾸러�
   await fireEvent.click(screen.getByRole("button", { name: "고른 것 더하기" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "pack_apply")?.args.input).toEqual({ id: "a", guide: true, skills: [], links: true }));
   await waitFor(() => expect(ui.toast?.text).toContain("연결 linear"));
+});
+test("연결: 자주 쓰는 연결 카드로 더하고, 도구마다 그냥 쓰기·확인한 뒤에만·막기를 정한다(이슈 146)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "links_get")
+      return [{
+        name: "linear", kind: "http", summary: "https://mcp.linear.app/mcp", enabled: true, source: "붙여넣기", transport: "",
+        tools: [{ name: "list_issues", description: "이슈 목록", read_only: true }, { name: "delete_issue", description: "", read_only: false }],
+        read_tools: ["list_issues"], modes: { list_issues: "auto", delete_issue: "ask" }, missing: [], values: [], unusual: false, needs_ok: false, program: "",
+      }];
+    if (cmd === "link_add") return ["github"];
+    return undefined;
+  });
+  ui.settingsPage = "links";
+  render(SettingsLinks);
+  const github = (await screen.findByText("GitHub")).closest(".lcard") as HTMLElement;
+  await fireEvent.click(within(github).getByRole("button", { name: "더하기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "link_add")?.args.text).toContain("https://api.githubcopilot.com/mcp/"));
+  const linear = (screen.getByText("Linear").closest(".lcard")) as HTMLElement;
+  expect((within(linear).getByRole("button", { name: "더해 둠" }) as HTMLButtonElement).disabled).toBe(true);
+  const pick = screen.getByRole("combobox", { name: "linear delete_issue 쓰는 방식" }) as HTMLSelectElement;
+  expect(pick.value).toBe("ask");
+  await fireEvent.change(pick, { target: { value: "block" } });
+  await waitFor(() => expect(calls.find((c) => c.cmd === "link_mode")?.args).toEqual({ name: "linear", tool: "delete_issue", mode: "block" }));
+  ui.settingsPage = "general";
 });

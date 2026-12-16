@@ -4,8 +4,10 @@
   import {
     api, errText, type Choice, type ExtItem, type ShopShelf, type LinkView, type MemoryView, type Readiness, type ServiceId,
     type KeyView,
+    type ToolMode,
   } from "../app";
   import Icon from "./Icon.svelte";
+  import { LINK_CARDS, type LinkCard } from "./linkcards";
   import ServiceIcon from "./ServiceIcon.svelte";
   import Switch from "./Switch.svelte";
   import { SETTINGS_PAGES, ui } from "./store.svelte";
@@ -163,6 +165,20 @@
       await api.memoryEdit(i, editText);
       editing = null;
       await loadMemory();
+    });
+  }
+
+  const MODES: { value: ToolMode; label: string }[] = [
+    { value: "auto", label: "그냥 쓰기" },
+    { value: "ask", label: "확인한 뒤에만" },
+    { value: "block", label: "막기" },
+  ];
+
+  async function addCard(c: LinkCard) {
+    await act(async () => {
+      await api.linkAdd(c.config);
+      await loadLinks();
+      ui.say(`${c.title} 연결을 더했어요. 아래에서 토큰을 넣고 '연결 확인'을 눌러 주세요.`);
     });
   }
 
@@ -515,6 +531,18 @@
       {/if}
 
     {:else if ui.settingsPage === "links"}
+      <div class="sec"><div class="st"><h3>자주 쓰는 연결</h3><p>눌러서 더한 뒤 토큰만 넣으면 돼요. 읽기 도구는 그냥 쓰고, 바꾸는 도구는 확인한 뒤에만 써요.</p></div></div>
+      <div class="cards">
+        {#each LINK_CARDS as c (c.name)}
+          {@const have = links.some((l) => l.name === c.name)}
+          <div class="lcard">
+            <div class="name">{c.title}</div>
+            <p>{c.what}</p>
+            <p class="sub">열쇠: {c.key}</p>
+            <button class="btn" type="button" disabled={have} onclick={() => addCard(c)}>{have ? "더해 둠" : "더하기"}</button>
+          </div>
+        {/each}
+      </div>
       <div class="sec">
         <div class="st"><h3>연결 더하기</h3><p>서비스 안내에 있는 연결 설정(JSON)이나 명령 줄을 그대로 붙여 넣어 주세요.</p></div>
         <button class="btn" type="button" onclick={importLinks}><Icon name="download" />Claude Code 에서 가져오기</button>
@@ -545,6 +573,20 @@
                   <button class="btn" type="submit" disabled={!fills[k]?.trim()}>저장</button>
                 </form>
               {/each}
+              {#if l.tools.length}
+                <details class="modes">
+                  <summary>도구마다 쓰는 방식</summary>
+                  {#each l.tools as t (t.name)}
+                    <label class="mode">
+                      <span class="tname"><code>{t.name}</code>{#if t.description}<small>{t.description}</small>{/if}</span>
+                      <select aria-label="{l.name} {t.name} 쓰는 방식" value={l.modes?.[t.name] ?? (t.read_only ? "auto" : "ask")}
+                        onchange={(e) => act(async () => { await api.linkMode(l.name, t.name, (e.currentTarget as HTMLSelectElement).value as ToolMode); await loadLinks(); })}>
+                        {#each MODES as m (m.value)}<option value={m.value}>{m.label}</option>{/each}
+                      </select>
+                    </label>
+                  {/each}
+                </details>
+              {/if}
             </div>
             <div class="acts">
             <button class="btn" type="button" disabled={probing === l.name || l.missing.length > 0} onclick={() => probe(l)}>
@@ -739,6 +781,17 @@
   .keybox { margin-top: 8px; }
   .keyrow { display: flex; gap: 8px; flex-wrap: wrap; }
   .keyrow input { flex: 1 1 14em; min-width: 0; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(16em, 1fr)); gap: 10px; }
+  .lcard { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; word-break: keep-all; }
+  .lcard p { margin: 0; font-size: var(--fs-small); color: var(--text-2); }
+  .lcard .sub { font-size: var(--fs-tiny); color: var(--text-3); }
+  .lcard .btn { align-self: flex-start; }
+  .modes { margin-top: 6px; font-size: var(--fs-small); }
+  .modes summary { cursor: pointer; color: var(--text-2); }
+  .mode { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+  .tname { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .tname code { overflow-wrap: anywhere; }
+  .tname small { color: var(--text-3); font-size: var(--fs-tiny); }
 
   #confirm-desc { display: block; }
   #confirm-desc > div { color: var(--text-3); }

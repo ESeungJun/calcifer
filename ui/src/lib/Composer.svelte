@@ -21,15 +21,22 @@
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastId = "";
   // '@' 로 폴더 파일 고르기(이슈 135). 파일 목록은 '@' 를 처음 칠 때 한 번 읽는다
-  let mention = $state<{ start: number; q: string } | null>(null);
+  // '/' 로 스킬 부르기(이슈 147): 맨 앞에 '/' 를 치면 켜 둔 스킬 목록. 같은 고르기 창을 쓴다
+  let mention = $state<{ start: number; q: string; slash?: boolean } | null>(null);
+  let skills = $state<{ name: string; description: string }[] | null>(null);
+  let skillsFor = "";
   let folderFiles = $state<string[] | null>(null);
   let filesFor = "";
   let sel = $state(0);
   const matches = $derived(
-    mention && folderFiles
-      ? folderFiles.filter((f) => f.toLowerCase().includes(mention!.q.toLowerCase())).slice(0, 8)
-      : [],
+    mention?.slash
+      ? (skills ?? []).map((s) => s.name).filter((n) => n.toLowerCase().includes(mention!.q.toLowerCase())).slice(0, 8)
+      : mention && folderFiles
+        ? folderFiles.filter((f) => f.toLowerCase().includes(mention!.q.toLowerCase())).slice(0, 8)
+        : [],
   );
+  const loaded = $derived(mention?.slash ? skills !== null : folderFiles !== null);
+  const skillNote = (n: string) => skills?.find((s) => s.name === n)?.description ?? "";
 
   const service = $derived<ServiceId>(ui.prefs.service ?? "Claude Code");
   const model = $derived(ui.prefs.model ?? null);
@@ -92,6 +99,20 @@
   function findMention() {
     const at = box?.selectionStart ?? text.length;
     const before = text.slice(0, at);
+    const sl = /^\/([^\s/]*)$/.exec(before);
+    if (sl) {
+      if (mention?.q !== sl[1] || !mention?.slash) sel = 0;
+      mention = { start: 0, q: sl[1], slash: true };
+      const folder = ui.row(id)?.folder ?? null;
+      if (skillsFor !== id) {
+        skillsFor = id;
+        skills = null;
+        api.extList(folder)
+          .then((x) => (skills = x.items.filter((i) => i.kind === "스킬" && i.on).map((i) => ({ name: i.name, description: i.description }))))
+          .catch(() => (skills = []));
+      }
+      return;
+    }
     const m = /(^|\s)@([^\s@]*)$/.exec(before);
     if (!m) {
       mention = null;
@@ -113,7 +134,7 @@
   function pickMention(rel: string) {
     if (!mention || !box) return;
     const at = box.selectionStart ?? text.length;
-    const word = /\s/.test(rel) ? `@"${rel}" ` : `@${rel} `;
+    const word = mention.slash ? `/${rel} ` : /\s/.test(rel) ? `@"${rel}" ` : `@${rel} `;
     const pos = mention.start + word.length;
     text = text.slice(0, mention.start) + word + text.slice(at);
     mention = null;
@@ -278,15 +299,17 @@
     </div>
   {/if}
   {#if mention && matches.length}
-    <ul class="mention" role="listbox" aria-label="이 폴더 파일">
+    <ul class="mention" role="listbox" aria-label={mention.slash ? "켜 둔 스킬" : "이 폴더 파일"}>
       {#each matches as f, i (f)}
         <li role="option" aria-selected={i === sel}>
-          <button type="button" class:on={i === sel} onmousedown={(e) => { e.preventDefault(); pickMention(f); }}>{f}</button>
+          <button type="button" class:on={i === sel} onmousedown={(e) => { e.preventDefault(); pickMention(f); }}>
+            {#if mention.slash}<b>/{f}</b>{#if skillNote(f)}<span class="note">{skillNote(f)}</span>{/if}{:else}{f}{/if}
+          </button>
         </li>
       {/each}
     </ul>
-  {:else if mention && folderFiles && !matches.length}
-    <div class="mention empty" role="status">맞는 파일이 없어요.</div>
+  {:else if mention && loaded && !matches.length}
+    <div class="mention empty" role="status">{mention.slash ? "켜 둔 스킬이 없어요. 설정 › 스킬·에이전트의 '스킬 모음'에서 더할 수 있어요." : "맞는 파일이 없어요."}</div>
   {/if}
   <textarea bind:this={box} bind:value={text} oninput={changed} onkeydown={key} onclick={findMention} onblur={() => (mention = null)} rows="2"
     placeholder={busy
@@ -354,6 +377,7 @@
     color: var(--text-1); font: inherit; font-size: var(--fs-small); cursor: pointer; overflow-wrap: anywhere;
   }
   .mention button.on, .mention button:hover { background: var(--surface-hover); }
+  .mention .note { display: block; color: var(--text-2); font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .notice {
     margin: 0 28px 8px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--r-lg);
     background: var(--accent-soft); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: var(--fs-small);

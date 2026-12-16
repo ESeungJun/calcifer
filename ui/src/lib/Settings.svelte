@@ -2,7 +2,7 @@
   // 창 안 설정 페이지(#99). 메뉴는 왼쪽 패널(Sidebar)이 설정 메뉴로 바뀌어 보여 준다.
   import ServiceSetup from "./ServiceSetup.svelte";
   import {
-    api, errText, type Choice, type ExtItem, type LinkView, type MemoryView, type Readiness, type ServiceId,
+    api, errText, type Choice, type ExtItem, type ShopShelf, type LinkView, type MemoryView, type Readiness, type ServiceId,
   } from "../app";
   import Icon from "./Icon.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
@@ -87,7 +87,7 @@
     if (p === "usage") ui.loadLimits();
     if (p === "memory") loadMemory();
     if (p === "links") loadLinks();
-    if (p === "extensions") loadExt();
+    if (p === "extensions") { loadExt(); loadShop(); }
   });
 
   async function act(f: () => Promise<unknown>, done?: string) {
@@ -102,6 +102,24 @@
   const loadMemory = () => api.memory().then((m) => (memory = m)).catch(() => {});
   const loadLinks = () => api.links().then((l) => (links = l)).catch(() => {});
   const loadExt = () => api.extList(folder).then((x) => (ext = x)).catch(() => {});
+  // 스킬 모음(이슈 147): 꾸러미(직무)를 고르고, 미리 본 뒤 더한다
+  let shop = $state<ShopShelf[]>([]);
+  let role = $state("");
+  const roles = $derived([...new Set(shop.map((s) => s.role))]);
+  const shelf = $derived(shop.filter((s) => s.role === (role || roles[0])));
+  const loadShop = () => api.shopList().then((x) => (shop = x)).catch(() => {});
+  async function addSkills(names: string[]) {
+    try {
+      const [added, skipped] = await api.shopInstall(names);
+      await Promise.all([loadShop(), loadExt()]);
+      const parts = [];
+      if (added.length) parts.push(`${added.join(", ")} 을(를) 더했어요. 입력창에 / 를 치면 부를 수 있어요.`);
+      if (skipped.length) parts.push(`${skipped.join(", ")} 은(는) 이미 있어서 그대로 두었어요.`);
+      ui.say(parts.join(" "));
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
 
   function left(at: number | null) {
     if (!at) return "";
@@ -523,6 +541,33 @@
         <textarea bind:value={wish} rows="2" placeholder="예: 매주 매출 엑셀을 정리해서 요약 보고서를 만들어요" aria-label="자주 하는 일"></textarea>
         <div class="end"><button class="btn primary" type="button" disabled={!wish.trim() || !ui.lastChat} onclick={advise}><Icon name="extensions" />추천받기</button></div>
       </div>
+      <div class="sec">
+        <div class="st"><h3>스킬 모음</h3><p>자주 하는 일을 위한 스킬이에요. 미리 보고 더하면 모든 폴더에서 써요. 이미 있는 것은 덮어쓰지 않아요.</p></div>
+        {#if shelf.some((x) => !x.installed)}
+          <button class="btn" type="button" onclick={() => addSkills(shelf.filter((x) => !x.installed).map((x) => x.name))}><Icon name="plus" />이 꾸러미 모두 더하기</button>
+        {/if}
+      </div>
+      <div class="roles" role="tablist" aria-label="직무별 꾸러미">
+        {#each roles as r (r)}
+          <button type="button" role="tab" class="role" aria-selected={(role || roles[0]) === r} onclick={() => (role = r)}>{r}</button>
+        {/each}
+      </div>
+      <div class="card">
+        {#each shelf as it (it.name)}
+          <div class="r top">
+            <span class="ibox"><Icon name="extensions" size={18} /></span>
+            <div class="txt">
+              <div class="name">{it.title}{#if it.installed}<span class="pill ok"><Icon name="check" size={12} />더함</span>{/if}</div>
+              <div class="sub">{it.summary}</div>
+              <div class="sub">이렇게 불러요: <code>{it.example}</code></div>
+              <details class="peek"><summary>미리 보기</summary><pre>{it.body}</pre></details>
+            </div>
+            <div class="acts">
+              {#if !it.installed}<button class="btn" type="button" aria-label="{it.title} 더하기" onclick={() => addSkills([it.name])}>더하기</button>{/if}
+            </div>
+          </div>
+        {/each}
+      </div>
       {#if ext?.unread.length}<div class="notice">읽지 못한 폴더가 있어요: {ext.unread.join(", ")}</div>{/if}
       <div class="sec">
         <div class="st"><h3>찾은 스킬·에이전트 <span class="count">{ext?.items.length ?? 0}</span></h3><p>컴퓨터 전체와 지금 보는 대화의 폴더에서 찾았어요.</p></div>
@@ -656,6 +701,13 @@
   .fill { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--text-3); }
   .fill input { flex: 1 1 auto; }
   .end { display: flex; justify-content: flex-end; }
+  .roles { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+  .role { border: 1px solid var(--border); background: var(--surface); color: var(--text-2); border-radius: var(--r-xl); padding: 4px 12px; font: inherit; font-size: var(--fs-small); cursor: pointer; }
+  .role[aria-selected="true"] { background: var(--surface-selected); color: var(--text-1); border-color: var(--border-strong); }
+  .peek { margin-top: 6px; }
+  .peek summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
+  .peek pre { margin: 6px 0 0; padding: 8px 10px; max-height: 240px; overflow: auto; white-space: pre-wrap; border-radius: var(--r-sm); background: var(--surface-hover); font: var(--fs-tiny)/1.5 "SF Mono", Menlo, Consolas, monospace; color: var(--text-1); }
+  .txt code { font: var(--fs-tiny)/1.4 "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 
   #confirm-desc { display: block; }
   #confirm-desc > div { color: var(--text-3); }

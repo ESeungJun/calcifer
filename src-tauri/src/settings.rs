@@ -366,6 +366,21 @@ pub fn ext_trash(folder: Option<String>, path: String) -> Result<(), String> {
 }
 
 /// '새로 만들기' 요청에 붙일 안내. 이 안내가 붙은 요청만 calcifer-new 의 결과를 .claude/ 로 설치한다.
+/// 스킬 모음(이슈 147): 앱에 넣어 둔 스킬과 이미 깔렸는지
+#[tauri::command]
+pub fn shop_list() -> Vec<calcifer_core::skillshop::Shelf> {
+    std::env::home_dir()
+        .map(|h| calcifer_core::skillshop::list(&h))
+        .unwrap_or_default()
+}
+
+/// 고른 스킬을 '모든 폴더'에 더한다. (더한 것, 이미 있어 건너뛴 것)
+#[tauri::command]
+pub fn shop_install(names: Vec<String>) -> Result<(Vec<String>, Vec<String>), String> {
+    let home = std::env::home_dir().ok_or("홈 폴더를 찾지 못했어요.")?;
+    calcifer_core::skillshop::install(&home, &names)
+}
+
 #[tauri::command]
 pub fn ext_advise() -> String {
     calcifer_core::engine::ADVISE.to_string()

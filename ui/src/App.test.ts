@@ -7,6 +7,7 @@ import Composer from "./lib/Composer.svelte";
 import GitReviews from "./lib/GitReviews.svelte";
 import GitHistory from "./lib/GitHistory.svelte";
 import RightPanel from "./lib/RightPanel.svelte";
+import Settings from "./lib/Settings.svelte";
 import FilePanel from "./lib/FilePanel.svelte";
 import ChangesBox from "./lib/ChangesBox.svelte";
 import RevertBox from "./lib/RevertBox.svelte";
@@ -1404,4 +1405,58 @@ test("명령 창은 접혀 있고, 펼쳐 적은 명령을 Enter 로 돌리거�
   await fireEvent.keyDown(box, { key: "Enter" });
   await waitFor(() => expect(calls.find((c) => c.cmd === "run_start")?.args.command).toBe("ls -la"));
   localStorage.removeItem("calcifer.panel");
+});
+
+test("입력창 맨 앞에 '/' 를 치면 켜 둔 스킬만 골라 '/이름 ' 으로 넣는다(이슈 147)", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "readiness") return "ready";
+    if (cmd === "ext_list")
+      return {
+        items: [
+          { kind: "스킬", name: "meeting-notes", description: "회의록으로 정리", path: "/h/a", scope: "모든 폴더", on: true, problems: [], linked: false },
+          { kind: "스킬", name: "old-skill", description: "", path: "/h/b", scope: "모든 폴더", on: false, problems: [], linked: false },
+          { kind: "에이전트", name: "writer", description: "", path: "/h/c", scope: "모든 폴더", on: true, problems: [], linked: false },
+        ],
+        unread: [],
+      };
+    return undefined;
+  });
+  render(Composer, { id: "a", busy: false, onsend: async () => true, onstop: () => {} });
+  const box = screen.getByLabelText("요청 입력") as HTMLTextAreaElement;
+  await fireEvent.input(box, { target: { value: "/mee", selectionStart: 4 } });
+  const list = await screen.findByRole("listbox", { name: "켜 둔 스킬" });
+  expect(within(list).getAllByRole("option")).toHaveLength(1);
+  expect(within(list).getByText("회의록으로 정리")).toBeTruthy();
+  await fireEvent.keyDown(box, { key: "Enter" });
+  expect(box.value).toBe("/meeting-notes ");
+  await fireEvent.input(box, { target: { value: "/zzz", selectionStart: 4 } });
+  expect(await screen.findByText(/켜 둔 스킬이 없어요/)).toBeTruthy();
+});
+
+test("설정 › 스킬 모음: 꾸러미를 고르고 미리 본 뒤 더하면, 더한 것과 이미 있던 것을 알려 준다(이슈 147)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  let installed = false;
+  const shelf = () => [
+    { name: "report-polish", title: "보고서 다듬기", role: "글·문서", summary: "결론 먼저", example: "/report-polish 글", body: "---\nname: report-polish\n---\n# 보고서 다듬기", installed: false },
+    { name: "meeting-notes", title: "회의록 정리", role: "글·문서", summary: "할 일 정리", example: "/meeting-notes 메모", body: "# 회의록", installed },
+    { name: "sns-variants", title: "SNS 글 세 가지 버전", role: "마케팅", summary: "세 버전", example: "/sns-variants 소식", body: "# SNS", installed: false },
+  ];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "shop_list") return shelf();
+    if (cmd === "shop_install") { installed = true; return [["보고서 다듬기"], ["회의록 정리"]]; }
+    if (cmd === "ext_list") return { items: [], unread: [] };
+    return undefined;
+  });
+  ui.settingsPage = "extensions";
+  render(Settings);
+  expect(await screen.findByText("보고서 다듬기")).toBeTruthy();
+  expect(screen.queryByText("SNS 글 세 가지 버전")).toBeNull();
+  await fireEvent.click(screen.getByRole("tab", { name: "마케팅" }));
+  expect(await screen.findByText("SNS 글 세 가지 버전")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("tab", { name: "글·문서" }));
+  await fireEvent.click(screen.getByRole("button", { name: "이 꾸러미 모두 더하기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "shop_install")?.args.names).toEqual(["report-polish", "meeting-notes"]));
+  await waitFor(() => expect(ui.toast?.text).toMatch(/보고서 다듬기 을\(를\) 더했어요.*회의록 정리 은\(는\) 이미 있어서/));
+  expect(await screen.findByText("더함")).toBeTruthy();
 });

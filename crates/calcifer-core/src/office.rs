@@ -258,7 +258,7 @@ fn plan(file: &str) -> Result<(Vec<OsString>, OsString), &'static str> {
 /// 임시 파일을 새로 만들어 쓰고 바꿔 넣는다. 경로 문자열로 다시 찾지 않으므로 검사 뒤에 누가 폴더를 링크로
 /// 바꿔 끼워도 밖에 쓰지 않는다. 없는 하위 폴더는 만들고, 같은 이름의 링크·폴더가 있으면 거절한다
 #[cfg(unix)]
-fn put_file(
+pub(crate) fn put_file(
     folder: &Path,
     dirs: &[OsString],
     name: &OsStr,
@@ -350,7 +350,7 @@ fn put_file(
 
 /// 링크를 따라가지 않는 열기가 없는 곳(Windows 는 파이썬을 쓰지 않아 실제로는 오지 않는다)
 #[cfg(not(unix))]
-fn put_file(
+pub(crate) fn put_file(
     folder: &Path,
     dirs: &[OsString],
     name: &OsStr,

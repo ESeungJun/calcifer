@@ -41,6 +41,8 @@ afterEach(() => {
   ui.settingsPage = "general";
   ui.rows = [];
   ui.setup = {};
+  ui.accounts = [];
+  ui.prefs = {};
 });
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -2289,4 +2291,92 @@ test("사용량 줄은 한도를 알려 주는 서비스만 보인다(Gemini CLI
   const pop = await screen.findByRole("dialog");
   expect(within(pop).getByText("Claude Code")).toBeTruthy();
   expect(within(pop).queryByText("Gemini CLI")).toBeNull();
+});
+
+const WORK = { id: "aaaaaaaaaaaa", service: "Claude Code" as const, name: "회사" };
+const HOME = { id: "bbbbbbbbbbbb", service: "Claude Code" as const, name: "개인" };
+
+test("계정 고르기: 계정 두 개를 더하고 입력창에서 고르면 그 계정으로 확인하고 설정에 남긴다(이슈 252)", async () => {
+  const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+  let list: typeof WORK[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+    if (cmd === "accounts_get") return list;
+    if (cmd === "account_add") {
+      const a = (args as { name: string }).name === "회사" ? WORK : HOME;
+      list = [...list, a];
+      return a;
+    }
+    if (cmd === "readiness") return (args as { account?: string | null }).account ? "logged_out" : "ready";
+    if (cmd === "models") return [{ label: "기본 모델", value: null }];
+    if (cmd === "setup_state") return IDLE_SETUP;
+    return undefined;
+  });
+  ui.services = [{ id: "Claude Code", name: "Claude Code", login: "claude auth login", guide: "" }];
+
+  // 설정 › 일반에서 계정 두 개를 더한다
+  const settings = render(Settings);
+  for (const name of ["회사", "개인"]) {
+    await fireEvent.input(await screen.findByLabelText("계정 이름"), { target: { value: name } });
+    await fireEvent.click(screen.getByRole("button", { name: "더하기" }));
+    await waitFor(() => expect(calls.some((c) => c.cmd === "account_add" && c.args.name === name)).toBe(true));
+  }
+  expect(await screen.findByText("회사")).toBeTruthy();
+  expect(await screen.findByText("개인")).toBeTruthy();
+  // 더한 계정은 그 계정 폴더로 로그인한다
+  const logins = await screen.findAllByRole("button", { name: "로그인하기" });
+  await fireEvent.click(logins[0]);
+  await waitFor(() => expect(calls.some((c) => c.cmd === "login_start" && c.args.account === WORK.id)).toBe(true));
+  settings.unmount();
+
+  // 입력창에서 계정을 고른다
+  render(Composer, { id: "a", busy: false, onsend: async () => true, onstop: () => {} });
+  const pick = (await screen.findByLabelText("계정")) as HTMLSelectElement;
+  expect([...pick.options].map((o) => o.text)).toEqual(["기본 계정", "회사", "개인"]);
+  await fireEvent.change(pick, { target: { value: HOME.id } });
+  await waitFor(() => expect(calls.some((c) => c.cmd === "set_pref" && c.args.key === "accounts" && (c.args.value as Record<string, string>)["Claude Code"] === HOME.id)).toBe(true));
+  // 고른 계정으로 로그인 상태를 다시 보고, 로그인 전이면 그 계정 이름으로 안내한다
+  await waitFor(() => expect(calls.some((c) => c.cmd === "readiness" && c.args.account === HOME.id)).toBe(true));
+  expect(await screen.findByText("Claude Code 의 '개인' 계정에 로그인해 주세요.")).toBeTruthy();
+  // 기본 계정으로 돌리면 설정에서 뺀다
+  await fireEvent.change(pick, { target: { value: "" } });
+  await waitFor(() => expect(ui.accountOf("Claude Code")).toBeNull());
+});
+
+test("계정이 없으면 입력창에 계정 칸이 없고, 지운 계정을 고른 설정은 기본 계정으로 돌린다(이슈 252)", async () => {
+  const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+    if (cmd === "accounts_get") return [];
+    if (cmd === "readiness") return "ready";
+    if (cmd === "models") return [{ label: "기본 모델", value: null }];
+    return undefined;
+  });
+  ui.services = [{ id: "Claude Code", name: "Claude Code", login: "", guide: "" }];
+  ui.prefs = { accounts: { "Claude Code": WORK.id } };
+  await ui.loadAccounts();
+  expect(ui.prefs.accounts).toEqual({});
+  expect(calls.some((c) => c.cmd === "set_pref" && c.args.key === "accounts")).toBe(true);
+  render(Composer, { id: "a", busy: false, onsend: async () => true, onstop: () => {} });
+  await screen.findByLabelText("모델");
+  expect(screen.queryByLabelText("계정")).toBeNull();
+});
+
+test("사용량 줄은 더한 계정의 사용량을 따로 보이고, 접힌 줄은 고른 계정 값을 보인다(이슈 252)", async () => {
+  mockIPC(() => undefined);
+  ui.services = [{ id: "Claude Code", name: "Claude Code", login: "", guide: "" }];
+  ui.accounts = [WORK];
+  ui.prefs = { accounts: { "Claude Code": WORK.id } };
+  ui.limits = [
+    { service: "claude", at: ui.now, windows: [{ name: "5시간", used: 10, resets_at: null }] },
+    { service: `claude@${WORK.id}`, at: ui.now, windows: [{ name: "5시간", used: 73, resets_at: null }] },
+  ];
+  render(UsageBar);
+  const bar = screen.getByRole("button", { name: /사용/ });
+  expect(bar.textContent).toContain("73");
+  await fireEvent.click(bar);
+  const pop = await screen.findByRole("dialog");
+  expect(within(pop).getByText("Claude Code")).toBeTruthy();
+  expect(within(pop).getByText("Claude Code (회사)")).toBeTruthy();
+  ui.limits = [];
 });

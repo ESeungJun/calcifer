@@ -2,14 +2,17 @@
   // AI 프로그램 설치·로그인을 앱 안에서(이슈 124). 입력창 위 안내 띠와 설정 › 일반이 함께 쓴다.
   // 진행 상태는 엔진이 서비스마다 하나만 두고(ui.setup), 이 부품은 그것을 보이기만 한다. 탭을 옮겨 다시 생겨도 이어진다.
   import { tick } from "svelte";
-  import { api, codeOk, IDLE_SETUP, type Readiness, type ServiceId } from "../app";
+  import { api, codeOk, IDLE_SETUP, setupKey, type Readiness, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
   import { t } from "../i18n/index.svelte";
 
   // recheck: 자기 '다시 확인'을 둘지(설정은 위쪽에 하나가 이미 있어 끔)
-  let { service, ready, onready, recheck: showRecheck = true }: { service: ServiceId; ready: Readiness | "checking" | null; onready: (r: Readiness) => void; recheck?: boolean } = $props();
+  // account: 더한 계정 id(이슈 252). 그 계정 폴더로 로그인한다. 설치는 서비스마다 하나라 계정 줄에서는 쓰지 않는다
+  let { service, account = null, ready, onready, recheck: showRecheck = true }: { service: ServiceId; account?: string | null; ready: Readiness | "checking" | null; onready: (r: Readiness) => void; recheck?: boolean } = $props();
 
-  const st = $derived(ui.setup[service] ?? IDLE_SETUP);
+  // 설치 전에는 서비스 자리(설치 진행은 서비스마다 하나), 설치 뒤에는 그 계정의 로그인 자리를 본다
+  const key = $derived(setupKey(service, ready === "missing" ? null : account));
+  const st = $derived(ui.setup[key] ?? IDLE_SETUP);
   const info = $derived(ui.services.find((s) => s.id === service));
   const gemini = $derived(service === "Gemini CLI");
   let code = $state("");
@@ -22,10 +25,12 @@
   // 붙을 때 지금 상태를 먼저 읽는다(다른 화면에서 시작한 설치·로그인 이어 보기)
   $effect(() => {
     const s = service;
+    const a = account;
+    const k = key;
     // 읽는 사이 이 화면에서 막 시작한 일은 덮지 않는다
-    api.setupState(s).then((v) => {
-      const cur = ui.setup[s];
-      if (v && v.seq > (cur?.seq ?? 0) && (v.phase !== "idle" || (cur?.phase ?? "idle") === "idle")) ui.setup[s] = v;
+    api.setupState(s, a).then((v) => {
+      const cur = ui.setup[k];
+      if (v && v.seq > (cur?.seq ?? 0) && (v.phase !== "idle" || (cur?.phase ?? "idle") === "idle")) ui.setup[k] = v;
     }).catch(() => {});
   });
 
@@ -38,7 +43,7 @@
     if (prev === p) return;
     if (p === "idle") {
       sentCode = false;
-      api.readiness(service).catch(() => "unknown" as Readiness).then(async (r) => {
+      api.readiness(service, account).catch(() => "unknown" as Readiness).then(async (r) => {
         onready(r);
         await tick();
         mainBtn?.focus();
@@ -59,19 +64,19 @@
   const slow = $derived(st.phase !== "idle" && st.started > 0 && now - st.started > 120);
 
   async function recheck() {
-    onready(await api.readiness(service).catch(() => "unknown" as Readiness));
+    onready(await api.readiness(service, account).catch(() => "unknown" as Readiness));
   }
 
   // 누르자마자 보이게 화면에서 먼저 바꾼다. 순번은 그대로 두어 엔진 이벤트가 이어서 덮는다
   function install() {
-    ui.setup[service] = { ...IDLE_SETUP, phase: "installing", job: "install", step: t("준비하는 중이에요"), started: Date.now() / 1000, seq: st.seq };
-    api.installService(service).catch(() => (ui.setup[service] = { ...IDLE_SETUP, job: "install", failed: true, message: t("설치를 시작하지 못했어요. 다시 눌러 주세요."), seq: st.seq }));
+    ui.setup[key] = { ...IDLE_SETUP, phase: "installing", job: "install", step: t("준비하는 중이에요"), started: Date.now() / 1000, seq: st.seq };
+    api.installService(service).catch(() => (ui.setup[key] = { ...IDLE_SETUP, job: "install", failed: true, message: t("설치를 시작하지 못했어요. 다시 눌러 주세요."), seq: st.seq }));
   }
 
   function login() {
     code = "";
-    ui.setup[service] = { ...IDLE_SETUP, phase: "logging", job: "login", started: Date.now() / 1000, seq: st.seq };
-    api.loginStart(service).catch(() => (ui.setup[service] = { ...IDLE_SETUP, job: "login", failed: true, message: t("로그인을 시작하지 못했어요. 다시 눌러 주세요."), seq: st.seq }));
+    ui.setup[key] = { ...IDLE_SETUP, phase: "logging", job: "login", started: Date.now() / 1000, seq: st.seq };
+    api.loginStart(service, account).catch(() => (ui.setup[key] = { ...IDLE_SETUP, job: "login", failed: true, message: t("로그인을 시작하지 못했어요. 다시 눌러 주세요."), seq: st.seq }));
   }
 
   // 끝난 일의 문구는 지금 단계와 맞을 때만(터미널에서 따로 설치·로그인해 단계가 바뀌면 숨김 — 2회차 리뷰)
@@ -86,7 +91,7 @@
 
   function sendCode() {
     if (!codeOk(code)) return;
-    api.loginCode(service, code.trim()).catch(() => {});
+    api.loginCode(service, code.trim(), account).catch(() => {});
     code = "";
     sentCode = true; // 코드 칸은 엔진이 넘긴 뒤(CodeSent) 닫힌다
   }
@@ -94,7 +99,7 @@
   function onKey(e: KeyboardEvent) {
     if (e.key !== "Escape" || st.phase === "idle") return;
     e.stopPropagation();
-    if (st.phase === "logging") api.loginCancel(service);
+    if (st.phase === "logging") api.loginCancel(service, account);
     else if (canCancel) api.installCancel(service);
   }
 
@@ -122,7 +127,7 @@
     {/if}
     <div class="acts">
       {#if st.url}<button class="link" type="button" onclick={() => api.openUrl(st.url!)}>{t("로그인 창 다시 열기")}</button>{/if}
-      <button class="link" type="button" bind:this={cancelBtn} onclick={() => api.loginCancel(service)}>{t("취소")}</button>
+      <button class="link" type="button" bind:this={cancelBtn} onclick={() => api.loginCancel(service, account)}>{t("취소")}</button>
     </div>
   {:else}
     {#if showMsg}

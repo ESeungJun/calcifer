@@ -1,7 +1,7 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
 import { listen } from "@tauri-apps/api/event";
 import { isLang, setLang, systemLang, t, tk } from "../i18n/index.svelte";
-import { api, errText, hasLimits, svcKind, type Limits, type Policy, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
+import { api, errText, hasLimits, limitKey, multiAccount, setupKey, type Account, type Limits, type Policy, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
 
 export const SETTINGS = "settings";
 export const START = "start";
@@ -19,6 +19,8 @@ export const SETTINGS_PAGES = [
 
 /** 이 시간(초)보다 오래된 사용량 값은 저절로 새로 받는다 */
 const USAGE_STALE = 15 * 60;
+/** 로그인 전 서비스·계정은 이만큼(초) 사용량 자동 확인을 쉰다(이슈 252 코드 리뷰) */
+const NOT_READY_WAIT = 10 * 60;
 
 type RunEvent = { id: string; kind: "live" | "messages" | "list" | "usage" };
 
@@ -107,11 +109,16 @@ class Ui {
   picked = $state<{ id: string; text: string } | null>(null);
   /** 서비스별 요금제 한도(왼쪽 아래 사용량 줄·설정 › 사용량이 함께 쓴다) */
   limits = $state<Limits[]>([]);
-  /** 서비스별 설치·로그인 진행(이슈 124). 화면 부품이 다시 생겨도 이어 보이게 여기에 둔다 */
-  setup = $state<Partial<Record<ServiceId, SetupState>>>({});
+  /** 설치·로그인 진행(이슈 124). 자리는 setupKey(서비스, 계정). 화면 부품이 다시 생겨도 이어 보이게 여기에 둔다 */
+  setup = $state<Record<string, SetupState>>({});
+  /** 더한 계정(이슈 252). 기본 계정은 여기 없다 */
+  accounts = $state<Account[]>([]);
   /** 초기화까지 남은 시간을 줄이려고 30초마다 바뀌는 지금 시각(초) */
   now = $state(Math.floor(Date.now() / 1000));
   refreshingUsage = $state<string | null>(null);
+  /** 자동 확인이 도는 중(기다리는 사이 다음 틱이 겹치지 않게)과, 로그인 전이라 쉬는 한도 키의 다시 볼 시각. 화면에 안 보이는 값이라 반응형이 아니다 */
+  private autoUsing = false;
+  private notReadyUntil = new Map<string, number>();
   ready = false;
 
   row(id: string): Row | undefined {
@@ -132,6 +139,8 @@ class Ui {
     }
     this.applyTheme();
     if (isLang(this.prefs.lang)) setLang(this.prefs.lang);
+    // 설정을 못 읽었으면 고른 계정을 정리하지 않는다(저장된 설정을 빈 값으로 덮지 않게)
+    void this.loadAccounts(prefsRead);
     // 목록을 못 읽었으면 '처음 쓰는 사람'으로 보지 않는다(사용자 리뷰)
     this.loaded = await this.refresh();
     // 언어를 아직 안 정했으면(이슈 246): 이미 쓰던 사람은 한국어 그대로, 처음 켠 사람은 컴퓨터 언어.
@@ -148,7 +157,7 @@ class Ui {
     if (linked && ids.has(linked)) this.open(linked);
     try {
       await listen<RunEvent>("run", (e) => this.onEvent(e.payload));
-      await listen<{ service: ServiceId; state: SetupState }>("setup", (e) => this.onSetup(e.payload.service, e.payload.state));
+      await listen<{ service: ServiceId; account?: string | null; state: SetupState }>("setup", (e) => this.onSetup(setupKey(e.payload.service, e.payload.account), e.payload.state));
       // 컴퓨터 알림을 보고 돌아오면 그 대화를 연다(#122)
       await listen<string>("open-chat", (e) => {
         if (this.rows.some((r) => r.id === e.payload)) this.open(e.payload);
@@ -190,12 +199,46 @@ class Ui {
     }
   }
 
-  /** 한 서비스의 한도를 지금 새로 받는다(가장 작은 모델로 짧은 요청 한 번) */
-  async refreshUsage(id: ServiceId, quiet = false) {
-    if (this.refreshingUsage) return;
-    this.refreshingUsage = id;
+  /** 계정 목록을 다시 읽고, 지운 계정을 고른 설정은 기본 계정으로 돌린다 */
+  async loadAccounts(prune = true) {
     try {
-      this.limits = (await api.usageRefresh(id)) ?? this.limits;
+      this.accounts = (await api.accountsGet()) ?? [];
+    } catch {
+      return;
+    }
+    if (!prune) return;
+    const picked = this.prefs.accounts ?? {};
+    const kept = Object.fromEntries(Object.entries(picked).filter(([, id]) => this.accounts.some((a) => a.id === id)));
+    if (Object.keys(kept).length !== Object.keys(picked).length) this.setPref("accounts", kept);
+  }
+
+  /** 서비스의 더한 계정들 */
+  accountsOf(service: ServiceId): Account[] {
+    return multiAccount(service) ? this.accounts.filter((a) => a.service === service) : [];
+  }
+
+  /** 입력창에서 고른 계정 id. 기본 계정이거나 지운 계정이면 null */
+  accountOf(service: ServiceId): string | null {
+    const id = this.prefs.accounts?.[service];
+    return id && this.accountsOf(service).some((a) => a.id === id) ? id : null;
+  }
+
+  pickAccount(service: ServiceId, id: string | null) {
+    if ((this.prefs.accounts?.[service] ?? null) === id) return;
+    const next = { ...(this.prefs.accounts ?? {}) };
+    if (id) next[service] = id;
+    else delete next[service];
+    this.setPref("accounts", next);
+    // 계정마다 쓸 수 있는 모델이 달라(Codex 는 계정 폴더의 목록) 고른 모델은 기본으로 돌린다. 서비스를 바꿀 때와 같다
+    if (this.prefs.service === service) this.setPref("model", null);
+  }
+
+  /** 한 서비스(더한 계정이면 그 계정)의 한도를 지금 새로 받는다(가장 작은 모델로 짧은 요청 한 번) */
+  async refreshUsage(id: ServiceId, quiet = false, account: string | null = null) {
+    if (this.refreshingUsage) return;
+    this.refreshingUsage = limitKey(id, account);
+    try {
+      this.limits = (await api.usageRefresh(id, account)) ?? this.limits;
     } catch (e) {
       if (!quiet) this.say(errText(e), true);
     } finally {
@@ -205,17 +248,28 @@ class Ui {
 
   /** 켜져 있으면 15분보다 오래된(또는 없는) 값을 저절로 새로 받는다. 일하는 대화가 있으면 그 요청이 값을 주므로 건너뛴다. */
   async autoUsage() {
-    if (this.prefs.usage_auto === false || this.refreshingUsage) return;
+    if (this.prefs.usage_auto === false || this.refreshingUsage || this.autoUsing) return;
     if (this.rows.some((r) => r.status === "running" || r.status === "waiting")) return;
-    for (const sv of this.services) {
-      if (!hasLimits(sv.id)) continue;
-      const key = svcKind(sv.id);
-      const at = this.limits.find((l) => l.service === key)?.at ?? 0;
-      if (this.now - at < USAGE_STALE) continue;
-      const ready = await api.readiness(sv.id).catch(() => "unknown");
-      if (ready !== "ready") continue;
-      await this.refreshUsage(sv.id, true);
-      return; // 한 번에 하나씩
+    this.autoUsing = true;
+    try {
+      for (const sv of this.services) {
+        if (!hasLimits(sv.id)) continue;
+        for (const account of [null, ...this.accountsOf(sv.id).map((a) => a.id)]) {
+          const key = limitKey(sv.id, account);
+          const at = this.limits.find((l) => l.service === key)?.at ?? 0;
+          if (this.now - at < USAGE_STALE || (this.notReadyUntil.get(key) ?? 0) > this.now) continue;
+          const ready = await api.readiness(sv.id, account).catch(() => "unknown");
+          if (ready !== "ready") {
+            // 로그인 전 계정은 매 틱마다 로그인 확인 프로그램을 띄우지 않게 한동안 건너뛴다
+            this.notReadyUntil.set(key, this.now + NOT_READY_WAIT);
+            continue;
+          }
+          await this.refreshUsage(sv.id, true, account);
+          return; // 한 번에 하나씩
+        }
+      }
+    } finally {
+      this.autoUsing = false;
     }
   }
 
@@ -437,7 +491,7 @@ class Ui {
     const model = this.prefs.model ?? null;
     let label = "기본 모델"; // i18n-ok: 엔진에 저장하는 모델 이름(목록 줄이 이 값과 비교함)
     try {
-      label = (await api.models(service)).find((m) => m.value === model)?.label ?? label;
+      label = (await api.models(service, this.accountOf(service))).find((m) => m.value === model)?.label ?? label;
     } catch {
       // 모델 이름을 못 읽어도 보내기는 한다
     }
@@ -460,10 +514,10 @@ class Ui {
   }
 
   /** 설치·로그인 진행을 받는다. 늦게 온 것은 버리고, 로그인을 마치면 한 번 알린다(띠가 먼저 닫혀도 놓치지 않게) */
-  onSetup(service: ServiceId, next: SetupState) {
-    const cur = this.setup[service];
+  onSetup(key: string, next: SetupState) {
+    const cur = this.setup[key];
     if (cur && next.seq <= cur.seq) return;
-    this.setup[service] = next;
+    this.setup[key] = next;
     if (cur?.phase === "logging" && next.phase === "idle" && next.job === "login" && !next.failed && !next.cancelled && next.message) this.say(next.message);
   }
 

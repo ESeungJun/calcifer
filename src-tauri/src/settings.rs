@@ -180,19 +180,91 @@ pub fn usage_get(core: State<Core>) -> UsageView {
     }
 }
 
-/// 한 서비스의 요금제 한도를 지금 새로 받는다(짧은 요청 한 번).
+/// 한 서비스(더한 계정이면 그 계정, #252)의 요금제 한도를 지금 새로 받는다(짧은 요청 한 번).
 #[tauri::command]
 pub async fn usage_refresh(
     core: State<'_, Core>,
     service: calcifer_core::engine::ServiceId,
+    account: Option<String>,
 ) -> Result<Vec<usage::Limits>, String> {
+    let account = account.filter(|a| !a.is_empty());
+    let dir = calcifer_core::accounts::resolve(&core.base, service, account.as_deref())?;
     // 열쇠 파일(connections.json)이 있는 기록 폴더 말고 빈 폴더에서 띄운다(보안 리뷰)
     let place = core.base.join("probe");
     std::fs::create_dir_all(&place)
         .map_err(|e| calcifer_core::tr!("폴더를 만들지 못했어요: {e}", e = e))?;
-    let windows = calcifer_core::engine::probe_limits(service, &place).await?;
-    usage::save_limits(&core.base, service, &windows);
+    let windows = calcifer_core::engine::probe_limits(service, &place, dir).await?;
+    usage::save_limits(&core.base, service, account.as_deref(), &windows);
     Ok(usage::limits(&core.base))
+}
+
+// ── 계정 여러 개(#252) ─────────────────────────────────────
+
+#[tauri::command]
+pub fn accounts_get(core: State<Core>) -> Vec<calcifer_core::accounts::Account> {
+    calcifer_core::accounts::Accounts::open(&core.base)
+        .list()
+        .to_vec()
+}
+
+#[tauri::command]
+pub fn account_add(
+    core: State<Core>,
+    service: calcifer_core::engine::ServiceId,
+    name: String,
+) -> Result<calcifer_core::accounts::Account, String> {
+    let _g = calcifer_core::accounts::lock();
+    calcifer_core::accounts::Accounts::open(&core.base).add(service, &name)
+}
+
+#[tauri::command]
+pub fn account_rename(core: State<Core>, id: String, name: String) -> Result<(), String> {
+    let _g = calcifer_core::accounts::lock();
+    calcifer_core::accounts::Accounts::open(&core.base).rename(&id, &name)
+}
+
+/// 그 계정 폴더로 로그아웃한 뒤(맥 키체인 항목까지) 목록·폴더·남긴 한도·고른 설정을 함께 지운다.
+/// 그 계정으로 로그인하는 중이거나 일하는 대화가 있으면 지우지 않는다(지운 폴더로 로그인 정보가 다시 생기지 않게).
+/// 로그아웃을 끝내지 못했으면 false(지우기는 그대로 하고 화면이 알린다)
+#[tauri::command]
+pub async fn account_remove(
+    core: State<'_, Core>,
+    setups: State<'_, crate::setup::Setups>,
+    id: String,
+) -> Result<bool, String> {
+    use calcifer_core::accounts::Accounts;
+    let acc = Accounts::open(&core.base);
+    let a = acc
+        .get(&id)
+        .cloned()
+        .ok_or(calcifer_core::tr!("그 계정을 찾지 못했어요."))?;
+    if crate::setup::busy(&setups, a.service, &a.id) {
+        return Err(calcifer_core::tr!(
+            "이 계정으로 로그인하는 중이에요. 로그인을 끝내거나 취소한 뒤 지워 주세요."
+        )
+        .into());
+    }
+    if core.running() > 0 {
+        return Err(calcifer_core::tr!("일하는 대화가 끝난 뒤 지워 주세요.").into());
+    }
+    let logged_out = match acc.dir(&id) {
+        Some(dir) => calcifer_core::install::logout(a.service, &dir).await,
+        None => true,
+    };
+    {
+        let _g = calcifer_core::accounts::lock();
+        Accounts::open(&core.base).remove(&id)?;
+    }
+    calcifer_core::usage::forget_limits(&core.base, a.service, &a.id);
+    let mut p = core.prefs.lock().unwrap();
+    let before = p.data.get("accounts").cloned();
+    if let Some(m) = p.data.get_mut("accounts").and_then(|v| v.as_object_mut()) {
+        m.retain(|_, v| v.as_str() != Some(id.as_str()));
+    }
+    if p.data.get("accounts") != before.as_ref() {
+        p.save();
+    }
+    Ok(logged_out)
 }
 
 // ── 회사 키(이슈 158) ─────────────────────────────────────

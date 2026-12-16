@@ -297,4 +297,8 @@ export default {
   "확인해 주시길 기다려요": "Waiting for you to check",
   "숫자 키나 ↑↓·Enter 로 고를 수 있어요 · Esc 는 '{label}'": "Pick with number keys or ↑↓ and Enter. Esc: '{label}'",
   "숫자 키나 ↑↓·Enter 로 고를 수 있어요": "Pick with number keys or ↑↓·Enter",
+  "{service} 의 '{name}' 계정에 로그인해 주세요.": "Sign in to the '{name}' account of {service}.",
+  "계정": "Account",
+  "기본 계정": "Default account",
+  "{service} 의 '{name}' 계정에 먼저 로그인해 주세요.": "Sign in to the '{name}' account of {service} first.",
 } satisfies Dict;

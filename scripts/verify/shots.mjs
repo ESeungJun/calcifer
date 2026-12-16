@@ -46,7 +46,12 @@ function fakeTauri({ data, defaults }) {
       if (cmd === "conversation") return data.conversations[args.id] ?? Promise.reject("대화를 찾지 못했어요.");
       if (cmd === "prefs") return data.prefs;
       if (cmd === "search") return data.search;
-      if (cmd in defaults) return defaults[cmd];
+      // 인자에 따라 답이 다른 명령: { $by: "인자 이름", map: { 값: 답 }, else: 답 } (계정별 로그인 상태 등, 이슈 252)
+      if (cmd in defaults) {
+        const v = defaults[cmd];
+        if (v && typeof v === "object" && "$by" in v) return v.map[args?.[v.$by] ?? ""] ?? v.else;
+        return v;
+      }
       if (!/^(set_|save_|memory_|link_|ext_)/.test(cmd)) unknown.push(cmd);
       return null;
     },

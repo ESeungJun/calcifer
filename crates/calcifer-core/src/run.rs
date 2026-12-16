@@ -190,6 +190,8 @@ pub struct Ask {
     pub rewind: Option<Rewind>,
     /// 확인 카드에서 허락한 명령(이슈 150). 보낼 때는 비어 있고, 허락을 받으면 바꾸는 단계에만 채워 넘긴다
     pub commands: Vec<String>,
+    /// 고른 계정 id(#252). None 이면 기본 계정
+    pub account: Option<String>,
 }
 
 /// 답에서 받은 기억 줄을 저장하고 저장된 글을 돌려준다(memory 가 맡는다).
@@ -849,7 +851,13 @@ impl Calcifer {
         if !engine::is_limit(error) {
             return;
         }
-        let at = crate::usage::reset_time(&self.base, ask.service, error, now_secs() as i64);
+        let at = crate::usage::reset_time(
+            &self.base,
+            ask.service,
+            ask.account.as_deref(),
+            error,
+            now_secs() as i64,
+        );
         let body = serde_json::json!({
             "service": engine::service(ask.service).name,
             "resets_at": at,
@@ -1036,6 +1044,7 @@ impl Calcifer {
             web: ask.web,
             commands: ask.commands.clone(),
             data: Some(self.base.clone()),
+            account: crate::accounts::resolve(&self.base, ask.service, ask.account.as_deref())?,
         };
         engine::seal_for_commands(&mut req);
         // 웹 검색을 여는 단계면 출처를 적으라는 안내를 붙인다(#127). 여는지는 engine::web_on 한 곳에서 정한다
@@ -1109,7 +1118,12 @@ impl Calcifer {
                 log.denied = r.denied.clone();
                 crate::usage::record(&self.base, ask.service, &r.usage);
                 if !r.limits.is_empty() {
-                    crate::usage::save_limits(&self.base, ask.service, &r.limits);
+                    crate::usage::save_limits(
+                        &self.base,
+                        ask.service,
+                        ask.account.as_deref(),
+                        &r.limits,
+                    );
                     // 화면 아래 사용량 줄이 바로 바뀌게 알린다
                     self.emit(&ask.id, "usage");
                 }
@@ -1655,7 +1669,16 @@ impl Calcifer {
                     && let Some(t) = &thread
                     && let Some(home) = std::env::home_dir()
                 {
-                    let taken = crate::images::take_codex(&engine::codex_home(&home), t, folder);
+                    // 고른 계정의 Codex 폴더에서 옮긴다(#252)
+                    let account =
+                        crate::accounts::resolve(&self.base, ask.service, ask.account.as_deref())
+                            .ok()
+                            .flatten();
+                    let taken = crate::images::take_codex(
+                        &engine::codex_home_for(&home, account.as_deref()),
+                        t,
+                        folder,
+                    );
                     if let Some(n) = crate::images::note(&taken) {
                         self.push(&ask.id, Message::new(NOTE, n));
                     }
@@ -2570,6 +2593,7 @@ mod tests {
             extensions: false,
             web: false,
             commands: vec![],
+            account: None,
             rewind: None,
         }
     }

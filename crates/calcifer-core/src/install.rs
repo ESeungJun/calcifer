@@ -489,6 +489,31 @@ pub enum LoginEvent {
     },
 }
 
+/// 더한 계정을 지우기 전에 그 폴더로 로그아웃한다(#252). 맥 키체인 항목은 폴더를 지워도 남아서다.
+/// 끝까지 했으면 true. 프로그램이 없거나 20초 안에 끝나지 않거나 실패하면 false(부르는 쪽이 알린다)
+pub async fn logout(id: ServiceId, account: &Path) -> bool {
+    let args: &[&str] = match id {
+        ServiceId::Claude => &["auth", "logout"],
+        ServiceId::Codex => &["logout"],
+        ServiceId::Gemini => return true,
+    };
+    let Some(exe) = engine::executable(engine::service(id).exe) else {
+        return false;
+    };
+    let Ok(mut child) = engine::spawn_piped(&exe, args, Some((id, account))) else {
+        return false;
+    };
+    drop(child.stdin.take());
+    match tokio::time::timeout(Duration::from_secs(20), child.wait()).await {
+        Ok(Ok(st)) => st.success(),
+        Ok(Err(_)) => false,
+        Err(_) => {
+            let _ = child.kill().await;
+            false
+        }
+    }
+}
+
 fn login_args(id: ServiceId) -> &'static [&'static str] {
     match id {
         ServiceId::Claude => &["auth", "login"],
@@ -570,8 +595,10 @@ pub fn code_ok(code: &str) -> bool {
 }
 
 /// 로그인 명령을 돌린다. 출력에서 주소·코드 질문을 찾아 알리고, 화면이 보낸 코드를 넘긴다. 성공하면 true.
+/// `account` 는 더한 계정의 설정 폴더(#252). None 이면 기본 계정에 로그인한다
 pub async fn login(
     id: ServiceId,
+    account: Option<PathBuf>,
     mut ctl: mpsc::Receiver<LoginCtl>,
     on: impl Fn(LoginEvent) + Send,
 ) -> bool {
@@ -591,7 +618,9 @@ pub async fn login(
     if id == ServiceId::Gemini {
         return done(false, false, gemini_login_note(), None);
     }
-    let Ok(mut child) = engine::spawn_piped(&exe, login_args(id)) else {
+    let Ok(mut child) =
+        engine::spawn_piped(&exe, login_args(id), account.as_deref().map(|d| (id, d)))
+    else {
         return done(
             false,
             false,

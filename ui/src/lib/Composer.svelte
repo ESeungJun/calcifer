@@ -46,6 +46,10 @@
   const skillNote = (n: string) => skills?.find((s) => s.name === n)?.description ?? "";
 
   const service = $derived<ServiceId>(ui.prefs.service ?? "Claude Code");
+  // 더한 계정(이슈 252). 고른 계정은 화면 설정에 남고 엔진이 보낼 때 읽는다
+  const accounts = $derived(ui.accountsOf(service));
+  const account = $derived(ui.accountOf(service));
+  const accountName = $derived(accounts.find((a) => a.id === account)?.name ?? null);
   const model = $derived(ui.prefs.model ?? null);
   const effort = $derived(ui.prefs.effort ?? "자동"); // i18n-ok: 엔진에 저장하는 설정 값(화면에는 t 로)
   const tone = $derived(ui.prefs.tone ?? "보통"); // i18n-ok: 엔진에 저장하는 설정 값(화면에는 t 로)
@@ -99,7 +103,7 @@
   // 창으로 돌아오면(브라우저 로그인·터미널 설치 뒤) 다시 확인한다
   $effect(() => {
     const again = () => {
-      if (ready === "missing" || ready === "logged_out") api.readiness(service).then((r) => (ready = r)).catch(() => {});
+      if (ready === "missing" || ready === "logged_out") api.readiness(service, account).then((r) => (ready = r)).catch(() => {});
     };
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
@@ -107,10 +111,16 @@
 
   $effect(() => {
     const s = service;
-    api.models(s).then((m) => { if (Array.isArray(m) && m.length) models = m; }).catch(() => {});
+    const a = account;
+    // 빠르게 바꾸면 앞 계정의 늦은 응답이 지금 계정 상태를 덮지 않게, 지금 고른 것과 같을 때만 반영한다
+    const same = () => s === service && a === account;
+    api.models(s, a).then((m) => { if (same() && Array.isArray(m) && m.length) models = m; }).catch(() => {});
     ready = null;
-    api.readiness(s).then((r) => (ready = r)).catch(() => (ready = "unknown"));
+    api.readiness(s, a).then((r) => { if (same()) ready = r; }).catch(() => { if (same()) ready = "unknown"; });
   });
+
+  /** 로그인을 부탁하는 글. 더한 계정이면 그 계정 이름을 붙인다 */
+  const loginAsk = () => (accountName ? t("{service} 의 '{name}' 계정에 먼저 로그인해 주세요.", { service, name: accountName }) : t("{service} 에 먼저 로그인해 주세요.", { service }));
 
   function grow() {
     if (!box) return;
@@ -217,7 +227,7 @@
   /** 지금 고른 AI·모델·생각할 시간(다시 보내기에 씀). 설치·로그인이 안 됐으면 알리고 null */
   export function current(): { service: ServiceId; model: string | null; label: string; effort: string } | null {
     if (ready === "missing" || ready === "logged_out") {
-      ui.say(ready === "missing" ? t("{service} 를 먼저 설치해 주세요.", { service }) : t("{service} 에 먼저 로그인해 주세요.", { service }), true);
+      ui.say(ready === "missing" ? t("{service} 를 먼저 설치해 주세요.", { service }) : loginAsk(), true);
       return null;
     }
     // i18n-ok: 엔진에 저장하는 모델 이름(대화 기록에 남음)
@@ -229,9 +239,9 @@
     // 일하는 중이면 대기열에 맡긴다(이슈 208): 엔진이 지금 일이 끝나면 보낸다
     if (!body) return;
     // 터미널에서 직접 설치·로그인한 뒤일 수 있어 막기 전에 한 번 더 본다(사용자 리뷰)
-    if (ready === "missing" || ready === "logged_out") ready = await api.readiness(service).catch(() => ready);
+    if (ready === "missing" || ready === "logged_out") ready = await api.readiness(service, account).catch(() => ready);
     if (ready === "missing" || ready === "logged_out") {
-      ui.say(ready === "missing" ? t("{service} 를 먼저 설치해 주세요.", { service }) : t("{service} 에 먼저 로그인해 주세요.", { service }), true);
+      ui.say(ready === "missing" ? t("{service} 를 먼저 설치해 주세요.", { service }) : loginAsk(), true);
       return;
     }
     const label = models.find((m) => m.value === model)?.label ?? "기본 모델"; // i18n-ok: 엔진에 저장하는 모델 이름(대화 기록에 남음)
@@ -325,8 +335,8 @@
 
 {#if ready === "missing" || ready === "logged_out"}
   <div class="notice" role="region" aria-label={t("{service} 준비", { service })}>
-    <b>{ready === "missing" ? t("{service} 가 이 컴퓨터에 없어요.", { service }) : t("{service} 에 로그인해 주세요.", { service })}</b>
-    <ServiceSetup {service} {ready} onready={(r) => (ready = r)} />
+    <b>{ready === "missing" ? t("{service} 가 이 컴퓨터에 없어요.", { service }) : accountName ? t("{service} 의 '{name}' 계정에 로그인해 주세요.", { service, name: accountName }) : t("{service} 에 로그인해 주세요.", { service })}</b>
+    <ServiceSetup {service} {account} {ready} onready={(r) => (ready = r)} />
   </div>
 {/if}
 
@@ -405,6 +415,13 @@
     <select aria-label={t("AI 서비스")} value={service} onchange={(e) => { ui.setPref("service", e.currentTarget.value as ServiceId); ui.setPref("model", null); }}>
       {#each ui.services as s}<option value={s.id}>{s.name}</option>{/each}
     </select>
+    {#if accounts.length}
+      <!-- 계정을 더했을 때만(이슈 252). 바꾸면 모델 목록·로그인 상태를 그 계정으로 다시 본다 -->
+      <select aria-label={t("계정")} value={account ?? ""} onchange={(e) => ui.pickAccount(service, e.currentTarget.value || null)}>
+        <option value="">{t("기본 계정")}</option>
+        {#each accounts as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
+      </select>
+    {/if}
     <select aria-label={t("모델")} aria-describedby={hinting === "model" && hint ? "choice-hint" : undefined} title={modelHint || undefined}
       value={model ?? ""} onfocus={() => (hinting = "model")} onblur={() => (hinting = null)}
       onchange={(e) => ui.setPref("model", e.currentTarget.value || null)}>

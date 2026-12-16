@@ -18,7 +18,7 @@
   const needLogin = $derived(readiness === "missing" || readiness === "logged_out");
   $effect(() => {
     if (!first) return;
-    api.readiness(ui.prefs.service ?? "Claude Code").then((r) => (readiness = r ?? "unknown")).catch(() => (readiness = "unknown"));
+    api.readiness(ui.prefs.service ?? "Claude Code", ui.accountOf(ui.prefs.service ?? "Claude Code")).then((r) => (readiness = r ?? "unknown")).catch(() => (readiness = "unknown"));
   });
   const recent = $derived([...new Map(ui.rows.map((r) => [r.folder, r.folder_name])).entries()].slice(0, 5));
 

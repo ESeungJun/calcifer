@@ -2,7 +2,7 @@
   // 창 안 설정 페이지(#99). 메뉴는 왼쪽 패널(Sidebar)이 설정 메뉴로 바뀌어 보여 준다.
   import ServiceSetup from "./ServiceSetup.svelte";
   import {
-    api, errText, hasLimits, svcKind, type AppInfo, type Choice, type ExtItem, type ShopShelf, type LinkView, type MemoryView, type Readiness, type ServiceId,
+    api, errText, hasLimits, limitKey, multiAccount, svcKind, type Account, type AppInfo, type Limits, type Choice, type ExtItem, type ShopShelf, type LinkView, type MemoryView, type Readiness, type ServiceId,
     type KeyView,
     type ToolMode,
   } from "../app";
@@ -131,6 +131,66 @@
     for (const sv of ui.services) {
       ready[sv.id] = "checking";
       api.readiness(sv.id).then((r) => (ready[sv.id] = r)).catch(() => (ready[sv.id] = "unknown"));
+    }
+    ui.loadAccounts().then(() => ui.accounts.forEach(checkAccount));
+  }
+
+  // ── 계정 여러 개(이슈 252) ──
+  /** 계정마다 로그인 상태(키는 계정 id) */
+  let accReady = $state<Record<string, Readiness | "checking">>({});
+  const accServices = $derived(ui.services.filter((s) => multiAccount(s.id)));
+  let addService = $state<ServiceId>("Claude Code");
+  let addName = $state("");
+  let renaming = $state<string | null>(null);
+  let renameText = $state("");
+  const svcName = (id: ServiceId) => ui.services.find((s) => s.id === id)?.name ?? id;
+
+  function checkAccount(a: Account) {
+    accReady[a.id] = "checking";
+    api.readiness(a.service, a.id).then((r) => (accReady[a.id] = r)).catch(() => (accReady[a.id] = "unknown"));
+  }
+
+  async function addAccount() {
+    const name = addName.trim();
+    if (!name) return;
+    const service = accServices.some((s) => s.id === addService) ? addService : accServices[0]?.id;
+    if (!service) return;
+    try {
+      const a = await api.accountAdd(service, name);
+      addName = "";
+      await ui.loadAccounts();
+      checkAccount(a);
+      ui.say(t("'{name}' 계정을 더했어요. 로그인하면 입력창에서 고를 수 있어요.", { name: a.name }));
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
+
+  async function saveRename(a: Account) {
+    const name = renameText.trim();
+    if (!name || name === a.name) {
+      renaming = null;
+      return;
+    }
+    try {
+      await api.accountRename(a.id, name);
+      renaming = null;
+      await ui.loadAccounts();
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
+
+  async function removeAccount(a: Account) {
+    if (!(await ui.ask(t("'{name}' 계정을 지울까요? 이 계정의 로그인도 함께 지워져요. 다시 쓰려면 새로 더해 로그인해야 해요.", { name: a.name }), t("지우기"), t("그만두기")))) return;
+    try {
+      const clean = await api.accountRemove(a.id);
+      await ui.loadAccounts();
+      ui.say(clean
+        ? t("'{name}' 계정을 지웠어요.", { name: a.name })
+        : t("'{name}' 계정을 지웠어요. 로그아웃을 끝내지 못해 이 컴퓨터에 로그인 정보 일부가 남았을 수 있어요.", { name: a.name }), !clean);
+    } catch (e) {
+      ui.say(errText(e), true);
     }
   }
 
@@ -332,6 +392,25 @@
   }
 </script>
 
+<!-- 사용량 막대 묶음(서비스·더한 계정이 함께 쓴다, 이슈 252) -->
+{#snippet meters(lim: Limits | undefined, rd: Readiness | "checking" | undefined, name: string)}
+  <div class="card">
+    {#each lim?.windows ?? [] as w (w.name)}
+      <div class="r">
+        <div class="txt"><div class="name">{windowName(w.name)}</div>{#if w.resets_at}<div class="sub">{left(w.resets_at)}</div>{/if}</div>
+        <div class="meter">
+          <div class="bar" role="meter" aria-label={t("{service} {window} 사용", { service: name, window: windowName(w.name) })} aria-valuenow={Math.round(w.used)} aria-valuemin="0" aria-valuemax="100">
+            <i style="width:{Math.min(100, w.used)}%" class:warn={w.used >= 80}></i>
+          </div>
+          <b>{Math.round(w.used)}%</b>
+        </div>
+      </div>
+    {:else}
+      <div class="empty">{rd === "ready" ? t("'지금 확인'은 가장 작은 모델로 짧은 요청을 한 번 보내 확인해요.") : t("이 서비스를 쓸 수 있게 되면 여기에 사용량이 보여요.")}</div>
+    {/each}
+  </div>
+{/snippet}
+
 <div class="settings">
   <section class="body">
     <header class="top">
@@ -369,6 +448,57 @@
           <div class="empty">{t("AI 서비스 목록을 불러오지 못했어요. '다시 확인'을 눌러 주세요.")}</div>
         {/each}
       </div>
+
+      {#if accServices.length}
+        <div class="sec"><div class="st"><h3>{t("계정")}</h3><p>{t("회사 계정과 개인 계정처럼 로그인을 여러 개 두고 입력창에서 골라 써요. 위에서 로그인한 계정은 '기본 계정'이에요.")}</p></div></div>
+        <div class="card">
+          {#each ui.accounts as a (a.id)}
+            {@const st = READY[accReady[a.id] ?? "checking"]}
+            <div class="r wrap">
+              <ServiceIcon kind={svcKey(a.service)} size={24} />
+              <div class="txt">
+                {#if renaming === a.id}
+                  <form class="keyrow" onsubmit={(e) => { e.preventDefault(); saveRename(a); }}>
+                    <!-- svelte-ignore a11y_autofocus -->
+                    <input aria-label={t("새 계정 이름")} maxlength="30" bind:value={renameText} autofocus onkeydown={(e) => { if (e.key === "Escape") { e.stopPropagation(); renaming = null; } }} />
+                    <button class="btn" type="submit" disabled={!renameText.trim()}>{t("저장")}</button>
+                    <button class="btn ghost" type="button" onclick={() => (renaming = null)}>{t("그만두기")}</button>
+                  </form>
+                {:else}
+                  <div class="name">{a.name}<span class="cur">({svcName(a.service)})</span><span class="pill {st[1]}">{#if st[1] === "ok"}<Icon name="check" size={12} />{/if}{t(st[0])}</span></div>
+                {/if}
+                {#if accReady[a.id] === "logged_out"}
+                  <ServiceSetup service={a.service} account={a.id} ready={accReady[a.id]} recheck={false} onready={(r) => (accReady[a.id] = r)} />
+                {:else if accReady[a.id] === "missing"}
+                  <div class="sub">{t("먼저 위에서 {service} 를 설치해 주세요.", { service: svcName(a.service) })}</div>
+                {:else if accReady[a.id] === "ready"}
+                  <div class="sub">{t("로그인돼 있어요.")}</div>
+                {/if}
+              </div>
+              {#if renaming !== a.id}
+                <div class="acts">
+                  <button class="ib" type="button" aria-label={t("{name} 이름 바꾸기", { name: a.name })} title={t("이름 바꾸기")} onclick={() => { renaming = a.id; renameText = a.name; }}><Icon name="edit" /></button>
+                  <button class="ib danger" type="button" aria-label={t("{name} 지우기", { name: a.name })} title={t("지우기")} onclick={() => removeAccount(a)}><Icon name="trash" /></button>
+                </div>
+              {/if}
+            </div>
+          {:else}
+            <div class="empty">{t("아직 더한 계정이 없어요.")}</div>
+          {/each}
+          <form class="r wrap" onsubmit={(e) => { e.preventDefault(); addAccount(); }}>
+            <div class="txt"><div class="name">{t("계정 더하기")}</div><div class="sub">{t("이름을 붙여 더한 뒤 로그인해요. 기본 폴더의 스킬·에이전트·지침은 함께 써요.")}</div></div>
+            <div class="keyrow">
+              {#if accServices.length > 1}
+                <select aria-label={t("계정을 더할 서비스")} bind:value={addService}>
+                  {#each accServices as sv (sv.id)}<option value={sv.id}>{sv.name}</option>{/each}
+                </select>
+              {/if}
+              <input aria-label={t("계정 이름")} placeholder={t("예: 회사, 개인")} maxlength="30" bind:value={addName} />
+              <button class="btn" type="submit" disabled={!addName.trim()}><Icon name="plus" />{t("더하기")}</button>
+            </div>
+          </form>
+        </div>
+      {/if}
 
       <div class="sec"><div class="st"><h3>{t("새 요청의 기본값")}</h3><p>{t("입력창 아래에서 바꾸면 여기도 같이 바뀌어요.")}</p></div></div>
       <div class="card">
@@ -598,26 +728,32 @@
           </div>
           {#if hasLimits(sv.id)}
           <button class="btn" type="button" disabled={!!ui.refreshingUsage || ready[sv.id] !== "ready"} onclick={() => ui.refreshUsage(sv.id)}>
-            <Icon name="refresh" />{ui.refreshingUsage === sv.id ? t("확인하는 중") : t("지금 확인")}
+            <Icon name="refresh" />{ui.refreshingUsage === limitKey(sv.id) ? t("확인하는 중") : t("지금 확인")}
           </button>
           {/if}
         </div>
         {#if hasLimits(sv.id)}
-        <div class="card">
-          {#each lim?.windows ?? [] as w (w.name)}
-            <div class="r">
-              <div class="txt"><div class="name">{windowName(w.name)}</div>{#if w.resets_at}<div class="sub">{left(w.resets_at)}</div>{/if}</div>
-              <div class="meter">
-                <div class="bar" role="meter" aria-label={t("{service} {window} 사용", { service: sv.name, window: windowName(w.name) })} aria-valuenow={Math.round(w.used)} aria-valuemin="0" aria-valuemax="100">
-                  <i style="width:{Math.min(100, w.used)}%" class:warn={w.used >= 80}></i>
-                </div>
-                <b>{Math.round(w.used)}%</b>
+          {@render meters(lim, ready[sv.id], sv.name)}
+          <!-- 더한 계정마다 따로(이슈 252) -->
+          {#each ui.accountsOf(sv.id) as a (a.id)}
+            {@const key = limitKey(sv.id, a.id)}
+            {@const alim = ui.limits.find((l) => l.service === key)}
+            {@const label = t("{service} ({name})", { service: sv.name, name: a.name })}
+            <div class="sec">
+              <div class="st">
+                <h4>{label}</h4>
+                <p>
+                  {#if alim}{t("{ago}에 받은 값이에요.", { ago: ago(alim.at, Math.round(now)) })}
+                  {:else if accReady[a.id] === "logged_out"}{t("로그인하면 사용량을 받을 수 있어요.")}
+                  {:else}{t("아직 확인하지 않았어요. 이 계정으로 요청하거나 '지금 확인'을 누르면 보여요.")}{/if}
+                </p>
               </div>
+              <button class="btn" type="button" disabled={!!ui.refreshingUsage || accReady[a.id] !== "ready"} onclick={() => ui.refreshUsage(sv.id, false, a.id)}>
+                <Icon name="refresh" />{ui.refreshingUsage === key ? t("확인하는 중") : t("지금 확인")}
+              </button>
             </div>
-          {:else}
-            <div class="empty">{ready[sv.id] === "ready" ? t("'지금 확인'은 가장 작은 모델로 짧은 요청을 한 번 보내 확인해요.") : t("이 서비스를 쓸 수 있게 되면 여기에 사용량이 보여요.")}</div>
+            {@render meters(alim, accReady[a.id], label)}
           {/each}
-        </div>
         {/if}
         {@const key = keys.find((k) => k.service === sv.id)}
         {#if key?.supported}
@@ -888,6 +1024,7 @@
   .sec:first-of-type { margin-top: 0; }
   .st { flex: 1 1 280px; min-width: 0; }
   .st h3 { margin: 0; font-size: var(--fs-section); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .st h4 { margin: 0; font-size: var(--fs-body); font-weight: 600; }
   .st p { margin: 3px 0 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
   .steps { list-style: none; margin: 0; padding: 0; }
   .steps .no {

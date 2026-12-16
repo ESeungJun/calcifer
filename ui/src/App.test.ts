@@ -2100,6 +2100,9 @@ test("같은 와이파이로 보여 주기: 켜기 전에 보일 파일과 뺀 �
   await fireEvent.click(screen.getByRole("button", { name: "끄기" }));
   await waitFor(() => expect(calls).toContain("lan_stop"));
   await waitFor(() => expect(ui.lanLinks.a).toBeUndefined());
+  // 끄기 단추가 사라져 포커스가 창 밖에 있어도 Esc 로 닫힌다(이슈 269)
+  await fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(closed).toBe(1);
   ui.lanLinks = {};
 });
 

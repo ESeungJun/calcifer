@@ -1051,3 +1051,32 @@ async fn queue_take_and_send_now() {
     assert!(!mine.iter().any(|b| b == "둘째"), "꺼낸 것은 보내지 않아요");
     std::fs::remove_dir_all(&root).ok();
 }
+
+/// 휴대폰으로 확인하기(이슈 156): 확인을 기다리는 대화가 목록에 계획 글과 함께 보이고, 답하면 빠져요.
+#[tokio::test(flavor = "multi_thread")]
+async fn phone_approver_lists_waiting_and_answers() {
+    use calcifer_core::approve::Approver;
+    let (calcifer, root, dirs) = setup("phone-approve", &["가게"]);
+    let folder = &dirs[0];
+    let id = calcifer.create(folder).unwrap();
+    assert!(calcifer.asking().is_empty());
+    calcifer
+        .submit(ask(&id, "메뉴를 고쳐 줘"), None, None)
+        .unwrap();
+    assert!(
+        until(Duration::from_secs(20), || calcifer
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await
+    );
+    let got = Approver::asking(calcifer.as_ref());
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].id, id);
+    assert_eq!(got[0].folder, "가게");
+    assert!(!got[0].plan.is_empty(), "계획 글이 함께 가요");
+    assert!(Approver::answer(calcifer.as_ref(), &id, false));
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    untouched(folder);
+    assert!(calcifer.asking().is_empty());
+    std::fs::remove_dir_all(&root).ok();
+}

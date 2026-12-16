@@ -44,3 +44,25 @@ pub async fn lan_start(
 pub fn lan_stop(lan: State<'_, Lan>, id: String) {
     lan.stop(&id);
 }
+
+/// 휴대폰으로 확인하기(이슈 156): 켜 둔 주소(없으면 null)
+#[tauri::command]
+pub fn approve_get(phone: State<'_, calcifer_core::approve::Approve>) -> Option<Link> {
+    phone.get()
+}
+
+/// 휴대폰으로 확인하기 켜기(이미 켰으면 그 주소)
+#[tauri::command]
+pub async fn approve_start(
+    core: State<'_, Core>,
+    phone: State<'_, calcifer_core::approve::Approve>,
+) -> Result<Link, String> {
+    let approver: std::sync::Arc<dyn calcifer_core::approve::Approver> = core.inner().clone();
+    phone.start(approver).await
+}
+
+/// 휴대폰으로 확인하기 끄기
+#[tauri::command]
+pub fn approve_stop(phone: State<'_, calcifer_core::approve::Approve>) {
+    phone.stop();
+}

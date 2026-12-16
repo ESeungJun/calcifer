@@ -51,6 +51,30 @@
     ui.setPref("browse_sites", [...browseSites, o]);
     siteText = "";
   }
+  // 휴대폰으로 확인하기(이슈 156): 켜 둔 주소. 앱을 끄면 함께 꺼진다
+  let phoneUrl = $state<string | null>(null);
+  let phoneBusy = $state(false);
+  $effect(() => {
+    api.approveGet().then((l) => (phoneUrl = l?.url ?? null)).catch(() => {});
+  });
+  async function phoneOn() {
+    phoneBusy = true;
+    try {
+      phoneUrl = (await api.approveStart()).url;
+    } catch (e) {
+      ui.say(errText(e), true);
+    } finally {
+      phoneBusy = false;
+    }
+  }
+  async function phoneOff() {
+    try {
+      await api.approveStop();
+      phoneUrl = null;
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
   let dataDir = $state<string | null>(null);
   let info = $state<AppInfo | null>(null);
   /** 문제 알리기(이슈 160) */
@@ -483,6 +507,26 @@
             <button class="btn ghost" type="button" aria-label="{site} 허락 거두기" onclick={() => ui.setPref("browse_sites", browseSites.filter((x) => x !== site))}>거두기</button>
           </div>
         {/each}
+      </div>
+
+      <div class="sec"><div class="st"><h3>휴대폰으로 확인하기</h3></div></div>
+      <div class="card" id="phone-approve">
+        <div class="r">
+          <div class="txt">
+            <div class="name">자리를 비워도 휴대폰에서 변경 시작·그대로 두기</div>
+            <div class="sub">켜면 같은 와이파이의 휴대폰 브라우저로 여는 주소가 생겨요. 확인을 기다리는 계획이 보이고, 열어 둔 동안 새 요청이 오면 진동으로 알려요. 지울 파일과 명령 실행은 컴퓨터에서만 허락할 수 있어요.</div>
+            {#if phoneUrl}
+              <code class="site">{phoneUrl}</code>
+              <div class="sub warn">같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요. 다 쓰셨으면 꺼 주세요. 앱을 끄면 함께 꺼져요.</div>
+            {/if}
+          </div>
+          {#if phoneUrl}
+            <button class="btn" type="button" onclick={() => phoneUrl && copyText(phoneUrl, "주소를 복사했어요. 휴대폰으로 보내 열어 주세요.")}>주소 복사</button>
+            <button class="btn ghost" type="button" onclick={phoneOff}>끄기</button>
+          {:else}
+            <button class="btn" type="button" disabled={phoneBusy} onclick={phoneOn}>{phoneBusy ? "켜는 중" : "켜기"}</button>
+          {/if}
+        </div>
       </div>
 
     {:else if ui.settingsPage === "screen"}

@@ -618,6 +618,41 @@ impl Calcifer {
         self.runs.lock().unwrap().len()
     }
 
+    /// 변경 확인을 기다리는 대화들(휴대폰으로 확인하기, 이슈 156): 제목·폴더·마지막 계획 글
+    pub fn asking(&self) -> Vec<crate::approve::Asking> {
+        let ids: Vec<String> = self
+            .runs
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, r)| r.confirm.is_some())
+            .map(|(id, _)| id.clone())
+            .collect();
+        let st = self.store.lock().unwrap();
+        let mut out: Vec<crate::approve::Asking> = ids
+            .iter()
+            .filter_map(|id| {
+                let s = st.get(id)?;
+                let plan = s.messages.iter().rev().find(|m| m.title == PLAN)?;
+                let v = view::view(plan);
+                let folder = Path::new(&s.folder)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| s.folder.clone());
+                Some(crate::approve::Asking {
+                    id: id.clone(),
+                    title: s.title.clone(),
+                    folder,
+                    plan: v.body.chars().take(crate::approve::PLAN_CHARS).collect(),
+                    deletes: v.deletes.len(),
+                    runs: v.runs.len(),
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        out
+    }
+
     /// 그중 변경 확인을 기다리는 대화 수. 사람을 기다리는 동안은 잠자기를 막지 않는다(#155 코드 리뷰).
     pub fn waiting(&self) -> usize {
         self.runs
@@ -2375,6 +2410,16 @@ pub fn previewable(rel: &str) -> bool {
 /// 사용량 합계 보조(화면용).
 pub fn usage_total(u: &Usage) -> u64 {
     u.total()
+}
+
+/// 휴대폰으로 확인하기(이슈 156): 지우기·명령 허락은 주지 않는다
+impl crate::approve::Approver for Calcifer {
+    fn asking(&self) -> Vec<crate::approve::Asking> {
+        Calcifer::asking(self)
+    }
+    fn answer(&self, id: &str, yes: bool) -> bool {
+        self.confirm(id, yes, false, false)
+    }
 }
 
 #[cfg(test)]

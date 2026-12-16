@@ -973,10 +973,11 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(Lock::acquire(&db), Err(LockError::Held(1))));
-        // 죽은 프로세스의 잠금은 오래된 것으로 보고 가져온다
+        // 죽은 프로세스의 잠금은 오래된 것으로 보고 가져온다. 리눅스는 pid 가 400만까지 올라가
+        // 999999 가 살아 있을 수 있어(CI 에서 실패), 어느 OS 에서도 쓰이지 않는 최대값을 쓴다
         fs::write(
             format!("{}.lock", db.display()),
-            format!("999999\nCalcifer\n{}\n", hostname()),
+            format!("{}\nCalcifer\n{}\n", i32::MAX, hostname()),
         )
         .unwrap();
         let lock = Lock::acquire(&db).unwrap();

@@ -6,6 +6,7 @@
   import { ui } from "./store.svelte";
   import Icon from "./Icon.svelte";
   import { fileKind, KIND_ICON } from "./filekind";
+  import { findNodes } from "./findfile";
 
   let { id, marks, tick }: { id: string; marks: [string[], string[]]; tick: number } = $props();
   let nodes = $state<Node[]>([]);
@@ -13,6 +14,9 @@
   /** 패널 안에서 보고 있는 파일(#204) */
   let viewing = $state<Node | null>(null);
   let tree: HTMLElement | undefined = $state();
+  /** 파일 이름 찾기(이슈 160). 찾는 동안은 접은 폴더도 펼쳐 보인다 */
+  let query = $state("");
+  const shown = $derived(findNodes(nodes, query));
 
   $effect(() => {
     void tick;
@@ -60,10 +64,14 @@
   {#if viewing}
     <FileView {id} node={viewing} {tick} onback={back} onopen={open} />
   {:else}
+  {#if nodes.length}
+    <input class="find" type="search" bind:value={query} placeholder="파일 이름 찾기" aria-label="파일 이름 찾기"
+      onkeydown={(e) => e.key === "Escape" && (query = "")} />
+  {/if}
   <div class="tree" bind:this={tree}>
-    {#if !nodes.length}<p class="empty">폴더가 비어 있어요.</p>{/if}
-    {#each nodes as n (n.rel)}
-      {#if !hidden(n)}
+    {#if !nodes.length}<p class="empty">폴더가 비어 있어요.</p>{:else if !shown.length}<p class="empty">'{query.trim()}' 이(가) 든 이름이 없어요.</p>{/if}
+    {#each shown as n (n.rel)}
+      {#if query.trim() || !hidden(n)}
         <button class="n" class:d={n.dir} type="button" style="padding-left:{6 + n.depth * 14}px"
           data-rel={n.rel} onclick={() => pick(n)} title={n.rel}>
           <span class="caret">{n.dir ? (shut[n.rel] ? "▸" : "▾") : ""}</span>
@@ -89,6 +97,7 @@
   .fp { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .tree { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; min-height: 0; }
   .empty { color: var(--text-3); margin: 4px; }
+  .find { font: inherit; font-size: var(--fs-small); color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 5px 8px; margin: 0 0 6px; min-width: 0; }
   .n {
     display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: var(--r-sm); color: var(--text-2);
     border: 0; background: none; text-align: left; cursor: pointer; min-width: 0;

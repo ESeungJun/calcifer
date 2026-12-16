@@ -2,13 +2,14 @@
   // 확인 상자(이슈 260): AI 가 허락을 구하거나 고르라고 할 때 쓰는 공통 모양.
   // 무엇을 정하는지 한 줄, 번호 붙은 선택지와 고르면 일어나는 일, 키 안내.
   // 키: 숫자는 입력칸에 글을 쓰는 중이 아니면 어디서나, ↑↓·Enter·Esc 는 상자 안에서.
+  import { t } from "../i18n/index.svelte";
   export type Option = { label: string; desc?: string; primary?: boolean };
 
   let {
     title,
     options,
     onpick,
-    label = "확인해 주세요",
+    label,
     disabled = false,
     active = true,
     cancel = -1,
@@ -16,7 +17,7 @@
     title: string;
     options: Option[];
     onpick: (index: number) => void;
-    /** 상자 이름(화면 읽기용) */
+    /** 상자 이름(화면 읽기용). 없으면 "확인해 주세요" */
     label?: string;
     disabled?: boolean;
     /** 숫자 키를 받는 상자인지(마지막 결정에만) */
@@ -77,7 +78,7 @@
 
 <svelte:window onkeydown={onWindowKey} />
 
-<div class="decide" role="group" aria-label={label} bind:this={box}>
+<div class="decide" role="group" aria-label={label ?? t("확인해 주세요")} bind:this={box}>
   <div class="q">{title}</div>
   <div class="opts">
     {#each options as o, i}
@@ -91,7 +92,7 @@
     {/each}
   </div>
   {#if active}
-    <div class="keys" aria-hidden="true">숫자 키나 ↑↓·Enter 로 고를 수 있어요{cancel >= 0 ? ` · Esc 는 '${options[cancel]?.label}'` : ""}</div>
+    <div class="keys" aria-hidden="true">{cancel >= 0 ? t("숫자 키나 ↑↓·Enter 로 고를 수 있어요 · Esc 는 '{label}'", { label: options[cancel]?.label ?? "" }) : t("숫자 키나 ↑↓·Enter 로 고를 수 있어요")}</div>
   {/if}
 </div>
 

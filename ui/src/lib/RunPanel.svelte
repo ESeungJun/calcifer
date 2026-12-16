@@ -5,6 +5,7 @@
   import { tick } from "svelte";
   import { api, errText, type RunButton, type RunOut, type RunPanel } from "../app";
   import { ui } from "./store.svelte";
+  import { t } from "../i18n/index.svelte";
 
   let { id }: { id: string } = $props();
 
@@ -106,8 +107,8 @@
     }
   }
 
-  const keep = (b: RunButton) => save([...(panel?.buttons ?? []), b], `'${b.name}' 단추를 두었어요.`);
-  const drop = (b: RunButton) => save((panel?.buttons ?? []).filter((x) => x.command !== b.command), `'${b.name}' 단추를 뺐어요.`);
+  const keep = (b: RunButton) => save([...(panel?.buttons ?? []), b], t("'{name}' 단추를 두었어요.", { name: b.name }));
+  const drop = (b: RunButton) => save((panel?.buttons ?? []).filter((x) => x.command !== b.command), t("'{name}' 단추를 뺐어요.", { name: b.name }));
   function keepTyped() {
     const c = typed.trim();
     if (!c) return;
@@ -117,7 +118,7 @@
   // 처음 한 번 준비(설치 폴더가 없을 때): 저장한 준비 단추, 없으면 제안한 것
   const prep = $derived(panel?.needs_prep ? (panel.buttons.find((b) => b.prep) ?? panel.suggested.find((b) => b.prep)) : undefined);
   const stateText = $derived(
-    running ? "돌고 있어요" : !command ? "" : stopped ? "멈췄어요" : code === 0 ? "끝났어요" : `끝났어요(오류 번호 ${code})`,
+    running ? t("돌고 있어요") : !command ? "" : stopped ? t("멈췄어요") : code === 0 ? t("끝났어요") : t("끝났어요(오류 번호 {code})", { code: code ?? "" }),
   );
 
   function typedKey(e: KeyboardEvent) {
@@ -130,16 +131,16 @@
 <div class="runs">
   {#if prep && !running}
     <div class="prep" role="note">
-      <p>처음 한 번 준비가 필요해 보여요. 이 폴더에 필요한 것을 설치해요.</p>
-      <button class="primary" type="button" title={prep.command} onclick={() => run(prep.command)}>준비하기</button>
+      <p>{t("처음 한 번 준비가 필요해 보여요. 이 폴더에 필요한 것을 설치해요.")}</p>
+      <button class="primary" type="button" title={prep.command} onclick={() => run(prep.command)}>{t("준비하기")}</button>
       <code>{prep.command}</code>
     </div>
   {/if}
 
   <section aria-labelledby="run-saved">
-    <h3 id="run-saved">실행 단추</h3>
+    <h3 id="run-saved">{t("실행 단추")}</h3>
     {#if panel && !panel.buttons.length}
-      <p class="empty">아직 단추가 없어요. 아래 제안에서 고르거나 명령 창에서 만들 수 있어요.</p>
+      <p class="empty">{t("아직 단추가 없어요. 아래 제안에서 고르거나 명령 창에서 만들 수 있어요.")}</p>
     {/if}
     <ul>
       {#each panel?.buttons ?? [] as b (b.command)}
@@ -148,7 +149,7 @@
             <span class="nm">{b.name}</span>
             <code>{b.command}</code>
           </button>
-          <button class="x" type="button" title="단추 빼기" aria-label="{b.name} 단추 빼기" onclick={() => drop(b)}>✕</button>
+          <button class="x" type="button" title={t("단추 빼기")} aria-label={t("{name} 단추 빼기", { name: b.name })} onclick={() => drop(b)}>✕</button>
         </li>
       {/each}
     </ul>
@@ -156,13 +157,13 @@
 
   {#if panel?.suggested.length}
     <section aria-labelledby="run-suggest">
-      <h3 id="run-suggest">이 폴더에 맞는 단추</h3>
-      <p class="hint">폴더 파일을 보고 골랐어요. '두기'를 눌러야 단추가 돼요.</p>
+      <h3 id="run-suggest">{t("이 폴더에 맞는 단추")}</h3>
+      <p class="hint">{t("폴더 파일을 보고 골랐어요. '두기'를 눌러야 단추가 돼요.")}</p>
       <ul>
         {#each panel.suggested as s (s.command)}
           <li class="sug">
             <span class="txt"><span class="nm">{s.name}</span><code>{s.command}</code></span>
-            <button class="link" type="button" aria-label="{s.name} 단추로 두기" onclick={() => keep(s)}>두기</button>
+            <button class="link" type="button" aria-label={t("{name} 단추로 두기", { name: s.name })} onclick={() => keep(s)}>{t("두기")}</button>
           </li>
         {/each}
       </ul>
@@ -170,12 +171,12 @@
   {/if}
 
   <details class="cmd">
-    <summary>명령 창(고급)</summary>
-    <p class="hint">적은 명령을 이 폴더에서 바로 돌려요. AI 를 거치지 않고, 파일을 바꾸는 명령이면 실제로 바뀌어요.</p>
-    <input type="text" bind:value={typed} onkeydown={typedKey} placeholder="예: npm run build" aria-label="돌릴 명령" spellcheck="false" autocomplete="off" />
+    <summary>{t("명령 창(고급)")}</summary>
+    <p class="hint">{t("적은 명령을 이 폴더에서 바로 돌려요. AI 를 거치지 않고, 파일을 바꾸는 명령이면 실제로 바뀌어요.")}</p>
+    <input type="text" bind:value={typed} onkeydown={typedKey} placeholder={t("예: npm run build")} aria-label={t("돌릴 명령")} spellcheck="false" autocomplete="off" />
     <div class="row">
-      <button class="primary" type="button" disabled={!typed.trim() || running || busy} onclick={() => run(typed)}>돌리기</button>
-      <button class="link" type="button" disabled={!typed.trim()} onclick={keepTyped}>단추로 두기</button>
+      <button class="primary" type="button" disabled={!typed.trim() || running || busy} onclick={() => run(typed)}>{t("돌리기")}</button>
+      <button class="link" type="button" disabled={!typed.trim()} onclick={keepTyped}>{t("단추로 두기")}</button>
     </div>
   </details>
 
@@ -184,11 +185,11 @@
       <div class="oh">
         <h3 id="run-out"><code>{command}</code></h3>
         <span class="st" class:bad={!running && !stopped && code !== 0} role="status">{stateText}</span>
-        {#if running}<button class="link" type="button" onclick={stop}>멈추기</button>{/if}
+        {#if running}<button class="link" type="button" onclick={stop}>{t("멈추기")}</button>{/if}
       </div>
       <!-- 긴 결과를 키보드로도 스크롤하려고 초점을 받게 한다 -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <pre bind:this={out} aria-label="실행 결과" tabindex="0">{lines.join("\n")}</pre>
+      <pre bind:this={out} aria-label={t("실행 결과")} tabindex="0">{lines.join("\n")}</pre>
     </section>
   {/if}
 </div>

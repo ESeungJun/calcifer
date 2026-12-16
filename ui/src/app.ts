@@ -1,5 +1,6 @@
 // 화면이 Rust 쪽 명령을 부르는 곳. 명령 이름은 src-tauri/src/lib.rs·commands.rs 와 맞춘다.
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "./i18n/index.svelte";
 
 export type AppInfo = { version: string; data_dir: string | null; os: string; arch: string };
 export type Status = "idle" | "running" | "waiting" | "queued" | "unread" | "failed";
@@ -246,6 +247,7 @@ export type LinkView = {
 };
 export type Outcome = { ok: boolean; tools: Tool[]; problem: string; detail: string };
 export type ExtItem = {
+  // i18n-ok: 엔진이 보내는 값의 타입(화면에 보일 때 t 로 감쌈)
   kind: "스킬" | "에이전트"; name: string; description: string; path: string; scope: "모든 폴더" | "이 폴더";
   on: boolean; problems: string[]; linked: boolean;
 };
@@ -504,5 +506,5 @@ export function appInfo(): Promise<AppInfo> {
 export function errText(e: unknown): string {
   if (typeof e === "string") return e;
   if (e instanceof Error) return e.message;
-  return "알 수 없는 오류가 났어요.";
+  return t("알 수 없는 오류가 났어요.");
 }

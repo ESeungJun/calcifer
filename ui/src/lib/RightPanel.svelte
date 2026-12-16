@@ -12,6 +12,7 @@
   import PhonePanel from "./PhonePanel.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import { ui } from "./store.svelte";
+  import { t, tk } from "../i18n/index.svelte";
 
   let { id, marks, tick, onclose, overlay = false }: { id: string; marks: [string[], string[]]; tick: number; onclose: () => void; overlay?: boolean } = $props();
 
@@ -45,14 +46,14 @@
   let loading = $state(false);
 
   const VIEWS: { id: View; icon: IconName; name: string }[] = [
-    { id: "files", icon: "files", name: "파일" },
-    { id: "progress", icon: "tasks", name: "진행 상황·할 일" },
-    { id: "history", icon: "commit", name: "저장 기록(커밋)" },
-    { id: "reviews", icon: "pr", name: "검토 요청(PR)" },
-    { id: "run", icon: "terminal", name: "실행 단추·명령 창" },
-    { id: "phone", icon: "phone", name: "폰 화면" },
+    { id: "files", icon: "files", name: tk("파일") },
+    { id: "progress", icon: "tasks", name: tk("진행 상황·할 일") },
+    { id: "history", icon: "commit", name: tk("저장 기록(커밋)") },
+    { id: "reviews", icon: "pr", name: tk("검토 요청(PR)") },
+    { id: "run", icon: "terminal", name: tk("실행 단추·명령 창") },
+    { id: "phone", icon: "phone", name: tk("폰 화면") },
   ];
-  const TITLE: Record<View, string> = { files: "", progress: "진행 상황", history: "저장 기록", reviews: "검토 요청", run: "실행", phone: "폰 화면" };
+  const TITLE: Record<View, string> = { files: "", progress: tk("진행 상황"), history: tk("저장 기록"), reviews: tk("검토 요청"), run: tk("실행"), phone: tk("폰 화면") };
 
   function pick(v: View) {
     view = v;
@@ -128,8 +129,10 @@
   const changed = $derived(summary?.changed.length ?? 0);
   const openPrs = $derived(prs?.items.filter((p) => p.state === "OPEN").length ?? 0);
   const badge = (v: View) => (v === "history" ? changed : v === "reviews" ? openPrs : 0);
-  const badgeText = (v: View, n: number) => (v === "history" ? `기록에 아직 안 남긴 변경 ${n}개` : `열린 요청 ${n}개`);
-  const folderName = $derived(ui.row(id)?.folder_name ?? "파일");
+  /** 배지가 있는 칸의 이름표(칸 이름까지 한 문장). 배지는 저장 기록·검토 요청에만 붙는다 */
+  const badgeLabel = (v: View, n: number) =>
+    v === "history" ? t("저장 기록(커밋), 기록에 아직 안 남긴 변경 {n}개", { n }) : t("검토 요청(PR), 열린 요청 {n}개", { n });
+  const folderName = $derived(ui.row(id)?.folder_name ?? t("파일"));
 
   function barKey(e: KeyboardEvent) {
     const i = VIEWS.findIndex((v) => v.id === view);
@@ -143,12 +146,12 @@
   }
 </script>
 
-<aside class="rp" class:overlay aria-label="오른쪽 패널">
+<aside class="rp" class:overlay aria-label={t("오른쪽 패널")}>
   <div class="bar">
-    <div class="views" bind:this={tablist} role="tablist" aria-label="패널 칸" tabindex="-1" onkeydown={barKey}>
+    <div class="views" bind:this={tablist} role="tablist" aria-label={t("패널 칸")} tabindex="-1" onkeydown={barKey}>
       {#each VIEWS as v (v.id)}
         {@const n = badge(v.id)}
-        {@const label = n ? `${v.name}, ${badgeText(v.id, n)}` : v.name}
+        {@const label = n ? badgeLabel(v.id, n) : t(v.name)}
         <button class="vb" class:on={view === v.id} type="button" role="tab" id="rp-tab-{v.id}" aria-controls="rp-panel" aria-selected={view === v.id}
           tabindex={view === v.id ? 0 : -1} title={label} aria-label={label} onclick={() => pick(v.id)}>
           <Icon name={v.icon} size={17} />
@@ -156,22 +159,22 @@
         </button>
       {/each}
     </div>
-    <button class="vb" type="button" title="패널 접기" aria-label="패널 접기" onclick={onclose}><Icon name="panel" size={17} /></button>
+    <button class="vb" type="button" title={t("패널 접기")} aria-label={t("패널 접기")} onclick={onclose}><Icon name="panel" size={17} /></button>
   </div>
 
   <div class="head">
-    <b title={view === "files" ? ui.row(id)?.folder : undefined}>{view === "files" ? folderName : TITLE[view]}</b>
-    {#if view === "files" && locked}<button class="lock" type="button" title="이 폴더는 AI 가 파일을 바꾸지 않아요. 눌러서 폴더 지침에서 바꿔요." aria-label="읽기만 폴더, 폴더 지침 열기" onclick={() => (ui.guiding = id)}>읽기만</button>{/if}
+    <b title={view === "files" ? ui.row(id)?.folder : undefined}>{view === "files" ? folderName : t(TITLE[view])}</b>
+    {#if view === "files" && locked}<button class="lock" type="button" title={t("이 폴더는 AI 가 파일을 바꾸지 않아요. 눌러서 폴더 지침에서 바꿔요.")} aria-label={t("읽기만 폴더, 폴더 지침 열기")} onclick={() => (ui.guiding = id)}>{t("읽기만")}</button>{/if}
     <div class="acts">
       {#if view === "files"}
-        <button class="ib" class:dot={guided} type="button" title={guided ? "폴더 지침(정해 둠)" : "폴더 지침"} aria-label={guided ? "폴더 지침, 정해 둠" : "폴더 지침"} onclick={() => (ui.guiding = id)}><Icon name="guide" size={15} /></button>
-        <button class="ib" type="button" title="폴더 열기" aria-label="폴더 열기" onclick={() => api.reveal(id).catch((e) => ui.say(errText(e), true))}><Icon name="folder" size={15} /></button>
+        <button class="ib" class:dot={guided} type="button" title={guided ? t("폴더 지침(정해 둠)") : t("폴더 지침")} aria-label={guided ? t("폴더 지침, 정해 둠") : t("폴더 지침")} onclick={() => (ui.guiding = id)}><Icon name="guide" size={15} /></button>
+        <button class="ib" type="button" title={t("폴더 열기")} aria-label={t("폴더 열기")} onclick={() => api.reveal(id).catch((e) => ui.say(errText(e), true))}><Icon name="folder" size={15} /></button>
       {/if}
       {#if view === "history" && summary?.web}
-        <button class="ib" type="button" title="클라우드로 넘기기·결과 가져오기" aria-label="클라우드로 넘기기" onclick={() => (ui.clouding = id)}><Icon name="cloud" size={15} /></button>
-        <button class="ib" type="button" title="GitHub 에서 보기" aria-label="GitHub 에서 보기" onclick={() => api.openUrl(summary!.web!).catch((e) => ui.say(errText(e), true))}><Icon name="external" size={15} /></button>
+        <button class="ib" type="button" title={t("클라우드로 넘기기·결과 가져오기")} aria-label={t("클라우드로 넘기기")} onclick={() => (ui.clouding = id)}><Icon name="cloud" size={15} /></button>
+        <button class="ib" type="button" title={t("GitHub 에서 보기")} aria-label={t("GitHub 에서 보기")} onclick={() => api.openUrl(summary!.web!).catch((e) => ui.say(errText(e), true))}><Icon name="external" size={15} /></button>
       {/if}
-      <button class="ib" class:spin={loading} type="button" title="다시 불러오기" aria-label={loading ? "불러오는 중" : "다시 불러오기"} disabled={loading} onclick={reload}><Icon name="refresh" size={15} /></button>
+      <button class="ib" class:spin={loading} type="button" title={t("다시 불러오기")} aria-label={loading ? t("불러오는 중") : t("다시 불러오기")} disabled={loading} onclick={reload}><Icon name="refresh" size={15} /></button>
     </div>
   </div>
 

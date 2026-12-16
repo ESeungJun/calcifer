@@ -2,6 +2,7 @@
   // 결과 공유: 대화 폴더에서 보낼 파일을 골라 zip 하나로 묶는다. 비밀값으로 보이는 파일은 기본으로 뺀다.
   import { api, errText, type Candidates } from "../app";
   import { ui } from "./store.svelte";
+  import { t } from "../i18n/index.svelte";
 
   let { id, onclose }: { id: string; onclose: () => void } = $props();
   let list = $state<Candidates | null>(null);
@@ -33,7 +34,7 @@
     try {
       const p = await api.shareZip(id, chosen);
       if (p) {
-        ui.say(`묶었어요: ${p}`);
+        ui.say(t("묶었어요: {path}", { path: p }));
         onclose();
       }
     } catch (e) {
@@ -45,31 +46,31 @@
 </script>
 
 <div class="veil" role="presentation" onclick={onclose}>
-  <div class="box" role="dialog" aria-modal="true" aria-label="결과 공유" tabindex="-1"
+  <div class="box" role="dialog" aria-modal="true" aria-label={t("결과 공유")} tabindex="-1"
     onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && onclose()}>
-    <h2>결과 공유</h2>
+    <h2>{t("결과 공유")}</h2>
     {#if !list}
-      <p>폴더를 살펴보는 중이에요.</p>
+      <p>{t("폴더를 살펴보는 중이에요.")}</p>
     {:else if !list.files.length}
-      <p>보낼 파일이 없어요.</p>
+      <p>{t("보낼 파일이 없어요.")}</p>
     {:else}
-      <p>zip 파일 하나로 묶어요. 비밀값이 들어 있을 것 같은 파일은 빼 두었어요. 넣기 전에 내용을 꼭 확인해 주세요.</p>
-      {#if list.cut}<p class="warn">파일이 많아 앞부분만 보여요.</p>{/if}
-      {#if list.partial}<p class="warn">파일이 커서 일부는 내용을 다 살펴보지 못했어요.</p>{/if}
+      <p>{t("zip 파일 하나로 묶어요. 비밀값이 들어 있을 것 같은 파일은 빼 두었어요. 넣기 전에 내용을 꼭 확인해 주세요.")}</p>
+      {#if list.cut}<p class="warn">{t("파일이 많아 앞부분만 보여요.")}</p>{/if}
+      {#if list.partial}<p class="warn">{t("파일이 커서 일부는 내용을 다 살펴보지 못했어요.")}</p>{/if}
       <div class="list">
         {#each list.files as f (f.rel)}
           <label class="f" class:secret={f.secret}>
             <input type="checkbox" bind:checked={picked[f.rel]} />
             <code>{f.rel}</code>
             <span class="size">{size(f.size)}</span>
-            {#if f.secret}<span class="tag">{f.why === "content" ? "비밀값이 보여요" : "비밀값 파일 같아요"}</span>{/if}
+            {#if f.secret}<span class="tag">{f.why === "content" ? t("비밀값이 보여요") : t("비밀값 파일 같아요")}</span>{/if}
           </label>
         {/each}
       </div>
     {/if}
     <div class="acts">
-      <button class="btn" type="button" onclick={onclose}>닫기</button>
-      <button class="btn primary" type="button" disabled={busy || !chosen.length} onclick={save}>{chosen.length}개 묶어 저장</button>
+      <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
+      <button class="btn primary" type="button" disabled={busy || !chosen.length} onclick={save}>{t("{n}개 묶어 저장", { n: chosen.length })}</button>
     </div>
   </div>
 </div>

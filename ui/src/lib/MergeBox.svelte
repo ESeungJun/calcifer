@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, tk } from "../i18n/index.svelte";
   // 작업 공간의 바뀐 것을 원래 폴더에 넣기(이슈 144). 그사이 원래 폴더에서도 바뀐 파일은 '겹친 파일'로 골라요.
   import { api, errText, type SpacePlan } from "../app";
   import { ui } from "./store.svelte";
@@ -9,7 +10,7 @@
   let busy = $state(false);
   let asking = $state(false);
 
-  const KIND = { added: "새 파일", modified: "고친 파일", removed: "지운 파일" } as const;
+  const KIND = { added: tk("새 파일"), modified: tk("고친 파일"), removed: tk("지운 파일") } as const;
   const conflicts = $derived(plan?.files.filter((f) => f.conflict) ?? []);
   const plain = $derived(plan?.files.filter((f) => !f.conflict) ?? []);
 
@@ -21,8 +22,17 @@
     busy = true;
     try {
       const r = await api.workspaceApply(id, mine);
-      const parts = [r.written && `${r.written}개 넣음`, r.removed && `${r.removed}개 지움`, r.skipped && `${r.skipped}개 건너뜀`].filter(Boolean);
-      ui.say(`원래 폴더 '${plan?.origin_name}'에 ${parts.join(", ") || "바뀐 것 없음"}. 덮어쓴 원래 파일은 작업 공간에 보관해 두었어요.`);
+      const parts = [
+        r.written && t("{n}개 넣음", { n: r.written }),
+        r.removed && t("{n}개 지움", { n: r.removed }),
+        r.skipped && t("{n}개 건너뜀", { n: r.skipped }),
+      ].filter(Boolean);
+      const name = String(plan?.origin_name);
+      ui.say(
+        parts.length
+          ? t("원래 폴더 '{name}'에 {parts}. 덮어쓴 원래 파일은 작업 공간에 보관해 두었어요.", { name, parts: parts.join(", ") })
+          : t("원래 폴더 '{name}'에 바뀐 것 없음. 덮어쓴 원래 파일은 작업 공간에 보관해 두었어요.", { name }),
+      );
       plan = await api.workspacePlan(id);
       mine = [];
     } catch (err) {
@@ -38,7 +48,7 @@
       await api.workspaceDiscard(id);
       ui.close(id);
       await ui.refresh();
-      ui.say("작업 공간과 그 대화를 지웠어요. 원래 폴더는 그대로예요.");
+      ui.say(t("작업 공간과 그 대화를 지웠어요. 원래 폴더는 그대로예요."));
       onclose();
     } catch (err) {
       ui.say(errText(err), true);
@@ -49,43 +59,43 @@
 </script>
 
 <div class="veil" role="presentation" onclick={() => !busy && onclose()}>
-  <div class="box" role="dialog" aria-modal="true" aria-label="원래 폴더에 넣기" tabindex="-1"
+  <div class="box" role="dialog" aria-modal="true" aria-label={t("원래 폴더에 넣기")} tabindex="-1"
     onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && !busy && onclose()}>
-    <h2>원래 폴더에 넣기</h2>
+    <h2>{t("원래 폴더에 넣기")}</h2>
     {#if !plan}
-      <p>바뀐 파일을 살펴보는 중이에요…</p>
+      <p>{t("바뀐 파일을 살펴보는 중이에요…")}</p>
     {:else if !plan.files.length}
-      <p>이 작업 공간에서 바뀐 파일이 없어요. 원래 폴더 '{plan.origin_name}'와 같아요.</p>
+      <p>{t("이 작업 공간에서 바뀐 파일이 없어요. 원래 폴더 '{name}'와 같아요.", { name: plan.origin_name })}</p>
     {:else}
-      <p>이 안에서 바뀐 파일 {plan.files.length}개를 원래 폴더 '{plan.origin_name}'에 넣어요. 덮어쓰거나 지울 원래 파일은 먼저 보관해 둬요.</p>
+      <p>{t("이 안에서 바뀐 파일 {n}개를 원래 폴더 '{name}'에 넣어요. 덮어쓰거나 지울 원래 파일은 먼저 보관해 둬요.", { n: plan.files.length, name: plan.origin_name })}</p>
       {#if conflicts.length}
         <div class="group">
-          <h3>겹친 파일 {conflicts.length}개</h3>
-          <p class="sub">작업 공간을 만든 뒤 원래 폴더에서도 바뀐 파일이에요. 이 안의 것으로 넣을 파일만 골라 주세요. 고르지 않으면 원래 폴더 것을 둬요.</p>
+          <h3>{t("겹친 파일 {n}개", { n: conflicts.length })}</h3>
+          <p class="sub">{t("작업 공간을 만든 뒤 원래 폴더에서도 바뀐 파일이에요. 이 안의 것으로 넣을 파일만 골라 주세요. 고르지 않으면 원래 폴더 것을 둬요.")}</p>
           {#each conflicts as f (f.path)}
-            <label class="file"><input type="checkbox" value={f.path} bind:group={mine} /> <span class="path">{f.path}</span> <small>({KIND[f.kind]})</small></label>
+            <label class="file"><input type="checkbox" value={f.path} bind:group={mine} /> <span class="path">{f.path}</span> <small>({t(KIND[f.kind])})</small></label>
           {/each}
         </div>
       {/if}
       {#if plain.length}
         <div class="group">
-          <h3>그대로 넣을 파일 {plain.length}개</h3>
+          <h3>{t("그대로 넣을 파일 {n}개", { n: plain.length })}</h3>
           {#each plain as f (f.path)}
-            <div class="file"><span class="path">{f.path}</span> <small>({KIND[f.kind]})</small></div>
+            <div class="file"><span class="path">{f.path}</span> <small>({t(KIND[f.kind])})</small></div>
           {/each}
         </div>
       {/if}
     {/if}
     <div class="acts">
       {#if asking}
-        <span class="ask">이 안의 대화와 사본을 지울까요? 원래 폴더는 그대로예요.</span>
-        <button class="btn" type="button" onclick={() => (asking = false)} disabled={busy}>아니요</button>
-        <button class="btn danger" type="button" onclick={discard} disabled={busy}>지우기</button>
+        <span class="ask">{t("이 안의 대화와 사본을 지울까요? 원래 폴더는 그대로예요.")}</span>
+        <button class="btn" type="button" onclick={() => (asking = false)} disabled={busy}>{t("아니요")}</button>
+        <button class="btn danger" type="button" onclick={discard} disabled={busy}>{t("지우기")}</button>
       {:else}
-        <button class="btn" type="button" onclick={() => (asking = true)} disabled={busy}>이 안 버리기</button>
+        <button class="btn" type="button" onclick={() => (asking = true)} disabled={busy}>{t("이 안 버리기")}</button>
         <span class="gap"></span>
-        <button class="btn" type="button" onclick={onclose} disabled={busy}>닫기</button>
-        <button class="btn primary" type="button" onclick={apply} disabled={busy || !plan?.files.length}>원래 폴더에 넣기</button>
+        <button class="btn" type="button" onclick={onclose} disabled={busy}>{t("닫기")}</button>
+        <button class="btn primary" type="button" onclick={apply} disabled={busy || !plan?.files.length}>{t("원래 폴더에 넣기")}</button>
       {/if}
     </div>
   </div>

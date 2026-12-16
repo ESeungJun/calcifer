@@ -4,6 +4,7 @@
   import { tick } from "svelte";
   import { api, codeOk, IDLE_SETUP, type Readiness, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
+  import { t } from "../i18n/index.svelte";
 
   // recheck: 자기 '다시 확인'을 둘지(설정은 위쪽에 하나가 이미 있어 끔)
   let { service, ready, onready, recheck: showRecheck = true }: { service: ServiceId; ready: Readiness | "checking" | null; onready: (r: Readiness) => void; recheck?: boolean } = $props();
@@ -51,8 +52,8 @@
   // 오래 걸리면 안내를 더하려고 시계를 돌린다(일하는 동안만)
   $effect(() => {
     if (st.phase === "idle") return;
-    const t = setInterval(() => (now = Date.now() / 1000), 10_000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => (now = Date.now() / 1000), 10_000);
+    return () => clearInterval(timer);
   });
   const slow = $derived(st.phase !== "idle" && st.started > 0 && now - st.started > 120);
 
@@ -62,14 +63,14 @@
 
   // 누르자마자 보이게 화면에서 먼저 바꾼다. 순번은 그대로 두어 엔진 이벤트가 이어서 덮는다
   function install() {
-    ui.setup[service] = { ...IDLE_SETUP, phase: "installing", job: "install", step: "준비하는 중이에요", started: Date.now() / 1000, seq: st.seq };
-    api.installService(service).catch(() => (ui.setup[service] = { ...IDLE_SETUP, job: "install", failed: true, message: "설치를 시작하지 못했어요. 다시 눌러 주세요.", seq: st.seq }));
+    ui.setup[service] = { ...IDLE_SETUP, phase: "installing", job: "install", step: t("준비하는 중이에요"), started: Date.now() / 1000, seq: st.seq };
+    api.installService(service).catch(() => (ui.setup[service] = { ...IDLE_SETUP, job: "install", failed: true, message: t("설치를 시작하지 못했어요. 다시 눌러 주세요."), seq: st.seq }));
   }
 
   function login() {
     code = "";
     ui.setup[service] = { ...IDLE_SETUP, phase: "logging", job: "login", started: Date.now() / 1000, seq: st.seq };
-    api.loginStart(service).catch(() => (ui.setup[service] = { ...IDLE_SETUP, job: "login", failed: true, message: "로그인을 시작하지 못했어요. 다시 눌러 주세요.", seq: st.seq }));
+    api.loginStart(service).catch(() => (ui.setup[service] = { ...IDLE_SETUP, job: "login", failed: true, message: t("로그인을 시작하지 못했어요. 다시 눌러 주세요."), seq: st.seq }));
   }
 
   // 끝난 일의 문구는 지금 단계와 맞을 때만(터미널에서 따로 설치·로그인해 단계가 바뀌면 숨김 — 2회차 리뷰)
@@ -97,49 +98,49 @@
   }
 
   // 설치 단계에 들어가면 끊지 않는다(반쯤 설치된 채로 남아서). 받는 동안만 취소할 수 있다
-  const canCancel = $derived(st.phase === "installing" && !st.step.startsWith("설치하는"));
+  const canCancel = $derived(st.phase === "installing" && !st.step.startsWith("설치하는")); // i18n-ok: 엔진이 보내는 단계 글과 비교
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="setup" onkeydown={onKey}>
   {#if st.phase === "installing"}
-    <p class="live" role="status"><span class="spin" aria-hidden="true"></span>{st.step || "설치하는 중이에요"}. 1~2분 걸릴 수 있어요.</p>
-    {#if slow}<p>인터넷이 느리면 더 걸릴 수 있어요. 창을 닫지 말고 기다려 주세요.</p>{/if}
-    {#if canCancel}<div class="acts"><button class="link" type="button" bind:this={cancelBtn} onclick={() => api.installCancel(service)}>취소</button></div>{/if}
+    <p class="live" role="status"><span class="spin" aria-hidden="true"></span>{t("{step}. 1~2분 걸릴 수 있어요.", { step: st.step || t("설치하는 중이에요") })}</p>
+    {#if slow}<p>{t("인터넷이 느리면 더 걸릴 수 있어요. 창을 닫지 말고 기다려 주세요.")}</p>{/if}
+    {#if canCancel}<div class="acts"><button class="link" type="button" bind:this={cancelBtn} onclick={() => api.installCancel(service)}>{t("취소")}</button></div>{/if}
   {:else if st.phase === "logging"}
-    <p class="live" role="status"><span class="spin" aria-hidden="true"></span>브라우저에서 로그인을 마쳐 주세요. 끝나면 여기가 저절로 바뀌어요.</p>
-    {#if st.url}<p>브라우저를 닫았다면 '로그인 창 다시 열기'를 눌러 주세요.</p>{/if}
+    <p class="live" role="status"><span class="spin" aria-hidden="true"></span>{t("브라우저에서 로그인을 마쳐 주세요. 끝나면 여기가 저절로 바뀌어요.")}</p>
+    {#if st.url}<p>{t("브라우저를 닫았다면 '로그인 창 다시 열기'를 눌러 주세요.")}</p>{/if}
     {#if st.need_code}
-      <p class:err={st.code_wrong}>{st.code_wrong ? "코드가 맞지 않아요. 브라우저에서 다시 복사해 붙여 넣어 주세요." : "브라우저에 코드가 보이면 여기에 붙여 넣어 주세요. 코드가 안 보이면 그대로 기다리면 돼요."}</p>
+      <p class:err={st.code_wrong}>{st.code_wrong ? t("코드가 맞지 않아요. 브라우저에서 다시 복사해 붙여 넣어 주세요.") : t("브라우저에 코드가 보이면 여기에 붙여 넣어 주세요. 코드가 안 보이면 그대로 기다리면 돼요.")}</p>
       <form class="code" onsubmit={(e) => { e.preventDefault(); sendCode(); }}>
-        <input aria-label="로그인 코드" placeholder="로그인 코드" bind:this={codeBox} bind:value={code} autocomplete="off" spellcheck="false" />
-        <button class="btn" type="submit" disabled={!codeOk(code)}>코드 넣기</button>
+        <input aria-label={t("로그인 코드")} placeholder={t("로그인 코드")} bind:this={codeBox} bind:value={code} autocomplete="off" spellcheck="false" />
+        <button class="btn" type="submit" disabled={!codeOk(code)}>{t("코드 넣기")}</button>
       </form>
     {:else if sentCode}
-      <p role="status">코드를 넣었어요. 확인하는 중이에요.</p>
+      <p role="status">{t("코드를 넣었어요. 확인하는 중이에요.")}</p>
     {/if}
     <div class="acts">
-      {#if st.url}<button class="link" type="button" onclick={() => api.openUrl(st.url!)}>로그인 창 다시 열기</button>{/if}
-      <button class="link" type="button" bind:this={cancelBtn} onclick={() => api.loginCancel(service)}>취소</button>
+      {#if st.url}<button class="link" type="button" onclick={() => api.openUrl(st.url!)}>{t("로그인 창 다시 열기")}</button>{/if}
+      <button class="link" type="button" bind:this={cancelBtn} onclick={() => api.loginCancel(service)}>{t("취소")}</button>
     </div>
   {:else}
     {#if showMsg}
       <p class:err={st.failed} role={st.failed ? "alert" : "status"}>{st.message}</p>
-      {#if st.detail}<details><summary>자세히</summary><code>{st.detail}</code></details>{/if}
+      {#if st.detail}<details><summary>{t("자세히")}</summary><code>{st.detail}</code></details>{/if}
     {:else if ready === "missing"}
-      <p>'설치하기'를 누르면 Calcifer 가 공식 배포처에서 받아 설치해요(1~2분).</p>
+      <p>{t("'설치하기'를 누르면 Calcifer 가 공식 배포처에서 받아 설치해요(1~2분).")}</p>
     {:else if ready === "logged_out"}
-      <p>'로그인하기'를 누르면 브라우저에서 로그인 창이 열려요.</p>
+      <p>{t("'로그인하기'를 누르면 브라우저에서 로그인 창이 열려요.")}</p>
     {/if}
     {#if ready === "missing" || ready === "logged_out"}
       <div class="acts">
         {#if ready === "missing"}
-          <button class="btn primary" type="button" bind:this={mainBtn} onclick={install}>{failedHere ? "다시 설치하기" : "설치하기"}</button>
+          <button class="btn primary" type="button" bind:this={mainBtn} onclick={install}>{failedHere ? t("다시 설치하기") : t("설치하기")}</button>
         {:else}
-          <button class="btn primary" type="button" bind:this={mainBtn} onclick={login}>{failedHere ? "다시 로그인하기" : "로그인하기"}</button>
+          <button class="btn primary" type="button" bind:this={mainBtn} onclick={login}>{failedHere ? t("다시 로그인하기") : t("로그인하기")}</button>
         {/if}
-        {#if info}<button class="link" type="button" onclick={() => api.openUrl(info.guide)}>직접 {ready === "missing" ? "설치" : "로그인"}하는 방법</button>{/if}
-        {#if showRecheck}<button class="link" type="button" onclick={recheck}>다시 확인</button>{/if}
+        {#if info}<button class="link" type="button" onclick={() => api.openUrl(info.guide)}>{ready === "missing" ? t("직접 설치하는 방법") : t("직접 로그인하는 방법")}</button>{/if}
+        {#if showRecheck}<button class="link" type="button" onclick={recheck}>{t("다시 확인")}</button>{/if}
       </div>
     {/if}
   {/if}

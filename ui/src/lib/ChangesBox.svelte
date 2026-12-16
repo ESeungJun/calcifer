@@ -3,6 +3,7 @@
   import { api, errText, type Changes } from "../app";
   import DiffView from "./DiffView.svelte";
   import { ui } from "./store.svelte";
+  import { t, tk } from "../i18n/index.svelte";
 
   let { id, onclose, onrevert }: { id: string; onclose: () => void; onrevert: () => void } = $props();
   let changes = $state<Changes | null>(null);
@@ -29,29 +30,29 @@
   const all = $derived(changes ? [...changes.modified, ...changes.added, ...changes.removed] : []);
 
   function tag(p: string) {
-    if (changes?.added.includes(p)) return ["new", "새 파일"];
-    if (changes?.modified.includes(p)) return ["mod", "바뀐 파일"];
-    return ["del", "지운 파일"];
+    if (changes?.added.includes(p)) return ["new", tk("새 파일")];
+    if (changes?.modified.includes(p)) return ["mod", tk("바뀐 파일")];
+    return ["del", tk("지운 파일")];
   }
 </script>
 
 <div class="veil" role="presentation" onclick={onclose}>
-  <div class="box" role="dialog" aria-modal="true" aria-label="바뀐 내용" tabindex="-1" bind:this={box}
+  <div class="box" role="dialog" aria-modal="true" aria-label={t("바뀐 내용")} tabindex="-1" bind:this={box}
     onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && onclose()}>
-    <h2>바뀐 내용</h2>
+    <h2>{t("바뀐 내용")}</h2>
     {#if !changes}
-      <p>바뀐 파일을 살펴보는 중이에요.</p>
+      <p>{t("바뀐 파일을 살펴보는 중이에요.")}</p>
     {:else if !all.length}
-      <p>바뀐 파일이 없어요.</p>
+      <p>{t("바뀐 파일이 없어요.")}</p>
     {:else}
-      <p>마지막 변경에서 바뀐 파일이에요. 파일 이름을 누르면 바꾸기 전과 지금을 비교해요.</p>
+      <p>{t("마지막 변경에서 바뀐 파일이에요. 파일 이름을 누르면 바꾸기 전과 지금을 비교해요.")}</p>
       <div class="list">
         {#each all as p (p)}
-          {@const [k, t] = tag(p)}
+          {@const [k, label] = tag(p)}
           <section class="f">
             <button class="hd" type="button" aria-expanded={!!open[p]} onclick={() => (open[p] = !open[p])}>
               <span class="caret" aria-hidden="true">{open[p] ? "▾" : "▸"}</span>
-              <span class="tag {k}">{t}</span><code>{p}</code>
+              <span class="tag {k}">{t(label)}</span><code>{p}</code>
             </button>
             {#if open[p]}<div class="body"><DiffView {id} path={p} /></div>{/if}
           </section>
@@ -59,8 +60,8 @@
       </div>
     {/if}
     <div class="acts">
-      {#if all.length}<button class="btn" type="button" onclick={onrevert}>변경 되돌리기</button>{/if}
-      <button class="btn primary" type="button" onclick={onclose}>닫기</button>
+      {#if all.length}<button class="btn" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>{/if}
+      <button class="btn primary" type="button" onclick={onclose}>{t("닫기")}</button>
     </div>
   </div>
 </div>

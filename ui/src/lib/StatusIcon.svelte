@@ -1,20 +1,21 @@
 <script lang="ts">
   // 대화 상태 아이콘(#96): 진행·확인 기다림(물음표)·새 답(초록 체크)·실패. 시안 2.0 의 ICON 과 같은 모양.
   import type { Status } from "../app";
+  import { t, tk } from "../i18n/index.svelte";
 
   let { status }: { status: Status | "none" } = $props();
   const TIP: Record<string, string> = {
-    running: "요청을 처리하는 중이에요",
-    queued: "같은 폴더를 쓰는 다른 대화가 끝나기를 기다려요",
-    waiting: "변경을 시작할지 확인해 주세요",
-    unread: "새 답이 왔어요. 열면 사라져요",
-    failed: "끝나지 못했어요. 열어서 이유를 봐 주세요",
+    running: tk("요청을 처리하는 중이에요"),
+    queued: tk("같은 폴더를 쓰는 다른 대화가 끝나기를 기다려요"),
+    waiting: tk("변경을 시작할지 확인해 주세요"),
+    unread: tk("새 답이 왔어요. 열면 사라져요"),
+    failed: tk("끝나지 못했어요. 열어서 이유를 봐 주세요"),
   };
 </script>
 
 <!-- 상태가 없으면 자리도 차지하지 않는다(이슈 103 작업 중 요청) -->
 {#if TIP[status]}
-<span class="ico" title={TIP[status]} role="img" aria-label={TIP[status]}>
+<span class="ico" title={t(TIP[status])} role="img" aria-label={t(TIP[status])}>
   {#if status === "running" || status === "queued"}
     <svg class="spin" class:slow={status === "queued"} viewBox="0 0 16 16" aria-hidden="true">
       <circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2" />

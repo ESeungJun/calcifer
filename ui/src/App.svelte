@@ -6,6 +6,7 @@
   import StartPane from "./lib/StartPane.svelte";
   import Tabs from "./lib/Tabs.svelte";
   import { SETTINGS, START, ui } from "./lib/store.svelte";
+  import { t } from "./i18n/index.svelte";
 
   ui.init();
 
@@ -97,7 +98,7 @@
 
 {#if ui.asking}
   <div class="veil" role="presentation" onclick={() => ui.answer(false)}>
-    <div class="ask" role="alertdialog" aria-modal="true" aria-label="확인" tabindex="-1"
+    <div class="ask" role="alertdialog" aria-modal="true" aria-label={t("확인")} tabindex="-1"
       onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && ui.answer(false)}>
       <p>{ui.asking.text}</p>
       <div class="acts">

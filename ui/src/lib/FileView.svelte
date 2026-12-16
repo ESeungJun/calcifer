@@ -5,6 +5,7 @@
   import Markdown from "../Markdown.svelte";
   import Icon from "./Icon.svelte";
   import { ui } from "./store.svelte";
+  import { t } from "../i18n/index.svelte";
 
   let { id, node, tick, onback, onopen }: { id: string; node: Node; tick: number; onback: () => void; onopen: (n: Node) => void } = $props();
   /** 미리보기 창을 이미 연 파일(대화가 바뀌어 다시 읽을 때 창을 또 열지 않게) */
@@ -43,7 +44,7 @@
 
   async function preview() {
     try {
-      note = (await api.pagePreview(id, node.rel)) ?? "미리보기 창에서 열었어요.";
+      note = (await api.pagePreview(id, node.rel)) ?? t("미리보기 창에서 열었어요.");
     } catch (e) {
       error = errText(e);
     }
@@ -58,20 +59,20 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="fv" aria-label="{node.name} 보기" onkeydown={key}>
+<section class="fv" aria-label={t("{name} 보기", { name: node.name })} onkeydown={key}>
   <header class="bar">
-    <button class="ib" type="button" bind:this={backBtn} onclick={onback} aria-label="파일 목록으로" title="파일 목록으로"><Icon name="back" /></button>
+    <button class="ib" type="button" bind:this={backBtn} onclick={onback} aria-label={t("파일 목록으로")} title={t("파일 목록으로")}><Icon name="back" /></button>
     <span class="nm" title={node.rel}>{node.name}</span>
     <!-- 이 파일로 묻기(이슈 135): 입력창에 '@경로' 를 넣는다. 보내기는 사용자 -->
-    <button class="ask" type="button" onclick={() => ui.fillComposer(id, /\s/.test(node.rel) ? `@"${node.rel}" ` : `@${node.rel} `)} title="입력창에 이 파일을 넣어요">이 파일로 묻기</button>
-    <button class="ib" type="button" onclick={() => onopen(node)} aria-label="앱에서 열기" title="앱에서 열기"><Icon name="external" /></button>
-    <button class="ib" type="button" onclick={() => api.reveal(id, node.rel).catch((e) => ui.say(errText(e), true))} aria-label="Finder 에서 보기" title="Finder 에서 보기"><Icon name="folder" /></button>
+    <button class="ask" type="button" onclick={() => ui.fillComposer(id, /\s/.test(node.rel) ? `@"${node.rel}" ` : `@${node.rel} `)} title={t("입력창에 이 파일을 넣어요")}>{t("이 파일로 묻기")}</button>
+    <button class="ib" type="button" onclick={() => onopen(node)} aria-label={t("앱에서 열기")} title={t("앱에서 열기")}><Icon name="external" /></button>
+    <button class="ib" type="button" onclick={() => api.reveal(id, node.rel).catch((e) => ui.say(errText(e), true))} aria-label={t("Finder 에서 보기")} title={t("Finder 에서 보기")}><Icon name="folder" /></button>
   </header>
   <div class="body">
     {#if error}
       <p class="msg warn">{error}</p>
     {:else if !peek}
-      <p class="msg">읽는 중…</p>
+      <p class="msg">{t("읽는 중…")}</p>
     {:else if peek.kind === "text"}
       {#if peek.html !== null}<div class="doc"><Markdown html={peek.html} /></div>{:else}<pre class="txt">{peek.text}</pre>{/if}
     {:else if peek.kind === "table"}
@@ -84,20 +85,20 @@
             </tbody>
           </table>
         </div>
-      {:else}<p class="msg">빈 표예요.</p>{/if}
+      {:else}<p class="msg">{t("빈 표예요.")}</p>{/if}
     {:else if peek.kind === "image"}
       <img class="pic" src={peek.url} alt={node.name} />
     {:else if peek.kind === "office"}
-      <p class="msg">문서에서 글만 뽑아 보여 줘요. 모양 그대로 보려면 '앱에서 열기'를 눌러 주세요.</p>
+      <p class="msg">{t("문서에서 글만 뽑아 보여 줘요. 모양 그대로 보려면 '앱에서 열기'를 눌러 주세요.")}</p>
       <pre class="txt">{peek.text}</pre>
     {:else if peek.kind === "page"}
-      <p class="msg">{note ?? "미리보기 창을 여는 중…"}</p>
-      <button class="btn" type="button" onclick={preview}>미리보기 창 다시 열기</button>
+      <p class="msg">{note ?? t("미리보기 창을 여는 중…")}</p>
+      <button class="btn" type="button" onclick={preview}>{t("미리보기 창 다시 열기")}</button>
     {:else}
       <p class="msg">{peek.reason}</p>
     {/if}
     {#if peek && "cut" in peek && peek.cut}
-      <p class="msg cut">파일이 길어 앞부분만 보여 줘요. 전부 보려면 '앱에서 열기'를 눌러 주세요.</p>
+      <p class="msg cut">{t("파일이 길어 앞부분만 보여 줘요. 전부 보려면 '앱에서 열기'를 눌러 주세요.")}</p>
     {/if}
   </div>
 </section>

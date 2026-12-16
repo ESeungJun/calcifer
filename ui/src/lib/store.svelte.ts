@@ -1,20 +1,20 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
 import { listen } from "@tauri-apps/api/event";
-import { isLang, setLang, systemLang } from "../i18n/index.svelte";
+import { isLang, setLang, systemLang, t, tk } from "../i18n/index.svelte";
 import { api, errText, type Limits, type Policy, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
 
 export const SETTINGS = "settings";
 export const START = "start";
 
-/** 설정 메뉴(왼쪽 패널이 이 목록으로 바뀐다) */
+/** 설정 메뉴(왼쪽 패널이 이 목록으로 바뀐다). 이름은 그릴 때 t 로 바꾼다 */
 export const SETTINGS_PAGES = [
-  ["general", "일반"],
-  ["screen", "화면"],
-  ["usage", "사용량"],
-  ["memory", "기억"],
-  ["links", "도구 연결"],
-  ["extensions", "스킬·에이전트"],
-  ["about", "정보"],
+  ["general", tk("일반")],
+  ["screen", tk("화면")],
+  ["usage", tk("사용량")],
+  ["memory", tk("기억")],
+  ["links", tk("도구 연결")],
+  ["extensions", tk("스킬·에이전트")],
+  ["about", tk("정보")],
 ] as const;
 
 /** 이 시간(초)보다 오래된 사용량 값은 저절로 새로 받는다 */
@@ -35,6 +35,7 @@ class Ui {
   services = $state<ServiceInfo[]>([]);
   /** 관리자 정책(이슈 232). 없으면 null */
   policy = $state<Policy | null>(null);
+  // i18n-ok: 엔진에 그대로 넘기는 값(화면에 보일 때 t 로 감쌈)
   efforts = $state<string[]>(["자동", "빠르게", "균형", "깊게"]);
   toast = $state<{ text: string; error: boolean } | null>(null);
   /** 대화마다 바뀐 횟수. Chat 이 보고 다시 읽는다 */
@@ -348,7 +349,7 @@ class Ui {
       const next = await api.fork(id, upto, secret);
       await this.refresh();
       this.open(next);
-      this.say(secret ? "곁가지 대화를 열었어요. 원래 대화에는 남지 않고, 탭을 닫으면 사라져요." : "여기까지 이어받은 새 대화를 열었어요.");
+      this.say(secret ? t("곁가지 대화를 열었어요. 원래 대화에는 남지 않고, 탭을 닫으면 사라져요.") : t("여기까지 이어받은 새 대화를 열었어요."));
       return next;
     } catch (e) {
       this.say(errText(e), true);
@@ -371,7 +372,7 @@ class Ui {
     }
   }
 
-  ask(text: string, yes = "확인", no = "취소"): Promise<boolean> {
+  ask(text: string, yes = t("확인"), no = t("취소")): Promise<boolean> {
     return new Promise((resolve) => (this.asking = { text, yes, no, resolve }));
   }
 
@@ -430,17 +431,18 @@ class Ui {
   private async fireResume(id: string, job: { index: number; text: string; files: string[]; body: string }) {
     const service = this.prefs.service ?? "Claude Code";
     const model = this.prefs.model ?? null;
-    let label = "기본 모델";
+    let label = "기본 모델"; // i18n-ok: 엔진에 저장하는 모델 이름(목록 줄이 이 값과 비교함)
     try {
       label = (await api.models(service)).find((m) => m.value === model)?.label ?? label;
     } catch {
       // 모델 이름을 못 읽어도 보내기는 한다
     }
     try {
+      // i18n-ok: 엔진에 넘기는 말투 값
       await api.send({ id, text: job.text, service, model, model_label: label, effort: this.prefs.effort ?? "자동", files: job.files, rewind: job.index, rewind_body: job.body });
-      this.say("한도가 풀려 예약한 요청을 다시 보냈어요.");
+      this.say(t("한도가 풀려 예약한 요청을 다시 보냈어요."));
     } catch (e) {
-      this.say(`예약한 요청을 보내지 못했어요. ${errText(e)}`, true);
+      this.say(t("예약한 요청을 보내지 못했어요. {err}", { err: errText(e) }), true);
     }
   }
 
@@ -450,7 +452,7 @@ class Ui {
     clearTimeout(this.resumeTimers[id]);
     delete this.resumeTimers[id];
     delete this.resume[id];
-    if (had && tell) this.say("한도가 풀리면 보내기로 한 예약을 취소했어요.");
+    if (had && tell) this.say(t("한도가 풀리면 보내기로 한 예약을 취소했어요."));
   }
 
   /** 설치·로그인 진행을 받는다. 늦게 온 것은 버리고, 로그인을 마치면 한 번 알린다(띠가 먼저 닫혀도 놓치지 않게) */

@@ -4,6 +4,7 @@
   import { untrack } from "svelte";
   import { api, errText, type Issues, type ProgressItem, type ProgressState, type ProgressView } from "../app";
   import { ui } from "./store.svelte";
+  import { t, tk } from "../i18n/index.svelte";
 
   let { id, tick, changed, openPrs }: { id: string; tick: number; changed: number; openPrs: number } = $props();
 
@@ -15,6 +16,7 @@
 
   /** 'AI 에게 다음 할 일 묻기'가 입력창에 넣는 글. 답의 '## 다음에 할 일' 목록이 제안으로 뜬다 */
   const ASK_NEXT =
+    // i18n-ok: 엔진이 답에서 '## 다음에 할 일' 제목을 찾아 제안을 뽑는다(엔진 글 번역 때 함께 바꾼다)
     "지금까지 이 폴더에서 한 일을 바탕으로 다음에 할 만한 일을 3~5개 골라 주세요. '## 다음에 할 일' 제목 아래 한 줄짜리 목록으로 써 주세요. 파일은 바꾸지 마세요.";
 
   const msgTick = $derived(ui.msgTicks[id] ?? 0);
@@ -62,68 +64,68 @@
   const items = $derived(data?.items ?? []);
   const done = $derived(items.filter((i) => i.state === "done").length);
   const GROUPS: { state: ProgressState; name: string }[] = [
-    { state: "doing", name: "하는 중" },
-    { state: "todo", name: "할 일" },
-    { state: "done", name: "끝남" },
+    { state: "doing", name: tk("하는 중") },
+    { state: "todo", name: tk("할 일") },
+    { state: "done", name: tk("끝남") },
   ];
-  const NEXT: Record<ProgressState, { to: ProgressState; label: string }> = {
-    todo: { to: "doing", label: "시작" },
-    doing: { to: "done", label: "끝냄" },
-    done: { to: "todo", label: "다시 하기" },
+  const NEXT: Record<ProgressState, { to: ProgressState; label: string; aria: string }> = {
+    todo: { to: "doing", label: tk("시작"), aria: tk("'{text}' 시작") },
+    doing: { to: "done", label: tk("끝냄"), aria: tk("'{text}' 끝냄") },
+    done: { to: "todo", label: tk("다시 하기"), aria: tk("'{text}' 다시 하기") },
   };
   const ISSUE_STATE: Record<string, string> = {
-    no_gh: "GitHub 도구(gh)가 없어 이슈를 읽지 못했어요.",
-    logged_out: "GitHub 에 로그인하면 이슈가 보여요.",
-    no_remote: "GitHub 과 이어진 폴더가 아니에요.",
-    unsafe: "이 폴더 설정이 안전하지 않아 읽지 않았어요.",
-    timeout: "GitHub 이 답하지 않아요. 잠시 뒤 다시 눌러 주세요.",
+    no_gh: tk("GitHub 도구(gh)가 없어 이슈를 읽지 못했어요."),
+    logged_out: tk("GitHub 에 로그인하면 이슈가 보여요."),
+    no_remote: tk("GitHub 과 이어진 폴더가 아니에요."),
+    unsafe: tk("이 폴더 설정이 안전하지 않아 읽지 않았어요."),
+    timeout: tk("GitHub 이 답하지 않아요. 잠시 뒤 다시 눌러 주세요."),
   };
   const ask = () => (ui.picked = { id, text: ASK_NEXT });
   const move = (i: ProgressItem) => act(api.progressMove(id, i.id, NEXT[i.state].to));
 </script>
 
 <div class="pg">
-  <ul class="sum" aria-label="요약">
-    <li>{items.length ? `할 일 ${items.length}개 중 ${done}개 끝남` : "할 일이 아직 없어요"}</li>
-    {#if changed}<li>기록에 아직 안 남긴 변경 {changed}개</li>{/if}
-    {#if openPrs}<li>열린 검토 요청 {openPrs}개</li>{/if}
+  <ul class="sum" aria-label={t("요약")}>
+    <li>{items.length ? t("할 일 {total}개 중 {done}개 끝남", { total: items.length, done }) : t("할 일이 아직 없어요")}</li>
+    {#if changed}<li>{t("기록에 아직 안 남긴 변경 {n}개", { n: changed })}</li>{/if}
+    {#if openPrs}<li>{t("열린 검토 요청 {n}개", { n: openPrs })}</li>{/if}
   </ul>
 
   {#if error}<p class="err" role="alert">{error}</p>{/if}
 
-  <section aria-label="다음에 할 만한 것">
-    <h4>다음에 할 만한 것</h4>
+  <section aria-label={t("다음에 할 만한 것")}>
+    <h4>{t("다음에 할 만한 것")}</h4>
     {#if data?.suggestions.length}
-      <p class="hint">마지막 답에서 찾았어요. 넣을 것만 눌러 주세요.</p>
+      <p class="hint">{t("마지막 답에서 찾았어요. 넣을 것만 눌러 주세요.")}</p>
       <ul class="sug">
         {#each data.suggestions as s (s)}
-          <li><span>{s}</span><button class="btn" type="button" aria-label="'{s}' 할 일에 넣기" onclick={() => act(api.progressAdd(id, s))}>넣기</button></li>
+          <li><span>{s}</span><button class="btn" type="button" aria-label={t("'{s}' 할 일에 넣기", { s })} onclick={() => act(api.progressAdd(id, s))}>{t("넣기")}</button></li>
         {/each}
       </ul>
     {:else}
-      <p class="hint">AI 에게 물어보면 답에 나온 목록이 여기 떠요. 보내기 전에 입력창에서 고칠 수 있어요.</p>
+      <p class="hint">{t("AI 에게 물어보면 답에 나온 목록이 여기 떠요. 보내기 전에 입력창에서 고칠 수 있어요.")}</p>
     {/if}
-    <button class="btn wide" type="button" onclick={ask}>AI 에게 다음 할 일 묻기</button>
+    <button class="btn wide" type="button" onclick={ask}>{t("AI 에게 다음 할 일 묻기")}</button>
   </section>
 
   <form class="add" onsubmit={add}>
-    <input bind:value={text} placeholder="할 일 더하기" aria-label="새 할 일" maxlength="300" />
-    <button class="btn" type="submit" disabled={!text.trim()}>더하기</button>
+    <input bind:value={text} placeholder={t("할 일 더하기")} aria-label={t("새 할 일")} maxlength="300" />
+    <button class="btn" type="submit" disabled={!text.trim()}>{t("더하기")}</button>
   </form>
 
   {#each GROUPS as g (g.state)}
     {@const list = items.filter((i) => i.state === g.state)}
     {#if list.length}
-      <section aria-label={g.name}>
-        <h4>{g.name} <small>{list.length}</small>
-          {#if g.state === "done"}<button class="link" type="button" onclick={() => act(api.progressClearDone(id))}>끝난 것 지우기</button>{/if}
+      <section aria-label={t(g.name)}>
+        <h4>{t(g.name)} <small>{list.length}</small>
+          {#if g.state === "done"}<button class="link" type="button" onclick={() => act(api.progressClearDone(id))}>{t("끝난 것 지우기")}</button>{/if}
         </h4>
         <ul class="items">
           {#each list as i (i.id)}
             <li class:done={i.state === "done"}>
               <span class="t">{i.text}</span>
-              <button class="btn" type="button" aria-label="'{i.text}' {NEXT[i.state].label}" onclick={() => move(i)}>{NEXT[i.state].label}</button>
-              <button class="x" type="button" aria-label="'{i.text}' 지우기" title="지우기" onclick={() => act(api.progressRemove(id, i.id))}>×</button>
+              <button class="btn" type="button" aria-label={t(NEXT[i.state].aria, { text: i.text })} onclick={() => move(i)}>{t(NEXT[i.state].label)}</button>
+              <button class="x" type="button" aria-label={t("'{text}' 지우기", { text: i.text })} title={t("지우기")} onclick={() => act(api.progressRemove(id, i.id))}>×</button>
             </li>
           {/each}
         </ul>
@@ -131,23 +133,23 @@
     {/if}
   {/each}
 
-  <section aria-label="GitHub 이슈">
-    <h4>GitHub 열린 이슈</h4>
+  <section aria-label={t("GitHub 이슈")}>
+    <h4>{t("GitHub 열린 이슈")}</h4>
     {#if !issues}
-      <button class="btn wide" type="button" disabled={issuesBusy} onclick={loadIssues}>{issuesBusy ? "읽는 중…" : "이슈 불러오기"}</button>
+      <button class="btn wide" type="button" disabled={issuesBusy} onclick={loadIssues}>{issuesBusy ? t("읽는 중…") : t("이슈 불러오기")}</button>
     {:else if issues.state === "ok"}
       {#if issues.items.length}
         <ul class="issues">
           {#each issues.items as it (it.number)}
-            <li><button class="link" type="button" title="GitHub 에서 열기" onclick={() => api.openUrl(it.url).catch((e) => ui.say(errText(e), true))}>#{it.number} {it.title}</button></li>
+            <li><button class="link" type="button" title={t("GitHub 에서 열기")} onclick={() => api.openUrl(it.url).catch((e) => ui.say(errText(e), true))}>#{it.number} {it.title}</button></li>
           {/each}
         </ul>
       {:else}
-        <p class="hint">열린 이슈가 없어요.</p>
+        <p class="hint">{t("열린 이슈가 없어요.")}</p>
       {/if}
     {:else}
-      <p class="hint">{ISSUE_STATE[issues.state] ?? `이슈를 읽지 못했어요.${issues.detail ? ` (${issues.detail})` : ""}`}</p>
-      <button class="btn" type="button" onclick={loadIssues}>다시 읽기</button>
+      <p class="hint">{ISSUE_STATE[issues.state] ? t(ISSUE_STATE[issues.state]) : issues.detail ? t("이슈를 읽지 못했어요. ({detail})", { detail: issues.detail }) : t("이슈를 읽지 못했어요.")}</p>
+      <button class="btn" type="button" onclick={loadIssues}>{t("다시 읽기")}</button>
     {/if}
   </section>
 </div>

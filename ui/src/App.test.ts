@@ -25,6 +25,7 @@ import SplitCard from "./lib/SplitCard.svelte";
 import LanBox from "./lib/LanBox.svelte";
 import CloudBox from "./lib/CloudBox.svelte";
 import { ui } from "./lib/store.svelte";
+import { lang, setLang } from "./i18n/index.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
 afterEach(() => {
@@ -2214,4 +2215,35 @@ test("설정 › 일반 '휴대폰으로 확인하기': 켜면 주소와 경고�
   await fireEvent.click(within(card).getByRole("button", { name: "끄기" }));
   await waitFor(() => expect(calls).toContain("approve_stop"));
   await waitFor(() => expect(within(card).getByRole("button", { name: "켜기" })).toBeTruthy());
+});
+
+test("설정 › 화면에서 English 를 고르면 다시 켜지 않아도 화면 글이 바뀌고, 저장에 실패하면 되돌린다(이슈 246)", async () => {
+  const saved: [string, unknown][] = [];
+  let fail = false;
+  mockIPC((cmd, args) => {
+    if (cmd === "set_pref") {
+      if (fail) throw "설정을 저장하지 못했어요.";
+      saved.push([(args as { key: string }).key, (args as { value: unknown }).value]);
+    }
+    return undefined;
+  });
+  ui.settingsPage = "screen";
+  render(Settings);
+  expect(screen.getByRole("heading", { name: "화면" })).toBeTruthy();
+  await fireEvent.click(screen.getByRole("radio", { name: "English" }));
+  expect(await screen.findByRole("heading", { name: "Display" })).toBeTruthy();
+  expect(screen.getByRole("radiogroup", { name: "Language" })).toBeTruthy();
+  expect(screen.getByRole("radio", { name: "English" }).getAttribute("aria-checked")).toBe("true");
+  expect(saved).toContainEqual(["lang", "en"]);
+  expect(document.documentElement.lang).toBe("en");
+  // 저장하지 못하면 고르기 전 언어로 돌아간다
+  fail = true;
+  await fireEvent.click(screen.getByRole("radio", { name: "한국어" }));
+  await waitFor(() => expect(lang()).toBe("en"));
+  fail = false;
+  await fireEvent.click(screen.getByRole("radio", { name: "한국어" }));
+  expect(await screen.findByRole("heading", { name: "화면" })).toBeTruthy();
+  setLang("ko");
+  ui.prefs.lang = undefined;
+  ui.settingsPage = "general";
 });

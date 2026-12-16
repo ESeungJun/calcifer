@@ -790,6 +790,12 @@ export const scenes = [
   })),
 ];
 
+// 영어 화면(이슈 246): 몇 장면을 English 로 한 번 더 찍는다. 대화 내용·파일 이름은 자료라 한국어 그대로다
+for (const name of ["설정-화면", "설정-일반", "시작-처음", "대화-표답", "목록-상태"]) {
+  const base = scenes.find((s) => s.name === name);
+  if (base) scenes.push({ ...base, name: `${name}-영어`, prefs: { ...base.prefs, lang: "en" } });
+}
+
 export function dataFor(scene) {
   return {
     list: scene.list ?? base.list,

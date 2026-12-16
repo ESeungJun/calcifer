@@ -1,6 +1,7 @@
 <script lang="ts">
   // 위쪽 대화 탭(#99). 대화 영역과 같은 면 위에 알약 모양 탭을 놓고 아래 선 하나로 나눈다(2026-12-14 사용자: 폴더 탭 모양은 올드함).
   // 지금 탭만 Tab 키로 멈추고 ←/→ 로 옮겨 다닌다. 닫기는 마우스를 올리거나 지금 탭일 때만 보인다(⌘W 로도 닫힘).
+  import { t } from "../i18n/index.svelte";
   import Icon from "./Icon.svelte";
   import StatusIcon from "./StatusIcon.svelte";
   import { SETTINGS, START, ui } from "./store.svelte";
@@ -12,9 +13,9 @@
   const canOpenPanel = $derived(ui.active !== SETTINGS && ui.active !== START && !!ui.active && !ui.panelShown(width));
 
   function label(key: string): string {
-    if (key === SETTINGS) return "설정";
-    if (key === START) return "새 대화";
-    return ui.row(key)?.title ?? "대화";
+    if (key === SETTINGS) return t("설정");
+    if (key === START) return t("새 대화");
+    return ui.row(key)?.title ?? t("대화");
   }
 
   function closeKey(e: KeyboardEvent | MouseEvent, key: string) {
@@ -55,7 +56,7 @@
 
 <svelte:window bind:innerWidth={width} />
 
-<div class="tabs" role="tablist" aria-label="열린 대화" bind:this={bar} onwheel={wheel}>
+<div class="tabs" role="tablist" aria-label={t("열린 대화")} bind:this={bar} onwheel={wheel}>
   {#each ui.tabs as k (k)}
     {@const st = k === SETTINGS || k === START ? "idle" : (ui.row(k)?.status ?? "idle")}
     {@const on = ui.active === k}
@@ -69,16 +70,16 @@
         <span class="lead"><StatusIcon status={st} /></span>
       {/if}
       <span class="t">{label(k)}</span>
-      <button class="x" type="button" tabindex="-1" aria-label="{label(k)} 탭 닫기" title="닫기 (⌘W)" onclick={(e) => closeKey(e, k)}>
+      <button class="x" type="button" tabindex="-1" aria-label={t("{name} 탭 닫기", { name: label(k) })} title={t("닫기 (⌘W)")} onclick={(e) => closeKey(e, k)}>
         <Icon name="close" size={12} />
       </button>
     </div>
   {/each}
-  <button class="plus" type="button" title="새 대화 (⌘N)" aria-label="새 대화" onclick={() => ui.newChat()}>
+  <button class="plus" type="button" title={t("새 대화 (⌘N)")} aria-label={t("새 대화")} onclick={() => ui.newChat()}>
     <Icon name="plus" size={15} />
   </button>
   {#if canOpenPanel}
-    <button class="panel" type="button" title="오른쪽 패널 열기" aria-label="오른쪽 패널 열기" onclick={() => ui.setPanel(width, true)}>
+    <button class="panel" type="button" title={t("오른쪽 패널 열기")} aria-label={t("오른쪽 패널 열기")} onclick={() => ui.setPanel(width, true)}>
       <Icon name="panel" size={16} />
     </button>
   {/if}

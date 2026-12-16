@@ -372,6 +372,8 @@ export const api = {
   scheduleList: (id: string) => invoke<ScheduleJob[]>("schedule_list", { id }),
   scheduleSave: (input: { id: string; chat: string; text: string; repeat: Repeat; hour: number; minute: number; weekday: number; on: boolean }) =>
     invoke<ScheduleJob[]>("schedule_save", { input }),
+  /** calcifer:// 링크로 켜졌을 때 열 대화(이슈 160), 없으면 null */
+  linkPending: () => invoke<string | null>("link_pending"),
   /** 따로 된 작업 공간(이슈 144) */
   workspaceStart: (input: { id: string; count: number; text: string; service: ServiceId; model: string | null; model_label: string; effort: string }) =>
     invoke<string[]>("workspace_start", { input }),

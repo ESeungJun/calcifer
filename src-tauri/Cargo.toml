@@ -23,7 +23,8 @@ keepawake = "0.6"
 tokio = { version = "1", features = ["rt", "sync", "time"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
-tauri-plugin-single-instance = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+tauri-plugin-deep-link = "2"
 serde = { version = "1", features = ["derive"] }
 tauri-plugin-notification = "2"
 

@@ -16,6 +16,13 @@
       "freezePrototype": true
     }
   },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["calcifer"]
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": [

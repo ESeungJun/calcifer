@@ -1766,3 +1766,23 @@ test("불씨 친구: 일하는 중·기다림·확인 기다림을 말로도 알
   rerender({ status: "idle" });
   expect(screen.queryByRole("img")).toBeNull();
 });
+
+test("calcifer:// 링크: 대화 ⋯ '링크 복사'로 링크를 담고, 링크로 켜졌으면 그 대화를 연다(이슈 160)", async () => {
+  const copied: string[] = [];
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t: string) => void copied.push(t) }, configurable: true });
+  mockIPC((cmd) => {
+    if (cmd === "list")
+      return [
+        { id: "a", folder: "/x/카페", folder_name: "카페", title: "가격 정리", status: "idle", meta: "", updated: 0, live: null },
+        { id: "b-2", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle", meta: "", updated: 0, live: null },
+      ];
+    if (cmd === "link_pending") return "b-2";
+    return undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("b-2"));
+  await fireEvent.click(await screen.findByRole("button", { name: "가격 정리 메뉴" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: "링크 복사" }));
+  await waitFor(() => expect(copied).toEqual(["calcifer://chat/a"]));
+  ui.tabs = [];
+});

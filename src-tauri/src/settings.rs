@@ -306,6 +306,33 @@ pub fn link_fill(
     }
 }
 
+/// 브라우저 로그인을 기다리는 중인 것을 멈추는 신호(이슈 234). 한 번에 하나만 기다린다
+#[derive(Default)]
+pub struct LoginStop(pub std::sync::Arc<tokio::sync::Notify>);
+
+/// 열쇠 없이 브라우저 로그인으로 쓰는 연결에 로그인한다(이슈 234). 로그인 창은 AI 도구가 직접 연다
+#[tauri::command]
+pub async fn link_login(
+    core: State<'_, Core>,
+    stop: State<'_, LoginStop>,
+    name: String,
+    service: calcifer_core::engine::ServiceId,
+) -> Result<(), String> {
+    let conn = links_book(&core)
+        .get(&name)
+        .cloned()
+        .ok_or("연결을 찾지 못했어요.")?;
+    let cwd = core.base.join("mcp-login");
+    let stop = stop.0.clone();
+    calcifer_core::mcplogin::login(service, &conn, &cwd, &stop).await
+}
+
+/// 기다리는 로그인을 그만둔다
+#[tauri::command]
+pub fn link_login_cancel(stop: State<LoginStop>) {
+    stop.0.notify_waiters();
+}
+
 /// 연결을 실제로 켜 보고 도구 목록을 받는다. 받은 도구는 저장해 읽기·쓰기 단계를 나누는 데 쓴다.
 /// 흔한 실행기가 아닌 프로그램은 사용자가 확인(`sure`)해야 켜고, 그때 승인을 남긴다(보안 리뷰: 확인은 엔진이 지킨다).
 #[tauri::command]

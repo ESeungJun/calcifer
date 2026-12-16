@@ -1,4 +1,4 @@
-// 자주 쓰는 연결 카드(이슈 146). 주소는 각 서비스의 공식 안내에서 확인한 것만 둔다(2026-12-16 확인).
+// 자주 쓰는 연결 카드(이슈 146·234). 주소는 각 서비스의 공식 안내에서 확인한 것만 둔다(2026-12-16 확인).
 // 누르면 '연결 더하기'와 같은 길(link_add)로 더하고, 열쇠 칸은 비워 둬 화면이 채울 칸을 보인다.
 
 export type LinkCard = {
@@ -15,7 +15,17 @@ export type LinkCard = {
 const http = (name: string, url: string) =>
   JSON.stringify({ mcpServers: { [name]: { type: "http", url, headers: { Authorization: "Bearer <토큰>" } } } });
 
+/** 열쇠 없이 브라우저 로그인으로 쓰는 연결(이슈 234) */
+const oauth = (name: string, url: string) => JSON.stringify({ mcpServers: { [name]: { type: "http", url } } });
+
 export const LINK_CARDS: LinkCard[] = [
+  {
+    name: "notion",
+    title: "Notion",
+    what: "페이지·데이터베이스를 찾고 읽어요. 만들기·고치기는 확인한 뒤에만 써요.",
+    key: "필요 없어요. 더한 뒤 '브라우저로 로그인'을 눌러 Notion 계정으로 허락해 주세요",
+    config: oauth("notion", "https://mcp.notion.com/mcp"),
+  },
   {
     name: "github",
     title: "GitHub",

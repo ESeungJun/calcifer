@@ -59,6 +59,8 @@
   let links = $state<LinkView[]>([]);
   let linkText = $state("");
   let probing = $state<string | null>(null);
+  /** 브라우저 로그인을 기다리는 연결(이슈 234) */
+  let logging = $state<string | null>(null);
   let fills = $state<Record<string, string>>({});
   let ext = $state<{ items: ExtItem[]; unread: string[] } | null>(null);
   let keys = $state<KeyView[]>([]);
@@ -220,6 +222,20 @@
       ui.say(errText(e), true);
     } finally {
       probing = null;
+    }
+  }
+
+  // 브라우저 로그인(이슈 234): 그 AI 도구가 로그인 창을 열고, 허락하면 그 AI 대화에서 이 연결을 써요
+  async function login(l: LinkView, service: ServiceId, label: string) {
+    logging = l.name;
+    ui.say(`브라우저에서 로그인 창이 열려요. 허락하면 ${label} 대화에서 '${l.name}' 을 쓸 수 있어요.`);
+    try {
+      await api.linkLogin(l.name, service);
+      ui.say(`로그인했어요. 이제 ${label} 대화에서 '${l.name}' 을 써요.`);
+    } catch (e) {
+      ui.say(errText(e), true);
+    } finally {
+      logging = null;
     }
   }
 
@@ -611,6 +627,17 @@
               {/if}
             </div>
             <div class="acts">
+            {#if l.login}
+              {#if logging === l.name}
+                <button class="btn" type="button" onclick={() => api.linkLoginCancel()}>로그인 그만두기</button>
+              {:else}
+                {#each ui.services.filter((x) => x.id === "Claude Code" || l.transport !== "sse") as sv (sv.id)}
+                  <button class="btn" type="button" disabled={!!logging} title="{sv.name} 로 브라우저 로그인" onclick={() => login(l, sv.id, sv.name)}>
+                    브라우저로 로그인{ui.services.length > 1 ? ` (${sv.name})` : ""}
+                  </button>
+                {/each}
+              {/if}
+            {/if}
             <button class="btn" type="button" disabled={probing === l.name || l.missing.length > 0} onclick={() => probe(l)}>
               <Icon name="refresh" />{probing === l.name ? "확인하는 중" : "연결 확인"}
             </button>

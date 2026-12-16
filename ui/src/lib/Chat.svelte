@@ -286,6 +286,13 @@
           <button class="link" type="button" onclick={chooseFolder}>폴더 고르기</button>
         </div>
       {/if}
+      {#if conv.workspace}
+        <!-- 따로 된 작업 공간(이슈 144): 원래 폴더가 아니라는 것과 넣는 길을 늘 보이게 -->
+        <div class="space" role="note">
+          <span>따로 된 작업 공간이에요({conv.workspace.label}). 여기서 바뀐 것은 원래 폴더 '{conv.workspace.origin_name}'에 아직 들어가지 않았어요.</span>
+          <button class="link" type="button" onclick={() => (ui.merging = { id })}>원래 폴더에 넣기</button>
+        </div>
+      {/if}
       {#if conv.secret}
         <!-- 기록을 남기지 않는 대화(이슈 136): 무엇이 다른지 늘 보이게 -->
         <div class="secret" role="note">기록을 남기지 않는 대화예요. 기억에도 쓰지 않고, 탭을 닫거나 앱을 끄면 사라져요.</div>
@@ -397,7 +404,7 @@
         </div>
       {/if}
       {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} />{/if}
-      <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching}
+      <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace}
         onsend={send} onstop={() => api.stop(id)} />
     </div>
     {#if showFiles}
@@ -458,6 +465,8 @@
   .long { margin: 0 28px 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-md); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; font-size: var(--fs-small); color: var(--text-2); word-break: keep-all; text-wrap: pretty; }
   .long.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
   .long span { flex: 1 1 16em; }
+  .space { margin: 10px 16px 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .space span { flex: 1; min-width: 14em; }
   .secret { margin: 10px 16px 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
   .mine.flash .b { outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color .3s; }
   .examples { display: flex; flex-direction: column; gap: 6px; width: min(520px, 100%); margin: 8px auto 0; }

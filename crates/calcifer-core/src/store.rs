@@ -305,6 +305,12 @@ impl Session {
             .and_then(Value::as_bool)
             .unwrap_or(false)
     }
+    /// 따로 된 작업 공간의 대화면 (작업 공간 id, 원래 폴더, 이름)(이슈 144)
+    pub fn workspace(&self) -> Option<(String, String, String)> {
+        let w = self.extra.get("workspace")?;
+        let get = |k: &str| w.get(k).and_then(Value::as_str).map(String::from);
+        Some((get("id")?, get("origin")?, get("label").unwrap_or_default()))
+    }
     pub fn set_secret(&mut self, on: bool) {
         if on {
             self.extra.insert("secret".into(), Value::Bool(true));

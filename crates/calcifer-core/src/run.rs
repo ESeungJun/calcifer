@@ -1965,6 +1965,44 @@ impl Calcifer {
         Ok(new)
     }
 
+    /// 따로 된 작업 공간(이슈 144)의 대화를 만든다: 지금까지의 대화를 이어받고, 폴더는 사본(`work`).
+    /// `workspace` 는 작업 공간 id, `label` 은 제목 끝에 붙일 이름("안 1")
+    pub fn branch_into(
+        &self,
+        id: &str,
+        work: &Path,
+        workspace: &str,
+        label: &str,
+    ) -> Result<String, String> {
+        let (title, mut messages, secret, origin) = {
+            let st = self.store.lock().unwrap();
+            let s = st.get(id).ok_or("대화를 찾지 못했어요.")?;
+            (
+                s.title.clone(),
+                s.messages.clone(),
+                s.secret(),
+                s.folder.clone(),
+            )
+        };
+        for m in &mut messages {
+            m.versions.clear();
+            m.at = 0;
+        }
+        let new = self.create_with(work, secret)?;
+        let name: String = format!("{title} ({label})").chars().take(80).collect();
+        self.with_session(&new, |s| {
+            s.title = name;
+            s.messages = messages;
+            s.extra.insert(
+                "workspace".into(),
+                serde_json::json!({ "id": workspace, "origin": origin, "label": label }),
+            );
+        })
+        .ok_or("새 대화를 만들지 못했어요.")?;
+        self.emit(&new, "list");
+        Ok(new)
+    }
+
     /// 기록을 남기지 않는 대화인지(이슈 136).
     pub fn is_secret(&self, id: &str) -> bool {
         self.store

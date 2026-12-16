@@ -80,16 +80,24 @@ pub fn prepare(
     mut ask: Ask,
 ) -> (Ask, Option<Remember>, Option<AfterChange>) {
     // 이 폴더 설정(이슈 137): 지침은 모든 단계에, 기억 범위는 기억 고르기·더하기에
-    let folder = core
+    // 따로 된 작업 공간(이슈 144)의 대화는 사본에서 일하지만 지침·읽기만·기억 범위는 원래 폴더 것을 따른다
+    let (work, folder) = core
         .store
         .lock()
         .unwrap()
         .get(&ask.id)
-        .map(|s| s.folder.clone());
+        .map(|s| {
+            let origin = s
+                .workspace()
+                .map(|w| w.1)
+                .unwrap_or_else(|| s.folder.clone());
+            (s.folder.clone(), origin)
+        })
+        .unzip();
     let guides = folders::Guides::open(core.base.join(folders::FILE));
     let fg = folder.as_deref().map(|f| guides.get(f)).unwrap_or_default();
     let locked = folder.as_deref().is_some_and(|f| guides.readonly_for(f));
-    if let Some(f) = folder.as_deref() {
+    if let Some(f) = work.as_deref() {
         ask.folder_note = folders::prompt(Path::new(f), &fg);
     }
     // 읽기만 폴더(이슈 140): 답만 하고 바꾸는 단계로 가지 않는다

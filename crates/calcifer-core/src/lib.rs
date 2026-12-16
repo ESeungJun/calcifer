@@ -31,3 +31,4 @@ pub mod teampack;
 pub mod update;
 pub mod usage;
 pub mod view;
+pub mod workspace;

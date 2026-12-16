@@ -6,9 +6,10 @@
   import Icon from "./Icon.svelte";
 
   let {
-    id, busy, draft = "", attaching = [], onsend, onstop,
+    id, busy, draft = "", attaching = [], space = false, onsend, onstop,
   }: {
-    id: string; busy: boolean; draft?: string; attaching?: string[];
+    /** space: 따로 된 작업 공간의 대화(이슈 144). 그 안에서는 다시 나누지 않는다 */
+    id: string; busy: boolean; draft?: string; attaching?: string[]; space?: boolean;
     onsend: (text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean }) => Promise<boolean>;
     onstop: () => void;
   } = $props();
@@ -332,6 +333,11 @@
           <button type="button" role="menuitem" onclick={() => { plus = false; ui.scheduling = { id, text: text.trim() }; }}>
             <b>정해진 시간마다 돌리기</b><span>매일·평일·매주 같은 요청을 읽기만으로 보내요</span>
           </button>
+          {#if !space}
+            <button type="button" role="menuitem" onclick={() => { plus = false; const meta = current(); if (meta) ui.branching = { id, text: text.trim(), meta }; }}>
+              <b>여러 안 받기</b><span>폴더 사본 여러 개에서 같은 일을 맡기고 비교해요</span>
+            </button>
+          {/if}
         </div>
       {/if}
     </span>

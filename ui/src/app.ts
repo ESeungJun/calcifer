@@ -102,7 +102,13 @@ export type Conversation = {
   secret?: boolean;
   /** 대화 길이 단계(이슈 131): 0 짧음, 1 길어지는 중, 2 앞부분을 AI 가 못 봄 */
   length?: number;
+  /** 따로 된 작업 공간의 대화(이슈 144): 이름("안 1")과 원래 폴더 */
+  workspace?: { label: string; origin: string; origin_name: string } | null;
 };
+/** 작업 공간에서 원래 폴더에 넣을 파일(이슈 144). conflict: 원래 폴더의 같은 파일도 그사이 바뀜 */
+export type SpaceFile = { path: string; kind: "added" | "modified" | "removed"; conflict: boolean };
+export type SpacePlan = { files: SpaceFile[]; origin_name: string };
+export type SpaceApplied = { written: number; removed: number; skipped: number; kept: string | null };
 /** 맡겨 둔 요청(Rust run::QueueView). held 면 앞 일이 실패·중지돼 저절로 보내지 않는다 */
 export type QueueView = { items: { text: string; files: number }[]; held: boolean };
 /** 모델 고르기 칸. hint 는 고르기 전에 보여 주는 쉬운 설명(이슈 133) */
@@ -362,6 +368,12 @@ export const api = {
   scheduleList: (id: string) => invoke<ScheduleJob[]>("schedule_list", { id }),
   scheduleSave: (input: { id: string; chat: string; text: string; repeat: Repeat; hour: number; minute: number; weekday: number; on: boolean }) =>
     invoke<ScheduleJob[]>("schedule_save", { input }),
+  /** 따로 된 작업 공간(이슈 144) */
+  workspaceStart: (input: { id: string; count: number; text: string; service: ServiceId; model: string | null; model_label: string; effort: string }) =>
+    invoke<string[]>("workspace_start", { input }),
+  workspacePlan: (id: string) => invoke<SpacePlan>("workspace_plan", { id }),
+  workspaceApply: (id: string, mine: string[]) => invoke<SpaceApplied>("workspace_apply", { id, mine }),
+  workspaceDiscard: (id: string) => invoke<null>("workspace_discard", { id }),
   scheduleRemove: (id: string, chat: string) => invoke<ScheduleJob[]>("schedule_remove", { id, chat }),
   pickFiles: () => invoke<string[]>("pick_files"),
   setAttaching: (id: string, files: string[]) => invoke<void>("set_attaching", { id, files }),

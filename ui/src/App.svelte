@@ -55,6 +55,16 @@
     <m.default id={ui.packing.id} onclose={() => (ui.packing = null)} />
   {/await}
 {/if}
+{#if ui.branching}
+  {#await import("./lib/BranchBox.svelte") then m}
+    <m.default id={ui.branching.id} text={ui.branching.text} meta={ui.branching.meta} onclose={() => (ui.branching = null)} />
+  {/await}
+{/if}
+{#if ui.merging}
+  {#await import("./lib/MergeBox.svelte") then m}
+    <m.default id={ui.merging.id} onclose={() => (ui.merging = null)} />
+  {/await}
+{/if}
 {#if ui.scheduling}
   {#await import("./lib/ScheduleBox.svelte") then m}
     <m.default id={ui.scheduling.id} text={ui.scheduling.text} onclose={() => (ui.scheduling = null)} />

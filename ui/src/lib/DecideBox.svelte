@@ -63,9 +63,13 @@
     }
   }
 
-  // 새 결정이 뜨면 아무것도 고르지 않은 상태에서만 첫 선택지에 포커스(쓰던 입력을 빼앗지 않게)
+  // 새 결정이 뜨면 첫 선택지에 포커스. 보낸 뒤 비어 있는 입력창에 남은 포커스도 옮기고(#265), 글을 쓰던 칸이면 그대로 둔다
+  function idle(el: Element | null): boolean {
+    if (!el || el === document.body) return true;
+    return (el.tagName === "TEXTAREA" || el.tagName === "INPUT") && (el as HTMLTextAreaElement).value === "";
+  }
   $effect(() => {
-    if (active && box && (document.activeElement === document.body || !document.activeElement)) {
+    if (active && box && idle(document.activeElement)) {
       box.querySelector<HTMLButtonElement>("button.opt")?.focus({ preventScroll: true });
     }
   });

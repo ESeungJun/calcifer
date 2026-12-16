@@ -2042,6 +2042,27 @@ test("확인 상자: 계획 허락은 번호 선택지로 보이고 숫자·Esc 
   input.remove();
 });
 
+test("확인 상자: 보낸 뒤 빈 입력창에 있던 포커스를 첫 선택지로 옮기고, 글을 쓰던 칸이면 그대로 둔다(이슈 265)", async () => {
+  mockIPC(() => true);
+  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
+  const plan = { ...view("plan", "메뉴판을 고칠게요", "<p>메뉴판을 고칠게요</p>"), index: 1 };
+  const props = { id: "a", turn: { stages: [], shown: [plan] }, live, last: true, folderName: "카페", onrevert: () => {}, onwrite: () => {} };
+  const input = document.createElement("textarea");
+  document.body.appendChild(input);
+  input.focus();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const first = render(AiTurn, props as any);
+  await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("변경 시작"));
+  first.unmount();
+  input.value = "메뉴판도";
+  input.focus();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(AiTurn, props as any);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(document.activeElement).toBe(input);
+  input.remove();
+});
+
 test("확인 상자: AI 가 낸 보기도 번호로 고르고, '직접 쓰기'는 입력창으로 보낸다(이슈 260)", async () => {
   const picked: string[] = [];
   let wrote = 0;

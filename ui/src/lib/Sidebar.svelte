@@ -8,6 +8,7 @@
   import UsageBar from "./UsageBar.svelte";
   import ServiceIcon, { serviceOf } from "./ServiceIcon.svelte";
   import { rowLine } from "./rowline";
+  import { copyText } from "./clipboard";
   import { SETTINGS, SETTINGS_PAGES, ui } from "./store.svelte";
 
   let query = $state("");
@@ -194,6 +195,8 @@
                 <div class="menu" role="menu">
                   <button type="button" role="menuitem" onclick={() => startRename(r)}>이름 바꾸기</button>
                   <button type="button" role="menuitem" onclick={() => { menu = null; ui.share(r.id); }}>결과 공유</button>
+                  <button type="button" role="menuitem" title="메모·문서에 붙여 두면 눌러서 이 대화를 바로 열 수 있어요"
+                    onclick={() => { menu = null; void copyText(`calcifer://chat/${r.id}`, "대화 링크를 복사했어요. 메모에 붙여 두면 눌러서 바로 열 수 있어요."); }}>링크 복사</button>
                   <button type="button" role="menuitem" onclick={() => exportChat(r.id, "pdf")}>PDF 로 내보내기</button>
                   <button type="button" role="menuitem" onclick={() => exportChat(r.id, "html")}>웹페이지로 내보내기</button>
                   <button type="button" role="menuitem" onclick={() => exportChat(r.id, "md")}>마크다운으로 내보내기</button>

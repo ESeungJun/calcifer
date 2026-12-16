@@ -1,6 +1,7 @@
 //! Tauri 앱 진입점. 화면이 부르는 명령과 창만 둔다. 일은 calcifer-core 가 한다(설계서 S1).
 
 mod commands;
+mod deeplink;
 mod extras;
 mod keep;
 mod notify;
@@ -115,6 +116,8 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             keep::show(app);
         }))
+        // calcifer:// 링크(이슈 160). 윈도우·리눅스는 위 single-instance 가 두 번째 실행의 링크를 넘겨준다
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -166,6 +169,16 @@ pub fn run() {
             app.manage(preview::Owner::default());
             schedules::start(app.handle().clone());
             workspaces::prune(&app.state::<commands::Core>());
+            app.manage(deeplink::Pending::default());
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                let urls = |u: Vec<tauri::Url>| u.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+                if let Ok(Some(start)) = app.deep_link().get_current() {
+                    deeplink::handle(app.handle(), &urls(start));
+                }
+                let h = app.handle().clone();
+                app.deep_link().on_open_url(move |e| deeplink::handle(&h, &urls(e.urls())));
+            }
             // Tauri 가 개발 주소를 앱 안 주소로 보는 기준(cfg(dev))과 맞춘다(보안 리뷰)
             let dev = tauri::is_dev();
             let nav = app.handle().clone();
@@ -300,6 +313,7 @@ pub fn run() {
             workspaces::workspace_discard,
             workspaces::workspace_split,
             workspaces::split_list,
+            deeplink::link_pending,
             settings::link_import,
             settings::link_remove,
             settings::link_enable,

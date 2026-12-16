@@ -117,6 +117,9 @@ class Ui {
     if (this.tabs.length) this.select(this.tabs[0]);
     else if (this.rows.length) this.open(this.rows[0].id);
     else this.openStart();
+    // calcifer:// 링크로 켜졌으면 그 대화를 연다(이슈 160)
+    const linked = await api.linkPending().catch(() => null);
+    if (linked && ids.has(linked)) this.open(linked);
     try {
       await listen<RunEvent>("run", (e) => this.onEvent(e.payload));
       await listen<{ service: ServiceId; state: SetupState }>("setup", (e) => this.onSetup(e.payload.service, e.payload.state));

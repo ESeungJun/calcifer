@@ -465,6 +465,7 @@
             onresend={t.mine && !busy ? () => t.mine && resend(t.mine.index, t.mine.body, t.mine.files.map((f) => f.path)) : undefined}
             onlater={t.mine ? (at: number) => t.mine && ui.resumeAt(id, at, { index: t.mine.index, text: t.mine.body, files: t.mine.files.map((f) => f.path), body: t.mine.body }) : undefined}
             onpick={busy || choosing ? undefined : choose}
+            onwrite={() => composer?.focus()}
             onfork={busy ? undefined : (upto: number, secret: boolean) => ui.fork(id, upto, secret)}
             onsplit={busy || conv.workspace ? undefined : split}
             onroute={busy || conv.workspace ? undefined : route}

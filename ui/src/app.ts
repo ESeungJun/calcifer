@@ -245,6 +245,15 @@ export type RunPanel = { buttons: RunButton[]; suggested: RunButton[]; needs_pre
 export type RunOut = { folder: string; lines: string[]; done: boolean };
 /** 스킬 모음 한 칸(이슈 147) */
 export type ShopShelf = { name: string; title: string; role: string; summary: string; example: string; body: string; installed: boolean };
+/** 팀 꾸러미(이슈 143) */
+export type PackChoices = { guide: boolean; skills: { name: string; description: string }[]; links: string[] };
+export type Pack = {
+  guide: { guide: string; keep: string[]; readonly: boolean } | null;
+  skills: { name: string; description: string; body: string; files: string[] }[];
+  links: string;
+  link_names: string[];
+};
+export type PackApplied = { guide: boolean; skills: string[]; skipped: string[]; links: string[] };
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
@@ -314,6 +323,11 @@ export const api = {
   openUrl: (url: string) => invoke<void>("open_url", { url }),
   /** 대화 내보내기(이슈 143): md·html·pdf. 저장한 경로, 그만두면 null */
   exportChat: (id: string, format: "md" | "html" | "pdf" = "md") => invoke<string | null>("export", { id, format }),
+  /** 팀 꾸러미(이슈 143) */
+  packChoices: (id: string | null) => invoke<PackChoices>("pack_choices", { id }),
+  packMake: (input: { id: string | null; guide: boolean; skills: string[]; links: string[] }) => invoke<string | null>("pack_make", { input }),
+  packOpen: () => invoke<Pack | null>("pack_open"),
+  packApply: (input: { id: string | null; guide: boolean; skills: string[]; links: boolean }) => invoke<PackApplied>("pack_apply", { input }),
   pickFiles: () => invoke<string[]>("pick_files"),
   setAttaching: (id: string, files: string[]) => invoke<void>("set_attaching", { id, files }),
   memory: () => invoke<MemoryView>("memory_get"),

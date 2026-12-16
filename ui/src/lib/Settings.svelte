@@ -571,6 +571,7 @@
       {#if ext?.unread.length}<div class="notice">읽지 못한 폴더가 있어요: {ext.unread.join(", ")}</div>{/if}
       <div class="sec">
         <div class="st"><h3>찾은 스킬·에이전트 <span class="count">{ext?.items.length ?? 0}</span></h3><p>컴퓨터 전체와 지금 보는 대화의 폴더에서 찾았어요.</p></div>
+        <button class="btn" type="button" onclick={() => (ui.packing = { id: ui.lastChat ?? null })}>팀 꾸러미·스킬 나누기</button>
         <button class="btn" type="button" onclick={checkup}><Icon name="extensions" />대화에서 점검받기</button>
       </div>
       <div class="card">

@@ -50,6 +50,11 @@
     <m.default id={ui.guiding} onclose={() => (ui.guiding = null)} />
   {/await}
 {/if}
+{#if ui.packing}
+  {#await import("./lib/PackBox.svelte") then m}
+    <m.default id={ui.packing.id} onclose={() => (ui.packing = null)} />
+  {/await}
+{/if}
 {#if ui.sharing}
   {#await import("./lib/ShareBox.svelte") then m}
     <m.default id={ui.sharing} onclose={() => (ui.sharing = null)} />

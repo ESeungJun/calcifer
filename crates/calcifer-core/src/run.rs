@@ -91,7 +91,7 @@ impl Live {
     }
 }
 
-fn now_secs() -> u64 {
+pub fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -617,6 +617,63 @@ impl Calcifer {
         }
     }
 
+    /// 이 폴더를 팀과 함께 쓰고 내가 나누기를 켰으면 (내 표시, 이름)
+    fn team_me(&self, folder: &Path) -> Option<(String, String)> {
+        let p = self.prefs.lock().unwrap();
+        let me = crate::team::my_id(&p)?;
+        crate::team::joined(&p, folder).then(|| (me, crate::team::my_name(&p)))
+    }
+
+    /// 함께 쓰는 폴더의 바꾸기 잠금을 잡을 때까지 기다린다. 중지하면 false
+    async fn team_take(&self, folder: &Path, me: &str, name: &str, id: &str, stop: &Stop) -> bool {
+        let mut told = false;
+        loop {
+            match crate::team::lock(folder, me, name, id, now_secs() as i64) {
+                Ok(written) => {
+                    if !written {
+                        self.push(
+                            id,
+                            Message::new(
+                                NOTE,
+                                tr!("함께 쓰는 폴더에 '바꾸는 중' 표시를 남기지 못했어요. 이번 변경은 다른 사람의 변경과 겹칠 수 있어요."),
+                            ),
+                        );
+                    }
+                    return true;
+                }
+                Err(l) => {
+                    if stop.is_stopped() {
+                        return false;
+                    }
+                    if !told {
+                        let who = if l.name.is_empty() {
+                            tr!("다른 사람").to_string()
+                        } else {
+                            l.name.clone()
+                        };
+                        self.update_live(id, |x| {
+                            x.status = Status::Queued;
+                            x.stage = tr!("{who} 님이 이 폴더를 바꾸는 중이라 기다려요", who = who);
+                        });
+                        told = true;
+                    }
+                    tokio::select! {
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {},
+                        _ = stop.wait() => {},
+                    }
+                }
+            }
+        }
+    }
+
+    /// 요청이 끝나면 그 요청이 잡은 함께 쓰는 폴더 잠금을 푼다(잡지 않았으면 그대로)
+    pub fn team_release(&self, folder: &Path, id: &str) {
+        let me = crate::team::my_id(&self.prefs.lock().unwrap());
+        if let Some(me) = me {
+            crate::team::unlock(folder, &me, id);
+        }
+    }
+
     /// mark 뒤에 같은 폴더(안팎 포함)를 바꾼 적이 있는지.
     fn wrote_since(&self, folder: &Path, mark: u64) -> bool {
         let w = self.writes.lock().unwrap();
@@ -817,6 +874,7 @@ impl Calcifer {
                 .request(&ask, &folder, number, ctx, remember, after)
                 .await;
             me.locks.release(&ask.id);
+            me.team_release(&folder, &ask.id);
             // 자리를 놓으면서 맡겨 둔 다음 요청을 꺼낸다(잘 끝났을 때만, 이슈 208).
             // 중지했는지도 같은 잠금 안에서 읽어, 그 틈에 누른 중지가 다음 요청을 막게 한다
             let (stopped, next) = me.end_run(&ask.id, ok);
@@ -1354,6 +1412,14 @@ impl Calcifer {
                 &stop,
             )
             .await;
+        // 함께 쓰는 폴더(이슈 248): 다른 사람의 Calcifer 가 이 폴더를 바꾸는 중이면 그 사람이 끝낼 때까지 기다린다.
+        // 폴더 잠금(이 컴퓨터) 다음에 잡아서, 이 컴퓨터의 다른 대화와 함께 기다리며 잠금 파일을 두고 다투지 않는다
+        let team = self.team_me(folder);
+        let got = got
+            && match &team {
+                None => true,
+                Some((me, name)) => self.team_take(folder, me, name, &ask.id, &stop).await,
+            };
         if !got {
             if let Some(s) = pending {
                 s.discard();
@@ -1364,9 +1430,10 @@ impl Calcifer {
             );
             return true;
         }
-        // 확인을 기다리는 사이 다른 대화가 이 폴더를 바꿨으면 그 사본은 낡았으니 지금 상태로 다시 뜬다
+        // 확인을 기다리는 사이 다른 대화가 이 폴더를 바꿨으면 그 사본은 낡았으니 지금 상태로 다시 뜬다.
+        // 함께 쓰는 폴더는 다른 사람의 변경을 알 수 없어 늘 다시 뜬다(되돌릴 때 남의 변경을 옛것으로 덮지 않게)
         let mut pending = pending;
-        if pending.is_some() && self.wrote_since(folder, mark) {
+        if pending.is_some() && (self.wrote_since(folder, mark) || team.is_some()) {
             if let Some(old) = pending.take() {
                 old.discard();
             }
@@ -1391,7 +1458,11 @@ impl Calcifer {
                         &ask.id,
                         Message::new(
                             NOTE,
-                            tr!("그사이 다른 대화가 이 폴더를 바꿔 사본을 다시 만들려 했는데 실패했어요. 되돌릴 수 없어서 파일을 바꾸지 않았어요. 다시 보내 주세요."),
+                            if team.is_some() {
+                                tr!("함께 쓰는 폴더라 바꾸기 전 사본을 다시 만들려 했는데 실패했어요. 되돌릴 수 없어서 파일을 바꾸지 않았어요. 다시 보내 주세요.")
+                            } else {
+                                tr!("그사이 다른 대화가 이 폴더를 바꿔 사본을 다시 만들려 했는데 실패했어요. 되돌릴 수 없어서 파일을 바꾸지 않았어요. 다시 보내 주세요.")
+                            },
                         ),
                     );
                     return true;

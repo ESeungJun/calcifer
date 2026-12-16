@@ -68,6 +68,8 @@ class Ui {
   lanLinks = $state<Record<string, string>>({});
   /** 팀 꾸러미 창(이슈 143). id 는 지침을 담거나 더할 대화, 없으면 null */
   packing = $state<{ id: string | null } | null>(null);
+  /** 함께 쓰기 창(이슈 248): 그 대화의 폴더 */
+  teaming = $state<string | null>(null);
   /** 정해진 시간마다 돌리기 창(이슈 159): 대화와 처음 넣어 둘 요청 글 */
   scheduling = $state<{ id: string; text?: string } | null>(null);
   /** 여러 안 받기 창(이슈 144): 대화, 보낼 글, 고른 AI */

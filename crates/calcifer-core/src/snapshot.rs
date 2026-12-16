@@ -32,6 +32,8 @@ pub const SKIP_DIRS: &[&str] = &[
     "__pycache__",
     ".idea",
     ".gradle",
+    // 함께 쓰는 폴더의 팀원 파일·잠금(이슈 248): 되돌릴 때 다른 사람의 파일을 옛것으로 덮지 않게
+    crate::team::DIR,
 ];
 /// 사본·비교에서 빼는 파일(운영체제가 알아서 만드는 것).
 pub const SKIP_FILES: &[&str] = &[".DS_Store", "Thumbs.db"];

@@ -41,6 +41,7 @@ pub mod share;
 pub mod skillshop;
 pub mod snapshot;
 pub mod store;
+pub mod team;
 pub mod teampack;
 pub mod update;
 pub mod usage;

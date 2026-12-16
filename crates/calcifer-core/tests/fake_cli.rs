@@ -1322,3 +1322,72 @@ async fn account_folder_env_reaches_the_cli() {
     );
     std::fs::remove_dir_all(&root).ok();
 }
+
+/// 함께 쓰는 폴더(이슈 248) 동시 수정 충돌: 다른 사람이 이 폴더를 바꾸는 중이면 덮어쓰지 않고 그 사람이 끝날 때까지 기다린다
+#[tokio::test(flavor = "multi_thread")]
+async fn team_change_waits_while_another_member_changes() {
+    use calcifer_core::team;
+    let (calcifer, root, dirs) = setup("team", &["함께"]);
+    let folder = &dirs[0];
+    // 나: 나누기를 켠다
+    let me = {
+        let mut p = calcifer.prefs.lock().unwrap();
+        team::set_joined(&mut p, folder, true);
+        team::me(&mut p).0
+    };
+    team::publish(folder, &me, "민지", vec![], 1).unwrap();
+    // 다른 사람(다른 컴퓨터의 Calcifer)이 바꾸는 중
+    let other = "bbbbbbbbbbbb";
+    team::lock(
+        folder,
+        other,
+        "준호",
+        "그쪽 요청",
+        calcifer_core::messenger::now(),
+    )
+    .unwrap();
+
+    let id = calcifer.create(folder).unwrap();
+    calcifer
+        .submit(ask(&id, "메뉴를 고쳐 줘"), None, None)
+        .unwrap();
+    assert!(
+        until(Duration::from_secs(20), || calcifer
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await
+    );
+    assert!(calcifer.confirm(&id, true, false, false));
+    assert!(
+        until(Duration::from_secs(10), || calcifer.live(&id).is_some_and(
+            |l| l.status == Status::Queued && l.stage.contains("준호 님이 이 폴더를 바꾸는 중")
+        ))
+        .await,
+        "다른 사람이 바꾸는 중이면 기다려요"
+    );
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        !folder.join("바뀜.txt").exists(),
+        "기다리는 동안은 파일을 바꾸지 않아요"
+    );
+
+    // 그 사람이 끝내면(잠금을 풀면) 이어서 바꾸고, 끝나면 내 잠금도 푼다
+    team::unlock(folder, other, "그쪽 요청");
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+    assert!(folder.join("바뀜.txt").exists());
+    assert!(
+        team::holder(folder, other, calcifer_core::messenger::now()).is_none(),
+        "끝나면 내 잠금을 풀어요"
+    );
+    assert!(
+        team::lock(
+            folder,
+            other,
+            "준호",
+            "다음",
+            calcifer_core::messenger::now()
+        )
+        .is_ok()
+    );
+    std::fs::remove_dir_all(&root).ok();
+}

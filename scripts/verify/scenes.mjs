@@ -234,6 +234,28 @@ const openCloud = async (page) => {
   await page.getByRole("menuitem", { name: "클라우드로 넘기기" }).click();
   await page.waitForTimeout(400);
 };
+const teamView = (joined) => ({
+  folder: "2026 메뉴와 가격표",
+  on: joined,
+  joined,
+  name: joined ? "민지" : "",
+  busy: joined ? "준호" : null,
+  others: joined
+    ? [
+        {
+          id: "bbbbbbbbbbbb", name: "준호", updated: Math.floor(Date.now() / 1000) - 180,
+          sessions: [
+            { id: "t1", title: "이번 주 메뉴 안내문 만들기", updated: 1, messages: [
+              { kind: "mine", title: "", body: "메뉴판과 가격표로 다음 주 안내문 초안을 만들어 줘" },
+              { kind: "answer", title: "", body: "메뉴판과 가격표를 읽었어요. 계절 음료 3종을 맨 위에 두고, 가격은 원 단위로 맞춘 초안이에요." },
+            ] },
+            { id: "t2", title: "가격표 맞춤법 확인", updated: 1, messages: [] },
+          ],
+        },
+        { id: "cccccccccccc", name: "서연", updated: Math.floor(Date.now() / 1000) - 86400 * 2, sessions: [] },
+      ]
+    : [],
+});
 const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8+P9/PQAJYwN1Yd8gRQAAAABJRU5ErkJggg==";
 
 export const scenes = [
@@ -308,6 +330,33 @@ export const scenes = [
     act: async (page) => {
       await page.evaluate(() => document.querySelector("#browse")?.scrollIntoView({ block: "start" }));
       await page.waitForTimeout(300);
+    },
+  })),
+  // 함께 쓰는 작업 공간(이슈 248): 대화 ⋯ 메뉴, 켜기 전, 함께 쓰는 중(바꾸는 사람 알림·상대 대화 펼침)
+  {
+    name: "대화메뉴",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    act: async (page) => {
+      await page.getByRole("button", { name: /메뉴$/ }).first().click();
+      await page.waitForTimeout(300);
+    },
+  },
+  ...[
+    ["함께쓰기-켜기전", "light", teamView(false)],
+    ["함께쓰기-함께", "light", teamView(true)],
+    ["함께쓰기-함께-다크", "dark", teamView(true)],
+  ].map(([name, theme, view]) => ({
+    name,
+    prefs: { theme, tabs: [ids[0]] },
+    mocks: { team_get: view },
+    act: async (page) => {
+      await page.getByRole("button", { name: /메뉴$/ }).first().click();
+      await page.getByRole("menuitem", { name: "함께 쓰기" }).click();
+      await page.waitForTimeout(400);
+      if (view.joined) {
+        await page.getByText("이번 주 메뉴 안내문 만들기").click();
+        await page.waitForTimeout(300);
+      }
     },
   })),
   // 메신저로 일 맡기기(이슈 247): 연결 전·묶기 코드·묶인 뒤

@@ -28,6 +28,7 @@ impl Sink for AppSink {
                 tauri::async_runtime::spawn(async move {
                     if event.kind == "done" {
                         crate::messenger::on_done(&app, &event.id);
+                        crate::team::on_done(&app, &event.id);
                     }
                     crate::notify::on_event(&app, &event.id, event.kind)
                 });
@@ -361,7 +362,17 @@ pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String
 pub fn remove(app: AppHandle, core: State<Core>, id: String) -> Result<(), String> {
     // 작업 공간 대화면 대화를 지운 뒤(지우기가 거절되면 그대로 두고) 사본도 지운다(이슈 144)
     let space = crate::workspaces::lookup(&core, &id);
+    // 함께 쓰는 폴더면 지운 대화가 다른 사람에게 남지 않게 목록을 다시 쓴다(이슈 248)
+    let folder = core
+        .store
+        .lock()
+        .unwrap()
+        .get(&id)
+        .map(|s| std::path::PathBuf::from(&s.folder));
     core.remove(&id)?;
+    if let Some(f) = folder {
+        crate::team::republish(&core, f);
+    }
     if let Some(w) = space {
         let _ = w.discard();
     }

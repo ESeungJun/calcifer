@@ -16,6 +16,7 @@ import RevertBox from "./lib/RevertBox.svelte";
 import QueueStrip from "./lib/QueueStrip.svelte";
 import RevertToBox from "./lib/RevertToBox.svelte";
 import PackBox from "./lib/PackBox.svelte";
+import TeamBox from "./lib/TeamBox.svelte";
 import SettingsLinks from "./lib/Settings.svelte";
 import ScheduleBox from "./lib/ScheduleBox.svelte";
 import Buddy from "./lib/Buddy.svelte";
@@ -2452,4 +2453,42 @@ test("사용량 줄은 더한 계정의 사용량을 따로 보이고, 접힌 �
   expect(within(pop).getByText("Claude Code")).toBeTruthy();
   expect(within(pop).getByText("Claude Code (회사)")).toBeTruthy();
   ui.limits = [];
+});
+
+test("함께 쓰기: 이름을 적고 나누기를 켜면 함께 쓰는 사람의 대화를 읽기만으로 보고, 끊으면 내 자리를 지운다(이슈 248)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  const others = [
+    {
+      id: "bbbbbbbbbbbb",
+      name: "준호",
+      updated: Math.floor(Date.now() / 1000) - 120,
+      sessions: [{ id: "s1", title: "메뉴 정리", updated: 1, messages: [{ kind: "mine", title: "", body: "메뉴 요약해 줘" }, { kind: "answer", title: "", body: "라떼 <b>4500원</b>이에요." }] }],
+    },
+  ];
+  let view = { folder: "가게", on: true, joined: false, name: "", busy: "준호" as string | null, others };
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "team_get") return view;
+    if (cmd === "team_join") { view = { ...view, joined: true, name: args.name }; return view; }
+    if (cmd === "team_leave") { view = { ...view, joined: false }; return view; }
+    return undefined;
+  });
+  render(TeamBox, { id: "a", onclose: vi.fn() });
+  // 지금 바꾸는 사람을 알린다
+  expect(await screen.findByText(/준호 님이 지금 이 폴더를 바꾸는 중이에요/)).toBeTruthy();
+  const on = screen.getByRole("button", { name: "나누기 켜기" }) as HTMLButtonElement;
+  expect(on.disabled).toBe(true);
+  await fireEvent.input(screen.getByLabelText("다른 사람에게 보일 내 이름"), { target: { value: "민지" } });
+  await fireEvent.click(on);
+  await waitFor(() => expect(calls.find((c) => c.cmd === "team_join")?.args).toEqual({ id: "a", name: "민지" }));
+  expect(await screen.findByRole("button", { name: "나누기 끊기" })).toBeTruthy();
+  // 상대 대화는 글자 그대로(태그를 해석하지 않고) 보인다
+  await fireEvent.click(screen.getByText("메뉴 정리"));
+  expect(screen.getByText("라떼 <b>4500원</b>이에요.")).toBeTruthy();
+  // 끊기는 한 번 더 묻는다
+  await fireEvent.click(screen.getByRole("button", { name: "나누기 끊기" }));
+  await waitFor(() => expect(ui.asking).toBeTruthy());
+  ui.answer(true);
+  await waitFor(() => expect(calls.some((c) => c.cmd === "team_leave")).toBe(true));
+  expect(await screen.findByRole("button", { name: "나누기 켜기" })).toBeTruthy();
 });

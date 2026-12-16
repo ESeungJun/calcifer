@@ -21,6 +21,7 @@ pub mod scene;
 mod schedules;
 mod settings;
 mod setup;
+mod team;
 mod teampack;
 mod updater;
 mod workspaces;
@@ -403,6 +404,9 @@ pub fn run() {
             messenger::messenger_code,
             messenger::messenger_folder,
             messenger::messenger_disconnect,
+            team::team_get,
+            team::team_join,
+            team::team_leave,
             phone::phone_list,
             phone::phone_shot,
         ])

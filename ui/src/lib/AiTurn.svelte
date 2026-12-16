@@ -12,6 +12,7 @@
   import { seconds, summary, tokens, type AiTurn } from "./turns";
   import SplitCard from "./SplitCard.svelte";
   import { parseSplit, type Part } from "./split";
+  import Buddy from "./Buddy.svelte";
 
   let {
     id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onfork, onsplit, space = false, service = "claude",
@@ -423,7 +424,7 @@
 
       {#if live && last}
         <div class="running" role="status">
-          <StatusIcon status={live.status} />
+          {#if ui.prefs.buddy ?? true}<Buddy status={live.status} />{:else}<StatusIcon status={live.status} />{/if}
           {#if live.status === "waiting"}
             <span>변경을 시작할지 확인해 주세요</span>
           {:else if live.status === "queued"}

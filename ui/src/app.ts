@@ -192,6 +192,8 @@ export type Prefs = {
   files_open?: boolean;
   /** 확인 방식(이슈 149): 꼼꼼히(계획을 확인받음, 기본) · 믿고 맡기기(바로 바꿈) */
   confirm?: "careful" | "trust";
+  /** 일하는 동안 작은 불씨 친구 보이기(기본 켬, 이슈 160) */
+  buddy?: boolean;
   /** 답이 끝나면 컴퓨터 알림(기본 켬, #122) */
   notify_done?: boolean;
   /** 변경 확인이 필요하면 컴퓨터 알림(기본 켬, #122) */

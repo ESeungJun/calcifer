@@ -16,6 +16,7 @@ import RevertToBox from "./lib/RevertToBox.svelte";
 import PackBox from "./lib/PackBox.svelte";
 import SettingsLinks from "./lib/Settings.svelte";
 import ScheduleBox from "./lib/ScheduleBox.svelte";
+import Buddy from "./lib/Buddy.svelte";
 import ProgressPanel from "./lib/ProgressPanel.svelte";
 import BranchBox from "./lib/BranchBox.svelte";
 import MergeBox from "./lib/MergeBox.svelte";
@@ -1754,4 +1755,14 @@ test("문제 알리기: 적은 글·버전·운영체제·최근 오류를 붙�
   expect(copied).toContain("'~/가게' 폴더를 열지 못했어요.");
   expect(copied).not.toContain("/Users/me");
   vi.unstubAllGlobals();
+});
+test("불씨 친구: 일하는 중·기다림·확인 기다림을 말로도 알리고, 쉬는 때는 숨는다(이슈 160)", () => {
+  const { rerender } = render(Buddy, { status: "running" });
+  expect(screen.getByRole("img", { name: "열심히 일하는 중이에요" })).toBeTruthy();
+  rerender({ status: "waiting" });
+  expect(screen.getByRole("img", { name: "확인해 주시길 기다려요" })).toBeTruthy();
+  rerender({ status: "queued" });
+  expect(screen.getByRole("img", { name: "차례를 기다리며 쉬는 중이에요" })).toBeTruthy();
+  rerender({ status: "idle" });
+  expect(screen.queryByRole("img")).toBeNull();
 });

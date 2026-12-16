@@ -114,6 +114,8 @@ export type ImportFound = { key: string; tool: ServiceId; title: string; when: n
 export type Linked = { path: string; name: string };
 /** 폴더마다 맡긴 일과 그 대화(이슈 178) */
 export type RouteJob = { folder: string; chat: string };
+/** 켜져 있는 에뮬레이터·시뮬레이터·폰(이슈 152) */
+export type PhoneDevice = { kind: "android" | "ios"; id: string; name: string };
 /** 나눠 맡긴 일 하나와 그 대화(이슈 145) */
 export type SplitJob = { title: string; chat: string };
 export type SpaceApplied = { written: number; removed: number; skipped: number; kept: string | null };
@@ -410,6 +412,9 @@ export const api = {
   routeSend: (input: { id: string; at: number; parts: { folder: string; task: string }[]; service: ServiceId; model: string | null; model_label: string; effort: string }) =>
     invoke<string[]>("route_send", { input }),
   routeList: (id: string) => invoke<Record<string, RouteJob[]>>("route_list", { id }),
+  /** 폰 화면 보기(이슈 152) */
+  phoneList: () => invoke<PhoneDevice[]>("phone_list"),
+  phoneShot: (kind: string, id: string) => invoke<string>("phone_shot", { kind, id }),
   /** 큰 일을 나눠 맡기기(이슈 145) */
   workspaceSplit: (input: { id: string; at: number; parts: { title: string; task: string }[]; service: ServiceId; model: string | null; model_label: string; effort: string }) =>
     invoke<string[]>("workspace_split", { input }),

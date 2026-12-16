@@ -8,6 +8,7 @@ mod importer;
 mod keep;
 mod notify;
 mod pdf;
+mod phone;
 mod preview;
 mod progress;
 mod routes;
@@ -355,6 +356,8 @@ pub fn run() {
             runs::run_save,
             runs::run_start,
             runs::run_stop,
+            phone::phone_list,
+            phone::phone_shot,
         ])
         .build(tauri::generate_context!())
         .expect("Calcifer 창을 띄우지 못했어요")

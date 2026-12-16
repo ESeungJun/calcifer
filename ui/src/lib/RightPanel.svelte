@@ -9,6 +9,7 @@
   import GitReviews from "./GitReviews.svelte";
   import ProgressPanel from "./ProgressPanel.svelte";
   import RunPanel from "./RunPanel.svelte";
+  import PhonePanel from "./PhonePanel.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import { ui } from "./store.svelte";
 
@@ -29,11 +30,11 @@
       .catch(() => (guided = locked = false));
   });
 
-  type View = "files" | "progress" | "history" | "reviews" | "run";
+  type View = "files" | "progress" | "history" | "reviews" | "run" | "phone";
   // 앱 이름이 Moru 이던 때 저장한 키도 읽는다(#183)
   const KEY = "calcifer.panel";
   const saved = localStorage.getItem(KEY) ?? localStorage.getItem("moru.panel");
-  let view = $state<View>(saved === "progress" || saved === "history" || saved === "reviews" || saved === "run" ? saved : "files");
+  let view = $state<View>(saved === "progress" || saved === "history" || saved === "reviews" || saved === "run" || saved === "phone" ? saved : "files");
   let summary = $state<GitSummary | null>(null);
   let prs = $state<Prs | null>(null);
   let tablist: HTMLElement | undefined = $state();
@@ -49,8 +50,9 @@
     { id: "history", icon: "commit", name: "저장 기록(커밋)" },
     { id: "reviews", icon: "pr", name: "검토 요청(PR)" },
     { id: "run", icon: "terminal", name: "실행 단추·명령 창" },
+    { id: "phone", icon: "phone", name: "폰 화면" },
   ];
-  const TITLE: Record<View, string> = { files: "", progress: "진행 상황", history: "저장 기록", reviews: "검토 요청", run: "실행" };
+  const TITLE: Record<View, string> = { files: "", progress: "진행 상황", history: "저장 기록", reviews: "검토 요청", run: "실행", phone: "폰 화면" };
 
   function pick(v: View) {
     view = v;
@@ -181,6 +183,8 @@
       <ProgressPanel {id} tick={progressTick} {changed} {openPrs} />
     {:else if view === "run"}
       {#key runTick}<RunPanel {id} />{/key}
+    {:else if view === "phone"}
+      <PhonePanel />
     {:else}
       <GitReviews {id} {prs} {summary} onchange={() => { loadPrs(); loadSummary(); }} />
     {/if}

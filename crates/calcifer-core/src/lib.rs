@@ -20,6 +20,7 @@ pub mod memory;
 pub mod notice;
 pub mod office;
 pub mod paths;
+pub mod phone;
 pub mod policy;
 pub mod preview;
 pub mod progress;

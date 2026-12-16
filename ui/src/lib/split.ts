@@ -21,8 +21,21 @@ function partOf(line: string): Part | null {
   return m ? { title: m[1].trim(), task: m[2].trim() } : null;
 }
 
+/** 폴더마다 맡길 일(이슈 178): '## 폴더별로 맡길 일' 아래 '1. 폴더 이름: 할 일' */
+const ROUTE_HEAD = /^#{1,4}\s*(\*\*)?\s*폴더\s*별로\s*맡길\s*일/;
+
+/** 답에서 폴더마다 맡길 일을 읽는다(title 이 폴더 이름). 한 폴더여도 읽는다 */
+export function parseRoute(body: string): Part[] {
+  return readList(body, ROUTE_HEAD, MAX_PARTS + 1);
+}
+
 /** 답(마크다운)에서 나눈 일을 읽는다. 제목 아래 목록만 보고, 코드 블록은 건너뛴다. 2개보다 적으면 빈 목록 */
 export function parseSplit(body: string): Part[] {
+  const out = readList(body, HEAD, MAX_PARTS);
+  return out.length >= 2 ? out : [];
+}
+
+function readList(body: string, head: RegExp, max: number): Part[] {
   const out: Part[] = [];
   let inCode = false;
   let on = false;
@@ -34,7 +47,7 @@ export function parseSplit(body: string): Part[] {
     if (inCode) continue;
     if (/^#{1,6}\s/.test(line)) {
       if (on) break;
-      on = HEAD.test(line);
+      on = head.test(line);
       continue;
     }
     if (!on) continue;
@@ -42,7 +55,7 @@ export function parseSplit(body: string): Part[] {
     if (!m) continue;
     const p = partOf(m[1]);
     if (p && !out.some((o) => o.title === p.title)) out.push(p);
-    if (out.length >= MAX_PARTS) break;
+    if (out.length >= max) break;
   }
-  return out.length >= 2 ? out : [];
+  return out;
 }

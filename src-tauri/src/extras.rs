@@ -104,6 +104,22 @@ pub fn prepare(
     let locked = folder.as_deref().is_some_and(|f| guides.readonly_for(f));
     if let Some(f) = work.as_deref() {
         ask.folder_note = folders::prompt(Path::new(f), &fg);
+        // 여러 폴더(이슈 178): 붙인 폴더가 있으면 폴더마다 나눠 맡기는 안내를 더한다
+        let linked = core
+            .store
+            .lock()
+            .unwrap()
+            .get(&ask.id)
+            .map(|s| calcifer_core::routes::linked(&s.extra))
+            .unwrap_or_default();
+        let guide = calcifer_core::routes::guide(Path::new(f), &linked);
+        if !guide.is_empty() {
+            ask.folder_note = if ask.folder_note.is_empty() {
+                guide
+            } else {
+                format!("{}\n{guide}", ask.folder_note)
+            };
+        }
     }
     // 읽기만 폴더(이슈 140): 답만 하고 바꾸는 단계로 가지 않는다
     if locked {

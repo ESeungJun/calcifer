@@ -110,6 +110,10 @@ export type SpaceFile = { path: string; kind: "added" | "modified" | "removed"; 
 export type SpacePlan = { files: SpaceFile[]; origin_name: string };
 /** 쓰던 도구에서 찾은 대화(이슈 160) */
 export type ImportFound = { key: string; tool: ServiceId; title: string; when: number; asks: number };
+/** 대화에 붙인 다른 폴더(이슈 178) */
+export type Linked = { path: string; name: string };
+/** 폴더마다 맡긴 일과 그 대화(이슈 178) */
+export type RouteJob = { folder: string; chat: string };
 /** 나눠 맡긴 일 하나와 그 대화(이슈 145) */
 export type SplitJob = { title: string; chat: string };
 export type SpaceApplied = { written: number; removed: number; skipped: number; kept: string | null };
@@ -394,6 +398,13 @@ export const api = {
   /** 쓰던 도구의 대화 가져오기(이슈 160) */
   importList: (id: string) => invoke<ImportFound[]>("import_list", { id }),
   importChat: (id: string, tool: ServiceId, key: string) => invoke<string>("import_chat", { id, tool, key }),
+  /** 대화 하나에서 여러 폴더(이슈 178) */
+  foldersGet: (id: string) => invoke<Linked[]>("folders_get", { id }),
+  foldersAdd: (id: string, path: string) => invoke<Linked[]>("folders_add", { id, path }),
+  foldersRemove: (id: string, path: string) => invoke<Linked[]>("folders_remove", { id, path }),
+  routeSend: (input: { id: string; at: number; parts: { folder: string; task: string }[]; service: ServiceId; model: string | null; model_label: string; effort: string }) =>
+    invoke<string[]>("route_send", { input }),
+  routeList: (id: string) => invoke<Record<string, RouteJob[]>>("route_list", { id }),
   /** 큰 일을 나눠 맡기기(이슈 145) */
   workspaceSplit: (input: { id: string; at: number; parts: { title: string; task: string }[]; service: ServiceId; model: string | null; model_label: string; effort: string }) =>
     invoke<string[]>("workspace_split", { input }),

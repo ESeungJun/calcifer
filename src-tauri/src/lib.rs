@@ -10,6 +10,7 @@ mod notify;
 mod pdf;
 mod preview;
 mod progress;
+mod routes;
 mod runs;
 /// 화면 밖 캡처용 장면 자료(examples/scene_dump.rs 가 씀)
 pub mod scene;
@@ -319,6 +320,11 @@ pub fn run() {
             workspaces::workspace_discard,
             workspaces::workspace_split,
             workspaces::split_list,
+            routes::folders_get,
+            routes::folders_add,
+            routes::folders_remove,
+            routes::route_send,
+            routes::route_list,
             deeplink::link_pending,
             importer::import_list,
             importer::import_chat,

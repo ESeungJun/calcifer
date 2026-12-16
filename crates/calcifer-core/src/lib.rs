@@ -22,6 +22,7 @@ pub mod paths;
 pub mod policy;
 pub mod preview;
 pub mod progress;
+pub mod routes;
 pub mod run;
 pub mod runbox;
 pub mod schedule;

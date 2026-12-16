@@ -506,6 +506,54 @@ impl Connection {
     }
 }
 
+/// 팀 꾸러미로 나눌 연결 설정(이슈 143). 받는 사람이 '연결 더하기'와 같은 길로 읽는 `mcpServers` 모양이다.
+/// 열쇠로 채운 칸, 환경 변수·헤더 값, 비밀 값처럼 보이는 글은 모두 자리 표시(`SHARE_FILL`)로 바꿔
+/// 받는 사람이 자기 열쇠를 채우게 한다. 열쇠 값은 꾸러미에 들어가지 않는다.
+pub const SHARE_FILL: &str = "<여기에 내 열쇠>";
+
+pub fn share_config(links: &[&Connection]) -> Value {
+    let hide = |c: &Connection, place: &str, v: &str| {
+        if c.has_secret(place) || crate::share::SECRET_TEXT.is_match(v) {
+            SHARE_FILL.to_string()
+        } else {
+            v.to_string()
+        }
+    };
+    let fill_all = |pairs: &Pairs| -> Map<String, Value> {
+        pairs
+            .iter()
+            .map(|(k, _)| (k.clone(), Value::String(SHARE_FILL.into())))
+            .collect()
+    };
+    let mut servers = Map::new();
+    for c in links {
+        let v = if !c.url.is_empty() {
+            let mut o = json!({
+                "type": if c.transport == "sse" { "sse" } else { "http" },
+                "url": hide(c, "url", &c.url),
+            });
+            if !c.headers.is_empty() {
+                o["headers"] = Value::Object(fill_all(&c.headers));
+            }
+            o
+        } else {
+            let args: Vec<String> = c
+                .args
+                .iter()
+                .enumerate()
+                .map(|(i, a)| hide(c, &format!("arg:{i}"), a))
+                .collect();
+            let mut o = json!({ "command": c.command, "args": args });
+            if !c.env.is_empty() {
+                o["env"] = Value::Object(fill_all(&c.env));
+            }
+            o
+        };
+        servers.insert(c.name.clone(), v);
+    }
+    json!({ "mcpServers": servers })
+}
+
 /// 값이 비었거나 사이트 예시의 자리 표시인지.
 pub fn is_placeholder(value: &str) -> bool {
     PLACEHOLDER.is_match(value)
@@ -1318,6 +1366,41 @@ mod tests {
             "흔한 실행기는 확인 없이 쓴다"
         );
         assert!(npx.record().get("approved").is_none(), "1.x 모양 그대로");
+    }
+
+    /// 팀 꾸러미로 나눌 때 열쇠 값은 하나도 나가지 않고, 받는 쪽이 같은 길로 다시 읽을 수 있다(이슈 143).
+    #[test]
+    fn share_config_never_carries_keys() {
+        let secret = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789";
+        let stdio = Connection {
+            name: "notion".into(),
+            command: "npx".into(),
+            args: vec![
+                "-y".into(),
+                "@notionhq/notion-mcp-server".into(),
+                format!("--key={secret}"),
+            ],
+            env: vec![("NOTION_TOKEN".into(), "ntn_realvalue123".into())],
+            ..Connection::default()
+        };
+        let http = Connection {
+            name: "linear".into(),
+            url: "https://mcp.example.com/mcp".into(),
+            headers: vec![("Authorization".into(), "Bearer abc.def.ghi".into())],
+            ..Connection::default()
+        };
+        let v = share_config(&[&stdio, &http]);
+        let text = v.to_string();
+        for leak in [secret, "ntn_realvalue123", "abc.def.ghi"] {
+            assert!(!text.contains(leak), "{leak} 가 새어 나감: {text}");
+        }
+        assert_eq!(v["mcpServers"]["notion"]["env"]["NOTION_TOKEN"], SHARE_FILL);
+        assert_eq!(
+            v["mcpServers"]["linear"]["url"],
+            "https://mcp.example.com/mcp"
+        );
+        let back = parse(&text, &none()).unwrap();
+        assert_eq!(back.len(), 2, "받는 쪽 '연결 더하기'가 그대로 읽는다");
     }
 
     const NOTION_JSON: &str = r#"

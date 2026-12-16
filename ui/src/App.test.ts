@@ -13,6 +13,7 @@ import ChangesBox from "./lib/ChangesBox.svelte";
 import RevertBox from "./lib/RevertBox.svelte";
 import QueueStrip from "./lib/QueueStrip.svelte";
 import RevertToBox from "./lib/RevertToBox.svelte";
+import PackBox from "./lib/PackBox.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -1522,4 +1523,40 @@ test("대화 ⋯ 메뉴에서 PDF·웹페이지·마크다운으로 내보내고
   await fireEvent.click(await screen.findByRole("button", { name: "가격 정리 메뉴" }));
   await fireEvent.click(screen.getByRole("menuitem", { name: "PDF 로 내보내기" }));
   await waitFor(() => expect(calls.filter((c) => c.cmd === "export").map((c) => c.args.format)).toEqual(["html", "pdf"]));
+});
+
+test("팀 꾸러미: 고른 지침·스킬·연결로 만들고, 받은 꾸러미는 미리 보고 고른 것만 더한다(이슈 143)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "pack_choices") return { guide: true, skills: [{ name: "meeting-notes", description: "회의록" }], links: ["notion"] };
+    if (cmd === "pack_make") return "/저장/팀 꾸러미.zip";
+    if (cmd === "pack_open")
+      return {
+        guide: { guide: "존댓말로", keep: ["가격은 원 단위"], readonly: false },
+        skills: [{ name: "sns-variants", description: "SNS 글", body: "---\nname: sns-variants\n---\n본문", files: ["SKILL.md"] }],
+        links: "{}",
+        link_names: ["linear"],
+      };
+    if (cmd === "pack_apply") return { guide: true, skills: [], skipped: ["sns-variants"], links: ["linear"] };
+    return undefined;
+  });
+  const onclose = vi.fn();
+  render(PackBox, { id: "a", onclose });
+  const guide = await screen.findByRole("checkbox", { name: /이 폴더 지침/ });
+  expect((guide as HTMLInputElement).checked).toBe(true);
+  await fireEvent.click(screen.getByRole("checkbox", { name: /meeting-notes/ }));
+  await fireEvent.click(screen.getByRole("button", { name: "zip 으로 저장" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "pack_make")?.args.input).toEqual({ id: "a", guide: true, skills: ["meeting-notes"], links: [] }));
+  await waitFor(() => expect(onclose).toHaveBeenCalledTimes(1));
+
+  cleanup();
+  render(PackBox, { id: "a", onclose });
+  await fireEvent.click(screen.getByRole("tab", { name: "받은 꾸러미 열기" }));
+  await fireEvent.click(screen.getByRole("button", { name: "꾸러미 고르기" }));
+  expect(await screen.findByText(/존댓말로/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("checkbox", { name: /스킬 sns-variants/ }));
+  await fireEvent.click(screen.getByRole("button", { name: "고른 것 더하기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "pack_apply")?.args.input).toEqual({ id: "a", guide: true, skills: [], links: true }));
+  await waitFor(() => expect(ui.toast?.text).toContain("연결 linear"));
 });

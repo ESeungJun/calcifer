@@ -11,6 +11,7 @@ mod runs;
 pub mod scene;
 mod settings;
 mod setup;
+mod teampack;
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -152,6 +153,7 @@ pub fn run() {
             app.manage(core);
             keep::setup(app.handle());
             app.manage(setup::Setups::default());
+            app.manage(teampack::Opened::default());
             app.manage(calcifer_core::preview::Previews::default());
             app.manage(preview::Owner::default());
             // Tauri 가 개발 주소를 앱 안 주소로 보는 기준(cfg(dev))과 맞춘다(보안 리뷰)
@@ -266,6 +268,10 @@ pub fn run() {
             settings::usage_refresh,
             settings::links_get,
             settings::link_add,
+            teampack::pack_choices,
+            teampack::pack_make,
+            teampack::pack_open,
+            teampack::pack_apply,
             settings::link_import,
             settings::link_remove,
             settings::link_enable,

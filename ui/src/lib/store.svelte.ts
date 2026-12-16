@@ -48,6 +48,8 @@ class Ui {
   update = $state<{ version: string; url: string } | null>(null);
   /** 결과 공유 창을 띄운 대화(목록 ⋯ 메뉴, 변경 요약 카드에서 연다) */
   sharing = $state<string | null>(null);
+  /** 팀 꾸러미 창(이슈 143). id 는 지침을 담거나 더할 대화, 없으면 null */
+  packing = $state<{ id: string | null } | null>(null);
   /** 폴더 지침 창을 연 대화(이슈 137) */
   guiding = $state<string | null>(null);
   /** 좁은 창(1100px 미만)에서 덮어 연 오른쪽 패널. 넓은 창의 열림은 prefs.files_open 에 남긴다 */

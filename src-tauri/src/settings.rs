@@ -318,7 +318,7 @@ pub struct ExtView {
     unread: Vec<String>,
 }
 
-fn ext_items(folder: Option<&Path>) -> (Vec<Item>, Vec<String>) {
+pub(crate) fn ext_items(folder: Option<&Path>) -> (Vec<Item>, Vec<String>) {
     let Some(home) = std::env::home_dir() else {
         return (vec![], vec![]);
     };

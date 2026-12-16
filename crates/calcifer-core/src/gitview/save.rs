@@ -11,20 +11,35 @@
 use std::path::{Path, PathBuf};
 
 use super::{
-    Change, UNSAFE, git_exe, git_text, parse_name_status, risky_config, run_git, valid_hash,
+    Change, git_exe, git_text, parse_name_status, risky_config, run_git, unsafe_msg, valid_hash,
 };
 
 /// 기록을 시작할 때 처음부터 빼 두는 것(.gitignore 가 없을 때만 만든다). 비밀 값·설치 폴더가 기록에 들어가지 않게.
-const DEFAULT_IGNORE: &str = "# Calcifer 가 기록을 시작하며 만든 목록이에요. 여기 적은 것은 기록에 남기지 않아요.\n\
-.env\n.env.*\n*.pem\n*.key\nnode_modules/\n.venv/\n__pycache__/\n.DS_Store\nThumbs.db\n";
+const DEFAULT_IGNORE_LIST: &str =
+    ".env\n.env.*\n*.pem\n*.key\nnode_modules/\n.venv/\n__pycache__/\n.DS_Store\nThumbs.db\n";
+
+fn default_ignore() -> String {
+    format!(
+        "{}\n{DEFAULT_IGNORE_LIST}",
+        crate::tr!(
+            "# Calcifer 가 기록을 시작하며 만든 목록이에요. 여기 적은 것은 기록에 남기지 않아요."
+        )
+    )
+}
 /// 기록을 시작할 때 이보다 파일이 많으면 하지 않는다(홈 폴더처럼 넓은 곳을 통째로 기록하지 않게)
 const START_LIMIT: usize = 5000;
 const MESSAGE_LIMIT: usize = 200;
 const NAME_LIMIT: usize = 40;
 
-const NOT_TOP: &str =
-    "이 폴더는 더 큰 저장 기록(상위 폴더) 안에 있어요. 상위 폴더를 연 대화에서 해 주세요.";
-const DIRTY: &str = "기록에 안 남긴 변경이 있어요. 먼저 기록을 남긴 뒤 다시 해 주세요.";
+fn not_top() -> &'static str {
+    crate::tr!(
+        "이 폴더는 더 큰 저장 기록(상위 폴더) 안에 있어요. 상위 폴더를 연 대화에서 해 주세요."
+    )
+}
+
+fn dirty() -> &'static str {
+    crate::tr!("기록에 안 남긴 변경이 있어요. 먼저 기록을 남긴 뒤 다시 해 주세요.")
+}
 
 fn wgit(exe: &Path, folder: &Path, args: &[&str]) -> Option<Vec<u8>> {
     run_git(exe, folder, args, true)
@@ -36,21 +51,24 @@ fn ok(exe: &Path, folder: &Path, args: &[&str]) -> bool {
 
 /// 쓰기 전에: git 이 있고, 이 폴더가 저장소 맨 위이고, 설정이 안전한지.
 pub(super) fn ready(folder: &Path) -> Result<PathBuf, String> {
-    let exe = git_exe().ok_or("git 이 없어요. 저장 기록 칸의 안내대로 설치해 주세요.")?;
+    let exe = git_exe().ok_or(crate::tr!(
+        "git 이 없어요. 저장 기록 칸의 안내대로 설치해 주세요."
+    ))?;
     if git_text(&exe, folder, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true") {
-        return Err("이 폴더는 아직 기록을 남기지 않고 있어요.".into());
+        return Err(crate::tr!("이 폴더는 아직 기록을 남기지 않고 있어요.").into());
     }
-    let top = git_text(&exe, folder, &["rev-parse", "--show-toplevel"]).ok_or(NOT_TOP)?;
+    let top = git_text(&exe, folder, &["rev-parse", "--show-toplevel"]).ok_or(not_top())?;
     if !same(Path::new(&top), folder) {
-        return Err(NOT_TOP.into());
+        return Err(not_top().into());
     }
     if !own_repo(&exe, folder) {
-        return Err(
-            "이 폴더의 기록이 폴더 밖 저장소를 가리키고 있어 안전을 위해 바꾸지 않았어요.".into(),
-        );
+        return Err(crate::tr!(
+            "이 폴더의 기록이 폴더 밖 저장소를 가리키고 있어 안전을 위해 바꾸지 않았어요."
+        )
+        .into());
     }
     if risky_config(&exe, folder) {
-        return Err(UNSAFE.into());
+        return Err(unsafe_msg().into());
     }
     Ok(exe)
 }
@@ -149,7 +167,7 @@ pub(super) fn ignored_guard(exe: &Path, folder: &Path, diff: &[&str]) -> Result<
         ],
         false,
     )
-    .ok_or("지금 상태를 읽지 못했어요.")?;
+    .ok_or(crate::tr!("지금 상태를 읽지 못했어요."))?;
     let ignored: Vec<String> = ignored
         .split(|b| *b == 0)
         .filter(|p| !p.is_empty())
@@ -168,7 +186,8 @@ pub(super) fn ignored_guard(exe: &Path, folder: &Path, diff: &[&str]) -> Result<
     ];
     args.extend_from_slice(diff);
     args.push("--");
-    let changed = run_git(exe, folder, &args, false).ok_or("바뀔 파일을 읽지 못했어요.")?;
+    let changed =
+        run_git(exe, folder, &args, false).ok_or(crate::tr!("바뀔 파일을 읽지 못했어요."))?;
     let mut hit: Vec<String> = vec![];
     for c in changed.split(|b| *b == 0).filter(|p| !p.is_empty()) {
         let c = fold(&String::from_utf8_lossy(c));
@@ -186,20 +205,23 @@ pub(super) fn ignored_guard(exe: &Path, folder: &Path, diff: &[&str]) -> Result<
     }
     let names = hit.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
     let more = if hit.len() > 3 {
-        format!(" 외 {}개", hit.len() - 3)
+        let n = hit.len() - 3;
+        crate::tr!(" 외 {n}개", n)
     } else {
         String::new()
     };
-    Err(format!(
-        "기록에서 빼 둔 파일이 덮이거나 지워질 수 있어서 하지 않았어요: {names}{more}. 그 파일을 다른 곳에 옮겨 둔 뒤 다시 해 주세요."
+    Err(crate::tr!(
+        "기록에서 빼 둔 파일이 덮이거나 지워질 수 있어서 하지 않았어요: {names}{more}. 그 파일을 다른 곳에 옮겨 둔 뒤 다시 해 주세요.",
+        names,
+        more
     ))
 }
 
 pub(super) fn clean(exe: &Path, folder: &Path) -> Result<(), String> {
     match changed_count(exe, folder) {
         Some(0) => Ok(()),
-        Some(_) => Err(DIRTY.into()),
-        None => Err("지금 상태를 읽지 못했어요.".into()),
+        Some(_) => Err(dirty().into()),
+        None => Err(crate::tr!("지금 상태를 읽지 못했어요.").into()),
     }
 }
 
@@ -209,7 +231,8 @@ pub(super) fn current_branch(exe: &Path, folder: &Path) -> Option<String> {
 
 pub(super) fn on_branch(exe: &Path, folder: &Path) -> Result<String, String> {
     current_branch(exe, folder).ok_or_else(|| {
-        "지난 기록 하나를 꺼내 보는 중이라 하지 않았어요. 갈래로 돌아간 뒤 해 주세요.".into()
+        crate::tr!("지난 기록 하나를 꺼내 보는 중이라 하지 않았어요. 갈래로 돌아간 뒤 해 주세요.")
+            .into()
     })
 }
 
@@ -258,7 +281,7 @@ pub fn tidy_message(message: &str, files: usize) -> String {
     let one = message.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut: String = one.chars().take(MESSAGE_LIMIT).collect();
     if cut.is_empty() {
-        format!("파일 {files}개 바꿈")
+        crate::tr!("파일 {n}개 바꿈", n = files)
     } else {
         cut
     }
@@ -267,7 +290,7 @@ pub fn tidy_message(message: &str, files: usize) -> String {
 /// 새 갈래 이름 다듬기와 검사. 띄어쓰기는 '-' 로 바꾸고, 글자·숫자·'-'·'_'·'.'·'/' 만 받는다.
 pub fn tidy_name(name: &str) -> Result<String, String> {
     let n = name.split_whitespace().collect::<Vec<_>>().join("-");
-    let bad = "갈래 이름은 글자·숫자·'-'·'_' 로 40자까지 써 주세요.";
+    let bad = crate::tr!("갈래 이름은 글자·숫자·'-'·'_' 로 40자까지 써 주세요.");
     if n.is_empty() || n.chars().count() > NAME_LIMIT {
         return Err(bad.into());
     }
@@ -298,38 +321,42 @@ fn existing(exe: &Path, folder: &Path, name: &str) -> Result<String, String> {
         || git_text(exe, folder, &["check-ref-format", "--branch", name]).as_deref() != Some(name)
         || !has_branch(exe, folder, name)
     {
-        return Err("그 갈래를 찾지 못했어요. 다시 불러온 뒤 골라 주세요.".into());
+        return Err(crate::tr!("그 갈래를 찾지 못했어요. 다시 불러온 뒤 골라 주세요.").into());
     }
     Ok(name.to_string())
 }
 
 /// 기록 시작: 저장소를 만들고 지금 파일을 첫 기록으로 남긴다.
 pub fn start(folder: &Path) -> Result<String, String> {
-    let exe = git_exe().ok_or("git 이 없어요. 저장 기록 칸의 안내대로 설치해 주세요.")?;
+    let exe = git_exe().ok_or(crate::tr!(
+        "git 이 없어요. 저장 기록 칸의 안내대로 설치해 주세요."
+    ))?;
     if git_text(&exe, folder, &["rev-parse", "--is-inside-work-tree"]).as_deref() == Some("true") {
-        return Err("이미 기록을 남기고 있는 폴더예요.".into());
+        return Err(crate::tr!("이미 기록을 남기고 있는 폴더예요.").into());
     }
-    let real = folder.canonicalize().map_err(|_| "폴더를 찾지 못했어요.")?;
+    let real = folder
+        .canonicalize()
+        .map_err(|_| crate::tr!("폴더를 찾지 못했어요."))?;
     let home = std::env::home_dir().and_then(|h| h.canonicalize().ok());
     if real.parent().is_none() || Some(&real) == home.as_ref() {
-        return Err("홈 폴더나 디스크 맨 위는 기록을 시작하지 않아요. 일하는 폴더를 따로 만들어 열어 주세요.".into());
+        return Err(crate::tr!("홈 폴더나 디스크 맨 위는 기록을 시작하지 않아요. 일하는 폴더를 따로 만들어 열어 주세요.").into());
     }
     let dot_git = real.join(".git");
     // 가리키는 곳이 없는 링크도 있는 것으로 본다(exists 는 false 라 폴더 밖에 저장소를 만들게 된다, 보안 리뷰)
     if std::fs::symlink_metadata(&dot_git).is_ok() {
-        return Err("이 폴더의 .git 이 망가져 있어 시작하지 않았어요.".into());
+        return Err(crate::tr!("이 폴더의 .git 이 망가져 있어 시작하지 않았어요.").into());
     }
     if !ok(&exe, &real, &["init", "-q"]) {
-        return Err("기록을 시작하지 못했어요.".into());
+        return Err(crate::tr!("기록을 시작하지 못했어요.").into());
     }
     let _ = wgit(&exe, &real, &["symbolic-ref", "HEAD", "refs/heads/main"]);
     // 비밀 값·설치 폴더는 이 폴더의 .gitignore 와 상관없이 늘 뺀다(.gitignore 가 이미 있어도, 코드 리뷰)
     let exclude = real.join(".git").join("info").join("exclude");
     let _ = std::fs::create_dir_all(real.join(".git").join("info"));
     let old = std::fs::read_to_string(&exclude).unwrap_or_default();
-    if std::fs::write(&exclude, format!("{old}\n{DEFAULT_IGNORE}")).is_err() {
+    if std::fs::write(&exclude, format!("{old}\n{}", default_ignore())).is_err() {
         let _ = std::fs::remove_dir_all(&dot_git);
-        return Err("기록을 시작하지 못했어요.".into());
+        return Err(crate::tr!("기록을 시작하지 못했어요.").into());
     }
     let ignore = real.join(".gitignore");
     // 새로 만들 때만 쓴다. create_new 는 링크를 따라가지 않는다(보안 리뷰)
@@ -337,7 +364,7 @@ pub fn start(folder: &Path) -> Result<String, String> {
         .write(true)
         .create_new(true)
         .open(&ignore)
-        .and_then(|mut f| std::io::Write::write_all(&mut f, DEFAULT_IGNORE.as_bytes()))
+        .and_then(|mut f| std::io::Write::write_all(&mut f, default_ignore().as_bytes()))
         .is_ok();
     // 지금 만든 것만 치운다(실패하거나 너무 넓을 때)
     let undo = |why: String| -> Result<String, String> {
@@ -355,18 +382,20 @@ pub fn start(folder: &Path) -> Result<String, String> {
     )
     .map(|b| b.split(|c| *c == 0).filter(|p| !p.is_empty()).count());
     let Some(count) = count else {
-        return undo("폴더의 파일을 읽지 못했어요.".into());
+        return undo(crate::tr!("폴더의 파일을 읽지 못했어요.").into());
     };
     if count > START_LIMIT {
-        return undo(format!(
-            "파일이 너무 많아요({count}개). 일하는 폴더만 따로 열어 기록을 시작해 주세요."
+        return undo(crate::tr!(
+            "파일이 너무 많아요({count}개). 일하는 폴더만 따로 열어 기록을 시작해 주세요.",
+            count
         ));
     }
-    if !ok(&exe, &real, &["add", "-A"]) || !commit(&exe, &real, "기록 시작", true) {
-        return undo("첫 기록을 남기지 못했어요.".into());
+    if !ok(&exe, &real, &["add", "-A"]) || !commit(&exe, &real, crate::tr!("기록 시작"), true) {
+        return undo(crate::tr!("첫 기록을 남기지 못했어요.").into());
     }
-    Ok(format!(
-        "기록을 시작했어요. 지금 파일 {count}개를 첫 기록으로 남겼어요."
+    Ok(crate::tr!(
+        "기록을 시작했어요. 지금 파일 {n}개를 첫 기록으로 남겼어요.",
+        n = count
     ))
 }
 
@@ -374,28 +403,26 @@ pub fn start(folder: &Path) -> Result<String, String> {
 pub fn record(folder: &Path, message: &str) -> Result<String, String> {
     let exe = ready(folder)?;
     on_branch(&exe, folder)?;
-    let n = changed_count(&exe, folder).ok_or("지금 상태를 읽지 못했어요.")?;
+    let n = changed_count(&exe, folder).ok_or(crate::tr!("지금 상태를 읽지 못했어요."))?;
     if n == 0 {
-        return Err("기록에 남길 변경이 없어요.".into());
+        return Err(crate::tr!("기록에 남길 변경이 없어요.").into());
     }
     let msg = tidy_message(message, n);
     if !ok(&exe, folder, &["add", "-A"]) || !commit(&exe, folder, &msg, false) {
-        return Err("기록을 남기지 못했어요.".into());
+        return Err(crate::tr!("기록을 남기지 못했어요.").into());
     }
-    Ok(format!(
-        "기록을 남겼어요({}). 파일 {n}개.",
-        short(&exe, folder)
-    ))
+    let hash = short(&exe, folder);
+    Ok(crate::tr!("기록을 남겼어요({hash}). 파일 {n}개.", hash, n))
 }
 
 fn resolve(exe: &Path, folder: &Path, hash: &str) -> Result<String, String> {
     if !valid_hash(hash) {
-        return Err("기록 번호가 올바르지 않아요.".into());
+        return Err(crate::tr!("기록 번호가 올바르지 않아요.").into());
     }
     let spec = format!("{hash}^{{commit}}");
     git_text(exe, folder, &["rev-parse", "--verify", "-q", &spec])
         .filter(|h| valid_hash(h))
-        .ok_or_else(|| "그 기록을 찾지 못했어요.".into())
+        .ok_or_else(|| crate::tr!("그 기록을 찾지 못했어요.").into())
 }
 
 /// 그 기록 상태로 돌아가면 바뀌는 파일. added 는 돌아가면 생기는 파일, deleted 는 사라지는 파일.
@@ -418,7 +445,7 @@ pub fn restore_preview(folder: &Path, hash: &str) -> Result<Vec<Change>, String>
         ],
         false,
     )
-    .ok_or("바뀔 파일을 읽지 못했어요.")?;
+    .ok_or(crate::tr!("바뀔 파일을 읽지 못했어요."))?;
     Ok(parse_name_status(&raw))
 }
 
@@ -429,7 +456,7 @@ pub fn restore(folder: &Path, hash: &str) -> Result<String, String> {
     clean(&exe, folder)?;
     let full = resolve(&exe, folder, hash)?;
     if restore_preview(folder, &full)?.is_empty() {
-        return Err("지금과 같은 상태라 돌아갈 것이 없어요.".into());
+        return Err(crate::tr!("지금과 같은 상태라 돌아갈 것이 없어요.").into());
     }
     let subject =
         git_text(&exe, folder, &["log", "-1", "--format=%s", &full, "--"]).unwrap_or_default();
@@ -440,19 +467,24 @@ pub fn restore(folder: &Path, hash: &str) -> Result<String, String> {
     if !ok(&exe, folder, &["read-tree", "--reset", "-u", &full]) {
         return Err(
             if ok(&exe, folder, &["read-tree", "--reset", "-u", "HEAD"]) {
-                "그때 상태로 바꾸지 못했어요. 아무것도 바꾸지 않았어요.".into()
+                crate::tr!("그때 상태로 바꾸지 못했어요. 아무것도 바꾸지 않았어요.").into()
             } else {
-                "그때 상태로 바꾸다 멈췄어요. 폴더 일부가 바뀌었을 수 있어요. 저장 기록 칸을 다시 불러와 확인해 주세요.".to_string()
+                crate::tr!("그때 상태로 바꾸다 멈췄어요. 폴더 일부가 바뀌었을 수 있어요. 저장 기록 칸을 다시 불러와 확인해 주세요.").to_string()
             },
         );
     }
-    let msg = format!("돌아가기: {short_hash} ({subject}) 상태로");
+    let msg = crate::tr!(
+        "돌아가기: {short_hash} ({subject}) 상태로",
+        short_hash,
+        subject
+    );
     if !commit(&exe, folder, &msg, false) {
         let _ = wgit(&exe, folder, &["read-tree", "--reset", "-u", "HEAD"]);
-        return Err("돌아간 상태를 기록하지 못해 원래대로 두었어요.".into());
+        return Err(crate::tr!("돌아간 상태를 기록하지 못해 원래대로 두었어요.").into());
     }
-    Ok(format!(
-        "'{subject}' 때 상태로 돌아갔어요. 지금까지의 기록은 그대로 있어요."
+    Ok(crate::tr!(
+        "'{subject}' 때 상태로 돌아갔어요. 지금까지의 기록은 그대로 있어요.",
+        subject
     ))
 }
 
@@ -461,20 +493,25 @@ pub fn new_try(folder: &Path, name: &str) -> Result<String, String> {
     let exe = ready(folder)?;
     let from = on_branch(&exe, folder)?;
     if git_text(&exe, folder, &["rev-parse", "-q", "--verify", "HEAD"]).is_none() {
-        return Err("먼저 기록을 하나 남긴 뒤 시도를 시작해 주세요.".into());
+        return Err(crate::tr!("먼저 기록을 하나 남긴 뒤 시도를 시작해 주세요.").into());
     }
     let n = tidy_name(name)?;
     if git_text(&exe, folder, &["check-ref-format", "--branch", &n]).is_none() {
-        return Err("갈래 이름은 글자·숫자·'-'·'_' 로 40자까지 써 주세요.".into());
+        return Err(crate::tr!("갈래 이름은 글자·숫자·'-'·'_' 로 40자까지 써 주세요.").into());
     }
     if has_branch(&exe, folder, &n) {
-        return Err(format!("'{n}' 갈래가 이미 있어요. 다른 이름을 써 주세요."));
+        return Err(crate::tr!(
+            "'{n}' 갈래가 이미 있어요. 다른 이름을 써 주세요.",
+            n
+        ));
     }
     if !ok(&exe, folder, &["checkout", "-q", "-b", &n]) {
-        return Err("시도를 시작하지 못했어요.".into());
+        return Err(crate::tr!("시도를 시작하지 못했어요.").into());
     }
-    Ok(format!(
-        "'{n}' 시도를 시작했어요. '{from}' 갈래는 그대로예요."
+    Ok(crate::tr!(
+        "'{n}' 시도를 시작했어요. '{from}' 갈래는 그대로예요.",
+        n,
+        from
     ))
 }
 
@@ -483,16 +520,17 @@ pub fn switch(folder: &Path, name: &str) -> Result<String, String> {
     let exe = ready(folder)?;
     let n = existing(&exe, folder, name)?;
     if current_branch(&exe, folder).as_deref() == Some(n.as_str()) {
-        return Err("이미 그 갈래예요.".into());
+        return Err(crate::tr!("이미 그 갈래예요.").into());
     }
     clean(&exe, folder)?;
     let target = format!("refs/heads/{n}");
     ignored_guard(&exe, folder, &["HEAD", &target])?;
     if !ok(&exe, folder, &["checkout", "-q", &n, "--"]) {
-        return Err("갈래를 바꾸지 못했어요.".into());
+        return Err(crate::tr!("갈래를 바꾸지 못했어요.").into());
     }
-    Ok(format!(
-        "'{n}' 갈래로 옮겼어요. 폴더 파일이 그 갈래 상태로 바뀌었어요."
+    Ok(crate::tr!(
+        "'{n}' 갈래로 옮겼어요. 폴더 파일이 그 갈래 상태로 바뀌었어요.",
+        n
     ))
 }
 
@@ -502,7 +540,7 @@ pub fn merge(folder: &Path, name: &str) -> Result<String, String> {
     let into = on_branch(&exe, folder)?;
     let n = existing(&exe, folder, name)?;
     if n == into {
-        return Err("지금 갈래는 자기 자신에 합칠 수 없어요.".into());
+        return Err(crate::tr!("지금 갈래는 자기 자신에 합칠 수 없어요.").into());
     }
     clean(&exe, folder)?;
     let range = format!("HEAD..refs/heads/{n}");
@@ -510,9 +548,9 @@ pub fn merge(folder: &Path, name: &str) -> Result<String, String> {
         .and_then(|c| c.parse().ok())
         .unwrap_or(0);
     if only == 0 {
-        return Err("합칠 기록이 없어요. 이미 다 들어와 있어요.".into());
+        return Err(crate::tr!("합칠 기록이 없어요. 이미 다 들어와 있어요.").into());
     }
-    let msg = format!("'{n}' 시도를 합침");
+    let msg = crate::tr!("'{n}' 시도를 합침", n);
     let target = format!("refs/heads/{n}");
     let both = format!("HEAD...{target}");
     ignored_guard(&exe, folder, &[&both])?;
@@ -537,14 +575,22 @@ pub fn merge(folder: &Path, name: &str) -> Result<String, String> {
             git_text(&exe, folder, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_some();
         let _ = wgit(&exe, folder, &["merge", "--abort"]);
         if !conflict {
-            return Err("합치지 못하고 멈췄어요. 저장 기록 칸을 다시 불러와 확인해 주세요.".into());
+            return Err(crate::tr!(
+                "합치지 못하고 멈췄어요. 저장 기록 칸을 다시 불러와 확인해 주세요."
+            )
+            .into());
         }
-        return Err(format!(
-            "두 갈래가 같은 곳을 서로 다르게 바꿔서 합치지 못했어요. 아무것도 바꾸지 않았어요. AI 에게 \"'{n}' 갈래를 '{into}' 에 합쳐 줘\"라고 하면 하나씩 맞춰 줘요."
-        ));
+        return Err(super::handoff(crate::tr!(
+            "두 갈래가 같은 곳을 서로 다르게 바꿔서 합치지 못했어요. 아무것도 바꾸지 않았어요. AI 에게 \"'{n}' 갈래를 '{into}' 에 합쳐 줘\"라고 하면 하나씩 맞춰 줘요.",
+            n,
+            into
+        )));
     }
-    Ok(format!(
-        "'{n}' 시도의 기록 {only}개를 '{into}' 갈래에 합쳤어요."
+    Ok(crate::tr!(
+        "'{name}' 시도의 기록 {n}개를 '{into}' 갈래에 합쳤어요.",
+        name = n,
+        n = only,
+        into
     ))
 }
 
@@ -553,12 +599,15 @@ pub fn drop(folder: &Path, name: &str) -> Result<String, String> {
     let exe = ready(folder)?;
     let n = existing(&exe, folder, name)?;
     if current_branch(&exe, folder).as_deref() == Some(n.as_str()) {
-        return Err("지금 쓰는 갈래는 지울 수 없어요. 다른 갈래로 옮긴 뒤 지워 주세요.".into());
+        return Err(crate::tr!(
+            "지금 쓰는 갈래는 지울 수 없어요. 다른 갈래로 옮긴 뒤 지워 주세요."
+        )
+        .into());
     }
     if !ok(&exe, folder, &["branch", "-q", "-D", &n]) {
-        return Err("갈래를 지우지 못했어요.".into());
+        return Err(crate::tr!("갈래를 지우지 못했어요.").into());
     }
-    Ok(format!("'{n}' 갈래를 지웠어요."))
+    Ok(crate::tr!("'{n}' 갈래를 지웠어요.", n))
 }
 
 #[cfg(test)]
@@ -642,7 +691,7 @@ mod tests {
             "{pre:?}"
         );
         write(&d, "임시.txt", "y");
-        assert_eq!(restore(&d, &first).unwrap_err(), DIRTY);
+        assert_eq!(restore(&d, &first).unwrap_err(), dirty());
         std::fs::remove_file(d.join("임시.txt")).unwrap();
         restore(&d, &first).unwrap();
         assert_eq!(
@@ -846,7 +895,7 @@ mod tests {
         }
         std::fs::create_dir_all(d.join("sub")).unwrap();
         write(&d.join("sub"), "b.txt", "x");
-        assert_eq!(record(&d.join("sub"), "").unwrap_err(), NOT_TOP);
+        assert_eq!(record(&d.join("sub"), "").unwrap_err(), not_top());
         std::fs::remove_dir_all(&d).ok();
     }
 }

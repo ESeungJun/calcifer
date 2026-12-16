@@ -7,12 +7,14 @@ use tauri::State;
 
 fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
     let st = core.store.lock().unwrap();
-    let s = st.get(id).ok_or("대화를 찾지 못했어요.")?;
+    let s = st
+        .get(id)
+        .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
     Ok(PathBuf::from(&s.folder))
 }
 
 fn home() -> Result<PathBuf, String> {
-    std::env::home_dir().ok_or_else(|| "홈 폴더를 찾지 못했어요.".into())
+    std::env::home_dir().ok_or_else(|| calcifer_core::tr!("홈 폴더를 찾지 못했어요.").into())
 }
 
 /// 이 대화 폴더에서 쓰던 Claude Code·Codex 대화 목록
@@ -45,7 +47,13 @@ pub async fn import_chat(
     })
     .await
     .map_err(|e| e.to_string())?
-    .ok_or("그 대화를 찾지 못했어요. 지웠거나 옮겼을 수 있어요.")?;
-    let title = format!("{} ({}에서)", found.title, tool.name());
+    .ok_or(calcifer_core::tr!(
+        "그 대화를 찾지 못했어요. 지웠거나 옮겼을 수 있어요."
+    ))?;
+    let title = calcifer_core::tr!(
+        "{title} ({tool}에서)",
+        title = found.title,
+        tool = tool.name()
+    );
     core.import_chat(&folder, &title, messages)
 }

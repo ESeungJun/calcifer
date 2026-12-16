@@ -3,6 +3,7 @@
 //! Codex `rate_limits`)을 limits.json 에 마지막 값으로 남긴다. 열쇠·토큰은 읽지 않는다(설계서 「사용량」).
 
 use crate::engine::{ServiceId, Usage};
+use crate::tr;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -122,21 +123,27 @@ pub struct Limits {
 
 fn window_name(key: &str) -> String {
     match key {
-        "five_hour" => "5시간".into(),
-        "seven_day" => "주간".into(),
-        "seven_day_opus" => "주간 (Opus)".into(),
-        "seven_day_sonnet" => "주간 (Sonnet)".into(),
+        "five_hour" => "5시간".into(), // i18n-ok: 사용량 칸 이름(화면이 비교)
+        "seven_day" => "주간".into(),  // i18n-ok: 사용량 칸 이름(화면이 비교)
+        "seven_day_opus" => "주간 (Opus)".into(), // i18n-ok: 사용량 칸 이름(화면이 비교)
+        "seven_day_sonnet" => "주간 (Sonnet)".into(), // i18n-ok: 사용량 칸 이름(화면이 비교)
         other => other.replace('_', " "),
     }
 }
 
 fn minutes_name(m: u64) -> String {
+    // i18n-ok-begin: 사용량 칸 이름(화면이 비교)
+    if m == 300 {
+        return "5시간".into();
+    }
+    if m == 10080 {
+        return "주간".into();
+    }
+    // i18n-ok-end
     match m {
-        300 => "5시간".into(),
-        10080 => "주간".into(),
-        m if m % 1440 == 0 => format!("{}일", m / 1440),
-        m if m % 60 == 0 => format!("{}시간", m / 60),
-        m => format!("{m}분"),
+        m if m % 1440 == 0 => tr!("{n}일", n = m / 1440),
+        m if m % 60 == 0 => tr!("{n}시간", n = m / 60),
+        m => tr!("{m}분", m),
     }
 }
 

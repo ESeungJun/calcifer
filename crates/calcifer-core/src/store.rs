@@ -8,6 +8,7 @@
 //! - 깨진 파일은 옆에 `sessions.broken-<시각>.json` 으로 보관하고 읽은 만큼으로 시작한다.
 //! - 1.x 와 같은 잠금 파일(`sessions.json.lock`)을 잡아 두 판이 같은 기록을 동시에 쓰지 않게 한다.
 
+use crate::tr;
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::ser::{SerializeSeq, Serializer};
 use serde::{Deserialize, Serialize};
@@ -171,7 +172,7 @@ impl<'de> Deserialize<'de> for Message {
         impl<'de> Visitor<'de> for V {
             type Value = Message;
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("[제목, 본문] 또는 [제목, 본문, [파일…]]")
+                f.write_str("[제목, 본문] 또는 [제목, 본문, [파일…]]") // i18n-ok: 개발자용 형식 설명
             }
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Message, A::Error> {
                 let title: String = seq
@@ -280,7 +281,7 @@ impl Session {
         Self {
             id: new_id(),
             folder: folder.into(),
-            title: "새 대화".into(),
+            title: tr!("새 대화").into(),
             messages: vec![],
             count: 0,
             draft: String::new(),
@@ -603,9 +604,9 @@ impl Store {
         let Some(Value::Array(items)) = data else {
             self.broken = true;
             let kept = keep_broken(&self.path);
-            self.notice = "대화 기록 파일을 읽지 못해 새 기록으로 시작했어요.".into();
+            self.notice = tr!("대화 기록 파일을 읽지 못해 새 기록으로 시작했어요.").into();
             if let Some(k) = kept {
-                self.notice += &format!("\n원래 파일은 {k} 로 보관했어요.");
+                self.notice += &tr!("\n원래 파일은 {k} 로 보관했어요.", k);
             }
             return;
         };
@@ -623,9 +624,9 @@ impl Store {
         if dropped > 0 {
             self.broken = true;
             let kept = keep_broken(&self.path);
-            self.notice = format!("대화 기록 {dropped}개를 읽지 못해 건너뛰었어요.");
+            self.notice = tr!("대화 기록 {dropped}개를 읽지 못해 건너뛰었어요.", dropped);
             if let Some(k) = kept {
-                self.notice += &format!("\n원래 파일은 {k} 로 보관했어요.");
+                self.notice += &tr!("\n원래 파일은 {k} 로 보관했어요.", k);
             }
             let _ = self.save();
         }

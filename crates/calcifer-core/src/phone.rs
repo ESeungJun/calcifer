@@ -47,9 +47,9 @@ pub fn parse_adb(text: &str) -> Vec<Device> {
                 .map(|m| m.replace('_', " "))
                 .unwrap_or_else(|| id.to_string());
             let name = if id.starts_with("emulator-") {
-                format!("안드로이드 에뮬레이터 ({model})")
+                crate::tr!("안드로이드 에뮬레이터 ({model})", model)
             } else {
-                format!("안드로이드 폰 ({model})")
+                crate::tr!("안드로이드 폰 ({model})", model)
             };
             Some(Device {
                 kind: "android".into(),
@@ -76,10 +76,10 @@ pub fn parse_simctl(json: &str) -> Vec<Device> {
                     out.push(Device {
                         kind: "ios".into(),
                         id: id.into(),
-                        name: format!(
-                            "iOS 시뮬레이터 ({})",
-                            name.chars().take(60).collect::<String>()
-                        ),
+                        name: {
+                            let shown = name.chars().take(60).collect::<String>();
+                            crate::tr!("iOS 시뮬레이터 ({name})", name = shown)
+                        },
                     });
                 }
             }
@@ -177,12 +177,13 @@ pub fn data_url(bytes: &[u8]) -> Option<String> {
 /// 고른 기기의 지금 화면
 pub async fn shot(kind: &str, id: &str) -> Result<String, String> {
     if !id_ok(id) {
-        return Err("기기 이름이 올바르지 않아요.".into());
+        return Err(crate::tr!("기기 이름이 올바르지 않아요.").into());
     }
     let bytes = match kind {
         "android" => {
-            let adb =
-                adb_path().ok_or("adb 를 찾지 못했어요. 안드로이드 스튜디오를 설치해 주세요.")?;
+            let adb = adb_path().ok_or(crate::tr!(
+                "adb 를 찾지 못했어요. 안드로이드 스튜디오를 설치해 주세요."
+            ))?;
             run(&adb, &["-s", id, "exec-out", "screencap", "-p"], 8).await
         }
         "ios" if cfg!(target_os = "macos") => {
@@ -194,12 +195,12 @@ pub async fn shot(kind: &str, id: &str) -> Result<String, String> {
             )
             .await
         }
-        _ => return Err("모르는 기기예요.".into()),
+        _ => return Err(crate::tr!("모르는 기기예요.").into()),
     };
     bytes
         .as_deref()
         .and_then(data_url)
-        .ok_or_else(|| "화면을 받지 못했어요. 기기가 켜져 있는지 확인해 주세요.".into())
+        .ok_or_else(|| crate::tr!("화면을 받지 못했어요. 기기가 켜져 있는지 확인해 주세요.").into())
 }
 
 #[cfg(test)]

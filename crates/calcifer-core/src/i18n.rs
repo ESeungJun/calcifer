@@ -21,10 +21,33 @@ static LANG: AtomicU8 = AtomicU8::new(0);
 
 /// 화면 설정 값("ko"·"en")으로 언어를 정한다. 모르는 값은 한국어
 pub fn set(lang: &str) {
-    LANG.store(u8::from(lang == "en"), Ordering::Relaxed);
+    LANG.store(u8::from(parse(lang) == Lang::En), Ordering::Relaxed);
+}
+
+fn parse(lang: &str) -> Lang {
+    if lang == "en" { Lang::En } else { Lang::Ko }
+}
+
+// 시험은 스레드마다 언어를 따로 둔다. 전역 값을 바꾸면 같은 때 도는 다른 시험의 한국어 단언이 흔들린다(코드 리뷰)
+#[cfg(test)]
+thread_local! {
+    static TEST_LANG: std::cell::Cell<Option<Lang>> = const { std::cell::Cell::new(None) };
+}
+
+/// 시험용: 이 스레드에서만 언어를 바꿔 f 를 돈다
+#[cfg(test)]
+pub(crate) fn with_lang<T>(l: Lang, f: impl FnOnce() -> T) -> T {
+    TEST_LANG.with(|c| c.set(Some(l)));
+    let r = f();
+    TEST_LANG.with(|c| c.set(None));
+    r
 }
 
 pub fn lang() -> Lang {
+    #[cfg(test)]
+    if let Some(l) = TEST_LANG.with(|c| c.get()) {
+        return l;
+    }
     if LANG.load(Ordering::Relaxed) == 1 {
         Lang::En
     } else {
@@ -38,6 +61,12 @@ pub const PLURAL: char = '\u{1f}';
 fn table() -> &'static HashMap<&'static str, &'static str> {
     static T: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     T.get_or_init(|| en::PARTS.iter().flat_map(|p| p.iter().copied()).collect())
+}
+
+/// 그 문장의 영어(지금 언어와 상관없이). 사전에 없으면 한국어 그대로.
+/// 엔진이 먼저 보낸 글을 언어가 바뀐 뒤에도 알아봐야 할 때만 쓴다
+pub fn english(ko: &'static str) -> &'static str {
+    table().get(ko).copied().unwrap_or(ko)
 }
 
 /// 지금 언어로 바꾼 문장(값 자리는 채우지 않음). 사전에 없으면 한국어 그대로
@@ -138,15 +167,10 @@ pub fn answer_in() -> &'static str {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::sync::Mutex;
-
-    /// 언어는 전역 값이라, 언어를 바꾸는 시험은 이 잠금을 잡고 돈다
-    pub(crate) static LANG_LOCK: Mutex<()> = Mutex::new(());
+    // 언어를 바꿔 보는 시험은 전역 set 대신 with_lang(이 스레드만)을 쓴다
 
     #[test]
     fn korean_is_unchanged_and_fill_works() {
-        let _g = LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        set("ko");
         assert_eq!(tr!("시험 문장"), "시험 문장");
         let path = "/a/b";
         assert_eq!(
@@ -185,6 +209,13 @@ pub(crate) mod tests {
         };
         for (k, v) in en::PARTS.iter().flat_map(|p| p.iter()) {
             assert!(seen.insert(*k), "사전에 같은 문장이 둘이에요: {k}");
+            // 하나·여럿은 fill 이 이름이 n 인 값으로만 고른다
+            if v.contains(PLURAL) {
+                assert!(
+                    k.contains("{n}"),
+                    "하나·여럿 번역의 개수 자리는 {{n}} 이어야 해요: {k}"
+                );
+            }
             for part in v.split(PLURAL) {
                 let mut want = names(k);
                 let got = names(part);
@@ -199,8 +230,15 @@ pub(crate) mod tests {
 
     #[test]
     fn english_when_set() {
-        let _g = LANG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        set("en");
+        // 전역 값(set)은 바꾸지 않는다. 같은 때 도는 다른 시험이 한국어를 본다
+        assert_eq!(parse("en"), Lang::En);
+        assert_eq!(parse("ja"), Lang::Ko);
+        with_lang(Lang::En, english_checks);
+        assert_eq!(lang(), Lang::Ko);
+        assert_eq!(answer_in(), "");
+    }
+
+    fn english_checks() {
         assert!(answer_in().contains("English"));
         if let Some((k, v)) = en::PARTS
             .iter()
@@ -210,8 +248,5 @@ pub(crate) mod tests {
             assert_eq!(tr(k), *v);
         }
         assert_eq!(tr("사전에 없는 문장"), "사전에 없는 문장");
-        set("ko");
-        assert_eq!(lang(), Lang::Ko);
-        assert_eq!(answer_in(), "");
     }
 }

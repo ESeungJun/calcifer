@@ -54,21 +54,36 @@ fn yes() -> bool {
 impl Job {
     /// 화면에 보일 한 줄: "평일 오전 9:00"
     pub fn when(&self) -> String {
-        let day = match self.repeat {
-            Repeat::Daily => "매일".to_string(),
-            Repeat::Weekdays => "평일".to_string(),
-            Repeat::Weekly => format!(
-                "매주 {}요일",
-                ["월", "화", "수", "목", "금", "토", "일"][self.weekday.min(6) as usize]
-            ),
+        let (pm, h) = match self.hour {
+            0 => (false, 12),
+            1..=11 => (false, self.hour),
+            12 => (true, 12),
+            _ => (true, self.hour - 12),
         };
-        let (half, h) = match self.hour {
-            0 => ("오전", 12),
-            1..=11 => ("오전", self.hour),
-            12 => ("오후", 12),
-            _ => ("오후", self.hour - 12),
-        };
-        format!("{day} {half} {h}:{:02}", self.minute)
+        let m = format!("{:02}", self.minute);
+        // 영어는 어순이 달라 경우마다 완성된 문장으로 둔다
+        match (self.repeat, pm) {
+            (Repeat::Daily, false) => crate::tr!("매일 오전 {h}:{m}", h, m),
+            (Repeat::Daily, true) => crate::tr!("매일 오후 {h}:{m}", h, m),
+            (Repeat::Weekdays, false) => crate::tr!("평일 오전 {h}:{m}", h, m),
+            (Repeat::Weekdays, true) => crate::tr!("평일 오후 {h}:{m}", h, m),
+            (Repeat::Weekly, _) => {
+                let day = [
+                    crate::tr!("월요일"),
+                    crate::tr!("화요일"),
+                    crate::tr!("수요일"),
+                    crate::tr!("목요일"),
+                    crate::tr!("금요일"),
+                    crate::tr!("토요일"),
+                    crate::tr!("일요일"),
+                ][self.weekday.min(6) as usize];
+                if pm {
+                    crate::tr!("매주 {day} 오후 {h}:{m}", day, h, m)
+                } else {
+                    crate::tr!("매주 {day} 오전 {h}:{m}", day, h, m)
+                }
+            }
+        }
     }
 
     fn fits(&self, day: Weekday) -> bool {
@@ -123,13 +138,16 @@ impl Job {
 pub fn clean(mut j: Job) -> Result<Job, String> {
     j.text = j.text.trim().to_string();
     if j.text.is_empty() {
-        return Err("돌릴 요청을 적어 주세요.".into());
+        return Err(crate::tr!("돌릴 요청을 적어 주세요.").into());
     }
     if j.text.chars().count() > TEXT_CHARS {
-        return Err(format!("요청은 {TEXT_CHARS}자까지 적을 수 있어요."));
+        return Err(crate::tr!(
+            "요청은 {TEXT_CHARS}자까지 적을 수 있어요.",
+            TEXT_CHARS
+        ));
     }
     if j.hour > 23 || j.minute > 59 || j.weekday > 6 {
-        return Err("시간을 다시 골라 주세요.".into());
+        return Err(crate::tr!("시간을 다시 골라 주세요.").into());
     }
     Ok(j)
 }
@@ -157,7 +175,7 @@ impl Book {
     pub fn save(&self) -> Result<(), String> {
         let text = serde_json::to_string_pretty(&self.jobs).map_err(|e| e.to_string())?;
         crate::store::write_atomic(&self.path, &text, true)
-            .map_err(|_| "예약을 저장하지 못했어요. 다시 눌러 주세요.".to_string())
+            .map_err(|_| crate::tr!("예약을 저장하지 못했어요. 다시 눌러 주세요.").to_string())
     }
 
     /// 더하거나(같은 id 가 없으면) 고친다. 고칠 때 `j.created` 에는 지금 시각을 넣는다
@@ -171,8 +189,9 @@ impl Book {
             *old = Job { created, last, ..j };
         } else {
             if self.jobs.iter().filter(|o| o.chat == j.chat).count() >= MAX_PER_CHAT {
-                return Err(format!(
-                    "대화 하나에 예약은 {MAX_PER_CHAT}개까지 둘 수 있어요."
+                return Err(crate::tr!(
+                    "대화 하나에 예약은 {MAX_PER_CHAT}개까지 둘 수 있어요.",
+                    MAX_PER_CHAT
                 ));
             }
             self.jobs.push(j);

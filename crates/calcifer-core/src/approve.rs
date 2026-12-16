@@ -64,14 +64,14 @@ impl Approve {
     /// 켠다(이미 켰으면 그 주소)
     pub async fn start(&self, approver: Arc<dyn Approver>) -> Result<Link, String> {
         if local_ip().is_none() {
-            return Err("와이파이나 유선 네트워크에 연결돼 있지 않아요.".into());
+            return Err(crate::tr!("와이파이나 유선 네트워크에 연결돼 있지 않아요.").into());
         }
         if let Some(l) = self.get() {
             return Ok(l);
         }
         let listener = TcpListener::bind("0.0.0.0:0")
             .await
-            .map_err(|e| format!("주소를 열지 못했어요: {e}"))?;
+            .map_err(|e| crate::tr!("주소를 열지 못했어요: {e}", e = e))?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let stop = Arc::new(Notify::new());
         let token = uuid::Uuid::new_v4().simple().to_string();
@@ -82,7 +82,8 @@ impl Approve {
             st.stop = Some(Arc::clone(&stop));
         }
         tokio::spawn(serve(listener, token, approver, stop));
-        self.get().ok_or_else(|| "주소를 만들지 못했어요.".into())
+        self.get()
+            .ok_or_else(|| crate::tr!("주소를 만들지 못했어요.").into())
     }
 
     pub fn stop(&self) {
@@ -156,18 +157,18 @@ pub fn respond(
 ) -> Reply {
     let path = target.split(['?', '#']).next().unwrap_or("");
     let Some(rest) = path.strip_prefix("/a/").and_then(|r| r.strip_prefix(token)) else {
-        return text(404, "없는 주소예요.");
+        return text(404, crate::tr!("없는 주소예요."));
     };
     match (method, rest) {
         ("GET", "/") => Reply {
             status: 200,
             kind: "text/html; charset=utf-8",
-            body: PAGE.as_bytes().to_vec(),
+            body: page().into_bytes(),
         },
         ("GET", "/list") => json(&approver.asking()),
         ("POST", "/answer") => {
             let Ok(a) = serde_json::from_slice::<AnswerIn>(body) else {
-                return text(400, "답을 읽지 못했어요.");
+                return text(400, crate::tr!("답을 읽지 못했어요."));
             };
             // 지금 확인을 기다리는 대화에만 답한다
             if !approver.asking().iter().any(|x| x.id == a.id) {
@@ -175,9 +176,9 @@ pub fn respond(
             }
             json(&serde_json::json!({ "ok": approver.answer(&a.id, a.yes) }))
         }
-        ("GET", "") => text(404, "없는 주소예요."),
-        ("GET", _) => text(404, "없는 주소예요."),
-        _ => text(405, "할 수 없는 요청이에요."),
+        ("GET", "") => text(404, crate::tr!("없는 주소예요.")),
+        ("GET", _) => text(404, crate::tr!("없는 주소예요.")),
+        _ => text(405, crate::tr!("할 수 없는 요청이에요.")),
     }
 }
 
@@ -207,7 +208,7 @@ async fn handle(mut sock: TcpStream, token: String, approver: Arc<dyn Approver>)
                 .and_then(|v| v.trim().parse().ok())
                 .unwrap_or(0);
             if len > MAX_BODY {
-                let _ = write(&mut sock, &text(413, "너무 커요.")).await;
+                let _ = write(&mut sock, &text(413, crate::tr!("너무 커요."))).await;
                 return;
             }
             if n >= e + len {
@@ -247,10 +248,49 @@ async fn write(sock: &mut TcpStream, r: &Reply) -> std::io::Result<()> {
     sock.shutdown().await
 }
 
+/// 휴대폰 화면(지금 언어로). 틀(`PAGE`)의 `@@번호@@` 자리에 보이는 글을 끼운다
+/// 휴대폰 화면에 끼울 글(지금 언어). `PAGE` 의 `@@번호@@` 자리와 순서가 같다
+fn page_texts() -> [&'static str; 16] {
+    use crate::tr;
+    [
+        tr!("Calcifer 확인"),
+        tr!("확인해 주세요"),
+        tr!("불러오는 중이에요."),
+        tr!(
+            "지울 파일과 명령 실행은 여기서 허락하지 않아요. 필요하면 컴퓨터에서 골라 주세요. 같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요."
+        ),
+        tr!("시작했어요. 컴퓨터에서 진행을 볼 수 있어요."),
+        tr!("그대로 두었어요."),
+        tr!("이미 답했거나 끝난 요청이에요."),
+        tr!("보내지 못했어요. 다시 눌러 주세요."),
+        tr!("지금 확인을 기다리는 일이 없어요. 이 화면을 열어 두면 새 요청이 오면 바로 보여요."),
+        tr!("'${i.folder}' 폴더의 파일을 바꿀게요."),
+        tr!("지울 파일 ${i.deletes}개"),
+        tr!("실행할 명령 ${i.runs}개"),
+        tr!("는 하지 않고 시작해요."),
+        tr!("1. 변경 시작"),
+        tr!("2. 그대로 두기"),
+        tr!(
+            "컴퓨터와 연결이 끊겼어요. 같은 와이파이인지, 컴퓨터에서 '휴대폰으로 확인하기'가 켜져 있는지 봐 주세요."
+        ),
+    ]
+}
+
+fn page() -> String {
+    let mut html = PAGE.to_string();
+    for (i, shown) in page_texts().iter().enumerate() {
+        html = html.replace(&format!("@@{i}@@"), shown);
+    }
+    if crate::i18n::lang() == crate::i18n::Lang::En {
+        html = html.replace("lang=\"ko\"", "lang=\"en\"");
+    }
+    html
+}
+
 /// 휴대폰 화면. 글은 모두 textContent 로 넣는다(계획 글은 AI 가 쓴 것이라 html 로 넣지 않음)
 const PAGE: &str = r#"<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Calcifer 확인</title>
+<title>@@0@@</title>
 <style>
 :root{color-scheme:light dark;--bg:#fafaf8;--card:#fff;--line:#e4e4e0;--text:#1f1f1d;--sub:#6b6b66;--accent:#d9572b}
 @media (prefers-color-scheme:dark){:root{--bg:#1c1c1a;--card:#262624;--line:#3a3a37;--text:#ededea;--sub:#a3a39e;--accent:#f0784a}}
@@ -265,30 +305,45 @@ button{font:inherit;padding:12px;border-radius:10px;border:1px solid var(--line)
 button.go{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 button:disabled{opacity:.5}
 </style></head><body><main>
-<h1>확인해 주세요</h1>
-<div id="list"><p class="empty">불러오는 중이에요.</p></div>
-<p class="note">지울 파일과 명령 실행은 여기서 허락하지 않아요. 필요하면 컴퓨터에서 골라 주세요. 같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요.</p>
+<h1>@@1@@</h1>
+<div id="list"><p class="empty">@@2@@</p></div>
+<p class="note">@@3@@</p>
 </main><script>
 const list=document.getElementById("list");let seen="";
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
 async function answer(id,yes,card){for(const b of card.querySelectorAll("button"))b.disabled=true;
  try{const r=await fetch("answer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,yes})});const j=await r.json();
- card.replaceChildren(el("p","f",j.ok?(yes?"시작했어요. 컴퓨터에서 진행을 볼 수 있어요.":"그대로 두었어요."):"이미 답했거나 끝난 요청이에요."))}catch(e){card.append(el("p","f","보내지 못했어요. 다시 눌러 주세요."));for(const b of card.querySelectorAll("button"))b.disabled=false}}
+ card.replaceChildren(el("p","f",j.ok?(yes?"@@4@@":"@@5@@"):"@@6@@"))}catch(e){card.append(el("p","f","@@7@@"));for(const b of card.querySelectorAll("button"))b.disabled=false}}
 async function load(){try{const r=await fetch("list",{cache:"no-store"});const items=await r.json();
  const key=items.map(i=>i.id).join(",");if(key===seen)return;
  if(items.length>seen.split(",").filter(Boolean).length&&navigator.vibrate)navigator.vibrate(200);seen=key;
- document.title=items.length?`(${items.length}) Calcifer 확인`:"Calcifer 확인";list.replaceChildren();
- if(!items.length){list.append(el("p","empty","지금 확인을 기다리는 일이 없어요. 이 화면을 열어 두면 새 요청이 오면 바로 보여요."));return}
- for(const i of items){const c=el("div","card");c.append(el("div","t",i.title),el("div","f",`'${i.folder}' 폴더의 파일을 바꿀게요.`),el("div","plan",i.plan));
-  if(i.deletes||i.runs)c.append(el("div","f",[i.deletes?`지울 파일 ${i.deletes}개`:"",i.runs?`실행할 명령 ${i.runs}개`:""].filter(Boolean).join(", ")+"는 하지 않고 시작해요."));
-  const a=el("div","acts");const go=el("button","go","1. 변경 시작");const no=el("button","","2. 그대로 두기");
+ document.title=items.length?`(${items.length}) @@0@@`:"@@0@@";list.replaceChildren();
+ if(!items.length){list.append(el("p","empty","@@8@@"));return}
+ for(const i of items){const c=el("div","card");c.append(el("div","t",i.title),el("div","f",`@@9@@`),el("div","plan",i.plan));
+  if(i.deletes||i.runs)c.append(el("div","f",[i.deletes?`@@10@@`:"",i.runs?`@@11@@`:""].filter(Boolean).join(", ")+"@@12@@"));
+  const a=el("div","acts");const go=el("button","go","@@13@@");const no=el("button","","@@14@@");
   go.onclick=()=>answer(i.id,true,c);no.onclick=()=>answer(i.id,false,c);a.append(go,no);c.append(a);list.append(c)}}
- catch(e){list.replaceChildren(el("p","empty","컴퓨터와 연결이 끊겼어요. 같은 와이파이인지, 컴퓨터에서 '휴대폰으로 확인하기'가 켜져 있는지 봐 주세요."));seen=""}}
+ catch(e){list.replaceChildren(el("p","empty","@@15@@"));seen=""}}
 load();setInterval(load,3000);
 </script></body></html>"#;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn english_page_fills_every_slot_safely() {
+        // 사전 글은 html·JS 문자열 리터럴에 그대로 끼운다. 영어판에 자리가 남거나 리터럴을 깨는 글자가 없어야 한다(이슈 246)
+        let ko = page();
+        let en = crate::i18n::with_lang(crate::i18n::Lang::En, page);
+        for p in [&ko, &en] {
+            assert!(!p.contains("@@"), "채우지 않은 자리");
+        }
+        assert!(en.contains("lang=\"en\""));
+        let texts = crate::i18n::with_lang(crate::i18n::Lang::En, page_texts);
+        for t in texts {
+            assert!(!t.contains(['"', '`', '\\', '<', '>']), "{t}");
+        }
+    }
+
     use super::*;
     use std::sync::Mutex as M;
 

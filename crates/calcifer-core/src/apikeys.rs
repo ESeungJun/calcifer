@@ -51,7 +51,7 @@ impl Keys {
 
     /// 키를 넣거나(Some) 지운다(None). 모양이 이상하면 저장하지 않는다.
     pub fn set(&mut self, s: ServiceId, key: Option<&str>) -> Result<(), String> {
-        let name = slot(s).ok_or("이 서비스는 아직 회사 키를 받지 않아요.")?;
+        let name = slot(s).ok_or(crate::tr!("이 서비스는 아직 회사 키를 받지 않아요."))?;
         match key.map(str::trim) {
             Some(k) => {
                 check(s, k)?;
@@ -63,7 +63,7 @@ impl Keys {
         }
         let text = serde_json::to_string_pretty(&self.map).map_err(|e| e.to_string())?;
         crate::store::write_atomic(&self.path, &text, true)
-            .map_err(|_| "키를 저장하지 못했어요. 다시 눌러 주세요.".to_string())
+            .map_err(|_| crate::tr!("키를 저장하지 못했어요. 다시 눌러 주세요.").to_string())
     }
 
     pub fn views(&self) -> Vec<KeyView> {
@@ -102,7 +102,7 @@ fn check(s: ServiceId, k: &str) -> Result<(), String> {
     if ok {
         Ok(())
     } else {
-        Err("키 모양이 맞지 않아요. 회사에서 받은 'sk-ant-' 로 시작하는 키를 그대로 붙여 넣어 주세요.".into())
+        Err(crate::tr!("키 모양이 맞지 않아요. 회사에서 받은 'sk-ant-' 로 시작하는 키를 그대로 붙여 넣어 주세요.").into())
     }
 }
 

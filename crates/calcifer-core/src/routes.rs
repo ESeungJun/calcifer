@@ -45,29 +45,35 @@ fn name_of(p: &Path) -> String {
 pub fn check_add(main: &Path, list: &[Linked], new: &Path) -> Result<Linked, String> {
     let real = new
         .canonicalize()
-        .map_err(|_| "그 폴더를 찾지 못했어요.".to_string())?;
+        .map_err(|_| crate::tr!("그 폴더를 찾지 못했어요.").to_string())?;
     if !real.is_dir() {
-        return Err("폴더만 붙일 수 있어요.".into());
+        return Err(crate::tr!("폴더만 붙일 수 있어요.").into());
     }
     if real.parent().is_none() || std::env::home_dir().is_some_and(|h| h == real) {
-        return Err("컴퓨터 전체나 홈 폴더는 붙일 수 없어요. 일할 폴더를 골라 주세요.".into());
+        return Err(
+            crate::tr!("컴퓨터 전체나 홈 폴더는 붙일 수 없어요. 일할 폴더를 골라 주세요.").into(),
+        );
     }
     let main_real = main.canonicalize().unwrap_or_else(|_| main.to_path_buf());
     if real == main_real {
-        return Err("이 대화의 폴더예요. 다른 폴더를 골라 주세요.".into());
+        return Err(crate::tr!("이 대화의 폴더예요. 다른 폴더를 골라 주세요.").into());
     }
     let key = real.display().to_string();
     if list.iter().any(|l| l.path == key) {
-        return Err("이미 붙인 폴더예요.".into());
+        return Err(crate::tr!("이미 붙인 폴더예요.").into());
     }
     let name = name_of(&real);
     if name == name_of(&main_real) || list.iter().any(|l| l.name == name) {
-        return Err(format!(
-            "'{name}' 과 이름이 같은 폴더가 이미 있어요. 폴더 이름으로 일을 나눠서, 이름이 다른 폴더만 붙일 수 있어요."
+        return Err(crate::tr!(
+            "'{name}' 과 이름이 같은 폴더가 이미 있어요. 폴더 이름으로 일을 나눠서, 이름이 다른 폴더만 붙일 수 있어요.",
+            name
         ));
     }
     if list.len() >= MAX_LINKED {
-        return Err(format!("폴더는 {MAX_LINKED}개까지 붙일 수 있어요."));
+        return Err(crate::tr!(
+            "폴더는 {MAX_LINKED}개까지 붙일 수 있어요.",
+            MAX_LINKED
+        ));
     }
     Ok(Linked { name, path: key })
 }
@@ -97,7 +103,7 @@ fn peek(dir: &Path) -> String {
     names.truncate(PEEK);
     let mut s = names.join(", ");
     if more > 0 {
-        s.push_str(&format!(" 외 {more}개"));
+        s.push_str(&format!(" 외 {more}개")); // i18n-ok: AI 에게 주는 안내 글
     }
     s
 }
@@ -107,6 +113,7 @@ pub fn guide(main: &Path, list: &[Linked]) -> String {
     if list.is_empty() {
         return String::new();
     }
+    // i18n-ok-begin: AI 에게 주는 안내 글
     let mut lines = vec![format!(
         "- {} (이 대화의 폴더, 지금 여기서 일해요): {}",
         name_of(main),
@@ -123,6 +130,7 @@ pub fn guide(main: &Path, list: &[Linked]) -> String {
          이 대화의 폴더 일만이면 평소처럼 해 주세요.\n\n",
         lines.join("\n")
     )
+    // i18n-ok-end
 }
 
 /// 폴더 하나에 맡길 글
@@ -132,6 +140,7 @@ pub fn task_text(part: &Part, all: &[Part], from: &str) -> String {
         .filter(|p| p.folder != part.folder)
         .map(|p| format!("- {}: {}", p.folder, p.task))
         .collect();
+    // i18n-ok-begin: AI 에게 맡기는 글
     let mut s = format!(
         "'{from}' 대화에서 이 폴더에 맡긴 일이에요. 이 폴더 안에서만 해 주세요.\n\n{}",
         part.task
@@ -142,6 +151,7 @@ pub fn task_text(part: &Part, all: &[Part], from: &str) -> String {
             others.join("\n")
         ));
     }
+    // i18n-ok-end
     s
 }
 

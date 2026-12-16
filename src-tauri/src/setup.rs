@@ -26,6 +26,8 @@ pub struct SetupState {
     pub phase: Phase,
     /// 지금 단계(받는 중 45% 등)
     pub step: String,
+    /// 지금 단계에서 설치를 취소할 수 있는지. 설치 프로그램이 도는 동안은 거짓(이슈 246: 화면이 단계 글을 비교하지 않게)
+    pub cancellable: bool,
     /// 끝난 뒤 문구
     pub message: String,
     pub failed: bool,
@@ -124,7 +126,8 @@ impl Drop for Guard {
                 e.state = SetupState {
                     job,
                     failed: true,
-                    message: "예상하지 못한 문제로 멈췄어요. 다시 눌러 주세요.".into(),
+                    message: calcifer_core::tr!("예상하지 못한 문제로 멈췄어요. 다시 눌러 주세요.")
+                        .into(),
                     ..Default::default()
                 };
             });
@@ -155,7 +158,8 @@ pub fn install_service(
     let cancel = Arc::new(AtomicBool::new(false));
     update(&app, service, |e| {
         e.cancel = Some(cancel.clone());
-        e.state.step = "준비하는 중이에요".into();
+        e.state.step = calcifer_core::tr!("준비하는 중이에요").into();
+        e.state.cancellable = true;
     });
     let base = core.base.clone();
     tauri::async_runtime::spawn(async move {
@@ -166,7 +170,12 @@ pub fn install_service(
             done: false,
         };
         let a = app.clone();
-        let step = move |s: String| update(&a, service, |e| e.state.step = s);
+        let step = move |s: String| {
+            update(&a, service, |e| {
+                e.state.cancellable = !install::is_installing(&s);
+                e.state.step = s;
+            })
+        };
         let r = install::install(service, &base, cancel, step).await;
         guard.done = true;
         update(&app, service, |e| {

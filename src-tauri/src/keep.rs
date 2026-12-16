@@ -54,10 +54,10 @@ pub fn quit_when_idle(mode: CloseMode, hidden: bool, running: usize) -> bool {
 /// 메뉴 막대 아이콘 메뉴의 첫 줄. waiting 은 그중 변경 확인을 기다리는 수.
 pub fn status_text(running: usize, waiting: usize) -> String {
     match (running, waiting) {
-        (0, _) => "일하는 대화가 없어요".into(),
-        (n, w) if w >= n => format!("{n}개 대화가 확인을 기다려요"),
-        (n, 0) => format!("{n}개 대화가 일하는 중이에요"),
-        (n, w) => format!("{n}개 대화가 일하는 중이에요(확인 기다림 {w}개)"),
+        (0, _) => calcifer_core::tr!("일하는 대화가 없어요").into(),
+        (n, w) if w >= n => calcifer_core::tr!("{n}개 대화가 확인을 기다려요", n),
+        (n, 0) => calcifer_core::tr!("{n}개 대화가 일하는 중이에요", n),
+        (n, w) => calcifer_core::tr!("{n}개 대화가 일하는 중이에요(확인 기다림 {w}개)", n, w),
     }
 }
 
@@ -73,25 +73,33 @@ pub fn nothing_to_do(last: Option<Seen>, now: Seen, awake_held: bool, awake_on: 
 
 /// 끝내기 전에 물을 말.
 pub fn quit_question(running: usize) -> String {
-    format!("{running}개 대화가 아직 일하는 중이에요. 끝내면 하던 일이 멈춰요.")
+    calcifer_core::tr!(
+        "{n}개 대화가 아직 일하는 중이에요. 끝내면 하던 일이 멈춰요.",
+        n = running
+    )
 }
 
 /// 아이콘이 있는 곳 이름.
 fn place() -> &'static str {
     if cfg!(target_os = "macos") {
-        "메뉴 막대"
+        calcifer_core::tr!("메뉴 막대")
     } else {
-        "작업 표시줄 오른쪽 아래"
+        calcifer_core::tr!("작업 표시줄 오른쪽 아래")
     }
 }
 
 /// 숨긴 뒤 일이 끝나면 Calcifer 를 끝내기 전에 기다리는 시간. 끝났다는 알림(#122)이 나갈 틈이다.
 const IDLE_QUIT_DELAY: Duration = Duration::from_secs(3);
 
+/// 지금 언어의 메뉴 글을 만드는 함수
+type Label = fn() -> &'static str;
+
 #[derive(Default)]
 pub struct Keeper {
     /// 아이콘 메뉴 첫 줄(한 번 만들고 바뀌지 않는 손잡이)
     status: OnceLock<MenuItem<tauri::Wry>>,
+    /// 글이 언어를 따라 바뀌는 메뉴 항목과 그 글을 만드는 함수(이슈 246: 언어를 바꾸면 다시 씀)
+    labels: Mutex<Vec<(MenuItem<tauri::Wry>, Label)>>,
     /// 잠자기 막기. 메인 스레드에서만 잡고 놓는다
     awake: Mutex<Option<keepawake::KeepAwake>>,
     /// 마지막으로 맞춘 (일하는 수, 확인 기다리는 수, 숨김, 닫기 방식). 같으면 다시 맞추지 않는다.
@@ -137,11 +145,11 @@ fn tray(app: &AppHandle) -> Option<TrayIcon> {
 pub fn setup(app: &AppHandle) {
     app.manage(Keeper::default());
     if let Err(e) = build_tray(app) {
-        eprintln!("메뉴 막대 아이콘을 만들지 못했어요: {e}");
+        eprintln!("메뉴 막대 아이콘을 만들지 못했어요: {e}"); // i18n-ok: 로그
     }
     #[cfg(target_os = "macos")]
     if let Err(e) = app_menu(app) {
-        eprintln!("앱 메뉴를 바꾸지 못했어요: {e}");
+        eprintln!("앱 메뉴를 바꾸지 못했어요: {e}"); // i18n-ok: 로그
     }
     app.on_menu_event(|app, event| match event.id().as_ref() {
         "keep_open" => show(app),
@@ -152,15 +160,19 @@ pub fn setup(app: &AppHandle) {
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "keep_status", status_text(0, 0), false, None::<&str>)?;
+    let open_text: Label = || calcifer_core::tr!("Calcifer 열기");
+    let quit_text: Label = || calcifer_core::tr!("끝내기");
+    let open = MenuItem::with_id(app, "keep_open", open_text(), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "keep_quit", quit_text(), true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[
-            &status,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "keep_open", "Calcifer 열기", true, None::<&str>)?,
-            &MenuItem::with_id(app, "keep_quit", "끝내기", true, None::<&str>)?,
-        ],
+        &[&status, &PredefinedMenuItem::separator(app)?, &open, &quit],
     )?;
+    let labels = &app.state::<Keeper>().labels;
+    labels
+        .lock()
+        .unwrap()
+        .extend([(open, open_text), (quit, quit_text)]);
     let mut builder = TrayIconBuilder::with_id(TRAY)
         .menu(&menu)
         .tooltip("Calcifer");
@@ -181,13 +193,14 @@ fn app_menu(app: &AppHandle) -> tauri::Result<()> {
         && let Some(last) = sub.items()?.last()
     {
         sub.remove(last)?;
-        sub.append(&MenuItem::with_id(
-            app,
-            "keep_quit",
-            "Calcifer 끝내기",
-            true,
-            Some("CmdOrCtrl+Q"),
-        )?)?;
+        let quit_text: Label = || calcifer_core::tr!("Calcifer 끝내기");
+        let quit = MenuItem::with_id(app, "keep_quit", quit_text(), true, Some("CmdOrCtrl+Q"))?;
+        sub.append(&quit)?;
+        app.state::<Keeper>()
+            .labels
+            .lock()
+            .unwrap()
+            .push((quit, quit_text));
     }
     app.set_menu(menu)?;
     Ok(())
@@ -235,7 +248,9 @@ fn hide(app: &AppHandle) {
         .message(text.1)
         .title(text.0)
         .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCustom("알겠어요".into()))
+        .buttons(MessageDialogButtons::OkCustom(
+            calcifer_core::tr!("알겠어요").into(),
+        ))
         .parent(&window)
         .show(move |_| {
             let h = handle.clone();
@@ -278,8 +293,8 @@ fn first_hint(app: &AppHandle) -> Option<(String, String)> {
     let _ = p.save();
     drop(p);
     let end = match mode(app) {
-        CloseMode::Auto => "일이 다 끝나면 Calcifer 도 저절로 끝나요.",
-        _ => "완전히 끝내려면 아이콘 메뉴의 '끝내기'를 눌러요.",
+        CloseMode::Auto => calcifer_core::tr!("일이 다 끝나면 Calcifer 도 저절로 끝나요."),
+        _ => calcifer_core::tr!("완전히 끝내려면 아이콘 메뉴의 '끝내기'를 눌러요."),
     };
     Some(hint_text(place(), end))
 }
@@ -287,9 +302,11 @@ fn first_hint(app: &AppHandle) -> Option<(String, String)> {
 /// 처음 숨길 때 안내의 (제목, 본문).
 pub fn hint_text(place: &str, end: &str) -> (String, String) {
     (
-        format!("Calcifer 가 {place}에서 계속 일해요"),
-        format!(
-            "창을 닫아도 하던 일은 멈추지 않아요. {place}의 Calcifer 아이콘을 눌러 다시 열 수 있어요. {end}"
+        calcifer_core::tr!("Calcifer 가 {place}에서 계속 일해요", place),
+        calcifer_core::tr!(
+            "창을 닫아도 하던 일은 멈추지 않아요. {place}의 Calcifer 아이콘을 눌러 다시 열 수 있어요. {end}",
+            place,
+            end
         ),
     )
 }
@@ -334,11 +351,11 @@ pub fn request_quit(app: &AppHandle) {
     let handle = app.clone();
     app.dialog()
         .message(quit_question(n))
-        .title("Calcifer 를 끝낼까요?")
+        .title(calcifer_core::tr!("Calcifer 를 끝낼까요?"))
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
-            "끝내기".into(),
-            "계속 일하기".into(),
+            calcifer_core::tr!("끝내기").into(),
+            calcifer_core::tr!("계속 일하기").into(),
         ))
         .parent(&window)
         .show(move |yes| {
@@ -385,6 +402,23 @@ pub fn recheck(app: &AppHandle) {
         *k.last.lock().unwrap() = None;
     }
     refresh(app);
+}
+
+/// 언어를 바꾼 뒤 메뉴 막대·앱 메뉴 글과 상태 줄을 새 언어로 다시 쓴다(이슈 246)
+pub fn relabel(app: &AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let again = handle.clone();
+        let _ = handle.run_on_main_thread(move || {
+            let keeper = again.state::<Keeper>();
+            for (item, text) in keeper.labels.lock().unwrap().iter() {
+                let _ = item.set_text(text());
+            }
+            // 상태 줄은 수가 같으면 다시 쓰지 않으므로 지난 값을 비워 apply 가 새로 쓰게 한다
+            keeper.last.lock().unwrap().take();
+            apply(&again);
+        });
+    });
 }
 
 pub fn refresh(app: &AppHandle) {

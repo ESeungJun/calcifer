@@ -1,5 +1,11 @@
 <script lang="ts" module>
-  import { t } from "../i18n/index.svelte";
+  import { t, tk } from "../i18n/index.svelte";
+  // 엔진이 보내는 사용량 칸 이름(한국어 값 그대로 옴, 화면이 "5시간"으로 대표 칸을 찾음). 보일 때만 번역한다
+  const WINDOW_NAMES: readonly string[] = [tk("5시간"), tk("주간"), tk("주간 (Opus)"), tk("주간 (Sonnet)")];
+  /** 사용량 칸 이름을 지금 언어로. 모르는 이름(엔진이 만든 "3일" 등)은 그대로 */
+  export function windowName(name: string): string {
+    return WINDOW_NAMES.includes(name) ? t(name) : name;
+  }
   /** 초기화까지 남은 시간(짧게): "2시간 3분", "2일 10시간", "12분" */
   export function leftShort(at: number | null, now: number): string {
     if (!at) return "";
@@ -79,7 +85,7 @@
         <div class="list">
           {#each lim?.windows ?? [] as w (w.name)}
             <div class="win">
-              <div class="wrow"><b>{w.name}</b><b>{Math.round(w.used)}%</b></div>
+              <div class="wrow"><b>{windowName(w.name)}</b><b>{Math.round(w.used)}%</b></div>
               <div class="meter"><i class={tone(w.used)} style="width:{Math.min(100, w.used)}%"></i></div>
               {#if w.resets_at}<div class="reset">{t("{left} 후 초기화", { left: leftShort(w.resets_at, ui.now) })}</div>{/if}
             </div>

@@ -31,7 +31,7 @@ pub fn keep_files(core: &Core, files: &[String]) -> Result<Kept, String> {
         return Err(p.clone());
     }
     let kept = attach::keep(&ok, &core.base.join(attach::FOLDER))
-        .map_err(|e| format!("첨부를 보관하지 못해 보내지 않았어요. ({e})"))?;
+        .map_err(|e| calcifer_core::tr!("첨부를 보관하지 못해 보내지 않았어요. ({e})", e = e))?;
     Ok(Kept {
         files: kept
             .iter()
@@ -178,10 +178,16 @@ pub fn prepare(
                 let (done, left) = extensions::install(folder, &before);
                 let mut lines = vec![];
                 if !done.is_empty() {
-                    lines.push(format!("이 폴더에 설치했어요: {}", done.join(", ")));
+                    lines.push(calcifer_core::tr!(
+                        "이 폴더에 설치했어요: {names}",
+                        names = done.join(", ")
+                    ));
                 }
                 if !left.is_empty() {
-                    lines.push(format!("설치하지 않고 남겨 뒀어요: {}", left.join(", ")));
+                    lines.push(calcifer_core::tr!(
+                        "설치하지 않고 남겨 뒀어요: {names}",
+                        names = left.join(", ")
+                    ));
                 }
                 (!lines.is_empty()).then(|| lines.join("\n"))
             }) as AfterChange

@@ -49,11 +49,11 @@
   }
 
   // 앱이 하지 않는 일을 AI 에게 넘길 때 넣는 문장. 오류 글(원격이 보낸 글이 섞일 수 있음)에서 뽑지 않고, 정해 둔 실패에만 정해 둔 문장을 쓴다(자동 보안 검사)
-  function handoffFor(what: string, text: string): string | null {
-    // i18n-ok: 엔진(Rust)이 보낸 오류 글과 비교
-    if (what === "pull" && text.includes("그대로 받을 수 없어요")) return t("GitHub 기록을 받아서 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.");
-    // i18n-ok: 엔진(Rust)이 보낸 오류 글과 비교
-    if (what.startsWith("merge") && text.includes("합치지 못했어요") && summary?.branch)
+  // 엔진이 AI 에게 넘길 실패라고 표시했는지(commands.rs GitErr.handoff). 오류 글은 고른 언어로 바뀌어 글자로 비교하지 않는다(이슈 246)
+  function handoffFor(what: string, e: unknown): string | null {
+    if (!(e && typeof e === "object" && (e as { handoff?: unknown }).handoff === true)) return null;
+    if (what === "pull") return t("GitHub 기록을 받아서 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.");
+    if (what.startsWith("merge") && summary?.branch)
       return t("'{from}' 갈래를 '{to}' 갈래에 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.", { from: what.slice(5), to: summary.branch });
     return null;
   }
@@ -68,7 +68,7 @@
       onchange();
     } catch (e) {
       const text = errText(e);
-      const ask = handoffFor(what, text);
+      const ask = handoffFor(what, e);
       if (ask) handoff = { text, ask };
       else ui.say(text, true);
     } finally {

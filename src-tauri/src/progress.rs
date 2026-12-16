@@ -25,7 +25,9 @@ pub struct Progress {
 /// 대화의 폴더와 마지막 답 글
 fn folder_and_answer(core: &Core, id: &str) -> Result<(String, String), String> {
     let st = core.store.lock().unwrap();
-    let s = st.get(id).ok_or("대화를 찾지 못했어요.")?;
+    let s = st
+        .get(id)
+        .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
     let answer = s
         .messages
         .iter()

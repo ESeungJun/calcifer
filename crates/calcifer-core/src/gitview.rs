@@ -16,6 +16,15 @@ use crate::engine::executable;
 pub mod save;
 pub mod sync;
 
+/// 앱이 하지 않고 AI 에게 넘길 실패라는 표시(이슈 246). 화면은 오류 글을 글자로 비교하지 않고 이 표시를 본다.
+/// 명령(src-tauri commands::GitErr)이 떼어 내고 `handoff: true` 로 바꿔 보낸다.
+pub const HANDOFF: char = '\u{1e}';
+
+/// 오류 글에 [`HANDOFF`] 표시를 붙인다
+pub fn handoff(msg: String) -> String {
+    format!("{HANDOFF}{msg}")
+}
+
 /// 저장 기록을 읽을 수 있는지.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -640,7 +649,9 @@ pub(super) fn github_web(url: &str) -> Option<String> {
         .then(|| format!("https://github.com/{owner}/{name}"))
 }
 
-const UNSAFE: &str = "이 폴더의 git 설정에 명령을 실행하는 항목이 있어 안전을 위해 읽지 않았어요.";
+fn unsafe_msg() -> &'static str {
+    crate::tr!("이 폴더의 git 설정에 명령을 실행하는 항목이 있어 안전을 위해 읽지 않았어요.")
+}
 
 /// 커밋 번호인지(7~40자리 16진수). 밖에서 받는 값은 이것만 git 인자로 쓴다.
 pub fn valid_hash(h: &str) -> bool {
@@ -655,11 +666,11 @@ fn full_hash(h: &str) -> bool {
 /// 저장 기록 하나에서 바뀐 파일. 합친 기록은 첫 갈래와 비교한다.
 pub fn commit_files(folder: &Path, hash: &str) -> Result<Vec<Change>, String> {
     if !valid_hash(hash) {
-        return Err("저장 기록 번호가 올바르지 않아요.".into());
+        return Err(crate::tr!("저장 기록 번호가 올바르지 않아요.").into());
     }
-    let exe = git_exe().ok_or("git 이 없어요.")?;
+    let exe = git_exe().ok_or(crate::tr!("git 이 없어요."))?;
     if risky_config(&exe, folder) {
-        return Err(UNSAFE.into());
+        return Err(unsafe_msg().into());
     }
     let raw = git(
         &exe,
@@ -677,7 +688,7 @@ pub fn commit_files(folder: &Path, hash: &str) -> Result<Vec<Change>, String> {
             "--",
         ],
     )
-    .ok_or("이 저장 기록을 읽지 못했어요.")?;
+    .ok_or(crate::tr!("이 저장 기록을 읽지 못했어요."))?;
     Ok(parse_name_status(&raw))
 }
 
@@ -829,7 +840,7 @@ async fn gh_list(folder: &Path, args: &[&str]) -> Result<String, (PrState, Optio
             .await
             .unwrap_or(true);
     if risky {
-        return Err((PrState::Unsafe, Some(UNSAFE.into())));
+        return Err((PrState::Unsafe, Some(unsafe_msg().into())));
     }
     let mut cmd = gh_cmd(&exe, folder);
     cmd.args(args);

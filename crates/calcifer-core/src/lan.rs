@@ -73,11 +73,11 @@ impl Lan {
     /// 링크를 켠다(이미 켰으면 그 링크). 처음이면 듣기를 시작한다
     pub async fn start(&self, chat: &str, root: &Path) -> Result<Link, String> {
         if local_ip().is_none() {
-            return Err("와이파이나 유선 네트워크에 연결돼 있지 않아요.".into());
+            return Err(crate::tr!("와이파이나 유선 네트워크에 연결돼 있지 않아요.").into());
         }
         let root = root
             .canonicalize()
-            .map_err(|_| "폴더를 찾지 못했어요.".to_string())?;
+            .map_err(|_| crate::tr!("폴더를 찾지 못했어요.").to_string())?;
         if let Some(l) = self.get(chat) {
             return Ok(l);
         }
@@ -85,7 +85,7 @@ impl Lan {
         if need {
             let listener = TcpListener::bind("0.0.0.0:0")
                 .await
-                .map_err(|e| format!("링크를 열지 못했어요: {e}"))?;
+                .map_err(|e| crate::tr!("링크를 열지 못했어요: {e}", e = e))?;
             let port = listener.local_addr().map_err(|e| e.to_string())?.port();
             let stop = Arc::new(Notify::new());
             {
@@ -104,7 +104,7 @@ impl Lan {
             },
         );
         self.get(chat)
-            .ok_or_else(|| "링크를 만들지 못했어요.".into())
+            .ok_or_else(|| crate::tr!("링크를 만들지 못했어요.").into())
     }
 
     /// 이 대화의 링크를 끈다. 남은 링크가 없으면 듣기를 멈춘다
@@ -179,7 +179,7 @@ async fn handle(mut sock: TcpStream, state: Arc<Mutex<State>>) {
             shares.into_iter().map(|(k, s)| (k, s.root)).collect();
         respond(&roots, target)
     } else {
-        Reply::text(405, "읽기만 할 수 있어요.")
+        Reply::text(405, crate::tr!("읽기만 할 수 있어요."))
     };
     let mut out = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n",
@@ -272,11 +272,11 @@ fn enc(s: &str) -> String {
 pub fn respond(roots: &HashMap<String, PathBuf>, target: &str) -> Reply {
     let path = target.split(['?', '#']).next().unwrap_or("");
     let Some(rest) = path.strip_prefix("/s/") else {
-        return Reply::text(404, "없는 링크예요.");
+        return Reply::text(404, crate::tr!("없는 링크예요."));
     };
     let (token, sub) = rest.split_once('/').unwrap_or((rest, ""));
     let Some(root) = roots.get(token) else {
-        return Reply::text(404, "꺼졌거나 없는 링크예요.");
+        return Reply::text(404, crate::tr!("꺼졌거나 없는 링크예요."));
     };
     if !path[3 + token.len()..].starts_with('/') {
         return Reply {
@@ -285,20 +285,20 @@ pub fn respond(roots: &HashMap<String, PathBuf>, target: &str) -> Reply {
         };
     }
     let Some(rel) = decode(sub) else {
-        return Reply::text(400, "주소를 읽지 못했어요.");
+        return Reply::text(400, crate::tr!("주소를 읽지 못했어요."));
     };
     let segs: Vec<&str> = rel.split('/').filter(|s| !s.is_empty()).collect();
     if segs
         .iter()
         .any(|s| *s == ".." || share::skipped(s) || s.contains(['\\', '\0']))
     {
-        return Reply::text(404, "보여 주지 않는 파일이에요.");
+        return Reply::text(404, crate::tr!("보여 주지 않는 파일이에요."));
     }
     let Ok(real) = root.join(segs.join("/")).canonicalize() else {
-        return Reply::text(404, "없는 파일이에요.");
+        return Reply::text(404, crate::tr!("없는 파일이에요."));
     };
     if !real.starts_with(root) {
-        return Reply::text(404, "보여 주지 않는 파일이에요.");
+        return Reply::text(404, crate::tr!("보여 주지 않는 파일이에요."));
     }
     if real.is_dir() {
         if !rel.is_empty() && !rel.ends_with('/') {
@@ -315,20 +315,26 @@ pub fn respond(roots: &HashMap<String, PathBuf>, target: &str) -> Reply {
     }
     let shown = segs.join("/");
     if share::secret(&shown) {
-        return Reply::text(404, "비밀값이 들었을 수 있는 파일이라 보여 주지 않아요.");
+        return Reply::text(
+            404,
+            crate::tr!("비밀값이 들었을 수 있는 파일이라 보여 주지 않아요."),
+        );
     }
     file(&real, &shown)
 }
 
 fn file(real: &Path, rel: &str) -> Reply {
     let Ok(meta) = std::fs::metadata(real) else {
-        return Reply::text(404, "없는 파일이에요.");
+        return Reply::text(404, crate::tr!("없는 파일이에요."));
     };
     if meta.len() > MAX_FILE {
-        return Reply::text(413, "너무 큰 파일이라 보여 주지 않아요.");
+        return Reply::text(413, crate::tr!("너무 큰 파일이라 보여 주지 않아요."));
     }
     if share::secret_text(real, meta.len()) {
-        return Reply::text(404, "비밀값이 들었을 수 있는 파일이라 보여 주지 않아요.");
+        return Reply::text(
+            404,
+            crate::tr!("비밀값이 들었을 수 있는 파일이라 보여 주지 않아요."),
+        );
     }
     match std::fs::read(real) {
         Ok(body) => Reply {
@@ -337,7 +343,7 @@ fn file(real: &Path, rel: &str) -> Reply {
             body,
             location: None,
         },
-        Err(_) => Reply::text(404, "파일을 읽지 못했어요."),
+        Err(_) => Reply::text(404, crate::tr!("파일을 읽지 못했어요.")),
     }
 }
 
@@ -358,14 +364,18 @@ fn listing(dir: &Path, segs: &[&str]) -> Reply {
         })
         .unwrap_or_default();
     names.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    let title = segs.last().copied().unwrap_or("폴더");
+    let title = segs.last().copied().unwrap_or(crate::tr!("폴더"));
     let mut html = format!(
         "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>{}</title><style>body{{font:16px system-ui;margin:20px;word-break:keep-all}}a{{display:block;padding:8px 0}}</style><h1>{}</h1>",
         esc(title),
         esc(title)
     );
     if !segs.is_empty() {
-        html.push_str("<a href=\"../\">← 위로</a>");
+        // 태그·주소는 코드에 두고 사전 글은 esc 를 거친다(사전이 마크업을 바꾸지 못하게)
+        html.push_str(&format!(
+            "<a href=\"../\">{}</a>",
+            esc(crate::tr!("← 위로"))
+        ));
     }
     for (is_dir, name) in names {
         let slash = if is_dir { "/" } else { "" };

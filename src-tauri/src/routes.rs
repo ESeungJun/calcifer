@@ -18,7 +18,9 @@ struct Here {
 
 fn here(core: &Core, id: &str) -> Result<Here, String> {
     let st = core.store.lock().unwrap();
-    let s = st.get(id).ok_or("대화를 찾지 못했어요.")?;
+    let s = st
+        .get(id)
+        .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
     Ok(Here {
         main: PathBuf::from(&s.folder),
         list: routes::linked(&s.extra),
@@ -50,7 +52,7 @@ pub fn folders_add(core: State<'_, Core>, id: String, path: String) -> Result<Ve
         ..
     } = here(&core, &id)?;
     if space {
-        return Err("따로 된 작업 공간 대화에는 폴더를 붙일 수 없어요.".into());
+        return Err(calcifer_core::tr!("따로 된 작업 공간 대화에는 폴더를 붙일 수 없어요.").into());
     }
     list.push(routes::check_add(
         &main,
@@ -116,19 +118,22 @@ pub async fn route_send(
         .filter(|p| !p.folder.is_empty() && !p.task.is_empty())
         .collect();
     if parts.is_empty() || parts.len() > routes::MAX_LINKED + 1 {
-        return Err("맡길 폴더를 골라 주세요.".into());
+        return Err(calcifer_core::tr!("맡길 폴더를 골라 주세요.").into());
     }
     if route_list(core.clone(), input.id.clone())?.contains_key(&input.at.to_string()) {
-        return Err("이 계획은 이미 폴더마다 맡겼어요.".into());
+        return Err(calcifer_core::tr!("이 계획은 이미 폴더마다 맡겼어요.").into());
     }
     let mut targets = vec![];
     for p in &parts {
-        let dir = routes::resolve(&main, &list, &p.folder).ok_or(format!(
-            "'{}' 은 이 대화에 연결된 폴더가 아니에요. 먼저 폴더를 붙여 주세요.",
-            p.folder
+        let dir = routes::resolve(&main, &list, &p.folder).ok_or(calcifer_core::tr!(
+            "'{name}' 은 이 대화에 연결된 폴더가 아니에요. 먼저 폴더를 붙여 주세요.",
+            name = p.folder
         ))?;
         if targets.iter().any(|(d, _): &(PathBuf, &Part)| *d == dir) {
-            return Err(format!("'{}' 폴더가 두 번 나왔어요.", p.folder));
+            return Err(calcifer_core::tr!(
+                "'{name}' 폴더가 두 번 나왔어요.",
+                name = p.folder
+            ));
         }
         targets.push((dir, p));
     }
@@ -172,7 +177,9 @@ pub fn route_list(
     id: String,
 ) -> Result<BTreeMap<String, Vec<RouteJob>>, String> {
     let st = core.store.lock().unwrap();
-    let s = st.get(&id).ok_or("대화를 찾지 못했어요.")?;
+    let s = st
+        .get(&id)
+        .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
     Ok(s.extra
         .get("routes")
         .and_then(|v| serde_json::from_value(v.clone()).ok())

@@ -38,7 +38,7 @@ pub async fn make(app: &tauri::AppHandle, html: &str) -> Result<Vec<u8>, String>
             }
         })
         .build()
-        .map_err(|e| format!("PDF 창을 만들지 못했어요: {e}"))?;
+        .map_err(|e| calcifer_core::tr!("PDF 창을 만들지 못했어요: {e}", e = e))?;
     let got =
         tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(30)))
             .await
@@ -46,7 +46,10 @@ pub async fn make(app: &tauri::AppHandle, html: &str) -> Result<Vec<u8>, String>
     let _ = win.close();
     match got {
         Ok(r) => r,
-        Err(_) => Err("PDF 를 만드는 데 너무 오래 걸려요. 웹페이지로 내보내 주세요.".into()),
+        Err(_) => Err(calcifer_core::tr!(
+            "PDF 를 만드는 데 너무 오래 걸려요. 웹페이지로 내보내 주세요."
+        )
+        .into()),
     }
 }
 
@@ -67,11 +70,12 @@ fn capture(
             Ok(unsafe { (*data).to_vec() })
         } else if !err.is_null() {
             // 안전: 위와 같음
-            Err(format!("PDF 를 만들지 못했어요: {}", unsafe {
-                (*err).localizedDescription()
-            }))
+            Err(calcifer_core::tr!(
+                "PDF 를 만들지 못했어요: {reason}",
+                reason = unsafe { (*err).localizedDescription() }
+            ))
         } else {
-            Err("PDF 를 만들지 못했어요.".into())
+            Err(calcifer_core::tr!("PDF 를 만들지 못했어요.").into())
         };
         let _ = tx.send(r);
     });
@@ -95,5 +99,5 @@ fn percent(s: &str) -> String {
 
 #[cfg(not(target_os = "macos"))]
 pub async fn make(_app: &tauri::AppHandle, _html: &str) -> Result<Vec<u8>, String> {
-    Err("PDF 로 바로 내보내기는 맥에서만 돼요. 웹페이지로 내보낸 뒤 브라우저에서 인쇄 → PDF 로 저장해 주세요.".into())
+    Err(calcifer_core::tr!("PDF 로 바로 내보내기는 맥에서만 돼요. 웹페이지로 내보낸 뒤 브라우저에서 인쇄 → PDF 로 저장해 주세요.").into())
 }

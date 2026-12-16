@@ -62,8 +62,10 @@ impl Policy {
                 web: Some(false),
                 extensions: Some(false),
                 connections: Some(false),
-                message: "관리자 정책 파일을 읽지 못해 웹 검색·스킬·도구 연결을 잠갔어요. 관리자에게 알려 주세요."
-                    .into(),
+                message: crate::tr!(
+                    "관리자 정책 파일을 읽지 못해 웹 검색·스킬·도구 연결을 잠갔어요. 관리자에게 알려 주세요."
+                )
+                .into(),
                 active: true,
                 broken: true,
                 ..Policy::default()

@@ -48,7 +48,7 @@ pub fn origin(input: &str) -> Result<String, String> {
         None => ("https".to_string(), s),
     };
     if scheme != "https" && scheme != "http" {
-        return Err("웹사이트 주소(https://…)만 허락할 수 있어요.".into());
+        return Err(crate::tr!("웹사이트 주소(https://…)만 허락할 수 있어요.").into());
     }
     let host = rest
         .split(['/', '?', '#'])
@@ -64,9 +64,9 @@ pub fn origin(input: &str) -> Result<String, String> {
         && !host.starts_with('.')
         && (host.contains('.') || host.starts_with("localhost"));
     if !ok {
-        return Err(format!(
-            "'{}' 은 사이트 주소로 읽지 못했어요. 예: naver.com",
-            input.trim()
+        return Err(crate::tr!(
+            "'{input}' 은 사이트 주소로 읽지 못했어요. 예: naver.com",
+            input = input.trim()
         ));
     }
     Ok(format!("{scheme}://{host}"))

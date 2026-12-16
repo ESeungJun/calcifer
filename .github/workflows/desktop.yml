@@ -53,6 +53,8 @@ jobs:
       # 화면 글 번역 검사와 그 시험(이슈 246). svelte 컴파일러가 필요해 설치 뒤 여기서 돈다
       - run: bash scripts/harness/check-i18n.sh
       - run: bash scripts/harness/tests/check-i18n.test.sh
+      - run: bash scripts/harness/check-i18n-rust.sh
+      - run: bash scripts/harness/tests/check-i18n-rust.test.sh
       - run: pnpm test
       - run: pnpm build
       - run: cargo fmt --all --check

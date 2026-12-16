@@ -63,8 +63,9 @@ pub async fn cloud_send(
     if let Some(p) = problems.first() {
         return Err(p.clone());
     }
-    let exe = executable("claude")
-        .ok_or("Claude Code 를 찾지 못했어요. 설정 → AI 서비스에서 설치해 주세요.")?;
+    let exe = executable("claude").ok_or(calcifer_core::tr!(
+        "Claude Code 를 찾지 못했어요. 설정 → AI 서비스에서 설치해 주세요."
+    ))?;
     let f = folder_of(&core, &id)?;
     let at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

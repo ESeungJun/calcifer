@@ -87,15 +87,21 @@ pub fn clean(buttons: Vec<Button>) -> Result<Vec<Button>, String> {
             continue;
         }
         if command.contains('\n') || command.contains('\r') {
-            return Err("명령은 한 줄로 적어 주세요. 여러 개면 && 로 이어 주세요.".into());
+            return Err(
+                crate::tr!("명령은 한 줄로 적어 주세요. 여러 개면 && 로 이어 주세요.").into(),
+            );
         }
         if command.chars().count() > COMMAND_CHARS {
-            return Err(format!("명령은 {COMMAND_CHARS}자까지 적을 수 있어요."));
+            return Err(crate::tr!(
+                "명령은 {COMMAND_CHARS}자까지 적을 수 있어요.",
+                COMMAND_CHARS
+            ));
         }
         if crate::share::SECRET_TEXT.is_match(&command) {
-            return Err(
-                "비밀 값처럼 보이는 글이 있어요. 명령에 열쇠·비밀번호를 적지 말아 주세요.".into(),
-            );
+            return Err(crate::tr!(
+                "비밀 값처럼 보이는 글이 있어요. 명령에 열쇠·비밀번호를 적지 말아 주세요."
+            )
+            .into());
         }
         let name = if name.is_empty() {
             command.chars().take(NAME_CHARS).collect()
@@ -112,7 +118,10 @@ pub fn clean(buttons: Vec<Button>) -> Result<Vec<Button>, String> {
         });
     }
     if out.len() > MAX_BUTTONS {
-        return Err(format!("단추는 {MAX_BUTTONS}개까지 둘 수 있어요."));
+        return Err(crate::tr!(
+            "단추는 {MAX_BUTTONS}개까지 둘 수 있어요.",
+            MAX_BUTTONS
+        ));
     }
     Ok(out)
 }
@@ -131,17 +140,17 @@ pub fn suggest(folder: &Path) -> Vec<Button> {
             "npm"
         };
         out.push(Button {
-            name: "준비하기(설치)".into(),
+            name: crate::tr!("준비하기(설치)").into(),
             command: format!("{tool} install"),
             prep: true,
         });
         for (key, name) in [
-            ("dev", "개발 서버 켜기"),
-            ("start", "시작하기"),
-            ("build", "빌드하기"),
-            ("test", "시험 돌리기"),
-            ("lint", "검사하기"),
-            ("preview", "빌드 결과 보기"),
+            ("dev", crate::tr!("개발 서버 켜기")),
+            ("start", crate::tr!("시작하기")),
+            ("build", crate::tr!("빌드하기")),
+            ("test", crate::tr!("시험 돌리기")),
+            ("lint", crate::tr!("검사하기")),
+            ("preview", crate::tr!("빌드 결과 보기")),
         ] {
             if scripts.contains(&key.to_string()) {
                 let command = if tool == "npm" && key != "start" && key != "test" {
@@ -159,7 +168,7 @@ pub fn suggest(folder: &Path) -> Vec<Button> {
     }
     if folder.join("requirements.txt").is_file() {
         out.push(Button {
-            name: "준비하기(파이썬 설치)".into(),
+            name: crate::tr!("준비하기(파이썬 설치)").into(),
             command: "python3 -m pip install -r requirements.txt".into(),
             prep: true,
         });
@@ -230,21 +239,24 @@ impl Runner {
     pub fn start(&self, folder: &Path, command: &str, notify: Notify) -> Result<(), String> {
         let command = command.trim();
         if command.is_empty() {
-            return Err("돌릴 명령을 적어 주세요.".into());
+            return Err(crate::tr!("돌릴 명령을 적어 주세요.").into());
         }
         if command.chars().count() > COMMAND_CHARS || command.contains('\n') {
-            return Err(format!(
-                "명령은 한 줄, {COMMAND_CHARS}자까지 돌릴 수 있어요."
+            return Err(crate::tr!(
+                "명령은 한 줄, {COMMAND_CHARS}자까지 돌릴 수 있어요.",
+                COMMAND_CHARS
             ));
         }
         if !folder.is_dir() {
-            return Err("폴더를 찾지 못했어요. 옮기거나 지웠을 수 있어요.".into());
+            return Err(crate::tr!("폴더를 찾지 못했어요. 옮기거나 지웠을 수 있어요.").into());
         }
         let key = folder.display().to_string();
         let job = {
             let mut jobs = self.jobs.lock().unwrap();
             if jobs.get(&key).is_some_and(|j| j.lock().unwrap().running) {
-                return Err("이 폴더에서 다른 명령이 돌고 있어요. 먼저 멈춰 주세요.".into());
+                return Err(
+                    crate::tr!("이 폴더에서 다른 명령이 돌고 있어요. 먼저 멈춰 주세요.").into(),
+                );
             }
             let job = Arc::new(Mutex::new(Job {
                 command: command.to_string(),
@@ -259,7 +271,7 @@ impl Runner {
             Err(e) => {
                 let mut j = job.lock().unwrap();
                 j.running = false;
-                return Err(format!("명령을 띄우지 못했어요: {e}"));
+                return Err(crate::tr!("명령을 띄우지 못했어요: {e}", e = e));
             }
         };
         job.lock().unwrap().pid = child.id();

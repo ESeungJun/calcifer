@@ -28,7 +28,10 @@ const ADD_LIMIT: Duration = Duration::from_secs(30);
 /// 차례로 돌릴 명령 인자들. 로그인할 수 없는 연결이면 까닭을 돌려준다
 pub fn steps(id: ServiceId, c: &Connection) -> Result<Vec<Vec<String>>, String> {
     if !c.login_ok() {
-        return Err("이 연결은 브라우저 로그인으로 쓰지 않아요. 열쇠(토큰)를 넣어 주세요.".into());
+        return Err(crate::tr!(
+            "이 연결은 브라우저 로그인으로 쓰지 않아요. 열쇠(토큰)를 넣어 주세요."
+        )
+        .into());
     }
     // 이름은 명령 인자와 `-c mcp_servers.<이름>` 열쇠에 들어간다: '-' 로 시작하면 옵션으로, '.' 이 있으면 다른 열쇠로 읽힌다
     let name = c.name.clone();
@@ -38,7 +41,7 @@ pub fn steps(id: ServiceId, c: &Connection) -> Result<Vec<Vec<String>>, String> 
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
     if !ok {
-        return Err("연결 이름이 로그인에 쓸 수 없는 꼴이에요. 영문·숫자로 시작하는 이름으로 다시 더해 주세요.".into());
+        return Err(crate::tr!("연결 이름이 로그인에 쓸 수 없는 꼴이에요. 영문·숫자로 시작하는 이름으로 다시 더해 주세요.").into());
     }
     Ok(match id {
         ServiceId::Claude => {
@@ -59,7 +62,9 @@ pub fn steps(id: ServiceId, c: &Connection) -> Result<Vec<Vec<String>>, String> 
         }
         ServiceId::Codex => {
             if c.transport == "sse" {
-                return Err("Codex 는 옛 방식(SSE) 주소 연결에 로그인하지 못해요.".into());
+                return Err(
+                    crate::tr!("Codex 는 옛 방식(SSE) 주소 연결에 로그인하지 못해요.").into(),
+                );
             }
             vec![vec![
                 "-c".into(),
@@ -93,7 +98,7 @@ async fn run(exe: &Path, args: &[String], cwd: &Path, limit: Duration, stop: &No
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     let Ok(mut child) = cmd.spawn() else {
-        return Ran::Failed("로그인을 시작하지 못했어요.".into());
+        return Ran::Failed(crate::tr!("로그인을 시작하지 못했어요.").into());
     };
     let mut out = child.stdout.take();
     let mut err = child.stderr.take();
@@ -131,8 +136,8 @@ async fn run(exe: &Path, args: &[String], cwd: &Path, limit: Duration, stop: &No
 pub async fn login(id: ServiceId, c: &Connection, cwd: &Path, stop: &Notify) -> Result<(), String> {
     let plan = steps(id, c)?;
     let s = engine::service(id);
-    let exe = engine::executable(s.exe).ok_or("먼저 이 AI 를 설치해 주세요.")?;
-    std::fs::create_dir_all(cwd).map_err(|_| "로그인 준비 폴더를 만들지 못했어요.")?;
+    let exe = engine::executable(s.exe).ok_or(crate::tr!("먼저 이 AI 를 설치해 주세요."))?;
+    std::fs::create_dir_all(cwd).map_err(|_| crate::tr!("로그인 준비 폴더를 만들지 못했어요."))?;
     let last = plan.len() - 1;
     for (i, args) in plan.iter().enumerate() {
         let limit = if i == last { LIMIT } else { ADD_LIMIT };
@@ -142,14 +147,16 @@ pub async fn login(id: ServiceId, c: &Connection, cwd: &Path, stop: &Notify) -> 
             Ran::Failed(out) => {
                 let line = engine::last_line(&out);
                 return Err(if line.is_empty() || line.contains("https://") {
-                    "로그인하지 못했어요. 다시 눌러 주세요.".into()
+                    crate::tr!("로그인하지 못했어요. 다시 눌러 주세요.").into()
                 } else {
-                    format!("로그인하지 못했어요: {line}")
+                    crate::tr!("로그인하지 못했어요: {line}", line)
                 });
             }
-            Ran::Cancelled => return Err("로그인을 그만뒀어요.".into()),
+            Ran::Cancelled => return Err(crate::tr!("로그인을 그만뒀어요.").into()),
             Ran::TimedOut => {
-                return Err("로그인을 너무 오래 기다려 멈췄어요. 다시 눌러 주세요.".into());
+                return Err(
+                    crate::tr!("로그인을 너무 오래 기다려 멈췄어요. 다시 눌러 주세요.").into(),
+                );
             }
         }
     }

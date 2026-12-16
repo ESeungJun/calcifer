@@ -98,11 +98,11 @@ pub async fn pack_make(
         let it = found
             .iter()
             .find(|i| &i.name == n)
-            .ok_or_else(|| format!("'{n}' 스킬을 찾지 못했어요."))?;
+            .ok_or_else(|| calcifer_core::tr!("'{n}' 스킬을 찾지 못했어요.", n))?;
         dirs.push(
             it.path
                 .parent()
-                .ok_or("스킬 폴더를 찾지 못했어요.")?
+                .ok_or(calcifer_core::tr!("스킬 폴더를 찾지 못했어요."))?
                 .to_path_buf(),
         );
     }
@@ -114,18 +114,18 @@ pub async fn pack_make(
         .collect();
     let links = (!picked.is_empty()).then(|| connections::share_config(&picked));
     if guide.as_ref().is_none_or(SharedGuide::is_empty) && dirs.is_empty() && links.is_none() {
-        return Err("담을 것을 하나 이상 골라 주세요.".into());
+        return Err(calcifer_core::tr!("담을 것을 하나 이상 골라 주세요.").into());
     }
     let name = match (dirs.len(), guide.is_some(), links.is_some()) {
-        (1, false, false) => format!("{} 스킬.zip", input.skills[0]),
-        _ => "팀 꾸러미.zip".to_string(),
+        (1, false, false) => calcifer_core::tr!("{name} 스킬.zip", name = input.skills[0]),
+        _ => calcifer_core::tr!("팀 꾸러미.zip").to_string(),
     };
     let dialog = app.clone();
     let target = tauri::async_runtime::spawn_blocking(move || {
         dialog
             .dialog()
             .file()
-            .set_title("꾸러미 저장")
+            .set_title(calcifer_core::tr!("꾸러미 저장"))
             .set_file_name(name)
             .add_filter("zip", &["zip"])
             .blocking_save_file()
@@ -145,7 +145,7 @@ pub async fn pack_open(app: AppHandle, opened: State<'_, Opened>) -> Result<Opti
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("받은 꾸러미 열기")
+            .set_title(calcifer_core::tr!("받은 꾸러미 열기"))
             .add_filter("zip", &["zip"])
             .blocking_pick_file()
     })
@@ -191,14 +191,14 @@ pub fn pack_apply(
         .lock()
         .unwrap()
         .clone()
-        .ok_or("먼저 꾸러미를 열어 주세요.")?;
+        .ok_or(calcifer_core::tr!("먼저 꾸러미를 열어 주세요."))?;
     let pack = teampack::read(&path)?;
     let mut out = Applied::default();
     if input.guide
         && let Some(g) = &pack.guide
     {
-        let folder =
-            folder_of(&core, input.id.as_deref()).ok_or("지침을 더할 대화를 찾지 못했어요.")?;
+        let folder = folder_of(&core, input.id.as_deref())
+            .ok_or(calcifer_core::tr!("지침을 더할 대화를 찾지 못했어요."))?;
         let mut guides = Guides::open(core.base.join(folders::FILE));
         let mut now = guides.get(&folder);
         if !g.guide.trim().is_empty() && !now.guide.contains(g.guide.trim()) {
@@ -218,7 +218,7 @@ pub fn pack_apply(
         out.guide = true;
     }
     if !input.skills.is_empty() {
-        let home = std::env::home_dir().ok_or("홈 폴더를 찾지 못했어요.")?;
+        let home = std::env::home_dir().ok_or(calcifer_core::tr!("홈 폴더를 찾지 못했어요."))?;
         let root = home.join(".claude").join("skills");
         for s in pack
             .skills
@@ -240,7 +240,7 @@ pub fn pack_apply(
             book.put(c);
         }
         if !out.links.is_empty() && !book.save() {
-            return Err("연결을 저장하지 못했어요.".into());
+            return Err(calcifer_core::tr!("연결을 저장하지 못했어요.").into());
         }
     }
     Ok(out)

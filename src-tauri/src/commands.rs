@@ -162,7 +162,10 @@ pub fn conversation(core: State<Core>, id: String) -> Result<Conversation, Strin
 pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
     let (s, live) = {
         let st = core.store.lock().unwrap();
-        let s = st.get(id).cloned().ok_or("대화를 찾지 못했어요.")?;
+        let s = st
+            .get(id)
+            .cloned()
+            .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
         (s, core.live(id))
     };
     let mut messages: Vec<view::View> = s
@@ -211,7 +214,7 @@ pub async fn pick_folder(app: AppHandle) -> Option<String> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("작업할 폴더 고르기")
+            .set_title(calcifer_core::tr!("작업할 폴더 고르기"))
             .blocking_pick_folder()
     })
     .await
@@ -225,7 +228,7 @@ pub async fn pick_folder(app: AppHandle) -> Option<String> {
 /// 문서/Calcifer/<이름> 에 새 폴더를 만든다. 같은 이름이 있으면 뒤에 번호.
 #[tauri::command]
 pub fn make_folder(name: String) -> Result<String, String> {
-    let home = std::env::home_dir().ok_or("홈 폴더를 찾지 못했어요.")?;
+    let home = std::env::home_dir().ok_or(calcifer_core::tr!("홈 폴더를 찾지 못했어요."))?;
     let clean: String = name
         .chars()
         .filter(|c| {
@@ -237,7 +240,7 @@ pub fn make_folder(name: String) -> Result<String, String> {
         .trim_matches('.')
         .to_string();
     let clean = if clean.is_empty() {
-        "새 작업".to_string()
+        "새 작업".to_string() // i18n-ok: 폴더 이름
     } else {
         clean
     };
@@ -248,7 +251,8 @@ pub fn make_folder(name: String) -> Result<String, String> {
         target = root.join(format!("{clean} {n}"));
         n += 1;
     }
-    std::fs::create_dir_all(&target).map_err(|e| format!("폴더를 만들지 못했어요: {e}"))?;
+    std::fs::create_dir_all(&target)
+        .map_err(|e| calcifer_core::tr!("폴더를 만들지 못했어요: {e}", e = e))?;
     Ok(target.display().to_string())
 }
 
@@ -283,19 +287,25 @@ pub async fn dictate(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
         match rx.recv_timeout(std::time::Duration::from_secs(3)) {
             Ok(true) => Ok(()),
-            _ => Err(DICTATION_OFF.into()),
+            _ => Err(dictation_off().into()),
         }
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
-        Err("Windows 에서는 입력창을 누르고 Windows 키 + H 를 누르면 말로 입력할 수 있어요.".into())
+        Err(calcifer_core::tr!(
+            "Windows 에서는 입력창을 누르고 Windows 키 + H 를 누르면 말로 입력할 수 있어요."
+        )
+        .into())
     }
 }
 
 #[cfg(target_os = "macos")]
-const DICTATION_OFF: &str =
-    "받아쓰기를 켜지 못했어요. 시스템 설정 → 키보드 → 받아쓰기를 켠 뒤 다시 눌러 주세요.";
+fn dictation_off() -> &'static str {
+    calcifer_core::tr!(
+        "받아쓰기를 켜지 못했어요. 시스템 설정 → 키보드 → 받아쓰기를 켠 뒤 다시 눌러 주세요."
+    )
+}
 
 /// 답을 이 대화 폴더에 마크다운 파일로 저장(이슈 128). 글은 화면에서 받지 않고 기록의 답에서 읽는다.
 /// 읽기만 폴더면 저장하지 않는다. 돌려주는 것은 저장한 파일 이름
@@ -303,19 +313,24 @@ const DICTATION_OFF: &str =
 pub fn save_answer(core: State<Core>, id: String, index: usize) -> Result<String, String> {
     let (folder, title, body) = {
         let st = core.store.lock().unwrap();
-        let s = st.get(&id).ok_or("대화를 찾지 못했어요.")?;
+        let s = st
+            .get(&id)
+            .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
         let m = s
             .messages
             .get(index)
             .filter(|m| m.title == calcifer_core::run::ANSWER)
-            .ok_or("저장할 답을 찾지 못했어요. 대화가 바뀌었을 수 있어요.")?;
+            .ok_or(calcifer_core::tr!(
+                "저장할 답을 찾지 못했어요. 대화가 바뀌었을 수 있어요."
+            ))?;
         (PathBuf::from(&s.folder), s.title.clone(), m.body.clone())
     };
     let guides = calcifer_core::folders::Guides::open(core.base.join(calcifer_core::folders::FILE));
     if guides.readonly_for(&folder.display().to_string()) {
-        return Err(
-            "이 폴더는 '읽기만'이라 저장하지 않았어요. 폴더 지침에서 끄면 저장할 수 있어요.".into(),
-        );
+        return Err(calcifer_core::tr!(
+            "이 폴더는 '읽기만'이라 저장하지 않았어요. 폴더 지침에서 끄면 저장할 수 있어요."
+        )
+        .into());
     }
     let (body, _) = calcifer_core::view::take_choices(&body);
     let day = calcifer_core::office::today();
@@ -448,11 +463,14 @@ pub(crate) async fn send_with(
         input.text.trim().to_string()
     };
     if text.is_empty() {
-        return Err("보낼 글을 적어 주세요.".into());
+        return Err(calcifer_core::tr!("보낼 글을 적어 주세요.").into());
     }
     let policy = calcifer_core::policy::current();
     if !policy.allows(input.service) {
-        return Err("관리자 정책으로 이 AI 는 쓸 수 없어요. 다른 AI 를 골라 주세요.".into());
+        return Err(calcifer_core::tr!(
+            "관리자 정책으로 이 AI 는 쓸 수 없어요. 다른 AI 를 골라 주세요."
+        )
+        .into());
     }
     // 조사는 요청 글 앞에 표시를 붙여 말풍선과 다시 보내기에도 남게 한다(이슈 128)
     let text = if input.research && !text.starts_with(engine::RESEARCH_PREFIX) {
@@ -461,11 +479,13 @@ pub(crate) async fn send_with(
         text
     };
     let research = input.research || text.starts_with(engine::RESEARCH_PREFIX);
+    // i18n-ok-begin: 생각할 시간 값은 화면과 주고받는 저장 값
     let effort = if research && input.effort == "자동" {
         "깊게".to_string()
     } else {
         input.effort
     };
+    // i18n-ok-end
     // 켜고 끄는 설정(기본 켬): 스킬·에이전트, 질문 단계 웹 검색(#127)
     // 확인 방식(이슈 149): 기본은 꼼꼼히(계획을 확인받음)
     // 답 말투(이슈 133): 기본 '보통'
@@ -652,9 +672,11 @@ pub struct Choice {
 #[tauri::command]
 pub fn models(service: ServiceId) -> Vec<Choice> {
     let mut out = vec![Choice {
-        label: "기본 모델".into(),
+        label: "기본 모델".into(), // i18n-ok: 화면이 비교하는 모델 이름
         value: None,
-        hint: Some("서비스가 정한 모델을 써요. 잘 모르겠으면 이대로 두세요."),
+        hint: Some(calcifer_core::tr!(
+            "서비스가 정한 모델을 써요. 잘 모르겠으면 이대로 두세요."
+        )),
     }];
     match service {
         ServiceId::Claude => out.extend(engine::CLAUDE_MODELS.iter().map(|(l, v)| Choice {
@@ -797,10 +819,10 @@ pub fn set_pref(
 ) -> Result<(), String> {
     let ok = PREF_KEYS.contains(&key.as_str()) && pref_ok(&key, &value);
     if !ok {
-        return Err("저장할 수 없는 설정이에요.".into());
+        return Err(calcifer_core::tr!("저장할 수 없는 설정이에요.").into());
     }
     if calcifer_core::policy::current().locked(&key).is_some() {
-        return Err("관리자 정책으로 잠긴 설정이에요.".into());
+        return Err(calcifer_core::tr!("관리자 정책으로 잠긴 설정이에요.").into());
     }
     // 단축키는 먼저 걸어 보고, 못 걸면 켬으로 저장하지 않는다(이슈 160)
     if key == "quick_key" {
@@ -819,10 +841,11 @@ pub fn set_pref(
     if saved {
         if let Some(l) = lang {
             calcifer_core::i18n::set(&l);
+            crate::keep::relabel(&app);
         }
         Ok(())
     } else {
-        Err("설정을 저장하지 못했어요.".into())
+        Err(calcifer_core::tr!("설정을 저장하지 못했어요.").into())
     }
 }
 
@@ -830,7 +853,7 @@ pub(crate) fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
     let st = core.store.lock().unwrap();
     st.get(id)
         .map(|s| PathBuf::from(&s.folder))
-        .ok_or_else(|| "대화를 찾지 못했어요.".into())
+        .ok_or_else(|| calcifer_core::tr!("대화를 찾지 못했어요.").into())
 }
 
 fn roots(core: &Core, id: &str) -> Vec<PathBuf> {
@@ -924,6 +947,29 @@ pub async fn git_restore(
     git_job(&core, &id, true, move |f| gitview::save::restore(f, &hash)).await
 }
 
+/// 받기·합치기 실패. 엔진이 AI 에게 넘길 실패로 표시했으면(gitview::HANDOFF) handoff 가 참이다.
+/// 화면은 오류 글을 글자로 비교하지 않고 이 값을 본다(이슈 246: 엔진 글은 고른 언어로 바뀜)
+#[derive(Debug, serde::Serialize)]
+pub struct GitErr {
+    pub message: String,
+    pub handoff: bool,
+}
+
+impl From<String> for GitErr {
+    fn from(e: String) -> Self {
+        match e.strip_prefix(gitview::HANDOFF) {
+            Some(m) => GitErr {
+                message: m.to_string(),
+                handoff: true,
+            },
+            None => GitErr {
+                message: e,
+                handoff: false,
+            },
+        }
+    }
+}
+
 /// 시도 갈래: kind 는 new(새 시도)·switch(옮기기)·merge(지금 갈래에 합치기)·drop(지우기).
 #[tauri::command]
 pub async fn git_branch(
@@ -931,30 +977,38 @@ pub async fn git_branch(
     id: String,
     kind: String,
     name: String,
-) -> Result<String, String> {
+) -> Result<String, GitErr> {
     use gitview::save;
     let job: fn(&Path, &str) -> Result<String, String> = match kind.as_str() {
         "new" => save::new_try,
         "switch" => save::switch,
         "merge" => save::merge,
         "drop" => save::drop,
-        _ => return Err("알 수 없는 갈래 일이에요.".into()),
+        _ => {
+            return Err(GitErr::from(
+                calcifer_core::tr!("알 수 없는 갈래 일이에요.").to_string(),
+            ));
+        }
     };
     let moves = matches!(kind.as_str(), "switch" | "merge");
-    git_job(&core, &id, moves, move |f| job(f, &name)).await
+    Ok(git_job(&core, &id, moves, move |f| job(f, &name)).await?)
 }
 
 /// 올리기·받기(이슈 154): kind 는 fetch(새 기록 확인)·push(올리기)·pull(받기). 같은 폴더 AI 와 겹치지 않게 돈다.
 #[tauri::command]
-pub async fn git_sync(core: State<'_, Core>, id: String, kind: String) -> Result<String, String> {
+pub async fn git_sync(core: State<'_, Core>, id: String, kind: String) -> Result<String, GitErr> {
     use gitview::sync;
     let job: fn(&Path) -> Result<String, String> = match kind.as_str() {
         "fetch" => sync::fetch,
         "push" => sync::push,
         "pull" => sync::pull,
-        _ => return Err("알 수 없는 일이에요.".into()),
+        _ => {
+            return Err(GitErr::from(
+                calcifer_core::tr!("알 수 없는 일이에요.").to_string(),
+            ));
+        }
     };
-    git_job(&core, &id, kind == "pull", job).await
+    Ok(git_job(&core, &id, kind == "pull", job).await?)
 }
 
 /// 지금 갈래로 검토 요청 만들기. 만든 요청 주소를 돌려준다.
@@ -1020,7 +1074,7 @@ pub fn open_file(
     }
     app.opener()
         .open_path(p.display().to_string(), None::<&str>)
-        .map_err(|e| format!("열지 못했어요: {e}"))
+        .map_err(|e| calcifer_core::tr!("열지 못했어요: {e}", e = e))
 }
 
 /// 오른쪽 패널 안 보기(#204). path 는 대화 폴더 기준 상대 경로. 폴더 밖이면 오류.
@@ -1033,12 +1087,12 @@ pub async fn file_peek(
 ) -> Result<files::Peek, String> {
     let folder = folder_of(&core, &id)?;
     if Path::new(&path).is_absolute() {
-        return Err("이 대화 폴더 밖의 파일은 열 수 없어요.".into());
+        return Err(calcifer_core::tr!("이 대화 폴더 밖의 파일은 열 수 없어요.").into());
     }
     tauri::async_runtime::spawn_blocking(move || files::peek(&folder.join(&path), &folder))
         .await
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| "이 대화 폴더 밖의 파일은 열 수 없어요.".into())
+        .ok_or_else(|| calcifer_core::tr!("이 대화 폴더 밖의 파일은 열 수 없어요.").into())
 }
 
 /// Finder(탐색기)에서 보기. path 가 없으면 대화 폴더.
@@ -1055,7 +1109,7 @@ pub fn reveal(
     };
     app.opener()
         .reveal_item_in_dir(&p)
-        .map_err(|e| format!("열지 못했어요: {e}"))
+        .map_err(|e| calcifer_core::tr!("열지 못했어요: {e}", e = e))
 }
 
 /// 대화 폴더 기준 상대 경로나 절대 경로를 허용된 폴더 안의 실제 경로로.
@@ -1067,7 +1121,7 @@ pub(crate) fn resolve(core: &Core, id: &str, path: &str) -> Result<PathBuf, Stri
         folder.join(path)
     };
     if !files::inside(&p, &roots(core, id)) {
-        return Err("이 대화 폴더 밖의 파일은 열 수 없어요.".into());
+        return Err(calcifer_core::tr!("이 대화 폴더 밖의 파일은 열 수 없어요.").into());
     }
     Ok(p)
 }
@@ -1077,7 +1131,7 @@ pub(crate) fn resolve(core: &Core, id: &str, path: &str) -> Result<PathBuf, Stri
 pub fn open_url(app: AppHandle, url: String) -> Result<(), String> {
     let low = url.to_lowercase();
     if !(low.starts_with("https://") || low.starts_with("http://")) {
-        return Err("열 수 없는 주소예요.".into());
+        return Err(calcifer_core::tr!("열 수 없는 주소예요.").into());
     }
     app.opener()
         .open_url(url, None::<&str>)
@@ -1096,7 +1150,9 @@ pub async fn export(
     let format = format.unwrap_or_else(|| "md".into());
     let (stem, md, html) = {
         let st = core.store.lock().unwrap();
-        let s = st.get(&id).ok_or("대화를 찾지 못했어요.")?;
+        let s = st
+            .get(&id)
+            .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
         (
             calcifer_core::exportdoc::file_stem(&s.title),
             calcifer_core::exportdoc::markdown(s),
@@ -1104,10 +1160,10 @@ pub async fn export(
         )
     };
     let (ext, filter) = match format.as_str() {
-        "md" => ("md", "마크다운"),
-        "html" => ("html", "웹페이지"),
+        "md" => ("md", calcifer_core::tr!("마크다운")),
+        "html" => ("html", calcifer_core::tr!("웹페이지")),
         "pdf" => ("pdf", "PDF"),
-        _ => return Err("모르는 내보내기 형식이에요.".into()),
+        _ => return Err(calcifer_core::tr!("모르는 내보내기 형식이에요.").into()),
     };
     // PDF 는 먼저 만들어 본다(못 만들면 저장 창을 띄우지 않는다)
     let bytes = if ext == "pdf" {
@@ -1123,7 +1179,7 @@ pub async fn export(
         dialog
             .dialog()
             .file()
-            .set_title("대화 내보내기")
+            .set_title(calcifer_core::tr!("대화 내보내기"))
             .set_file_name(name)
             .add_filter(filter, &[ext])
             .blocking_save_file()
@@ -1133,7 +1189,7 @@ pub async fn export(
     .flatten()
     .and_then(|p| p.into_path().ok());
     let Some(t) = target else { return Ok(None) };
-    std::fs::write(&t, bytes).map_err(|e| format!("저장하지 못했어요: {e}"))?;
+    std::fs::write(&t, bytes).map_err(|e| calcifer_core::tr!("저장하지 못했어요: {e}", e = e))?;
     Ok(Some(t.display().to_string()))
 }
 
@@ -1143,7 +1199,7 @@ pub async fn pick_files(app: AppHandle) -> Vec<String> {
     tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("첨부할 파일 고르기")
+            .set_title(calcifer_core::tr!("첨부할 파일 고르기"))
             .blocking_pick_files()
     })
     .await
@@ -1168,6 +1224,17 @@ pub fn set_attaching(core: State<Core>, id: String, files: Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn git_error_handoff_mark_becomes_flag() {
+        // 엔진이 AI 에게 넘길 실패로 표시한 오류는 표시를 떼고 handoff 로 보낸다(이슈 246)
+        let e = GitErr::from(calcifer_core::gitview::handoff("합치지 못했어요".into()));
+        assert!(e.handoff);
+        assert_eq!(e.message, "합치지 못했어요");
+        let e = GitErr::from("다른 오류".to_string());
+        assert!(!e.handoff);
+        assert_eq!(e.message, "다른 오류");
+    }
 
     #[test]
     fn every_saved_pref_is_read_back() {

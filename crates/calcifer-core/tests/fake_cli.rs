@@ -546,7 +546,7 @@ async fn locked_folder_never_asks_to_change() {
         .unwrap()
         .body
         .clone();
-    assert_eq!(last, calcifer_core::run::LOCKED_NOTE);
+    assert_eq!(last, calcifer_core::run::locked_note());
     untouched(folder);
     std::fs::remove_dir_all(&root).ok();
 }
@@ -572,7 +572,7 @@ async fn trust_mode_skips_the_question_unless_deleting() {
         .iter()
         .map(|m| m.body.clone())
         .collect();
-    assert!(notes.iter().any(|n| n == calcifer_core::run::TRUST_NOTE));
+    assert!(notes.iter().any(|n| n == calcifer_core::run::trust_note()));
 
     std::fs::write(folder.join("옛.txt"), "옛").unwrap();
     let mut a = ask(&id, "옛 파일을 정리해 줘");

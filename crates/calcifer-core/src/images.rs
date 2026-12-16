@@ -5,6 +5,7 @@
 //! - 이번 단계의 대화 ID 폴더 하나만 본다(다른 대화·프로젝트의 그림이 섞이지 않게). ID 꼴이 이상하면 아무것도 하지 않는다.
 //! - 그림 확장자의 보통 파일만(링크는 따라가지 않는다), 한 장 50MB 까지 옮긴다.
 //! - 폴더 안 `images` 가 링크면 옮기지 않는다(폴더 밖으로 쓰지 않게). 같은 이름이 있으면 `-2`, `-3` 을 붙인다.
+use crate::tr;
 use std::path::Path;
 
 const EXTS: &[&str] = &["png", "jpg", "jpeg", "webp"];
@@ -20,12 +21,12 @@ fn free_name(dir: &Path, name: &str) -> String {
         return name.to_string();
     }
     let p = Path::new(name);
-    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("그림");
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("그림"); // i18n-ok: 파일 이름
     let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("png");
     (2..)
         .map(|n| format!("{stem}-{n}.{ext}"))
         .find(|n| !dir.join(n).exists())
-        .expect("빈 이름")
+        .expect("빈 이름") // i18n-ok: 패닉
 }
 
 /// 옮긴 그림의 폴더 기준 경로(`images/…`). 없거나 옮길 수 없으면 빈 목록.
@@ -83,10 +84,12 @@ pub fn take_codex(codex_home: &Path, thread: &str, folder: &Path) -> Vec<String>
 /// 옮긴 그림 안내 한 줄
 pub fn note(taken: &[String]) -> Option<String> {
     (!taken.is_empty()).then(|| {
-        format!(
-            "AI 가 만든 그림 {}개를 폴더에 저장했어요: {}.",
-            taken.len(),
-            taken.join(", ")
+        let n = taken.len();
+        let files = taken.join(", ");
+        tr!(
+            "AI 가 만든 그림 {n}개를 폴더에 저장했어요: {files}.",
+            n,
+            files
         )
     })
 }

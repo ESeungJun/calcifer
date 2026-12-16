@@ -63,6 +63,7 @@ const SECRET_SUFFIXES: &[&str] = &[
 /// memory 가 기억을 거를 때도 쓴다.
 pub static SECRET_WORDS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
+        // i18n-ok: 비밀값 이름 검사 규칙(정규식)
         r"(?i)(secret|passw(or)?d|credential|api[_-]?key|access[_-]?token|auth[_-]?token|비밀|비번|암호)",
     )
     .expect("SECRET_WORDS")
@@ -362,7 +363,7 @@ fn resolve(path: &Path) -> PathBuf {
 pub fn make_zip(folder: &Path, rels: &[String], target: &Path) -> Result<usize, String> {
     let root = folder
         .canonicalize()
-        .map_err(|e| format!("대화 폴더를 열지 못했어요: {e}"))?;
+        .map_err(|e| crate::tr!("대화 폴더를 열지 못했어요: {e}", e = e))?;
     let mut part = target.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
@@ -372,12 +373,12 @@ pub fn make_zip(folder: &Path, rels: &[String], target: &Path) -> Result<usize, 
             Ok(()) => Ok(count),
             Err(e) => {
                 let _ = fs::remove_file(&part);
-                Err(format!("zip 파일을 저장하지 못했어요: {e}"))
+                Err(crate::tr!("zip 파일을 저장하지 못했어요: {e}", e = e))
             }
         },
         Err(e) => {
             let _ = fs::remove_file(&part);
-            Err(format!("zip 파일을 만들지 못했어요: {e}"))
+            Err(crate::tr!("zip 파일을 만들지 못했어요: {e}", e = e))
         }
     }
 }

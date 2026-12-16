@@ -16,9 +16,10 @@ pub const KEEP_MAX: usize = 10;
 pub const KEEP_CHARS: usize = 120;
 /// 늘 참고할 파일 수
 pub const REFS_MAX: usize = 10;
-pub const OPEN: &str = "<이 폴더 지침>";
-pub const CLOSE: &str = "</이 폴더 지침>";
+pub const OPEN: &str = "<이 폴더 지침>"; // i18n-ok: AI 에게 보내는 표시
+pub const CLOSE: &str = "</이 폴더 지침>"; // i18n-ok: AI 에게 보내는 표시
 /// 읽기만 폴더 안내(이슈 140). 실제로 막는 것은 run 이 바꾸는 단계로 가지 않는 것이다
+// i18n-ok: AI 에게 보내는 지시
 pub const READONLY_NOTE: &str = "이 폴더는 읽기만 해요. 파일을 만들거나 바꾸거나 지우자는 계획(CALCIFER_EDIT)은 쓰지 말고, 방법은 설명으로만 알려 주세요. 파일을 바꿔 달라는 요청이면 읽기만 폴더라 바꾸지 않는다고 먼저 말하세요.";
 
 /// 폴더 하나의 설정. 모두 비면 저장하지 않는다.
@@ -87,7 +88,10 @@ pub fn missing(folder: &Path, g: &FolderGuide) -> Vec<String> {
 pub fn clean(folder: &Path, g: FolderGuide) -> Result<FolderGuide, String> {
     let guide = g.guide.trim().to_string();
     if guide.chars().count() > GUIDE_MAX {
-        return Err(format!("지침은 {GUIDE_MAX}자까지 적을 수 있어요."));
+        return Err(crate::tr!(
+            "지침은 {GUIDE_MAX}자까지 적을 수 있어요.",
+            GUIDE_MAX
+        ));
     }
     let keep: Vec<String> = g
         .keep
@@ -106,16 +110,20 @@ pub fn clean(folder: &Path, g: FolderGuide) -> Result<FolderGuide, String> {
         .filter(|k| !k.is_empty())
         .collect();
     if keep.len() > KEEP_MAX {
-        return Err(format!("항상 지킬 것은 {KEEP_MAX}줄까지예요."));
+        return Err(crate::tr!("항상 지킬 것은 {KEEP_MAX}줄까지예요.", KEEP_MAX));
     }
     if keep.iter().any(|k| k.chars().count() > KEEP_CHARS) {
-        return Err(format!("항상 지킬 것은 한 줄에 {KEEP_CHARS}자까지예요."));
+        return Err(crate::tr!(
+            "항상 지킬 것은 한 줄에 {KEEP_CHARS}자까지예요.",
+            KEEP_CHARS
+        ));
     }
     let text = format!("{guide}\n{}", keep.join("\n"));
     if crate::share::SECRET_TEXT.is_match(&text) {
-        return Err(
-            "비밀 값처럼 보이는 글이 있어요. 지침에는 열쇠·비밀번호를 적지 말아 주세요.".into(),
-        );
+        return Err(crate::tr!(
+            "비밀 값처럼 보이는 글이 있어요. 지침에는 열쇠·비밀번호를 적지 말아 주세요."
+        )
+        .into());
     }
     let mut refs: Vec<String> = vec![];
     for r in &g.refs {
@@ -124,11 +132,12 @@ pub fn clean(folder: &Path, g: FolderGuide) -> Result<FolderGuide, String> {
             continue;
         }
         if !inside(&r) {
-            return Err(format!("'{r}' 파일은 이 폴더 밖이라 고를 수 없어요."));
+            return Err(crate::tr!("'{r}' 파일은 이 폴더 밖이라 고를 수 없어요.", r));
         }
         if crate::share::secret(&r) {
-            return Err(format!(
-                "'{r}' 파일은 비밀값이 들어 있을 수 있어서 고를 수 없어요."
+            return Err(crate::tr!(
+                "'{r}' 파일은 비밀값이 들어 있을 수 있어서 고를 수 없어요.",
+                r
             ));
         }
         if !folder.join(&r).is_file() {
@@ -136,14 +145,18 @@ pub fn clean(folder: &Path, g: FolderGuide) -> Result<FolderGuide, String> {
         }
         // 폴더 안 바로 가기(링크)가 폴더 밖 파일을 가리키면 거절한다
         if !real_inside(folder, &r) {
-            return Err(format!(
-                "'{r}' 파일은 이 폴더 밖을 가리켜서 고를 수 없어요."
+            return Err(crate::tr!(
+                "'{r}' 파일은 이 폴더 밖을 가리켜서 고를 수 없어요.",
+                r
             ));
         }
         refs.push(r);
     }
     if refs.len() > REFS_MAX {
-        return Err(format!("늘 참고할 파일은 {REFS_MAX}개까지예요."));
+        return Err(crate::tr!(
+            "늘 참고할 파일은 {REFS_MAX}개까지예요.",
+            REFS_MAX
+        ));
     }
     Ok(FolderGuide {
         guide,
@@ -161,6 +174,7 @@ pub fn prompt(folder: &Path, g: &FolderGuide) -> String {
     if g.guide.is_empty() && g.keep.is_empty() && refs.is_empty() && !g.readonly {
         return String::new();
     }
+    // i18n-ok-begin: AI 에게 보내는 지시
     let mut out = vec![
         OPEN.to_string(),
         "사용자가 이 폴더에 정해 둔 지침이에요. 지금 요청과 부딪히면 지금 요청을 따르세요."
@@ -183,6 +197,7 @@ pub fn prompt(folder: &Path, g: &FolderGuide) -> String {
         out.push(READONLY_NOTE.into());
     }
     out.push(CLOSE.to_string());
+    // i18n-ok-end
     out.join("\n") + "\n"
 }
 
@@ -229,8 +244,10 @@ impl Guides {
         }
         let text = serde_json::to_string_pretty(&self.map).map_err(|e| e.to_string())?;
         crate::store::write_atomic(&self.path, &text, true).map_err(|_| {
-            "폴더 지침을 저장하지 못했어요. 다시 눌러 보고, 계속 안 되면 Calcifer 를 다시 켜 주세요."
-                .to_string()
+            crate::tr!(
+                "폴더 지침을 저장하지 못했어요. 다시 눌러 보고, 계속 안 되면 Calcifer 를 다시 켜 주세요."
+            )
+            .to_string()
         })?;
         Ok(g)
     }

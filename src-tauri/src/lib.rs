@@ -153,10 +153,14 @@ pub fn run() {
             #[cfg(all(target_os = "macos", debug_assertions))]
             dev_dock_icon();
             // 예전 기록 폴더(Moru·MoruStudio) 옮기기는 켤 때 한 번만 한다(#179).
-            let base = calcifer_core::paths::default_base().ok_or("홈 폴더를 찾지 못했어요")?;
+            let base = calcifer_core::paths::default_base().ok_or(calcifer_core::tr!("홈 폴더를 찾지 못했어요"))?;
             calcifer_core::paths::migrate(&base);
             let data = calcifer_core::paths::current(&base);
             std::fs::create_dir_all(&data)?;
+            // 엔진 글 언어도 화면 설정을 따른다(이슈 246). 잠금 안내·기억 열기 안내보다 먼저 정한다.
+            // Prefs::open 안이 아니라 여기서 정해 시험끼리 전역 값을 다투지 않게
+            let lang = calcifer_core::store::Prefs::open(data.join("ui.json")).data.get("lang").and_then(|v| v.as_str()).unwrap_or("ko").to_string();
+            calcifer_core::i18n::set(&lang);
             // 1.x 와 같은 잠금 파일. 1.x(또는 다른 Calcifer)가 기록을 쓰고 있으면 알리고 끝낸다
             match calcifer_core::store::Lock::acquire(&data.join("sessions.json")) {
                 Ok(lock) => {
@@ -165,8 +169,8 @@ pub fn run() {
                 Err(calcifer_core::store::LockError::Held(_)) => {
                     use tauri_plugin_dialog::DialogExt;
                     app.dialog()
-                        .message("다른 Calcifer(또는 예전 Moru)가 대화 기록을 쓰고 있어요. 그 앱을 닫은 뒤 다시 켜 주세요.")
-                        .title("Calcifer 를 켤 수 없어요")
+                        .message(calcifer_core::tr!("다른 Calcifer(또는 예전 Moru)가 대화 기록을 쓰고 있어요. 그 앱을 닫은 뒤 다시 켜 주세요."))
+                        .title(calcifer_core::tr!("Calcifer 를 켤 수 없어요"))
                         .blocking_show();
                     std::process::exit(0);
                 }
@@ -181,9 +185,6 @@ pub fn run() {
                 tauri::async_runtime::handle().inner().clone(),
             );
             calcifer.take_notes = extras::take_notes;
-            // 엔진 글 언어도 화면 설정을 따른다(이슈 246). Prefs::open 이 아니라 여기서 정해 시험끼리 전역 값을 다투지 않게
-            let lang = calcifer.prefs.lock().unwrap().data.get("lang").and_then(|v| v.as_str()).unwrap_or("ko").to_string();
-            calcifer_core::i18n::set(&lang);
             let core = Arc::new(calcifer);
             core.prune();
             app.manage(core);
@@ -395,7 +396,7 @@ pub fn run() {
             phone::phone_shot,
         ])
         .build(tauri::generate_context!())
-        .expect("Calcifer 창을 띄우지 못했어요")
+        .expect("Calcifer 창을 띄우지 못했어요")  // i18n-ok: 패닉 글
         .run(|app, event| match event {
             // 창을 숨긴 채 Dock 아이콘을 누르면 다시 연다
             #[cfg(target_os = "macos")]

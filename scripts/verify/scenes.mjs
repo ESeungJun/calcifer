@@ -201,6 +201,12 @@ function choiceThread() {
   return thread(view("answer", "답변", "어떤 말투가 좋을까요?", { html: "<p>어떤 말투가 좋을까요? 손님이 처음 읽는 글이라 첫 문장이 중요해요.</p>",
     choices: ["따뜻하고 다정한 말투", "짧고 단정한 말투", "유쾌하고 가벼운 말투"] }));
 }
+// 컴퓨터 앱 대신 조작 중(이슈 256)
+function desktopThread() {
+  const t = thread(view("answer", "답변", "메모 앱에 장보기 목록을 적을게요.", { html: "<p>메모 앱에 장보기 목록을 적을게요.</p>" }));
+  t[ids[0]].live = runningLive([{ kind: "연결", detail: "desktop desktop_look", done: true }, { kind: "연결", detail: "desktop desktop_press" }]);
+  return t;
+}
 function browsingThread() {
   const t = thread(view("answer", "답변", "예약 페이지를 열어 볼게요.", { html: "<p>예약 페이지를 열어 볼게요.</p>" }));
   t[ids[0]].live = runningLive([{ kind: "연결", detail: "browser browser_navigate", done: true }, { kind: "연결", detail: "browser browser_snapshot" }]);
@@ -379,6 +385,21 @@ export const scenes = [
     prefs: { theme, tabs: [ids[0]] },
     list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 1, steps: 3, started: now0() - 75 } } : r)),
     conversations: browsingThread(),
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "앱-조작-띠" : "앱-조작-띠-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 1, steps: 3, started: now0() - 75 } } : r)),
+    conversations: desktopThread(),
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "설정-앱조작" : "설정-앱조작-다크",
+    prefs: { theme, tabs: ["settings"], browse_sites: ["https://booking.example.com"], desktop_apps: ["메모", "캘린더"] },
+    mocks: { desktop_supported: true },
+    act: async (page) => {
+      await page.evaluate(() => (document.querySelector("#desktop") ?? document.querySelector("#browse"))?.scrollIntoView({ block: "start" }));
+      await page.waitForTimeout(300);
+    },
   })),
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "폰-화면" : "폰-화면-다크",

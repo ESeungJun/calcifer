@@ -2025,6 +2025,66 @@ test("AI 가 브라우저를 조작하는 동안 대화 위에 띠가 보이고 
   ui.tabs = [];
 });
 
+test("설정 › 일반에서 허락한 앱을 엔진 확인을 거쳐 저장하고 거둘 수 있다(이슈 256)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "desktop_supported") return true;
+    if (cmd === "desktop_check") {
+      if (args.name.trim() === "Terminal") throw "'Terminal' 은 명령 실행·다른 앱 조작처럼 허락 범위를 넘을 수 있는 앱이라 허락할 수 없어요.";
+      return args.name.trim();
+    }
+    return cmd === "list" ? [] : undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start"));
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  const box = (await screen.findByLabelText("허락할 앱")) as HTMLInputElement;
+  // 허락할 수 없는 앱은 저장하지 않는다
+  await fireEvent.input(box, { target: { value: "Terminal" } });
+  await fireEvent.click(screen.getByRole("button", { name: "앱 허락하기" }));
+  await waitFor(() => expect(calls.some((c) => c.cmd === "desktop_check")).toBe(true));
+  expect(calls.some((c) => c.cmd === "set_pref" && c.args.key === "desktop_apps")).toBe(false);
+  await fireEvent.input(box, { target: { value: " 메모 " } });
+  await fireEvent.click(screen.getByRole("button", { name: "앱 허락하기" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.cmd === "set_pref" && c.args.key === "desktop_apps")?.args).toEqual({ key: "desktop_apps", value: ["메모"] }),
+  );
+  await fireEvent.click(await screen.findByRole("button", { name: "메모 허락 거두기" }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "set_pref" && c.args.key === "desktop_apps").at(-1)?.args.value).toEqual([]));
+  ui.prefs.desktop_apps = undefined;
+});
+
+test("맥이 아니면 허락한 앱 칸 대신 '맥에서만' 안내가 보인다(이슈 256)", async () => {
+  mockIPC((cmd) => (cmd === "desktop_supported" ? false : cmd === "list" ? [] : undefined));
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start"));
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  expect(await screen.findByText("지금은 맥에서만 쓸 수 있어요.")).toBeTruthy();
+  expect(screen.queryByLabelText("허락할 앱")).toBeNull();
+});
+
+test("AI 가 컴퓨터 앱을 조작하는 동안 대화 위에 띠가 보이고 누르면 멈춘다(이슈 256)", async () => {
+  const calls: string[] = [];
+  const live = {
+    status: "running", stage: "구현", step: 1, steps: 2, note: "", plan: [], started: Math.floor(Date.now() / 1000),
+    activities: [{ kind: "연결", detail: "desktop desktop_press" }],
+  };
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "메모 정리", status: "running", meta: "", updated: 0, live }];
+    if (cmd === "conversation") return { ...chat("a", "메모 정리", [{ ...view("mine", "메모 정리해 줘"), index: 0 }]), live };
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "메모 정리" }));
+  expect(await screen.findByText(/AI 가 허락한 앱을 조작하는 중이에요/)).toBeTruthy();
+  expect(screen.queryByText("AI 가 허락한 앱의 창을 살펴보는 중이에요.")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "멈추기" }));
+  await waitFor(() => expect(calls).toContain("stop"));
+  ui.tabs = [];
+});
+
 test("폰 화면 칸: 기기가 없으면 켜는 법을, 있으면 그 화면을 보여 주고 멈출 수 있다(이슈 152)", async () => {
   let devices: unknown[] = [];
   const shots: string[] = [];

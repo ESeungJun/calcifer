@@ -98,6 +98,67 @@ pub const EFFORTS: [(&str, Option<&str>); 4] = [
 ];
 // i18n-ok-end
 
+/// 컴퓨터 앱 대신 조작(이슈 256): 맥의 고정 프로그램 `/usr/bin/osascript` 로 JXA 스크립트 하나를 돌린다.
+/// 스크립트는 `desktop.rs` 에 고정된 것만 넘기고, 앱 이름·글자 같은 값은 `args` 로만 넘겨 스크립트에 끼워 넣지 않는다(S2).
+/// `limit` 안에 끝나지 않으면 끝내고 `None`(큰 창·대화 상자를 여는 누르기에서 서버가 몇 분씩 멈추지 않게)
+#[cfg(target_os = "macos")]
+pub fn run_jxa(
+    script: &str,
+    args: &[&str],
+    limit: Duration,
+) -> std::io::Result<Option<std::process::Output>> {
+    use std::io::Read;
+    let mut child = std::process::Command::new("/usr/bin/osascript")
+        .arg("-l")
+        .arg("JavaScript")
+        .arg("-e")
+        .arg(script)
+        .arg("--")
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // 출력이 파이프 크기를 넘어도 막히지 않게 따로 읽는다
+    let drain = |r: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(mut r) = r {
+                let _ = r.read_to_end(&mut buf);
+            }
+            buf
+        })
+    };
+    let out = drain(
+        child
+            .stdout
+            .take()
+            .map(|r| Box::new(r) as Box<dyn Read + Send>),
+    );
+    let err = drain(
+        child
+            .stderr
+            .take()
+            .map(|r| Box::new(r) as Box<dyn Read + Send>),
+    );
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(std::process::Output {
+                status,
+                stdout: out.join().unwrap_or_default(),
+                stderr: err.join().unwrap_or_default(),
+            }));
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 pub fn effort_value(name: &str) -> Option<&'static str> {
     EFFORTS
         .iter()

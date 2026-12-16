@@ -303,4 +303,6 @@ export default {
   "{service} 의 '{name}' 계정에 먼저 로그인해 주세요.": "Sign in to the '{name}' account of {service} first.",
   "AI 서비스·모델·생각할 시간·말투 고르기": "Choose the AI service, model, thinking time and tone",
   "요청 설정": "Request settings",
+  "AI 가 허락한 앱을 조작하는 중이에요. 그동안 마우스·키보드를 쓰시면 엉뚱한 곳이 눌릴 수 있어요.": "AI is controlling an allowed app. Using the mouse or keyboard meanwhile may click the wrong place.",
+  "AI 가 허락한 앱의 창을 살펴보는 중이에요.": "AI is looking at the window of an allowed app.",
 } satisfies Dict;

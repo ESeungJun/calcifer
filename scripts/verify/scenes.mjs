@@ -55,6 +55,11 @@ export const defaults = {
   folder_guide_preview:
     "<이 폴더 지침>\n사용자가 이 폴더에 정해 둔 지침이에요. 지금 요청과 부딪히면 지금 요청을 따르세요.\n동네 카페 홍보 자료를 만드는 폴더예요. 손님에게 보내는 글은 존댓말로 써 주세요.\n항상 지킬 것:\n- 가격은 원 단위로\n- 이모지는 쓰지 않기\n늘 참고할 파일(일과 관련 있으면 먼저 읽으세요): 자료/가격표.md\n</이 폴더 지침>",
   share_list: { files: [], cut: false, partial: false },
+  folders_get: [],
+  policy_get: null,
+  lan_get: null,
+  approve_get: null,
+  route_list: {},
   links_get: [],
   ext_list: { items: [], unread: [] },
 };
@@ -158,7 +163,110 @@ const kindTree = (() => {
   ];
 })();
 
+
+// 2.0 뒤 기능 묶음 QA(2026-12-16): 대기열·확인 상자·와이파이·휴대폰 확인·웹 조작·폰 화면·함께 쓰는 폴더
+const now0 = () => Math.floor(Date.now() / 1000);
+const runningLive = (activities = []) => ({ status: "running", stage: "구현", step: 1, steps: 3, activities, note: "", plan: ["구현", "보안 검토"], started: now0() - 75 });
+function queueThread() {
+  const t = thread(view("answer", "답변", "소개 글을 다듬는 중이에요.", { html: "<p>소개 글을 다듬는 중이에요.</p>" }));
+  t[ids[0]].live = runningLive();
+  t[ids[0]].queued = { items: [
+    { text: "가격표도 넣어 줘. 아메리카노는 4,500원, 라테는 5,000원으로 바꾸고 표 아래에 원산지도 적어 줘", files: 0 },
+    { text: "사진 정리해 줘", files: 2 },
+  ], held: false };
+  return t;
+}
+function choiceThread() {
+  return thread(view("answer", "답변", "어떤 말투가 좋을까요?", { html: "<p>어떤 말투가 좋을까요? 손님이 처음 읽는 글이라 첫 문장이 중요해요.</p>",
+    choices: ["따뜻하고 다정한 말투", "짧고 단정한 말투", "유쾌하고 가벼운 말투"] }));
+}
+function browsingThread() {
+  const t = thread(view("answer", "답변", "예약 페이지를 열어 볼게요.", { html: "<p>예약 페이지를 열어 볼게요.</p>" }));
+  t[ids[0]].live = runningLive([{ kind: "연결", detail: "browser browser_navigate", done: true }, { kind: "연결", detail: "browser browser_snapshot" }]);
+  return t;
+}
+const lanMocks = {
+  lan_preview: { shown: 6, sample: ["index.html", "style.css", "메뉴.md", "사진/가게 앞.png", "사진/라테.png", "가격표.csv"], secret: [".env", "결제 키 메모.txt"], app: true },
+  lan_get: null,
+  lan_start: { url: "http://192.168.0.12:52344/s/6f1c2a9d4b7e4c1fa0d3e8b5c2a1f907/" },
+};
+const openLan = async (page) => {
+  await page.getByRole("button", { name: /메뉴$/ }).first().click();
+  await page.getByRole("menuitem", { name: "같은 와이파이로 보여 주기" }).click();
+  await page.waitForTimeout(400);
+};
+const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8+P9/PQAJYwN1Yd8gRQAAAABJRU5ErkJggg==";
+
 export const scenes = [
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "대기열-고치기" : "대기열-고치기-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 1, steps: 3, started: now0() - 75 } } : r)),
+    conversations: queueThread(),
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "보기-번호" : "보기-번호-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    conversations: choiceThread(),
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "와이파이-보여주기" : "와이파이-보여주기-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    mocks: lanMocks,
+    act: openLan,
+  })),
+  {
+    name: "와이파이-켬",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: lanMocks,
+    act: async (page) => {
+      await openLan(page);
+      await page.getByRole("button", { name: "링크 켜기" }).click();
+      await page.waitForTimeout(400);
+    },
+  },
+  {
+    name: "와이파이-링크띠",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: lanMocks,
+    act: async (page) => {
+      await openLan(page);
+      await page.getByRole("button", { name: "링크 켜기" }).click();
+      await page.waitForTimeout(300);
+      await page.getByRole("dialog", { name: "같은 와이파이로 보여 주기" }).getByRole("button", { name: "닫기", exact: true }).click();
+      await page.waitForTimeout(300);
+    },
+  },
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "설정-휴대폰확인" : "설정-휴대폰확인-다크",
+    prefs: { theme, tabs: ["settings"], browse_sites: ["https://booking.example.com", "https://www.instagram.com"] },
+    mocks: { approve_get: { url: "http://192.168.0.12:52411/a/0c9e7d55a1b84f7b9a2e6d3c1f0b8a47/" } },
+    act: async (page) => {
+      await page.evaluate(() => document.querySelector("#browse")?.scrollIntoView({ block: "start" }));
+      await page.waitForTimeout(300);
+    },
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "브라우저-조작-띠" : "브라우저-조작-띠-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 1, steps: 3, started: now0() - 75 } } : r)),
+    conversations: browsingThread(),
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "폰-화면" : "폰-화면-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    mocks: { phone_list: [{ kind: "android", id: "emulator-5554", name: "Pixel 8 (에뮬레이터)" }, { kind: "ios", id: "A1B2C3D4-0000-1111-2222-333344445555", name: "iPhone 16 Pro" }], phone_shot: PIXEL },
+    act: async (page) => {
+      if (!(await page.locator("#rp-tab-phone").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
+      await page.locator("#rp-tab-phone").click();
+      await page.waitForTimeout(600);
+    },
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "함께쓰는폴더" : "함께쓰는폴더-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    mocks: { folders_get: [{ path: "/Users/me/Documents/가게 사진", name: "가게 사진" }, { path: "/Users/me/Documents/블로그 원고 2026", name: "블로그 원고 2026" }] },
+  })),
   // 올리기·받기와 검토 요청(이슈 154): 시도 갈래에 열린 요청 하나(검사 실패), 만들 수 있는 상태
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "검토요청-신호등" : "검토요청-신호등-다크",

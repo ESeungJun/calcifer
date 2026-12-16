@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { parseSplit } from "./split";
+import { parseRoute, parseSplit } from "./split";
 
 test("나눠 맡길 일 제목 아래 번호 목록만 읽는다", () => {
   const body = [
@@ -29,4 +29,15 @@ test("하나뿐이거나 제목이 없으면 계획으로 보지 않는다", () 
 test("네 개까지만 읽는다", () => {
   const body = "## 나눠 맡길 일\n" + [1, 2, 3, 4, 5].map((n) => `${n}. 일${n}: 할 일 ${n}`).join("\n");
   expect(parseSplit(body).map((p) => p.title)).toEqual(["일1", "일2", "일3", "일4"]);
+});
+
+test("폴더별로 맡길 일은 한 폴더여도 읽고, 나눠 맡길 일과 섞지 않는다(이슈 178)", () => {
+  const body = "다른 폴더 일이라 계획만 드려요.\n\n## 폴더별로 맡길 일\n1. 메뉴판: 가격을 10% 올려요\n2. 가게 홈: 새 가격을 반영해요";
+  expect(parseRoute(body)).toEqual([
+    { title: "메뉴판", task: "가격을 10% 올려요" },
+    { title: "가게 홈", task: "새 가격을 반영해요" },
+  ]);
+  expect(parseSplit(body)).toEqual([]);
+  expect(parseRoute("## 폴더별로 맡길 일\n1. 메뉴판: 이것만")).toEqual([{ title: "메뉴판", task: "이것만" }]);
+  expect(parseRoute("## 나눠 맡길 일\n1. 가: 나\n2. 다: 라")).toEqual([]);
 });

@@ -7,8 +7,10 @@
   import { ASK_SPLIT } from "./split";
 
   let {
-    id, busy, draft = "", attaching = [], space = false, onsend, onstop,
+    id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder,
   }: {
+    /** 다른 폴더도 함께 쓰기(이슈 178). 작업 공간 대화에서는 없다 */
+    onfolder?: () => void;
     /** space: 따로 된 작업 공간의 대화(이슈 144). 그 안에서는 다시 나누지 않는다 */
     id: string; busy: boolean; draft?: string; attaching?: string[]; space?: boolean;
     onsend: (text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean }) => Promise<boolean>;
@@ -352,6 +354,11 @@
             <button type="button" role="menuitem" onclick={() => { plus = false; text = text.trim() ? `${text.trimEnd()}\n\n${ASK_SPLIT}` : ASK_SPLIT; changed(); box?.focus(); }}>
               <b>나눠서 맡기기</b><span>큰 일을 AI 가 나누면, 나눈 일마다 다른 AI 에게 동시에 맡겨요</span>
             </button>
+            {#if onfolder}
+              <button type="button" role="menuitem" onclick={() => { plus = false; onfolder?.(); }}>
+                <b>다른 폴더도 함께 쓰기</b><span>폴더를 더 붙이면 AI 가 폴더마다 알맞은 일을 나눠 맡겨요</span>
+              </button>
+            {/if}
           {/if}
         </div>
       {/if}

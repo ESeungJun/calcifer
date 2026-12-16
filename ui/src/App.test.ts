@@ -1868,3 +1868,52 @@ test("관리자 정책: 안내를 보여 주고, 잠긴 웹 검색 스위치와 
   ui.policy = null;
   ui.settingsPage = "general";
 });
+test("폴더마다 맡기기 카드: 한 폴더부터 고를 수 있고, 맡긴 뒤 진행을 보여 준다(이슈 178)", async () => {
+  let routes: Record<string, { folder: string; chat: string }[]> = {};
+  mockIPC((cmd) => {
+    if (cmd === "route_list") return routes;
+    return undefined;
+  });
+  const sent: string[][] = [];
+  render(SplitCard, {
+    id: "a",
+    index: 2,
+    route: true,
+    parts: [{ title: "메뉴판", task: "가격을 올려요" }, { title: "가게 홈", task: "새 가격 반영" }],
+    onsplit: async (_: number, ps: { title: string }[]) => {
+      sent.push(ps.map((p) => p.title));
+      routes = { "2": [{ folder: "메뉴판", chat: "r1" }] };
+      return true;
+    },
+  });
+  expect(screen.getByRole("group", { name: "폴더별 계획" })).toBeTruthy();
+  await fireEvent.click(screen.getByRole("checkbox", { name: /가게 홈/ }));
+  await fireEvent.click(screen.getByRole("button", { name: "폴더 1곳에 맡기기" }));
+  expect(sent).toEqual([["메뉴판"]]);
+  ui.rows = [{ id: "r1", folder: "/x/메뉴판", folder_name: "메뉴판", title: "t", status: "waiting", meta: "", updated: 0, live: null }];
+  expect(await screen.findByText("폴더마다 맡긴 일")).toBeTruthy();
+  expect(screen.getByText("(확인해 주세요)")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "원래 폴더에 넣기" })).toBeNull();
+});
+
+test("함께 쓰는 폴더: 대화 위에 붙인 폴더를 보여 주고, 떼면 목록에서 빠진다(이슈 178)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [{ id: "a", folder: "/x/가게 홈", folder_name: "가게 홈", title: "가격 정리", status: "idle" }];
+    if (cmd === "conversation") return chat("a", "가격 정리", []);
+    if (cmd === "folders_get") return [{ path: "/x/메뉴판", name: "메뉴판" }];
+    if (cmd === "folders_remove") return [];
+    if (cmd === "readiness") return "ready";
+    if (cmd === "models") return [{ label: "기본 모델", value: null }];
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "가격 정리" }));
+  const group = await screen.findByRole("group", { name: "함께 쓰는 폴더" });
+  expect(within(group).getByText("메뉴판")).toBeTruthy();
+  await fireEvent.click(within(group).getByRole("button", { name: "메뉴판 폴더 떼기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "folders_remove")?.args).toEqual({ id: "a", path: "/x/메뉴판" }));
+  await waitFor(() => expect(screen.queryByRole("group", { name: "함께 쓰는 폴더" })).toBeNull());
+  ui.tabs = [];
+});

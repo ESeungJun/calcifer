@@ -1,6 +1,6 @@
 <script lang="ts">
   // 대화 한 개: 말풍선 목록, 입력창, 오른쪽 패널. 공유·내보내기는 왼쪽 목록 ⋯ 메뉴, 답 복사는 말풍선마다(2026-12-14 사용자: 위쪽 버튼 줄은 필요 없음).
-  import { api, errText, type Conversation, type ServiceId } from "../app";
+  import { api, errText, type Conversation, type Linked, type ServiceId } from "../app";
   import { speaker } from "./speak.svelte";
   import AiTurn from "./AiTurn.svelte";
   import Composer from "./Composer.svelte";
@@ -130,6 +130,49 @@
       const ids = await api.workspaceSplit({ id, at, parts, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort });
       await ui.refresh();
       ui.say(`${ids.length}개로 나눠 맡겼어요. 줄마다 진행을 계획 카드에서 볼 수 있어요.`);
+      return true;
+    } catch (e) {
+      ui.say(errText(e), true);
+      return false;
+    }
+  }
+
+  // 대화 하나에서 여러 폴더(이슈 178): 붙인 폴더와 폴더마다 맡기기
+  let linked = $state<Linked[]>([]);
+  let linkedFor = "";
+  $effect(() => {
+    if (id === linkedFor) return;
+    linkedFor = id;
+    linked = [];
+    api.foldersGet(id).then((l) => { if (linkedFor === id) linked = l ?? []; }).catch(() => {});
+  });
+
+  async function addFolder() {
+    const f = await api.pickFolder().catch(() => null);
+    if (!f) return;
+    try {
+      linked = await api.foldersAdd(id, f);
+      ui.say("폴더를 함께 쓰게 했어요. 다른 폴더의 일을 말하면 AI 가 폴더마다 나눠 맡길 계획을 보여 줘요.");
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
+
+  async function removeFolder(l: Linked) {
+    try {
+      linked = await api.foldersRemove(id, l.path);
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
+
+  async function route(at: number, parts: { title: string; task: string }[]) {
+    const meta = composer?.current();
+    if (!meta) return false;
+    try {
+      const ids = await api.routeSend({ id, at, parts: parts.map((p) => ({ folder: p.title, task: p.task })), service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort });
+      await ui.refresh();
+      ui.say(`폴더 ${ids.length}곳에 맡겼어요. 진행은 계획 카드에서 볼 수 있어요.`);
       return true;
     } catch (e) {
       ui.say(errText(e), true);
@@ -308,6 +351,16 @@
           <button class="link" type="button" onclick={() => (ui.merging = { id })}>원래 폴더에 넣기</button>
         </div>
       {/if}
+      {#if linked.length}
+        <!-- 함께 쓰는 폴더(이슈 178): 지금 어느 폴더들이 연결돼 있는지 늘 보이게 -->
+        <div class="linked" role="group" aria-label="함께 쓰는 폴더">
+          <span class="lab">함께 쓰는 폴더</span>
+          {#each linked as l (l.path)}
+            <span class="chip" title={l.path}>{l.name}<button type="button" aria-label="{l.name} 폴더 떼기" title="떼기(폴더 안 파일은 그대로)" onclick={() => removeFolder(l)}>×</button></span>
+          {/each}
+          <button class="link" type="button" onclick={addFolder}>＋ 폴더 더하기</button>
+        </div>
+      {/if}
       {#if conv.secret}
         <!-- 기록을 남기지 않는 대화(이슈 136): 무엇이 다른지 늘 보이게 -->
         <div class="secret" role="note">기록을 남기지 않는 대화예요. 기억에도 쓰지 않고, 탭을 닫거나 앱을 끄면 사라져요.</div>
@@ -400,6 +453,7 @@
             onpick={busy || choosing ? undefined : choose}
             onfork={busy ? undefined : (upto: number, secret: boolean) => ui.fork(id, upto, secret)}
             onsplit={busy || conv.workspace ? undefined : split}
+            onroute={busy || conv.workspace ? undefined : route}
             space={!!conv.workspace}
             service={serviceOf(t.mine?.meta, ui.prefs.service ?? "Claude Code")} />
         {/each}
@@ -422,7 +476,7 @@
       {/if}
       {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} />{/if}
       <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace}
-        onsend={send} onstop={() => api.stop(id)} />
+        onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace ? undefined : addFolder} />
     </div>
     {#if showFiles}
       <RightPanel {id} marks={conv.marks} {tick} overlay={width < 1100} onclose={() => ui.setPanel(width, false)} />
@@ -484,6 +538,11 @@
   .long span { flex: 1 1 16em; }
   .space { margin: 10px 16px 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .space span { flex: 1; min-width: 14em; }
+  .linked { margin: 10px 16px 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: var(--fs-small); word-break: keep-all; }
+  .linked .lab { color: var(--text-3); }
+  .linked .chip { display: inline-flex; gap: 4px; align-items: center; padding: 2px 4px 2px 9px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); overflow-wrap: anywhere; }
+  .linked .chip button { background: none; border: 0; padding: 0 4px; color: var(--text-3); cursor: pointer; font-size: var(--fs-small); }
+  .linked .link { background: none; border: 0; padding: 0; color: var(--accent-text); font-size: var(--fs-small); cursor: pointer; }
   .secret { margin: 10px 16px 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
   .mine.flash .b { outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color .3s; }
   .examples { display: flex; flex-direction: column; gap: 6px; width: min(520px, 100%); margin: 8px auto 0; }

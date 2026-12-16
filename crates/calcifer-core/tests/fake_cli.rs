@@ -48,6 +48,8 @@ if [ "$write" = yes ]; then
   # 지우기 시험: AI 가 지시를 어기고 계획에 없던 파일을 지운다(계획의 파일은 Calcifer 가 지운다)
   case "$prompt" in *정리해*) rm -f "남길.txt" ;; esac
   text="바꿨어요"
+  # 그림 안내 시험(이슈 249): 쓰는 단계가 받은 지시를 남긴다
+  case "$prompt" in *그림시험*) printf '%s' "$prompt" > "받은지시.txt" ;; esac
   # 명령 시험(이슈 150): 받은 인자를 남기고, 허락 밖 명령 하나가 막혔다고 알린다
   case "$prompt" in *명령시험*)
     printf '%s\n' "$@" > "인자.txt"
@@ -66,6 +68,8 @@ else
     # 정리해: 옛 이름(Moru) 표식도 끝까지 읽히는지 본다(#183)
     *정리해*) text='MORU_EDIT\n옛 파일을 지울게요\nMORU_DELETE\n- 옛.txt' ;;
     *명령시험*) text='CALCIFER_EDIT\n페이지를 만들어요\nCALCIFER_RUN\n- `npm test` — 잘 되는지 확인해요' ;;
+    # 첫 읽기 단계(계획)의 지시만 남긴다. 뒤의 보안 검토도 읽기 단계라 덮어쓰지 않게
+    *그림시험*) [ -f "계획지시.txt" ] || printf '%s' "$prompt" > "계획지시.txt"; text='CALCIFER_EDIT\n포스터를 images/ 에 그려요' ;;
     *고쳐*) text='CALCIFER_EDIT\n바뀜.txt 를 새로 만들어요' ;;
     # 대기열 시험(이슈 208): 폴더마다 처음 한 번만 답 없이 실패한다(뒤 요청의 앞 기록에도 이 글이 남아서)
     *실패해*)
@@ -256,6 +260,40 @@ async fn approval_accepted_writes_files() {
         folder.join("바뀜.txt").exists(),
         "승인하면 쓰기 단계가 돌아요"
     );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 그림 안내(이슈 249): 계획과 쓰는 단계 모두 고른 AI 에 맞는 그림 안내를 받는다(가짜는 Claude Code)
+#[tokio::test(flavor = "multi_thread")]
+async fn image_guide_reaches_plan_and_write_stages() {
+    let (calcifer, root, dirs) = setup("image", &["포스터"]);
+    let folder = &dirs[0];
+    let id = calcifer.create(folder).unwrap();
+    calcifer
+        .submit(ask(&id, "그림시험 가게 포스터를 그려 줘"), None, None)
+        .unwrap();
+    assert!(
+        until(Duration::from_secs(20), || calcifer
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await
+    );
+    assert!(calcifer.confirm(&id, true, false, false));
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+    // 계획(승인 전)은 만들 그림을 적게만 하고 그리지 않는다. 쓰는 단계에서 SVG 로 그리게 한다
+    let plan = std::fs::read_to_string(folder.join("계획지시.txt")).unwrap_or_default();
+    assert!(plan.contains("[그림]") && plan.contains("images/") && plan.contains("그리지 마세요"));
+    let write = std::fs::read_to_string(folder.join("받은지시.txt")).unwrap_or_default();
+    assert!(
+        write.contains("[그림]") && write.contains("SVG") && write.contains("images/"),
+        "쓰는 단계에 그림 안내가 없어요"
+    );
+    for got in [&plan, &write] {
+        assert!(
+            !got.contains("image_gen"),
+            "Claude Code 에 Codex 도구를 말하지 않아요"
+        );
+    }
     std::fs::remove_dir_all(&root).ok();
 }
 

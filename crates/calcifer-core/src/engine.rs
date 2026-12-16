@@ -202,10 +202,15 @@ pub const CLAUDE_MODELS: &[(&str, &str)] = &[
 ];
 
 /// Codex 가 내려받아 둔 모델 목록(~/.codex/models_cache.json). 없으면 빈 목록.
-pub fn codex_models(home: &Path) -> Vec<String> {
-    let base = std::env::var_os("CODEX_HOME")
+/// Codex 설정 폴더(`CODEX_HOME`, 없으면 ~/.codex).
+pub fn codex_home(home: &Path) -> PathBuf {
+    std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".codex"));
+        .unwrap_or_else(|| home.join(".codex"))
+}
+
+pub fn codex_models(home: &Path) -> Vec<String> {
+    let base = codex_home(home);
     let Ok(text) = std::fs::read_to_string(base.join("models_cache.json")) else {
         return vec![];
     };
@@ -1022,6 +1027,25 @@ pub fn web_on(req: &StageRequest) -> bool {
 
 /// 변경 계획에 지울 파일을 따로 적게 하는 안내(이슈 140). 화면이 이 목록만 따로 확인받고, 허락한 것은 끝난 뒤 Calcifer 가 지운다
 pub const DELETE_GUIDE: &str = "CALCIFER_EDIT 계획에 파일을 지우거나 옮기거나 이름을 바꾸는 일이 있으면, 계획 맨 끝에 CALCIFER_DELETE 한 줄과 그 아래 지울(옮기기 전) 파일 경로를 '- 경로' 로 한 줄에 하나씩 적으세요. 경로는 이 폴더 기준으로 쓰고, 지울 파일이 없으면 이 표식을 쓰지 마세요. 옮기기·이름 바꾸기는 새 파일을 만들고 옛 파일을 이 목록에 적으면 돼요. 사용자가 허락하면 바꾸기가 끝난 뒤 Calcifer 가 지워요.";
+/// 그림 만들기 안내(이슈 249): 별도 이미지 서비스·열쇠 없이 사용자가 로그인한 AI 의 능력으로 그린다.
+/// 계획 단계(`plan`)는 만들 그림 파일을 계획에 적게만 하고, 그리기는 승인 뒤 쓰는 단계에서 한다.
+/// Codex 는 ChatGPT 로그인으로 쓰는 내장 `image_gen` 으로 그리고, 결과(`$CODEX_HOME/generated_images/<대화 ID>/`)는
+/// 단계가 끝난 뒤 Calcifer 가 이 폴더 `images/` 로 옮긴다([`crate::images::take_codex`]). AI 에게 폴더 밖 복사 명령을
+/// 허락하지 않으려는 것이다(보안 리뷰). Claude Code 는 비트맵을 만들지 못해 SVG 로 그린다.
+pub fn image_guide(service: ServiceId, plan: bool) -> &'static str {
+    match (service, plan) {
+        (_, true) => {
+            "[그림] 그림 파일(포스터·썸네일·일러스트 등)을 만들어야 하면 계획의 새 파일 목록에 images/ 아래 파일로 적으세요. 그리는 것은 승인 뒤 만드는 단계에서 해요. 지금은 그리지 마세요."
+        }
+        (ServiceId::Codex, false) => {
+            "[그림] 사진·일러스트·포스터처럼 그림 파일이 필요하면 내장 image_gen 도구로 만드세요(따로 열쇠가 필요 없어요). 만든 그림은 직접 복사하지 마세요. 이 단계가 끝나면 Calcifer 가 이번에 만든 그림을 이 폴더 images/ 로 옮겨요. 아이콘·도식처럼 단순한 그림은 SVG 로 직접 그려 images/ 에 저장해도 돼요. 답에 무엇을 그렸는지 적으세요."
+        }
+        (ServiceId::Claude, false) => {
+            "[그림] 그림 파일이 필요하면 SVG 로 직접 그려 이 폴더의 images/ 아래에 내용을 알 수 있는 이름(.svg)으로 저장하세요(포스터·썸네일·아이콘·도식). 글자는 text 요소로 넣고 크기(viewBox)는 쓰임에 맞추세요(포스터 1080×1350, 썸네일 1280×720). 사진처럼 보이는 그림은 만들 수 없으니, 그런 그림이 꼭 필요하면 그렇다고 알리고 AI 를 Codex 로 바꾸면 만들 수 있다고 안내하세요. 같은 이름이 있으면 덮어쓰지 말고 이름 끝에 -2 를 붙이세요. 답에 만든 파일 이름을 적으세요."
+        }
+    }
+}
+
 /// 변경 계획에 돌릴 명령을 따로 적게 하는 안내(이슈 150). 화면이 쉬운 설명과 함께 따로 확인받고, 허락한 명령만 만들기 단계에서 열린다
 pub const RUN_GUIDE: &str = "만든 것이 잘 되는지 확인할 명령(시험·형식 확인 등)이 있으면, CALCIFER_EDIT 계획 맨 끝에 CALCIFER_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 받는 명령은 확인용 꼴뿐이에요: npm·pnpm·yarn·bun 의 test 와 run 스크립트, node --test 나 node 파일, python3 파일이나 python3 -m pytest·unittest·json.tool, pytest·mypy·flake8·tsc·ruff check, cargo test·check·build·clippy, go test·vet·build, git status·diff·log·show, ./스크립트, ls·cat·head·tail·wc·diff. 명령은 꼭 백틱으로 감싸고, 하나씩 따로 쓰고 &&·;·|·>·*·따옴표로 잇지 말고, 이 폴더 밖 경로(~ · / · ..)를 쓰지 마세요. 파일 지우기·옮기기는 명령 대신 CALCIFER_DELETE 목록에 적으세요. 의존성 설치는 npm·pnpm·yarn·bun 의 install·ci·add 로 받아요(전역 설치 -g 는 빼고, 인터넷이 열린 Claude Code 에서만 돼요). 서버 띄우기·코드를 바로 실행하는 옵션(-c·-e)은 받지 않아요. 웹앱(package.json 이 있는 폴더)을 만들거나 고쳤으면 의존성 설치와 빌드 명령(`npm install`·`npm run build` 등)도 적어 주세요. 사용자는 빌드한 화면(dist·build·out)을 미리보기로 봐요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있어요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
 /// 질문 단계에서 사용자가 고를 것을 물을 때 쓰는 보기 목록 안내(#120 P1-3). 화면이 단추로 보인다
@@ -1044,6 +1068,8 @@ pub struct StageResult {
     pub blocked: Vec<String>,
     /// CLI 가 함께 알려 준 요금제 한도(5시간·주간 사용 비율). 없으면 빈칸.
     pub limits: Vec<crate::usage::Window>,
+    /// Codex 대화 ID(`thread.started`). 그 대화가 만든 그림을 찾을 때 쓴다(이슈 249)
+    pub thread: Option<String>,
 }
 
 /// 프로젝트 설정에서 그대로 읽어도 되는 키(보기·말투만 바꾸는 것). 나머지는 모두 위험으로 본다.
@@ -1377,7 +1403,7 @@ pub fn claude_line(
                 usage,
                 denied,
                 blocked,
-                limits: vec![],
+                ..Default::default()
             }))
         }
         _ => None,
@@ -1421,6 +1447,14 @@ pub async fn probe_limits(
 }
 
 /// Codex --json 한 줄. 답 글은 `answer` 에 모은다.
+/// Codex `--json` 의 첫 줄 `thread.started` 에서 대화 ID 를 읽는다(그 대화가 만든 그림 폴더 이름과 같다, 이슈 249).
+pub fn codex_thread(line: &str) -> Option<String> {
+    let e: serde_json::Value = serde_json::from_str(line).ok()?;
+    (e["type"] == "thread.started")
+        .then(|| e["thread_id"].as_str().map(str::to_owned))
+        .flatten()
+}
+
 pub fn codex_line(
     line: &str,
     folder: &Path,
@@ -1564,7 +1598,11 @@ pub async fn run_stage(
         let mut answer = String::new();
         let mut usage = Usage::default();
         let mut limits = vec![];
+        let mut thread = None;
         while let Ok(Some(line)) = lines.next_line().await {
+            if service_id == ServiceId::Codex && thread.is_none() {
+                thread = codex_thread(&line);
+            }
             if line.contains("rate_limit") {
                 let found = crate::usage::windows_in(service_id, &line);
                 if !found.is_empty() {
@@ -1584,9 +1622,8 @@ pub async fn run_stage(
             result = Some(Ok(StageResult {
                 text: answer,
                 usage,
-                denied: vec![],
-                blocked: vec![],
-                limits: vec![],
+                thread,
+                ..Default::default()
             }));
         }
         if let Some(Ok(r)) = result.as_mut() {
@@ -2044,6 +2081,39 @@ mod tests {
         assert!(RUN_GUIDE.contains("npm run build"));
         assert!(RUN_GUIDE.contains("package.json"));
         assert!(RUN_GUIDE.contains("미리보기"));
+    }
+
+    /// 그림 안내(이슈 249): AI 마다 만들 수 있는 방법과 저장 자리. 계획 단계는 그리지 않는다
+    #[test]
+    fn image_guide_per_service() {
+        let codex = image_guide(ServiceId::Codex, false);
+        assert!(codex.contains("image_gen") && codex.contains("images/"));
+        // 폴더 밖 복사 명령을 AI 에게 허락하지 않는다(보안 리뷰). 옮기기는 Calcifer 가 한다
+        assert!(codex.contains("직접 복사하지 마세요") && !codex.contains("허락"));
+        let claude = image_guide(ServiceId::Claude, false);
+        assert!(claude.contains("SVG") && claude.contains("images/") && claude.contains("Codex"));
+        assert!(
+            !claude.contains("image_gen"),
+            "Claude Code 에는 없는 도구를 말하지 않아요"
+        );
+        for svc in [ServiceId::Codex, ServiceId::Claude] {
+            let plan = image_guide(svc, true);
+            assert!(plan.contains("images/") && plan.contains("그리지 마세요"));
+            assert!(!plan.contains("image_gen"));
+        }
+    }
+
+    #[test]
+    fn codex_thread_id_from_start_line() {
+        assert_eq!(
+            codex_thread(
+                r#"{"type":"thread.started","thread_id":"01a268c1-eef5-7432-abc4-54dad6d80b7d"}"#
+            )
+            .as_deref(),
+            Some("01a268c1-eef5-7432-abc4-54dad6d80b7d")
+        );
+        assert_eq!(codex_thread(r#"{"type":"turn.started"}"#), None);
+        assert_eq!(codex_thread("not json"), None);
     }
 
     #[test]

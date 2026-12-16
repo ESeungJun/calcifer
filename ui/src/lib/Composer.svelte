@@ -186,6 +186,16 @@
     send();
   }
 
+  // 말로 입력하기(이슈 134): 입력창에 커서를 두고 맥 받아쓰기를 켠다. 받아쓴 글은 OS 가 바로 넣는다
+  async function dictate() {
+    box?.focus();
+    try {
+      await api.dictate();
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
+
   async function attach() {
     try {
       const picked = await api.pickFiles();
@@ -259,6 +269,8 @@
     <select aria-label="생각할 시간" value={effort} onchange={(e) => ui.setPref("effort", e.currentTarget.value)}>
       {#each ui.efforts as f}<option value={f}>{f}</option>{/each}
     </select>
+    <button class="mic" type="button" title="말로 입력하기(맥 받아쓰기). 말한 글이 입력창에 들어가요." aria-label="말로 입력하기"
+      onmousedown={(e) => e.preventDefault()} onclick={dictate}><Icon name="mic" size={17} /></button>
     {#if busy}
       {#if text.trim()}
         <button class="send later" type="button" title="지금 일이 끝나면 보내기 (Enter)" aria-label="끝나면 보내기" onclick={send}><Icon name="send" size={18} /></button>
@@ -314,6 +326,12 @@
     color: var(--text-2); background: none; cursor: pointer;
   }
   .clip:hover { background: var(--surface-hover); }
+  .mic {
+    margin-left: auto; width: 30px; height: 30px; border-radius: 50%; border: 0; display: grid; place-items: center;
+    color: var(--text-2); background: none; cursor: pointer;
+  }
+  .mic:hover { background: var(--surface-hover); color: var(--text-1); }
+  .mic + .send { margin-left: 6px; }
   select {
     font: inherit; font-size: var(--fs-small); color: var(--text-2); padding: 5px 6px; border-radius: var(--r-md);
     border: 1px solid transparent; background: transparent; cursor: pointer; max-width: 160px;

@@ -1,6 +1,7 @@
 <script lang="ts">
   // 대화 한 개: 말풍선 목록, 입력창, 오른쪽 패널. 공유·내보내기는 왼쪽 목록 ⋯ 메뉴, 답 복사는 말풍선마다(2026-12-14 사용자: 위쪽 버튼 줄은 필요 없음).
   import { api, errText, type Conversation, type ServiceId } from "../app";
+  import { speaker } from "./speak.svelte";
   import AiTurn from "./AiTurn.svelte";
   import Composer from "./Composer.svelte";
   import RightPanel from "./RightPanel.svelte";
@@ -166,6 +167,9 @@
     quote = null;
     window.getSelection()?.removeAllRanges();
   }
+
+  // 다른 대화로 옮기면 읽던 답을 멈춘다(이슈 134)
+  $effect(() => () => speaker.stop());
 
   async function choose(text: string) {
     const meta = composer?.current();

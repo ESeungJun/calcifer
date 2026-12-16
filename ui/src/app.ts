@@ -234,6 +234,8 @@ export const api = {
   pickFolder: () => invoke<string | null>("pick_folder"),
   makeFolder: (name: string) => invoke<string>("make_folder", { name }),
   create: (folder: string, secret = false) => invoke<string>("create", { folder, secret }),
+  /** 말로 입력하기(이슈 134): 맥 받아쓰기를 켠다. 글은 OS 가 지금 입력창에 넣는다 */
+  dictate: () => invoke<void>("dictate"),
   rename: (id: string, title: string) => invoke<void>("rename", { id, title }),
   remove: (id: string) => invoke<void>("remove", { id }),
   saveDraft: (id: string, draft: string) => invoke<void>("save_draft", { id, draft }),

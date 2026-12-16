@@ -1220,3 +1220,41 @@ test("파일 보기의 '이 파일로 묻기'는 입력창에 '@경로'를 넣�
   expect(ui.filling).toEqual({ id: "a", text: "@메뉴.md " });
   ui.filling = null;
 });
+
+test("마이크 단추는 입력창에 커서를 두고 받아쓰기를 켜고, 못 켜면 켜는 곳을 알려 준다(이슈 134)", async () => {
+  let fail = false;
+  const calls: string[] = [];
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "readiness") return "ready";
+    if (cmd === "dictate" && fail) throw "받아쓰기를 켜지 못했어요. 시스템 설정 → 키보드 → 받아쓰기를 켠 뒤 다시 눌러 주세요.";
+    return undefined;
+  });
+  render(Composer, { id: "a", busy: false, onsend: async () => true, onstop: () => {} });
+  await fireEvent.click(screen.getByRole("button", { name: "말로 입력하기" }));
+  await waitFor(() => expect(calls).toContain("dictate"));
+  expect(document.activeElement).toBe(screen.getByLabelText("요청 입력"));
+  fail = true;
+  await fireEvent.click(screen.getByRole("button", { name: "말로 입력하기" }));
+  await waitFor(() => expect(ui.toast?.text).toMatch(/시스템 설정 → 키보드 → 받아쓰기/));
+  expect(ui.toast?.error).toBe(true);
+});
+
+test("'소리로 듣기'는 답의 글자만 한국어로 읽고, 다시 누르면 멈춘다(이슈 134)", async () => {
+  const spoken: { text: string; lang: string }[] = [];
+  let cancels = 0;
+  class Utter { text: string; lang = ""; onend: (() => void) | null = null; onerror: (() => void) | null = null; constructor(t: string) { this.text = t; } }
+  vi.stubGlobal("SpeechSynthesisUtterance", Utter);
+  vi.stubGlobal("speechSynthesis", { speak: (u: Utter) => spoken.push({ text: u.text, lang: u.lang }), cancel: () => cancels++ });
+  try {
+    const answer = { ...view("answer", "**라테** 4500원", "<p><strong>라테</strong> 4500원</p>"), index: 1 };
+    render(AiTurn, { id: "a", turn: { stages: [], shown: [answer] }, folderName: "카페", last: true } as any);
+    await fireEvent.click(screen.getByRole("button", { name: "소리로 듣기" }));
+    expect(spoken).toEqual([{ text: "라테 4500원", lang: "ko-KR" }]);
+    await fireEvent.click(screen.getByRole("button", { name: "듣기 멈추기" }));
+    expect(screen.getByRole("button", { name: "소리로 듣기" })).toBeTruthy();
+    expect(cancels).toBeGreaterThan(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

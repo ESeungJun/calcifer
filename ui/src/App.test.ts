@@ -2008,3 +2008,48 @@ test("폰 화면 칸: 기기가 없으면 켜는 법을, 있으면 그 화면을
   await fireEvent.click(screen.getByRole("button", { name: "멈추기" }));
   expect(screen.getByRole("button", { name: "다시 보기" })).toBeTruthy();
 });
+test("확인 상자: 계획 허락은 번호 선택지로 보이고 숫자·Esc 키로 고르며, '다르게 해 달라고 하기'는 입력창으로 보낸다(이슈 260)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    return cmd === "confirm" ? true : undefined;
+  });
+  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
+  const plan = { ...view("plan", "메뉴판을 고칠게요", "<p>메뉴판을 고칠게요</p>"), index: 1 };
+  let wrote = 0;
+  const props = { id: "a", turn: { stages: [], shown: [plan] }, live, last: true, folderName: "카페", onrevert: () => {}, onwrite: () => wrote++ };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(AiTurn, props as any);
+  const box = screen.getByRole("group", { name: "확인해 주세요" });
+  expect(within(box).getByText("이대로 바꿀까요?")).toBeTruthy();
+  expect(within(box).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["변경 시작", "그대로 두기", "다르게 해 달라고 하기"]);
+  expect(within(box).getByText(/숫자 키나 ↑↓·Enter 로 고를 수 있어요/)).toBeTruthy();
+  // 2 = 그대로 두기
+  await fireEvent.keyDown(document.body, { key: "2" });
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "confirm").map((c) => c.args.yes)).toEqual([false]));
+  // 선택지에서 Esc 도 그대로 두기
+  await fireEvent.keyDown(within(box).getByRole("button", { name: "변경 시작" }), { key: "Escape" });
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "confirm")).toHaveLength(2));
+  // 3 = 그대로 둔 뒤 입력창으로
+  await fireEvent.keyDown(document.body, { key: "3" });
+  await waitFor(() => expect(wrote).toBe(1));
+  // 입력칸에 글을 쓰는 중이면 숫자 키를 가로채지 않는다
+  const input = document.createElement("textarea");
+  document.body.appendChild(input);
+  await fireEvent.keyDown(input, { key: "1" });
+  expect(calls.filter((c) => c.cmd === "confirm").some((c) => c.args.yes)).toBe(false);
+  input.remove();
+});
+
+test("확인 상자: AI 가 낸 보기도 번호로 고르고, '직접 쓰기'는 입력창으로 보낸다(이슈 260)", async () => {
+  const picked: string[] = [];
+  let wrote = 0;
+  const answer = { ...view("answer", "어떤 말투가 좋을까요?", "<p>어떤 말투가 좋을까요?</p>"), index: 1, choices: ["따뜻한 말투", "짧은 말투"] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(AiTurn, { id: "a", turn: { stages: [], shown: [answer] }, live: null, last: true, folderName: "카페", onrevert: () => {}, onpick: (t: string) => picked.push(t), onwrite: () => wrote++ } as any);
+  const group = screen.getByRole("group", { name: "보기" });
+  await fireEvent.keyDown(document.body, { key: "2" });
+  expect(picked).toEqual(["짧은 말투"]);
+  await fireEvent.click(within(group).getByRole("button", { name: "직접 쓰기" }));
+  expect(wrote).toBe(1);
+});

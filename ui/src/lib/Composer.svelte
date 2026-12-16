@@ -199,6 +199,11 @@
     }
   }
 
+  /** 입력창에 커서를 둔다(확인 상자의 '직접 쓰기', 이슈 260) */
+  export function focus() {
+    box?.focus();
+  }
+
   /** 지금 고른 AI·모델·생각할 시간(다시 보내기에 씀). 설치·로그인이 안 됐으면 알리고 null */
   export function current(): { service: ServiceId; model: string | null; label: string; effort: string } | null {
     if (ready === "missing" || ready === "logged_out") {

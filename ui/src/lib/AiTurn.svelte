@@ -10,12 +10,13 @@
   import { ui } from "./store.svelte";
   import { upcoming } from "./time";
   import { seconds, summary, tokens, type AiTurn } from "./turns";
+  import DecideBox from "./DecideBox.svelte";
   import SplitCard from "./SplitCard.svelte";
   import { parseRoute, parseSplit, type Part } from "./split";
   import Buddy from "./Buddy.svelte";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onfork, onsplit, onroute, space = false, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onfork, onsplit, onroute, onwrite, space = false, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean; folderName: string;
     service?: "claude" | "codex";
@@ -36,6 +37,8 @@
     onlater?: (at: number) => void;
     /** 보기 단추를 누르면 그 말을 보낸다(일하는 중이면 없음, #120 P1-3) */
     onpick?: (text: string) => void;
+    /** 확인 상자의 '다르게 해 달라고 하기'·'직접 쓰기': 입력창으로 보낸다(이슈 260) */
+    onwrite?: () => void;
     /** 나눈 계획의 일을 따로 된 작업 공간에 맡긴다(이슈 145). 일하는 중이거나 작업 공간 안이면 없다 */
     onsplit?: (index: number, parts: Part[]) => Promise<boolean>;
     /** 폴더마다 맡기기(이슈 178). 일하는 중이면 없다 */
@@ -107,6 +110,13 @@
     if (noDelete) return "지우지 않고 시작";
     if (noRun) return "명령 없이 시작";
     return "변경 시작";
+  }
+  /** 시작 선택지 설명: 체크한 허락을 한 줄로(이슈 260) */
+  function allowNote(v: View): string {
+    const on: string[] = [];
+    if (v.deletes?.length && allowDelete) on.push(`파일 ${v.deletes.length}개 지우기`);
+    if (v.runs?.length && allowRun) on.push(`명령 ${v.runs.length}개 실행`);
+    return on.length ? `${on.join("와 ")}까지 허락해요.` : "계획대로 파일을 바꿔요.";
   }
   /** 검토 결과 카드에서 펼친 보고서(이슈 149) */
   let openReview = $state<number | null>(null);
@@ -247,10 +257,11 @@
           {/if}
           {#if v.choices?.length && last && i === lastAnswer}
             <!-- AI 가 고르라고 낸 보기: 누르면 그 말을 그대로 보낸다(이슈 120 P1-3). 마지막 답에만, 일하는 중이면 잠금 -->
-            <div class="choices" role="group" aria-label="보기">
-              {#each v.choices as c}
-                <button type="button" disabled={!onpick} onclick={() => onpick?.(c)}>{c}</button>
-              {/each}
+            <!-- 번호·키보드로 고르는 확인 상자(이슈 260). 마지막은 '직접 쓰기' -->
+            {@const opts = [...v.choices.map((c) => ({ label: c })), { label: "직접 쓰기", desc: "보기에 없으면 입력창에 적어 주세요" }]}
+            <div class="choices">
+              <DecideBox label="보기" title="하나를 골라 주세요" options={opts} disabled={!onpick} active={!waiting && !!onpick}
+                onpick={(k) => (k < v.choices!.length ? onpick?.(v.choices![k]) : onwrite?.())} />
             </div>
           {/if}
         {:else if v.kind === "plan"}
@@ -310,10 +321,14 @@
                 단계: {live.plan.join(" → ")}. 단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요.
                 {live.note || "바꾸기 전 사본을 보관해서 끝난 뒤 되돌릴 수 있어요."}
               </div>
-              <div class="acts">
-                <button class="btn primary" type="button" disabled={answering !== null} onclick={() => answer(true)}>{answering === true ? "시작하는 중" : startLabel(v)}</button>
-                <button class="btn" type="button" disabled={answering !== null} onclick={() => answer(false)}>그대로 두기</button>
-              </div>
+              <!-- 허락 상자(이슈 260): 무엇을 정하는지 한 줄, 번호 선택지, 숫자·↑↓·Enter·Esc -->
+              <DecideBox title="이대로 바꿀까요?" cancel={1} disabled={answering !== null}
+                options={[
+                  { label: answering === true ? "시작하는 중" : startLabel(v), primary: true, desc: allowNote(v) },
+                  { label: "그대로 두기", desc: "아무 파일도 바꾸지 않아요." },
+                  { label: "다르게 해 달라고 하기", desc: "그대로 둔 뒤 입력창에서 바라는 점을 적어 주세요." },
+                ]}
+                onpick={(k) => (k === 0 ? answer(true) : k === 1 ? answer(false) : answer(false).then(() => onwrite?.()))} />
             {/if}
           </div>
         {:else if v.kind === "review"}
@@ -472,14 +487,7 @@
   }
   .recalled { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: var(--fs-small); color: var(--text-3); word-break: keep-all; }
   .acts-mini { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; margin-top: 4px; }
-  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
-  .choices button {
-    border: 1px solid var(--border-strong); background: var(--bg); color: var(--text); border-radius: var(--r-xl);
-    padding: 6px 14px; font: inherit; font-size: var(--fs-small); cursor: pointer; word-break: keep-all; text-align: left;
-  }
-  .choices button:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--accent); }
-  .choices button:disabled { opacity: .5; cursor: default; }
-  .choices button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .choices { margin-top: 8px; }
   .role { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
   .log { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg); font-size: var(--fs-small); color: var(--text-2); }
   .head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 12px; cursor: pointer; border: 0; background: none; text-align: left; color: inherit; }

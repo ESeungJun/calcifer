@@ -142,6 +142,15 @@ pub struct Conversation {
     secret: bool,
     /// 대화 길이 단계 0·1·2(이슈 131, `run::context_level`)
     length: u8,
+    /// 따로 된 작업 공간의 대화면 그 이름과 원래 폴더(이슈 144)
+    workspace: Option<SpaceView>,
+}
+
+#[derive(Serialize)]
+pub struct SpaceView {
+    label: String,
+    origin: String,
+    origin_name: String,
 }
 
 #[tauri::command]
@@ -183,6 +192,11 @@ pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
         marks: s.marks(),
         queued: core.queued(id),
         secret: s.secret(),
+        workspace: s.workspace().map(|(_, origin, label)| SpaceView {
+            label,
+            origin_name: folder_name(&origin),
+            origin,
+        }),
         length: calcifer_core::run::context_level(&s.messages),
     })
 }
@@ -327,7 +341,12 @@ pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String
 
 #[tauri::command]
 pub fn remove(app: AppHandle, core: State<Core>, id: String) -> Result<(), String> {
+    // 작업 공간 대화면 대화를 지운 뒤(지우기가 거절되면 그대로 두고) 사본도 지운다(이슈 144)
+    let space = crate::workspaces::lookup(&core, &id);
     core.remove(&id)?;
+    if let Some(w) = space {
+        let _ = w.discard();
+    }
     crate::preview::forget(&app, &id);
     crate::schedules::forget(&core.base, &id);
     Ok(())
@@ -376,6 +395,19 @@ impl SendInput {
         model_label: String,
         effort: String,
     ) -> SendInput {
+        SendInput::plain(id, text, service, model, model_label, effort, true)
+    }
+
+    /// 화면 밖에서 보내는 요청(예약·작업 공간 여러 안): 첨부·조사·되돌려 보내기 없이
+    pub(crate) fn plain(
+        id: String,
+        text: String,
+        service: ServiceId,
+        model: Option<String>,
+        model_label: String,
+        effort: String,
+        readonly: bool,
+    ) -> SendInput {
         SendInput {
             id,
             text,
@@ -385,7 +417,7 @@ impl SendInput {
             effort,
             files: vec![],
             guide: String::new(),
-            readonly: true,
+            readonly,
             rewind: None,
             rewind_body: None,
             research: false,

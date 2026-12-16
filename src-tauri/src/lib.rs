@@ -14,6 +14,7 @@ mod schedules;
 mod settings;
 mod setup;
 mod teampack;
+mod workspaces;
 
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -159,6 +160,7 @@ pub fn run() {
             app.manage(calcifer_core::preview::Previews::default());
             app.manage(preview::Owner::default());
             schedules::start(app.handle().clone());
+            workspaces::prune(&app.state::<commands::Core>());
             // Tauri 가 개발 주소를 앱 안 주소로 보는 기준(cfg(dev))과 맞춘다(보안 리뷰)
             let dev = tauri::is_dev();
             let nav = app.handle().clone();
@@ -287,6 +289,10 @@ pub fn run() {
             schedules::schedule_list,
             schedules::schedule_save,
             schedules::schedule_remove,
+            workspaces::workspace_start,
+            workspaces::workspace_plan,
+            workspaces::workspace_apply,
+            workspaces::workspace_discard,
             settings::link_import,
             settings::link_remove,
             settings::link_enable,

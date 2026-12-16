@@ -17,6 +17,8 @@ import PackBox from "./lib/PackBox.svelte";
 import SettingsLinks from "./lib/Settings.svelte";
 import ScheduleBox from "./lib/ScheduleBox.svelte";
 import ProgressPanel from "./lib/ProgressPanel.svelte";
+import BranchBox from "./lib/BranchBox.svelte";
+import MergeBox from "./lib/MergeBox.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -1650,4 +1652,48 @@ test("진행 상황 칸: 요약 줄, 제안을 눌러 넣기, 상태 옮기기, 
   ui.picked = null;
   await fireEvent.click(screen.getByRole("button", { name: "이슈 불러오기" }));
   expect(await screen.findByRole("button", { name: "#7 가격 오류" })).toBeTruthy();
+});
+
+test("여러 안 받기: 같은 요청을 사본 3개에서 맡기고 새 대화를 연다(이슈 144)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "workspace_start") return ["w1", "w2", "w3"];
+    if (cmd === "list") return [];
+    return undefined;
+  });
+  let closed = false;
+  render(BranchBox, { id: "a", text: "소개 글을 다듬어 줘", meta: { service: "Claude Code", model: null, label: "기본 모델", effort: "자동" }, onclose: () => (closed = true) });
+  await fireEvent.click(screen.getByRole("radio", { name: "3개" }));
+  await fireEvent.click(screen.getByRole("button", { name: "안 3개 받기" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.cmd === "workspace_start")?.args.input).toEqual({ id: "a", count: 3, text: "소개 글을 다듬어 줘", service: "Claude Code", model: null, model_label: "기본 모델", effort: "자동" }),
+  );
+  await waitFor(() => expect(closed).toBe(true));
+  expect(ui.tabs).toEqual(expect.arrayContaining(["w1", "w2", "w3"]));
+});
+
+test("원래 폴더에 넣기: 겹친 파일은 고른 것만 이 안의 것으로 넣는다(이슈 144)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "workspace_plan")
+      return { origin_name: "가게", files: [
+        { path: "소개.txt", kind: "modified", conflict: true },
+        { path: "메뉴/가격.txt", kind: "modified", conflict: false },
+        { path: "새 메뉴.txt", kind: "added", conflict: false },
+      ] };
+    if (cmd === "workspace_apply") return { written: 3, removed: 0, skipped: 0, kept: "/k" };
+    return undefined;
+  });
+  render(MergeBox, { id: "w1", onclose: () => {} });
+  expect(await screen.findByText("겹친 파일 1개")).toBeTruthy();
+  expect(screen.getByText("그대로 넣을 파일 2개")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("checkbox"));
+  await fireEvent.click(screen.getByRole("button", { name: "원래 폴더에 넣기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "workspace_apply")?.args).toEqual({ id: "w1", mine: ["소개.txt"] }));
+  // 버리기는 한 번 더 묻는다
+  await fireEvent.click(screen.getByRole("button", { name: "이 안 버리기" }));
+  await fireEvent.click(screen.getByRole("button", { name: "지우기" }));
+  await waitFor(() => expect(calls.some((c) => c.cmd === "workspace_discard")).toBe(true));
 });

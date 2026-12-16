@@ -1977,7 +1977,12 @@ impl Calcifer {
         let (title, mut messages, secret, origin) = {
             let st = self.store.lock().unwrap();
             let s = st.get(id).ok_or("대화를 찾지 못했어요.")?;
-            (s.title.clone(), s.messages.clone(), s.secret(), s.folder.clone())
+            (
+                s.title.clone(),
+                s.messages.clone(),
+                s.secret(),
+                s.folder.clone(),
+            )
         };
         for m in &mut messages {
             m.versions.clear();

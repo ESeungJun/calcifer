@@ -87,7 +87,10 @@ pub fn prepare(
         .unwrap()
         .get(&ask.id)
         .map(|s| {
-            let origin = s.workspace().map(|w| w.1).unwrap_or_else(|| s.folder.clone());
+            let origin = s
+                .workspace()
+                .map(|w| w.1)
+                .unwrap_or_else(|| s.folder.clone());
             (s.folder.clone(), origin)
         })
         .unzip();

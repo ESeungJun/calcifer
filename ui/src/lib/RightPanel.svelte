@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 오른쪽 패널(이슈 111): 위쪽 아이콘 줄로 칸을 바꾼다(파일 · 저장 기록 · 검토 요청). 칸마다 제목 줄과 아이콘 버튼.
+  // 오른쪽 패널(이슈 111): 위쪽 아이콘 줄로 칸을 바꾼다(파일, 진행 상황, 저장 기록, 검토 요청, 실행). 칸마다 제목 줄과 아이콘 버튼.
   // 패널은 대화마다 새로 만들어진다(App 의 {#key}). 저장 기록은 대화 내용이 바뀔 때(msgTicks)만 다시 읽고(활동마다 읽지 않음),
   // 읽는 중에 또 오면 끝난 뒤 한 번만 더 읽는다. 검토 요청은 네트워크를 쓰니 받아 둔 것을 1분 동안 쓴다(ui.prsCache).
   import { untrack } from "svelte";
@@ -7,6 +7,7 @@
   import FilePanel from "./FilePanel.svelte";
   import GitHistory from "./GitHistory.svelte";
   import GitReviews from "./GitReviews.svelte";
+  import ProgressPanel from "./ProgressPanel.svelte";
   import RunPanel from "./RunPanel.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import { ui } from "./store.svelte";
@@ -28,26 +29,28 @@
       .catch(() => (guided = locked = false));
   });
 
-  type View = "files" | "history" | "reviews" | "run";
+  type View = "files" | "progress" | "history" | "reviews" | "run";
   // 앱 이름이 Moru 이던 때 저장한 키도 읽는다(#183)
   const KEY = "calcifer.panel";
   const saved = localStorage.getItem(KEY) ?? localStorage.getItem("moru.panel");
-  let view = $state<View>(saved === "history" || saved === "reviews" || saved === "run" ? saved : "files");
+  let view = $state<View>(saved === "progress" || saved === "history" || saved === "reviews" || saved === "run" ? saved : "files");
   let summary = $state<GitSummary | null>(null);
   let prs = $state<Prs | null>(null);
   let tablist: HTMLElement | undefined = $state();
   let fileTick = $state(0);
   let runTick = $state(0);
+  let progressTick = $state(0);
   let summaryError = $state<string | null>(null);
   let loading = $state(false);
 
   const VIEWS: { id: View; icon: IconName; name: string }[] = [
     { id: "files", icon: "files", name: "파일" },
+    { id: "progress", icon: "tasks", name: "진행 상황·할 일" },
     { id: "history", icon: "commit", name: "저장 기록(커밋)" },
     { id: "reviews", icon: "pr", name: "검토 요청(PR)" },
     { id: "run", icon: "terminal", name: "실행 단추·명령 창" },
   ];
-  const TITLE: Record<View, string> = { files: "", history: "저장 기록", reviews: "검토 요청", run: "실행" };
+  const TITLE: Record<View, string> = { files: "", progress: "진행 상황", history: "저장 기록", reviews: "검토 요청", run: "실행" };
 
   function pick(v: View) {
     view = v;
@@ -113,10 +116,11 @@
     loading = true;
     if (view === "files") fileTick++;
     else if (view === "run") runTick++;
+    else if (view === "progress") progressTick++;
     else if (view === "history") await loadSummary();
     else await loadPrs();
     // 파일 칸은 다시 그리기만 하니 아주 잠깐이라도 돌아가는 모습을 보여 준다
-    setTimeout(() => (loading = false), view === "files" ? 400 : 0);
+    setTimeout(() => (loading = false), view === "files" || view === "progress" ? 400 : 0);
   }
 
   const changed = $derived(summary?.changed.length ?? 0);
@@ -173,6 +177,8 @@
       <FilePanel {id} {marks} tick={tick + fileTick} />
     {:else if view === "history"}
       <GitHistory {id} {summary} error={summaryError} onchange={() => { fileTick++; loadSummary(); }} />
+    {:else if view === "progress"}
+      <ProgressPanel {id} tick={progressTick} {changed} {openPrs} />
     {:else if view === "run"}
       {#key runTick}<RunPanel {id} />{/key}
     {:else}

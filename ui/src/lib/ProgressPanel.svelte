@@ -1,0 +1,178 @@
+<script lang="ts">
+  // 진행 상황 칸(이슈 112): 폴더마다 할 일(할 일·하는 중·끝남), 마지막 답의 '다음에 할 만한 것' 제안,
+  // 쉬운 말 요약 한 줄, GitHub 열린 이슈(누를 때만 읽음). 제안은 눌러야 목록에 들어간다.
+  import { untrack } from "svelte";
+  import { api, errText, type Issues, type ProgressItem, type ProgressState, type ProgressView } from "../app";
+  import { ui } from "./store.svelte";
+
+  let { id, tick, changed, openPrs }: { id: string; tick: number; changed: number; openPrs: number } = $props();
+
+  let data = $state<ProgressView | null>(null);
+  let error = $state<string | null>(null);
+  let text = $state("");
+  let issues = $state<Issues | null>(null);
+  let issuesBusy = $state(false);
+
+  /** 'AI 에게 다음 할 일 묻기'가 입력창에 넣는 글. 답의 '## 다음에 할 일' 목록이 제안으로 뜬다 */
+  const ASK_NEXT =
+    "지금까지 이 폴더에서 한 일을 바탕으로 다음에 할 만한 일을 3~5개 골라 주세요. '## 다음에 할 일' 제목 아래 한 줄짜리 목록으로 써 주세요. 파일은 바꾸지 마세요.";
+
+  const msgTick = $derived(ui.msgTicks[id] ?? 0);
+  $effect(() => {
+    void msgTick;
+    void tick;
+    untrack(load);
+  });
+
+  async function load() {
+    try {
+      data = await api.progressGet(id);
+      error = null;
+    } catch (e) {
+      error = errText(e);
+    }
+  }
+
+  async function act(p: Promise<ProgressView>) {
+    try {
+      data = await p;
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
+
+  async function add(e: SubmitEvent) {
+    e.preventDefault();
+    if (!text.trim()) return;
+    await act(api.progressAdd(id, text));
+    text = "";
+  }
+
+  async function loadIssues() {
+    issuesBusy = true;
+    try {
+      issues = await api.gitIssues(id);
+    } catch (e) {
+      issues = { state: "error", items: [], detail: errText(e) };
+    } finally {
+      issuesBusy = false;
+    }
+  }
+
+  const items = $derived(data?.items ?? []);
+  const done = $derived(items.filter((i) => i.state === "done").length);
+  const GROUPS: { state: ProgressState; name: string }[] = [
+    { state: "doing", name: "하는 중" },
+    { state: "todo", name: "할 일" },
+    { state: "done", name: "끝남" },
+  ];
+  const NEXT: Record<ProgressState, { to: ProgressState; label: string }> = {
+    todo: { to: "doing", label: "시작" },
+    doing: { to: "done", label: "끝냄" },
+    done: { to: "todo", label: "다시 하기" },
+  };
+  const ISSUE_STATE: Record<string, string> = {
+    no_gh: "GitHub 도구(gh)가 없어 이슈를 읽지 못했어요.",
+    logged_out: "GitHub 에 로그인하면 이슈가 보여요.",
+    no_remote: "GitHub 과 이어진 폴더가 아니에요.",
+    unsafe: "이 폴더 설정이 안전하지 않아 읽지 않았어요.",
+    timeout: "GitHub 이 답하지 않아요. 잠시 뒤 다시 눌러 주세요.",
+  };
+  const ask = () => (ui.picked = { id, text: ASK_NEXT });
+  const move = (i: ProgressItem) => act(api.progressMove(id, i.id, NEXT[i.state].to));
+</script>
+
+<div class="pg">
+  <ul class="sum" aria-label="요약">
+    <li>{items.length ? `할 일 ${items.length}개 중 ${done}개 끝남` : "할 일이 아직 없어요"}</li>
+    {#if changed}<li>기록에 아직 안 남긴 변경 {changed}개</li>{/if}
+    {#if openPrs}<li>열린 검토 요청 {openPrs}개</li>{/if}
+  </ul>
+
+  {#if error}<p class="err" role="alert">{error}</p>{/if}
+
+  <section aria-label="다음에 할 만한 것">
+    <h4>다음에 할 만한 것</h4>
+    {#if data?.suggestions.length}
+      <p class="hint">마지막 답에서 찾았어요. 넣을 것만 눌러 주세요.</p>
+      <ul class="sug">
+        {#each data.suggestions as s (s)}
+          <li><span>{s}</span><button class="btn" type="button" aria-label="'{s}' 할 일에 넣기" onclick={() => act(api.progressAdd(id, s))}>넣기</button></li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="hint">AI 에게 물어보면 답에 나온 목록이 여기 떠요. 보내기 전에 입력창에서 고칠 수 있어요.</p>
+    {/if}
+    <button class="btn wide" type="button" onclick={ask}>AI 에게 다음 할 일 묻기</button>
+  </section>
+
+  <form class="add" onsubmit={add}>
+    <input bind:value={text} placeholder="할 일 더하기" aria-label="새 할 일" maxlength="300" />
+    <button class="btn" type="submit" disabled={!text.trim()}>더하기</button>
+  </form>
+
+  {#each GROUPS as g (g.state)}
+    {@const list = items.filter((i) => i.state === g.state)}
+    {#if list.length}
+      <section aria-label={g.name}>
+        <h4>{g.name} <small>{list.length}</small>
+          {#if g.state === "done"}<button class="link" type="button" onclick={() => act(api.progressClearDone(id))}>끝난 것 지우기</button>{/if}
+        </h4>
+        <ul class="items">
+          {#each list as i (i.id)}
+            <li class:done={i.state === "done"}>
+              <span class="t">{i.text}</span>
+              <button class="btn" type="button" aria-label="'{i.text}' {NEXT[i.state].label}" onclick={() => move(i)}>{NEXT[i.state].label}</button>
+              <button class="x" type="button" aria-label="'{i.text}' 지우기" title="지우기" onclick={() => act(api.progressRemove(id, i.id))}>×</button>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+  {/each}
+
+  <section aria-label="GitHub 이슈">
+    <h4>GitHub 열린 이슈</h4>
+    {#if !issues}
+      <button class="btn wide" type="button" disabled={issuesBusy} onclick={loadIssues}>{issuesBusy ? "읽는 중…" : "이슈 불러오기"}</button>
+    {:else if issues.state === "ok"}
+      {#if issues.items.length}
+        <ul class="issues">
+          {#each issues.items as it (it.number)}
+            <li><button class="link" type="button" title="GitHub 에서 열기" onclick={() => api.openUrl(it.url).catch((e) => ui.say(errText(e), true))}>#{it.number} {it.title}</button></li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="hint">열린 이슈가 없어요.</p>
+      {/if}
+    {:else}
+      <p class="hint">{ISSUE_STATE[issues.state] ?? `이슈를 읽지 못했어요.${issues.detail ? ` (${issues.detail})` : ""}`}</p>
+      <button class="btn" type="button" onclick={loadIssues}>다시 읽기</button>
+    {/if}
+  </section>
+</div>
+
+<style>
+  .pg { display: flex; flex-direction: column; gap: 14px; word-break: keep-all; }
+  .sum { list-style: none; margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; color: var(--text-1); }
+  .sum li + li { color: var(--text-2); }
+  h4 { margin: 0 0 6px; font-size: var(--fs-small); color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+  h4 small { color: var(--text-3); font-weight: 400; }
+  h4 .link { margin-left: auto; }
+  .hint { margin: 0 0 6px; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
+  .err { margin: 0; color: var(--danger); }
+  ul { list-style: none; margin: 0; padding: 0; }
+  .sug, .items, .issues { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+  .sug li, .items li { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); }
+  .sug span, .items .t { flex: 1; min-width: 5em; overflow-wrap: anywhere; color: var(--text-1); }
+  .items li.done .t { color: var(--text-3); text-decoration: line-through; }
+  .add { display: flex; gap: 6px; }
+  .add input { flex: 1; min-width: 0; font: inherit; color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 8px; }
+  .btn { flex: none; font: inherit; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 4px 9px; cursor: pointer; }
+  .btn:hover { background: var(--surface-hover); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.wide { width: 100%; padding: 6px 9px; }
+  .x { flex: none; width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); border-radius: var(--r-sm); cursor: pointer; font-size: var(--fs-body); }
+  .x:hover { background: var(--surface-hover); color: var(--text-1); }
+  .link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: var(--fs-small); text-align: left; overflow-wrap: anywhere; }
+</style>

@@ -18,6 +18,7 @@ pub mod notice;
 pub mod office;
 pub mod paths;
 pub mod preview;
+pub mod progress;
 pub mod run;
 pub mod runbox;
 pub mod schedule;

@@ -16,6 +16,7 @@ import RevertToBox from "./lib/RevertToBox.svelte";
 import PackBox from "./lib/PackBox.svelte";
 import SettingsLinks from "./lib/Settings.svelte";
 import ScheduleBox from "./lib/ScheduleBox.svelte";
+import ProgressPanel from "./lib/ProgressPanel.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -1610,4 +1611,43 @@ test("정해진 시간마다 돌리기: 평일 오전 9시로 두고, 끄고, �
   await waitFor(() => expect(calls.filter((c) => c.cmd === "schedule_save").at(-1)?.args.input.on).toBe(false));
   await fireEvent.click(screen.getByRole("button", { name: "지우기" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "schedule_remove")?.args).toEqual({ id: "j1", chat: "a" }));
+});
+test("진행 상황 칸: 요약 줄, 제안을 눌러 넣기, 상태 옮기기, AI 에게 묻기, 이슈 읽기(이슈 112)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  let items = [
+    { id: "1", text: "메뉴판 만들기", state: "done", created: 1 },
+    { id: "2", text: "사진 찍기", state: "todo", created: 2 },
+  ];
+  const view = () => ({ items, suggestions: items.some((i) => i.text === "인쇄용 PDF") ? [] : ["인쇄용 PDF"] });
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "progress_get") return view();
+    if (cmd === "progress_add") {
+      items = [...items, { id: "3", text: args.text, state: "todo", created: 3 }];
+      return view();
+    }
+    if (cmd === "progress_move") {
+      items = items.map((i) => (i.id === args.item ? { ...i, state: args.state } : i));
+      return view();
+    }
+    if (cmd === "git_issues") return { state: "ok", items: [{ number: 7, title: "가격 오류", url: "https://github.com/a/b/issues/7", labels: [], updated_at: "" }], detail: null };
+    return undefined;
+  });
+  render(ProgressPanel, { id: "a", tick: 0, changed: 2, openPrs: 1 });
+  const sum = await screen.findByRole("list", { name: "요약" });
+  await waitFor(() => expect(sum.textContent).toContain("할 일 2개 중 1개 끝남"));
+  expect(sum.textContent).toContain("기록에 아직 안 남긴 변경 2개");
+  expect(sum.textContent).toContain("열린 검토 요청 1개");
+  await fireEvent.click(screen.getByRole("button", { name: "'인쇄용 PDF' 할 일에 넣기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "progress_add")?.args).toEqual({ id: "a", text: "인쇄용 PDF" }));
+  await waitFor(() => expect(sum.textContent).toContain("할 일 3개 중 1개 끝남"));
+  await fireEvent.click(screen.getByRole("button", { name: "'사진 찍기' 시작" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "progress_move")?.args).toEqual({ id: "a", item: "2", state: "doing" }));
+  expect(await screen.findByRole("region", { name: "하는 중" })).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "AI 에게 다음 할 일 묻기" }));
+  expect(ui.picked?.id).toBe("a");
+  expect(ui.picked?.text).toContain("## 다음에 할 일");
+  ui.picked = null;
+  await fireEvent.click(screen.getByRole("button", { name: "이슈 불러오기" }));
+  expect(await screen.findByRole("button", { name: "#7 가격 오류" })).toBeTruthy();
 });

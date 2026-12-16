@@ -813,19 +813,14 @@ fn classify_gh_error(stderr: &str) -> (PrState, Option<String>) {
     }
 }
 
-/// 최근 검토 요청 20개(열림·합쳐짐·닫힘). 네트워크를 쓰므로 15초에서 끊는다.
-pub async fn prs(folder: &Path) -> Prs {
-    let fail = |state, detail| Prs {
-        state,
-        items: vec![],
-        detail,
-    };
+/// gh 로 목록을 읽는다(검토 요청·이슈 공통). 실패하면 상태와 이유 한 줄. 네트워크를 쓰므로 15초에서 끊는다.
+async fn gh_list(folder: &Path, args: &[&str]) -> Result<String, (PrState, Option<String>)> {
     let Some(exe) = executable("gh") else {
-        return fail(PrState::NoGh, None);
+        return Err((PrState::NoGh, None));
     };
     // git 이 없으면 설정 검사를 할 수 없으니 gh 도 부르지 않는다(보안 리뷰 2회차)
     if git_exe().is_none() {
-        return fail(PrState::NoGh, None);
+        return Err((PrState::NoGh, None));
     }
     // gh 도 안에서 git 을 부르니 같은 기준으로 막는다
     let dir = folder.to_path_buf();
@@ -834,10 +829,29 @@ pub async fn prs(folder: &Path) -> Prs {
             .await
             .unwrap_or(true);
     if risky {
-        return fail(PrState::Unsafe, Some(UNSAFE.into()));
+        return Err((PrState::Unsafe, Some(UNSAFE.into())));
     }
     let mut cmd = gh_cmd(&exe, folder);
-    cmd.args([
+    cmd.args(args);
+    let out = match tokio::time::timeout(Duration::from_secs(15), cmd.output()).await {
+        Err(_) => return Err((PrState::Timeout, None)),
+        Ok(Err(e)) => return Err((PrState::Error, Some(e.to_string()))),
+        Ok(Ok(o)) => o,
+    };
+    if !out.status.success() {
+        return Err(classify_gh_error(&String::from_utf8_lossy(&out.stderr)));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// 최근 검토 요청 20개(열림·합쳐짐·닫힘).
+pub async fn prs(folder: &Path) -> Prs {
+    let fail = |(state, detail)| Prs {
+        state,
+        items: vec![],
+        detail,
+    };
+    let args = [
         "pr",
         "list",
         "--state",
@@ -846,23 +860,97 @@ pub async fn prs(folder: &Path) -> Prs {
         "20",
         "--json",
         "number,title,state,isDraft,author,updatedAt,url,headRefName,baseRefName,headRefOid",
-    ]);
-    let out = match tokio::time::timeout(Duration::from_secs(15), cmd.output()).await {
-        Err(_) => return fail(PrState::Timeout, None),
-        Ok(Err(e)) => return fail(PrState::Error, Some(e.to_string())),
-        Ok(Ok(o)) => o,
+    ];
+    let json = match gh_list(folder, &args).await {
+        Ok(j) => j,
+        Err(e) => return fail(e),
     };
-    if !out.status.success() {
-        let (state, detail) = classify_gh_error(&String::from_utf8_lossy(&out.stderr));
-        return fail(state, detail);
-    }
-    match parse_prs(&String::from_utf8_lossy(&out.stdout)) {
+    match parse_prs(&json) {
         Ok(items) => Prs {
             state: PrState::Ok,
             items,
             detail: None,
         },
-        Err(e) => fail(PrState::Error, Some(e)),
+        Err(e) => fail((PrState::Error, Some(e))),
+    }
+}
+
+/// 열린 이슈 하나(진행 상황 칸, 이슈 112). 읽기만 한다.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Issue {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    pub labels: Vec<String>,
+    pub updated_at: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Issues {
+    pub state: PrState,
+    pub items: Vec<Issue>,
+    pub detail: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawIssue {
+    number: u64,
+    title: String,
+    url: String,
+    #[serde(default)]
+    labels: Vec<RawLabel>,
+    #[serde(rename = "updatedAt", default)]
+    updated_at: String,
+}
+
+#[derive(Deserialize)]
+struct RawLabel {
+    name: String,
+}
+
+fn parse_issues(json: &str) -> Result<Vec<Issue>, String> {
+    let raw: Vec<RawIssue> = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    Ok(raw
+        .into_iter()
+        .filter(|i| i.url.starts_with("https://"))
+        .map(|i| Issue {
+            number: i.number,
+            title: i.title,
+            url: i.url,
+            labels: i.labels.into_iter().map(|l| l.name).collect(),
+            updated_at: i.updated_at,
+        })
+        .collect())
+}
+
+/// 열린 이슈 최근 20개.
+pub async fn issues(folder: &Path) -> Issues {
+    let fail = |(state, detail)| Issues {
+        state,
+        items: vec![],
+        detail,
+    };
+    let args = [
+        "issue",
+        "list",
+        "--state",
+        "open",
+        "--limit",
+        "20",
+        "--json",
+        "number,title,url,labels,updatedAt",
+    ];
+    let json = match gh_list(folder, &args).await {
+        Ok(j) => j,
+        Err(e) => return fail(e),
+    };
+    match parse_issues(&json) {
+        Ok(items) => Issues {
+            state: PrState::Ok,
+            items,
+            detail: None,
+        },
+        Err(e) => fail((PrState::Error, Some(e))),
     }
 }
 
@@ -895,6 +983,19 @@ fn gh_cmd(exe: &Path, folder: &Path) -> tokio::process::Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_issues_keeps_https_and_labels() {
+        let json = r#"[{"number":3,"title":"메뉴판","url":"https://github.com/a/b/issues/3","labels":[{"name":"P1"}],"updatedAt":"2026-12-16T00:00:00Z"},
+            {"number":4,"title":"나쁜 주소","url":"javascript:alert(1)","labels":[]}]"#;
+        let items = parse_issues(json).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            (items[0].number, items[0].labels.clone()),
+            (3, vec!["P1".to_string()])
+        );
+        assert!(parse_issues("아님").is_err());
+    }
 
     fn sh(dir: &Path, args: &[&str]) {
         let ok = Command::new("git")

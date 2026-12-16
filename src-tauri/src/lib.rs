@@ -293,6 +293,8 @@ pub fn run() {
             workspaces::workspace_plan,
             workspaces::workspace_apply,
             workspaces::workspace_discard,
+            workspaces::workspace_split,
+            workspaces::split_list,
             settings::link_import,
             settings::link_remove,
             settings::link_enable,

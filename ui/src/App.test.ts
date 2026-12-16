@@ -19,6 +19,7 @@ import ScheduleBox from "./lib/ScheduleBox.svelte";
 import ProgressPanel from "./lib/ProgressPanel.svelte";
 import BranchBox from "./lib/BranchBox.svelte";
 import MergeBox from "./lib/MergeBox.svelte";
+import SplitCard from "./lib/SplitCard.svelte";
 import { ui } from "./lib/store.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -1696,4 +1697,38 @@ test("원래 폴더에 넣기: 겹친 파일은 고른 것만 이 안의 것으�
   await fireEvent.click(screen.getByRole("button", { name: "이 안 버리기" }));
   await fireEvent.click(screen.getByRole("button", { name: "지우기" }));
   await waitFor(() => expect(calls.some((c) => c.cmd === "workspace_discard")).toBe(true));
+});
+
+test("나눈 계획 카드: 고른 일만 맡기고, 맡긴 뒤에는 줄마다 진행을 보여 준다(이슈 145)", async () => {
+  let splits: Record<string, { title: string; chat: string }[]> = {};
+  mockIPC((cmd) => {
+    if (cmd === "split_list") return splits;
+    return undefined;
+  });
+  const parts = [
+    { title: "소개 페이지", task: "소개 글을 다듬어요" },
+    { title: "메뉴판", task: "가격표를 정리해요" },
+    { title: "사진", task: "사진 설명을 붙여요" },
+  ];
+  const sent: { index: number; titles: string[] }[] = [];
+  render(SplitCard, {
+    id: "a",
+    index: 4,
+    parts,
+    onsplit: async (index: number, ps: { title: string }[]) => {
+      sent.push({ index, titles: ps.map((p) => p.title) });
+      splits = { "4": [{ title: "소개 페이지", chat: "s1" }, { title: "메뉴판", chat: "s2" }] };
+      return true;
+    },
+  });
+  await fireEvent.click(screen.getByRole("checkbox", { name: /사진/ }));
+  await fireEvent.click(screen.getByRole("button", { name: "2개로 나눠서 맡기기" }));
+  expect(sent).toEqual([{ index: 4, titles: ["소개 페이지", "메뉴판"] }]);
+  ui.rows = [
+    { id: "s1", folder: "/x", folder_name: "x", title: "t", status: "running", meta: "", updated: 0, live: null },
+    { id: "s2", folder: "/x", folder_name: "x", title: "t", status: "idle", meta: "", updated: 0, live: null },
+  ];
+  expect(await screen.findByText("1/2 끝남")).toBeTruthy();
+  expect(screen.getByText("(하는 중)")).toBeTruthy();
+  expect(screen.getByText("(끝남)")).toBeTruthy();
 });

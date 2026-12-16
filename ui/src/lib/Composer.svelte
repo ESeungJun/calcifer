@@ -4,6 +4,7 @@
   import { api, errText, UNREADABLE, type Choice, type Readiness, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
   import Icon from "./Icon.svelte";
+  import { ASK_SPLIT } from "./split";
 
   let {
     id, busy, draft = "", attaching = [], space = false, onsend, onstop,
@@ -336,6 +337,9 @@
           {#if !space}
             <button type="button" role="menuitem" onclick={() => { plus = false; const meta = current(); if (meta) ui.branching = { id, text: text.trim(), meta }; }}>
               <b>여러 안 받기</b><span>폴더 사본 여러 개에서 같은 일을 맡기고 비교해요</span>
+            </button>
+            <button type="button" role="menuitem" onclick={() => { plus = false; text = text.trim() ? `${text.trimEnd()}\n\n${ASK_SPLIT}` : ASK_SPLIT; changed(); box?.focus(); }}>
+              <b>나눠서 맡기기</b><span>큰 일을 AI 가 나누면, 나눈 일마다 다른 AI 에게 동시에 맡겨요</span>
             </button>
           {/if}
         </div>

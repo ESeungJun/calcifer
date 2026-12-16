@@ -10,9 +10,11 @@
   import { ui } from "./store.svelte";
   import { upcoming } from "./time";
   import { seconds, summary, tokens, type AiTurn } from "./turns";
+  import SplitCard from "./SplitCard.svelte";
+  import { parseSplit, type Part } from "./split";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onfork, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onfork, onsplit, space = false, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean; folderName: string;
     service?: "claude" | "codex";
@@ -33,6 +35,10 @@
     onlater?: (at: number) => void;
     /** 보기 단추를 누르면 그 말을 보낸다(일하는 중이면 없음, #120 P1-3) */
     onpick?: (text: string) => void;
+    /** 나눈 계획의 일을 따로 된 작업 공간에 맡긴다(이슈 145). 일하는 중이거나 작업 공간 안이면 없다 */
+    onsplit?: (index: number, parts: Part[]) => Promise<boolean>;
+    /** 따로 된 작업 공간의 대화(이어받은 계획 카드는 보이지 않게, 이슈 145) */
+    space?: boolean;
   } = $props();
 
   /** 한도 카드 본문: {"service", "resets_at"} */
@@ -228,6 +234,10 @@
               {/if}
             </div>
           </div>
+          {@const parts = parseSplit(v.body)}
+          {#if parts.length && !space}
+            <SplitCard {id} index={v.index} {parts} {onsplit} />
+          {/if}
           {#if v.choices?.length && last && i === lastAnswer}
             <!-- AI 가 고르라고 낸 보기: 누르면 그 말을 그대로 보낸다(이슈 120 P1-3). 마지막 답에만, 일하는 중이면 잠금 -->
             <div class="choices" role="group" aria-label="보기">

@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 pub const DIR: &str = "workspaces";
 /// 한 번에 만들 수 있는 안 수
 pub const MAX_COPIES: usize = 3;
+/// 큰 일을 나눠 맡길 때 한 번에 만들 수 있는 일 수(이슈 145)
+pub const MAX_PARTS: usize = 4;
 
 /// 앱이 쓰는 사본 자리: 홈 아래 눈에 보이는 폴더(사용자가 Finder 로 열어 볼 수 있게)
 pub const WORK_DIR_NAME: &str = "Calcifer 작업 공간";

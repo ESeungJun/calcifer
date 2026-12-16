@@ -2003,6 +2003,19 @@ impl Calcifer {
         Ok(new)
     }
 
+    /// 대화의 그 밖의 칸(`extra`)을 고치고 저장한 뒤 화면에 알린다(나눠 맡긴 계획 적기 등, 이슈 145)
+    pub fn edit_extra(
+        &self,
+        id: &str,
+        f: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>),
+    ) -> bool {
+        let done = self.with_session(id, |s| f(&mut s.extra)).is_some();
+        if done {
+            self.emit(id, "live");
+        }
+        done
+    }
+
     /// 기록을 남기지 않는 대화인지(이슈 136).
     pub fn is_secret(&self, id: &str) -> bool {
         self.store

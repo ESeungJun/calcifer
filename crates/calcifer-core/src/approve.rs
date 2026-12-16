@@ -249,9 +249,10 @@ async fn write(sock: &mut TcpStream, r: &Reply) -> std::io::Result<()> {
 }
 
 /// 휴대폰 화면(지금 언어로). 틀(`PAGE`)의 `@@번호@@` 자리에 보이는 글을 끼운다
-fn page() -> String {
+/// 휴대폰 화면에 끼울 글(지금 언어). `PAGE` 의 `@@번호@@` 자리와 순서가 같다
+fn page_texts() -> [&'static str; 16] {
     use crate::tr;
-    let texts: [&str; 16] = [
+    [
         tr!("Calcifer 확인"),
         tr!("확인해 주세요"),
         tr!("불러오는 중이에요."),
@@ -272,9 +273,12 @@ fn page() -> String {
         tr!(
             "컴퓨터와 연결이 끊겼어요. 같은 와이파이인지, 컴퓨터에서 '휴대폰으로 확인하기'가 켜져 있는지 봐 주세요."
         ),
-    ];
+    ]
+}
+
+fn page() -> String {
     let mut html = PAGE.to_string();
-    for (i, shown) in texts.iter().enumerate() {
+    for (i, shown) in page_texts().iter().enumerate() {
         html = html.replace(&format!("@@{i}@@"), shown);
     }
     if crate::i18n::lang() == crate::i18n::Lang::En {
@@ -325,6 +329,21 @@ load();setInterval(load,3000);
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn english_page_fills_every_slot_safely() {
+        // 사전 글은 html·JS 문자열 리터럴에 그대로 끼운다. 영어판에 자리가 남거나 리터럴을 깨는 글자가 없어야 한다(이슈 246)
+        let ko = page();
+        let en = crate::i18n::with_lang(crate::i18n::Lang::En, page);
+        for p in [&ko, &en] {
+            assert!(!p.contains("@@"), "채우지 않은 자리");
+        }
+        assert!(en.contains("lang=\"en\""));
+        let texts = crate::i18n::with_lang(crate::i18n::Lang::En, page_texts);
+        for t in texts {
+            assert!(!t.contains(['"', '`', '\\', '<', '>']), "{t}");
+        }
+    }
+
     use super::*;
     use std::sync::Mutex as M;
 

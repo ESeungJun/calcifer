@@ -69,18 +69,18 @@ impl Job {
             (Repeat::Weekdays, true) => crate::tr!("평일 오후 {h}:{m}", h, m),
             (Repeat::Weekly, _) => {
                 let day = [
-                    crate::tr!("월"),
-                    crate::tr!("화"),
-                    crate::tr!("수"),
-                    crate::tr!("목"),
-                    crate::tr!("금"),
-                    crate::tr!("토"),
-                    crate::tr!("일"),
+                    crate::tr!("월요일"),
+                    crate::tr!("화요일"),
+                    crate::tr!("수요일"),
+                    crate::tr!("목요일"),
+                    crate::tr!("금요일"),
+                    crate::tr!("토요일"),
+                    crate::tr!("일요일"),
                 ][self.weekday.min(6) as usize];
                 if pm {
-                    crate::tr!("매주 {day}요일 오후 {h}:{m}", day, h, m)
+                    crate::tr!("매주 {day} 오후 {h}:{m}", day, h, m)
                 } else {
-                    crate::tr!("매주 {day}요일 오전 {h}:{m}", day, h, m)
+                    crate::tr!("매주 {day} 오전 {h}:{m}", day, h, m)
                 }
             }
         }

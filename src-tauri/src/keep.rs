@@ -91,10 +91,15 @@ fn place() -> &'static str {
 /// 숨긴 뒤 일이 끝나면 Calcifer 를 끝내기 전에 기다리는 시간. 끝났다는 알림(#122)이 나갈 틈이다.
 const IDLE_QUIT_DELAY: Duration = Duration::from_secs(3);
 
+/// 지금 언어의 메뉴 글을 만드는 함수
+type Label = fn() -> &'static str;
+
 #[derive(Default)]
 pub struct Keeper {
     /// 아이콘 메뉴 첫 줄(한 번 만들고 바뀌지 않는 손잡이)
     status: OnceLock<MenuItem<tauri::Wry>>,
+    /// 글이 언어를 따라 바뀌는 메뉴 항목과 그 글을 만드는 함수(이슈 246: 언어를 바꾸면 다시 씀)
+    labels: Mutex<Vec<(MenuItem<tauri::Wry>, Label)>>,
     /// 잠자기 막기. 메인 스레드에서만 잡고 놓는다
     awake: Mutex<Option<keepawake::KeepAwake>>,
     /// 마지막으로 맞춘 (일하는 수, 확인 기다리는 수, 숨김, 닫기 방식). 같으면 다시 맞추지 않는다.
@@ -155,27 +160,19 @@ pub fn setup(app: &AppHandle) {
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "keep_status", status_text(0, 0), false, None::<&str>)?;
+    let open_text: Label = || calcifer_core::tr!("Calcifer 열기");
+    let quit_text: Label = || calcifer_core::tr!("끝내기");
+    let open = MenuItem::with_id(app, "keep_open", open_text(), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "keep_quit", quit_text(), true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
-        &[
-            &status,
-            &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(
-                app,
-                "keep_open",
-                calcifer_core::tr!("Calcifer 열기"),
-                true,
-                None::<&str>,
-            )?,
-            &MenuItem::with_id(
-                app,
-                "keep_quit",
-                calcifer_core::tr!("끝내기"),
-                true,
-                None::<&str>,
-            )?,
-        ],
+        &[&status, &PredefinedMenuItem::separator(app)?, &open, &quit],
     )?;
+    let labels = &app.state::<Keeper>().labels;
+    labels
+        .lock()
+        .unwrap()
+        .extend([(open, open_text), (quit, quit_text)]);
     let mut builder = TrayIconBuilder::with_id(TRAY)
         .menu(&menu)
         .tooltip("Calcifer");
@@ -196,13 +193,14 @@ fn app_menu(app: &AppHandle) -> tauri::Result<()> {
         && let Some(last) = sub.items()?.last()
     {
         sub.remove(last)?;
-        sub.append(&MenuItem::with_id(
-            app,
-            "keep_quit",
-            calcifer_core::tr!("Calcifer 끝내기"),
-            true,
-            Some("CmdOrCtrl+Q"),
-        )?)?;
+        let quit_text: Label = || calcifer_core::tr!("Calcifer 끝내기");
+        let quit = MenuItem::with_id(app, "keep_quit", quit_text(), true, Some("CmdOrCtrl+Q"))?;
+        sub.append(&quit)?;
+        app.state::<Keeper>()
+            .labels
+            .lock()
+            .unwrap()
+            .push((quit, quit_text));
     }
     app.set_menu(menu)?;
     Ok(())
@@ -404,6 +402,23 @@ pub fn recheck(app: &AppHandle) {
         *k.last.lock().unwrap() = None;
     }
     refresh(app);
+}
+
+/// 언어를 바꾼 뒤 메뉴 막대·앱 메뉴 글과 상태 줄을 새 언어로 다시 쓴다(이슈 246)
+pub fn relabel(app: &AppHandle) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let again = handle.clone();
+        let _ = handle.run_on_main_thread(move || {
+            let keeper = again.state::<Keeper>();
+            for (item, text) in keeper.labels.lock().unwrap().iter() {
+                let _ = item.set_text(text());
+            }
+            // 상태 줄은 수가 같으면 다시 쓰지 않으므로 지난 값을 비워 apply 가 새로 쓰게 한다
+            keeper.last.lock().unwrap().take();
+            apply(&again);
+        });
+    });
 }
 
 pub fn refresh(app: &AppHandle) {

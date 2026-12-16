@@ -157,6 +157,10 @@ pub fn run() {
             calcifer_core::paths::migrate(&base);
             let data = calcifer_core::paths::current(&base);
             std::fs::create_dir_all(&data)?;
+            // 엔진 글 언어도 화면 설정을 따른다(이슈 246). 잠금 안내·기억 열기 안내보다 먼저 정한다.
+            // Prefs::open 안이 아니라 여기서 정해 시험끼리 전역 값을 다투지 않게
+            let lang = calcifer_core::store::Prefs::open(data.join("ui.json")).data.get("lang").and_then(|v| v.as_str()).unwrap_or("ko").to_string();
+            calcifer_core::i18n::set(&lang);
             // 1.x 와 같은 잠금 파일. 1.x(또는 다른 Calcifer)가 기록을 쓰고 있으면 알리고 끝낸다
             match calcifer_core::store::Lock::acquire(&data.join("sessions.json")) {
                 Ok(lock) => {
@@ -181,9 +185,6 @@ pub fn run() {
                 tauri::async_runtime::handle().inner().clone(),
             );
             calcifer.take_notes = extras::take_notes;
-            // 엔진 글 언어도 화면 설정을 따른다(이슈 246). Prefs::open 이 아니라 여기서 정해 시험끼리 전역 값을 다투지 않게
-            let lang = calcifer.prefs.lock().unwrap().data.get("lang").and_then(|v| v.as_str()).unwrap_or("ko").to_string();
-            calcifer_core::i18n::set(&lang);
             let core = Arc::new(calcifer);
             core.prune();
             app.manage(core);

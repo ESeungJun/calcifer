@@ -17,6 +17,31 @@ struct Part {
     files: Vec<String>,
 }
 
+/// 저장된 기록 제목(한국어 값)을 내보낼 때 지금 언어로. 모르는 제목은 그대로
+fn shown_title(title: &str) -> String {
+    use crate::engine::Role;
+    use crate::run;
+    let shown = match title {
+        run::ANSWER => tr!("답변"),
+        run::PLAN => tr!("변경 계획"),
+        run::NOTE => tr!("안내"),
+        run::SUMMARY => tr!("변경 요약"),
+        run::REVERT => tr!("되돌리기"),
+        run::FAILED => tr!("요청 확인 실패"),
+        run::RECALLED => tr!("참고한 대화"),
+        run::LIMIT => tr!("한도"),
+        _ => match Role::from_name(title) {
+            Some(Role::Chat) => tr!("답변"),
+            Some(Role::Design) => tr!("설계"),
+            Some(Role::Build) => tr!("구현"),
+            Some(Role::Care) => tr!("유지보수"),
+            Some(Role::Check) => tr!("보안 검토"),
+            None => return title.to_string(),
+        },
+    };
+    shown.to_string()
+}
+
 fn parts(s: &Session) -> Vec<Part> {
     s.messages
         .iter()
@@ -33,7 +58,7 @@ fn parts(s: &Session) -> Vec<Part> {
                     tr!("나 ({meta})", meta = v.meta)
                 }
             } else {
-                m.title.clone()
+                shown_title(&m.title)
             };
             let body = if v.kind == "answer" {
                 v.body.clone()

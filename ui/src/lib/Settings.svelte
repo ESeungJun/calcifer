@@ -604,7 +604,7 @@
             <div class="r">
               <div class="txt"><div class="name">{windowName(w.name)}</div>{#if w.resets_at}<div class="sub">{left(w.resets_at)}</div>{/if}</div>
               <div class="meter">
-                <div class="bar" role="meter" aria-label={t("{service} {window} 사용", { service: sv.name, window: w.name })} aria-valuenow={Math.round(w.used)} aria-valuemin="0" aria-valuemax="100">
+                <div class="bar" role="meter" aria-label={t("{service} {window} 사용", { service: sv.name, window: windowName(w.name) })} aria-valuenow={Math.round(w.used)} aria-valuemin="0" aria-valuemax="100">
                   <i style="width:{Math.min(100, w.used)}%" class:warn={w.used >= 80}></i>
                 </div>
                 <b>{Math.round(w.used)}%</b>

@@ -300,11 +300,11 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "클라우드 갈래 이름이 아니에요. '가져오기'를 다시 눌러 목록에서 골라 주세요.",
-        "That is not a cloud branch name. Press Import again and pick from the list.",
+        "That is not a cloud branch name. Press Bring in again and pick from the list.",
     ),
     (
         "그 갈래를 GitHub 에서 찾지 못했어요. '가져오기'를 다시 눌러 주세요.",
-        "Could not find that branch on GitHub. Press Import again.",
+        "Could not find that branch on GitHub. Press Bring in again.",
     ),
     (
         "이 컴퓨터의 '{name}' 갈래에 클라우드에 없는 기록이 있어서 하지 않았어요. AI 에게 \"'{name}' 갈래를 클라우드 갈래와 맞춰 줘\"라고 하면 하나씩 맞춰 줘요.",

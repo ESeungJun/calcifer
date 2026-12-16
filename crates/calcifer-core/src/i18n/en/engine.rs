@@ -164,4 +164,16 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     // markdown.rs
     ("[그림: ", "[Image: "),
+    ("답변", "Answer"),
+    ("변경 계획", "Change plan"),
+    ("안내", "Note"),
+    ("변경 요약", "Change summary"),
+    ("되돌리기", "Undo"),
+    ("요청 확인 실패", "Couldn't check the request"),
+    ("참고한 대화", "Chats used for reference"),
+    ("한도", "Limit"),
+    ("설계", "Design"),
+    ("구현", "Build"),
+    ("유지보수", "Maintenance"),
+    ("보안 검토", "Security review"),
 ];

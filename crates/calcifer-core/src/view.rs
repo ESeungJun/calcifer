@@ -654,7 +654,16 @@ pub fn view(m: &Message) -> View {
             }
             v
         }
-        run::NOTE if m.body.starts_with(run::REMEMBERED) => base("memory", m),
+        run::NOTE if m.body.starts_with(run::REMEMBERED) => {
+            // 저장 표식(한국어)은 그대로 두고, 보일 때만 머리말을 지금 언어로 바꾼다
+            let mut v = base("memory", m);
+            v.body = format!(
+                "{}{}",
+                crate::tr!("기억했어요: "),
+                &m.body[run::REMEMBERED.len()..]
+            );
+            v
+        }
         run::RECALLED => {
             let mut v = base("recalled", m);
             v.recalled = m
@@ -1017,6 +1026,16 @@ mod tests {
         assert_eq!(v.changes.len(), 2);
         assert_eq!(v.changes[1].tag, "mod");
         assert_eq!(v.more, "외 3개");
+    }
+
+    #[test]
+    fn memory_note_head_follows_language() {
+        // 저장 표식은 한국어 그대로, 보일 때 머리말만 지금 언어로(이슈 246)
+        let m = Message::new(run::NOTE, format!("{}짧게 쓰기", run::REMEMBERED));
+        assert_eq!(view(&m).kind, "memory");
+        assert_eq!(view(&m).body, "기억했어요: 짧게 쓰기");
+        let en = crate::i18n::with_lang(crate::i18n::Lang::En, || view(&m));
+        assert_eq!(en.body, "Remembered: 짧게 쓰기");
     }
 
     #[test]

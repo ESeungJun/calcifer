@@ -371,7 +371,11 @@ fn listing(dir: &Path, segs: &[&str]) -> Reply {
         esc(title)
     );
     if !segs.is_empty() {
-        html.push_str(crate::tr!("<a href=\"../\">← 위로</a>"));
+        // 태그·주소는 코드에 두고 사전 글은 esc 를 거친다(사전이 마크업을 바꾸지 못하게)
+        html.push_str(&format!(
+            "<a href=\"../\">{}</a>",
+            esc(crate::tr!("← 위로"))
+        ));
     }
     for (is_dir, name) in names {
         let slash = if is_dir { "/" } else { "" };

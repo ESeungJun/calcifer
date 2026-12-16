@@ -1911,13 +1911,13 @@ impl Calcifer {
         let partial = only.is_some() && !left.is_empty();
         let body = if partial {
             tr!(
-                "고른 파일 {count}개를 변경 전으로 되돌렸어요. 나머지 변경은 그대로예요.",
-                count
+                "고른 파일 {n}개를 변경 전으로 되돌렸어요. 나머지 변경은 그대로예요.",
+                n = count
             )
         } else {
             tr!(
-                "변경 전으로 되돌렸어요. 파일 {count}개를 원래대로 돌렸어요.",
-                count
+                "변경 전으로 되돌렸어요. 파일 {n}개를 원래대로 돌렸어요.",
+                n = count
             )
         };
         self.with_session(id, |s| {

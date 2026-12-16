@@ -841,6 +841,7 @@ pub fn set_pref(
     if saved {
         if let Some(l) = lang {
             calcifer_core::i18n::set(&l);
+            crate::keep::relabel(&app);
         }
         Ok(())
     } else {

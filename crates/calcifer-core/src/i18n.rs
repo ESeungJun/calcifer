@@ -209,6 +209,13 @@ pub(crate) mod tests {
         };
         for (k, v) in en::PARTS.iter().flat_map(|p| p.iter()) {
             assert!(seen.insert(*k), "사전에 같은 문장이 둘이에요: {k}");
+            // 하나·여럿은 fill 이 이름이 n 인 값으로만 고른다
+            if v.contains(PLURAL) {
+                assert!(
+                    k.contains("{n}"),
+                    "하나·여럿 번역의 개수 자리는 {{n}} 이어야 해요: {k}"
+                );
+            }
             for part in v.split(PLURAL) {
                 let mut want = names(k);
                 let got = names(part);

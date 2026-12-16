@@ -7,7 +7,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "확인 방식이 '믿고 맡기기'라서 바로 바꿔요. 끝난 뒤 '변경 되돌리기'로 돌릴 수 있어요. 설정 › 일반 › 확인 방식에서 바꿀 수 있어요.",
-        "Your approval setting is Trust, so changes start right away. You can undo them afterward with Undo changes. You can change this in Settings › General › Approval.",
+        "Your approval setting is Trust, so changes start right away. You can undo them afterward with Undo changes. You can change this in Settings › General › How to confirm.",
     ),
     (
         "이 컴퓨터에서는 명령을 안전하게 실행할 수 없어서 명령 없이 파일만 바꿔요.",
@@ -146,12 +146,12 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     ("되돌리지 못했어요. ({e})", "Couldn't undo. ({e})"),
     (
-        "고른 파일 {count}개를 변경 전으로 되돌렸어요. 나머지 변경은 그대로예요.",
-        "Undid {count} selected file to how it was before. The other changes stay.\u{1f}Undid {count} selected files to how they were before. The other changes stay.",
+        "고른 파일 {n}개를 변경 전으로 되돌렸어요. 나머지 변경은 그대로예요.",
+        "Undid {n} selected file to how it was before. The other changes stay.\u{1f}Undid {n} selected files to how they were before. The other changes stay.",
     ),
     (
-        "변경 전으로 되돌렸어요. 파일 {count}개를 원래대로 돌렸어요.",
-        "Undid the changes. Restored {count} file to how it was.\u{1f}Undid the changes. Restored {count} files to how they were.",
+        "변경 전으로 되돌렸어요. 파일 {n}개를 원래대로 돌렸어요.",
+        "Undid the changes. Restored {n} file to how it was.\u{1f}Undid the changes. Restored {n} files to how they were.",
     ),
     (
         "그 변경으로는 되돌릴 수 없어요. 대화가 바뀌었을 수 있어요.",
@@ -191,7 +191,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("\n- 외 {n}개", "\n- and {n} more"),
     (
         "\n지우려면 다시 요청하고 '이 파일들을 지워도 돼요'를 체크해 주세요. 옮기거나 이름을 바꾼 파일이면 옛 파일이 함께 남아 있어요.",
-        "\nTo delete them, ask again and check 'You can delete these files'. If a file was moved or renamed, the old file is still there too.",
+        "\nTo delete them, ask again and check 'It's OK to delete these files'. If a file was moved or renamed, the old file is still there too.",
     ),
     (
         "문서 {n}개를 만들었어요: {files}.",
@@ -244,6 +244,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("{n}일", "{n} day\u{1f}{n} days"),
     ("{n}시간", "{n} hour\u{1f}{n} hours"),
     ("{m}분", "{m} min"),
+    ("기억했어요: ", "Remembered: "),
     (
         "{why}. 너무 커서 이번 변경은 되돌릴 수 없어요.",
         "{why}. It's too big, so this change can't be undone.",

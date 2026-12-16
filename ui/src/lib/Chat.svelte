@@ -180,6 +180,14 @@
     }
   }
 
+  // 웹사이트 대신 조작 중(이슈 148): 지금 일하는 단계의 마지막 내역이 브라우저 연결이면 띠로 알리고 멈출 수 있게
+  const browsing = $derived.by(() => {
+    const l = conv?.live;
+    if (!l || l.status !== "running") return false;
+    const last = l.activities[l.activities.length - 1];
+    return !!last && last.kind === "연결" && last.detail.startsWith("browser ");
+  });
+
   async function send(text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean }) {
     // 새 요청을 보내면 한도 예약은 지운다. 남겨 두면 나중에 옛 요청이 다시 가며 지금 대화를 앞 판으로 밀어낸다
     ui.cancelResume(id, true);
@@ -359,6 +367,12 @@
             <span class="chip" title={l.path}>{l.name}<button type="button" aria-label="{l.name} 폴더 떼기" title="떼기(폴더 안 파일은 그대로)" onclick={() => removeFolder(l)}>×</button></span>
           {/each}
           <button class="link" type="button" onclick={addFolder}>＋ 폴더 더하기</button>
+        </div>
+      {/if}
+      {#if browsing}
+        <div class="space browsing" role="status">
+          <span>AI 가 허락한 사이트에서 브라우저를 조작하는 중이에요.</span>
+          <button class="link" type="button" onclick={() => api.stop(id)}>멈추기</button>
         </div>
       {/if}
       {#if conv.secret}

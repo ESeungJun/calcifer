@@ -202,6 +202,8 @@ export type Prefs = {
   buddy?: boolean;
   /** 어디서나 부르는 단축키 ⌘⇧Space(기본 끔, 이슈 160) */
   quick_key?: boolean;
+  /** 웹사이트 대신 조작을 허락한 사이트(https://host, 이슈 148). 비면 끔 */
+  browse_sites?: string[];
   /** 답이 끝나면 컴퓨터 알림(기본 켬, #122) */
   notify_done?: boolean;
   /** 변경 확인이 필요하면 컴퓨터 알림(기본 켬, #122) */

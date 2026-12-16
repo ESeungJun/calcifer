@@ -45,12 +45,25 @@ pub fn keep_files(core: &Core, files: &[String]) -> Result<Kept, String> {
 /// 켜진 도구 연결을 단계에 넘길 꼴로(읽기 단계·쓰기 단계).
 fn links(core: &Core, service: calcifer_core::engine::ServiceId) -> (LinkSet, LinkSet) {
     let book = Links::open(core.base.join("connections.json"));
-    // 관리자 정책이 도구 연결을 막으면 아무 연결도 넘기지 않는다(이슈 232)
-    let items: Vec<connections::Connection> = if calcifer_core::policy::current().links_ok() {
-        book.items.clone()
-    } else {
-        vec![]
-    };
+    // 관리자 정책이 도구 연결을 막으면 아무 연결도 넘기지 않는다(이슈 232). 브라우저 연결도 마찬가지
+    let links_ok = calcifer_core::policy::current().links_ok();
+    let mut items: Vec<connections::Connection> =
+        if links_ok { book.items.clone() } else { vec![] };
+    // 웹사이트 대신 조작(이슈 148): 허락한 사이트가 있으면 앱이 만든 브라우저 연결을 더한다
+    let saved: Vec<String> = core
+        .prefs
+        .lock()
+        .unwrap()
+        .data
+        .get("browse_sites")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    if links_ok
+        && let Some(c) = calcifer_core::browse::connection(&saved, &core.base.join("browser"))
+        && !items.iter().any(|i| i.name == c.name)
+    {
+        items.push(c);
+    }
     let paths: Vec<PathBuf> = connections::commands(&items)
         .iter()
         .filter_map(|c| mcpprobe::find_program(c))

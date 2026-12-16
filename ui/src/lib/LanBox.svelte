@@ -52,9 +52,12 @@
   }
 </script>
 
+<!-- 켜기·끄기를 누르면 그 단추가 사라져 포커스가 창 밖으로 나간다. Esc 는 창 어디서든 받는다(#269) -->
+<svelte:window onkeydown={(e) => e.key === "Escape" && !e.defaultPrevented && onclose()} />
+
 <div class="veil" role="presentation" onclick={onclose}>
   <div class="box" role="dialog" aria-modal="true" aria-label="같은 와이파이로 보여 주기" tabindex="-1"
-    onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && onclose()}>
+    onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (e.preventDefault(), onclose())}>
     <h2>같은 와이파이로 보여 주기</h2>
     {#if url}
       <p>같은 와이파이의 휴대폰이나 다른 컴퓨터 브라우저에서 이 주소를 열어 주세요. 읽기만 돼요.</p>

@@ -18,6 +18,7 @@ import SettingsLinks from "./lib/Settings.svelte";
 import ScheduleBox from "./lib/ScheduleBox.svelte";
 import Buddy from "./lib/Buddy.svelte";
 import ProgressPanel from "./lib/ProgressPanel.svelte";
+import PhonePanel from "./lib/PhonePanel.svelte";
 import BranchBox from "./lib/BranchBox.svelte";
 import MergeBox from "./lib/MergeBox.svelte";
 import SplitCard from "./lib/SplitCard.svelte";
@@ -1985,4 +1986,25 @@ test("AI 가 브라우저를 조작하는 동안 대화 위에 띠가 보이고 
   await fireEvent.click(screen.getByRole("button", { name: "멈추기" }));
   await waitFor(() => expect(calls).toContain("stop"));
   ui.tabs = [];
+});
+
+test("폰 화면 칸: 기기가 없으면 켜는 법을, 있으면 그 화면을 보여 주고 멈출 수 있다(이슈 152)", async () => {
+  let devices: unknown[] = [];
+  const shots: string[] = [];
+  mockIPC((cmd, args: any) => {
+    if (cmd === "phone_list") return devices;
+    if (cmd === "phone_shot") {
+      shots.push(`${args.kind}:${args.id}`);
+      return "data:image/png;base64,AAAA";
+    }
+    return undefined;
+  });
+  render(PhonePanel);
+  expect(await screen.findByText(/켜져 있는 안드로이드 에뮬레이터·폰이나 iOS 시뮬레이터가 없어요/)).toBeTruthy();
+  devices = [{ kind: "android", id: "emulator-5554", name: "안드로이드 에뮬레이터 (sdk)" }];
+  await fireEvent.click(screen.getByRole("button", { name: "다시 찾기" }));
+  expect(await screen.findByRole("img", { name: "안드로이드 에뮬레이터 (sdk) 화면" })).toBeTruthy();
+  expect(shots[0]).toBe("android:emulator-5554");
+  await fireEvent.click(screen.getByRole("button", { name: "멈추기" }));
+  expect(screen.getByRole("button", { name: "다시 보기" })).toBeTruthy();
 });

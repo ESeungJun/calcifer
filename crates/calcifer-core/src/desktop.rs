@@ -26,8 +26,10 @@ const LOOK_MAX: usize = 300;
 const TYPE_MAX: usize = 2000;
 /// 아는 MCP 판(새것부터)
 const PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-/// 창 읽기·조작 한 번의 시간 제한(초). 넘으면 osascript 를 끝낸다
+/// 창 읽기·조작 한 번의 시간 제한(초). 넘으면 osascript 를 끝낸다(맥에서만 씀)
+#[cfg(target_os = "macos")]
 const LOOK_SECS: u64 = 60;
+#[cfg(target_os = "macos")]
 const ACT_SECS: u64 = 20;
 
 /// (도구, 쓰기 방식). 여기 없는 도구는 넘기지 않는다

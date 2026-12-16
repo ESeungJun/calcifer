@@ -45,6 +45,25 @@ fn view(j: Job) -> JobView {
     }
 }
 
+/// 화면 밖에서 보내는 요청(예약·메신저)이 쓸 지금 설정의 서비스·모델·생각할 시간
+pub(crate) fn choice(core: &Core) -> (ServiceId, Option<String>, String, String) {
+    let p = core.prefs.lock().unwrap();
+    let get = |k: &str| p.data.get(k).and_then(|v| v.as_str()).map(String::from);
+    let service = match get("service").as_deref() {
+        Some("Codex") => ServiceId::Codex,
+        Some("Gemini CLI") => ServiceId::Gemini,
+        _ => ServiceId::Claude,
+    };
+    let model = get("model").filter(|m| !m.is_empty());
+    let label = model.clone().unwrap_or_else(|| "기본 모델".into()); // i18n-ok: 화면이 비교하는 모델 이름
+    (
+        service,
+        model,
+        label,
+        get("effort").unwrap_or_else(|| "자동".into()), // i18n-ok: 화면이 비교하는 값
+    )
+}
+
 /// 이 대화의 예약들
 #[tauri::command]
 pub fn schedule_list(core: State<Core>, id: String) -> Vec<JobView> {
@@ -153,23 +172,7 @@ async fn tick(app: &AppHandle) {
         due
     };
     for j in due {
-        let (service, model, model_label, effort) = {
-            let p = core.prefs.lock().unwrap();
-            let get = |k: &str| p.data.get(k).and_then(|v| v.as_str()).map(String::from);
-            let service = match get("service").as_deref() {
-                Some("Codex") => ServiceId::Codex,
-                Some("Gemini CLI") => ServiceId::Gemini,
-                _ => ServiceId::Claude,
-            };
-            let model = get("model").filter(|m| !m.is_empty());
-            let label = model.clone().unwrap_or_else(|| "기본 모델".into()); // i18n-ok: 화면이 비교하는 모델 이름
-            (
-                service,
-                model,
-                label,
-                get("effort").unwrap_or_else(|| "자동".into()), // i18n-ok: 화면이 비교하는 값
-            )
-        };
+        let (service, model, model_label, effort) = choice(&core);
         if core.store.lock().unwrap().get(&j.chat).is_none() {
             forget(&core.base, &j.chat);
             continue;

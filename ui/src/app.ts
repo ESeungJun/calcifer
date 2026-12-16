@@ -334,6 +334,19 @@ export type ScheduleJob = {
   on: boolean; created: number; last: number | null; when: string; next: number | null;
 };
 
+/** 메신저 연결 상태(토큰은 오지 않는다, 이슈 247) */
+export type MessengerView = {
+  connected: boolean;
+  bot: string;
+  folder: string | null;
+  paired: boolean;
+  /** 묶기 전에만: 봇에게 보낼 코드와 남은 초 */
+  code: string | null;
+  code_left: number;
+  /** 마지막으로 받지 못한 까닭(다시 받으면 비움) */
+  problem: string | null;
+};
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   list: () => invoke<Row[]>("list"),
@@ -515,6 +528,12 @@ export const api = {
   approveGet: () => invoke<{ url: string } | null>("approve_get"),
   approveStart: () => invoke<{ url: string }>("approve_start"),
   approveStop: () => invoke<void>("approve_stop"),
+  /** 메신저로 일 맡기기(이슈 247) */
+  messengerGet: () => invoke<MessengerView>("messenger_get"),
+  messengerConnect: (token: string) => invoke<MessengerView>("messenger_connect", { token }),
+  messengerCode: () => invoke<MessengerView>("messenger_code"),
+  messengerFolder: (folder: string) => invoke<MessengerView>("messenger_folder", { folder }),
+  messengerDisconnect: () => invoke<void>("messenger_disconnect"),
   updateCheck: () => invoke<Update | null>("update_check"),
   /** 앱 안 업데이트(이슈 251): 서명 공개 키가 있는 판에서만 true */
   updateCanInstall: () => invoke<boolean>("update_can_install"),

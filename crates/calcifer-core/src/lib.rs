@@ -24,6 +24,7 @@ pub mod markdown;
 pub mod mcplogin;
 pub mod mcpprobe;
 pub mod memory;
+pub mod messenger;
 pub mod notice;
 pub mod office;
 pub mod paths;

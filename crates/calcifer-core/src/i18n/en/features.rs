@@ -409,4 +409,85 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "'{name}' 스킬을 쓰지 못했어요: {e}",
         "Could not write the '{name}' skill: {e}",
     ),
+    (
+        "메신저 연결을 저장하지 못했어요: {e}",
+        "Could not save the messenger connection: {e}",
+    ),
+    (
+        "\n\n…(나머지는 Calcifer 에서 봐 주세요)",
+        "\n\n…(see the rest in Calcifer)",
+    ),
+    (
+        "봇 토큰 꼴이 맞지 않아요.",
+        "The bot token doesn't look right.",
+    ),
+    (
+        "봇 토큰이 맞지 않아요. BotFather 가 준 토큰을 다시 붙여 넣어 주세요.",
+        "The bot token isn't valid. Paste the token from BotFather again.",
+    ),
+    (
+        "메신저 서버가 거절했어요({code}): {why}",
+        "The messenger server refused ({code}): {why}",
+    ),
+    (
+        "메신저 서버에 닿지 못했어요: {e}",
+        "Could not reach the messenger server: {e}",
+    ),
+    (
+        "메신저 서버가 거절했어요: {why}",
+        "The messenger server refused: {why}",
+    ),
+    (
+        "Calcifer 와 연결됐어요. 맡길 일을 글로 보내 주세요. 답은 읽기만 해서 드리고, 파일은 바꾸지 않아요.",
+        "Connected to Calcifer. Send me a task as a message. I'll only read files to answer and won't change them.",
+    ),
+    (
+        "맡길 일을 글로 보내 주세요. 정해 둔 폴더에서 새 대화로 시작하고, 끝나면 답을 여기로 보내 드려요. 파일을 바꾸는 일은 컴퓨터에서 이어서 해 주세요.",
+        "Send a task as a message. It starts as a new conversation in the chosen folder, and the answer comes back here when done. Continue on your computer for anything that changes files.",
+    ),
+    (
+        "받았어요. 끝나면 답을 보내 드릴게요.",
+        "Got it. I'll send the answer when it's done.",
+    ),
+    (
+        "Calcifer 설정 › 일반 › 메신저에서 일할 폴더를 먼저 골라 주세요.",
+        "First choose a working folder in Calcifer Settings › General › Messenger.",
+    ),
+    (
+        "대화를 만들지 못했어요: {e}",
+        "Could not start a conversation: {e}",
+    ),
+    (
+        "요청을 보내지 못했어요: {e}",
+        "Could not send the request: {e}",
+    ),
+    (
+        "일을 마치지 못했어요: {body}",
+        "Couldn't finish the task: {body}",
+    ),
+    (
+        "끝났어요. 자세한 것은 Calcifer 에서 봐 주세요.",
+        "Done. See the details in Calcifer.",
+    ),
+    (
+        "봇 토큰 꼴이 맞지 않아요. BotFather 가 준 '숫자:글자' 꼴 전체를 붙여 넣어 주세요.",
+        "The bot token doesn't look right. Paste the whole 'number:letters' token from BotFather.",
+    ),
+    ("먼저 봇을 연결해 주세요.", "Connect a bot first."),
+    (
+        "메신저 서버가 알려 준 봇 이름이 이상해요.",
+        "The bot name from the messenger server looks wrong.",
+    ),
+    (
+        "Codex 는 폴더 밖 파일도 읽을 수 있어서 메신저로 맡긴 일에는 쓰지 않아요. Calcifer 에서 AI 서비스를 Claude Code 나 Gemini CLI 로 바꿔 주세요.",
+        "Codex can read files outside the folder, so it isn't used for tasks sent by messenger. Switch the AI service to Claude Code or Gemini CLI in Calcifer.",
+    ),
+    (
+        "앞서 맡긴 일 {n}개가 아직 진행 중이에요. 끝나면 다시 보내 주세요.",
+        "{n} earlier tasks are still running. Send again when they finish.",
+    ),
+    (
+        "홈 폴더나 디스크 맨 위는 고를 수 없어요. 일할 폴더 하나를 골라 주세요.",
+        "You can't choose your home folder or the top of a disk. Choose one working folder.",
+    ),
 ];

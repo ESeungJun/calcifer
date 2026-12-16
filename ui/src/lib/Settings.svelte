@@ -4,6 +4,7 @@
   import {
     api, errText, hasLimits, limitKey, multiAccount, svcKind, type Account, type AppInfo, type Limits, type Choice, type ExtItem, type ShopShelf, type LinkView, type MemoryView, type Readiness, type ServiceId,
     type KeyView,
+    type MessengerView,
     type ToolMode,
   } from "../app";
   import Icon from "./Icon.svelte";
@@ -84,6 +85,51 @@
     } catch (e) {
       ui.say(errText(e), true);
     }
+  }
+  /** 메신저로 일 맡기기(이슈 247) */
+  let msgr = $state<MessengerView | null>(null);
+  let botToken = $state("");
+  let msgrBusy = $state(false);
+  // 늦게 온 응답이 사용자가 방금 한 조작 결과를 덮지 않게 마지막 요청만 반영한다
+  let msgrSeq = 0;
+  function msgrRefresh() {
+    const n = ++msgrSeq;
+    api.messengerGet().then((v) => { if (n === msgrSeq) msgr = v; }).catch(() => {});
+  }
+  $effect(() => {
+    if (ui.settingsPage === "general") msgrRefresh();
+  });
+  // 코드를 보내 묶이길 기다리는 동안만 3초마다 살핀다
+  const msgrWaiting = $derived(ui.settingsPage === "general" && !!msgr?.code);
+  $effect(() => {
+    if (!msgrWaiting) return;
+    const id = setInterval(msgrRefresh, 3000);
+    return () => clearInterval(id);
+  });
+  async function msgrDo(f: () => Promise<MessengerView | void>) {
+    msgrBusy = true;
+    const n = ++msgrSeq;
+    try {
+      const v = (await f()) ?? (await api.messengerGet());
+      if (n === msgrSeq) msgr = v;
+    } catch (e) {
+      ui.say(errText(e), true);
+    } finally {
+      msgrBusy = false;
+    }
+  }
+  function msgrConnect() {
+    const token = botToken.trim();
+    if (!token) return;
+    msgrDo(async () => {
+      const v = await api.messengerConnect(token);
+      botToken = "";
+      return v;
+    });
+  }
+  async function msgrPick() {
+    const folder = await api.pickFolder().catch(() => null);
+    if (folder) msgrDo(() => api.messengerFolder(folder));
   }
   let dataDir = $state<string | null>(null);
   let info = $state<AppInfo | null>(null);
@@ -666,6 +712,60 @@
             <button class="btn" type="button" disabled={phoneBusy} onclick={phoneOn}>{phoneBusy ? t("켜는 중") : t("켜기")}</button>
           {/if}
         </div>
+      </div>
+
+      <div class="sec"><div class="st"><h3>{t("메신저로 일 맡기기")}</h3><p>{t("밖에서 텔레그램으로 일을 맡기고 답을 받아요. 맡긴 일은 정해 둔 폴더에서 읽기만 하고 파일은 바꾸지 않아요. 맡긴 글과 답은 텔레그램 서버를 거쳐 가요.")}</p></div></div>
+      <div class="card" id="messenger">
+        {#if !msgr?.connected}
+          <div class="r">
+            <div class="txt">
+              <div class="name">{t("텔레그램 봇 연결")}</div>
+              <div class="sub">{t("텔레그램에서 @BotFather 에게 /newbot 을 보내 나만 쓸 봇을 만들고, 받은 토큰을 붙여 넣어 주세요. 토큰은 이 컴퓨터에만 저장해요.")}</div>
+            </div>
+          </div>
+          <form class="r add" onsubmit={(e) => { e.preventDefault(); msgrConnect(); }}>
+            <input type="password" bind:value={botToken} placeholder={t("봇 토큰")} aria-label={t("텔레그램 봇 토큰")} maxlength="120" spellcheck="false" autocomplete="off" />
+            <button class="btn" type="submit" disabled={!botToken.trim() || msgrBusy}>{msgrBusy ? t("확인하는 중") : t("연결하기")}</button>
+          </form>
+        {:else}
+          <div class="r">
+            <div class="txt">
+              <div class="name">@{msgr.bot}</div>
+              {#if msgr.problem}
+                <div class="sub warn">{t("텔레그램에서 글을 받지 못하고 있어요: {why}", { why: msgr.problem })}</div>
+              {/if}
+              {#if msgr.paired}
+                <div class="sub">{t("내 텔레그램과 묶였어요. 이 봇에게 보낸 내 글만 일이 돼요.")}</div>
+              {:else if msgr.code}
+                <div class="sub">{t("'텔레그램에서 열기'를 눌러 시작을 누르거나, 이 봇에게 아래 글을 보내 주세요. 보낸 사람만 묶여요({min}분 안에).", { min: Math.max(1, Math.ceil(msgr.code_left / 60)) })}</div>
+                <code class="site">/start {msgr.code}</code>
+              {:else}
+                <div class="sub warn">{t("묶기 코드가 지났어요. 새 코드를 받아 주세요.")}</div>
+              {/if}
+            </div>
+            {#if msgr.code}
+              <button class="btn" type="button" onclick={() => msgr?.code && api.openUrl(`https://t.me/${msgr.bot}?start=${msgr.code}`).catch((e) => ui.say(errText(e), true))}>{t("텔레그램에서 열기")}</button>
+              <button class="btn ghost" type="button" onclick={() => msgr?.code && copyText(`/start ${msgr.code}`, t("복사했어요. 텔레그램에서 봇에게 보내 주세요."))}>{t("복사")}</button>
+            {:else}
+              <button class="btn ghost" type="button" disabled={msgrBusy} onclick={() => msgrDo(api.messengerCode)}>{msgr.paired ? t("다시 묶기") : t("새 코드 받기")}</button>
+            {/if}
+          </div>
+          <div class="r">
+            <div class="txt">
+              <div class="name">{t("일할 폴더")}</div>
+              {#if msgr.folder}
+                <div class="sub site">{msgr.folder}</div>
+              {:else}
+                <div class="sub warn">{t("아직 고르지 않았어요. 고르기 전에는 맡긴 일을 시작하지 않아요.")}</div>
+              {/if}
+            </div>
+            <button class="btn" type="button" disabled={msgrBusy} onclick={msgrPick}>{t("폴더 고르기")}</button>
+          </div>
+          <div class="r">
+            <div class="txt"><div class="sub">{t("끊으면 토큰과 묶인 텔레그램을 이 컴퓨터에서 지워요.")}</div></div>
+            <button class="btn ghost" type="button" disabled={msgrBusy} onclick={() => msgrDo(api.messengerDisconnect)}>{t("연결 끊기")}</button>
+          </div>
+        {/if}
       </div>
 
     {:else if ui.settingsPage === "screen"}

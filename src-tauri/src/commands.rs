@@ -693,6 +693,7 @@ const PREF_KEYS: &[&str] = &[
     "notify_ask",
     "notify_name",
     "tone",
+    "buddy",
 ];
 
 /// 설정 한 칸의 값이 맞는 꼴인지
@@ -706,7 +707,7 @@ fn pref_ok(key: &str, value: &Value) -> bool {
             .as_array()
             .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
         "extensions" | "files_open" | "usage_auto" | "web" | "keep_awake" | "notify_done"
-        | "notify_ask" | "notify_name" => value.is_boolean(),
+        | "notify_ask" | "notify_name" | "buddy" => value.is_boolean(),
         "close_mode" => value
             .as_str()
             .is_some_and(|v| matches!(v, "auto" | "tray" | "quit")),

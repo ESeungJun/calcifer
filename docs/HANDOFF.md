@@ -1,3 +1,23 @@
+# 작업 인수인계 · 2026-12-17 (다른 맥에서 이어가기)
+
+## 지금 상태
+- main 이 원격과 같고 열린 PR 은 없다. 오늘 머지: #305(#296 앱 번들 ID), #306(#298 읽기 확인), #307·#308·#309(#297 앱 조작 도우미와 리뷰 반영). 세 이슈 모두 닫음.
+- 앱 조작 구조(#297): 조작 서버는 `Calcifer.app/Contents/Helpers/Calcifer Desktop.app` 이 돌리고, 손쉬운 사용·자동화 권한도 거기에만 붙는다. 본체 `src-tauri/Info.plist` 는 지웠다(다시 넣으면 시험 `main_app_never_asks_for_apple_events` 가 막음). 자세한 것은 설계서 「앱 조작 도우미 (이슈 297)」.
+
+## 다른 맥에서 시작할 때
+- `git switch main && git pull --ff-only`. Rust 는 이 맥에서 빌드한다(`cargo test --workspace`, `pnpm test`, `pnpm check`, `scripts/harness/check-*.sh`).
+- 개발 버전: `pnpm tauri dev` 는 시작할 때 `cargo build -p calcifer-desktop` 을 한 번만 한다. 조작 코드(calcifer-core)를 고쳤으면 그 명령을 다시 돌린다.
+- 출시 묶음은 `scripts/release/mac.sh build` 로만 만든다(`pnpm tauri build` 만 하면 도우미가 빠짐). 서명은 `mac.sh sign`(Developer ID 인증서가 있는 맥에서).
+- 앱 안 업데이트 서명 키(`~/.tauri/calcifer.key`·`.password`)는 원래 맥에만 있다. 다른 맥에서 릴리스하려면 저장소 주인이 백업에서 옮겨야 한다(CI 릴리스는 Secrets 로 되므로 로컬 릴리스일 때만).
+- 그 맥에 예전 개발판 Calcifer 본체에 준 손쉬운 사용 허락이 있으면 `tccutil reset Accessibility io.github.eseungjun.calcifer` 로 지운 뒤 SC-61·63·64 를 본다(본체에 권한이 있으면 분리 효과가 안 보임).
+
+## 남은 일 (우선순위 순)
+1. #189(P0) 남은 확인: 실기기에서 홈 읽기 막힘·SC-25.
+2. 다음 출시 빌드에서 확인할 실계정·실기기 시나리오: SC-54(앱 안 업데이트, #251), SC-56~60, SC-61·63(앱 조작·읽기 확인), SC-64(권한이 도우미에만 붙는지, Developer ID 서명본). QA-224 는 SC-64 뒤 ✅ 로.
+3. 백로그: #310 계획 확인 판정을 도우미 서버도 지키기(P2, M), #311 도우미 연결 실패 이유를 AI 에게 알리기(P2, S), #312 이슈 300 화면 시험이 가끔 실패(P2, 원인 미정 `기준 미정`).
+4. #303 자잘한 정리 묶음: 2주가 차거나 다 끝나면 `close.sh --carry` 로 닫는다.
+5. 저장소 주인 몫: 업데이트 서명 키 백업, 다음 릴리스 때 README 내려받기 링크를 `Calcifer-*` 로.
+
 # 작업 인수인계 · 2026-12-16 오후 (2.0 뒤 기능 묶음 최종 QA)
 
 ## 지금 상태

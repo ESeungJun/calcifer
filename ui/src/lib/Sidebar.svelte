@@ -10,7 +10,7 @@
   import ServiceIcon, { serviceOf } from "./ServiceIcon.svelte";
   import { rowLine } from "./rowline";
   import { copyText } from "./clipboard";
-  import { SETTINGS, SETTINGS_PAGES, ui } from "./store.svelte";
+  import { SETTINGS, SETTINGS_PAGES, homeOf, ui } from "./store.svelte";
 
   let query = $state("");
   // 내용 검색(#120 P1-7): 입력이 멈추면(0.2초) 엔진에 묻는다. 제목·폴더 이름은 화면에서 바로 거른다
@@ -70,15 +70,27 @@
     return ORDER.find((s) => rows.some((r) => r.status === s)) ?? "none";
   }
 
+  // 폴더 → 대화 → 딸린 대화(이슈 327). 딸린 대화(여러 안·나눠 맡긴 일)는 사본 폴더를 쓰지만 원래 폴더 아래,
+  // 갈라져 나온 대화 밑에 보인다. 그 대화가 없으면(지웠거나 예전에 만든 것) 폴더 바로 아래에 둔다
+  type Node = { row: Row; kids: Row[] };
   const groups = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    const map = new Map<string, Row[]>();
-    for (const r of ui.rows) {
-      if (q && !r.title.toLowerCase().includes(q) && !r.folder_name.toLowerCase().includes(q) && !hits[r.id]) continue;
-      if (!map.has(r.folder)) map.set(r.folder, []);
-      map.get(r.folder)!.push(r);
+    const shown = ui.rows.filter((r) => !q || r.title.toLowerCase().includes(q) || r.folder_name.toLowerCase().includes(q) || !!hits[r.id]);
+    const ids = new Set(shown.map((r) => r.id));
+    const map = new Map<string, { name: string; repo: boolean; rows: Row[]; nodes: Node[] }>();
+    const byId = new Map<string, Node>();
+    for (const r of shown) {
+      const folder = homeOf(r)!;
+      if (!map.has(folder)) map.set(folder, { name: r.origin_name ?? r.folder_name, repo: !!r.repo, rows: [], nodes: [] });
+      const g = map.get(folder)!;
+      g.rows.push(r);
+      if (r.parent && ids.has(r.parent)) continue;
+      const node = { row: r, kids: [] };
+      byId.set(r.id, node);
+      g.nodes.push(node);
     }
-    return [...map.entries()].map(([folder, rows]) => ({ folder, name: rows[0].folder_name, rows }));
+    for (const r of shown) if (r.parent && ids.has(r.parent)) (byId.get(r.parent) ?? byId.get(shown.find((p) => p.id === r.parent)?.parent ?? ""))?.kids.push(r);
+    return [...map.entries()].map(([folder, g]) => ({ folder, ...g }));
   });
 
   async function exportChat(id: string, format: "md" | "html" | "pdf") {
@@ -130,6 +142,58 @@
 
 <svelte:window onclick={() => (menu = null)} />
 
+{#snippet rowItem(r: Row, kid: boolean)}
+          <div class="row" class:kid class:sel={ui.active === r.id} class:bold={r.status === "unread"}>
+            {#if editing === r.id}
+              <input class="edit" bind:value={editText} use:focus onblur={() => finishRename(r)} onkeydown={(e) => keyRename(e, r)} aria-label={t("대화 이름")} />
+            {:else}
+              {@const line = rowLine(r, now, ui.resume[r.id])}
+              {@const hit = query.trim() ? hits[r.id] : undefined}
+              <button class="open" type="button" onclick={() => openHit(r)} ondblclick={() => startRename(r)} title={r.title}
+                aria-label={r.title} aria-describedby={hit ? `hit-${r.id}` : line ? `sub-${r.id}` : undefined}>
+                <StatusIcon status={r.status} />
+                <span class="lines">
+                  <span class="t">{kid && r.label ? r.label : r.title}</span>
+                  {#if hit}
+                    <span class="hit" id="hit-{r.id}">{#each parts(hit.snippet, query) as p}{#if p.on}<b>{p.t}</b>{:else}{p.t}{/if}{/each}{#if hit.count > 1}<span class="more-hits"> {t("(외 {n}곳)", { n: hit.count - 1 })}</span>{/if}</span>
+                  {:else if line}
+                    <span class="sub" id="sub-{r.id}" class:live={!!r.live}>
+                      <span class="state">{line.state}</span>
+                      {#if line.model}
+                        <span class="model" title={line.model}><ServiceIcon kind={serviceOf(r.meta, "Claude Code")} size={12} /><span class="mname">{line.model}</span></span>
+                      {/if}
+                      {#if line.time}<span class="time">{line.time}</span>{/if}
+                    </span>
+                  {/if}
+                </span>
+              </button>
+              {#if r.status === "unread"}<span class="dot" aria-hidden="true"></span>{/if}
+              <button class="more" type="button" aria-label={t("{name} 메뉴", { name: r.title })} onclick={(e) => { e.stopPropagation(); menu = menu === r.id ? null : r.id; }}>⋯</button>
+              {#if menu === r.id}
+                <div class="menu" role="menu">
+                  <button type="button" role="menuitem" onclick={() => startRename(r)}>{t("이름 바꾸기")}</button>
+                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.share(r.id); }}>{t("결과 공유")}</button>
+                  <button type="button" role="menuitem" title={t("같은 와이파이의 휴대폰·컴퓨터에서 이 폴더를 링크로 열어요")}
+                    onclick={() => { menu = null; ui.lanning = r.id; }}>{t("같은 와이파이로 보여 주기")}</button>
+                  <button type="button" role="menuitem" title={t("이 폴더의 일을 Claude Code 클라우드로 넘겨 맥을 덮어도 계속해요")}
+                    onclick={() => { menu = null; ui.clouding = r.id; }}>{t("클라우드로 넘기기")}</button>
+                  <button type="button" role="menuitem" title={t("메모·문서에 붙여 두면 눌러서 이 대화를 바로 열 수 있어요")}
+                    onclick={() => { menu = null; void copyText(`calcifer://chat/${r.id}`, t("대화 링크를 복사했어요. 메모에 붙여 두면 눌러서 바로 열 수 있어요.")); }}>{t("링크 복사")}</button>
+                  <button type="button" role="menuitem" onclick={() => exportChat(r.id, "pdf")}>{t("PDF 로 내보내기")}</button>
+                  <button type="button" role="menuitem" onclick={() => exportChat(r.id, "html")}>{t("웹페이지로 내보내기")}</button>
+                  <button type="button" role="menuitem" onclick={() => exportChat(r.id, "md")}>{t("마크다운으로 내보내기")}</button>
+                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.guiding = r.id; }}>{t("폴더 지침")}</button>
+                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.packing = { id: r.id }; }}>{t("팀 꾸러미")}</button>
+                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.teaming = r.id; }}>{t("함께 쓰기")}</button>
+                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.scheduling = { id: r.id }; }}>{t("정해진 시간마다 돌리기")}</button>
+                  <button type="button" role="menuitem" onclick={() => reveal(r.id)}>{t("폴더 열기")}</button>
+                  <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(t("'{name}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.", { name: r.title }), t("지우기"), t("그만두기"))) ui.remove(r.id); }}>{t("대화 지우기")}</button>
+                </div>
+              {/if}
+            {/if}
+          </div>
+{/snippet}
+
 <aside class="side">
 {#if ui.active === SETTINGS}
   <button class="back" type="button" onclick={() => ui.leaveSettings()}>
@@ -159,63 +223,24 @@
       <div class="group" title={g.folder}>
         <button class="fold" type="button" onclick={() => (folded[g.folder] = !folded[g.folder])} aria-expanded={!folded[g.folder]}>
           <span class="caret">{folded[g.folder] ? "▸" : "▾"}</span>
-          <StatusIcon status={worst(g.rows)} />
+          <span class="kind" role="img" title={g.repo ? t("저장 기록이 있는 폴더") : t("폴더")} aria-label={g.repo ? t("저장 기록이 있는 폴더") : t("폴더")}><Icon name={g.repo ? "branch" : "folder"} size={14} /></span>
           <span class="gname">{g.name}</span>
-          <span class="count">{g.rows.length}</span>
+          <StatusIcon status={worst(g.rows)} />
+          <span class="count">{g.nodes.length}</span>
         </button>
         <button class="plus" type="button" title={t("이 폴더에서 새 대화")} aria-label={t("{name} 폴더에서 새 대화", { name: g.name })} onclick={() => ui.startIn(g.folder)}>＋</button>
       </div>
       {#if !folded[g.folder]}
-        {#each g.rows as r (r.id)}
-          <div class="row" class:sel={ui.active === r.id} class:bold={r.status === "unread"}>
-            {#if editing === r.id}
-              <input class="edit" bind:value={editText} use:focus onblur={() => finishRename(r)} onkeydown={(e) => keyRename(e, r)} aria-label={t("대화 이름")} />
-            {:else}
-              {@const line = rowLine(r, now, ui.resume[r.id])}
-              {@const hit = query.trim() ? hits[r.id] : undefined}
-              <button class="open" type="button" onclick={() => openHit(r)} ondblclick={() => startRename(r)} title={r.title}
-                aria-label={r.title} aria-describedby={hit ? `hit-${r.id}` : line ? `sub-${r.id}` : undefined}>
-                <StatusIcon status={r.status === "idle" ? "none" : r.status} />
-                <span class="lines">
-                  <span class="t">{r.title}</span>
-                  {#if hit}
-                    <span class="hit" id="hit-{r.id}">{#each parts(hit.snippet, query) as p}{#if p.on}<b>{p.t}</b>{:else}{p.t}{/if}{/each}{#if hit.count > 1}<span class="more-hits"> {t("(외 {n}곳)", { n: hit.count - 1 })}</span>{/if}</span>
-                  {:else if line}
-                    <span class="sub" id="sub-{r.id}" class:live={!!r.live}>
-                      <span class="state">{line.state}</span>
-                      {#if line.model}
-                        <span class="model" title={line.model}><ServiceIcon kind={serviceOf(r.meta, "Claude Code")} size={12} /><span class="mname">{line.model}</span></span>
-                      {/if}
-                      {#if line.time}<span class="time">{line.time}</span>{/if}
-                    </span>
-                  {/if}
-                </span>
-              </button>
-              <button class="more" type="button" aria-label={t("{name} 메뉴", { name: r.title })} onclick={(e) => { e.stopPropagation(); menu = menu === r.id ? null : r.id; }}>⋯</button>
-              {#if menu === r.id}
-                <div class="menu" role="menu">
-                  <button type="button" role="menuitem" onclick={() => startRename(r)}>{t("이름 바꾸기")}</button>
-                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.share(r.id); }}>{t("결과 공유")}</button>
-                  <button type="button" role="menuitem" title={t("같은 와이파이의 휴대폰·컴퓨터에서 이 폴더를 링크로 열어요")}
-                    onclick={() => { menu = null; ui.lanning = r.id; }}>{t("같은 와이파이로 보여 주기")}</button>
-                  <button type="button" role="menuitem" title={t("이 폴더의 일을 Claude Code 클라우드로 넘겨 맥을 덮어도 계속해요")}
-                    onclick={() => { menu = null; ui.clouding = r.id; }}>{t("클라우드로 넘기기")}</button>
-                  <button type="button" role="menuitem" title={t("메모·문서에 붙여 두면 눌러서 이 대화를 바로 열 수 있어요")}
-                    onclick={() => { menu = null; void copyText(`calcifer://chat/${r.id}`, t("대화 링크를 복사했어요. 메모에 붙여 두면 눌러서 바로 열 수 있어요.")); }}>{t("링크 복사")}</button>
-                  <button type="button" role="menuitem" onclick={() => exportChat(r.id, "pdf")}>{t("PDF 로 내보내기")}</button>
-                  <button type="button" role="menuitem" onclick={() => exportChat(r.id, "html")}>{t("웹페이지로 내보내기")}</button>
-                  <button type="button" role="menuitem" onclick={() => exportChat(r.id, "md")}>{t("마크다운으로 내보내기")}</button>
-                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.guiding = r.id; }}>{t("폴더 지침")}</button>
-                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.packing = { id: r.id }; }}>{t("팀 꾸러미")}</button>
-                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.teaming = r.id; }}>{t("함께 쓰기")}</button>
-                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.scheduling = { id: r.id }; }}>{t("정해진 시간마다 돌리기")}</button>
-                  <button type="button" role="menuitem" onclick={() => reveal(r.id)}>{t("폴더 열기")}</button>
-                  <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(t("'{name}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.", { name: r.title }), t("지우기"), t("그만두기"))) ui.remove(r.id); }}>{t("대화 지우기")}</button>
-                </div>
-              {/if}
+        <div class="tree">
+          {#each g.nodes as n (n.row.id)}
+            {@render rowItem(n.row, false)}
+            {#if n.kids.length}
+              <div class="kids" role="group" aria-label={t("{name} 에 딸린 대화", { name: n.row.title })}>
+                {#each n.kids as k (k.id)}{@render rowItem(k, true)}{/each}
+              </div>
             {/if}
-          </div>
-        {/each}
+          {/each}
+        </div>
       {/if}
     {/each}
   </nav>
@@ -272,7 +297,16 @@
   .row { position: relative; display: flex; align-items: center; border-radius: var(--r-md); color: var(--text-2); }
   .row:hover { background: var(--surface-hover); }
   .row.sel { background: var(--surface-selected); color: var(--text-1); }
-  .row.bold .t { color: var(--text-1); font-weight: 600; }
+  .row.bold .t { color: var(--text-1); font-weight: 700; }
+  /* 나무 구조(이슈 327): 폴더 아래 대화, 대화 아래 딸린 대화를 세로 선과 들여쓰기로 잇는다 */
+  .tree { margin: 0 0 6px 11px; padding-left: 7px; border-left: 1px solid var(--border-strong); }
+  .kids { margin-left: 16px; padding-left: 6px; border-left: 1px solid var(--border-strong); }
+  .row.kid { font-size: var(--fs-small); }
+  .row.kid .open { padding-top: 4px; padding-bottom: 4px; }
+  .row.kid .sub:not(.live) { display: none; } /* 딸린 대화는 한 줄로. 일하는 중일 때만 단계를 보인다 */
+  .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--success); }
+  .row:hover .dot, .row.sel .dot { display: none; }
+  .kind { display: inline-grid; place-items: center; flex: none; color: var(--text-2); }
   .open {
     flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; padding: 7px 4px 7px 10px;
     border: 0; background: none; color: inherit; cursor: pointer; text-align: left;

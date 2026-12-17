@@ -36,6 +36,14 @@ export type Row = {
   live: RowLive | null;
   /** 기록을 남기지 않는 대화(이슈 136) */
   secret?: boolean;
+  /** 딸린 대화(여러 안 받기·나눠 맡기기, 이슈 327): 갈라져 나온 대화 id */
+  parent?: string | null;
+  /** 딸린 대화가 속한 원래 폴더·그 이름·붙인 이름("안 1"). 목록은 이 폴더 아래에 보인다 */
+  origin?: string | null;
+  origin_name?: string | null;
+  label?: string | null;
+  /** 저장 기록이 있는 폴더인지 */
+  repo?: boolean;
 };
 /** 작업 내역 한 줄. 하위 에이전트는 호출 번호(id)와 끝났는지(done)를 함께 든다(#132) */
 export type Activity = { kind: string; detail: string; id?: string; done?: boolean };

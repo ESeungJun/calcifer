@@ -65,6 +65,14 @@ pub struct Row {
     live: Option<RowLive>,
     /// 기록을 남기지 않는 대화(이슈 136)
     secret: bool,
+    /// 딸린 대화(여러 안 받기·나눠 맡기기, 이슈 327): 갈라져 나온 대화 id. 그 대화가 지워졌으면 없다
+    parent: Option<String>,
+    /// 딸린 대화가 속한 원래 폴더와 그 이름, 붙인 이름("안 1"). 목록은 이 폴더 아래에 보인다
+    origin: Option<String>,
+    origin_name: Option<String>,
+    label: Option<String>,
+    /// 저장 기록(.git)이 있는 폴더인지(폴더 머리줄 아이콘)
+    repo: bool,
 }
 
 #[derive(Serialize)]
@@ -102,9 +110,26 @@ pub fn list(core: State<Core>) -> Vec<Row> {
 /// list 명령 본문. 화면 밖 캡처용 장면 만들기(scene.rs)도 같은 함수를 쓴다.
 pub(crate) fn rows(core: &Calcifer) -> Vec<Row> {
     let st = core.store.lock().unwrap();
+    // 폴더마다 한 번만 본다(목록은 진행 알림마다 다시 읽는다)
+    let mut repos: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
     st.sessions
         .iter()
-        .map(|s| Row {
+        .map(|s| {
+            let space = s.workspace();
+            let home = space.as_ref().map_or(&s.folder, |(_, origin, _)| origin);
+            let repo = *repos
+                .entry(home.clone())
+                .or_insert_with(|| Path::new(home).join(".git").exists());
+            (s, space, repo)
+        })
+        .map(|(s, space, repo)| Row {
+            parent: s
+                .workspace_parent()
+                .filter(|p| st.sessions.iter().any(|o| &o.id == p)),
+            origin_name: space.as_ref().map(|(_, origin, _)| folder_name(origin)),
+            label: space.as_ref().map(|(_, _, label)| label.clone()),
+            origin: space.map(|(_, origin, _)| origin),
+            repo,
             id: s.id.clone(),
             folder: s.folder.clone(),
             folder_name: folder_name(&s.folder),

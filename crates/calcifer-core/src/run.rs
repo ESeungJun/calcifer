@@ -2203,7 +2203,7 @@ impl Calcifer {
             s.messages = messages;
             s.extra.insert(
                 "workspace".into(),
-                serde_json::json!({ "id": workspace, "origin": origin, "label": label }),
+                serde_json::json!({ "id": workspace, "origin": origin, "label": label, "parent": id }),
             );
         })
         .ok_or(tr!("새 대화를 만들지 못했어요."))?;

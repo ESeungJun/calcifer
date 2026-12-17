@@ -937,6 +937,19 @@ export const scenes = [
         for (const el of document.querySelectorAll("*")) if (el.scrollHeight > el.clientHeight + 4) el.scrollTop = el.scrollHeight;
       }),
   },
+  // 목록 위계(이슈 327): 폴더 → 대화 → 딸린 대화(여러 안)와 줄마다 상태 아이콘, 저장 기록이 있는 폴더 아이콘
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "목록-위계" : "목록-위계-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    list: (() => {
+      const [a, b, c] = rowStates(base.list);
+      const kid = (n, status, live = null) => ({
+        ...a, id: `kid-${n}`, title: `${a.title} (안 ${n})`, folder: `/Users/me/Library/Calcifer/spaces/w1/${n}`, folder_name: String(n),
+        status, live, parent: a.id, origin: a.folder, origin_name: a.folder_name, label: `안 ${n}`,
+      });
+      return [{ ...a, repo: true }, kid(1, "running", a.live), kid(2, "unread"), kid(3, "idle"), b, { ...c, status: "unread" }];
+    })(),
+  })),
   // Esc 로 멈추기(이슈 326·338): 일하는 중에 창·메뉴·입력 칸을 Esc 로 닫아도 일은 멈추지 않고,
   // 아무것도 떠 있지 않을 때만 멈춘다. 실제 브라우저에서만 드러난다(닫힌 창이 화면에서 사라진 뒤 키가 window 에 닿는다).
   // 어긋나면 오류로 끝난다: `pnpm shots Esc-멈추기`

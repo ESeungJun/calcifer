@@ -124,7 +124,6 @@ export default {
   "링크 보기": "See link",
   "끄기": "Turn off",
   "기록을 남기지 않는 대화예요. 기억에도 쓰지 않고, 탭을 닫거나 앱을 끄면 사라져요.": "This chat isn't saved. It's not used for memory either, and it disappears when you close the tab or quit the app.",
-  "이 부분으로 묻기": "Ask about this part",
   "'{folder}' 폴더에서 무엇을 할까요?": "What should we do in the '{folder}' folder?",
   "질문엔 바로 답하고, 파일도 바로 바꿔요. '변경 되돌리기'로 돌릴 수 있어요.": "Questions get answered right away, and files are changed right away too. You can revert with 'Undo changes'.",
   "질문엔 바로 답하고, 파일을 바꿀 땐 계획을 먼저 보여 드려요.": "Questions get answered right away. Before changing files, I'll show you a plan first.",

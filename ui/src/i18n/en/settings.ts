@@ -114,6 +114,30 @@ export default {
   "자주 쓰는 연결": "Popular connections",
   "눌러서 더한 뒤 토큰만 넣으면 돼요. 읽기 도구는 그냥 쓰고, 바꾸는 도구는 확인한 뒤에만 써요.": "Add one, then just enter a token. Read tools are used freely; tools that change things are used only after you confirm.",
   "열쇠: {key}": "Key: {key}",
+  "아래 단추로 GitHub 의 토큰 페이지를 열어요. (GitHub › Settings › Developer settings › Personal access tokens › Fine-grained tokens)":
+    "Open GitHub's token page with the button below. (GitHub \u203a Settings \u203a Developer settings \u203a Personal access tokens \u203a Fine-grained tokens)",
+  "'Generate new token' 을 누르고 이름과 만료일을 정해요.":
+    "Press 'Generate new token' and set a name and expiration.",
+  "'Repository access' 에서 AI 가 봐도 되는 저장소만 골라요.":
+    "Under 'Repository access', pick only the repositories the AI may see.",
+  "'Permissions' 에서 맡길 일에 필요한 것만 켜요. 읽기만 맡기려면 Contents·Issues·Pull requests 를 'Read-only' 로, 이슈·PR 을 쓰게 하려면 그 항목만 'Read and write' 로 해요.":
+    "Under 'Permissions', turn on only what the work needs. For read-only, set Contents, Issues and Pull requests to 'Read-only'; to let it write issues or PRs, set just those to 'Read and write'.",
+  "만든 토큰(github_pat_ 로 시작)을 복사해 '연결한 도구'의 GitHub 줄 칸에 붙여 넣고 '저장', '연결 확인'을 차례로 눌러요. 토큰은 만든 직후 한 번만 보여요.":
+    "Copy the new token (it starts with github_pat_), paste it into the GitHub row under 'Connected tools', then press 'Save' and 'Check connection'. The token is shown only once, right after you make it.",
+  "아래 단추로 Linear 의 'Security & access' 설정을 열어요. (Settings › Account › Security & Access)":
+    "Open Linear's 'Security & access' settings with the button below. (Settings \u203a Account \u203a Security & Access)",
+  "'Personal API keys' 에서 새 키를 만들어요. 읽기만 맡기려면 권한을 'Read' 만 켜요.":
+    "Create a new key under 'Personal API keys'. For read-only use, enable only the 'Read' permission.",
+  "만든 키를 복사해 '연결한 도구'의 Linear 줄 칸에 붙여 넣고 '저장', '연결 확인'을 차례로 눌러요.":
+    "Copy the new key, paste it into the Linear row under 'Connected tools', then press 'Save' and 'Check connection'.",
+  "GitHub 토큰은 github_pat_ 나 ghp_ 로 시작해요. 복사한 글에 다른 글자가 섞이지 않았는지 확인해 주세요.":
+    "GitHub tokens start with github_pat_ or ghp_. Check that no other characters got mixed into what you copied.",
+  "토큰 받는 방법":
+    "How to get the token",
+  "GitHub 토큰 페이지 열기":
+    "Open GitHub token page",
+  "Linear 설정 열기":
+    "Open Linear settings",
   "더해 둠": "Added",
   "연결 더하기": "Add a connection",
   "서비스 안내에 있는 연결 설정(JSON)이나 명령 줄을 그대로 붙여 넣어 주세요.": "Paste the connection settings (JSON) or command line from the service's guide as is.",

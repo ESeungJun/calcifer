@@ -1003,6 +1003,10 @@ export const scenes = [
           read_tools: ["search", "fetch"], missing: [], values: ["ntn_••••"], unusual: false, needs_ok: false, program: "npx",
         },
         {
+          name: "github", kind: "http", summary: "https://api.githubcopilot.com/mcp/", enabled: true, source: "붙여 넣은 설정", transport: "http",
+          tools: [], read_tools: [], missing: [{ place: "header", key: "Authorization", label: "토큰", path: false }], values: [], unusual: false, needs_ok: false, program: "",
+        },
+        {
           name: "drive", kind: "Google Drive", summary: "드라이브 파일을 찾고 읽어요", enabled: true, source: "붙여 넣은 설정", transport: "http",
           tools: [], read_tools: [], missing: [{ place: "header", key: "Authorization", label: "열쇠", path: false }], values: [], unusual: false, needs_ok: false, program: "",
         },
@@ -1027,6 +1031,24 @@ export const scenes = [
       await page.waitForTimeout(300);
     },
   })),
+  // 토큰 받는 방법(이슈 325): 채울 칸이 있는 GitHub 연결 줄에 꼴이 다른 토큰을 넣은 모습
+  {
+    name: "설정-토큰안내",
+    prefs: { theme: "light", tabs: ["settings"] },
+    mocks: {
+      links_get: [{
+        name: "github", kind: "http", summary: "https://api.githubcopilot.com/mcp/", enabled: true, source: "붙여 넣은 설정", transport: "http",
+        tools: [], read_tools: [], missing: [{ place: "header", key: "Authorization", label: "토큰", path: false }], values: [], unusual: false, needs_ok: false, program: "",
+      }],
+    },
+    act: async (page) => {
+      await page.getByRole("button", { name: "도구 연결", exact: true }).click();
+      const box = page.getByLabel("토큰");
+      await box.fill("abc123");
+      await box.evaluate((el) => el.closest(".card")?.scrollIntoView({ block: "end" }));
+      await page.waitForTimeout(300);
+    },
+  },
   // 웹 검색 켜기·끄기(#127): 설정 › 일반 아래쪽
   {
     name: "설정-웹검색",

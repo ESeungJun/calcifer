@@ -2197,7 +2197,8 @@ impl Calcifer {
             m.at = 0;
         }
         let new = self.create_with(work, secret)?;
-        let name: String = format!("{title} ({label})").chars().take(80).collect();
+        // 제목이 길면 앞(부모 제목)만 줄여 꼬리 " (안 1)" 을 남긴다. 목록이 이 꼬리로 이름표를 알아본다(이슈 327)
+        let name = kid_title(&title, label);
         self.with_session(&new, |s| {
             s.title = name;
             s.messages = messages;
@@ -2604,6 +2605,24 @@ impl crate::approve::Approver for Calcifer {
     }
     fn answer(&self, id: &str, yes: bool) -> bool {
         self.confirm(id, yes, false, false)
+    }
+}
+
+/// 딸린 대화의 제목: "부모 제목 (이름표)". 길면 부모 제목만 줄여 꼬리를 남긴다(80자 안)
+fn kid_title(title: &str, label: &str) -> String {
+    let tail = format!(" ({label})");
+    let room = 80usize.saturating_sub(tail.chars().count());
+    title.chars().take(room).chain(tail.chars()).collect()
+}
+
+#[cfg(test)]
+mod kid_title_tests {
+    #[test]
+    fn long_parent_title_keeps_the_label_tail() {
+        assert_eq!(super::kid_title("메뉴판", "안 1"), "메뉴판 (안 1)");
+        let long = super::kid_title(&"가".repeat(200), "안 2");
+        assert_eq!(long.chars().count(), 80);
+        assert!(long.ends_with(" (안 2)"));
     }
 }
 

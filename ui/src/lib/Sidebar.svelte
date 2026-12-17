@@ -85,9 +85,11 @@
     const map = new Map<string, { name: string; repo: boolean; rows: Row[]; nodes: Node[] }>();
     const nodes = new Map<string, Node>();
     for (const r of shown) {
-      if (under(r)) continue;
-      const folder = homeOf(r)!;
-      if (!map.has(folder)) map.set(folder, { name: r.origin_name ?? r.folder_name, repo: !!r.repo, rows: [], nodes: [] });
+      // 묶음은 딸린 줄도 포함해 처음 나온 순서로 만든다(방금 여러 안을 만든 폴더가 위에 온다). 딸린 줄은 부모의 폴더에 든다
+      const top = under(r) ?? r;
+      const folder = homeOf(top)!;
+      if (!map.has(folder)) map.set(folder, { name: top.origin_name ?? top.folder_name, repo: !!top.repo, rows: [], nodes: [] });
+      if (top !== r) continue;
       const node = { row: r, kids: [] };
       nodes.set(r.id, node);
       map.get(folder)!.nodes.push(node);
@@ -316,7 +318,7 @@
   .kids { margin-left: 16px; padding-left: 6px; border-left: 1px solid var(--border-strong); }
   .row.kid { font-size: var(--fs-small); }
   .row.kid .open { padding-top: 4px; padding-bottom: 4px; }
-  .row.kid .more { top: 1px; }
+  .row.kid .more { top: 2px; }
   .row.kid .sub { display: none; } /* 딸린 대화는 한 줄로(시안). 상태는 앞 아이콘이 전한다 */
   .tree .open { padding-left: 6px; } /* 들여쓴 만큼 글자 칸을 되찾는다 */
   /* 초록 점은 ⋯ 단추 자리에 겹친다: 글자 칸을 쓰지 않고, 마우스를 올려도 제목이 밀리지 않는다 */
@@ -342,7 +344,7 @@
   .mname { white-space: nowrap; line-height: 1.5em; }
   .time { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
   /* ⋯ 단추는 제목 줄 오른쪽에 띄운다: 둘째 줄(상태·시간)이 줄 끝까지 써서 들여쓴 목록에서도 몇 단계인지가 잘리지 않는다 */
-  .more { position: absolute; right: 2px; top: 4px; width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); cursor: pointer; opacity: 0; border-radius: var(--r-sm); }
+  .more { position: absolute; right: 2px; top: 4px; width: 24px; height: 22px; border: 0; background: none; color: var(--text-3); cursor: pointer; opacity: 0; border-radius: var(--r-sm); }
   .row:hover .more, .row.sel .more, .more:focus-visible { opacity: 1; }
   .menu {
     position: absolute; right: 0; top: 100%; z-index: 10; display: flex; flex-direction: column; min-width: 140px;

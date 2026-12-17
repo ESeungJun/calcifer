@@ -24,6 +24,9 @@ const NOT_READY_WAIT = 10 * 60;
 
 type RunEvent = { id: string; kind: "live" | "messages" | "list" | "usage" };
 
+/** 대화가 속한 폴더: 딸린 대화(사본 폴더에서 일함)는 원래 폴더로 본다(이슈 327). 목록 묶음과 탭 줄이 같이 쓴다 */
+export const homeOf = (r: Row | undefined): string | undefined => (r ? (r.origin ?? r.folder) : undefined);
+
 class Ui {
   rows = $state<Row[]>([]);
   /** 첫 목록을 받았는지. 받기 전 빈 목록을 '처음 쓰는 사람'으로 보지 않게(이슈 172) */
@@ -296,7 +299,7 @@ class Ui {
       for (const r of this.rows) if (r.live && this.started[r.id] && !this.started[r.id].ran) this.started[r.id].ran = true;
       // 막 만든 대화는 목록에 늦게 들어온다. 들어오면 탭 줄의 폴더를 그 대화의 폴더로 맞춘다(이슈 322)
       const now = this.active ? this.row(this.active) : undefined;
-      if (now) this.tabFolder = now.folder;
+      if (now) this.tabFolder = homeOf(now) ?? null;
       return true;
     } catch {
       // 목록을 못 읽으면 지난 목록을 그대로 둔다
@@ -338,7 +341,7 @@ class Ui {
 
   /** 탭 줄에 보일 탭: 지금 폴더의 대화와 새 대화 탭. 다른 폴더의 탭은 닫히지 않고 그 폴더로 가면 다시 보인다 */
   get shownTabs(): string[] {
-    return this.tabs.filter((t) => t === START || t === this.active || this.row(t)?.folder === this.tabFolder);
+    return this.tabs.filter((t) => t === START || t === this.active || homeOf(this.row(t)) === this.tabFolder);
   }
 
   select(key: string) {
@@ -347,7 +350,7 @@ class Ui {
     if (isChat) {
       this.lastChat = key;
       const row = this.row(key);
-      if (row) this.tabFolder = row.folder;
+      if (row) this.tabFolder = homeOf(row) ?? null;
     }
     api.setOpen(isChat ? key : null).catch(() => {});
   }

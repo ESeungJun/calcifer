@@ -1,0 +1,210 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>대화 목록 위계·상태 아이콘 시안 (이슈 327)</title>
+<style>/*
+  Calcifer 2.0 디자인 토큰 원본(설계서 S4). 값은 확정 시안 docs/design/시안/2.0_화면.html 에서 옮겼어요.
+  화면 코드는 색·모서리·글자 크기를 이 변수로만 써요(scripts/harness/check-tokens.sh).
+  밝게가 기본, html 에 data-theme="dark" 를 붙이면 어둡게. 컴퓨터 설정 따라가기는 아래 미디어 쿼리.
+  어두운 값은 두 곳(data-theme·미디어 쿼리)에 같게 적어요. tokens.test.ts 가 둘이 같은지 봐요.
+*/
+:root {
+  --bg:#FFFFFF;
+  --sidebar:#F6F6F4;
+  --surface:#FFFFFF;
+  --surface-hover:#EFEFEC;
+  --surface-selected:#E8E8E4;
+  --bubble:#EFEFEC;
+  --ai-bubble:#FAFAF9;
+  --border:#E2E2DE;
+  --border-strong:#D3D3CE;
+  --text-1:#1C1C1B;
+  --text-2:#575752;
+  --text-3:#6A6A64;
+  --text-on-primary:#FFFFFF;
+  --primary:#1C1C1B;
+  --primary-hover:#2F2F2D;
+  --primary-disabled:#D3D3CE;
+  --accent:#F26B3A;
+  --accent-text:#B4441A;
+  --accent-soft:#FDF1EC;
+  --danger:#C2362B;
+  --success:#2F7D4F;
+  --success-soft:#EAF4EE;
+  --success-text:#24633E;
+  --danger-soft:#FBECEA;
+  --danger-text:#A32B21;
+  /* 숫자 배지(오른쪽 패널 아이콘 줄) */
+  --badge:#B4441A;
+  --text-on-badge:#FFFFFF;
+  --control:#8E8E88;
+  --focus:#F26B3A;
+  --tabbar:#EFEFEC;
+  /* AI 서비스 아바타(그 차례에 쓴 서비스) */
+  --claude:#D97757;
+  --claude-soft:#FBEDE7;
+  --codex-fg:#FFFFFF;
+  --codex-bg:#10100F;
+  --gemini-fg:#3B6FD8;
+  --gemini-bg:#E6EEFC;
+  --r-xs:4px;
+  --r-sm:6px;
+  --r-md:8px;
+  --r-lg:12px;
+  --r-xl:16px;
+  --fs-title:22px;
+  --fs-window:16px;
+  --fs-section:14px;
+  --fs-body:13px;
+  --fs-small:12px;
+  --fs-tiny:11px;
+  --font:"Pretendard","Apple SD Gothic Neo","SF Pro Text","Segoe UI","Malgun Gothic",sans-serif;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --claude:#E08A6D;
+  --claude-soft:#3A2419;
+  --codex-fg:#10100F;
+  --codex-bg:#EFEFEC;
+  --gemini-fg:#8AB4F8;
+  --gemini-bg:#1D2A44;
+  --bg:#1A1A19;
+  --sidebar:#141413;
+  --surface:#232322;
+  --surface-hover:#2A2A28;
+  --surface-selected:#3A3A37;
+  --bubble:#2A2A28;
+  --ai-bubble:#232322;
+  --border:#3A3A37;
+  --border-strong:#4A4A46;
+  --text-1:#EFEFEC;
+  --text-2:#B4B4AE;
+  --text-3:#96968F;
+  --text-on-primary:#1C1C1B;
+  --primary:#EFEFEC;
+  --primary-hover:#FFFFFF;
+  --primary-disabled:#4A4A46;
+  --accent:#F26B3A;
+  --accent-text:#F5895F;
+  --accent-soft:#3A2419;
+  --danger:#EE7B70;
+  --success:#67BD8B;
+  --success-soft:#1F3328;
+  --success-text:#67BD8B;
+  --danger-soft:#3A1F1C;
+  --danger-text:#EE7B70;
+  --badge:#F5895F;
+  --text-on-badge:#1C1C1B;
+  --control:#6E6E68;
+  --focus:#F5895F;
+  --tabbar:#141413;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --claude:#E08A6D;
+    --claude-soft:#3A2419;
+    --codex-fg:#10100F;
+    --codex-bg:#EFEFEC;
+    --gemini-fg:#8AB4F8;
+    --gemini-bg:#1D2A44;
+    --bg:#1A1A19;
+    --sidebar:#141413;
+    --surface:#232322;
+    --surface-hover:#2A2A28;
+    --surface-selected:#3A3A37;
+    --bubble:#2A2A28;
+    --ai-bubble:#232322;
+    --border:#3A3A37;
+    --border-strong:#4A4A46;
+    --text-1:#EFEFEC;
+    --text-2:#B4B4AE;
+    --text-3:#96968F;
+    --text-on-primary:#1C1C1B;
+    --primary:#EFEFEC;
+    --primary-hover:#FFFFFF;
+    --primary-disabled:#4A4A46;
+    --accent:#F26B3A;
+    --accent-text:#F5895F;
+    --accent-soft:#3A2419;
+    --danger:#EE7B70;
+    --success:#67BD8B;
+    --success-soft:#1F3328;
+  --success-text:#67BD8B;
+  --danger-soft:#3A1F1C;
+  --danger-text:#EE7B70;
+  --badge:#F5895F;
+  --text-on-badge:#1C1C1B;
+    --control:#6E6E68;
+    --focus:#F5895F;
+    --tabbar:#141413;
+    color-scheme: dark;
+  }
+}
+
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text-1);font:var(--fs-body)/1.5 var(--font);word-break:keep-all}
+main{max-width:1180px;margin:0 auto;padding:28px 24px 56px}
+h1{font-size:var(--fs-title);margin:0 0 6px} h2{font-size:var(--fs-window);margin:36px 0 10px} p{margin:0 0 8px;color:var(--text-2);max-width:70ch}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.tg{border:1px solid var(--border-strong);background:var(--surface);color:var(--text-1);border-radius:var(--r-md);padding:6px 12px;font:inherit;cursor:pointer;flex:none}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;margin-top:16px}
+.col h3{font-size:var(--fs-section);margin:0 0 4px} .col>p{font-size:var(--fs-small);min-height:3.2em}
+.side{width:268px;background:var(--sidebar);border:1px solid var(--border);border-radius:var(--r-lg);padding:12px 10px 16px}
+.sec{font-size:var(--fs-small);color:var(--text-3);padding:0 6px 6px}
+.ic{width:14px;height:14px;flex:none;display:inline-grid;place-items:center} .ic svg{width:14px;height:14px}
+@keyframes spin{to{transform:rotate(360deg)}} .spin{animation:spin 1s linear infinite} @media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.g{display:flex;align-items:center;gap:6px;padding:6px} .car{color:var(--text-3);width:10px;font-size:var(--fs-tiny)}
+.gn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600} .cnt{color:var(--text-3);font-size:var(--fs-small)} .pl{color:var(--text-3);width:18px;text-align:center}
+.r{display:flex;align-items:flex-start;gap:8px;padding:7px 8px 7px 10px;border-radius:var(--r-md);color:var(--text-2)}
+.r.sel{background:var(--surface-selected);color:var(--text-1)} .r .ic{margin-top:3px}
+.ln{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px} .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.s{font-size:var(--fs-tiny);color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r.bold .t{color:var(--text-1);font-weight:600}
+/* A */
+.A .tree{margin-left:11px;padding-left:9px;border-left:1px solid var(--border-strong);margin-bottom:8px}
+.A .kids{margin-left:16px;padding-left:8px;border-left:1px solid var(--border-strong)}
+.A .kid{padding:4px 8px;align-items:center;font-size:var(--fs-small)} .A .kid .ic{margin-top:0} .A .kid .t{flex:1}
+.A .r.bold .t{font-weight:700} .dot{width:7px;height:7px;border-radius:50%;background:var(--success);flex:none;align-self:center}
+/* B */
+.B .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-lg);padding:4px;margin-bottom:10px}
+.B .g{border-bottom:1px solid var(--border);margin-bottom:4px}
+.B .chips{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:0 8px 8px 32px}
+.B .chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);border-radius:999px;padding:2px 8px 2px 5px;font-size:var(--fs-tiny);color:var(--text-2)}
+.B .chip.bold{color:var(--text-1);font-weight:700;border-color:var(--success)}
+.B .r.bold{box-shadow:inset 3px 0 0 var(--success)} .B .r.bold .t{font-weight:700}
+table{border-collapse:collapse;margin-top:8px} td,th{border-bottom:1px solid var(--border);padding:8px 14px 8px 0;text-align:left;vertical-align:middle} th{color:var(--text-3);font-weight:500;font-size:var(--fs-small)}
+td .ic{vertical-align:-2px} .note{background:var(--surface-hover);border-radius:var(--r-md);padding:12px 14px;margin-top:10px} .note li{margin:2px 0} ul{margin:6px 0 0;padding-left:18px;color:var(--text-2)}
+</style></head><body><main>
+<div class="top"><div><h1>대화 목록 위계·상태 아이콘 시안</h1><p>이슈 327. 같은 대화 자료를 지금 모습과 두 가지 안으로 그렸어요. 색·글자·모서리는 앱의 토큰을 그대로 썼어요.</p></div>
+<button class="tg" onclick="const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'">밝게 / 어둡게</button></div>
+<div class="cols">
+<div class="col"><h3>지금</h3><p>폴더 아래 모든 대화가 같은 깊이예요. 여러 안으로 나눈 대화도 보통 대화와 구분되지 않고, 끝난 대화는 아이콘이 없어요.</p><div class="side now"><div class="sec">폴더별 대화</div><div class="g"><span class="car">▾</span><span class="ic"><svg class="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg></span><b class="gn">가게 홈페이지</b><span class="cnt">6</span><span class="pl">＋</span></div><div class="r sel"><span class="ic"><svg class="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg></span><span class="ln"><span class="t">메뉴판 가격 고치기</span><span class="s">구현 중 (2/4)  2분</span></span></div><div class="r"><span class="ic"><svg class="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg></span><span class="ln"><span class="t">메뉴판 가격 고치기 (1안)</span><span class="s">구현 중</span></span></div><div class="r bold"><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.4"/><path d="M5 8.2l2 2 4-4.2" fill="none" stroke="var(--success)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ln"><span class="t">메뉴판 가격 고치기 (2안)</span><span class="s">새 답이 있어요</span></span></div><div class="r"><span class="ln"><span class="t">메뉴판 가격 고치기 (3안)</span><span class="s">끝났어요</span></span></div><div class="r bold"><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.4"/><path d="M5 8.2l2 2 4-4.2" fill="none" stroke="var(--success)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ln"><span class="t">가게 소개 문구 다듬기</span><span class="s">새 답이 있어요  10분 전</span></span></div><div class="r"><span class="ln"><span class="t">오시는 길 지도 넣기</span><span class="s">끝났어요  어제</span></span></div><div class="g"><span class="car">▾</span><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" fill="none" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".8" fill="var(--accent-text)"/></svg></span><b class="gn">세금 서류</b><span class="cnt">2</span><span class="pl">＋</span></div><div class="r"><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" fill="none" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".8" fill="var(--accent-text)"/></svg></span><span class="ln"><span class="t">부가세 신고 자료 모으기</span><span class="s">확인을 기다려요</span></span></div><div class="r"><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="var(--danger)" stroke-width="1.4"/><path d="M8 4.5v4.2" stroke="var(--danger)" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.3" r=".9" fill="var(--danger)"/></svg></span><span class="ln"><span class="t">영수증 정리</span><span class="s">끝나지 못했어요  3시간 전</span></span></div><div class="g"><span class="car">▾</span><b class="gn">여행 계획</b><span class="cnt">1</span><span class="pl">＋</span></div><div class="r"><span class="ln"><span class="t">오사카 3박 일정</span><span class="s">끝났어요  12월 12일</span></span></div></div></div>
+<div class="col"><h3>A안: 나무 구조 (권장)</h3><p>폴더 → 대화 → 딸린 대화를 세로 선과 들여쓰기로 이어요. 모든 줄 앞에 상태 아이콘, 폴더 앞에 폴더 종류 아이콘이 있어요.</p><div class="side A"><div class="sec">폴더별 대화</div><div class="g"><span class="car">▾</span><span class="ic"><svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="var(--text-2)" stroke-width="1.3" stroke-linejoin="round"/><circle cx="6.3" cy="7.6" r="1" fill="var(--text-2)"/><circle cx="6.3" cy="11" r="1" fill="var(--text-2)"/><circle cx="10" cy="9" r="1" fill="var(--text-2)"/><path d="M6.3 8.6V10M6.3 9.4c1.6 0 2.6 0 3.2-.3" fill="none" stroke="var(--text-2)" stroke-width="1"/></svg></span><b class="gn">가게 홈페이지</b><span class="ic"><svg class="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg></span><span class="cnt">3</span><span class="pl">＋</span></div><div class="tree"><div class="r sel"><span class="ic"><svg class="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg></span><span class="ln"><span class="t">메뉴판 가격 고치기</span><span class="s">구현 중 (2/4)  2분</span></span></div><div class="kids"><div class="r kid"><span class="ic"><svg class="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg></span><span class="t">1안: 표로 정리</span></div><div class="r kid bold"><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.4"/><path d="M5 8.2l2 2 4-4.2" fill="none" stroke="var(--success)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="t">2안: 카드로 정리</span><span class=dot></span></div><div class="r kid"><span class="ic"><svg viewBox="0 0 16 16"><path d="M3.5 3.5h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H8l-2.8 2.3v-2.3H3.5A1.5 1.5 0 0 1 2 10V5a1.5 1.5 0 0 1 1.5-1.5z" fill="none" stroke="var(--control)" stroke-width="1.3" stroke-linejoin="round"/></svg></span><span class="t">3안: 사진 크게</span></div></div><div class="r bold"><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.4"/><path d="M5 8.2l2 2 4-4.2" fill="none" stroke="var(--success)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ln"><span class="t">가게 소개 문구 다듬기</span><span class="s">새 답이 있어요  10분 전</span></span><span class=dot></span></div><div class="r"><span class="ic"><svg viewBox="0 0 16 16"><path d="M3.5 3.5h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H8l-2.8 2.3v-2.3H3.5A1.5 1.5 0 0 1 2 10V5a1.5 1.5 0 0 1 1.5-1.5z" fill="none" stroke="var(--control)" stroke-width="1.3" stroke-linejoin="round"/></svg></span><span class="ln"><span class="t">오시는 길 지도 넣기</span><span class="s">끝났어요  어제</span></span></div></div><div class="g"><span class="car">▾</span><span class="ic"><svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="var(--text-2)" stroke-width="1.3" stroke-linejoin="round"/></svg></span><b class="gn">세금 서류</b><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" fill="none" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".8" fill="var(--accent-text)"/></svg></span><span class="cnt">2</span><span class="pl">＋</span></div><div class="tree"><div class="r"><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" fill="none" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".8" fill="var(--accent-text)"/></svg></span><span class="ln"><span class="t">부가세 신고 자료 모으기</span><span class="s">확인을 기다려요</span></span></div><div class="r"><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="var(--danger)" stroke-width="1.4"/><path d="M8 4.5v4.2" stroke="var(--danger)" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.3" r=".9" fill="var(--danger)"/></svg></span><span class="ln"><span class="t">영수증 정리</span><span class="s">끝나지 못했어요  3시간 전</span></span></div></div><div class="g"><span class="car">▾</span><span class="ic"><svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="var(--text-2)" stroke-width="1.3" stroke-linejoin="round"/></svg></span><b class="gn">여행 계획</b><span class="cnt">1</span><span class="pl">＋</span></div><div class="tree"><div class="r"><span class="ic"><svg viewBox="0 0 16 16"><path d="M3.5 3.5h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H8l-2.8 2.3v-2.3H3.5A1.5 1.5 0 0 1 2 10V5a1.5 1.5 0 0 1 1.5-1.5z" fill="none" stroke="var(--control)" stroke-width="1.3" stroke-linejoin="round"/></svg></span><span class="ln"><span class="t">오사카 3박 일정</span><span class="s">끝났어요  12월 12일</span></span></div></div></div></div>
+<div class="col"><h3>B안: 폴더 묶음 카드</h3><p>폴더마다 흰 카드로 묶고, 딸린 대화는 부모 줄 아래 작은 알약으로 한 줄에 모아요. 세로 길이가 짧아요.</p><div class="side B"><div class="sec">폴더별 대화</div><div class="card"><div class="g"><span class="car">▾</span><span class="ic"><svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="var(--text-2)" stroke-width="1.3" stroke-linejoin="round"/><circle cx="6.3" cy="7.6" r="1" fill="var(--text-2)"/><circle cx="6.3" cy="11" r="1" fill="var(--text-2)"/><circle cx="10" cy="9" r="1" fill="var(--text-2)"/><path d="M6.3 8.6V10M6.3 9.4c1.6 0 2.6 0 3.2-.3" fill="none" stroke="var(--text-2)" stroke-width="1"/></svg></span><b class="gn">가게 홈페이지</b><span class="cnt">3</span><span class="pl">＋</span></div><div class="r sel"><span class="ic"><svg class="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg></span><span class="ln"><span class="t">메뉴판 가격 고치기</span><span class="s">구현 중 (2/4)  2분</span></span></div><div class="chips"><span class="ic"><svg viewBox="0 0 16 16"><circle cx="4.5" cy="4" r="1.6" fill="none" stroke="var(--control)" stroke-width="1.3"/><circle cx="4.5" cy="12" r="1.6" fill="none" stroke="var(--control)" stroke-width="1.3"/><circle cx="11.5" cy="6" r="1.6" fill="none" stroke="var(--control)" stroke-width="1.3"/><path d="M4.5 5.6v4.8M11.5 7.6c0 2-3 2-7 2.4" fill="none" stroke="var(--control)" stroke-width="1.3"/></svg></span><span class="chip"><span class="ic"><svg class="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg></span>1안</span><span class="chip bold"><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.4"/><path d="M5 8.2l2 2 4-4.2" fill="none" stroke="var(--success)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span>2안</span><span class="chip"><span class="ic"><svg viewBox="0 0 16 16"><path d="M3.5 3.5h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H8l-2.8 2.3v-2.3H3.5A1.5 1.5 0 0 1 2 10V5a1.5 1.5 0 0 1 1.5-1.5z" fill="none" stroke="var(--control)" stroke-width="1.3" stroke-linejoin="round"/></svg></span>3안</span></div><div class="r bold"><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.4"/><path d="M5 8.2l2 2 4-4.2" fill="none" stroke="var(--success)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="ln"><span class="t">가게 소개 문구 다듬기</span><span class="s">새 답이 있어요  10분 전</span></span></div><div class="r"><span class="ic"><svg viewBox="0 0 16 16"><path d="M3.5 3.5h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H8l-2.8 2.3v-2.3H3.5A1.5 1.5 0 0 1 2 10V5a1.5 1.5 0 0 1 1.5-1.5z" fill="none" stroke="var(--control)" stroke-width="1.3" stroke-linejoin="round"/></svg></span><span class="ln"><span class="t">오시는 길 지도 넣기</span><span class="s">끝났어요  어제</span></span></div></div><div class="card"><div class="g"><span class="car">▾</span><span class="ic"><svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="var(--text-2)" stroke-width="1.3" stroke-linejoin="round"/></svg></span><b class="gn">세금 서류</b><span class="cnt">2</span><span class="pl">＋</span></div><div class="r"><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" fill="none" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".8" fill="var(--accent-text)"/></svg></span><span class="ln"><span class="t">부가세 신고 자료 모으기</span><span class="s">확인을 기다려요</span></span></div><div class="r"><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="var(--danger)" stroke-width="1.4"/><path d="M8 4.5v4.2" stroke="var(--danger)" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.3" r=".9" fill="var(--danger)"/></svg></span><span class="ln"><span class="t">영수증 정리</span><span class="s">끝나지 못했어요  3시간 전</span></span></div></div><div class="card"><div class="g"><span class="car">▾</span><span class="ic"><svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="var(--text-2)" stroke-width="1.3" stroke-linejoin="round"/></svg></span><b class="gn">여행 계획</b><span class="cnt">1</span><span class="pl">＋</span></div><div class="r"><span class="ic"><svg viewBox="0 0 16 16"><path d="M3.5 3.5h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H8l-2.8 2.3v-2.3H3.5A1.5 1.5 0 0 1 2 10V5a1.5 1.5 0 0 1 1.5-1.5z" fill="none" stroke="var(--control)" stroke-width="1.3" stroke-linejoin="round"/></svg></span><span class="ln"><span class="t">오사카 3박 일정</span><span class="s">끝났어요  12월 12일</span></span></div></div></div></div>
+</div>
+<h2>아이콘 뜻</h2>
+<table><tr><th>아이콘</th><th>뜻</th><th>지금</th><th>시안</th></tr>
+<tr><td><span class="ic"><svg class="spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg></span></td><td>일하는 중 (차례를 기다릴 때는 천천히 돎)</td><td>있음</td><td>그대로</td></tr>
+<tr><td><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" fill="none" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".8" fill="var(--accent-text)"/></svg></span></td><td>확인을 기다려요</td><td>있음</td><td>그대로</td></tr>
+<tr><td><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.4"/><path d="M5 8.2l2 2 4-4.2" fill="none" stroke="var(--success)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></td><td>새 답이 있어요 (열면 사라짐)</td><td>있음, 제목 굵게</td><td>제목 더 굵게 + A안은 오른쪽 초록 점, B안은 왼쪽 초록 띠</td></tr>
+<tr><td><span class="ic"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="var(--danger)" stroke-width="1.4"/><path d="M8 4.5v4.2" stroke="var(--danger)" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.3" r=".9" fill="var(--danger)"/></svg></span></td><td>끝나지 못했어요</td><td>있음</td><td>그대로</td></tr>
+<tr><td><span class="ic"><svg viewBox="0 0 16 16"><path d="M3.5 3.5h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H8l-2.8 2.3v-2.3H3.5A1.5 1.5 0 0 1 2 10V5a1.5 1.5 0 0 1 1.5-1.5z" fill="none" stroke="var(--control)" stroke-width="1.3" stroke-linejoin="round"/></svg></span></td><td>끝났거나 아직 시작 전인 대화</td><td>아이콘 없음(제목이 왼쪽으로 붙음)</td><td>새로 넣음: 줄마다 제목 시작 위치가 같아져요</td></tr>
+<tr><td><span class="ic"><svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="var(--text-2)" stroke-width="1.3" stroke-linejoin="round"/></svg></span></td><td>보통 폴더</td><td>없음</td><td>새로 넣음</td></tr>
+<tr><td><span class="ic"><svg viewBox="0 0 16 16"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.4 1.6h4.6A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" fill="none" stroke="var(--text-2)" stroke-width="1.3" stroke-linejoin="round"/><circle cx="6.3" cy="7.6" r="1" fill="var(--text-2)"/><circle cx="6.3" cy="11" r="1" fill="var(--text-2)"/><circle cx="10" cy="9" r="1" fill="var(--text-2)"/><path d="M6.3 8.6V10M6.3 9.4c1.6 0 2.6 0 3.2-.3" fill="none" stroke="var(--text-2)" stroke-width="1"/></svg></span></td><td>저장 기록이 있는 폴더</td><td>없음</td><td>새로 넣음</td></tr>
+<tr><td><span class="ic"><svg viewBox="0 0 16 16"><circle cx="4.5" cy="4" r="1.6" fill="none" stroke="var(--control)" stroke-width="1.3"/><circle cx="4.5" cy="12" r="1.6" fill="none" stroke="var(--control)" stroke-width="1.3"/><circle cx="11.5" cy="6" r="1.6" fill="none" stroke="var(--control)" stroke-width="1.3"/><path d="M4.5 5.6v4.8M11.5 7.6c0 2-3 2-7 2.4" fill="none" stroke="var(--control)" stroke-width="1.3"/></svg></span></td><td>딸린 대화 묶음 (여러 안 받기·나눠 맡기기)</td><td>없음</td><td>B안에만</td></tr></table>
+<h2>두 안의 차이</h2>
+<table><tr><th></th><th>A안: 나무 구조</th><th>B안: 폴더 묶음 카드</th></tr>
+<tr><td>깊이 표현</td><td>세로 선 + 들여쓰기 3단</td><td>카드(폴더) + 알약(딸린 대화)</td></tr>
+<tr><td>딸린 대화</td><td>한 줄씩, 제목이 보임</td><td>'1안·2안'처럼 짧은 이름만, 제목은 마우스를 올려야 보임</td></tr>
+<tr><td>세로 길이</td><td>딸린 대화 수만큼 길어짐</td><td>짧음</td></tr>
+<tr><td>폴더 머리의 급한 상태</td><td>폴더 이름 오른쪽에 아이콘</td><td>카드 안 줄에서 봄(머리에는 없음)</td></tr>
+<tr><td>고치는 양</td><td>줄 구조와 스타일</td><td>줄 구조와 스타일 + 알약에서 고르기·메뉴 열기 방식을 새로 정해야 함</td></tr></table>
+<div class="note"><b>권장: A안</b><ul>
+<li>말씀하신 "큰 폴더 / 대화 / 그 안의 여러 대화의 깊이"가 그대로 보여요.</li>
+<li>딸린 대화도 제목이 보이고, 지금의 이름 바꾸기·⋯ 메뉴를 그대로 쓸 수 있어요.</li>
+<li>딸린 대화가 많은 대화는 접을 수 있게 할 수 있어요(시안에는 안 그렸어요).</li></ul></div>
+<div class="note"><b>시안에서 가정한 것</b><ul>
+<li>딸린 대화는 '여러 안 받기'·'나눠 맡기기'로 만든 대화예요. 지금은 원래 대화와 같은 깊이에 따로 나와요.</li>
+<li>폴더 종류는 보통 폴더와 저장 기록이 있는 폴더 둘로만 나눴어요.</li>
+<li>줄 수·글자 크기는 실제 앱과 비슷하게 맞췄지만, 이 그림은 실제 앱 화면이 아니에요.</li></ul></div>
+</main></body></html>

@@ -5,14 +5,18 @@
   import { t } from "../i18n/index.svelte";
   import Icon from "./Icon.svelte";
   import StatusIcon from "./StatusIcon.svelte";
-  import { SETTINGS, START, ui } from "./store.svelte";
+  import { SETTINGS, START, ui, homeOf } from "./store.svelte";
 
   let bar = $state<HTMLDivElement>();
   let width = $state(1280);
   // 오른쪽 패널을 접어 두었을 때 다시 여는 단추(대화 탭에서만, 패널이 보이는 너비일 때)
   // 좁은 창에서도 열 수 있다(대화 위에 덮어서, 2회차 리뷰)
   const canOpenPanel = $derived(ui.active !== SETTINGS && ui.active !== START && !!ui.active && !ui.panelShown(width));
-  const folderName = $derived(ui.tabFolder ? (ui.rows.find((r) => r.folder === ui.tabFolder)?.folder_name ?? "") : "");
+  const folderName = $derived.by(() => {
+    const r = ui.tabFolder ? ui.rows.find((r) => homeOf(r) === ui.tabFolder) : undefined;
+    return r ? (r.origin_name ?? r.folder_name) : "";
+  });
+  const folderRepo = $derived(!!ui.tabFolder && ui.rows.some((r) => homeOf(r) === ui.tabFolder && r.repo));
 
   function label(key: string): string {
     if (key === START) return t("새 대화");
@@ -60,7 +64,7 @@
 
 <div class="tabs" role="tablist" aria-label={t("열린 대화")} bind:this={bar} onwheel={wheel}>
   {#if folderName}
-    <span class="where" title={t("이 폴더에서 연 대화만 보여요. 다른 폴더의 탭은 왼쪽 목록에서 그 폴더의 대화를 누르면 보여요.")}><Icon name="folder" size={14} /><span class="wn">{folderName}</span></span>
+    <span class="where" title={t("이 폴더에서 연 대화만 보여요. 다른 폴더의 탭은 왼쪽 목록에서 그 폴더의 대화를 누르면 보여요.")}><Icon name={folderRepo ? "repo" : "folder"} size={14} /><span class="wn">{folderName}</span></span>
   {/if}
   {#each ui.shownTabs as k (k)}
     {@const st = k === START ? "idle" : (ui.row(k)?.status ?? "idle")}

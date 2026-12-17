@@ -312,6 +312,11 @@ impl Session {
         let get = |k: &str| w.get(k).and_then(Value::as_str).map(String::from);
         Some((get("id")?, get("origin")?, get("label").unwrap_or_default()))
     }
+    /// 이 작업 공간 대화가 갈라져 나온 대화 id(이슈 327). 그 전에 만든 대화에는 없다
+    pub fn workspace_parent(&self) -> Option<String> {
+        let w = self.extra.get("workspace")?;
+        w.get("parent").and_then(Value::as_str).map(String::from)
+    }
     pub fn set_secret(&mut self, on: bool) {
         if on {
             self.extra.insert("secret".into(), Value::Bool(true));
@@ -879,6 +884,24 @@ mod tests {
         assert_eq!(s.snapshot_msg(), None, "다른 사본이면 자리를 지워요");
         s.set_points(vec![]);
         assert!(s.points().is_empty() && s.extra.get("earlier").is_none());
+    }
+
+    /// 딸린 대화는 갈라져 나온 대화 id 를 든다. 그 전에 만든 작업 공간 대화에는 없다(이슈 327)
+    #[test]
+    fn workspace_parent_is_optional() {
+        let mut s = Session::new("/copy".to_string());
+        assert_eq!(s.workspace_parent(), None);
+        s.extra.insert(
+            "workspace".into(),
+            serde_json::json!({ "id": "w1", "origin": "/a", "label": "안 1" }),
+        );
+        assert_eq!(s.workspace_parent(), None);
+        assert_eq!(s.workspace().unwrap().1, "/a");
+        s.extra.insert(
+            "workspace".into(),
+            serde_json::json!({ "id": "w1", "origin": "/a", "label": "안 1", "parent": "p1" }),
+        );
+        assert_eq!(s.workspace_parent().as_deref(), Some("p1"));
     }
 
     /// 기록을 남기지 않는 대화(이슈 136)는 기록 파일에 쓰지 않아요. 다시 열면 보통 대화만 남아요

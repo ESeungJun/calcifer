@@ -294,4 +294,10 @@ export default {
   "지금은 보낼 수 없어요. 잠시 뒤 다시 눌러 주세요.": "Can't send right now. Please try again in a moment.",
   "이 폴더에서 연 대화만 보여요. 다른 폴더의 탭은 왼쪽 목록에서 그 폴더의 대화를 누르면 보여요.":
     "Only chats opened in this folder are shown. To see another folder's tabs, click one of its chats in the list on the left.",
+  "저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요": "This folder keeps a saved history, so changes can be recorded.",
+  "'{name}'에 딸린 대화": "Chats branched from '{name}'",
+  "'{parent}' 대화에서 따로 맡긴 대화예요: {title}": "Handed off separately from '{parent}': {title}",
+  "대화 {n}개, 딸린 대화 {k}개": "{n} chats, {k} branched chats",
+  "대화 {n}개": "{n} chats",
+  "쉬고 있어요. 이어서 요청할 수 있어요": "Idle. You can send another request.",
 } satisfies Dict;

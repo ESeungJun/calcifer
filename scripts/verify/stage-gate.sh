@@ -39,8 +39,9 @@ ask "$TOKEN" > "$OUT/4-released.txt"
 
 GATE='계획을 확인받은 단계에서만'
 fail=0
+PASSED='허락한 앱이 아니에요' # 판정을 지난 뒤에야 나오는 답(시험용 앱은 허락 목록에 없음)
 check() { # 이름 파일 판정을_지나야_하나
-  if grep -q "$GATE" "$2"; then got=막힘; else got=지남; fi
+  if grep -q "$GATE" "$2"; then got=막힘; elif grep -q "$PASSED" "$2"; then got=지남; else got=답없음; fi
   [ "$got" = "$3" ] && echo "통과: $1 → $got" || { echo "실패: $1 → $got (기대 $3)"; cat "$2"; fail=1; }
 }
 grep -q '^registered' "$OUT/main.txt" || { echo "실패: 본체가 등록하지 못함"; fail=1; }

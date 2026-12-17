@@ -588,9 +588,13 @@ impl<B: Backend> Server<B> {
 
     /// 허락한 앱(이름이나 번들 ID 로 부름)이면 켜져 있는 그 앱의 번들 ID. 허락하지 않았거나 꺼져 있으면 오류.
     /// 켜진 앱은 번들 ID 로만 찾는다: 이름이 같은 다른 앱은 조작하지 않는다(이슈 296)
-    fn process(&mut self, app: &str) -> Result<String, String> {
+    /// `stage` 는 이 도구 호출을 시작할 때 한 번 물은 판정이다(도중에 단계가 끝나도 한 호출 안에서는 같은 답으로 본다)
+    fn process(
+        &mut self,
+        app: &str,
+        stage: &Option<Option<Vec<String>>>,
+    ) -> Result<String, String> {
         let want = app.trim().to_lowercase();
-        let stage = self.stage();
         let named = |a: &&App| a.name.to_lowercase() == want || a.bundle.to_lowercase() == want;
         let hit = self.allowed.iter().find(named).cloned();
         // 확인받은 단계가 아닌데 '읽기도 확인 받기' 앱이면, 인자에 있어도 확인 뒤로 미룬다(이슈 310)
@@ -601,7 +605,7 @@ impl<B: Backend> Server<B> {
             .filter(|_| wait.is_none())
             .filter(|a| !blocked(&a.name) && !blocked_bundle(&a.bundle))
             // 확인받은 단계면 그 단계에 등록한 앱만
-            .filter(|a| match &stage {
+            .filter(|a| match stage {
                 Some(Some(list)) => list.iter().any(|b| b.eq_ignore_ascii_case(&a.bundle)),
                 _ => true,
             });
@@ -656,14 +660,15 @@ impl<B: Backend> Server<B> {
                 .to_string()
         };
         // 누르기·입력·키는 확인받은 단계가 돌고 있을 때만(이슈 310). 도우미가 직접 지킨다
+        let stage = self.stage();
         if matches!(name, "desktop_press" | "desktop_type" | "desktop_key")
-            && matches!(self.stage(), Some(None))
+            && matches!(stage, Some(None))
         {
             return fail(crate::tr!(
                 "계획을 확인받은 단계에서만 누르거나 입력할 수 있어요. 이 앱에서 할 일을 계획에 적어 확인을 받아 주세요."
             ));
         }
-        let unconfirmed = matches!(self.stage(), Some(None));
+        let unconfirmed = matches!(stage, Some(None));
         let result = match name {
             "desktop_apps" => self.backend.running().map(|run| {
                 let mut lines: Vec<String> = self
@@ -685,7 +690,7 @@ impl<B: Backend> Server<B> {
                     lines.join("\n")
                 }
             }),
-            "desktop_look" => self.process(&s("app")).and_then(|p| {
+            "desktop_look" => self.process(&s("app"), &stage).and_then(|p| {
                 let screen = self.backend.look(&p, LOOK_MAX)?;
                 // 앱 글자는 JSON 문자열로 넣는다: 줄바꿈·따옴표로 가짜 번호 줄을 만들지 못하게
                 let q = |s: &str| {
@@ -722,7 +727,7 @@ impl<B: Backend> Server<B> {
                 }
                 Ok(lines.join("\n"))
             }),
-            "desktop_press" => self.process(&s("app")).and_then(|p| {
+            "desktop_press" => self.process(&s("app"), &stage).and_then(|p| {
                 let index = args
                     .get("index")
                     .and_then(Value::as_u64)
@@ -740,7 +745,7 @@ impl<B: Backend> Server<B> {
                 self.seen.remove(&p);
                 Ok(format!("pressed [{index}] {}", expect.role)) // i18n-ok: AI 에게 주는 도구 결과
             }),
-            "desktop_type" => self.process(&s("app")).and_then(|p| {
+            "desktop_type" => self.process(&s("app"), &stage).and_then(|p| {
                 let t = s("text");
                 if t.is_empty() || t.chars().count() > TYPE_MAX {
                     return Err(crate::tr!("입력할 글은 1~2000자여야 해요.").into());
@@ -753,7 +758,7 @@ impl<B: Backend> Server<B> {
                 self.seen.remove(&p);
                 Ok("typed".to_string()) // i18n-ok: AI 에게 주는 도구 결과
             }),
-            "desktop_key" => self.process(&s("app")).and_then(|p| {
+            "desktop_key" => self.process(&s("app"), &stage).and_then(|p| {
                 let k = key_of(&s("key"))
                     .ok_or_else(|| crate::tr!("누를 수 없는 키예요.").to_string())?;
                 self.backend.key(&p, &k)?;

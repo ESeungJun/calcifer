@@ -1119,15 +1119,18 @@ impl Calcifer {
         let _stage = match (&links.desktop_stage, req.link_args.is_empty()) {
             (Some((token, apps)), false) => {
                 let (token, apps) = (token.clone(), apps.clone());
-                tokio::task::spawn_blocking(move || {
+                let wait = tokio::task::spawn_blocking(move || {
                     let exe = std::env::current_exe().ok()?;
-                    crate::desktop_helper::register(&exe, &token, &apps)
-                        .ok()
-                        .flatten()
-                })
-                .await
-                .ok()
-                .flatten()
+                    crate::desktop_helper::register(&exe, &token, &apps).unwrap_or_else(|e| {
+                        eprintln!("{e}");
+                        None
+                    })
+                });
+                // 도우미가 뜨기를 기다리는 동안에도 중지를 받는다. 늦게 끝난 등록은 그 자리에서 놓인다
+                tokio::select! {
+                    r = wait => r.ok().flatten(),
+                    _ = stop.wait() => None,
+                }
             }
             _ => None,
         };

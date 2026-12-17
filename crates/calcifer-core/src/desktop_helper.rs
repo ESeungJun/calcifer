@@ -120,7 +120,9 @@ pub fn handshake(line: &str) -> Option<Hello> {
 }
 
 /// 지금 등록된 확인 단계: 단계 표 → 그 단계에서 조작할 번들 ID(이슈 310)
-pub type Stages = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>>;
+/// 값의 앞 숫자는 등록 번호다: 같은 표를 다음 단계가 다시 등록하면 덮어쓰고, 앞 등록은 자기 번호일 때만 지운다
+pub type Stages =
+    std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, (u64, Vec<String>)>>>;
 
 /// 도우미 앱 묶음에서 본 본체 실행 파일 폴더(`Calcifer.app/Contents/MacOS`). 도우미가 `Contents/Helpers` 안에 있을 때만
 pub fn host_dir(helper_app: &Path) -> Option<PathBuf> {
@@ -215,13 +217,10 @@ pub fn relay(arg: &str, stage: Option<&str>) -> Result<(), String> {
         };
         // 허락 목록을 보내지 못했거나 서버가 답 없이 끊었으면(허락 목록 꼴이 틀림, 끝나는 중) 그동안의 요청을 여기서 답한다
         // 쓰기 단계면 단계 표를 함께 보낸다(이슈 310). 표가 없으면 예전 꼴(목록만) 그대로
-        let hello = match stage {
-            Some(t) => serde_json::json!({
-                "apps": serde_json::from_str::<Vec<String>>(arg).unwrap_or_default(),
-                "stage": t,
-            })
-            .to_string(),
-            None => arg.to_string(),
+        // 목록 꼴이 틀리면 빈 목록으로 바꾸지 않고 그대로 보내 서버가 거절하게 한다
+        let hello = match (stage, serde_json::from_str::<Vec<String>>(arg)) {
+            (Some(t), Ok(apps)) => serde_json::json!({ "apps": apps, "stage": t }).to_string(),
+            _ => arg.to_string(),
         };
         let replay: Option<Box<dyn Iterator<Item = String>>> =
             if writeln!(stream, "{hello}").is_err() {
@@ -463,7 +462,18 @@ pub fn handle<B: crate::desktop::Backend>(
     stages: &Stages,
 ) {
     use std::io::{BufRead, BufReader, Read, Write};
+    // 중계(같은 실행 파일)도 본체 폴더의 프로그램도 아니면 첫 줄을 읽기 전에 끊는다
+    let from_me = peer.as_deref() == Some(me);
+    let from_host = match (&peer, host) {
+        (Some(p), Some(h)) => p.parent() == Some(h),
+        _ => false,
+    };
+    if !from_me && !from_host {
+        return;
+    }
     let Ok(read) = stream.try_clone() else { return };
+    // 첫 줄은 5초만 기다린다: 연결만 하고 아무것도 보내지 않는 쪽이 스레드를 붙잡지 못하게
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
     let mut reader = BufReader::new(read);
     let mut first = String::new();
     // 첫 줄이 너무 길면 읽기를 멈춘다(take)
@@ -474,9 +484,10 @@ pub fn handle<B: crate::desktop::Backend>(
     {
         return;
     }
+    let _ = stream.set_read_timeout(None);
     match handshake(&first) {
         Some(Hello::Relay { apps, stage }) => {
-            if peer.as_deref() != Some(me) {
+            if !from_me {
                 return;
             }
             let allowed = crate::desktop::allowed_of(&apps, saved);
@@ -485,32 +496,36 @@ pub fn handle<B: crate::desktop::Backend>(
                 .later(saved)
                 .gated(Box::new(move || {
                     let token = stage.as_ref()?;
-                    stages.lock().ok()?.get(token).cloned()
+                    stages.lock().ok()?.get(token).map(|(_, apps)| apps.clone())
                 }))
                 .serve(reader, stream);
         }
         Some(Hello::Register { stage, apps }) => {
             // 본체만 등록한다: 건너편 실행 파일이 본체 실행 파일 폴더 바로 아래여야 한다
-            let from_host = match (&peer, host) {
-                (Some(p), Some(h)) => p.parent() == Some(h),
-                _ => false,
-            };
             if !from_host {
                 return;
             }
+            // 같은 요청의 다음 쓰는 단계는 같은 표로 다시 등록한다. 앞 등록이 아직 안 지워졌어도 덮어쓴다
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            let mine = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             {
                 let Ok(mut map) = stages.lock() else { return };
-                if map.contains_key(&stage) {
-                    return;
-                }
-                map.insert(stage.clone(), apps);
+                map.insert(stage.clone(), (mine, apps));
             }
             let mut out = stream;
             let _ = writeln!(out, "ok");
             // 본체가 연결을 닫거나 죽을 때까지 기다렸다가 등록을 지운다
             let mut sink = [0u8; 64];
-            while matches!(reader.read(&mut sink), Ok(n) if n > 0) {}
-            if let Ok(mut map) = stages.lock() {
+            loop {
+                match reader.read(&mut sink) {
+                    Ok(n) if n > 0 => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    _ => break,
+                }
+            }
+            if let Ok(mut map) = stages.lock()
+                && map.get(&stage).is_some_and(|(id, _)| *id == mine)
+            {
                 map.remove(&stage);
             }
         }
@@ -966,11 +981,22 @@ mod tests {
             .unwrap();
         assert_eq!(ok.trim_end(), "ok");
         assert_eq!(
-            stages.lock().unwrap().get(&token),
-            Some(&vec!["com.apple.Notes".to_string()])
+            stages.lock().unwrap().get(&token).map(|(_, a)| a.clone()),
+            Some(vec!["com.apple.Notes".to_string()])
         );
+        // 같은 요청의 다음 쓰는 단계가 같은 표로 다시 등록해도, 앞 등록이 풀리면서 새 등록을 지우지 않는다
+        let (mut c2, t2) = run(me.parent().map(Path::to_path_buf), &stages);
+        writeln!(c2, "{hello}").unwrap();
+        ok.clear();
+        std::io::BufReader::new(c2.try_clone().unwrap())
+            .read_line(&mut ok)
+            .unwrap();
+        assert_eq!(ok.trim_end(), "ok");
         drop(c);
         t.join().unwrap();
+        assert!(stages.lock().unwrap().contains_key(&token));
+        drop(c2);
+        t2.join().unwrap();
         assert!(stages.lock().unwrap().is_empty());
     }
 
@@ -1009,7 +1035,7 @@ mod tests {
         stages
             .lock()
             .unwrap()
-            .insert(token.clone(), vec!["com.apple.Notes".into()]);
+            .insert(token.clone(), (0, vec!["com.apple.Notes".into()]));
         let out = ask(&stages);
         assert!(
             !out.contains("계획을 확인받은 단계에서만") && out.contains("\"no\""),

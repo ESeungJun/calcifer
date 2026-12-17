@@ -4,7 +4,7 @@
   "version": "../package.json",
   "identifier": "io.github.eseungjun.calcifer",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "cargo build -p calcifer-desktop && pnpm dev",
     "devUrl": "http://localhost:1420",
     "beforeBuildCommand": "pnpm build",
     "frontendDist": "../ui-dist"

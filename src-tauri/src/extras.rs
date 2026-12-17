@@ -71,7 +71,11 @@ fn links(core: &Core, service: calcifer_core::engine::ServiceId) -> (LinkSet, Li
     // 컴퓨터 앱 대신 조작(이슈 256): 허락한 앱이 있으면 이 실행 파일을 조작 연결로 더한다(맥만)
     // 질문 단계와 확인 뒤 단계의 연결이 다르다: '읽기도 확인 받기'를 켠 앱은 질문 단계에 넘기지 않는다(이슈 298)
     let apps = calcifer_core::desktop::saved(core.prefs.lock().unwrap().data.get("desktop_apps"));
-    let exe = std::env::current_exe().ok().filter(|_| links_ok);
+    // 조작 연결은 따로 서명한 도우미 실행 파일을 띄운다(이슈 297). 빌드에 도우미가 없으면 연결을 만들지 않는다
+    let exe = std::env::current_exe()
+        .ok()
+        .and_then(|e| calcifer_core::desktop_helper::helper(&e))
+        .filter(|_| links_ok);
     let desk = |write: bool| {
         exe.as_ref()
             .and_then(|e| calcifer_core::desktop::connection(&apps, e, write))

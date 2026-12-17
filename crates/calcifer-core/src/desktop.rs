@@ -856,14 +856,14 @@ function run(argv) {
         // i18n-ok: 운영체제 오류 문구와 비교
         if err.contains("-25211") || err.contains("assistive") || err.contains("보조 접근") {
             return Err(crate::tr!(
-                "Calcifer 에 손쉬운 사용 권한이 없어 앱을 조작하지 못했어요. 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer 를 켜 달라고 사용자에게 말해 주세요."
+                "앱 조작 도우미(Calcifer Desktop)에 손쉬운 사용 권한이 없어 앱을 조작하지 못했어요. 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer Desktop 을 켜 달라고 사용자에게 말해 주세요."
             )
             .into());
         }
         // -1743: 자동화(System Events 보내기) 거절
         if err.contains("-1743") {
             return Err(crate::tr!(
-                "Calcifer 가 System Events 를 쓰도록 허락되지 않았어요. 시스템 설정 › 개인정보 보호 및 보안 › 자동화에서 Calcifer 아래 System Events 를 켜 달라고 사용자에게 말해 주세요."
+                "앱 조작 도우미(Calcifer Desktop)가 System Events 를 쓰도록 허락되지 않았어요. 시스템 설정 › 개인정보 보호 및 보안 › 자동화에서 Calcifer Desktop 아래 System Events 를 켜 달라고 사용자에게 말해 주세요."
             )
             .into());
         }
@@ -1092,6 +1092,23 @@ pub fn allowed_of(arg: &str, saved: &[App]) -> Vec<App> {
 }
 
 /// `--desktop-mcp <허락 목록 JSON>` 으로 띄웠을 때: 표준 입출력으로 조작 연결을 돌린다. `saved` 는 이 컴퓨터 설정의 허락 목록
+/// 이 컴퓨터 설정(`ui.json`)의 허락한 앱. 설정 언어도 맞춘다. 허락 목록은 실행 인자만 믿지 않고 이것과 겹친 것만 쓴다(#102)
+pub fn load_saved() -> Vec<App> {
+    let Some(base) = crate::paths::default_base() else {
+        return vec![];
+    };
+    let data = crate::paths::current(&base);
+    let prefs = crate::store::Prefs::open(data.join("ui.json"));
+    crate::i18n::set(
+        prefs
+            .data
+            .get("lang")
+            .and_then(|v| v.as_str())
+            .unwrap_or("ko"),
+    );
+    saved(prefs.data.get("desktop_apps"))
+}
+
 pub fn serve_stdio(arg: &str, saved: &[App]) {
     let allowed = allowed_of(arg, saved);
     #[cfg(target_os = "macos")]

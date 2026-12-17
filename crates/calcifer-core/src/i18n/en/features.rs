@@ -532,6 +532,14 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Pick the app from the installed apps list.",
     ),
     (
+        "앱 조작 도우미(Calcifer Desktop)를 띄우지 못했어요.",
+        "Couldn't start the app control helper (Calcifer Desktop).",
+    ),
+    (
+        "앱 조작 도우미는 Calcifer 앱 안에서만 돌아요.",
+        "The app control helper runs only inside the Calcifer app.",
+    ),
+    (
         "'{app}' 은 사용자가 계획을 확인한 뒤에만 볼 수 있어요. 이 앱에서 할 일을 계획에 적어 확인을 받아 주세요.",
         "'{app}' can be viewed only after the user confirms the plan. Put what you will do in this app into the plan and get it confirmed.",
     ),
@@ -558,8 +566,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("누를 수 없는 키예요.", "That key can't be pressed."),
     ("모르는 도구예요.", "Unknown tool."),
     (
-        "Calcifer 에 손쉬운 사용 권한이 없어 앱을 조작하지 못했어요. 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer 를 켜 달라고 사용자에게 말해 주세요.",
-        "Calcifer has no Accessibility permission, so the app couldn't be controlled. Ask the user to turn on Calcifer in System Settings › Privacy & Security › Accessibility.",
+        "앱 조작 도우미(Calcifer Desktop)에 손쉬운 사용 권한이 없어 앱을 조작하지 못했어요. 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer Desktop 을 켜 달라고 사용자에게 말해 주세요.",
+        "The app control helper (Calcifer Desktop) has no Accessibility permission, so the app couldn't be controlled. Ask the user to turn on Calcifer Desktop in System Settings › Privacy & Security › Accessibility.",
     ),
     (
         "화면이 바뀌었어요. desktop_look 으로 다시 살펴 주세요.",
@@ -594,7 +602,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "That app has no open window. Ask the user to open one.",
     ),
     (
-        "Calcifer 가 System Events 를 쓰도록 허락되지 않았어요. 시스템 설정 › 개인정보 보호 및 보안 › 자동화에서 Calcifer 아래 System Events 를 켜 달라고 사용자에게 말해 주세요.",
-        "Calcifer isn't allowed to use System Events. Ask the user to turn on System Events under Calcifer in System Settings › Privacy & Security › Automation.",
+        "앱 조작 도우미(Calcifer Desktop)가 System Events 를 쓰도록 허락되지 않았어요. 시스템 설정 › 개인정보 보호 및 보안 › 자동화에서 Calcifer Desktop 아래 System Events 를 켜 달라고 사용자에게 말해 주세요.",
+        "The app control helper (Calcifer Desktop) isn't allowed to use System Events. Ask the user to turn on System Events under Calcifer Desktop in System Settings › Privacy & Security › Automation.",
     ),
 ];

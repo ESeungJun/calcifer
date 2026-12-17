@@ -2739,6 +2739,37 @@ test("한 폴더의 마지막 탭을 닫으면 다른 폴더에 남은 탭으로
   expect(screen.getByRole("tab", { selected: true }).getAttribute("title")).toBe("메뉴판");
 });
 
+test("새 대화를 만들어도 폴더 순서가 바뀌지 않는다: 폴더는 가장 오래된 대화 순서로 선다(이슈 303)", async () => {
+  // 목록은 새 대화가 앞에 온다. '빵집'에 방금 새 대화를 만들었어도 '카페'가 그대로 위다
+  const rows = [
+    { id: "n", folder: "/x/빵집", folder_name: "빵집", title: "새 대화", status: "idle" },
+    { id: "c", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" },
+    { id: "b", folder: "/x/빵집", folder_name: "빵집", title: "가격표", status: "idle" },
+  ];
+  mockIPC((cmd) => (cmd === "list" ? rows : undefined));
+  render(App);
+  await screen.findByRole("button", { name: "메뉴판" });
+  const names = screen.getAllByRole("button", { name: /폴더에서 새 대화$/ }).map((b) => b.getAttribute("aria-label"));
+  expect(names.map((n) => (n!.includes("카페") ? "카페" : "빵집"))).toEqual(["카페", "빵집"]);
+});
+
+test("대화를 올려 보면 '최신 메시지로' 단추가 뜨고, 누르면 맨 아래로 간다(이슈 303)", async () => {
+  const row = { id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" };
+  mockIPC((cmd) => (cmd === "list" ? [row] : cmd === "conversation" ? chat("a", "메뉴판", []) : undefined));
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "메뉴판" }));
+  const thread = await waitFor(() => { const el = document.querySelector<HTMLElement>(".thread"); expect(el).toBeTruthy(); return el!; });
+  expect(screen.queryByRole("button", { name: "최신 메시지로" })).toBeNull();
+  Object.defineProperty(thread, "scrollHeight", { configurable: true, value: 2000 });
+  Object.defineProperty(thread, "clientHeight", { configurable: true, value: 400 });
+  thread.scrollTop = 0;
+  await fireEvent.scroll(thread);
+  await fireEvent.click(await screen.findByRole("button", { name: "최신 메시지로" }));
+  thread.scrollTop = 1600;
+  await fireEvent.scroll(thread);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "최신 메시지로" })).toBeNull());
+});
+
 test("목록 위계: 딸린 대화는 원래 폴더의 그 대화 아래에 묶이고, 줄마다 상태 아이콘이 있고, 새 답은 굵다(이슈 327)", async () => {
   const rows = [
     { id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle", repo: true },

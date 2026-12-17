@@ -85,7 +85,7 @@
     const map = new Map<string, { name: string; repo: boolean; rows: Row[]; nodes: Node[] }>();
     const nodes = new Map<string, Node>();
     for (const r of shown) {
-      // 묶음은 딸린 줄도 포함해 처음 나온 순서로 만든다(방금 여러 안을 만든 폴더가 위에 온다). 딸린 줄은 부모의 폴더에 든다
+      // 딸린 줄은 부모의 폴더에 든다
       const top = under(r) ?? r;
       const folder = homeOf(top)!;
       if (!map.has(folder)) map.set(folder, { name: top.origin_name ?? top.folder_name, repo: !!top.repo, rows: [], nodes: [] });
@@ -98,7 +98,13 @@
       const p = under(r);
       if (p) nodes.get(p.id)!.kids.push(r);
     }
-    return [...map.entries()].map(([folder, g]) => ({ folder, ...g, rows: g.nodes.flatMap((n) => [n.row, ...n.kids]) }));
+    // 폴더 순서는 그 폴더의 가장 오래된 대화로 정한다(이슈 303): 새 대화를 만들어도 폴더가 위로 튀지 않고, 처음 쓰는 폴더만 맨 위에 생긴다.
+    // 검색으로 줄이 걸러져도 순서가 같게 전체 목록으로 센다
+    const oldest = new Map<string, number>();
+    ui.rows.forEach((r, i) => oldest.set(homeOf(r)!, i));
+    return [...map.entries()]
+      .sort((a, b) => (oldest.get(a[0]) ?? 0) - (oldest.get(b[0]) ?? 0))
+      .map(([folder, g]) => ({ folder, ...g, rows: g.nodes.flatMap((n) => [n.row, ...n.kids]) }));
   });
   /** 딸린 줄에 보일 이름: 엔진이 붙인 제목("부모 제목 (안 1)") 그대로면 짧은 이름표만, 사용자가 이름을 바꿨으면 그 제목 */
   const kidName = (r: Row) => (r.label && r.title.endsWith(` (${r.label})`) ? r.label : r.title);

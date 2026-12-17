@@ -81,7 +81,6 @@
     <span class="v">{modelLabel}</span>
     {#if hasEffort}<span class="v">{t("생각: {v}", { v: nameOf(effort) })}</span>{/if}
     <span class="v">{t("말투: {v}", { v: nameOf(tone) })}</span>
-    <Icon name="up" size={14} />
   </button>
 
   {#if open}

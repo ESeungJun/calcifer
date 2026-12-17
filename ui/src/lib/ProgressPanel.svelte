@@ -143,6 +143,8 @@
           {#each list as i (i.id)}
             <li class:done={i.state === "done"}>
               <span class="t">{i.text}</span>
+              <!-- 긴 글은 줄 폭을 다 쓰고 단추는 아래 줄로 내려간다(이슈 303: 단추에 밀려 글이 좁게 꺾였음) -->
+              <div class="acts">
               {#if i.state === "todo"}
                 <button class="btn" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("이 일을 AI 에게 맡겨요")} disabled={sending} onclick={() => start(i)}>{t("시작")}</button>
                 <button class="x" type="button" aria-label={t("'{text}' 끝남으로 표시", { text: i.text })} title={t("직접 했으면 끝남으로 표시해요 (AI 에게 맡기지 않아요)")} onclick={() => mark(i, "done")}>✓</button>
@@ -153,6 +155,7 @@
                 <button class="btn" type="button" aria-label={t("'{text}' 다시 하기", { text: i.text })} onclick={() => mark(i, "todo")}>{t("다시 하기")}</button>
               {/if}
               <button class="x" type="button" aria-label={t("'{text}' 지우기", { text: i.text })} title={t("지우기")} onclick={() => remove(i)}>×</button>
+              </div>
               {#if i.state === "doing" && begun?.item === i.id}
                 <p class="note" role="status">{begun.ran && !busy ? t("AI 가 답을 마쳤어요. 결과를 보고 다 됐으면 '끝남으로 표시'를 눌러 주세요.") : t("AI 에게 맡겼어요. 대화에서 진행을 볼 수 있어요.")}</p>
               {/if}
@@ -196,10 +199,13 @@
   ul { list-style: none; margin: 0; padding: 0; }
   .sug, .items, .issues { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
   .items li { flex-wrap: wrap; }
+  .items .acts { display: flex; align-items: center; gap: 4px; margin-left: auto; }
   .items .note { flex-basis: 100%; margin: 0; color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
   .btn.go { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
   .sug li, .items li { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); }
   .sug span, .items .t { flex: 1; min-width: 5em; overflow-wrap: anywhere; color: var(--text-1); }
+  /* 글이 한 줄에 들어가면 단추가 옆에, 길면 글이 줄 폭을 다 쓰고 단추는 아래 줄로 내려간다 */
+  .items .t { flex: 1 1 auto; min-width: 0; text-wrap: pretty; }
   .items li.done .t { color: var(--text-3); text-decoration: line-through; }
   .add { display: flex; gap: 6px; }
   .add input { flex: 1; min-width: 0; font: inherit; color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 8px; }

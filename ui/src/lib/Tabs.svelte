@@ -96,6 +96,7 @@
     background: var(--bg); border-bottom: 1px solid var(--border); overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none;
   }
+  .tabs::-webkit-scrollbar { display: none; }
   .tab {
     position: relative; display: flex; align-items: center; gap: 7px; height: 30px; max-width: 220px; min-width: 88px; flex: 0 1 auto;
     padding: 0 4px 0 11px; border-radius: var(--r-md); color: var(--text-2);

@@ -4,6 +4,7 @@
   import { untrack } from "svelte";
   import { escFree, escStops } from "./escstop";
   import { api, errText, type Conversation, type Linked, type ServiceId } from "../app";
+  import Icon from "./Icon.svelte";
   import AiTurn from "./AiTurn.svelte";
   import Composer from "./Composer.svelte";
   import RightPanel from "./RightPanel.svelte";
@@ -39,6 +40,22 @@
   let width = $state(1280);
   let composer: Composer | undefined = $state();
   let stick = true;
+  /** 맨 아래에서 꽤 올라가 있다: '최신 메시지로' 단추를 보인다(이슈 303) */
+  let away = $state(false);
+  /** 올려 보는 동안 아래에 새 글이 왔다 */
+  let fresh = $state(false);
+  const gap = () => (thread ? thread.scrollHeight - thread.scrollTop - thread.clientHeight : 0);
+  function onScroll() {
+    const g = gap();
+    away = g > 240;
+    if (g < 80) fresh = false;
+  }
+  function toLatest() {
+    stick = true;
+    fresh = false;
+    thread?.scrollTo?.({ top: thread.scrollHeight, behavior: "smooth" });
+    if (thread && !thread.scrollTo) thread.scrollTop = thread.scrollHeight;
+  }
   /** 검색에서 찾아 온 내 요청 자리(잠깐 테두리) */
   let flash = $state<number | null>(null);
   /** 뒤에 바뀐 파일이 있어 되돌릴지 묻는 중인 다시 보내기(실패·중지 뒤 '같은 요청 다시 보내기') */
@@ -87,10 +104,13 @@
   async function load() {
     try {
       const c = await api.conversation(id);
-      stick = !thread || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+      stick = !thread || gap() < 80;
+      const before = thread?.scrollHeight ?? 0;
       conv = c;
       missing = false;
-      if (stick && ui.focus?.id !== id) queueMicrotask(() => thread && (thread.scrollTop = thread.scrollHeight));
+      if (stick && ui.focus?.id !== id) queueMicrotask(() => { if (thread) thread.scrollTop = thread.scrollHeight; away = false; fresh = false; });
+      // 올려 보는 중에 아래가 길어졌으면 새 글이 온 것
+      else if (!stick) queueMicrotask(() => { if (thread && thread.scrollHeight > before + 8) { fresh = true; away = true; } });
     } catch {
       missing = true;
     }
@@ -395,7 +415,7 @@
         <div class="secret" role="note">{t("기록을 남기지 않는 대화예요. 기억에도 쓰지 않고, 탭을 닫거나 앱을 끄면 사라져요.")}</div>
       {/if}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="thread" bind:this={thread}>
+      <div class="thread" bind:this={thread} onscroll={onScroll}>
         {#if !conv.messages.length && !conv.live}
           <div class="hello">
             <h2>{t("'{folder}' 폴더에서 무엇을 할까요?", { folder: conv.folder_name })}</h2>
@@ -478,6 +498,11 @@
         </div>
       {/if}
       {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} onedit={(text, f) => composer?.restore(text, f)} />{/if}
+      {#if away}
+        <div class="jump">
+          <button type="button" class:fresh onclick={toLatest}><Icon name="down" size={14} />{fresh ? t("새 답 보기") : t("최신 메시지로")}</button>
+        </div>
+      {/if}
       <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace} queued={conv.queued?.items.length ?? 0}
         onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace ? undefined : addFolder} />
     </div>
@@ -498,7 +523,17 @@
   .locked .link { background: none; border: 0; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: inherit; }
   .warn { margin: 12px 28px 8px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--r-md); color: var(--danger); font-size: var(--fs-small); }
   .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
-  .thread { position: relative; flex: 1; overflow-y: auto; padding: 20px 28px 16px; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+  /* 대화창은 스크롤 막대를 보이지 않는다(이슈 303). 위치는 '최신 메시지로' 단추가 알려 준다 */
+  .thread { position: relative; flex: 1; overflow-y: auto; padding: 20px 28px 16px; display: flex; flex-direction: column; gap: 16px; min-height: 0; scrollbar-width: none; }
+  .thread::-webkit-scrollbar { display: none; }
+  .jump { position: relative; height: 0; flex: none; z-index: 2; }
+  .jump button {
+    position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--text-1);
+    font-size: var(--fs-small); cursor: pointer; white-space: nowrap; box-shadow: var(--shadow-1, none);
+  }
+  .jump button:hover { background: var(--surface-hover); }
+  .jump button.fresh { background: var(--primary); border-color: var(--primary); color: var(--text-on-primary); }
   .hello { margin: auto; max-width: 460px; text-align: center; color: var(--text-2); }
   .hello h2 { margin: 0 0 8px; font-size: var(--fs-window); color: var(--text-1); text-wrap: balance; }
   .hello p { margin: 0; text-wrap: pretty; }

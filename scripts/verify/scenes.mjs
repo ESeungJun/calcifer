@@ -712,6 +712,38 @@ export const scenes = [
       },
     };
   })(),
+  // 대화를 올려 보는 중(이슈 303): 스크롤 막대 없이 '최신 메시지로' 단추가 뜬다
+  {
+    name: "대화-최신으로",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    act: async (page) => {
+      await page.evaluate(() => {
+        const el = document.querySelector(".thread");
+        if (el) el.scrollTop = 0;
+      });
+      await page.waitForTimeout(300);
+    },
+  },
+  // 할 일 글이 길 때(이슈 303): 글이 단추에 밀려 좁게 꺾이지 않는지
+  {
+    name: "패널-할일-긴글",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: {
+      progress_get: {
+        items: [
+          { id: "1", text: "첫 답에서 물었던 카페 이름·주소·영업시간·연락처를 정하거나, 예시 값으로 채울지 정해요.", state: "todo", created: 1 },
+          { id: "2", text: "이 폴더에 `index.html`과 `style.css`로 메뉴·위치 두 구역짜리 첫 화면을 만들어요.", state: "todo", created: 2 },
+          { id: "3", text: "메뉴와 가격 목록을 정리해요(사진을 넣을지도 함께 정해요).", state: "done", created: 3 },
+        ],
+        suggestions: [],
+      },
+    },
+    act: async (page) => {
+      if (!(await page.locator("#rp-tab-progress").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
+      await page.locator("#rp-tab-progress").click();
+      await page.waitForTimeout(300);
+    },
+  },
   // 생각 과정 보기(#132): 작업 내역을 펼치고 생각 줄 하나를 펼친 모습
   {
     name: "대화-생각",

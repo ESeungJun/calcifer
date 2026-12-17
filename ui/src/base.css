@@ -10,3 +10,9 @@ body {
 }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* 스크롤 막대(이슈 303): 얇고 옅게. 내용 위에 겹쳐 뜨지 않고 제 자리를 차지해 안쪽 요소를 가리지 않는다 */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background-color: var(--border-strong); border: 3px solid transparent; border-radius: 999px; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--text-3); }

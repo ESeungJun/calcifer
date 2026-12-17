@@ -5,7 +5,6 @@
   import { svcKind, type Account, type Choice, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
-  import Icon from "./Icon.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
   let {

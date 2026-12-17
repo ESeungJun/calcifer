@@ -99,7 +99,7 @@
       if (p) nodes.get(p.id)!.kids.push(r);
     }
     // 폴더 순서는 그 폴더의 가장 오래된 대화로 정한다(이슈 303): 새 대화를 만들어도 폴더가 위로 튀지 않고, 처음 쓰는 폴더만 맨 위에 생긴다.
-    // 검색으로 줄이 걸러져도 순서가 같게 전체 목록으로 센다
+    // 검색으로 줄이 걸러져도 순서가 같게 전체 목록으로 센다. 가장 오래된 대화를 지우면 그 폴더 자리는 바뀔 수 있다
     const oldest = new Map<string, number>();
     ui.rows.forEach((r, i) => oldest.set(homeOf(r)!, i));
     return [...map.entries()]

@@ -2765,7 +2765,7 @@ test("대화를 올려 보면 '최신 메시지로' 단추가 뜨고, 누르면 
   thread.scrollTop = 0;
   await fireEvent.scroll(thread);
   await fireEvent.click(await screen.findByRole("button", { name: "최신 메시지로" }));
-  thread.scrollTop = 1600;
+  expect(thread.scrollTop, "누르면 맨 아래로 가요").toBe(2000);
   await fireEvent.scroll(thread);
   await waitFor(() => expect(screen.queryByRole("button", { name: "최신 메시지로" })).toBeNull());
 });

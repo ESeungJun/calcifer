@@ -63,6 +63,7 @@
 | QA-221 | 화면 | 대화 상태 칸: 맥락 %·막대, 길어지면 요약하고 이어가기, 쓴 토큰·비용·요청·단계, 대화 끝 쓴 양 줄 없음 | `pnpm test`(이슈 300 '대화 상태 칸'), `turns.test.ts` chatStat, `cargo test` context_starts_at_last_summary, 전후 캡처(라이트·다크·890px) | 값이 맞게 보이고 좁은 창에서도 잘리지 않음 | ✅ | 전후 비교 `~/Documents/검토요청/calcifer/2026-12-17_대화상태칸/전후비교.html` |
 | QA-222 | 보안·화면 | 허락한 앱을 번들 ID 로: 설치된 앱에서 고르기(막는 앱은 목록에 없음), 이름이 같고 번들 ID 가 다른 앱은 조작하지 않음, 예전 이름 목록 옮기기 | `cargo test` desktop::tests(same_name_with_another_bundle_is_not_touched·blocked_bundles_cannot_be_picked·old_name_lists_move_to_bundles), commands pref_ok, `pnpm test`(이슈 296 두 개), 전후 캡처 | 고른 앱만 번들 ID 로 저장·조작 | ✅ | 전후 비교 `~/Documents/검토요청/calcifer/2026-12-17_앱번들ID/전후비교.html` |
 | QA-223 | 보안·화면 | 앱마다 '읽기도 확인 받기': 켠 앱은 질문 단계 연결 인자에 없고 서버가 거절, 확인 뒤 단계에는 들어감, 끈 값은 저장 안 함 | `cargo test` desktop::tests read_ask_apps_are_read_only_after_confirmation, `pnpm test`(이슈 298), 전후 캡처 | 질문 단계에서 그 앱 창을 읽지 않음 | ✅ | 전후 비교 `~/Documents/검토요청/calcifer/2026-12-17_읽기확인/전후비교.html` |
+| QA-224 | 보안 | 앱 조작 권한을 도우미 앱으로 나눔: 조작 연결이 도우미를 띄움, 본체에 조작 서버 경로 없음, 도우미는 같은 실행 파일 연결만 받음, 묶음 서명 검사 | `cargo test` desktop_helper::tests·main_binary_never_serves_app_control, 임시 서명 묶음으로 중계·LaunchServices·소켓 확인, `mac.sh` 빌드 묶음 `codesign --verify --deep --strict` | 권한 안내가 'Calcifer Desktop' 으로, 다른 프로그램 연결은 끊김 | ⏸ | 자동·로컬 확인 통과. Developer ID 서명·공증과 실제 권한 창은 출시 빌드(SC-64) |
 
 ## 결과 (2026-12-16)
 

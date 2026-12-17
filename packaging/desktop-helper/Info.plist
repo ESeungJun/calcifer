@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 앱 조작 도우미(이슈 297). 맥 권한(손쉬운 사용·자동화)은 이 번들 ID 에 붙는다. __VERSION__ 은 scripts/release/desktop-helper.sh 가 채운다 -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.eseungjun.calcifer.desktop</string>
+	<key>CFBundleName</key>
+	<string>Calcifer Desktop</string>
+	<key>CFBundleDisplayName</key>
+	<string>Calcifer Desktop</string>
+	<key>CFBundleExecutable</key>
+	<string>calcifer-desktop</string>
+	<key>CFBundleIconFile</key>
+	<string>icon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__VERSION__</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>10.15</string>
+	<key>LSBackgroundOnly</key>
+	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Calcifer 설정에서 허락한 앱의 창을 읽고 누르려고 System Events 를 써요.</string>
+</dict>
+</plist>

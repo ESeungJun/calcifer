@@ -36,6 +36,9 @@ if [ "$MODE" != sign ]; then
   rm -rf dist && mkdir -p dist
   pnpm tauri build --bundles app --no-sign --ci -- --locked
   cp -R target/release/bundle/macos/Calcifer.app "$APP"
+  echo "== 앱 조작 도우미(이슈 297)"
+  cargo build --release --locked -p calcifer-desktop
+  bash scripts/release/desktop-helper.sh "$APP" "$VERSION"
 fi
 [ "$MODE" = build ] && { echo "빌드 끝: $APP"; exit 0; }
 
@@ -45,12 +48,19 @@ got=$(plutil -extract CFBundleShortVersionString raw "$APP/Contents/Info.plist")
 [ "$got" = "$VERSION" ] || { echo "앱 버전($got)이 package.json($VERSION)과 달라요"; exit 1; }
 
 sign() { codesign --force --options runtime --timestamp --entitlements "$ENT" --sign "$SIGN_IDENTITY" "$@"; }
+HELPER="$APP/Contents/Helpers/Calcifer Desktop.app"
+HELPER_ENT=packaging/desktop-helper/entitlements.plist
+[ -d "$HELPER" ] || { echo "앱 조작 도우미가 없어요: $HELPER (mac.sh build 로 만들어요)"; exit 1; }
+sign_helper() { codesign --force --options runtime --timestamp --entitlements "$HELPER_ENT" --sign "$SIGN_IDENTITY" "$@"; }
 
 echo "== 서명(안쪽부터)"
 # 안쪽 실행 파일·라이브러리(Mach-O)를 깊은 것부터, 그다음 앱. Tauri 앱은 보통 본체 하나뿐이다
 while IFS= read -r f; do
   if file -b "$f" | grep -q '^Mach-O'; then sign "$f"; fi
-done < <(find "$APP/Contents" -type f ! -path "$APP/Contents/MacOS/calcifer-app" | awk '{ print gsub("/","/"), $0 }' | sort -rn | cut -d' ' -f2-)
+done < <(find "$APP/Contents" -type f ! -path "$APP/Contents/MacOS/calcifer-app" ! -path "$HELPER/*" | awk '{ print gsub("/","/"), $0 }' | sort -rn | cut -d' ' -f2-)
+# 도우미는 자기 권한 파일로 묶음째 서명한다(본체보다 먼저)
+sign_helper "$HELPER/Contents/MacOS/calcifer-desktop"
+sign_helper "$HELPER"
 sign "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 

@@ -98,6 +98,23 @@ pub const EFFORTS: [(&str, Option<&str>); 4] = [
 ];
 // i18n-ok-end
 
+/// 앱 조작 도우미(이슈 297): 맥의 고정 프로그램 `/usr/bin/open` 으로 도우미 앱을 LaunchServices 로 띄운다.
+/// 자식이 아니라 launchd 아래에서 떠야 맥 권한이 Calcifer 가 아니라 도우미에 붙는다. 앞으로 가져오지 않고(-g) 숨긴 채(-j)
+#[cfg(target_os = "macos")]
+pub fn open_helper_app(app: &Path, args: &[&str]) -> bool {
+    std::process::Command::new("/usr/bin/open")
+        .args(["-g", "-j", "-a"])
+        .arg(app)
+        .arg("--args")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
 /// 컴퓨터 앱 대신 조작(이슈 256): 맥의 고정 프로그램 `/usr/bin/osascript` 로 JXA 스크립트 하나를 돌린다.
 /// 스크립트는 `desktop.rs` 에 고정된 것만 넘기고, 앱 이름·글자 같은 값은 `args` 로만 넘겨 스크립트에 끼워 넣지 않는다(S2).
 /// `limit` 안에 끝나지 않으면 끝내고 `None`(큰 창·대화 상자를 여는 누르기에서 서버가 몇 분씩 멈추지 않게)

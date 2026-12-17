@@ -105,6 +105,14 @@ class Ui {
   fillComposer(id: string, text: string) {
     this.filling = { id, text };
   }
+  /** 할 일 '시작'(이슈 328): 그 대화에 바로 보낼 할 일. 그 대화 화면이 받아 보내고 비운다 */
+  starting = $state<{ id: string; item: string; text: string } | null>(null);
+  /** '시작'으로 맡긴 할 일(대화 id → 할 일 id). ran: 그 대화가 일하기 시작한 것을 봤는지. 일이 끝나면 진행 상황 칸이 끝남 표시를 권한다 */
+  started = $state<Record<string, { item: string; ran: boolean }>>({});
+
+  startTodo(id: string, item: string, text: string) {
+    this.starting = { id, item, text };
+  }
   /** 마지막으로 본 대화(설정에서 점검 결과를 받을 곳) */
   lastChat = $state<string | null>(null);
   /** 미리보기 창에서 고른 곳(이슈 141). 그 대화의 입력칸이 받아 넣고 비운다 */
@@ -279,6 +287,7 @@ class Ui {
   async refresh(): Promise<boolean> {
     try {
       this.rows = (await api.list()) ?? [];
+      for (const r of this.rows) if (r.live && this.started[r.id] && !this.started[r.id].ran) this.started[r.id].ran = true;
       return true;
     } catch {
       // 목록을 못 읽으면 지난 목록을 그대로 둔다

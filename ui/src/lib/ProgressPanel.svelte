@@ -68,11 +68,6 @@
     { state: "todo", name: tk("할 일") },
     { state: "done", name: tk("끝남") },
   ];
-  const NEXT: Record<ProgressState, { to: ProgressState; label: string; aria: string }> = {
-    todo: { to: "doing", label: tk("시작"), aria: tk("'{text}' 시작") },
-    doing: { to: "done", label: tk("끝냄"), aria: tk("'{text}' 끝냄") },
-    done: { to: "todo", label: tk("다시 하기"), aria: tk("'{text}' 다시 하기") },
-  };
   const ISSUE_STATE: Record<string, string> = {
     no_gh: tk("GitHub 도구(gh)가 없어 이슈를 읽지 못했어요."),
     logged_out: tk("GitHub 에 로그인하면 이슈가 보여요."),
@@ -81,7 +76,28 @@
     timeout: tk("GitHub 이 답하지 않아요. 잠시 뒤 다시 눌러 주세요."),
   };
   const ask = () => (ui.picked = { id, text: ASK_NEXT });
-  const move = (i: ProgressItem) => act(api.progressMove(id, i.id, NEXT[i.state].to));
+  // '시작'으로 AI 에게 맡긴 할 일과 그 대화가 지금 일하는 중인지(이슈 328)
+  const begun = $derived(ui.started[id]);
+  const busy = $derived(!!ui.row(id)?.live);
+
+  /** 표시만 바꾼다(AI 에게 맡기지 않음) */
+  async function mark(i: ProgressItem, to: ProgressState) {
+    await act(api.progressMove(id, i.id, to));
+    if (begun?.item === i.id) delete ui.started[id];
+  }
+  /** 시작: '하는 중'으로 옮기고 그 일을 이 대화에 바로 보낸다 */
+  async function start(i: ProgressItem) {
+    try {
+      data = await api.progressMove(id, i.id, "doing");
+    } catch (e) {
+      return void ui.say(errText(e), true); // 옮기지 못했으면 보내지도 않는다
+    }
+    ui.startTodo(id, i.id, i.text);
+  }
+  async function remove(i: ProgressItem) {
+    await act(api.progressRemove(id, i.id));
+    if (begun?.item === i.id) delete ui.started[id];
+  }
 </script>
 
 <div class="pg">
@@ -124,8 +140,19 @@
           {#each list as i (i.id)}
             <li class:done={i.state === "done"}>
               <span class="t">{i.text}</span>
-              <button class="btn" type="button" aria-label={t(NEXT[i.state].aria, { text: i.text })} onclick={() => move(i)}>{t(NEXT[i.state].label)}</button>
-              <button class="x" type="button" aria-label={t("'{text}' 지우기", { text: i.text })} title={t("지우기")} onclick={() => act(api.progressRemove(id, i.id))}>×</button>
+              {#if i.state === "todo"}
+                <button class="btn" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("이 일을 AI 에게 맡겨요")} onclick={() => start(i)}>{t("시작")}</button>
+                <button class="x" type="button" aria-label={t("'{text}' 끝남으로 표시", { text: i.text })} title={t("직접 했으면 끝남으로 표시해요 (AI 에게 맡기지 않아요)")} onclick={() => mark(i, "done")}>✓</button>
+              {:else if i.state === "doing"}
+                <button class="btn" class:go={begun?.item === i.id && begun.ran && !busy} type="button" aria-label={t("'{text}' 끝남으로 표시", { text: i.text })}
+                  title={t("표시만 바꿔요. AI 가 하던 일은 멈추지 않아요.")} onclick={() => mark(i, "done")}>{t("끝남으로 표시")}</button>
+              {:else}
+                <button class="btn" type="button" aria-label={t("'{text}' 다시 하기", { text: i.text })} onclick={() => mark(i, "todo")}>{t("다시 하기")}</button>
+              {/if}
+              <button class="x" type="button" aria-label={t("'{text}' 지우기", { text: i.text })} title={t("지우기")} onclick={() => remove(i)}>×</button>
+              {#if i.state === "doing" && begun?.item === i.id}
+                <p class="note" role="status">{begun.ran && !busy ? t("AI 가 답을 마쳤어요. 결과를 보고 다 됐으면 '끝남으로 표시'를 눌러 주세요.") : t("AI 에게 맡겼어요. 대화에서 진행을 볼 수 있어요.")}</p>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -165,6 +192,9 @@
   .err { margin: 0; color: var(--danger); }
   ul { list-style: none; margin: 0; padding: 0; }
   .sug, .items, .issues { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+  .items li { flex-wrap: wrap; }
+  .items .note { flex-basis: 100%; margin: 0; color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
+  .btn.go { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
   .sug li, .items li { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); }
   .sug span, .items .t { flex: 1; min-width: 5em; overflow-wrap: anywhere; color: var(--text-1); }
   .items li.done .t { color: var(--text-3); text-decoration: line-through; }

@@ -18,6 +18,7 @@
 - 가짜 `claude`: `fake_claude.sh`(2.0 엔진이 읽는 `stream-json` 을 흉내, 유료 호출 없음). 시나리오 문서 「확인」 절대로 따로 된 HOME·PATH 로 앱을 띄워 써요. `fake_mcp.py` 는 도구 연결(SC-08)용 가짜 MCP 서버예요.
 - 엔진 흐름(승인 거절·동시 실행)은 `crates/calcifer-core/tests/fake_cli.rs` 가 CI 에서 돌려요. 기능지도의 확인 칸은 그 시험이나 화면 시험(`ui/src/App.test.ts`)을 가리켜요.
 - 실제 앱은 `CALCIFER_OFFSCREEN=1 pnpm tauri dev` 로 띄워요(개발 버전만). 창이 화면 밖에 포커스 없이 떠서 사용자 화면·키보드를 쓰지 않아요. 조작은 `orca computer`(접근성, 백그라운드)로, 캡처는 그 결과의 창 캡처나 `screencapture -l <창 번호>` 로 해요. 창을 앞으로 가져오거나 실제 마우스 이벤트를 보내지 않아요.
+- `stage-gate.sh`: 앱 조작 도우미의 확인 단계 판정(이슈 310)을 임시 서명한 시험용 묶음으로 따라가요. 실제 앱은 건드리지 않고 판정을 지났는지만 봐요(맥만, 유료 호출 없음).
 - 흐름이 깨졌을 때 실패하는지 보려면 `FAKE_BREAK=1` 로 띄워요(SC-02 에서 계획이 안 나와야 정상).
 
 다른 저장소 기본 꼴: `bash scripts/verify/F1-search.sh <캡처 폴더>` · 전부:

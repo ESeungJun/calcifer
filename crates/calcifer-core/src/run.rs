@@ -141,6 +141,9 @@ pub struct LinkSet {
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
     pub paths: Vec<PathBuf>,
+    /// 컴퓨터 앱 조작 연결이 있는 쓰기 단계의 (단계 표, 조작할 번들 ID). 이 연결 묶음으로 도는 단계 동안만
+    /// 앱 조작 도우미에 등록해, 도우미가 "계획을 확인받은 단계"를 직접 가린다(이슈 310)
+    pub desktop_stage: Option<(String, Vec<String>)>,
 }
 
 /// 다시 보낼 자리: 메시지 번호와 그 자리에 있어야 할 요청 글(주면 다를 때 거절).
@@ -1111,6 +1114,23 @@ impl Calcifer {
             account: crate::accounts::resolve(&self.base, ask.service, ask.account.as_deref())?,
         };
         engine::seal_for_commands(&mut req);
+        // 확인받은 단계를 앱 조작 도우미에 등록한다(이슈 310). 이 단계가 끝나 `_stage` 를 놓으면 등록도 풀린다.
+        // 등록하지 못해도 단계는 돌린다: 도우미가 누르기·입력을 거절하고 AI 가 그 이유를 전한다
+        let _stage = match (&links.desktop_stage, req.link_args.is_empty()) {
+            (Some((token, apps)), false) => {
+                let (token, apps) = (token.clone(), apps.clone());
+                tokio::task::spawn_blocking(move || {
+                    let exe = std::env::current_exe().ok()?;
+                    crate::desktop_helper::register(&exe, &token, &apps)
+                        .ok()
+                        .flatten()
+                })
+                .await
+                .ok()
+                .flatten()
+            }
+            _ => None,
+        };
         // 웹 검색을 여는 단계면 출처를 적으라는 안내를 붙인다(#127). 여는지는 engine::web_on 한 곳에서 정한다
         if engine::web_on(&req) {
             req.prompt = format!("{}\n\n{}", req.prompt, engine::WEB_NOTE);

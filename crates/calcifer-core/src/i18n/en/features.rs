@@ -552,6 +552,14 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "The app control helper didn't accept the connection. Please try again in a moment.",
     ),
     (
+        "앱 조작 도우미가 확인 단계를 받지 않았어요.",
+        "The app control helper didn't accept the confirmed step.",
+    ),
+    (
+        "계획을 확인받은 단계에서만 누르거나 입력할 수 있어요. 이 앱에서 할 일을 계획에 적어 확인을 받아 주세요.",
+        "You can press or type only in a step whose plan the user confirmed. Put what you will do in this app into the plan and get it confirmed.",
+    ),
+    (
         "사용자 임시 폴더를 찾지 못했어요.",
         "Couldn't find the user's temporary folder.",
     ),

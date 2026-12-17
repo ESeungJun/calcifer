@@ -506,6 +506,40 @@ pub struct Server<B: Backend> {
     later: Vec<App>,
     backend: B,
     seen: HashMap<String, Screen>,
+    /// 계획 확인 판정(이슈 310). 없으면 판정하지 않는다(개발 버전처럼 도우미 서버 없이 도는 경우)
+    gate: Option<Gate>,
+}
+
+/// 계획 확인 판정(이슈 310): 지금 확인받은 단계가 돌고 있으면 그 단계에 등록된 번들 ID 목록, 아니면 None.
+/// 도구를 부를 때마다 다시 묻는다(단계가 끝난 뒤 남은 연결로 누르지 못하게)
+pub type Gate = Box<dyn Fn() -> Option<Vec<String>> + Send>;
+
+/// 단계 표 하나: 요청마다 새로 만드는 난수(이슈 310). 쓰기 단계의 조작 연결 인자와 도우미 등록에 같은 값을 쓴다
+pub fn stage_token() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+/// 단계 표 꼴(영문자·숫자 32~128자)인지
+pub fn stage_ok(token: &str) -> bool {
+    (32..=128).contains(&token.len()) && token.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// 쓰기 단계의 조작 연결에 단계 표를 붙인다(중계가 도우미에 그대로 넘긴다)
+pub fn with_stage(mut c: Connection, token: &str) -> Connection {
+    c.args.push(token.to_string());
+    c
+}
+
+/// 조작 연결의 실행 인자에 든 번들 ID 목록(단계 등록에 쓴다)
+pub fn bundles_of(c: &Connection) -> Vec<String> {
+    c.args
+        .get(1)
+        .and_then(|a| serde_json::from_str(a).ok())
+        .unwrap_or_default()
 }
 
 fn text(s: impl Into<String>) -> Value {
@@ -527,7 +561,19 @@ impl<B: Backend> Server<B> {
             later: vec![],
             backend,
             seen: HashMap::new(),
+            gate: None,
         }
+    }
+
+    /// 계획 확인 판정을 붙인다(이슈 310): 확인받은 단계가 아니면 누르기·입력·키와 '읽기도 확인 받기' 앱 읽기를 거절한다
+    pub fn gated(mut self, gate: Gate) -> Self {
+        self.gate = Some(gate);
+        self
+    }
+
+    /// 판정이 없으면 None, 있으면 지금 확인받은 단계의 앱 목록(확인 전이면 안쪽이 None)
+    fn stage(&self) -> Option<Option<Vec<String>>> {
+        self.gate.as_ref().map(|g| g())
     }
 
     /// 설정에는 있지만 '읽기도 확인 받기'라 이 단계 인자에 없는 앱(이슈 298). AI 가 그 앱을 부르면 거절하되 계획을 세우라고 안내한다
@@ -544,18 +590,23 @@ impl<B: Backend> Server<B> {
     /// 켜진 앱은 번들 ID 로만 찾는다: 이름이 같은 다른 앱은 조작하지 않는다(이슈 296)
     fn process(&mut self, app: &str) -> Result<String, String> {
         let want = app.trim().to_lowercase();
-        let found = self
-            .allowed
-            .iter()
-            .find(|a| a.name.to_lowercase() == want || a.bundle.to_lowercase() == want)
+        let stage = self.stage();
+        let named = |a: &&App| a.name.to_lowercase() == want || a.bundle.to_lowercase() == want;
+        let hit = self.allowed.iter().find(named).cloned();
+        // 확인받은 단계가 아닌데 '읽기도 확인 받기' 앱이면, 인자에 있어도 확인 뒤로 미룬다(이슈 310)
+        let wait = hit
+            .clone()
+            .filter(|a| a.read_ask && matches!(stage, Some(None)));
+        let found = hit
+            .filter(|_| wait.is_none())
             .filter(|a| !blocked(&a.name) && !blocked_bundle(&a.bundle))
-            .cloned();
+            // 확인받은 단계면 그 단계에 등록한 앱만
+            .filter(|a| match &stage {
+                Some(Some(list)) => list.iter().any(|b| b.eq_ignore_ascii_case(&a.bundle)),
+                _ => true,
+            });
         let Some(a) = found else {
-            if let Some(l) = self
-                .later
-                .iter()
-                .find(|a| a.name.to_lowercase() == want || a.bundle.to_lowercase() == want)
-            {
+            if let Some(l) = wait.as_ref().or_else(|| self.later.iter().find(named)) {
                 return Err(crate::tr!(
                     "'{app}' 은 사용자가 계획을 확인한 뒤에만 볼 수 있어요. 이 앱에서 할 일을 계획에 적어 확인을 받아 주세요.",
                     app = l.name
@@ -604,12 +655,24 @@ impl<B: Backend> Server<B> {
                 .unwrap_or("")
                 .to_string()
         };
+        // 누르기·입력·키는 확인받은 단계가 돌고 있을 때만(이슈 310). 도우미가 직접 지킨다
+        if matches!(name, "desktop_press" | "desktop_type" | "desktop_key")
+            && matches!(self.stage(), Some(None))
+        {
+            return fail(crate::tr!(
+                "계획을 확인받은 단계에서만 누르거나 입력할 수 있어요. 이 앱에서 할 일을 계획에 적어 확인을 받아 주세요."
+            ));
+        }
+        let unconfirmed = matches!(self.stage(), Some(None));
         let result = match name {
             "desktop_apps" => self.backend.running().map(|run| {
                 let mut lines: Vec<String> = self
                     .allowed
                     .iter()
                     .map(|a| {
+                        if unconfirmed && a.read_ask {
+                            return format!("{}: only after the user confirms the plan", a.name); // i18n-ok: AI 에게 주는 도구 결과
+                        }
                         let on = run.iter().any(|(_, _, b)| b.eq_ignore_ascii_case(&a.bundle));
                         format!("{}: {}", a.name, if on { "running" } else { "not running" }) // i18n-ok: AI 에게 주는 도구 결과
                     })
@@ -1572,6 +1635,83 @@ mod tests {
             [app("카카오톡", "com.kakao.KakaoTalkMac")]
         );
         assert!(saved(None).is_empty());
+    }
+
+    #[test]
+    fn writes_are_refused_without_a_confirmed_stage() {
+        // 확인 단계 없으면 쓰기 거절(이슈 310): 도우미가 직접 지킨다. 보기는 그대로 된다
+        let confirmed = std::sync::Arc::new(std::sync::Mutex::new(None::<Vec<String>>));
+        let c = confirmed.clone();
+        let mut s = server().gated(Box::new(move || c.lock().unwrap().clone()));
+        assert!(!is_err(&s.call("desktop_look", &json!({"app": "메모"}))));
+        for (tool, args) in [
+            ("desktop_press", json!({"app": "메모", "index": 0})),
+            ("desktop_type", json!({"app": "메모", "text": "hi"})),
+            ("desktop_key", json!({"app": "메모", "key": "enter"})),
+        ] {
+            let r = s.call(tool, &args);
+            assert!(is_err(&r), "{tool}");
+            assert!(r.to_string().contains("계획을 확인받은 단계에서만"), "{r}");
+        }
+        assert!(
+            s.backend.calls.iter().all(|c| c.starts_with("look")),
+            "{:?}",
+            s.backend.calls
+        );
+        // 확인받은 단계가 등록되면 누른다. 그 단계에 등록하지 않은 앱은 여전히 거절
+        *confirmed.lock().unwrap() = Some(vec!["com.apple.Notes".into()]);
+        assert!(!is_err(
+            &s.call("desktop_press", &json!({"app": "메모", "index": 0}))
+        ));
+        *confirmed.lock().unwrap() = Some(vec!["com.apple.mail".into()]);
+        assert!(is_err(&s.call("desktop_look", &json!({"app": "메모"}))));
+        // 단계가 끝나면(등록이 풀리면) 남은 연결로도 누르지 못한다
+        *confirmed.lock().unwrap() = None;
+        assert!(is_err(
+            &s.call("desktop_key", &json!({"app": "메모", "key": "enter"}))
+        ));
+    }
+
+    #[test]
+    fn read_ask_apps_are_not_read_without_a_confirmed_stage() {
+        // read_ask 앱은 단계 없으면 읽기 거절(이슈 310): 중계 인자에 그 앱이 있어도 도우미가 막는다
+        let mail = App {
+            read_ask: true,
+            ..app("Mail", "com.apple.mail")
+        };
+        let list = [memo(), mail];
+        let all = r#"["com.apple.Notes","com.apple.mail"]"#;
+        let mut s = Server::new(allowed_of(all, &list), Fake::default())
+            .later(&list)
+            .gated(Box::new(|| None));
+        let r = s.call("desktop_look", &json!({"app": "Mail"}));
+        assert!(is_err(&r));
+        assert!(r.to_string().contains("계획을 확인한 뒤에만"), "{r}");
+        assert!(s.backend.calls.is_empty());
+        let r = s.call("desktop_apps", &json!({}));
+        assert!(
+            r.to_string()
+                .contains("Mail: only after the user confirms the plan"),
+            "{r}"
+        );
+        // 확인받은 단계면 읽는다
+        let mut s = Server::new(allowed_of(all, &list), Fake::default())
+            .later(&list)
+            .gated(Box::new(|| {
+                Some(vec!["com.apple.Notes".into(), "com.apple.mail".into()])
+            }));
+        assert!(!is_err(&s.call("desktop_look", &json!({"app": "Mail"}))));
+    }
+
+    #[test]
+    fn stage_token_is_long_and_fresh() {
+        let (a, b) = (stage_token(), stage_token());
+        assert!(stage_ok(&a) && a.len() == 64 && a != b);
+        assert!(
+            !stage_ok("짧음")
+                && !stage_ok(&"a".repeat(31))
+                && !stage_ok(&format!("{}!", "a".repeat(40)))
+        );
     }
 
     #[test]

@@ -27,6 +27,7 @@ test("Esc 를 달리 쓸 곳이 있으면(떠 있는 창·메뉴, 요청 입력�
     return free;
   };
   expect(at(document.body)).toBe(true);
+  expect(escFree(key({ key: "Escape", repeat: true }))).toBe(false); // 길게 눌러 되풀이된 입력
   const rename = document.createElement("input");
   const ask = document.createElement("textarea");
   ask.setAttribute("data-esc-stop", "");

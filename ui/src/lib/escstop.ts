@@ -7,7 +7,8 @@ const OVERLAY = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]"
  *  창·메뉴는 Esc 를 받자마자 닫혀 화면에서 사라지므로, 키가 window 까지 올라온 뒤에 찾으면 늦다.
  *  요청 입력창(data-esc-stop)이 아닌 입력 칸의 Esc 는 그 칸의 취소로 본다 */
 export function escFree(e: KeyboardEvent, doc: Document = document): boolean {
-  if (e.key !== "Escape") return false;
+  // 길게 눌러 되풀이되는 입력은 창이 닫힌 뒤에 와서 '아무것도 없을 때'처럼 보인다. 처음 누른 것만 본다
+  if (e.key !== "Escape" || e.repeat) return false;
   if (doc.querySelector(OVERLAY)) return false;
   const el = e.target instanceof Element ? e.target : null;
   const field = el?.closest("input, textarea, select, [contenteditable]");

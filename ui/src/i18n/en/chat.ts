@@ -300,4 +300,6 @@ export default {
   "대화 {n}개, 딸린 대화 {k}개": "{n} chats, {k} branched chats",
   "대화 {n}개": "{n} chats",
   "쉬고 있어요. 이어서 요청할 수 있어요": "Idle. You can send another request.",
+  "최신 메시지로": "Jump to latest",
+  "새 답 보기": "See new reply",
 } satisfies Dict;

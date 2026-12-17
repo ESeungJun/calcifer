@@ -712,6 +712,18 @@ export const scenes = [
       },
     };
   })(),
+  // 대화를 올려 보는 중(이슈 303): 스크롤 막대 없이 '최신 메시지로' 단추가 뜬다
+  {
+    name: "대화-최신으로",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    act: async (page) => {
+      await page.evaluate(() => {
+        const el = document.querySelector(".thread");
+        if (el) el.scrollTop = 0;
+      });
+      await page.waitForTimeout(300);
+    },
+  },
   // 할 일 글이 길 때(이슈 303): 글이 단추에 밀려 좁게 꺾이지 않는지
   {
     name: "패널-할일-긴글",

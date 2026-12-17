@@ -143,7 +143,7 @@
           {#each list as i (i.id)}
             <li class:done={i.state === "done"}>
               <span class="t">{i.text}</span>
-              <!-- 글이 줄 폭을 다 쓰고 단추는 아래 줄에 둔다(이슈 303: 단추에 밀려 글이 좁게 꺾였음) -->
+              <!-- 긴 글은 줄 폭을 다 쓰고 단추는 아래 줄로 내려간다(이슈 303: 단추에 밀려 글이 좁게 꺾였음) -->
               <div class="acts">
               {#if i.state === "todo"}
                 <button class="btn" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("이 일을 AI 에게 맡겨요")} disabled={sending} onclick={() => start(i)}>{t("시작")}</button>
@@ -198,13 +198,14 @@
   .err { margin: 0; color: var(--danger); }
   ul { list-style: none; margin: 0; padding: 0; }
   .sug, .items, .issues { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
-  .items li { flex-wrap: wrap; padding: 8px 10px 6px; }
+  .items li { flex-wrap: wrap; }
   .items .acts { display: flex; align-items: center; gap: 4px; margin-left: auto; }
   .items .note { flex-basis: 100%; margin: 0; color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
   .btn.go { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
   .sug li, .items li { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); }
   .sug span, .items .t { flex: 1; min-width: 5em; overflow-wrap: anywhere; color: var(--text-1); }
-  .items .t { flex: 1 1 100%; text-wrap: pretty; }
+  /* 글이 한 줄에 들어가면 단추가 옆에, 길면 글이 줄 폭을 다 쓰고 단추는 아래 줄로 내려간다 */
+  .items .t { flex: 1 1 auto; min-width: 0; text-wrap: pretty; }
   .items li.done .t { color: var(--text-3); text-decoration: line-through; }
   .add { display: flex; gap: 6px; }
   .add input { flex: 1; min-width: 0; font: inherit; color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 8px; }

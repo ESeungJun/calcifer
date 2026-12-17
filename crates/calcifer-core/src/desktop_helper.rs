@@ -71,14 +71,63 @@ fn socket_for(app: &Path, tmp: &Path, version: &str) -> PathBuf {
     tmp.join(format!("calcifer-desktop-{short}.sock"))
 }
 
-/// 중계가 처음 보낸 한 줄을 허락 목록 인자로 받는다. 번들 ID 목록 JSON 이 아니면 거절
-pub fn handshake(line: &str) -> Option<String> {
+/// 연결이 처음 보낸 한 줄
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Hello {
+    /// 중계: 허락할 번들 ID 목록(JSON 글)과, 쓰기 단계면 단계 표(이슈 310)
+    Relay { apps: String, stage: Option<String> },
+    /// 본체: 확인받은 단계 등록(이슈 310). 연결이 열려 있는 동안만 유효하다
+    Register { stage: String, apps: Vec<String> },
+}
+
+/// 처음 보낸 한 줄을 읽는다. 중계는 번들 ID 목록(`[...]`)이나 `{"apps":[...],"stage":"표"}`,
+/// 본체는 `{"register":"표","apps":[...]}`. 그 밖의 꼴은 거절
+pub fn handshake(line: &str) -> Option<Hello> {
     let line = line.trim_end_matches(['\r', '\n']);
     if line.len() > HANDSHAKE_MAX {
         return None;
     }
-    serde_json::from_str::<Vec<String>>(line).ok()?;
-    Some(line.to_string())
+    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    if v.is_array() {
+        serde_json::from_value::<Vec<String>>(v).ok()?;
+        return Some(Hello::Relay {
+            apps: line.to_string(),
+            stage: None,
+        });
+    }
+    let apps: Vec<String> = serde_json::from_value(v.get("apps")?.clone()).ok()?;
+    let token = |k: &str| {
+        v.get(k)
+            .and_then(|t| t.as_str())
+            .filter(|t| crate::desktop::stage_ok(t))
+            .map(str::to_string)
+    };
+    if v.get("register").is_some() {
+        return Some(Hello::Register {
+            stage: token("register")?,
+            apps,
+        });
+    }
+    // 표 꼴이 틀리면 질문 단계로 보지 않고 거절한다(틀린 표로 읽기만이라도 얻지 못하게)
+    let stage = match v.get("stage") {
+        None => None,
+        Some(_) => Some(token("stage")?),
+    };
+    Some(Hello::Relay {
+        apps: serde_json::to_string(&apps).ok()?,
+        stage,
+    })
+}
+
+/// 지금 등록된 확인 단계: 단계 표 → 그 단계에서 조작할 번들 ID(이슈 310)
+/// 값의 앞 숫자는 등록 번호다: 같은 표를 다음 단계가 다시 등록하면 덮어쓰고, 앞 등록은 자기 번호일 때만 지운다
+pub type Stages =
+    std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, (u64, Vec<String>)>>>;
+
+/// 도우미 앱 묶음에서 본 본체 실행 파일 폴더(`Calcifer.app/Contents/MacOS`). 도우미가 `Contents/Helpers` 안에 있을 때만
+pub fn host_dir(helper_app: &Path) -> Option<PathBuf> {
+    let helpers = helper_app.parent()?;
+    (helpers.file_name()? == "Helpers").then(|| helpers.parent().map(|c| c.join("MacOS")))?
 }
 
 /// 사용자 전용 임시 폴더(맥은 `_CS_DARWIN_USER_TEMP_DIR`, 0700).
@@ -138,7 +187,7 @@ pub fn peer_exe(stream: &std::os::unix::net::UnixStream) -> Option<PathBuf> {
 /// 중계: AI CLI 의 표준 입출력을 도우미 앱 소켓으로 넘긴다. 도우미가 안 떠 있으면 LaunchServices 로 띄운다.
 /// 소켓 건너편이 자기와 같은 실행 파일(도우미 서버)인지 보고서야 허락 목록·MCP 를 보낸다(소켓을 선점한 다른 프로그램에 넘기지 않게).
 /// 도우미에 붙지 못하면 끝내지 않고 그 자리에서 MCP 에 답해, 도구를 부를 때마다 이유를 오류 결과로 돌려준다(이슈 311)
-pub fn relay(arg: &str) -> Result<(), String> {
+pub fn relay(arg: &str, stage: Option<&str>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         use std::io::{BufRead, Write};
@@ -167,13 +216,19 @@ pub fn relay(arg: &str) -> Result<(), String> {
             }
         };
         // 허락 목록을 보내지 못했거나 서버가 답 없이 끊었으면(허락 목록 꼴이 틀림, 끝나는 중) 그동안의 요청을 여기서 답한다
-        let replay: Option<Box<dyn Iterator<Item = String>>> = if writeln!(stream, "{arg}").is_err()
-        {
-            Some(Box::new(stdin()))
-        } else {
-            forward(stream, stdin(), &mut std::io::stdout())?
-                .map(|r| Box::new(r) as Box<dyn Iterator<Item = String>>)
+        // 쓰기 단계면 단계 표를 함께 보낸다(이슈 310). 표가 없으면 예전 꼴(목록만) 그대로
+        // 목록 꼴이 틀리면 빈 목록으로 바꾸지 않고 그대로 보내 서버가 거절하게 한다
+        let hello = match (stage, serde_json::from_str::<Vec<String>>(arg)) {
+            (Some(t), Ok(apps)) => serde_json::json!({ "apps": apps, "stage": t }).to_string(),
+            _ => arg.to_string(),
         };
+        let replay: Option<Box<dyn Iterator<Item = String>>> =
+            if writeln!(stream, "{hello}").is_err() {
+                Some(Box::new(stdin()))
+            } else {
+                forward(stream, stdin(), &mut std::io::stdout())?
+                    .map(|r| Box::new(r) as Box<dyn Iterator<Item = String>>)
+            };
         if let Some(replay) = replay {
             let reason =
                 crate::tr!("앱 조작 도우미가 연결을 받지 않았어요. 잠시 뒤 다시 해 주세요.")
@@ -185,8 +240,49 @@ pub fn relay(arg: &str) -> Result<(), String> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = arg;
+        let _ = (arg, stage);
         Ok(())
+    }
+}
+
+/// 본체가 쥐고 있는 단계 등록(이슈 310). 놓으면(단계가 끝나거나 본체가 죽으면) 연결이 끊겨 도우미가 등록을 지운다
+pub struct Registration {
+    #[cfg(unix)]
+    _stream: std::os::unix::net::UnixStream,
+}
+
+/// 확인받은 단계를 도우미에 등록한다. `main_exe` 는 본체 실행 파일.
+/// 개발 버전(앱 묶음 밖)은 도우미 서버가 없어 등록하지 않는다(None). 도우미에 붙지 못하면 오류
+pub fn register(
+    main_exe: &Path,
+    stage: &str,
+    apps: &[String],
+) -> Result<Option<Registration>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::{BufRead, Write};
+        let Some(helper) = helper(main_exe).and_then(|h| h.canonicalize().ok()) else {
+            return Ok(None);
+        };
+        let Some(app) = bundle_of(&helper) else {
+            return Ok(None);
+        };
+        let mut stream = connect(&app, &helper)?;
+        let line = serde_json::json!({ "register": stage, "apps": apps });
+        writeln!(stream, "{line}").map_err(|e| e.to_string())?;
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+        let mut answer = String::new();
+        let read = stream.try_clone().map_err(|e| e.to_string())?;
+        let _ = std::io::BufReader::new(read).read_line(&mut answer);
+        if answer.trim_end() != "ok" {
+            return Err(crate::tr!("앱 조작 도우미가 확인 단계를 받지 않았어요.").into());
+        }
+        Ok(Some(Registration { _stream: stream }))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (main_exe, stage, apps);
+        Ok(None)
     }
 }
 
@@ -351,21 +447,33 @@ pub fn answer_down(
     .serve_lines(input, output);
 }
 
-/// 연결 하나를 맡는다: 건너편이 `me` 와 같은 실행 파일이어야 하고, 첫 줄(허락 목록)을 받은 뒤 MCP 를 처리한다.
-/// 허락 목록은 이 컴퓨터 설정(`load`)에도 있는 앱만 쓴다(#102)
+/// 연결 하나를 맡는다. 첫 줄로 누구인지 가른다.
+/// - 중계: 건너편이 `me` 와 같은 실행 파일이어야 한다. 허락 목록은 이 컴퓨터 설정에도 있는 앱만 쓰고(#102),
+///   누르기·입력과 '읽기도 확인 받기' 앱 읽기는 그 연결의 단계 표가 `stages` 에 있을 때만 한다(이슈 310)
+/// - 본체의 단계 등록: 건너편이 `host`(본체 실행 파일 폴더) 바로 아래 실행 파일이어야 한다. 연결이 끊기면 등록을 지운다
 #[cfg(unix)]
 pub fn handle<B: crate::desktop::Backend>(
     stream: std::os::unix::net::UnixStream,
     peer: Option<PathBuf>,
     me: &Path,
+    host: Option<&Path>,
     backend: B,
     saved: &[crate::desktop::App],
+    stages: &Stages,
 ) {
-    use std::io::{BufRead, BufReader, Read};
-    if peer.as_deref() != Some(me) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    // 중계(같은 실행 파일)도 본체 폴더의 프로그램도 아니면 첫 줄을 읽기 전에 끊는다
+    let from_me = peer.as_deref() == Some(me);
+    let from_host = match (&peer, host) {
+        (Some(p), Some(h)) => p.parent() == Some(h),
+        _ => false,
+    };
+    if !from_me && !from_host {
         return;
     }
     let Ok(read) = stream.try_clone() else { return };
+    // 첫 줄은 5초만 기다린다: 연결만 하고 아무것도 보내지 않는 쪽이 스레드를 붙잡지 못하게
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
     let mut reader = BufReader::new(read);
     let mut first = String::new();
     // 첫 줄이 너무 길면 읽기를 멈춘다(take)
@@ -376,11 +484,53 @@ pub fn handle<B: crate::desktop::Backend>(
     {
         return;
     }
-    let Some(arg) = handshake(&first) else { return };
-    let allowed = crate::desktop::allowed_of(&arg, saved);
-    crate::desktop::Server::new(allowed, backend)
-        .later(saved)
-        .serve(reader, stream);
+    let _ = stream.set_read_timeout(None);
+    match handshake(&first) {
+        Some(Hello::Relay { apps, stage }) => {
+            if !from_me {
+                return;
+            }
+            let allowed = crate::desktop::allowed_of(&apps, saved);
+            let stages = stages.clone();
+            crate::desktop::Server::new(allowed, backend)
+                .later(saved)
+                .gated(Box::new(move || {
+                    let token = stage.as_ref()?;
+                    stages.lock().ok()?.get(token).map(|(_, apps)| apps.clone())
+                }))
+                .serve(reader, stream);
+        }
+        Some(Hello::Register { stage, apps }) => {
+            // 본체만 등록한다: 건너편 실행 파일이 본체 실행 파일 폴더 바로 아래여야 한다
+            if !from_host {
+                return;
+            }
+            // 같은 요청의 다음 쓰는 단계는 같은 표로 다시 등록한다. 앞 등록이 아직 안 지워졌어도 덮어쓴다
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            let mine = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            {
+                let Ok(mut map) = stages.lock() else { return };
+                map.insert(stage.clone(), (mine, apps));
+            }
+            let mut out = stream;
+            let _ = writeln!(out, "ok");
+            // 본체가 연결을 닫거나 죽을 때까지 기다렸다가 등록을 지운다
+            let mut sink = [0u8; 64];
+            loop {
+                match reader.read(&mut sink) {
+                    Ok(n) if n > 0 => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    _ => break,
+                }
+            }
+            if let Ok(mut map) = stages.lock()
+                && map.get(&stage).is_some_and(|(id, _)| *id == mine)
+            {
+                map.remove(&stage);
+            }
+        }
+        None => {}
+    }
 }
 
 /// 서버: LaunchServices 로 뜬 도우미 앱. 소켓을 열고 연결마다 스레드로 처리한다.
@@ -430,6 +580,8 @@ pub fn serve() -> Result<(), String> {
         };
         let active = Arc::new(AtomicUsize::new(0));
         let last = Arc::new(Mutex::new(Instant::now()));
+        let stages = Stages::default();
+        let host = host_dir(&app);
         {
             let (active, last, sock) = (active.clone(), last.clone(), sock.clone());
             std::thread::spawn(move || {
@@ -456,13 +608,16 @@ pub fn serve() -> Result<(), String> {
             active.fetch_add(1, Ordering::SeqCst);
             let peer = peer_exe(&stream);
             let (me, active, last) = (me.clone(), active.clone(), last.clone());
+            let (host, stages) = (host.clone(), stages.clone());
             std::thread::spawn(move || {
                 handle(
                     stream,
                     peer,
                     &me,
+                    host.as_deref(),
                     crate::desktop::Mac,
                     &crate::desktop::load_saved(),
+                    &stages,
                 );
                 if let Ok(mut t) = last.lock() {
                     *t = Instant::now();
@@ -566,8 +721,11 @@ mod tests {
     #[test]
     fn handshake_takes_only_a_bundle_list() {
         assert_eq!(
-            handshake("[\"com.apple.Notes\"]\n").as_deref(),
-            Some(r#"["com.apple.Notes"]"#)
+            handshake("[\"com.apple.Notes\"]\n"),
+            Some(Hello::Relay {
+                apps: r#"["com.apple.Notes"]"#.into(),
+                stage: None
+            })
         );
         assert!(handshake("{\"method\":\"initialize\"}\n").is_none());
         assert!(handshake("not json").is_none());
@@ -591,7 +749,7 @@ mod tests {
         };
         let me2 = me.clone();
         let t = std::thread::spawn(move || {
-            handle(b, Some(me2), &me, NoOs, &[memo]);
+            handle(b, Some(me2), &me, None, NoOs, &[memo], &Stages::default());
         });
         let mut c = a;
         writeln!(c, r#"["com.apple.Notes","com.apple.mail"]"#).unwrap();
@@ -610,8 +768,10 @@ mod tests {
                 b,
                 Some(PathBuf::from("/다른/프로그램")),
                 Path::new("/나"),
+                None,
                 NoOs,
                 &[],
+                &Stages::default(),
             );
         });
         let mut c = a;
@@ -744,6 +904,169 @@ mod tests {
             String::from_utf8(out).unwrap().trim_end(),
             r#"{"jsonrpc":"2.0","id":1,"result":{}}"#
         );
+    }
+
+    #[test]
+    fn first_line_tells_relay_from_stage_registration() {
+        let t = "a".repeat(64);
+        assert_eq!(
+            handshake(&format!(r#"{{"apps":["com.apple.Notes"],"stage":"{t}"}}"#)),
+            Some(Hello::Relay {
+                apps: r#"["com.apple.Notes"]"#.into(),
+                stage: Some(t.clone())
+            })
+        );
+        assert_eq!(
+            handshake(&format!(
+                r#"{{"register":"{t}","apps":["com.apple.Notes"]}}"#
+            )),
+            Some(Hello::Register {
+                stage: t,
+                apps: vec!["com.apple.Notes".into()]
+            })
+        );
+        // 표 꼴이 틀리면 질문 단계로 낮춰 받지 않고 거절한다
+        assert!(handshake(r#"{"apps":[],"stage":"짧음"}"#).is_none());
+        assert!(handshake(r#"{"register":"x","apps":[]}"#).is_none());
+        assert_eq!(
+            host_dir(Path::new(
+                "/Applications/Calcifer.app/Contents/Helpers/Calcifer Desktop.app"
+            )),
+            Some(PathBuf::from("/Applications/Calcifer.app/Contents/MacOS"))
+        );
+        assert!(host_dir(Path::new("/tmp/Calcifer Desktop.app")).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn stage_registration_from_another_program_is_refused() {
+        // 다른 실행 파일의 단계 등록 거절(이슈 310): 본체 폴더의 실행 파일만 등록하고, 연결이 끊기면 등록이 풀린다
+        use std::io::{BufRead, Read};
+        use std::os::unix::net::UnixStream;
+        let me = std::env::current_exe().unwrap().canonicalize().unwrap();
+        let stages = Stages::default();
+        let token = "b".repeat(64);
+        let hello = format!(r#"{{"register":"{token}","apps":["com.apple.Notes"]}}"#);
+        let run = |host: Option<PathBuf>, stages: &Stages| {
+            let (a, b) = UnixStream::pair().unwrap();
+            let (me, stages) = (me.clone(), stages.clone());
+            let peer = peer_exe(&a);
+            let t = std::thread::spawn(move || {
+                handle(b, peer, &me, host.as_deref(), NoOs, &[], &stages);
+            });
+            (a, t)
+        };
+        // 본체 폴더가 아닌 곳의 실행 파일: 답 없이 끊고 등록하지 않는다
+        let (mut c, t) = run(
+            Some(PathBuf::from("/Applications/Calcifer.app/Contents/MacOS")),
+            &stages,
+        );
+        writeln!(c, "{hello}").unwrap();
+        let mut out = String::new();
+        let _ = c.read_to_string(&mut out);
+        t.join().unwrap();
+        assert!(out.is_empty() && stages.lock().unwrap().is_empty());
+        // 본체 폴더를 모르면(도우미가 Helpers 밖) 아무도 등록하지 못한다
+        let (mut c, t) = run(None, &stages);
+        writeln!(c, "{hello}").unwrap();
+        let _ = c.read_to_string(&mut out);
+        t.join().unwrap();
+        assert!(stages.lock().unwrap().is_empty());
+        // 본체 폴더의 실행 파일(여기서는 이 시험 프로그램의 폴더): 등록되고, 연결을 닫으면 풀린다
+        let (mut c, t) = run(me.parent().map(Path::to_path_buf), &stages);
+        writeln!(c, "{hello}").unwrap();
+        let mut ok = String::new();
+        std::io::BufReader::new(c.try_clone().unwrap())
+            .read_line(&mut ok)
+            .unwrap();
+        assert_eq!(ok.trim_end(), "ok");
+        assert_eq!(
+            stages.lock().unwrap().get(&token).map(|(_, a)| a.clone()),
+            Some(vec!["com.apple.Notes".to_string()])
+        );
+        // 같은 요청의 다음 쓰는 단계가 같은 표로 다시 등록해도, 앞 등록이 풀리면서 새 등록을 지우지 않는다
+        let (mut c2, t2) = run(me.parent().map(Path::to_path_buf), &stages);
+        writeln!(c2, "{hello}").unwrap();
+        ok.clear();
+        std::io::BufReader::new(c2.try_clone().unwrap())
+            .read_line(&mut ok)
+            .unwrap();
+        assert_eq!(ok.trim_end(), "ok");
+        drop(c);
+        t.join().unwrap();
+        assert!(stages.lock().unwrap().contains_key(&token));
+        drop(c2);
+        t2.join().unwrap();
+        assert!(stages.lock().unwrap().is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn relay_writes_only_while_its_stage_is_registered() {
+        // 중계가 보낸 단계 표가 등록돼 있을 때만 누르기가 판정을 지나간다(지나가면 가짜 운영체제의 "no" 가 온다)
+        use std::io::Read;
+        use std::os::unix::net::UnixStream;
+        let me = std::env::current_exe().unwrap().canonicalize().unwrap();
+        let memo = crate::desktop::App {
+            name: "메모".into(),
+            bundle: "com.apple.Notes".into(),
+            read_ask: false,
+        };
+        let token = "c".repeat(64);
+        let key = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"desktop_key","arguments":{"app":"메모","key":"enter"}}}"#;
+        let ask = |stages: &Stages| {
+            let (a, b) = UnixStream::pair().unwrap();
+            let (me2, stages, memo) = (me.clone(), stages.clone(), memo.clone());
+            let peer = peer_exe(&a);
+            let t = std::thread::spawn(move || {
+                handle(b, peer, &me2, None, Running, &[memo], &stages);
+            });
+            let mut c = a;
+            writeln!(c, r#"{{"apps":["com.apple.Notes"],"stage":"{token}"}}"#).unwrap();
+            writeln!(c, "{key}").unwrap();
+            c.shutdown(std::net::Shutdown::Write).unwrap();
+            let mut out = String::new();
+            c.read_to_string(&mut out).unwrap();
+            t.join().unwrap();
+            out
+        };
+        let stages = Stages::default();
+        assert!(ask(&stages).contains("계획을 확인받은 단계에서만"));
+        stages
+            .lock()
+            .unwrap()
+            .insert(token.clone(), (0, vec!["com.apple.Notes".into()]));
+        let out = ask(&stages);
+        assert!(
+            !out.contains("계획을 확인받은 단계에서만") && out.contains("\"no\""),
+            "{out}"
+        );
+    }
+
+    /// 메모가 켜져 있고 키를 누르면 "no" 로 실패하는 가짜
+    #[cfg(target_os = "macos")]
+    struct Running;
+    #[cfg(target_os = "macos")]
+    impl crate::desktop::Backend for Running {
+        fn running(&mut self) -> Result<Vec<(String, String, String)>, String> {
+            Ok(vec![(
+                "Notes".into(),
+                "메모".into(),
+                "com.apple.Notes".into(),
+            )])
+        }
+        fn look(&mut self, _: &str, _: usize) -> Result<crate::desktop::Screen, String> {
+            Err("no".into())
+        }
+        fn press(&mut self, _: &str, _: &str, _: &crate::desktop::Element) -> Result<(), String> {
+            Err("no".into())
+        }
+        fn type_text(&mut self, _: &str, _: &str) -> Result<(), String> {
+            Err("no".into())
+        }
+        fn key(&mut self, _: &str, _: &crate::desktop::Key) -> Result<(), String> {
+            Err("no".into())
+        }
     }
 
     /// 운영체제를 부르면 실패하는 가짜(시험에서 실제 앱을 건드리지 않게)

@@ -80,7 +80,12 @@ fn links(core: &Core, service: calcifer_core::engine::ServiceId) -> (LinkSet, Li
         exe.as_ref()
             .and_then(|e| calcifer_core::desktop::connection(&apps, e, write))
     };
-    let (desk_read, desk_write) = (desk(false), desk(true));
+    // 쓰기 단계 연결에는 요청마다 새 단계 표를 붙인다(이슈 310). 엔진이 그 단계 동안만 도우미에 등록한다
+    let stage = calcifer_core::desktop::stage_token();
+    let (desk_read, desk_write) = (
+        desk(false),
+        desk(true).map(|c| calcifer_core::desktop::with_stage(c, &stage)),
+    );
     if desk_write.is_some() {
         // 같은 이름(desktop)의 사용자 연결은 뺀다: '허락한 앱을 조작하는 중' 띠가 허락 목록 없는 연결에 붙지 않게
         items.retain(|i| i.name != calcifer_core::desktop::NAME);
@@ -114,6 +119,16 @@ fn links(core: &Core, service: calcifer_core::engine::ServiceId) -> (LinkSet, Li
             } else {
                 paths.clone()
             },
+            // 조작 연결이 실제로 이 단계에 붙을 때만(정책·승인으로 빠지면 등록하지 않는다)
+            desktop_stage: desk_write
+                .as_ref()
+                .filter(|_| {
+                    write
+                        && usable
+                            .iter()
+                            .any(|c| c.name == calcifer_core::desktop::NAME)
+                })
+                .map(|c| (stage.clone(), calcifer_core::desktop::bundles_of(c))),
         }
     };
     (make(false), make(true))

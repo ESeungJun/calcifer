@@ -34,7 +34,7 @@
     onlater?: (at: number) => void;
     /** 보기 단추를 누르면 그 말을 보낸다(일하는 중이면 없음, #120 P1-3) */
     onpick?: (text: string) => void;
-    /** 확인 상자의 '다르게 해 달라고 하기'·'직접 쓰기': 입력창으로 보낸다(이슈 260) */
+    /** 확인 상자의 '다르게 해 달라고 하기': 입력창으로 보낸다(이슈 260). 보기의 '직접 쓰기'는 그 칸 안에서 적는다(이슈 323) */
     onwrite?: () => void;
     /** 나눈 계획의 일을 따로 된 작업 공간에 맡긴다(이슈 145). 일하는 중이거나 작업 공간 안이면 없다 */
     onsplit?: (index: number, parts: Part[]) => Promise<boolean>;
@@ -95,6 +95,8 @@
   const waiting = $derived(!!live && live.status === "waiting");
 
   let answering = $state<boolean | null>(null);
+  /** 보기 상자를 고르지 않고 닫았는지(이슈 323) */
+  let choicesClosed = $state(false);
   /** 계획에 적힌 지울 파일까지 허락하는지(이슈 140). 기본은 허락하지 않음 */
   let allowDelete = $state(false);
   /** 계획에 적힌 명령을 돌려도 되는지(이슈 150). 기본은 허락하지 않음 */
@@ -242,10 +244,15 @@
           {#if v.choices?.length && last && i === lastAnswer}
             <!-- AI 가 고르라고 낸 보기: 누르면 그 말을 그대로 보낸다(이슈 120 P1-3). 마지막 답에만, 일하는 중이면 잠금 -->
             <!-- 번호·키보드로 고르는 확인 상자(이슈 260). 마지막은 '직접 쓰기' -->
-            {@const opts = [...v.choices.map((c) => ({ label: c })), { label: t("직접 쓰기"), desc: t("보기에 없으면 입력창에 적어 주세요") }]}
+            {@const opts = [...v.choices.map((c) => ({ label: c })), { label: t("직접 쓰기"), desc: t("보기에 없으면 여기에 적어 주세요"), write: true }]}
             <div class="choices">
-              <DecideBox label={t("보기")} title={t("하나를 골라 주세요")} options={opts} disabled={!onpick} active={!waiting && !!onpick}
-                onpick={(k) => (k < v.choices!.length ? onpick?.(v.choices![k]) : onwrite?.())} />
+              {#if choicesClosed}
+                <!-- 고르지 않고 닫은 보기(이슈 323): 다시 열 수 있게 한 줄만 남긴다 -->
+                <button type="button" class="reopen" onclick={() => (choicesClosed = false)}>{t("보기 다시 열기")}</button>
+              {:else}
+                <DecideBox label={t("보기")} title={t("하나를 골라 주세요")} options={opts} disabled={!onpick} active={!waiting && !!onpick}
+                  onpick={(k) => onpick?.(v.choices![k])} onwrite={(text) => onpick?.(text)} onclose={() => (choicesClosed = true)} />
+              {/if}
             </div>
           {/if}
         {:else if v.kind === "plan"}
@@ -477,6 +484,9 @@
   }
   .recalled { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: var(--fs-small); color: var(--text-3); word-break: keep-all; }
   .choices { margin-top: 8px; }
+  .reopen { border: 0; background: none; padding: 2px 0; color: var(--text-2); font: inherit; font-size: var(--fs-small); text-decoration: underline; cursor: pointer; }
+  .reopen:hover { color: var(--text-1); }
+  .reopen:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .role { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
   .log { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg); font-size: var(--fs-small); color: var(--text-2); }
   .head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 12px; cursor: pointer; border: 0; background: none; text-align: left; color: inherit; }

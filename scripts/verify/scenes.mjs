@@ -301,6 +301,30 @@ export const scenes = [
     prefs: { theme, tabs: [ids[0]] },
     conversations: choiceThread(),
   })),
+  // 강조는 하나만(이슈 323): 첫 보기에 포커스가 있는 채 둘째 보기에 마우스를 올린다
+  {
+    name: "보기-올림",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: choiceThread(),
+    act: async (page) => {
+      const second = page.getByRole("group", { name: "보기" }).getByRole("button", { name: "짧고 단정한 말투" });
+      await second.hover();
+      await page.waitForTimeout(300);
+      await second.hover({ position: { x: 40, y: 12 } });
+      await page.waitForTimeout(200);
+    },
+  },
+  // '직접 쓰기'는 그 칸 안에서 적는다(이슈 323)
+  {
+    name: "보기-직접쓰기",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: choiceThread(),
+    act: async (page) => {
+      await page.getByRole("group", { name: "보기" }).getByRole("button", { name: "직접 쓰기" }).click();
+      await page.keyboard.type("친근한 반말로");
+      await page.waitForTimeout(200);
+    },
+  },
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "와이파이-보여주기" : "와이파이-보여주기-다크",
     prefs: { theme, tabs: [ids[0]] },

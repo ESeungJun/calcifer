@@ -402,7 +402,7 @@
       const [id, fresh] = await api.linkHelperStart(c.name, t("{name} 연결 도우미", { name: c.title }), helperFacts(c));
       // 대화를 먼저 연다: 첫 요청이 실패해도 빈 대화가 목록에만 남지 않고, 연결 칸은 그 대화에서 바로 쓸 수 있다
       ui.open(id);
-      // 하던 도우미 대화가 있으면 그 대화로 돌아가기만 한다
+      // 하던 도우미 대화가 있으면 그 대화로 돌아가기만 한다(비어 있을 때만 첫 요청을 보낸다)
       // i18n-ok: 엔진에 넘기는 생각할 시간 값
       if (fresh) await api.send({ id, text: t("{name} 연결을 도와줘", { name: c.title }), service: ui.prefs.service ?? "Claude Code", model: ui.prefs.model ?? null, model_label: await modelLabel(), effort: ui.prefs.effort ?? "자동", files: [], guide: "", readonly: true });
       });
@@ -1056,7 +1056,8 @@
       <div class="cards">
         {#each LINK_CARDS as c (c.name)}
           {@const mine = links.find((l) => l.name === c.name)}
-          {@const done = !!mine && (mine.tools.length > 0 || mine.logged)}
+          <!-- 이름만 같은 다른 주소 연결은 이 카드의 연결이 아니다 -->
+          {@const done = !!mine && !!cardOf(mine.name, mine.summary, mine.kind) && (mine.tools.length > 0 || !!mine.logged)}
           <div class="lcard">
             <div class="name">{c.title}</div>
             <p>{t(c.what)}</p>

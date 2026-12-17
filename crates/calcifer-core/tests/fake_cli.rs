@@ -308,9 +308,10 @@ async fn link_helper_keeps_its_title_and_facts() {
         .unwrap();
     assert!(fresh);
     // 같은 연결을 다시 누르면 새로 만들지 않고 있던 대화를 돌려준다
+    // (아직 아무 요청도 가지 않은 빈 대화라 둘째 값은 참: 화면이 첫 요청을 보낸다)
     assert_eq!(
         calcifer.create_link_helper("github", "다른 제목", "다른 사실"),
-        Ok((id.clone(), false))
+        Ok((id.clone(), true))
     );
     let mut first = ask(&id, "GitHub 연결을 도와줘");
     first.readonly = true;
@@ -328,6 +329,11 @@ async fn link_helper_keeps_its_title_and_facts() {
         "도우미 대화는 앱 자료 폴더 안에서만 돌아요"
     );
     drop(st);
+    // 요청이 오간 뒤에는 하던 대화로 돌아가기만 한다
+    assert_eq!(
+        calcifer.create_link_helper("github", "다른 제목", "다른 사실"),
+        Ok((id.clone(), false))
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 

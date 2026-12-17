@@ -396,27 +396,41 @@ pub async fn link_fill_check(
     fills: Vec<(String, String, String)>,
 ) -> Result<mcpprobe::Outcome, String> {
     policy_links()?;
-    let mut conn = links_book(&core)
-        .get(&name)
-        .cloned()
-        .ok_or(calcifer_core::tr!("연결을 찾지 못했어요."))?;
-    if conn.url.is_empty() || conn.url.trim_end_matches('/') != address.trim_end_matches('/') {
-        return Err(calcifer_core::tr!(
-            "연결 주소가 바뀌었어요. 설정 › 도구 연결에서 확인해 주세요."
-        )
-        .into());
-    }
-    for (place, key, value) in &fills {
-        if !conn.fill(place, key, value.trim()) {
+    // 넣을 값을 채운 사본을 만든다. 빈 칸이 아닌 자리(주소 등)는 받지 않고, 주소가 화면이 본 것과 같아야 한다
+    let filled = |core: &Core| -> Result<calcifer_core::connections::Connection, String> {
+        let mut conn = links_book(core)
+            .get(&name)
+            .cloned()
+            .ok_or(calcifer_core::tr!("연결을 찾지 못했어요."))?;
+        let same = |url: &str| {
+            !url.is_empty() && url.trim_end_matches('/') == address.trim_end_matches('/')
+        };
+        if !same(&conn.url) {
+            return Err(calcifer_core::tr!(
+                "연결 주소가 바뀌었어요. 설정 › 도구 연결에서 확인해 주세요."
+            )
+            .into());
+        }
+        let open = conn.missing();
+        for (place, key, value) in &fills {
+            if !open.contains(&(place.clone(), key.clone())) || !conn.fill(place, key, value.trim())
+            {
+                return Err(calcifer_core::tr!("채울 칸을 찾지 못했어요.").into());
+            }
+        }
+        if !same(&conn.url) {
             return Err(calcifer_core::tr!("채울 칸을 찾지 못했어요.").into());
         }
-    }
-    let trial = conn.clone();
+        Ok(conn)
+    };
+    let trial = filled(&core)?;
     let out =
         tauri::async_runtime::spawn_blocking(move || mcpprobe::probe(&trial, mcpprobe::TIMEOUT))
             .await
             .map_err(|e| e.to_string())?;
     if out.ok {
+        // 확인하는 동안(최대 90초) 설정에서 그 연결을 지우거나 껐을 수 있다: 지금 연결을 다시 읽어 그 위에 채운다
+        let mut conn = filled(&core)?;
         conn.tools = out.tools.clone();
         let mut book = links_book(&core);
         book.put(conn);

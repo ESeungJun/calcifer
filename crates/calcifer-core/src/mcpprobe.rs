@@ -680,6 +680,13 @@ fn stop_text(stop: Stop, conn: &Connection, timeout: Duration) -> Outcome {
             crate::tr!("열쇠가 맞지 않아요. 사이트에서 새 열쇠(토큰)를 받아 다시 넣어 주세요."),
             "",
         ),
+        // 브라우저 로그인 단추가 없는 연결(http 주소 등)에는 그 단추를 누르라고 하지 않는다
+        Stop::Status(401 | 403) if !conn.login_ok() => Outcome::fail(
+            crate::tr!(
+                "이 연결은 사이트 로그인이 필요해요. 사이트에 열쇠(API 토큰)로 쓰는 방법이 있으면 그 설정을 붙여 넣어 주세요."
+            ),
+            "",
+        ),
         Stop::Status(401 | 403) => Outcome::fail(
             crate::tr!(
                 "이 연결은 브라우저 로그인이 필요해요. '브라우저로 로그인'을 눌러 주세요. \

@@ -525,4 +525,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "연결 도우미 대화에서는 작업 공간을 만들 수 없어요. 보통 대화에서 해 주세요.",
         "You can't create a workspace from a connection helper chat. Do it from a regular chat.",
     ),
+    (
+        "이 연결은 사이트 로그인이 필요해요. 사이트에 열쇠(API 토큰)로 쓰는 방법이 있으면 그 설정을 붙여 넣어 주세요.",
+        "This connection needs a sign-in on the site. If the site lets you use a key (API token), paste that setup instead.",
+    ),
 ];

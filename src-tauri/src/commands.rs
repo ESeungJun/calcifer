@@ -574,7 +574,9 @@ pub(crate) async fn send_with(
     } else {
         text
     };
-    let research = input.research || (!input.plain && text.starts_with(engine::RESEARCH_PREFIX));
+    // 도우미 대화(이슈 348)는 웹 검색을 주지 않으니 조사 안내도 붙이지 않는다
+    let research =
+        !helping && (input.research || (!input.plain && text.starts_with(engine::RESEARCH_PREFIX)));
     // i18n-ok-begin: 생각할 시간 값은 화면과 주고받는 저장 값
     let effort = if research && input.effort == "자동" {
         "깊게".to_string()

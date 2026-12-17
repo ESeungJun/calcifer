@@ -2182,7 +2182,8 @@ impl Calcifer {
 
     /// 도구 연결 도우미 대화를 만든다(이슈 348). 폴더는 앱 자료 폴더 아래 전용 폴더라 사용자 파일이 없다.
     /// `facts` 는 화면이 정리한 그 연결의 사실(비밀 값 없음)이고 보낼 때마다 안내에 붙는다.
-    /// 그 연결의 도우미 대화가 이미 있으면 새로 만들지 않고 그 대화를 돌려준다(둘째 값이 거짓).
+    /// 그 연결의 도우미 대화가 이미 있으면 새로 만들지 않고 그 대화를 돌려준다.
+    /// 둘째 값은 대화가 비어 있는지: 화면이 첫 요청을 보낼지 정한다(첫 요청이 실패해 빈 채 남은 대화는 다시 보낸다).
     pub fn create_link_helper(
         &self,
         name: &str,
@@ -2197,7 +2198,7 @@ impl Calcifer {
             .iter()
             .find(|s| s.link_helper().is_some_and(|(n, _)| n == name))
         {
-            return Ok((s.id.clone(), false));
+            return Ok((s.id.clone(), s.messages.is_empty()));
         }
         let folder = self.base.join(tr!("연결 도우미"));
         std::fs::create_dir_all(&folder).map_err(|_| tr!("연결 도우미 폴더를 만들지 못했어요."))?;

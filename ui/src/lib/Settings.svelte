@@ -10,7 +10,7 @@
   } from "../app";
   import Icon from "./Icon.svelte";
   import { LANGS, lang, t, tk } from "../i18n/index.svelte";
-  import { LINK_CARDS, type LinkCard } from "./linkcards";
+  import { LINK_CARDS, guideOf, type LinkCard } from "./linkcards";
   import ServiceIcon from "./ServiceIcon.svelte";
   import Switch from "./Switch.svelte";
   import { SETTINGS_PAGES, ui } from "./store.svelte";
@@ -486,6 +486,11 @@
 </script>
 
 <!-- 사용량 막대 묶음(서비스·더한 계정이 함께 쓴다, 이슈 252) -->
+{#snippet keyGuide(g: NonNullable<LinkCard["guide"]>)}
+  <ol class="kg">{#each g.steps as s}<li>{t(s)}</li>{/each}</ol>
+  <button class="btn" type="button" onclick={() => api.openUrl(g.url).catch((e) => ui.say(errText(e), true))}><Icon name="globe" />{t(g.open)}</button>
+{/snippet}
+
 {#snippet meters(lim: Limits | undefined, rd: Readiness | "checking" | undefined, name: string)}
   <div class="card">
     {#each lim?.windows ?? [] as w (w.name)}
@@ -1022,7 +1027,14 @@
           <div class="lcard">
             <div class="name">{c.title}</div>
             <p>{t(c.what)}</p>
-            <p class="sub">{t("열쇠: {key}", { key: t(c.key) })}</p>
+            {#if c.guide}
+              <details class="kgd">
+                <summary>{t("토큰 받는 방법")}</summary>
+                {@render keyGuide(c.guide)}
+              </details>
+            {:else}
+              <p class="sub">{t("열쇠: {key}", { key: t(c.key) })}</p>
+            {/if}
             <button class="btn" type="button" disabled={have || ui.policy?.connections === false} onclick={() => addCard(c)}>{have ? t("더해 둠") : t("더하기")}</button>
           </div>
         {/each}
@@ -1049,13 +1061,21 @@
                 {:else}<span class="pill plain">{t("확인 전")}</span>{/if}
               </div>
               <code class="mono">{l.summary}</code>
+              {#if l.missing.length && guideOf(l.name)}
+                <div class="kgbox">
+                  <div class="kgt">{t("토큰 받는 방법")}</div>
+                  {@render keyGuide(guideOf(l.name)!)}
+                </div>
+              {/if}
               {#each l.missing as m}
                 {@const k = `${l.name}/${m.place}/${m.key}`}
+                {@const g = guideOf(l.name)}
                 <form class="fill" onsubmit={(e) => { e.preventDefault(); fill(l, m.place, m.key); }}>
                   <Icon name="key" />
                   <input type={m.path ? "text" : "password"} bind:value={fills[k]} placeholder={m.label} aria-label={m.label} autocomplete="off" />
                   <button class="btn" type="submit" disabled={!fills[k]?.trim()}>{t("저장")}</button>
                 </form>
+                {#if g?.check && g.bad && fills[k]?.trim() && !g.check(fills[k].trim())}<p class="kgbad" role="alert">{t(g.bad)}</p>{/if}
               {/each}
               {#if l.tools.length}
                 <details class="modes">
@@ -1308,6 +1328,11 @@
   .lcard p { margin: 0; font-size: var(--fs-small); color: var(--text-2); }
   .lcard .sub { font-size: var(--fs-tiny); color: var(--text-3); }
   .lcard .btn { align-self: flex-start; }
+  .kg { margin: 6px 0 8px; padding-left: 1.4em; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-small); color: var(--text-2); text-wrap: pretty; word-break: keep-all; overflow-wrap: anywhere; }
+  .kgd summary { cursor: pointer; font-size: var(--fs-small); color: var(--accent-text); }
+  .kgbox { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); }
+  .kgt { font-size: var(--fs-small); font-weight: 600; color: var(--text-1); }
+  .card .txt p.kgbad { margin: 4px 0 0; font-size: var(--fs-small); color: var(--danger); text-wrap: pretty; }
   .modes { margin-top: 6px; font-size: var(--fs-small); }
   .modes summary { cursor: pointer; color: var(--text-2); }
   .mode { display: flex; gap: 8px; align-items: center; padding: 4px 0; }

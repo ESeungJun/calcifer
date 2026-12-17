@@ -1637,6 +1637,34 @@ test("연결: Notion 카드는 열쇠 없이 더하고, '브라우저로 로그�
   ui.settingsPage = "general";
 });
 
+test("연결: GitHub 은 토큰 받는 순서와 여는 단추를 보여 주고, 꼴이 다른 토큰은 저장 전에 알린다(이슈 325)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "links_get")
+      return [{ name: "github", kind: "http", summary: "https://api.githubcopilot.com/mcp/", enabled: true, source: "붙여넣기", transport: "http",
+        tools: [], read_tools: [], modes: {}, missing: [{ place: "header", key: "Authorization", label: "토큰", path: false }], values: [], unusual: false, needs_ok: false, program: "" }];
+    return undefined;
+  });
+  ui.settingsPage = "links";
+  render(SettingsLinks);
+  // 카드: 접힌 안내 안에 번호 순서와 권한 설명
+  const card = (await screen.findByText("GitHub")).closest(".lcard") as HTMLElement;
+  expect(within(card).getByText("토큰 받는 방법")).toBeTruthy();
+  expect(within(card).getAllByRole("listitem").length).toBe(5);
+  expect(card.textContent).toContain("Read-only");
+  // 연결한 도구 줄: 채울 칸 위에 같은 안내와 여는 단추
+  const row = (await screen.findByLabelText("토큰")).closest(".r") as HTMLElement;
+  await fireEvent.click(within(row).getByRole("button", { name: "GitHub 토큰 페이지 열기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "open_url")?.args).toEqual({ url: "https://github.com/settings/personal-access-tokens" }));
+  const box = within(row).getByLabelText("토큰") as HTMLInputElement;
+  await fireEvent.input(box, { target: { value: "abc123" } });
+  expect((await within(row).findByRole("alert")).textContent).toContain("github_pat_");
+  await fireEvent.input(box, { target: { value: "github_pat_11ABC_def" } });
+  await waitFor(() => expect(within(row).queryByRole("alert")).toBeNull());
+  ui.settingsPage = "general";
+});
+
 test("정해진 시간마다 돌리기: 평일 오전 9시로 두고, 끄고, 지운다(이슈 159)", async () => {
   const calls: { cmd: string; args: any }[] = [];
   const saved = { id: "j1", chat: "a", text: "오늘 메일 요약", repeat: "weekdays", hour: 9, minute: 0, weekday: 0, on: true, created: 0, last: null, when: "평일 오전 9:00", next: null };

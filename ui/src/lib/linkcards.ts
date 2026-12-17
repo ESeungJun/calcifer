@@ -12,6 +12,18 @@ export type LinkCard = {
   key: string;
   /** link_add 에 그대로 넣을 설정 */
   config: string;
+  /** 열쇠를 직접 만들어 넣어야 하는 연결의 순서 안내(이슈 325). 길은 각 서비스 공식 안내에서 확인한 것(2026-12-17) */
+  guide?: {
+    /** 열쇠를 만드는 페이지 */
+    url: string;
+    /** 그 페이지를 여는 단추 이름 */
+    open: string;
+    steps: string[];
+    /** 붙여 넣은 열쇠의 꼴이 맞는지. 꼴이 공개된 서비스만 둔다 */
+    check?: (value: string) => boolean;
+    /** 꼴이 다를 때 보일 말 */
+    bad?: string;
+  };
 };
 
 const http = (name: string, url: string) =>
@@ -35,6 +47,19 @@ export const LINK_CARDS: LinkCard[] = [
     what: tk("저장소·이슈·PR 을 찾고 읽어요. 쓰기 도구는 확인한 뒤에만 써요."),
     key: tk("GitHub 설정 › Developer settings › Personal access tokens 에서 만든 토큰"),
     config: http("github", "https://api.githubcopilot.com/mcp/"),
+    guide: {
+      url: "https://github.com/settings/personal-access-tokens",
+      open: tk("GitHub 토큰 페이지 열기"),
+      steps: [
+        tk("아래 단추로 GitHub 의 토큰 페이지를 열어요. (GitHub › Settings › Developer settings › Personal access tokens › Fine-grained tokens)"),
+        tk("'Generate new token' 을 누르고 이름과 만료일을 정해요."),
+        tk("'Repository access' 에서 AI 가 봐도 되는 저장소만 골라요."),
+        tk("'Permissions' 에서 맡길 일에 필요한 것만 켜요. 읽기만 맡기려면 Contents·Issues·Pull requests 를 'Read-only' 로, 이슈·PR 을 쓰게 하려면 그 항목만 'Read and write' 로 해요."),
+        tk("만든 토큰(github_pat_ 로 시작)을 복사해 '연결한 도구'의 GitHub 줄 칸에 붙여 넣고 '저장', '연결 확인'을 차례로 눌러요. 토큰은 만든 직후 한 번만 보여요."),
+      ],
+      check: (v) => /^(github_pat_|ghp_)[A-Za-z0-9_]+$/.test(v),
+      bad: tk("GitHub 토큰은 github_pat_ 나 ghp_ 로 시작해요. 복사한 글에 다른 글자가 섞이지 않았는지 확인해 주세요."),
+    },
   },
   {
     name: "linear",
@@ -42,5 +67,17 @@ export const LINK_CARDS: LinkCard[] = [
     what: tk("이슈·프로젝트를 찾고 읽어요. 만들기·고치기는 확인한 뒤에만 써요."),
     key: tk("Linear 설정 › API 에서 만든 개인 API 키"),
     config: http("linear", "https://mcp.linear.app/mcp"),
+    guide: {
+      url: "https://linear.app/settings/account/security",
+      open: tk("Linear 설정 열기"),
+      steps: [
+        tk("아래 단추로 Linear 의 'Security & access' 설정을 열어요. (Settings › Account › Security & Access)"),
+        tk("'Personal API keys' 에서 새 키를 만들어요. 읽기만 맡기려면 권한을 'Read' 만 켜요."),
+        tk("만든 키를 복사해 '연결한 도구'의 Linear 줄 칸에 붙여 넣고 '저장', '연결 확인'을 차례로 눌러요."),
+      ],
+    },
   },
 ];
+
+/** 그 이름의 연결에 열쇠 안내가 있으면 돌려준다(연결한 도구 줄에서 쓴다) */
+export const guideOf = (name: string) => LINK_CARDS.find((c) => c.name === name)?.guide;

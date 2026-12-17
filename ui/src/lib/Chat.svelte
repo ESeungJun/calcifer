@@ -40,21 +40,42 @@
   let width = $state(1280);
   let composer: Composer | undefined = $state();
   let stick = true;
+  /** 맨 아래까지 따라가는 중(보내기·'최신 메시지로'): 닿거나 사용자가 위로 올릴 때까지 답이 길어져도 계속 붙는다(이슈 303) */
+  let chasing = false;
+  let lastTop = 0;
   /** 맨 아래에서 꽤 올라가 있다: '최신 메시지로' 단추를 보인다(이슈 303) */
   let away = $state(false);
-  /** 올려 보는 동안 아래에 새 글이 왔다 */
+  /** 올려 보는 동안 아래에 새 답이 왔다 */
   let fresh = $state(false);
+  /** 단추를 누른 직후: 내려가는 동안 단추를 그 자리에 둬 연달아 누른 것이 아래 글에 떨어지지 않게 한다 */
+  let jumping = $state(false);
   const gap = () => (thread ? thread.scrollHeight - thread.scrollTop - thread.clientHeight : 0);
-  function onScroll() {
+  /** 단추를 보일지: 새 답이 와 있으면 조금만 올라가 있어도 보인다 */
+  function mark() {
     const g = gap();
-    away = g > 240;
     if (g < 80) fresh = false;
+    away = g > (fresh ? 80 : 240);
+  }
+  function onScroll() {
+    const top = thread?.scrollTop ?? 0;
+    // 닿았거나 사용자가 위로 올렸으면 따라가기를 끝낸다(내려가는 중의 스크롤은 끝내지 않는다)
+    if (gap() < 80 || top < lastTop - 2) chasing = false;
+    lastTop = top;
+    mark();
+  }
+  function chase() {
+    stick = true;
+    chasing = true;
   }
   function toLatest() {
-    stick = true;
+    chase();
     fresh = false;
-    thread?.scrollTo?.({ top: thread.scrollHeight, behavior: "smooth" });
-    if (thread && !thread.scrollTo) thread.scrollTop = thread.scrollHeight;
+    jumping = true;
+    setTimeout(() => (jumping = false), 500);
+    // 답이 나오는 중에는 바닥이 계속 내려가서 부드럽게 가면 못 닿는다
+    if (thread?.scrollTo && !busy) thread.scrollTo({ top: thread.scrollHeight, behavior: "smooth" });
+    else if (thread) thread.scrollTop = thread.scrollHeight;
+    composer?.focus();
   }
   /** 검색에서 찾아 온 내 요청 자리(잠깐 테두리) */
   let flash = $state<number | null>(null);
@@ -96,6 +117,7 @@
       const el = thread?.querySelector<HTMLElement>(`[data-index="${at}"]`);
       if (!el) return;
       el.scrollIntoView?.({ block: "center" });
+      mark();
       flash = at;
       setTimeout(() => (flash = null), 1600);
     });
@@ -104,13 +126,15 @@
   async function load() {
     try {
       const c = await api.conversation(id);
-      stick = !thread || gap() < 80;
+      stick = !thread || chasing || gap() < 80;
       const before = thread?.scrollHeight ?? 0;
+      // 새 답: 글이 늘었거나 답이 나오는 중(판 바꾸기·되돌리기로 높이만 달라진 것은 세지 않는다)
+      const more = c.messages.length > (conv?.messages.length ?? 0) || !!c.live;
       conv = c;
       missing = false;
       if (stick && ui.focus?.id !== id) queueMicrotask(() => { if (thread) thread.scrollTop = thread.scrollHeight; away = false; fresh = false; });
-      // 올려 보는 중에 아래가 길어졌으면 새 글이 온 것
-      else if (!stick) queueMicrotask(() => { if (thread && thread.scrollHeight > before + 8) { fresh = true; away = true; } });
+      // 올려 보는 중에 아래가 길어졌으면 새 답이 온 것
+      else if (!stick) queueMicrotask(() => { if (more && thread && thread.scrollHeight > before + 8) fresh = true; mark(); });
     } catch {
       missing = true;
     }
@@ -216,7 +240,7 @@
     ui.cancelResume(id, true);
     try {
       const how = await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files, research: meta.research || undefined, plain: meta.plain || undefined });
-      if (how === "now") stick = true;
+      if (how === "now") chase();
       return how ?? "now";
     } catch (e) {
       ui.say(errText(e), true);
@@ -285,7 +309,7 @@
     try {
       ui.cancelResume(id, true);
       const how = await api.send({ id, text: "", service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files: [], summary: true });
-      if (how === "now") stick = true;
+      if (how === "now") chase();
     } catch (e) {
       ui.say(errText(e), true);
     } finally {
@@ -323,7 +347,7 @@
     try {
       if (revertFirst) ui.say(await api.revert(id, null));
       await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files, rewind: index, rewind_body: bodyAt(index) });
-      stick = true;
+      chase();
       if (!revertFirst) ui.say(t("앞 답은 요청 아래 ‹ › 로 다시 볼 수 있어요."));
       return true;
     } catch (e) {
@@ -482,6 +506,12 @@
             service={serviceOf(tn.mine?.meta, ui.prefs.service ?? "Claude Code")} />
         {/each}
       </div>
+      <!-- 대화 글 맨 아래에 겹쳐 띄운다. 입력창 위 안내 띠보다 앞에 둬 띠를 덮지 않는다 -->
+      {#if away || jumping}
+        <div class="jump">
+          <button type="button" class:fresh onclick={toLatest}><Icon name="down" size={14} />{fresh ? t("새 답 보기") : t("최신 메시지로")}</button>
+        </div>
+      {/if}
       {#if locked}
         <div class="locked" role="note">
           <span>{t("이 폴더는 읽기만 해요. AI 가 답만 하고 파일은 바꾸지 않아요.")}</span>
@@ -498,11 +528,6 @@
         </div>
       {/if}
       {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} onedit={(text, f) => composer?.restore(text, f)} />{/if}
-      {#if away}
-        <div class="jump">
-          <button type="button" class:fresh onclick={toLatest}><Icon name="down" size={14} />{fresh ? t("새 답 보기") : t("최신 메시지로")}</button>
-        </div>
-      {/if}
       <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace} queued={conv.queued?.items.length ?? 0}
         onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace ? undefined : addFolder} />
     </div>
@@ -530,7 +555,7 @@
   .jump button {
     position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px;
     padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--text-1);
-    font-size: var(--fs-small); cursor: pointer; white-space: nowrap; box-shadow: var(--shadow-1, none);
+    font-size: var(--fs-small); cursor: pointer; white-space: nowrap;
   }
   .jump button:hover { background: var(--surface-hover); }
   .jump button.fresh { background: var(--primary); border-color: var(--primary); color: var(--text-on-primary); }

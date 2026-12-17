@@ -361,6 +361,6 @@ export default {
   "{plan} 요금제": "{plan} plan",
   "계정 이름은 이 서비스가 알려 주지 않아요.": "This service doesn't report the account name.",
   "터미널을 열어 아래 명령을 실행하면 로그인 방식을 물어요. 'Login with Google'을 고르면 브라우저에서 구글 로그인 창이 열려요. 끝나면 '다시 확인'을 눌러 주세요.": "Open a terminal and run the command below. When it asks how to sign in, choose 'Login with Google' and a Google sign-in page opens in your browser. Then press 'Check again'.",
-  "API 키로 쓰는 기능을 없앴어요.\n뜻하지 않게 요금이 나가는 일을 막으려고 넣어 둔 키를 지웠어요. 이제 로그인한 계정으로만 써요.\n로그인하지 않았다면 설정 › 일반에서 로그인해 주세요.": "API keys are no longer supported.\nTo prevent unexpected charges, we deleted your saved key. Requests now use only the account you're signed in to.\nIf you haven't signed in, sign in under Settings › General.",
+  "API 키로 쓰는 기능을 없앴어요.\n뜻하지 않게 요금이 나가는 일을 막으려고 넣어 둔 키를 지웠어요. 이제 Calcifer 는 키를 넣어 주지 않고 로그인한 계정으로 써요.\n로그인하지 않았다면 설정 › 일반에서 로그인해 주세요. 더 쓰지 않는 키는 발급한 곳에서 지워 주세요.": "API keys are no longer supported.\nTo prevent unexpected charges, we deleted your saved key. Calcifer no longer passes a key and uses the account you're signed in to.\nIf you haven't signed in, sign in under Settings › General. Revoke keys you no longer use where they were issued.",
   "계정 보기": "View accounts",
 } satisfies Dict;

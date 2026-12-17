@@ -158,7 +158,7 @@ class Ui {
     api.keysRetired().then(async (gone) => {
       if (!gone) return;
       const see = await this.ask(
-        t("API 키로 쓰는 기능을 없앴어요.\n뜻하지 않게 요금이 나가는 일을 막으려고 넣어 둔 키를 지웠어요. 이제 로그인한 계정으로만 써요.\n로그인하지 않았다면 설정 › 일반에서 로그인해 주세요."),
+        t("API 키로 쓰는 기능을 없앴어요.\n뜻하지 않게 요금이 나가는 일을 막으려고 넣어 둔 키를 지웠어요. 이제 Calcifer 는 키를 넣어 주지 않고 로그인한 계정으로 써요.\n로그인하지 않았다면 설정 › 일반에서 로그인해 주세요. 더 쓰지 않는 키는 발급한 곳에서 지워 주세요."),
         t("계정 보기"), t("닫기"));
       if (see) this.openSettings("general");
     }).catch(() => {});

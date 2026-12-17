@@ -2177,7 +2177,7 @@ test("확인 상자: 보낸 뒤 빈 입력창에 있던 포커스를 첫 선택�
   input.remove();
 });
 
-test("확인 상자: AI 가 낸 보기도 번호로 고르고, '직접 쓰기'는 입력창으로 보낸다(이슈 260)", async () => {
+test("확인 상자: AI 가 낸 보기도 번호로 고르고, '직접 쓰기'는 그 칸 안에서 적어 보낸다(이슈 260·323)", async () => {
   const picked: string[] = [];
   let wrote = 0;
   const answer = { ...view("answer", "어떤 말투가 좋을까요?", "<p>어떤 말투가 좋을까요?</p>"), index: 1, choices: ["따뜻한 말투", "짧은 말투"] };
@@ -2186,8 +2186,27 @@ test("확인 상자: AI 가 낸 보기도 번호로 고르고, '직접 쓰기'�
   const group = screen.getByRole("group", { name: "보기" });
   await fireEvent.keyDown(document.body, { key: "2" });
   expect(picked).toEqual(["짧은 말투"]);
+  // 강조는 하나만: 마우스를 올린 보기로 옮겨 가고 앞 강조는 풀린다
+  const on = () => [...group.querySelectorAll(".opt.on")].map((e) => e.getAttribute("aria-label"));
+  await fireEvent.mouseMove(within(group).getByRole("button", { name: "따뜻한 말투" }));
+  expect(on()).toEqual(["따뜻한 말투"]);
+  // 직접 쓰기: 그 칸이 입력 칸으로 바뀌고, Esc 로 보기로 돌아오고, Enter 로 적은 글을 보낸다. 아래 입력창으로 넘기지 않는다
   await fireEvent.click(within(group).getByRole("button", { name: "직접 쓰기" }));
-  expect(wrote).toBe(1);
+  let field = within(group).getByRole("textbox", { name: "직접 쓰기" });
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  await fireEvent.keyDown(field, { key: "Escape" });
+  expect(within(group).queryByRole("textbox")).toBeNull();
+  await fireEvent.keyDown(document.body, { key: "3" });
+  field = within(group).getByRole("textbox", { name: "직접 쓰기" });
+  await fireEvent.input(field, { target: { value: " 친근한 반말 " } });
+  await fireEvent.keyDown(field, { key: "Enter" });
+  expect(picked).toEqual(["짧은 말투", "친근한 반말"]);
+  expect(wrote).toBe(0);
+  // 고르지 않고 닫기: × 로 닫으면 상자가 사라지고 다시 열 수 있다
+  await fireEvent.click(within(group).getByRole("button", { name: "고르지 않고 닫기" }));
+  expect(screen.queryByRole("group", { name: "보기" })).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "보기 다시 열기" }));
+  expect(screen.getByRole("group", { name: "보기" })).toBeTruthy();
 });
 test("같은 와이파이로 보여 주기: 켜기 전에 보일 파일과 뺀 비밀값 파일·경고를 보여 주고, 켜면 링크와 끄기가 생긴다(이슈 142)", async () => {
   const calls: string[] = [];

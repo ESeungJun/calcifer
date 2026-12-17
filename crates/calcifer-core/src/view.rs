@@ -139,6 +139,20 @@ fn marked_list(lines: &[&str], mark: &str) -> Option<(usize, usize, Vec<String>)
     Some((at, last, picked))
 }
 
+/// 마지막 답이 보기를 내고 고르기를 기다리는지(목록의 '골라 주세요' 표시, 이슈 303).
+/// 대화 화면이 고르기 상자를 띄우는 조건과 같다: 마지막 내 요청 뒤의 마지막 답에 보기가 있다.
+pub fn asks(messages: &[Message]) -> bool {
+    messages
+        .iter()
+        .rev()
+        .take_while(|m| {
+            !(m.title.starts_with(run::MINE) && (m.title == run::MINE || m.title.contains('·')))
+        })
+        .find(|m| m.title == run::ANSWER)
+        // 목록은 진행 알림마다 다시 읽으므로 표식 낱말이 없으면 줄을 나누지 않는다
+        .is_some_and(|m| m.body.contains("_CHOICES") && !take_choices(&m.body).1.is_empty())
+}
+
 /// 답에서 보기 목록(표식 줄과 바로 뒤 목록 줄)을 떼어 낸다. 표식이 없으면 그대로.
 pub fn take_choices(body: &str) -> (String, Vec<String>) {
     let lines: Vec<&str> = body.lines().collect();
@@ -1117,6 +1131,24 @@ mod tests {
             (v.body.as_str(), v.deletes.as_slice()),
             ("고칠게요", &["b.txt".to_string()][..])
         );
+    }
+
+    #[test]
+    fn asks_only_while_last_answer_offers_choices() {
+        let mine = Message::new(format!("{} · Claude Code", run::MINE), "정리해 줘");
+        let pick = Message::new(run::ANSWER, format!("고를까요?\n{CHOICE_MARK}\n- 가\n- 나"));
+        let plain = Message::new(run::ANSWER, "끝냈어요");
+        assert!(asks(&[mine.clone(), pick.clone()]));
+        // 답 뒤에 붙는 안내 줄이 있어도 고르기는 남는다
+        assert!(asks(&[
+            mine.clone(),
+            pick.clone(),
+            Message::new(run::PLAN, "계획")
+        ]));
+        // 고르거나 새로 요청하면 사라진다
+        assert!(!asks(&[mine.clone(), pick.clone(), mine.clone()]));
+        assert!(!asks(&[mine.clone(), pick, mine.clone(), plain]));
+        assert!(!asks(&[]));
     }
 
     #[test]

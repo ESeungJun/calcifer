@@ -314,10 +314,14 @@ test("목록 줄에 진행·확인 대기·새 답·실패 아이콘이 상태�
     { id: "w", folder: "/x/a", folder_name: "a", title: "기다림", status: "waiting" },
     { id: "u", folder: "/x/a", folder_name: "a", title: "새 답", status: "unread" },
     { id: "f", folder: "/x/a", folder_name: "a", title: "실패", status: "failed" },
+    // 고를 것이 있는 대화(이슈 303): 쉬는 중이어도, 새 답이어도 고르기 아이콘이 먼저다
+    { id: "p", folder: "/x/b", folder_name: "b", title: "고르기", status: "unread", pick: true, meta: "Claude Code, 기본 모델, 자동" },
   ];
   mockIPC((cmd) => (cmd === "list" ? rows : undefined));
   render(App);
-  for (const name of ["요청을 처리하는 중이에요", "변경을 시작할지 확인해 주세요", "새 답이 왔어요. 열면 사라져요", "끝나지 못했어요. 열어서 이유를 봐 주세요"]) {
+  expect(await screen.findByText("골라 주세요")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "고르기" }).closest(".row")?.classList.contains("bold"), "새 답이면 굵게도 보여요").toBe(true);
+  for (const name of ["요청을 처리하는 중이에요", "변경을 시작할지 확인해 주세요", "고를 것이 있어요. 열어서 골라 주세요", "새 답이 왔어요. 열면 사라져요", "끝나지 못했어요. 열어서 이유를 봐 주세요"]) {
     expect((await screen.findAllByRole("img", { name })).length).toBeGreaterThan(0);
   }
 });

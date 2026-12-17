@@ -76,6 +76,7 @@ export default {
   "차례를 기다려요": "Waiting its turn",
   "실패했어요": "Failed",
   "새 답이 있어요": "New answer",
+  "골라 주세요": "Pick one",
   "끝났어요": "Done",
 
   // 시작 화면

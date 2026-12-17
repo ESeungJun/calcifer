@@ -277,6 +277,8 @@ pub struct Calcifer {
     queue: Mutex<HashMap<String, queue::Waiting>>,
     locks: FolderLocks,
     open: Mutex<Option<String>>,
+    /// Calcifer 창이 앞에 있는지. 다른 앱을 보는 동안 끝난 답은 열어 둔 대화여도 '새 답'으로 남긴다(이슈 303)
+    watching: std::sync::atomic::AtomicBool,
     sink: Box<dyn Sink>,
     pub take_notes: TakeNotes,
     /// 실행을 띄울 런타임. 부르는 쪽 스레드의 맥락에 기대지 않게 들고 있다(Tauri 의 동기 명령은 런타임 밖에서 돈다, 코드 리뷰)
@@ -560,6 +562,7 @@ impl Calcifer {
             queue: Mutex::new(HashMap::new()),
             locks: FolderLocks::default(),
             open: Mutex::new(None),
+            watching: std::sync::atomic::AtomicBool::new(true),
             sink,
             take_notes: |a| (a.to_string(), vec![]),
             rt,
@@ -576,6 +579,12 @@ impl Calcifer {
             id: id.to_string(),
             kind,
         });
+    }
+
+    /// 창이 앞에 왔는지·뒤로 갔는지. 앞에 와도 새 답 표시는 지우지 않는다(대화를 눌러야 풀린다).
+    pub fn set_watching(&self, on: bool) {
+        self.watching
+            .store(on, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// 화면이 지금 보는 대화. 열면 새 답·실패 표시를 지운다.
@@ -890,7 +899,9 @@ impl Calcifer {
             let open = me.open.lock().unwrap().clone();
             let status = if !ok && !stopped {
                 Some("failed")
-            } else if open.as_deref() != Some(ask.id.as_str()) {
+            } else if open.as_deref() != Some(ask.id.as_str())
+                || !me.watching.load(std::sync::atomic::Ordering::Relaxed)
+            {
                 Some("unread")
             } else {
                 None

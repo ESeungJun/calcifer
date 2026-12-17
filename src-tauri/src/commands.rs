@@ -57,6 +57,8 @@ pub struct Row {
     folder_name: String,
     title: String,
     status: Status,
+    /// 마지막 답이 보기를 내고 고르기를 기다린다(일하는 중이 아닐 때만, 이슈 303)
+    pick: bool,
     /// 마지막 내 요청의 서비스·모델·수준("Claude Code, 기본 모델, 자동"). 요청이 없으면 빈 글자
     meta: String,
     /// 마지막으로 요청을 보내거나 답이 끝난 시각(유닉스 초, 모르면 0)
@@ -159,6 +161,7 @@ fn rows_locked(core: &Calcifer) -> Vec<Row> {
             folder_name: folder_name(&s.folder),
             title: s.title.clone(),
             status: core.status_of(s),
+            pick: core.live(&s.id).is_none() && view::asks(&s.messages),
             meta: last_meta(s),
             updated: s.updated(),
             live: core.live(&s.id).map(|l| RowLive {
@@ -265,6 +268,8 @@ pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
 
 #[tauri::command]
 pub fn set_open(core: State<Core>, id: Option<String>) {
+    // 누를 수 있었다면 창이 앞에 있다(창 이벤트를 놓쳤어도 여기서 맞춘다)
+    core.set_watching(true);
     core.set_open(id);
 }
 

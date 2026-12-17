@@ -22,6 +22,9 @@ export const limitKey = (service: ServiceId, account?: string | null) => (accoun
 
 /** 대화 내용 검색 결과(#120 P1-7): 대화마다 처음 맞은 자리와 미리보기 */
 export type Hit = { id: string; index: number; snippet: string; count: number };
+/** 목록·탭에 그릴 상태: 쉬는 대화에 고를 것이 있으면 그것을 먼저 알린다(굵은 글씨는 status 의 새 답 그대로) */
+export const shownStatus = (r: { status: Status; pick?: boolean }): Status | "pick" =>
+  r.pick && (r.status === "idle" || r.status === "unread") ? "pick" : r.status;
 export type RowLive = { stage: string; step: number; steps: number; started: number };
 export type Row = {
   id: string;
@@ -29,6 +32,8 @@ export type Row = {
   folder_name: string;
   title: string;
   status: Status;
+  /** 마지막 답이 보기를 내고 고르기를 기다린다(이슈 303) */
+  pick?: boolean;
   /** 마지막 내 요청의 "서비스, 모델, 수준". 요청이 없으면 빈 글자 */
   meta: string;
   /** 마지막으로 보내거나 끝난 시각(유닉스 초, 모르면 0) */

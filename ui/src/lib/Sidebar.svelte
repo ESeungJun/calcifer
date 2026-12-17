@@ -3,7 +3,7 @@
   // 설정 탭을 보면 이 패널 자체가 설정 메뉴로 바뀐다(#103 작업 중 요청).
   import logo from "../assets/calcifer.svg";
   import { t } from "../i18n/index.svelte";
-  import { api, errText, type Hit, type Row, type Status } from "../app";
+  import { api, errText, shownStatus, type Hit, type Row, type Status } from "../app";
   import StatusIcon from "./StatusIcon.svelte";
   import Icon from "./Icon.svelte";
   import UsageBar from "./UsageBar.svelte";
@@ -65,9 +65,9 @@
   });
 
   // 묶음 머리에는 안에서 가장 급한 상태(확인 > 진행 > 실패 > 새 답)를 보인다
-  const ORDER: Status[] = ["waiting", "running", "queued", "failed", "unread"];
-  function worst(rows: Row[]): Status | "none" {
-    return ORDER.find((s) => rows.some((r) => r.status === s)) ?? "none";
+  const ORDER: (Status | "pick")[] = ["waiting", "pick", "running", "queued", "failed", "unread"];
+  function worst(rows: Row[]): Status | "pick" | "none" {
+    return ORDER.find((s) => rows.some((r) => shownStatus(r) === s)) ?? "none";
   }
 
   // 폴더 → 대화 → 딸린 대화(이슈 327). 딸린 대화(여러 안·나눠 맡긴 일)는 사본 폴더를 쓰지만 원래 폴더 아래,
@@ -168,7 +168,7 @@
               {@const hit = query.trim() ? hits[r.id] : undefined}
               <button class="open" type="button" onclick={() => openHit(r)} ondblclick={() => startRename(r)} title={parent ? t("'{parent}' 대화에서 따로 맡긴 대화예요: {title}", { parent: parent.title, title: r.title }) : r.title}
                 aria-label={r.title} aria-describedby={hit ? `hit-${r.id}` : line ? `sub-${r.id}` : undefined}>
-                <StatusIcon status={r.status} />
+                <StatusIcon status={shownStatus(r)} />
                 <span class="lines">
                   <span class="t">{kid ? kidName(r) : r.title}</span>
                   {#if hit}

@@ -1313,12 +1313,12 @@ async fn account_folder_env_reaches_the_cli() {
 
     // 로그인 확인도 그 계정 폴더로 한다
     assert_eq!(
-        readiness(ServiceId::Claude, false, Some(&dir)).await,
+        readiness(ServiceId::Claude, Some(&dir)).await,
         Readiness::LoggedOut
     );
     std::fs::write(dir.join("logged"), "").unwrap();
     assert_eq!(
-        readiness(ServiceId::Claude, false, Some(&dir)).await,
+        readiness(ServiceId::Claude, Some(&dir)).await,
         Readiness::Ready
     );
 

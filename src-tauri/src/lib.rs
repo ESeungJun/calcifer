@@ -181,6 +181,8 @@ pub fn run() {
             let book = calcifer_core::memory::Book::open(data.join(calcifer_core::memory::FILE));
             app.manage(Arc::new(std::sync::Mutex::new(book)) as extras::Memory);
             app.manage(runs::Runs::open(&data));
+            // 예전 키 넣기(이슈 158·253)는 없앴다: 넣어 둔 키는 쓰지 않고 파일도 지운다(이슈 324)
+            app.manage(settings::KeysRetired(calcifer_core::apikeys::retire(&data).into()));
             let mut calcifer = calcifer_core::run::Calcifer::new(
                 data,
                 Box::new(commands::AppSink(app.handle().clone())),
@@ -285,6 +287,7 @@ pub fn run() {
             commands::revert_to,
             commands::revert,
             commands::readiness,
+            commands::whoami,
             setup::setup_state,
             setup::install_service,
             setup::install_cancel,
@@ -342,8 +345,7 @@ pub fn run() {
             settings::account_add,
             settings::account_rename,
             settings::account_remove,
-            settings::keys_get,
-            settings::key_set,
+            settings::keys_retired,
             settings::link_mode,
             schedules::schedule_list,
             schedules::schedule_save,

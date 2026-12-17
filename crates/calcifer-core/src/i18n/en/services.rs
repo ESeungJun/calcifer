@@ -395,18 +395,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Waited too long for the sign-in and stopped. Please try again.",
     ),
     (
-        "이 서비스는 아직 회사 키를 받지 않아요.",
-        "This service doesn't accept a company key yet.",
-    ),
-    (
-        "키를 저장하지 못했어요. 다시 눌러 주세요.",
-        "Couldn't save the key. Please press it again.",
-    ),
-    (
-        "키 모양이 맞지 않아요. 회사에서 받은 'sk-ant-' 로 시작하는 키를 그대로 붙여 넣어 주세요.",
-        "The key doesn't look right. Paste the key you got from your company, which starts with 'sk-ant-', exactly as it is.",
-    ),
-    (
         "웹사이트 주소(https://…)만 허락할 수 있어요.",
         "Only website addresses (https://…) can be allowed.",
     ),
@@ -425,10 +413,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
     (
         "{mine}   ·   {tool}에서 가져옴",
         "{mine}   ·   Imported from {tool}",
-    ),
-    (
-        "키 모양이 맞지 않아요. Google AI Studio 에서 받은 'AIza' 로 시작하는 키를 그대로 붙여 넣어 주세요.",
-        "That doesn't look like a key. Paste the key from Google AI Studio that starts with 'AIza' as is.",
     ),
     (
         "이 폴더의 .gemini/settings.json 에 실행을 바꾸는 설정이 있어 Gemini CLI 로 열지 않았어요. 그 파일을 확인하거나 다른 AI 를 골라 주세요.",

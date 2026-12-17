@@ -50,6 +50,9 @@ export const defaults = {
     { id: "Codex", name: "Codex", login: "codex login", guide: "https://developers.openai.com/codex" },
   ],
   readiness: "ready",
+  // 로그인한 사람(이슈 324): 이름을 알려 주는 서비스만. 메일은 지어낸 값
+  whoami: { $by: "service", map: { "Claude Code": { name: "cafe@example.com", plan: "max" } }, else: null },
+  keys_retired: false,
   models: [{ label: "기본 모델", value: null }],
   efforts: ["자동", "보통", "깊게"],
   usage_get: { today: 0, week: 0, week_cost: 0, limits: [] },
@@ -836,18 +839,13 @@ export const scenes = [
     name: "설정-일반",
     prefs: { theme: "light", tabs: ["settings"] },
   },
-  // 세 번째 AI 서비스 Gemini CLI(이슈 253): 설정 › 일반 목록, 설정 › 사용량(한도 없음·API 키), 입력창 위 안내 띠
+  // 세 번째 AI 서비스 Gemini CLI(이슈 253): 설정 › 일반 목록, 설정 › 사용량(한도 없음), 입력창 위 안내 띠
   ...[["설정-일반-gemini", "general"], ["설정-사용량-gemini", "usage"]].map(([name, page]) => ({
     name,
     prefs: { theme: "light", tabs: ["settings"] },
     mocks: {
       services: GEMINI_SERVICES,
       usage_get: { today: 0, week: 0, week_cost: 0, limits: [{ service: "claude", at: Math.floor(Date.now() / 1000) - 300, windows: [{ name: "5시간", used: 42, resets_at: in2h() }] }] },
-      keys_get: [
-        { service: "Claude Code", supported: true, tail: null },
-        { service: "Codex", supported: false, tail: null },
-        { service: "Gemini CLI", supported: true, tail: null },
-      ],
     },
     act: async (page2) => {
       if (page === "general") return;
@@ -874,10 +872,7 @@ export const scenes = [
     mocks: {
       accounts_get: ACCOUNTS,
       readiness: { $by: "account", map: { [ACCOUNTS[1].id]: "logged_out" }, else: "ready" },
-      keys_get: [
-        { service: "Claude Code", supported: true, tail: null },
-        { service: "Codex", supported: false, tail: null },
-      ],
+      whoami: { $by: "service", map: { "Claude Code": { $by: "account", map: { [ACCOUNTS[0].id]: { name: "work@example.com", plan: "team" } }, else: { name: "cafe@example.com", plan: "max" } } }, else: null },
       usage_get: { today: 0, week: 0, week_cost: 0, limits: ACCOUNT_LIMITS() },
     },
     act: async (page2) => {

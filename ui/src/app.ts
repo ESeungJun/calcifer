@@ -343,7 +343,8 @@ export type Pack = {
 };
 export type PackApplied = { guide: boolean; skills: string[]; skipped: string[]; links: string[] };
 /** 회사 키(이슈 158) */
-export type KeyView = { service: ServiceId; supported: boolean; tail: string | null };
+/** 로그인한 계정(메일·요금제). 읽을 수 있는 서비스만(이슈 324) */
+export type Who = { name: string | null; plan: string | null };
 
 /** 정해진 시간마다 돌리기(이슈 159) */
 export type Repeat = "daily" | "weekdays" | "weekly";
@@ -414,6 +415,7 @@ export const api = {
   revertToPreview: (id: string, msg: number) => invoke<{ changes: Changes; undo: number }>("revert_to_preview", { id, msg }),
   revertTo: (id: string, msg: number) => invoke<string>("revert_to", { id, msg }),
   readiness: (service: ServiceId, account: string | null = null) => invoke<Readiness>("readiness", { service, account }),
+  whoami: (service: ServiceId, account: string | null = null) => invoke<Who | null>("whoami", { service, account }),
   setupState: (service: ServiceId, account: string | null = null) => invoke<SetupState>("setup_state", { service, account }),
   installService: (service: ServiceId) => invoke<void>("install_service", { service }),
   installCancel: (service: ServiceId) => invoke<void>("install_cancel", { service }),
@@ -469,8 +471,8 @@ export const api = {
   packOpen: () => invoke<Pack | null>("pack_open"),
   packApply: (input: { id: string | null; guide: boolean; skills: string[]; links: boolean }) => invoke<PackApplied>("pack_apply", { input }),
   /** 회사 키(이슈 158). 키 값은 돌려받지 않고 끝 4글자만 */
-  keysGet: () => invoke<KeyView[]>("keys_get"),
-  keySet: (service: ServiceId, key: string | null) => invoke<KeyView[]>("key_set", { service, key }),
+  /** 예전 키 넣기를 치우며 넣어 둔 키를 지웠는지(한 번만 true, 이슈 324) */
+  keysRetired: () => invoke<boolean>("keys_retired"),
   /** 정해진 시간마다 돌리기(이슈 159) */
   scheduleList: (id: string) => invoke<ScheduleJob[]>("schedule_list", { id }),
   scheduleSave: (input: { id: string; chat: string; text: string; repeat: Repeat; hour: number; minute: number; weekday: number; on: boolean }) =>

@@ -48,8 +48,9 @@ function fakeTauri({ data, defaults }) {
       if (cmd === "search") return data.search;
       // 인자에 따라 답이 다른 명령: { $by: "인자 이름", map: { 값: 답 }, else: 답 } (계정별 로그인 상태 등, 이슈 252)
       if (cmd in defaults) {
-        const v = defaults[cmd];
-        if (v && typeof v === "object" && "$by" in v) return v.map[args?.[v.$by] ?? ""] ?? v.else;
+        // 고른 답이 다시 { $by } 면 한 번 더 고른다(서비스별 → 계정별, 이슈 324)
+        let v = defaults[cmd];
+        while (v && typeof v === "object" && "$by" in v) v = v.map[args?.[v.$by] ?? ""] ?? v.else;
         return v;
       }
       if (!/^(set_|save_|memory_|link_|ext_)/.test(cmd)) unknown.push(cmd);

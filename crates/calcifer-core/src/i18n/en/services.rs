@@ -1,4 +1,4 @@
-//! 설치·연결·확장(install·skillshop·extensions·connections·mcp*·apikeys·browse·policy·imports)
+//! 설치·연결·확장(install·skillshop·extensions·connections·mcp*·browse·policy·imports)
 pub const ENTRIES: &[(&str, &str)] = &[
     (
         "받은 파일이 공식 파일과 달라서 안전을 위해 설치하지 않았어요. 잠시 뒤 다시 눌러 주세요.",
@@ -395,18 +395,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Waited too long for the sign-in and stopped. Please try again.",
     ),
     (
-        "이 서비스는 아직 회사 키를 받지 않아요.",
-        "This service doesn't accept a company key yet.",
-    ),
-    (
-        "키를 저장하지 못했어요. 다시 눌러 주세요.",
-        "Couldn't save the key. Please press it again.",
-    ),
-    (
-        "키 모양이 맞지 않아요. 회사에서 받은 'sk-ant-' 로 시작하는 키를 그대로 붙여 넣어 주세요.",
-        "The key doesn't look right. Paste the key you got from your company, which starts with 'sk-ant-', exactly as it is.",
-    ),
-    (
         "웹사이트 주소(https://…)만 허락할 수 있어요.",
         "Only website addresses (https://…) can be allowed.",
     ),
@@ -425,10 +413,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
     (
         "{mine}   ·   {tool}에서 가져옴",
         "{mine}   ·   Imported from {tool}",
-    ),
-    (
-        "키 모양이 맞지 않아요. Google AI Studio 에서 받은 'AIza' 로 시작하는 키를 그대로 붙여 넣어 주세요.",
-        "That doesn't look like a key. Paste the key from Google AI Studio that starts with 'AIza' as is.",
     ),
     (
         "이 폴더의 .gemini/settings.json 에 실행을 바꾸는 설정이 있어 Gemini CLI 로 열지 않았어요. 그 파일을 확인하거나 다른 AI 를 골라 주세요.",
@@ -451,8 +435,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Install Gemini CLI in the Terminal. Install Node.js 20 or later, run 'npm install -g @google/gemini-cli', then click 'Check again'.",
     ),
     (
-        "Gemini CLI 는 앱 안에서 로그인하지 못해요. 설정 › 사용량에서 Gemini API 키를 넣거나, 터미널에서 'gemini' 를 한 번 실행해 구글 계정으로 로그인한 뒤 '다시 확인'을 눌러 주세요.",
-        "Gemini CLI can't sign in inside the app. Add a Gemini API key in Settings › Usage, or run 'gemini' once in the Terminal and sign in with your Google account, then click 'Check again'.",
+        "Gemini CLI 는 앱 안에서 로그인하지 못해요. 터미널에서 'gemini' 를 한 번 실행해 구글 계정으로 로그인한 뒤 '다시 확인'을 눌러 주세요.",
+        "Gemini CLI can't sign in inside the app. Run 'gemini' once in the Terminal and sign in with your Google account, then click 'Check again'.",
     ),
     (
         "Gemini CLI 에는 아직 도구를 연결하지 않아요.",

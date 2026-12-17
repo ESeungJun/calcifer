@@ -553,16 +553,16 @@ fn set_account(cmd: &mut tokio::process::Command, account: Option<(ServiceId, &P
 }
 
 /// 설치와 로그인을 확인한다. 로그인 상태 명령은 로그인돼 있으면 0, 아니면 1 로 끝난다.
-/// `has_key` 는 Calcifer 에 그 서비스의 API 키를 넣었는지(Gemini CLI 는 상태 명령이 없어 설정 파일로 본다, #253).
+/// Gemini CLI 는 상태 명령이 없어 설정 파일로 본다(#253).
 /// `account` 는 고른 계정의 설정 폴더(#252)
-pub async fn readiness(id: ServiceId, has_key: bool, account: Option<&Path>) -> Readiness {
+pub async fn readiness(id: ServiceId, account: Option<&Path>) -> Readiness {
     let s = service(id);
     let Some(exe) = executable(s.exe) else {
         return Readiness::Missing;
     };
     if id == ServiceId::Gemini {
         return std::env::home_dir()
-            .map(|h| crate::gemini::ready(&h, has_key))
+            .map(|h| crate::gemini::ready(&h, false))
             .unwrap_or(Readiness::Unknown);
     }
     let mut cmd = command(&exe);
@@ -579,6 +579,59 @@ pub async fn readiness(id: ServiceId, has_key: bool, account: Option<&Path>) -> 
         },
         _ => Readiness::Unknown,
     }
+}
+
+/// 로그인한 계정이 누구인지(이슈 324). 설정의 계정 목록이 '지금 쓰는 계정'을 보이는 데 쓴다.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Who {
+    /// 로그인한 메일. 화면에만 보이고 기록·로그에는 남기지 않는다
+    pub name: Option<String>,
+    /// 요금제(max·pro·team …)
+    pub plan: Option<String>,
+}
+
+/// `claude auth status --json` 에서 메일과 요금제를 읽는다. 로그인 안 했으면 None.
+pub fn parse_who(json: &str) -> Option<Who> {
+    let v: serde_json::Value = serde_json::from_str(json.trim()).ok()?;
+    if v.get("loggedIn").and_then(|x| x.as_bool()) != Some(true) {
+        return None;
+    }
+    let text = |k: &str| {
+        v.get(k)
+            .and_then(|x| x.as_str())
+            // 화면에 그대로 보이는 값이라 제어 문자는 빼고 길이를 막는다
+            .map(|t| {
+                t.trim()
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(80)
+                    .collect::<String>()
+            })
+            .filter(|t| !t.is_empty())
+    };
+    Some(Who {
+        name: text("email"),
+        plan: text("subscriptionType"),
+    })
+}
+
+/// 그 서비스(와 계정)에 로그인한 사람. 이름을 알려 주는 명령이 있는 Claude Code 만 읽는다. 못 읽으면 None.
+pub async fn whoami(id: ServiceId, account: Option<&Path>) -> Option<Who> {
+    if id != ServiceId::Claude {
+        return None;
+    }
+    let exe = executable(service(id).exe)?;
+    let mut cmd = command(&exe);
+    set_account(&mut cmd, account.map(|d| (id, d)));
+    cmd.args(["auth", "status", "--json"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let out = tokio::time::timeout(Duration::from_secs(20), cmd.output())
+        .await
+        .ok()?
+        .ok()?;
+    parse_who(&String::from_utf8_lossy(&out.stdout))
 }
 
 const LOGIN_WORDS: &[&str] = &[
@@ -1869,6 +1922,30 @@ pub async fn run_stage(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn who_reads_mail_and_plan_only_when_logged_in() {
+        let w = super::parse_who(
+            r#"{"loggedIn":true,"email":"me@example.com","subscriptionType":"max","orgName":"x"}"#,
+        )
+        .unwrap();
+        assert_eq!(w.name.as_deref(), Some("me@example.com"));
+        assert_eq!(w.plan.as_deref(), Some("max"));
+        assert_eq!(
+            super::parse_who(r#"{"loggedIn":false,"email":"me@example.com"}"#),
+            None
+        );
+        assert_eq!(super::parse_who("Not logged in"), None);
+        let bare = super::parse_who(r#"{"loggedIn":true,"email":" "}"#).unwrap();
+        assert_eq!((bare.name, bare.plan), (None, None));
+        // 제어 문자는 빼고 80자에서 자른다
+        let long = format!(
+            r#"{{"loggedIn":true,"email":"a\u0007{}"}}"#,
+            "b".repeat(200)
+        );
+        let name = super::parse_who(&long).unwrap().name.unwrap();
+        assert_eq!(name.chars().count(), 80);
+        assert!(name.starts_with("ab"));
+    }
 
     #[test]
     fn risky_project_settings_are_not_loaded() {

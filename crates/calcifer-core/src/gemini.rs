@@ -24,7 +24,7 @@ const TAIL: &str = "(Follow the request above.)"; // i18n-ok: AI 에게 보내�
 pub const TRUST_ENV: (&str, &str) = ("GEMINI_CLI_TRUST_WORKSPACE", "true");
 
 /// 로그인 확인. 상태 명령이 없어 `~/.gemini/settings.json` 의 고른 로그인 방식과 로그인 파일로 본다.
-/// Calcifer 에 넣은 API 키(`has_key`)가 있으면 그것으로 쓴다.
+/// `has_key` 는 시험용이다. 실제로는 사용자가 자기 셸에 둔 `GEMINI_API_KEY` 만 본다(Calcifer 는 키를 받지 않는다, 이슈 324).
 /// 구글 로그인을 골라 둔 사람은 CLI 가 API 키보다 그 방식을 먼저 써서, 키가 있어도 로그인 파일을 본다(코드 리뷰).
 pub fn ready(home: &Path, has_key: bool) -> Readiness {
     let has_key = has_key || std::env::var_os("GEMINI_API_KEY").is_some();
@@ -831,7 +831,7 @@ mod tests {
         if std::env::var_os("GEMINI_API_KEY").is_none() {
             assert_eq!(ready(&home, false), Readiness::LoggedOut);
         }
-        assert_eq!(ready(&home, true), Readiness::Ready, "Calcifer 에 넣은 키");
+        assert_eq!(ready(&home, true), Readiness::Ready, "셸에 둔 키");
         std::fs::write(
             home.join(".gemini/settings.json"),
             r#"{"security":{"auth":{"selectedType":"oauth-personal"}}}"#,

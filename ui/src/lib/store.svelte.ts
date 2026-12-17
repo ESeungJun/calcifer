@@ -154,6 +154,14 @@ class Ui {
     if (isLang(this.prefs.lang)) setLang(this.prefs.lang);
     // 설정을 못 읽었으면 고른 계정을 정리하지 않는다(저장된 설정을 빈 값으로 덮지 않게)
     void this.loadAccounts(prefsRead);
+    // 예전에 넣어 둔 키를 지웠으면 한 번 알린다. 요금이 나가는 곳이 바뀌는 일이라 닫아야 사라지는 확인 상자로(이슈 324)
+    api.keysRetired().then(async (gone) => {
+      if (!gone) return;
+      const see = await this.ask(
+        t("API 키로 쓰는 기능을 없앴어요.\n뜻하지 않게 요금이 나가는 일을 막으려고 넣어 둔 키를 지웠어요. 이제 로그인한 계정으로만 써요.\n로그인하지 않았다면 설정 › 일반에서 로그인해 주세요."),
+        t("계정 보기"), t("닫기"));
+      if (see) this.openSettings("general");
+    }).catch(() => {});
     // 목록을 못 읽었으면 '처음 쓰는 사람'으로 보지 않는다(사용자 리뷰)
     this.loaded = await this.refresh();
     // 언어를 아직 안 정했으면(이슈 246): 이미 쓰던 사람은 한국어 그대로, 처음 켠 사람은 컴퓨터 언어.

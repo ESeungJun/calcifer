@@ -267,23 +267,15 @@ pub async fn account_remove(
     Ok(logged_out)
 }
 
-// ── 회사 키(이슈 158) ─────────────────────────────────────
+// ── 치운 키 넣기(이슈 324) ─────────────────────────────────
+
+/// 켤 때 예전 키 파일을 지웠는지. 화면이 한 번 알리고 나면 false 가 된다.
+#[derive(Default)]
+pub struct KeysRetired(pub std::sync::atomic::AtomicBool);
 
 #[tauri::command]
-pub fn keys_get(core: State<Core>) -> Vec<calcifer_core::apikeys::KeyView> {
-    calcifer_core::apikeys::Keys::open(&core.base).views()
-}
-
-/// 넣거나(key 있음) 지운다(key 없음). 키 값은 돌려주지 않는다.
-#[tauri::command]
-pub fn key_set(
-    core: State<Core>,
-    service: calcifer_core::engine::ServiceId,
-    key: Option<String>,
-) -> Result<Vec<calcifer_core::apikeys::KeyView>, String> {
-    let mut keys = calcifer_core::apikeys::Keys::open(&core.base);
-    keys.set(service, key.as_deref())?;
-    Ok(keys.views())
+pub fn keys_retired(flag: State<KeysRetired>) -> bool {
+    flag.0.swap(false, std::sync::atomic::Ordering::SeqCst)
 }
 
 // ── 도구 연결 ─────────────────────────────────────────

@@ -64,6 +64,16 @@ test("대화가 없으면 폴더를 고르는 시작 화면이 뜬다(명령이 
   expect(screen.getByRole("button", { name: "폴더 고르기" })).toBeTruthy();
 });
 
+test("넣어 둔 키를 지웠으면 닫아야 사라지는 확인 상자로 알리고 계정 화면으로 보낸다(이슈 324)", async () => {
+  mockIPC((cmd) => (cmd === "list" ? [] : cmd === "keys_retired" ? true : undefined));
+  render(App);
+  const box = await screen.findByRole("alertdialog");
+  expect(box.textContent).toContain("API 키로 쓰는 기능을 없앴어요.");
+  await fireEvent.click(within(box).getByRole("button", { name: "계정 보기" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(ui.settingsPage).toBe("general");
+});
+
 test("처음에는 시작 화면에 세 단계 안내가 보인다(이슈 172)", async () => {
   mockIPC((cmd) => (cmd === "list" ? [] : undefined));
   render(App);
@@ -2529,7 +2539,7 @@ test("설정 › 화면에서 English 를 고르면 다시 켜지 않아도 화�
   ui.settingsPage = "general";
 });
 
-test("Gemini CLI 는 앱 안 설치·로그인 대신 설치 명령과 키 넣기로 안내한다(이슈 253)", async () => {
+test("Gemini CLI 는 앱 안 설치·로그인 대신 설치 명령과 터미널 로그인으로 안내한다(이슈 253·324)", async () => {
   const calls: string[] = [];
   mockIPC((cmd) => {
     calls.push(cmd);
@@ -2543,8 +2553,10 @@ test("Gemini CLI 는 앱 안 설치·로그인 대신 설치 명령과 키 넣�
   missing.unmount();
   render(ServiceSetup, { service: "Gemini CLI", ready: "logged_out", onready: () => {} });
   expect(screen.queryByRole("button", { name: "로그인하기" }), "앱 안 로그인 없음").toBeNull();
-  await fireEvent.click(await screen.findByRole("button", { name: "API 키 넣기" }));
-  expect(ui.settingsPage).toBe("usage");
+  // 키 넣기는 없앴다(이슈 324): 터미널 로그인 안내만 남는다
+  expect(await screen.findByText(/터미널을 열어 아래 명령을 실행하면/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "API 키 넣기" })).toBeNull();
+  expect(screen.getByRole("button", { name: "로그인 안내 보기" })).toBeTruthy();
   expect(calls).not.toContain("login_start");
   expect(calls).not.toContain("install_service");
 });
@@ -2577,6 +2589,7 @@ test("계정 고르기: 계정 두 개를 더하고 입력창에서 고르면 �
       return a;
     }
     if (cmd === "readiness") return (args as { account?: string | null }).account ? "logged_out" : "ready";
+    if (cmd === "whoami") return (args as { account?: string | null }).account ? null : { name: "me@example.com", plan: "max" };
     if (cmd === "models") return [{ label: "기본 모델", value: null }];
     if (cmd === "setup_state") return IDLE_SETUP;
     return undefined;
@@ -2592,6 +2605,12 @@ test("계정 고르기: 계정 두 개를 더하고 입력창에서 고르면 �
   }
   expect(await screen.findByText("회사")).toBeTruthy();
   expect(await screen.findByText("개인")).toBeTruthy();
+  // 지금 로그인한 기본 계정이 목록 맨 위에 보인다. 이름을 읽으면 메일과 요금제를 적는다(이슈 324)
+  expect(await screen.findByText("me@example.com")).toBeTruthy();
+  expect(screen.getByText("기본 계정")).toBeTruthy();
+  expect(screen.getByText("Max 요금제")).toBeTruthy();
+  // 키 입력 칸은 없다
+  expect(screen.queryByLabelText(/회사 키|API 키/)).toBeNull();
   // 더한 계정은 그 계정 폴더로 로그인한다
   const logins = await screen.findAllByRole("button", { name: "로그인하기" });
   await fireEvent.click(logins[0]);

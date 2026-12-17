@@ -754,13 +754,23 @@ pub async fn readiness(
 ) -> Readiness {
     use tauri::Manager;
     let base = app.state::<Core>().base.clone();
-    let has_key = calcifer_core::apikeys::Keys::open(&base)
-        .get(service)
-        .is_some();
     let dir = calcifer_core::accounts::resolve(&base, service, account.as_deref())
         .ok()
         .flatten();
-    engine::readiness(service, has_key, dir.as_deref()).await
+    engine::readiness(service, dir.as_deref()).await
+}
+
+/// 그 계정에 로그인한 사람(메일·요금제). 설정의 계정 목록만 쓴다(이슈 324). 읽지 못하면 None.
+#[tauri::command]
+pub async fn whoami(
+    app: tauri::AppHandle,
+    service: ServiceId,
+    account: Option<String>,
+) -> Option<engine::Who> {
+    use tauri::Manager;
+    let base = app.state::<Core>().base.clone();
+    let dir = calcifer_core::accounts::resolve(&base, service, account.as_deref()).ok()?;
+    engine::whoami(service, dir.as_deref()).await
 }
 
 #[derive(Serialize)]

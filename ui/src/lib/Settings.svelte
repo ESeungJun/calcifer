@@ -3,7 +3,7 @@
   import ServiceSetup from "./ServiceSetup.svelte";
   import {
     api, errText, hasLimits, limitKey, multiAccount, svcKind, type Account, type AppInfo, type Limits, type Choice, type ExtItem, type ShopShelf, type LinkView, type MemoryView, type Readiness, type ServiceId,
-    type KeyView,
+    type Who,
     type MessengerView,
     type ToolMode,
     type DesktopApp,
@@ -202,18 +202,6 @@
   let logging = $state<string | null>(null);
   let fills = $state<Record<string, string>>({});
   let ext = $state<{ items: ExtItem[]; unread: string[] } | null>(null);
-  let keys = $state<KeyView[]>([]);
-  let keyText = $state<Record<string, string>>({});
-
-  async function saveKey(sv: ServiceId, key: string | null) {
-    try {
-      keys = await api.keySet(sv, key);
-      keyText[sv] = "";
-      ui.say(key ? t("회사 키를 넣었어요. 새 요청부터 이 키로 써요.") : t("회사 키를 지웠어요. 새 요청부터 로그인한 요금제로 써요."));
-    } catch (e) {
-      ui.say(errText(e), true);
-    }
-  }
   const now = $derived(ui.now);
 
   $effect(() => {
@@ -223,7 +211,7 @@
   function recheck() {
     for (const sv of ui.services) {
       ready[sv.id] = "checking";
-      api.readiness(sv.id).then((r) => (ready[sv.id] = r)).catch(() => (ready[sv.id] = "unknown"));
+      api.readiness(sv.id).then((r) => { ready[sv.id] = r; loadWho(sv.id, sv.id, null, r); }).catch(() => (ready[sv.id] = "unknown"));
     }
     ui.loadAccounts().then(() => ui.accounts.forEach(checkAccount));
   }
@@ -238,9 +226,19 @@
   let renameText = $state("");
   const svcName = (id: ServiceId) => ui.services.find((s) => s.id === id)?.name ?? id;
 
+  /** 로그인한 사람(메일·요금제). 키는 기본 계정이면 서비스 id, 더한 계정이면 계정 id(이슈 324) */
+  let who = $state<Record<string, Who | null>>({});
+  function loadWho(key: string, service: ServiceId, account: string | null, r: Readiness) {
+    if (r !== "ready") { delete who[key]; return; }
+    api.whoami(service, account).then((w) => (who[key] = w ?? null)).catch(() => (who[key] = null));
+  }
+  const planName = (p: string) => p.charAt(0).toUpperCase() + p.slice(1);
+  /** 기본 계정을 보일 서비스: 계정을 여러 개 둘 수 있고 설치된 것. 확인하는 동안에도 줄을 둬서 목록이 튀지 않게 */
+  const baseServices = $derived(accServices.filter((sv) => ready[sv.id] !== "missing"));
+
   function checkAccount(a: Account) {
     accReady[a.id] = "checking";
-    api.readiness(a.service, a.id).then((r) => (accReady[a.id] = r)).catch(() => (accReady[a.id] = "unknown"));
+    api.readiness(a.service, a.id).then((r) => { accReady[a.id] = r; loadWho(a.id, a.service, a.id, r); }).catch(() => (accReady[a.id] = "unknown"));
   }
 
   async function addAccount() {
@@ -310,7 +308,6 @@
     if (p === "about") api.appInfo().then((i) => { info = i; dataDir = i?.data_dir ?? null; }).catch(() => {});
     if (p === "usage") recheck();
     if (p === "usage") ui.loadLimits();
-    if (p === "usage") api.keysGet().then((k) => (keys = k)).catch(() => {});
     if (p === "memory") loadMemory();
     if (p === "links") loadLinks();
     if (p === "extensions") { loadExt(); loadShop(); }
@@ -536,7 +533,7 @@
             <div class="txt">
               <div class="name">{sv.name}{#if sv.id === (ui.prefs.service ?? "Claude Code")}<span class="cur">{t("(지금 쓰는 서비스)")}</span>{/if}<span class="pill {st[1]}">{#if st[1] === "ok"}<Icon name="check" size={12} />{/if}{t(st[0])}</span></div>
               {#if ready[sv.id] === "missing" || ready[sv.id] === "logged_out"}
-                <ServiceSetup service={sv.id} ready={ready[sv.id]} recheck={false} onready={(r) => (ready[sv.id] = r)} />
+                <ServiceSetup service={sv.id} ready={ready[sv.id]} recheck={false} onready={(r) => { ready[sv.id] = r; loadWho(sv.id, sv.id, null, r); }} />
               {:else}
                 <div class="sub">{ready[sv.id] === "ready" ? t("로그인돼 있어요.") : t("확인하는 중이에요.")}</div>
               {/if}
@@ -548,8 +545,30 @@
       </div>
 
       {#if accServices.length}
-        <div class="sec"><div class="st"><h3>{t("계정")}</h3><p>{t("회사 계정과 개인 계정처럼 로그인을 여러 개 두고 입력창에서 골라 써요. 위에서 로그인한 계정은 '기본 계정'이에요.")}</p></div></div>
+        <div class="sec"><div class="st"><h3>{t("계정")}</h3><p>{t("기본 계정은 이 컴퓨터에 로그인해 둔 계정이에요. 회사·개인 계정을 더 두고 입력창에서 골라 쓸 수 있어요.")}</p></div></div>
         <div class="card">
+          <!-- 이 컴퓨터에 로그인해 둔 기본 계정(이슈 324). 이름을 읽을 수 없는 서비스는 풀어 쓴 말로 -->
+          {#each baseServices as sv (sv.id)}
+            {@const rd = ready[sv.id] ?? "checking"}
+            {@const st = READY[rd]}
+            {@const w = rd === "logged_out" ? null : who[sv.id]}
+            <div class="r wrap">
+              <ServiceIcon kind={svcKey(sv.id)} size={24} />
+              <div class="txt">
+                <div class="name">
+                  {#if w?.name}<span class="who">{w.name}</span>{:else if rd === "ready"}{t("이 컴퓨터에 로그인한 계정")}{:else}{t("기본 계정")}{/if}<span class="cur">({sv.name})</span>
+                  {#if w?.name || rd === "ready"}<span class="pill plain" title={t("위 'AI 서비스'에서 로그인한 계정이에요. 여기서는 이름을 바꾸거나 지울 수 없어요.")}>{t("기본 계정")}</span>{/if}
+                  <span class="pill {st[1]}">{#if st[1] === "ok"}<Icon name="check" size={12} />{/if}{t(st[0])}</span>
+                </div>
+                <div class="sub">
+                  {#if rd === "logged_out"}{t("아직 로그인하지 않았어요. 위 'AI 서비스'에서 로그인해 주세요.")}
+                  {:else if rd === "unknown"}{t("로그인 상태를 확인하지 못했어요. 위에서 '다시 확인'을 눌러 주세요.")}
+                  {:else if rd === "ready" && w?.plan}{t("{plan} 요금제", { plan: planName(w.plan) })}
+                  {:else if rd === "ready" && w === null}{t("계정 이름은 이 서비스가 알려 주지 않아요.")}{/if}
+                </div>
+              </div>
+            </div>
+          {/each}
           {#each ui.accounts as a (a.id)}
             {@const st = READY[accReady[a.id] ?? "checking"]}
             <div class="r wrap">
@@ -566,11 +585,11 @@
                   <div class="name">{a.name}<span class="cur">({svcName(a.service)})</span><span class="pill {st[1]}">{#if st[1] === "ok"}<Icon name="check" size={12} />{/if}{t(st[0])}</span></div>
                 {/if}
                 {#if accReady[a.id] === "logged_out"}
-                  <ServiceSetup service={a.service} account={a.id} ready={accReady[a.id]} recheck={false} onready={(r) => (accReady[a.id] = r)} />
+                  <ServiceSetup service={a.service} account={a.id} ready={accReady[a.id]} recheck={false} onready={(r) => { accReady[a.id] = r; loadWho(a.id, a.service, a.id, r); }} />
                 {:else if accReady[a.id] === "missing"}
                   <div class="sub">{t("먼저 위에서 {service} 를 설치해 주세요.", { service: svcName(a.service) })}</div>
                 {:else if accReady[a.id] === "ready"}
-                  <div class="sub">{t("로그인돼 있어요.")}</div>
+                  <div class="sub">{#if who[a.id]?.name}<span class="who">{who[a.id]?.name}</span>{:else}{t("로그인돼 있어요.")}{/if}</div>
                 {/if}
               </div>
               {#if renaming !== a.id}
@@ -918,8 +937,9 @@
         {@const lim = ui.limits.find((l) => l.service === svcKey(sv.id))}
         <div class="sec">
           <div class="st">
-            <h3 class="withicon"><ServiceIcon kind={svcKey(sv.id)} size={22} />{sv.name}</h3>
+            <h3 class="withicon"><ServiceIcon kind={svcKey(sv.id)} size={22} />{sv.name}{#if ui.accountsOf(sv.id).length}<span class="cur">({t("기본 계정")})</span>{/if}</h3>
             <p>
+              {#if who[sv.id]?.name && ui.accountsOf(sv.id).length}<span class="who mail">{who[sv.id]?.name}</span>{/if}
               {#if !hasLimits(sv.id)}{t("이 서비스는 요금제 사용량을 알려 주지 않아요.")}
               {:else if lim}{t("{ago}에 받은 값이에요.", { ago: ago(lim.at, Math.round(now)) })}
               {:else if ready[sv.id] === "missing"}{t("설치되어 있지 않아요.")}
@@ -944,6 +964,7 @@
               <div class="st">
                 <h4>{label}</h4>
                 <p>
+                  {#if who[a.id]?.name}<span class="who mail">{who[a.id]?.name}</span>{/if}
                   {#if alim}{t("{ago}에 받은 값이에요.", { ago: ago(alim.at, Math.round(now)) })}
                   {:else if accReady[a.id] === "logged_out"}{t("로그인하면 사용량을 받을 수 있어요.")}
                   {:else}{t("아직 확인하지 않았어요. 이 계정으로 요청하거나 '지금 확인'을 누르면 보여요.")}{/if}
@@ -955,23 +976,6 @@
             </div>
             {@render meters(alim, accReady[a.id], label)}
           {/each}
-        {/if}
-        {@const key = keys.find((k) => k.service === sv.id)}
-        {#if key?.supported}
-          <div class="card pad keybox">
-            <div class="txt"><div class="name">{sv.id === "Gemini CLI" ? t("API 키") : t("회사 키(API 키)")}</div>
-              {#if sv.id === "Gemini CLI"}
-                <div class="sub">{key.tail ? t("끝이 {tail} 인 키를 넣어 뒀어요. Gemini CLI 에서 구글 로그인을 골라 두었으면 로그인이 먼저 쓰여요.", { tail: key.tail }) : t("Google AI Studio 에서 받은 키를 넣으면 구글 로그인 없이 써요. 무료 한도를 넘으면 그 키의 계정으로 요금이 나가요.")}</div>
-              {:else}
-              <div class="sub">{key.tail ? t("끝이 {tail} 인 키로 쓰는 중이에요. 요금은 요금제 대신 이 키의 계정으로 나가요.", { tail: key.tail }) : t("회사·팀에서 받은 키가 있으면 넣어요. 넣으면 요금은 로그인한 요금제 대신 그 키의 계정으로 나가요.")}</div>
-              {/if}
-            </div>
-            <form class="keyrow" onsubmit={(e) => { e.preventDefault(); if (keyText[sv.id]?.trim()) saveKey(sv.id, keyText[sv.id]); }}>
-              <input type="password" autocomplete="off" spellcheck="false" placeholder={sv.id === "Gemini CLI" ? t("AIza로 시작하는 키") : t("sk-ant-로 시작하는 키")} aria-label={sv.id === "Gemini CLI" ? t("{service} API 키", { service: sv.name }) : t("{service} 회사 키", { service: sv.name })} bind:value={keyText[sv.id]} />
-              <button class="btn" type="submit" disabled={!keyText[sv.id]?.trim()}>{key.tail ? t("바꾸기") : t("넣기")}</button>
-              {#if key.tail}<button class="btn ghost" type="button" onclick={() => saveKey(sv.id, null)}>{t("지우기")}</button>{/if}
-            </form>
-          </div>
         {/if}
       {/each}
 
@@ -1240,7 +1244,7 @@
   .sec { display: flex; align-items: flex-end; gap: 16px; margin-top: 18px; flex-wrap: wrap; }
   .sec:first-of-type { margin-top: 0; }
   .st { flex: 1 1 280px; min-width: 0; }
-  .st h3 { margin: 0; font-size: var(--fs-section); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .st h3 { margin: 0; font-size: var(--fs-section); font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .st h4 { margin: 0; font-size: var(--fs-body); font-weight: 600; }
   .st p { margin: 3px 0 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
   .steps { list-style: none; margin: 0; padding: 0; }
@@ -1321,7 +1325,6 @@
   .peek summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
   .peek pre { margin: 6px 0 0; padding: 8px 10px; max-height: 240px; overflow: auto; white-space: pre-wrap; border-radius: var(--r-sm); background: var(--surface-hover); font: var(--fs-tiny)/1.5 "SF Mono", Menlo, Consolas, monospace; color: var(--text-1); }
   .txt code { font: var(--fs-tiny)/1.4 "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
-  .keybox { margin-top: 8px; }
   .keyrow { display: flex; gap: 8px; flex-wrap: wrap; }
   .keyrow input { flex: 1 1 14em; min-width: 0; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(16em, 1fr)); gap: 10px; }
@@ -1379,4 +1382,7 @@
     .bar { width: 110px; }
   }
   .cur { font-weight: 400; color: var(--text-3); font-size: var(--fs-small); }
+  /* 메일은 길 수 있어 넘칠 때만 끊는다 */
+  .who { overflow-wrap: anywhere; }
+  .who.mail { display: block; }
 </style>

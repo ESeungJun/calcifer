@@ -31,7 +31,8 @@
 <div class="win">
   <Sidebar />
   <main class="main">
-    <Tabs />
+    <!-- 설정은 창 안 전체 페이지라 탭 줄을 숨긴다(이슈 322) -->
+    {#if ui.active !== SETTINGS}<Tabs />{/if}
     <div class="pane">
       {#if ui.active === SETTINGS}
         <Settings />

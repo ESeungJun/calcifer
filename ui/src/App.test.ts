@@ -251,18 +251,51 @@ test("왼쪽 목록 ⋯ 메뉴의 '결과 공유'가 대화 목록을 보는 중
   expect(await screen.findByRole("dialog", { name: "결과 공유" })).toBeTruthy();
 });
 
-test("설정을 열면 칠해진 탭도 '설정' 하나뿐이다(새 대화 탭이 함께 있어도)", async () => {
-  const row = { id: "a", folder: "/x/카페", folder_name: "카페", title: "새 대화", status: "idle" };
-  mockIPC((cmd) => (cmd === "list" ? [row] : undefined));
+test("설정은 탭이 아니라 창 안 전체 페이지로 열리고, 돌아가면 보던 탭으로 온다(이슈 322)", async () => {
+  const row = { id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" };
+  mockIPC((cmd, args) => (cmd === "list" ? [row] : cmd === "conversation" ? chat((args as { id: string }).id, "메뉴판", []) : undefined));
   render(App);
-  await screen.findByRole("button", { name: "새 대화 메뉴" });
-  await fireEvent.click(screen.getByTitle("새 대화 (⌘N)"));
+  await fireEvent.click(await screen.findByRole("button", { name: "메뉴판" }));
   await tick();
+  expect(screen.getByRole("tab", { selected: true }).getAttribute("title")).toBe("메뉴판");
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
   await tick();
-  const on = [...document.querySelectorAll(".tab.on")].map((t) => t.textContent?.trim());
-  expect(on).toEqual(["설정"]);
-  expect(screen.getByRole("tab", { selected: true }).textContent).toContain("설정");
+  // 탭 줄이 사라지고 '설정' 탭도 생기지 않는다. 열어 둔 대화 탭은 그대로 남는다
+  expect(screen.queryByRole("tablist")).toBeNull();
+  expect(ui.tabs).toEqual(["a"]);
+  expect(screen.getByRole("navigation", { name: "설정 메뉴" })).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "대화로 돌아가기" }));
+  await tick();
+  expect(screen.getByRole("tab", { selected: true }).getAttribute("title")).toBe("메뉴판");
+  expect(screen.getAllByRole("tab").length).toBe(1);
+});
+
+test("탭 줄에는 지금 폴더의 대화 탭만 보이고, 다른 폴더의 대화를 열면 그 폴더 탭으로 바뀐다(이슈 322)", async () => {
+  const rows = [
+    { id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" },
+    { id: "b", folder: "/x/카페", folder_name: "카페", title: "가격표", status: "idle" },
+    { id: "c", folder: "/x/집", folder_name: "집", title: "가계부", status: "idle" },
+  ];
+  mockIPC((cmd, args) => (cmd === "list" ? rows : cmd === "conversation" ? chat((args as { id: string }).id, "대화", []) : undefined));
+  render(App);
+  for (const name of ["메뉴판", "가격표", "가계부"]) {
+    await fireEvent.click(await screen.findByRole("button", { name }));
+    await tick();
+  }
+  const titles = () => screen.getAllByRole("tab").map((t) => t.getAttribute("title"));
+  expect(ui.tabs).toEqual(["a", "b", "c"]);
+  expect(titles()).toEqual(["가계부"]);
+  expect(screen.getByRole("tablist").textContent).toContain("집");
+  await fireEvent.click(screen.getByRole("button", { name: "메뉴판" }));
+  await tick();
+  expect(titles()).toEqual(["메뉴판", "가격표"]);
+  // 탭마다 앞 아이콘이 있다
+  expect(screen.getAllByRole("tab").every((t) => t.querySelector(".lead svg, .lead [role=img]"))).toBe(true);
+  // 닫으면 같은 폴더의 이웃 탭으로 간다(다른 폴더로 건너뛰지 않음)
+  await fireEvent.click(screen.getByRole("button", { name: "메뉴판 탭 닫기" }));
+  await tick();
+  expect(screen.getByRole("tab", { selected: true }).getAttribute("title")).toBe("가격표");
+  expect(ui.tabs).toEqual(["b", "c"]);
 });
 
 test("목록 줄에 진행·확인 대기·새 답·실패 아이콘이 상태마다 뜻과 함께 나온다(이슈 105)", async () => {

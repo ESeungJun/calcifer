@@ -1,5 +1,6 @@
 <script lang="ts">
-  // 위쪽 대화 탭(#99). 대화 영역과 같은 면 위에 알약 모양 탭을 놓고 아래 선 하나로 나눈다(2026-12-14 사용자: 폴더 탭 모양은 올드함).
+  // 위쪽 대화 탭(#99). 지금 폴더의 대화 탭만 보이고(맨 앞에 폴더 이름), 탭마다 앞 아이콘과 이웃 탭 사이 선이 있다(이슈 322). 설정은 탭이 아니다.
+  // 대화 영역과 같은 면 위에 알약 모양 탭을 놓고 아래 선 하나로 나눈다(2026-12-14 사용자: 폴더 탭 모양은 올드함).
   // 지금 탭만 Tab 키로 멈추고 ←/→ 로 옮겨 다닌다. 닫기는 마우스를 올리거나 지금 탭일 때만 보인다(⌘W 로도 닫힘).
   import { t } from "../i18n/index.svelte";
   import Icon from "./Icon.svelte";
@@ -11,9 +12,9 @@
   // 오른쪽 패널을 접어 두었을 때 다시 여는 단추(대화 탭에서만, 패널이 보이는 너비일 때)
   // 좁은 창에서도 열 수 있다(대화 위에 덮어서, 2회차 리뷰)
   const canOpenPanel = $derived(ui.active !== SETTINGS && ui.active !== START && !!ui.active && !ui.panelShown(width));
+  const folderName = $derived(ui.tabFolder ? (ui.rows.find((r) => r.folder === ui.tabFolder)?.folder_name ?? "") : "");
 
   function label(key: string): string {
-    if (key === SETTINGS) return t("설정");
     if (key === START) return t("새 대화");
     return ui.row(key)?.title ?? t("대화");
   }
@@ -35,8 +36,9 @@
     }
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    const i = ui.tabs.indexOf(k);
-    const next = ui.tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + ui.tabs.length) % ui.tabs.length];
+    const tabs = ui.shownTabs;
+    const i = tabs.indexOf(k);
+    const next = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
     ui.select(next);
     queueMicrotask(() => bar?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
   }
@@ -57,18 +59,17 @@
 <svelte:window bind:innerWidth={width} />
 
 <div class="tabs" role="tablist" aria-label={t("열린 대화")} bind:this={bar} onwheel={wheel}>
-  {#each ui.tabs as k (k)}
-    {@const st = k === SETTINGS || k === START ? "idle" : (ui.row(k)?.status ?? "idle")}
+  {#if folderName}
+    <span class="where" title={t("이 폴더에서 연 대화만 보여요. 다른 폴더의 탭은 왼쪽 목록에서 그 폴더의 대화를 누르면 보여요.")}><Icon name="folder" size={14} /><span class="wn">{folderName}</span></span>
+  {/if}
+  {#each ui.shownTabs as k (k)}
+    {@const st = k === START ? "idle" : (ui.row(k)?.status ?? "idle")}
     {@const on = ui.active === k}
     <div class="tab" class:on role="tab" tabindex={on ? 0 : -1} aria-selected={on} title={label(k)}
       onclick={() => ui.select(k)}
       onauxclick={(e) => aux(e, k)}
       onkeydown={(e) => key(e, k)}>
-      {#if k === SETTINGS}
-        <span class="lead"><Icon name="gear" size={14} /></span>
-      {:else if st !== "idle"}
-        <span class="lead"><StatusIcon status={st} /></span>
-      {/if}
+      <span class="lead">{#if st !== "idle"}<StatusIcon status={st} />{:else}<Icon name={k === START ? "edit" : "chat"} size={14} />{/if}</span>
       <span class="t">{label(k)}</span>
       <button class="x" type="button" tabindex="-1" aria-label={t("{name} 탭 닫기", { name: label(k) })} title={t("닫기 (⌘W)")} onclick={(e) => closeKey(e, k)}>
         <Icon name="close" size={12} />
@@ -97,6 +98,14 @@
     font-size: var(--fs-small); white-space: nowrap; cursor: pointer;
     transition: background-color .12s ease, color .12s ease;
   }
+  /* 이웃 탭 사이 선. 지금 탭·마우스를 올린 탭의 양옆은 알약 바탕이 경계라 숨긴다 */
+  .tab + .tab::before { content: ""; position: absolute; left: -3px; top: 8px; bottom: 8px; width: 1px; background: var(--border-strong); }
+  .tab.on::before, .tab.on + .tab::before, .tab:hover::before, .tab:hover + .tab::before { opacity: 0; }
+  .where {
+    display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 180px; height: 30px; padding: 0 10px 0 4px; margin-right: 4px;
+    color: var(--text-2); font-size: var(--fs-small); font-weight: 600; border-right: 1px solid var(--border-strong);
+  }
+  .wn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tab:hover { background: var(--surface-hover); color: var(--text-1); }
   .tab.on { background: var(--surface-selected); color: var(--text-1); font-weight: 500; }
   .tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

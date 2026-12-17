@@ -292,4 +292,6 @@ export default {
   "AI 가 허락한 앱을 조작하는 중이에요. 그동안 마우스·키보드를 쓰시면 엉뚱한 곳이 눌릴 수 있어요.": "AI is controlling an allowed app. Using the mouse or keyboard meanwhile may click the wrong place.",
   "AI 가 허락한 앱의 창을 살펴보는 중이에요.": "AI is looking at the window of an allowed app.",
   "지금은 보낼 수 없어요. 잠시 뒤 다시 눌러 주세요.": "Can't send right now. Please try again in a moment.",
+  "이 폴더에서 연 대화만 보여요. 다른 폴더의 탭은 왼쪽 목록에서 그 폴더의 대화를 누르면 보여요.":
+    "Only chats opened in this folder are shown. To see another folder's tabs, click one of its chats in the list on the left.",
 } satisfies Dict;

@@ -158,10 +158,16 @@ class Ui {
     // 설정을 못 읽었으면 저장된 언어를 덮어쓰지 않게 건너뛴다(코드 리뷰)
     if (!isLang(this.prefs.lang) && this.loaded && prefsRead) this.setPref("lang", this.rows.length ? "ko" : systemLang());
     const ids = new Set(this.rows.map((r) => r.id));
-    this.tabs = (this.prefs.tabs ?? []).filter((t) => ids.has(t) || t === SETTINGS);
+    // 설정은 탭이 아니다(이슈 322). 예전 판이 탭으로 저장해 둔 것은 걸러 내고, 맨 앞이었으면 설정 페이지를 연다
+    const saved = this.prefs.tabs ?? [];
+    this.tabs = saved.filter((t) => ids.has(t));
     if (this.tabs.length) this.select(this.tabs[0]);
     else if (this.rows.length) this.open(this.rows[0].id);
     else this.openStart();
+    if (saved.includes(SETTINGS)) {
+      this.saveTabs();
+      if (saved[0] === SETTINGS) this.openSettings();
+    }
     // calcifer:// 링크로 켜졌으면 그 대화를 연다(이슈 160)
     const linked = await api.linkPending().catch(() => null);
     if (linked && ids.has(linked)) this.open(linked);
@@ -288,6 +294,9 @@ class Ui {
     try {
       this.rows = (await api.list()) ?? [];
       for (const r of this.rows) if (r.live && this.started[r.id] && !this.started[r.id].ran) this.started[r.id].ran = true;
+      // 막 만든 대화는 목록에 늦게 들어온다. 들어오면 탭 줄의 폴더를 그 대화의 폴더로 맞춘다(이슈 322)
+      const now = this.active ? this.row(this.active) : undefined;
+      if (now) this.tabFolder = now.folder;
       return true;
     } catch {
       // 목록을 못 읽으면 지난 목록을 그대로 둔다
@@ -318,14 +327,28 @@ class Ui {
   }
 
   saveTabs() {
-    const keep = this.tabs.filter((t) => t !== START);
+    const keep = this.tabs.filter((t) => t !== START && t !== SETTINGS);
     this.setPref("tabs", keep);
+  }
+
+  /** 탭 줄이 보여 주는 폴더(이슈 322): 마지막으로 본 대화(또는 새 대화를 시작한 곳)의 폴더 */
+  tabFolder = $state<string | null>(null);
+  /** 설정을 열기 전에 보던 탭(돌아갈 곳) */
+  private settingsBack: string | null = null;
+
+  /** 탭 줄에 보일 탭: 지금 폴더의 대화와 새 대화 탭. 다른 폴더의 탭은 닫히지 않고 그 폴더로 가면 다시 보인다 */
+  get shownTabs(): string[] {
+    return this.tabs.filter((t) => t === START || t === this.active || this.row(t)?.folder === this.tabFolder);
   }
 
   select(key: string) {
     this.active = key;
     const isChat = key !== SETTINGS && key !== START;
-    if (isChat) this.lastChat = key;
+    if (isChat) {
+      this.lastChat = key;
+      const row = this.row(key);
+      if (row) this.tabFolder = row.folder;
+    }
     api.setOpen(isChat ? key : null).catch(() => {});
   }
 
@@ -359,20 +382,20 @@ class Ui {
 
   openStart(folder: string | null = null) {
     this.startFolder = folder;
+    if (folder) this.tabFolder = folder;
     if (!this.tabs.includes(START)) this.tabs = [...this.tabs, START];
     this.select(START);
   }
 
   openSettings(page?: string) {
     if (page) this.settingsPage = page;
-    if (!this.tabs.includes(SETTINGS)) {
-      this.tabs = [...this.tabs, SETTINGS];
-      this.saveTabs();
-    }
+    // 탭을 만들지 않고 창 안 전체 페이지로 연다(이슈 322). 보던 탭은 그대로 두고 돌아갈 곳으로 기억한다
+    if (this.active !== SETTINGS) this.settingsBack = this.active;
     this.select(SETTINGS);
   }
 
   close(key: string) {
+    if (key === SETTINGS) return this.leaveSettings(); // ⌘W: 설정 페이지를 닫는다
     const i = this.tabs.indexOf(key);
     if (i < 0) return;
     // 기록을 남기지 않는 대화는 탭을 닫으면 지운다(이슈 136). 지우지 못하면(일하는 중) 탭을 남긴다
@@ -387,10 +410,14 @@ class Ui {
   private dropTab(key: string) {
     const i = this.tabs.indexOf(key);
     if (i < 0) return;
+    // 닫은 뒤에는 탭 줄에 보이던 이웃 탭으로 간다(다른 폴더의 탭으로 건너뛰지 않는다)
+    const shown = this.shownTabs;
+    const at = shown.indexOf(key);
+    const rest = shown.filter((t) => t !== key);
     this.tabs = this.tabs.filter((t) => t !== key);
     this.saveTabs();
     if (this.active === key) {
-      const next = this.tabs[Math.min(i, this.tabs.length - 1)];
+      const next = rest[Math.min(Math.max(at, 0), rest.length - 1)];
       if (next) this.select(next);
       else {
         this.active = null;
@@ -439,10 +466,12 @@ class Ui {
 
   /** 설정을 닫고 보던 대화(없으면 시작 화면)로 돌아간다 */
   leaveSettings() {
-    const back = this.lastChat && this.tabs.includes(this.lastChat) ? this.lastChat : null;
-    this.close(SETTINGS);
+    if (this.active !== SETTINGS) return;
+    const open = (k: string | null) => (k && this.tabs.includes(k) ? k : null);
+    const back = open(this.settingsBack) ?? open(this.lastChat) ?? this.shownTabs.find((t) => t !== SETTINGS) ?? null;
+    this.settingsBack = null;
     if (back) this.select(back);
-    else if (!this.active) this.openStart();
+    else this.openStart();
   }
 
   /** 새 버전 받기: 앱 안 업데이트를 쓸 수 있으면 받아 설치하고 다시 켠다(이슈 251), 아니면 릴리스 페이지를 연다 */

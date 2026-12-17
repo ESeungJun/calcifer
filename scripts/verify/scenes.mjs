@@ -937,6 +937,13 @@ export const scenes = [
         for (const el of document.querySelectorAll("*")) if (el.scrollHeight > el.clientHeight + 4) el.scrollTop = el.scrollHeight;
       }),
   },
+  // 탭 줄(이슈 322): 폴더 셋에 대화 넷을 탭으로 열어 둔 모습. 지금 폴더(메뉴 폴더)의 탭만 보인다
+  {
+    name: "탭-폴더별",
+    prefs: { theme: "light", tabs: [ids[0], "tab-extra", ids[1], ids[2]] },
+    list: [base.list[0], { ...base.list[0], id: "tab-extra", title: "메뉴판 사진 고르기", status: "unread" }, ...base.list.slice(1)],
+    conversations: { ...base.conversations, "tab-extra": { ...base.conversations[ids[0]], id: "tab-extra", title: "메뉴판 사진 고르기" } },
+  },
   // 아래 여백(이슈 303): 오른쪽 패널을 맨 아래까지 내렸을 때 마지막 칸이 창 끝에 붙지 않는다
   {
     name: "여백-패널-아래",

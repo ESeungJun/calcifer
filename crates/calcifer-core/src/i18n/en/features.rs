@@ -540,6 +540,22 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "The app control helper runs only inside the Calcifer app.",
     ),
     (
+        "앱 조작 도우미는 Calcifer 가 띄울 때만 돌아요.",
+        "The app control helper runs only when Calcifer starts it.",
+    ),
+    (
+        "앱 조작 도우미가 아닌 프로그램이 응답해서 연결하지 않았어요.",
+        "Another program answered instead of the app control helper, so it wasn't connected.",
+    ),
+    (
+        "앱 조작 도우미가 연결을 받지 않았어요. 잠시 뒤 다시 해 주세요.",
+        "The app control helper didn't accept the connection. Please try again in a moment.",
+    ),
+    (
+        "사용자 임시 폴더를 찾지 못했어요.",
+        "Couldn't find the user's temporary folder.",
+    ),
+    (
         "'{app}' 은 사용자가 계획을 확인한 뒤에만 볼 수 있어요. 이 앱에서 할 일을 계획에 적어 확인을 받아 주세요.",
         "'{app}' can be viewed only after the user confirms the plan. Put what you will do in this app into the plan and get it confirmed.",
     ),

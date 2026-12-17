@@ -1091,7 +1091,6 @@ pub fn allowed_of(arg: &str, saved: &[App]) -> Vec<App> {
         .collect()
 }
 
-/// `--desktop-mcp <허락 목록 JSON>` 으로 띄웠을 때: 표준 입출력으로 조작 연결을 돌린다. `saved` 는 이 컴퓨터 설정의 허락 목록
 /// 이 컴퓨터 설정(`ui.json`)의 허락한 앱. 설정 언어도 맞춘다. 허락 목록은 실행 인자만 믿지 않고 이것과 겹친 것만 쓴다(#102)
 pub fn load_saved() -> Vec<App> {
     let Some(base) = crate::paths::default_base() else {
@@ -1109,6 +1108,7 @@ pub fn load_saved() -> Vec<App> {
     saved(prefs.data.get("desktop_apps"))
 }
 
+/// `--desktop-mcp <허락 목록 JSON>` 으로 띄웠을 때: 표준 입출력으로 조작 연결을 돌린다. `saved` 는 이 컴퓨터 설정의 허락 목록
 pub fn serve_stdio(arg: &str, saved: &[App]) {
     let allowed = allowed_of(arg, saved);
     #[cfg(target_os = "macos")]

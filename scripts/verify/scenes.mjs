@@ -866,13 +866,16 @@ export const scenes = [
   })),
 
   // 계정 여러 개(이슈 252): 설정 › 일반 계정 목록, 입력창 계정 칸, 설정 › 사용량 계정별
-  ...[["설정-일반-계정", "general"], ["설정-사용량-계정", "usage"]].map(([name, page]) => ({
+  // '-긴메일' 은 기본 계정 메일이 길고 Codex 기본 계정이 로그인 전인 경우(이슈 324)
+  ...[["설정-일반-계정", "general"], ["설정-사용량-계정", "usage"], ["설정-일반-계정-긴메일", "general", true], ["설정-사용량-계정-긴메일", "usage", true]].map(([name, page, long]) => ({
     name,
     prefs: { theme: "light", tabs: ["settings"] },
     mocks: {
       accounts_get: ACCOUNTS,
-      readiness: { $by: "account", map: { [ACCOUNTS[1].id]: "logged_out" }, else: "ready" },
-      whoami: { $by: "service", map: { "Claude Code": { $by: "account", map: { [ACCOUNTS[0].id]: { name: "work@example.com", plan: "team" } }, else: { name: "cafe@example.com", plan: "max" } } }, else: null },
+      readiness: long
+        ? { $by: "service", map: { Codex: "logged_out" }, else: "ready" }
+        : { $by: "account", map: { [ACCOUNTS[1].id]: "logged_out" }, else: "ready" },
+      whoami: { $by: "service", map: { "Claude Code": { $by: "account", map: { [ACCOUNTS[0].id]: { name: "work@example.com", plan: "team" } }, else: { name: long ? "very.long.name.for.testing@subdomain.example.com" : "cafe@example.com", plan: "max" } } }, else: null },
       usage_get: { today: 0, week: 0, week_cost: 0, limits: ACCOUNT_LIMITS() },
     },
     act: async (page2) => {

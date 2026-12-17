@@ -599,9 +599,15 @@ pub fn parse_who(json: &str) -> Option<Who> {
     let text = |k: &str| {
         v.get(k)
             .and_then(|x| x.as_str())
-            .map(str::trim)
+            // 화면에 그대로 보이는 값이라 제어 문자는 빼고 길이를 막는다
+            .map(|t| {
+                t.trim()
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(80)
+                    .collect::<String>()
+            })
             .filter(|t| !t.is_empty())
-            .map(|t| t.chars().take(80).collect::<String>())
     };
     Some(Who {
         name: text("email"),
@@ -1931,6 +1937,14 @@ mod tests {
         assert_eq!(super::parse_who("Not logged in"), None);
         let bare = super::parse_who(r#"{"loggedIn":true,"email":" "}"#).unwrap();
         assert_eq!((bare.name, bare.plan), (None, None));
+        // 제어 문자는 빼고 80자에서 자른다
+        let long = format!(
+            r#"{{"loggedIn":true,"email":"a\u0007{}"}}"#,
+            "b".repeat(200)
+        );
+        let name = super::parse_who(&long).unwrap().name.unwrap();
+        assert_eq!(name.chars().count(), 80);
+        assert!(name.starts_with("ab"));
     }
 
     #[test]

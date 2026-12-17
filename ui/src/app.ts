@@ -342,7 +342,6 @@ export type Pack = {
   link_names: string[];
 };
 export type PackApplied = { guide: boolean; skills: string[]; skipped: string[]; links: string[] };
-/** 회사 키(이슈 158) */
 /** 로그인한 계정(메일·요금제). 읽을 수 있는 서비스만(이슈 324) */
 export type Who = { name: string | null; plan: string | null };
 
@@ -470,7 +469,6 @@ export const api = {
   packMake: (input: { id: string | null; guide: boolean; skills: string[]; links: string[] }) => invoke<string | null>("pack_make", { input }),
   packOpen: () => invoke<Pack | null>("pack_open"),
   packApply: (input: { id: string | null; guide: boolean; skills: string[]; links: boolean }) => invoke<PackApplied>("pack_apply", { input }),
-  /** 회사 키(이슈 158). 키 값은 돌려받지 않고 끝 4글자만 */
   /** 예전 키 넣기를 치우며 넣어 둔 키를 지웠는지(한 번만 true, 이슈 324) */
   keysRetired: () => invoke<boolean>("keys_retired"),
   /** 정해진 시간마다 돌리기(이슈 159) */

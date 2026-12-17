@@ -7,21 +7,26 @@ use std::path::Path;
 
 pub const FILE: &str = "keys.json";
 
-/// 저장된 키 파일을 지운다. 키가 하나라도 들어 있었으면 true(화면이 한 번 알린다).
-/// 지우지 못했으면 다음에 켤 때 다시 해 본다. 어느 쪽이든 이 파일은 더 읽지 않는다.
+/// 저장된 키 파일을 지운다. 키가 들어 있던 파일을 실제로 지웠으면 true(화면이 한 번 알린다).
+/// 읽지 못한 파일도 지우고(키가 있었다고 본다), 못 지웠으면 알리지 않고 다음에 켤 때 다시 해 본다.
+/// 어느 쪽이든 이 파일은 더 읽지 않는다.
 pub fn retire(base: &Path) -> bool {
+    // 예전 저장이 중간에 끊겨 남았을 수 있는 임시 파일도 같이 치운다
+    let _ = std::fs::remove_file(base.join("keys.tmp"));
     let path = base.join(FILE);
-    let Ok(text) = std::fs::read_to_string(&path) else {
+    if !path.exists() {
         return false;
+    }
+    let had = match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&text)
+            .map(|m| {
+                m.values()
+                    .any(|v| v.as_str().is_some_and(|k| !k.is_empty()))
+            })
+            .unwrap_or(true),
+        Err(_) => true,
     };
-    let had = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&text)
-        .map(|m| {
-            m.values()
-                .any(|v| v.as_str().is_some_and(|k| !k.is_empty()))
-        })
-        .unwrap_or(true);
-    let _ = std::fs::remove_file(&path);
-    had
+    std::fs::remove_file(&path).is_ok() && had
 }
 
 #[cfg(test)]
@@ -40,6 +45,14 @@ mod tests {
         assert!(!retire(&dir), "두 번째에는 조용함");
         std::fs::write(dir.join(FILE), "{}").unwrap();
         assert!(!retire(&dir), "빈 파일은 지우기만 함");
+        assert!(!dir.join(FILE).exists());
+        // 깨진 파일·글자로 읽을 수 없는 파일도 지우고 알린다. 남은 임시 파일도 치운다
+        std::fs::write(dir.join(FILE), "{깨짐").unwrap();
+        std::fs::write(dir.join("keys.tmp"), "sk-ant-x").unwrap();
+        assert!(retire(&dir));
+        assert!(!dir.join("keys.tmp").exists());
+        std::fs::write(dir.join(FILE), [0xff, 0xfe]).unwrap();
+        assert!(retire(&dir));
         assert!(!dir.join(FILE).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }

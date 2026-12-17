@@ -530,10 +530,10 @@ pub fn gemini_install_note() -> &'static str {
     )
 }
 
-/// Gemini CLI 는 구글 로그인이 대화형 화면에서만 된다(#253). 키 넣기나 터미널 로그인을 안내한다
+/// Gemini CLI 는 구글 로그인이 대화형 화면에서만 된다(#253). 터미널 로그인을 안내한다(키 넣기는 없앴다, #324)
 pub fn gemini_login_note() -> &'static str {
     crate::tr!(
-        "Gemini CLI 는 앱 안에서 로그인하지 못해요. 설정 › 사용량에서 Gemini API 키를 넣거나, 터미널에서 'gemini' 를 한 번 실행해 구글 계정으로 로그인한 뒤 '다시 확인'을 눌러 주세요."
+        "Gemini CLI 는 앱 안에서 로그인하지 못해요. 터미널에서 'gemini' 를 한 번 실행해 구글 계정으로 로그인한 뒤 '다시 확인'을 눌러 주세요."
     )
 }
 

@@ -229,12 +229,12 @@
   /** 로그인한 사람(메일·요금제). 키는 기본 계정이면 서비스 id, 더한 계정이면 계정 id(이슈 324) */
   let who = $state<Record<string, Who | null>>({});
   function loadWho(key: string, service: ServiceId, account: string | null, r: Readiness) {
-    if (r !== "ready") { who[key] = null; return; }
+    if (r !== "ready") { delete who[key]; return; }
     api.whoami(service, account).then((w) => (who[key] = w ?? null)).catch(() => (who[key] = null));
   }
   const planName = (p: string) => p.charAt(0).toUpperCase() + p.slice(1);
-  /** 기본 계정을 보일 서비스: 계정을 여러 개 둘 수 있고 설치된 것 */
-  const baseServices = $derived(accServices.filter((sv) => ready[sv.id] === "ready" || ready[sv.id] === "logged_out"));
+  /** 기본 계정을 보일 서비스: 계정을 여러 개 둘 수 있고 설치된 것. 확인하는 동안에도 줄을 둬서 목록이 튀지 않게 */
+  const baseServices = $derived(accServices.filter((sv) => ready[sv.id] !== "missing"));
 
   function checkAccount(a: Account) {
     accReady[a.id] = "checking";
@@ -545,20 +545,26 @@
       </div>
 
       {#if accServices.length}
-        <div class="sec"><div class="st"><h3>{t("계정")}</h3><p>{t("지금 쓰는 로그인이에요. 회사 계정과 개인 계정처럼 여러 개 두고 입력창에서 골라 써요.")}</p></div></div>
+        <div class="sec"><div class="st"><h3>{t("계정")}</h3><p>{t("기본 계정은 이 컴퓨터에 로그인해 둔 계정이에요. 회사·개인 계정을 더 두고 입력창에서 골라 쓸 수 있어요.")}</p></div></div>
         <div class="card">
           <!-- 이 컴퓨터에 로그인해 둔 기본 계정(이슈 324). 이름을 읽을 수 없는 서비스는 풀어 쓴 말로 -->
           {#each baseServices as sv (sv.id)}
-            {@const st = READY[ready[sv.id] ?? "checking"]}
-            {@const w = who[sv.id]}
+            {@const rd = ready[sv.id] ?? "checking"}
+            {@const st = READY[rd]}
+            {@const w = rd === "logged_out" ? null : who[sv.id]}
             <div class="r wrap">
               <ServiceIcon kind={svcKey(sv.id)} size={24} />
               <div class="txt">
-                <div class="name"><span class="who">{w?.name ?? t("이 컴퓨터에 로그인한 계정")}</span><span class="cur">({sv.name})</span><span class="tag">{t("기본 계정")}</span><span class="pill {st[1]}">{#if st[1] === "ok"}<Icon name="check" size={12} />{/if}{t(st[0])}</span></div>
+                <div class="name">
+                  {#if w?.name}<span class="who">{w.name}</span>{:else if rd === "ready"}{t("이 컴퓨터에 로그인한 계정")}{:else}{t("기본 계정")}{/if}<span class="cur">({sv.name})</span>
+                  {#if w?.name || rd === "ready"}<span class="pill plain" title={t("위 'AI 서비스'에서 로그인한 계정이에요. 여기서는 이름을 바꾸거나 지울 수 없어요.")}>{t("기본 계정")}</span>{/if}
+                  <span class="pill {st[1]}">{#if st[1] === "ok"}<Icon name="check" size={12} />{/if}{t(st[0])}</span>
+                </div>
                 <div class="sub">
-                  {#if ready[sv.id] === "logged_out"}{t("위 'AI 서비스'에서 로그인하면 이 계정으로 써요.")}
-                  {:else if w?.plan}{t("{plan} 요금제로 써요.", { plan: planName(w.plan) })}
-                  {:else}{t("로그인돼 있어요.")}{/if}
+                  {#if rd === "logged_out"}{t("아직 로그인하지 않았어요. 위 'AI 서비스'에서 로그인해 주세요.")}
+                  {:else if rd === "unknown"}{t("로그인 상태를 확인하지 못했어요. 위에서 '다시 확인'을 눌러 주세요.")}
+                  {:else if rd === "ready" && w?.plan}{t("{plan} 요금제", { plan: planName(w.plan) })}
+                  {:else if rd === "ready" && w === null}{t("계정 이름은 이 서비스가 알려 주지 않아요.")}{/if}
                 </div>
               </div>
             </div>
@@ -931,8 +937,9 @@
         {@const lim = ui.limits.find((l) => l.service === svcKey(sv.id))}
         <div class="sec">
           <div class="st">
-            <h3 class="withicon"><ServiceIcon kind={svcKey(sv.id)} size={22} />{sv.name}{#if who[sv.id]?.name && ui.accountsOf(sv.id).length}<span class="cur who">({t("기본 계정")} {who[sv.id]?.name})</span>{/if}</h3>
+            <h3 class="withicon"><ServiceIcon kind={svcKey(sv.id)} size={22} />{sv.name}{#if ui.accountsOf(sv.id).length}<span class="cur">({t("기본 계정")})</span>{/if}</h3>
             <p>
+              {#if who[sv.id]?.name && ui.accountsOf(sv.id).length}<span class="who mail">{who[sv.id]?.name}</span>{/if}
               {#if !hasLimits(sv.id)}{t("이 서비스는 요금제 사용량을 알려 주지 않아요.")}
               {:else if lim}{t("{ago}에 받은 값이에요.", { ago: ago(lim.at, Math.round(now)) })}
               {:else if ready[sv.id] === "missing"}{t("설치되어 있지 않아요.")}
@@ -957,6 +964,7 @@
               <div class="st">
                 <h4>{label}</h4>
                 <p>
+                  {#if who[a.id]?.name}<span class="who mail">{who[a.id]?.name}</span>{/if}
                   {#if alim}{t("{ago}에 받은 값이에요.", { ago: ago(alim.at, Math.round(now)) })}
                   {:else if accReady[a.id] === "logged_out"}{t("로그인하면 사용량을 받을 수 있어요.")}
                   {:else}{t("아직 확인하지 않았어요. 이 계정으로 요청하거나 '지금 확인'을 누르면 보여요.")}{/if}
@@ -1236,7 +1244,7 @@
   .sec { display: flex; align-items: flex-end; gap: 16px; margin-top: 18px; flex-wrap: wrap; }
   .sec:first-of-type { margin-top: 0; }
   .st { flex: 1 1 280px; min-width: 0; }
-  .st h3 { margin: 0; font-size: var(--fs-section); font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .st h3 { margin: 0; font-size: var(--fs-section); font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .st h4 { margin: 0; font-size: var(--fs-body); font-weight: 600; }
   .st p { margin: 3px 0 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
   .steps { list-style: none; margin: 0; padding: 0; }
@@ -1376,5 +1384,5 @@
   .cur { font-weight: 400; color: var(--text-3); font-size: var(--fs-small); }
   /* 메일은 길 수 있어 넘칠 때만 끊는다 */
   .who { overflow-wrap: anywhere; }
-  .tag { margin-left: 8px; padding: 1px 8px; border: 1px solid var(--border-strong); border-radius: var(--r-xl); font-size: var(--fs-tiny); font-weight: 600; color: var(--text-2); white-space: nowrap; }
+  .who.mail { display: block; }
 </style>

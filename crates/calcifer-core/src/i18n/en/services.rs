@@ -1,4 +1,4 @@
-//! 설치·연결·확장(install·skillshop·extensions·connections·mcp*·apikeys·browse·policy·imports)
+//! 설치·연결·확장(install·skillshop·extensions·connections·mcp*·browse·policy·imports)
 pub const ENTRIES: &[(&str, &str)] = &[
     (
         "받은 파일이 공식 파일과 달라서 안전을 위해 설치하지 않았어요. 잠시 뒤 다시 눌러 주세요.",
@@ -435,8 +435,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Install Gemini CLI in the Terminal. Install Node.js 20 or later, run 'npm install -g @google/gemini-cli', then click 'Check again'.",
     ),
     (
-        "Gemini CLI 는 앱 안에서 로그인하지 못해요. 설정 › 사용량에서 Gemini API 키를 넣거나, 터미널에서 'gemini' 를 한 번 실행해 구글 계정으로 로그인한 뒤 '다시 확인'을 눌러 주세요.",
-        "Gemini CLI can't sign in inside the app. Add a Gemini API key in Settings › Usage, or run 'gemini' once in the Terminal and sign in with your Google account, then click 'Check again'.",
+        "Gemini CLI 는 앱 안에서 로그인하지 못해요. 터미널에서 'gemini' 를 한 번 실행해 구글 계정으로 로그인한 뒤 '다시 확인'을 눌러 주세요.",
+        "Gemini CLI can't sign in inside the app. Run 'gemini' once in the Terminal and sign in with your Google account, then click 'Check again'.",
     ),
     (
         "Gemini CLI 에는 아직 도구를 연결하지 않아요.",

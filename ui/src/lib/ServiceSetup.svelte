@@ -137,7 +137,8 @@
       <p>{t("Gemini CLI 는 터미널에서 설치해요. Node.js 20 이상을 깐 뒤 아래 명령을 실행하고 '다시 확인'을 눌러 주세요.")}</p>
       <code class="cmd">npm install -g @google/gemini-cli</code>
     {:else if gemini && ready === "logged_out"}
-      <p>{t("터미널에서 'gemini' 를 한 번 실행해 구글 계정으로 로그인해 주세요. 끝나면 '다시 확인'을 눌러 주세요.")}</p>
+      <p>{t("터미널을 열어 아래 명령을 실행하면 로그인 방식을 물어요. 'Login with Google'을 고르면 브라우저에서 구글 로그인 창이 열려요. 끝나면 '다시 확인'을 눌러 주세요.")}</p>
+      <code class="cmd">gemini</code>
     {:else if ready === "missing"}
       <p>{t("'설치하기'를 누르면 Calcifer 가 공식 배포처에서 받아 설치해요(1~2분).")}</p>
     {:else if ready === "logged_out"}

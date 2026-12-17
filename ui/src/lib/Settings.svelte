@@ -1061,15 +1061,15 @@
                 {:else}<span class="pill plain">{t("확인 전")}</span>{/if}
               </div>
               <code class="mono">{l.summary}</code>
-              {#if l.missing.length && guideOf(l.name)}
+              {#if l.missing.length && guideOf(l.name, l.summary)}
                 <div class="kgbox">
                   <div class="kgt">{t("토큰 받는 방법")}</div>
-                  {@render keyGuide(guideOf(l.name)!)}
+                  {@render keyGuide(guideOf(l.name, l.summary)!)}
                 </div>
               {/if}
               {#each l.missing as m}
                 {@const k = `${l.name}/${m.place}/${m.key}`}
-                {@const g = guideOf(l.name)}
+                {@const g = guideOf(l.name, l.summary)}
                 <form class="fill" onsubmit={(e) => { e.preventDefault(); fill(l, m.place, m.key); }}>
                   <Icon name="key" />
                   <input type={m.path ? "text" : "password"} bind:value={fills[k]} placeholder={m.label} aria-label={m.label} autocomplete="off" />

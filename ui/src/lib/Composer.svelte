@@ -18,7 +18,7 @@
     queued?: number;
     /** space: 따로 된 작업 공간의 대화(이슈 144). 그 안에서는 다시 나누지 않는다 */
     id: string; busy: boolean; draft?: string; attaching?: string[]; space?: boolean;
-    onsend: (text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean }) => Promise<boolean>;
+    onsend: (text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean }) => Promise<unknown>;
     onstop: () => void;
   } = $props();
 
@@ -348,7 +348,7 @@
   {:else if mention && loaded && !matches.length}
     <div class="mention empty" role="status">{mention.slash ? t("켜 둔 스킬이 없어요. 설정 › 스킬·에이전트의 '스킬 모음'에서 더할 수 있어요.") : t("맞는 파일이 없어요.")}</div>
   {/if}
-  <textarea bind:this={box} bind:value={text} oninput={changed} onkeydown={key} onclick={findMention} onblur={() => (mention = null)} rows="2"
+  <textarea data-esc-stop bind:this={box} bind:value={text} oninput={changed} onkeydown={key} onclick={findMention} onblur={() => (mention = null)} rows="2"
     placeholder={busy
       ? t("다음에 할 일을 적어 두세요. 지금 일이 끝나면 이어서 보내요.\nEnter 로 맡기고, 줄을 바꾸려면 Shift+Enter 를 눌러요.")
       : t("하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.\nEnter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요.")}

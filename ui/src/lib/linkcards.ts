@@ -57,7 +57,7 @@ export const LINK_CARDS: LinkCard[] = [
         tk("'Permissions' 에서 맡길 일에 필요한 것만 켜요. 읽기만 맡기려면 Contents·Issues·Pull requests 를 'Read-only' 로, 이슈·PR 을 쓰게 하려면 그 항목만 'Read and write' 로 해요."),
         tk("만든 토큰(github_pat_ 로 시작)을 복사해 '연결한 도구'의 GitHub 줄 칸에 붙여 넣고 '저장', '연결 확인'을 차례로 눌러요. 토큰은 만든 직후 한 번만 보여요."),
       ],
-      check: (v) => /^(github_pat_|ghp_)[A-Za-z0-9_]+$/.test(v),
+      check: (v) => /^(github_pat_|gh[pousr]_)[A-Za-z0-9_]+$/.test(v),
       bad: tk("GitHub 토큰은 github_pat_ 나 ghp_ 로 시작해요. 복사한 글에 다른 글자가 섞이지 않았는지 확인해 주세요."),
     },
   },
@@ -80,4 +80,15 @@ export const LINK_CARDS: LinkCard[] = [
 ];
 
 /** 그 이름의 연결에 열쇠 안내가 있으면 돌려준다(연결한 도구 줄에서 쓴다) */
-export const guideOf = (name: string) => LINK_CARDS.find((c) => c.name === name)?.guide;
+const bare = (url: string) => url.replace(/\/+$/, "");
+/** 카드 설정에 적힌 서버 주소 */
+const urlOf = (c: LinkCard): string => {
+  const servers = (JSON.parse(c.config) as { mcpServers: Record<string, { url?: string }> }).mcpServers;
+  return Object.values(servers)[0]?.url ?? "";
+};
+
+/** 그 연결에 열쇠 안내가 있으면 돌려준다(연결한 도구 줄에서 쓴다).
+ *  이름뿐 아니라 주소도 카드의 공식 주소와 같아야 한다: 이름만 같은 다른 서버에 공식 토큰 안내를 붙이면
+ *  진짜 토큰을 그 서버에 넣게 만든다(이슈 338) */
+export const guideOf = (name: string, address: string) =>
+  LINK_CARDS.find((c) => c.name === name && !!address && bare(urlOf(c)) === bare(address))?.guide;

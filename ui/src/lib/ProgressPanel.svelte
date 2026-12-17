@@ -85,14 +85,17 @@
     await act(api.progressMove(id, i.id, to));
     if (begun?.item === i.id) delete ui.started[id];
   }
-  /** 시작: '하는 중'으로 옮기고 그 일을 이 대화에 바로 보낸다 */
+  /** 시작: 그 일을 이 대화에 바로 보내고, 보냈으면 '하는 중'으로 옮긴다.
+   *  못 보냈으면(설치·로그인 전 등) 그대로 '할 일'에 남아 다시 시작할 수 있다. 연달아 눌러도 한 번만 보낸다(이슈 338) */
+  let sending = $state(false);
   async function start(i: ProgressItem) {
+    if (sending) return;
+    sending = true;
     try {
-      data = await api.progressMove(id, i.id, "doing");
-    } catch (e) {
-      return void ui.say(errText(e), true); // 옮기지 못했으면 보내지도 않는다
+      if (await ui.startTodo(id, i.id, i.text)) await act(api.progressMove(id, i.id, "doing"));
+    } finally {
+      sending = false;
     }
-    ui.startTodo(id, i.id, i.text);
   }
   async function remove(i: ProgressItem) {
     await act(api.progressRemove(id, i.id));

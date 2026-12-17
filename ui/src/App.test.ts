@@ -1760,13 +1760,24 @@ test("진행 상황 칸: 요약 줄, 제안을 눌러 넣기, 상태 옮기기, 
   await fireEvent.click(screen.getByRole("button", { name: "'인쇄용 PDF' 할 일에 넣기" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "progress_add")?.args).toEqual({ id: "a", text: "인쇄용 PDF" }));
   await waitFor(() => expect(sum.textContent).toContain("할 일 3개 중 1개 끝남"));
-  // 시작(이슈 328): '하는 중'으로 옮기고 그 일을 이 대화에 보내 달라고 넘긴다
+  // 시작(이슈 328·338): 그 일을 이 대화에 보내 달라고 넘기고, 보낸 뒤에야 '하는 중'으로 옮긴다
+  const startBtn = screen.getByRole("button", { name: "'사진 찍기' 시작" });
+  await fireEvent.click(startBtn);
+  await fireEvent.click(startBtn); // 연달아 눌러도 한 번만 넘긴다
+  await waitFor(() => expect(ui.starting).toMatchObject({ id: "a", item: "2", text: "사진 찍기" }));
+  // 보내지 못했으면 '할 일'에 그대로 남는다
+  ui.starting!.done(false);
+  ui.starting = null;
+  await tick();
+  await tick();
+  expect(calls.some((c) => c.cmd === "progress_move")).toBe(false);
   await fireEvent.click(screen.getByRole("button", { name: "'사진 찍기' 시작" }));
+  await waitFor(() => expect(ui.starting).toBeTruthy());
+  ui.starting!.done(true);
+  ui.starting = null;
   await waitFor(() => expect(calls.find((c) => c.cmd === "progress_move")?.args).toEqual({ id: "a", item: "2", state: "doing" }));
   expect(await screen.findByRole("region", { name: "하는 중" })).toBeTruthy();
-  await waitFor(() => expect(ui.starting).toEqual({ id: "a", item: "2", text: "사진 찍기" }));
   // 대화 화면이 보낸 뒤: 맡겼다는 안내 → 일이 돌고 끝나면 끝남 표시를 권한다
-  ui.starting = null;
   ui.started.a = { item: "2", ran: false };
   expect(await screen.findByText("AI 에게 맡겼어요. 대화에서 진행을 볼 수 있어요.")).toBeTruthy();
   ui.started.a.ran = true;
@@ -2690,4 +2701,21 @@ test("대화 상태 칸: 한도를 넘으면 100% 로 두고 앞부분을 못 �
   render(StatusPanel, { props: { stat: { ...stat, used: 0, limit: 0, level: 0 } } });
   expect(screen.queryByRole("meter")).toBeNull();
   expect(screen.getByText("3번")).toBeTruthy();
+});
+
+test("한 폴더의 마지막 탭을 닫으면 다른 폴더에 남은 탭으로 간다(이슈 338)", async () => {
+  const rows = [
+    { id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" },
+    { id: "c", folder: "/x/집", folder_name: "집", title: "가계부", status: "idle" },
+  ];
+  mockIPC((cmd, args) => (cmd === "list" ? rows : cmd === "conversation" ? chat((args as { id: string }).id, "대화", []) : undefined));
+  render(App);
+  for (const name of ["메뉴판", "가계부"]) {
+    await fireEvent.click(await screen.findByRole("button", { name }));
+    await tick();
+  }
+  await fireEvent.click(screen.getByRole("button", { name: "가계부 탭 닫기" }));
+  await tick();
+  expect(ui.tabs).toEqual(["a"]);
+  expect(screen.getByRole("tab", { selected: true }).getAttribute("title")).toBe("메뉴판");
 });

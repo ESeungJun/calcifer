@@ -61,6 +61,7 @@
 | QA-219 | 핵심 흐름·보안 | 컴퓨터 앱 대신 조작: 허락한 앱만, 바꾸는 조작은 확인 뒤, 조작 중 띠로 멈추기 | `cargo test -p calcifer-core desktop::`(단위 10), `pnpm test`(이슈 256 화면 3), JXA 스크립트 `osacompile` 문법 확인, 실행 파일 `--desktop-mcp` 로 설정 밖 앱 거절, Finder 창 읽기만 실측 | 허락하지 않은 앱·막는 앱(터미널·시스템 설정·암호 관리·Finder·Calcifer)은 보기·누르기·입력·키 모두 안 함, 보이는 이름(메모)으로 허락해도 프로세스(Notes)로 찾음, 살펴보기 전이나 화면이 바뀐 뒤에는 누르지 않음, 앱 끄기·창 닫기 키는 못 누름, 설정 저장 전에 엔진이 이름을 확인, 띠의 멈추기는 평소 멈추기 | P1 | ✅ | 단위 10·화면 3 통과, 실행 파일은 설정에 없는 앱을 거절, Finder 창(요소 208개) 보기 8.6~85초(부하에 따라). 누르기·입력은 SC-61(실기기, 한글 입력 포함) |
 | QA-220 | 화면·회귀 | 말풍선 단추 줄이기: 답·내 말 아래 단추 없음, 실패·한도 카드의 다시 보내기는 그대로 | `pnpm test`(이슈 299 '답 말풍선과 내 말 아래에는 단추가 없다', 이슈 120 P1-5·P1-8, 이슈 129 되돌릴지 묻기), 전후 캡처 | 단추가 없고, 오류 카드에서 다시 보내기·되돌릴지 묻기가 동작 | ✅ | 화면 시험 통과, 전후 비교 `~/Documents/검토요청/calcifer/2026-12-17_말풍선단추/전후비교.html` |
 | QA-221 | 화면 | 대화 상태 칸: 맥락 %·막대, 길어지면 요약하고 이어가기, 쓴 토큰·비용·요청·단계, 대화 끝 쓴 양 줄 없음 | `pnpm test`(이슈 300 '대화 상태 칸'), `turns.test.ts` chatStat, `cargo test` context_starts_at_last_summary, 전후 캡처(라이트·다크·890px) | 값이 맞게 보이고 좁은 창에서도 잘리지 않음 | ✅ | 전후 비교 `~/Documents/검토요청/calcifer/2026-12-17_대화상태칸/전후비교.html` |
+| QA-222 | 보안·화면 | 허락한 앱을 번들 ID 로: 설치된 앱에서 고르기(막는 앱은 목록에 없음), 이름이 같고 번들 ID 가 다른 앱은 조작하지 않음, 예전 이름 목록 옮기기 | `cargo test` desktop::tests(same_name_with_another_bundle_is_not_touched·blocked_bundles_cannot_be_picked·old_name_lists_move_to_bundles), commands pref_ok, `pnpm test`(이슈 296 두 개), 전후 캡처 | 고른 앱만 번들 ID 로 저장·조작 | ✅ | 전후 비교 `~/Documents/검토요청/calcifer/2026-12-17_앱번들ID/전후비교.html` |
 
 ## 결과 (2026-12-16)
 

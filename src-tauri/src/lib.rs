@@ -257,7 +257,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info,
             commands::list,
-            commands::desktop_check,
+            commands::desktop_installed,
+            commands::desktop_migrate,
             commands::desktop_supported,
             notify::notify_test,
             commands::conversation,

@@ -2,6 +2,7 @@
 //!
 //! 설정에서 허락한 앱이 있으면, Calcifer 실행 파일을 `--desktop-mcp` 로 띄우는 조작 연결(MCP, 이름 `desktop`)을 단계에 붙인다.
 //! - 허락 목록은 앱이 연결 인자로 넘기고, 연결은 도구를 부를 때마다 그 목록과 막는 앱 목록으로 다시 확인한다.
+//! - 허락은 앱 이름이 아니라 번들 ID 로 한다(이슈 296). 이름이 같은 다른 앱은 허락을 이어받지 못한다.
 //!   AI 가 다른 앱 이름을 대도 조작하지 않는다(남이 만든 조작 도구는 도구 이름으로만 막을 수 있어 직접 만든다).
 //! - 보기(`desktop_apps`·`desktop_look`)는 질문 단계에서도, 누르기·입력·키는 계획을 확인받은 뒤 단계에서만(연결 정책 "ask").
 //! - 터미널·시스템 설정·키체인·Calcifer 자신처럼 컴퓨터 전체를 바꿀 수 있는 앱은 허락할 수 없다.
@@ -131,6 +132,158 @@ const BLOCKED: &[&str] = &[
 ];
 // i18n-ok-end
 
+/// 허락할 수 없는 앱의 번들 ID(이슈 296). `.` 으로 끝나면 그 접두어의 모든 앱(범주), 아니면 그 ID 와 그 아래(`ID.…`)
+const BLOCKED_BUNDLES: &[&str] = &[
+    // 터미널
+    "com.apple.Terminal",
+    "com.googlecode.iterm2",
+    "dev.warp.",
+    "com.mitchellh.ghostty",
+    "org.alacritty",
+    "net.kovidgoyal.kitty",
+    "com.github.wez.wezterm",
+    "co.zeit.hyper",
+    "org.tabby",
+    // 명령을 실행할 수 있는 개발 도구·가상 머신·게임 엔진·AI 작업 앱
+    "com.apple.dt.",
+    "com.microsoft.VSCode",
+    "com.microsoft.VSCodeInsiders",
+    "com.todesktop.230313mzl4w4u92",
+    "com.exafunction.windsurf",
+    "dev.zed.",
+    "com.jetbrains.",
+    "com.google.android.studio",
+    "com.sublimetext.",
+    "com.panic.Nova",
+    "com.github.GitHubClient",
+    "com.DanPristupov.Fork",
+    "com.cryptic-apps.",
+    "com.docker.",
+    "com.utmapp.",
+    "com.parallels.",
+    "com.vmware.",
+    "org.virtualbox.",
+    "org.godotengine.",
+    "com.unity3d.",
+    "com.stablyai.",
+    "com.apple.ScriptEditor2",
+    "com.latenightsw.",
+    "com.apple.Automator",
+    // 다른 앱을 대신 움직이는 자동화 도구
+    "com.apple.shortcuts",
+    "com.raycast.",
+    "com.runningwithcrayons.",
+    "com.stairways.keyboardmaestro",
+    "org.hammerspoon.",
+    "com.hegenberg.",
+    // 원격 조작·화면 공유·폰 미러링
+    "com.apple.ScreenSharing",
+    "com.apple.ScreenContinuity",
+    "com.teamviewer.",
+    "com.philandro.",
+    "com.google.chromeremotedesktop",
+    "com.realvnc.",
+    "com.microsoft.rdc",
+    // 시스템 설정·암호·시스템 도구
+    "com.apple.systempreferences",
+    "com.apple.keychainaccess",
+    "com.apple.Passwords",
+    "com.apple.ActivityMonitor",
+    "com.apple.Console",
+    "com.apple.finder",
+    "com.apple.systemevents",
+    "com.apple.SecurityAgent",
+    "com.apple.loginwindow",
+    "com.apple.DiskUtility",
+    "com.apple.installer",
+    "com.apple.AppStore",
+    "com.apple.MigrateAssistant",
+    "com.apple.bootcampassistant",
+    "com.apple.VoiceOverUtility",
+    "com.apple.backup.launcher",
+    "com.apple.airport.",
+    "com.apple.SystemProfiler",
+    "com.1password.",
+    "com.agilebits.",
+    "com.bitwarden.",
+    "com.lastpass.",
+    "com.dashlane.",
+    "com.toss.npki-agent",
+    // 네트워크를 바꾸는 VPN
+    "io.tailscale.",
+    "net.tunnelblick.",
+    "com.wireguard.",
+    // 다른 AI 앱(그 안의 에이전트에게 같은 일을 시킬 수 있음)
+    "com.anthropic.",
+    "com.openai.",
+    // 브라우저는 웹사이트 대신 조작(허락한 사이트만)으로
+    "com.apple.Safari",
+    "com.apple.SafariTechnologyPreview",
+    "com.google.Chrome",
+    "company.thebrowser.",
+    "org.mozilla.",
+    "com.microsoft.edgemac",
+    "com.brave.Browser",
+    "com.operasoftware.",
+    "com.naver.Whale",
+    "com.vivaldi.",
+    "org.chromium.",
+    "com.kagi.",
+    // Calcifer 자신(옛 이름 포함)
+    "io.github.eseungjun.calcifer",
+    "io.github.eseungjun.moru",
+];
+
+/// 허락한 앱 하나(이슈 296): 사람이 보는 이름과 번들 ID. 조작할 앱은 번들 ID 로만 찾는다
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct App {
+    pub name: String,
+    pub bundle: String,
+}
+
+/// 번들 ID 꼴인가: 영문·숫자·`.`·`-`·`_` 만, 점이 하나 이상, 점으로 시작·끝나지 않음
+pub fn bundle_ok(id: &str) -> bool {
+    (3..=155).contains(&id.len())
+        && id.contains('.')
+        && !id.starts_with('.')
+        && !id.ends_with('.')
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
+/// 허락할 수 없는 번들 ID 인가(대소문자 무시)
+pub fn blocked_bundle(id: &str) -> bool {
+    let id = id.trim().to_ascii_lowercase();
+    BLOCKED_BUNDLES.iter().any(|b| {
+        let b = b.to_ascii_lowercase();
+        if b.ends_with('.') {
+            id.starts_with(&b)
+        } else {
+            id == b || id.starts_with(&format!("{b}."))
+        }
+    })
+}
+
+/// 허락할 수 있는 앱인지 확인하고 다듬는다(이름·번들 ID 둘 다 막는 목록과 대조)
+pub fn app_check(a: &App) -> Result<App, String> {
+    let name = app_ok(&a.name)?;
+    let bundle = a.bundle.trim();
+    if !bundle_ok(bundle) {
+        return Err(crate::tr!("앱을 설치된 앱 목록에서 골라 주세요.").into());
+    }
+    if blocked_bundle(bundle) {
+        return Err(crate::tr!(
+            "'{name}' 은 명령 실행·다른 앱 조작처럼 허락 범위를 넘을 수 있는 앱이라 허락할 수 없어요.",
+            name = name
+        ));
+    }
+    Ok(App {
+        name,
+        bundle: bundle.to_string(),
+    })
+}
+
 /// 허락할 수 없는 앱인가
 pub fn blocked(name: &str) -> bool {
     let n = name.trim().to_lowercase();
@@ -158,12 +311,12 @@ pub fn app_ok(input: &str) -> Result<String, String> {
     Ok(name.to_string())
 }
 
-/// 저장된 앱 목록에서 쓸 수 있는 것만(대소문자 무시 중복 없이, 상한까지)
-pub fn apps(saved: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = vec![];
-    for s in saved {
-        if let Ok(a) = app_ok(s)
-            && !out.iter().any(|o| o.to_lowercase() == a.to_lowercase())
+/// 앱 목록에서 쓸 수 있는 것만(번들 ID 대소문자 무시 중복 없이, 상한까지)
+pub fn apps(list: &[App]) -> Vec<App> {
+    let mut out: Vec<App> = vec![];
+    for a in list {
+        if let Ok(a) = app_check(a)
+            && !out.iter().any(|o| o.bundle.eq_ignore_ascii_case(&a.bundle))
         {
             out.push(a);
         }
@@ -172,18 +325,76 @@ pub fn apps(saved: &[String]) -> Vec<String> {
     out
 }
 
+/// 설정 값(`desktop_apps`)에서 허락한 앱. 예전 이름 글자(문자열)는 번들 ID 가 없어 쓰지 않는다(설정 화면이 옮긴다)
+pub fn saved(v: Option<&Value>) -> Vec<App> {
+    let list: Vec<App> = v
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| serde_json::from_value::<App>(x.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    apps(&list)
+}
+
+/// 예전 이름 목록을 번들 ID 로 옮긴다(이슈 296). 이름이 설치된 앱의 이름과 같으면 그 앱으로,
+/// 못 찾았거나 막는 앱이면 그 이름을 두 번째 목록으로 돌려준다(설정 화면이 알린다)
+pub fn migrate(v: Option<&Value>, installed: &[App]) -> (Vec<App>, Vec<String>) {
+    let mut list: Vec<App> = vec![];
+    let mut lost: Vec<String> = vec![];
+    for x in v.and_then(Value::as_array).into_iter().flatten() {
+        if let Some(name) = x.as_str() {
+            let found = installed
+                .iter()
+                .find(|a| a.name.trim().to_lowercase() == name.trim().to_lowercase())
+                .and_then(|a| app_check(a).ok());
+            match found {
+                Some(a) => list.push(a),
+                None => lost.push(name.trim().to_string()),
+            }
+        } else if let Ok(a) = serde_json::from_value::<App>(x.clone()) {
+            list.push(a);
+        }
+    }
+    (apps(&list), lost)
+}
+
+/// 고를 수 있는 앱: 설치된 앱 중 허락할 수 있는 것(번들 ID 중복 없이, 이름 순)
+pub fn pickable(installed: &[App]) -> Vec<App> {
+    let mut out: Vec<App> = vec![];
+    for a in installed {
+        if let Ok(a) = app_check(a)
+            && !out.iter().any(|o| o.bundle.eq_ignore_ascii_case(&a.bundle))
+        {
+            out.push(a);
+        }
+    }
+    out.sort_by_key(|a| a.name.to_lowercase());
+    out
+}
+
+/// 이 컴퓨터에 설치된 앱(이름, 번들 ID). 맥만, 다른 운영체제는 빈 목록
+pub fn installed() -> Vec<App> {
+    #[cfg(target_os = "macos")]
+    {
+        Mac::installed()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        vec![]
+    }
+}
+
 /// 이 운영체제에서 앱 조작을 붙일 수 있나
 pub fn supported() -> bool {
     cfg!(target_os = "macos")
 }
 
 /// 허락한 앱이 있으면 붙일 조작 연결. `exe` 는 Calcifer 실행 파일
-pub fn connection(saved: &[String], exe: &Path) -> Option<Connection> {
-    // 자리 표시처럼 보이는 이름("입력…", "<…>")은 빼서 연결 전체가 조용히 빠지지 않게
-    let list: Vec<String> = apps(saved)
-        .into_iter()
-        .filter(|a| !crate::connections::is_placeholder(a))
-        .collect();
+pub fn connection(saved: &[App], exe: &Path) -> Option<Connection> {
+    // 실행 인자에는 번들 ID 만 넘긴다(번들 ID 꼴이 아닌 항목은 apps 가 뺀다: 자리 표시 글자로 연결 전체가 빠지지 않게)
+    let list: Vec<String> = apps(saved).into_iter().map(|a| a.bundle).collect();
     if list.is_empty() || !supported() {
         return None;
     }
@@ -227,8 +438,8 @@ pub struct Screen {
 /// 운영체제에 붙는 쪽. 시험에서는 가짜를 쓴다.
 /// 열기·저장 창이나 다른 대화 상자가 떠 있으면 보기·누르기·입력·키 모두 하지 않는다(그 창으로 막아 둔 파일을 읽지 못하게)
 pub trait Backend {
-    /// 켜져 있는 앱 (이름, 보이는 이름)
-    fn running(&mut self) -> Result<Vec<(String, String)>, String>;
+    /// 켜져 있는 앱 (프로세스 이름, 보이는 이름, 번들 ID)
+    fn running(&mut self) -> Result<Vec<(String, String, String)>, String>;
     /// 앱의 맨 앞 창(앞에서부터 `limit` 개 요소)
     fn look(&mut self, process: &str, limit: usize) -> Result<Screen, String>;
     /// `expect.path` 자리의 요소를 누른다. 창 제목이 `title` 이 아니거나 그 자리 요소의 역할·이름·설명·값이 `expect` 와 다르면 누르지 않고 오류
@@ -277,9 +488,10 @@ pub fn key_of(name: &str) -> Option<Key> {
     }
 }
 
-/// 조작 연결 하나(표준 입출력으로 도는 MCP 서버). 허락 목록과 마지막으로 본 요소를 들고 있다
+/// 조작 연결 하나(표준 입출력으로 도는 MCP 서버). 허락 목록과 마지막으로 본 요소(번들 ID 별)를 들고 있다.
+/// 운영체제 쪽(`Backend`)에는 앱을 번들 ID 로 넘긴다
 pub struct Server<B: Backend> {
-    allowed: Vec<String>,
+    allowed: Vec<App>,
     backend: B,
     seen: HashMap<String, Screen>,
 }
@@ -297,7 +509,7 @@ fn schema(props: Value, required: &[&str]) -> Value {
 }
 
 impl<B: Backend> Server<B> {
-    pub fn new(allowed: Vec<String>, backend: B) -> Self {
+    pub fn new(allowed: Vec<App>, backend: B) -> Self {
         Self {
             allowed: apps(&allowed),
             backend,
@@ -305,26 +517,28 @@ impl<B: Backend> Server<B> {
         }
     }
 
-    /// 허락한 앱이면 켜져 있는 그 앱의 프로세스 이름. 허락하지 않았거나 꺼져 있으면 오류
+    /// 허락한 앱(이름이나 번들 ID 로 부름)이면 켜져 있는 그 앱의 번들 ID. 허락하지 않았거나 꺼져 있으면 오류.
+    /// 켜진 앱은 번들 ID 로만 찾는다: 이름이 같은 다른 앱은 조작하지 않는다(이슈 296)
     fn process(&mut self, app: &str) -> Result<String, String> {
         let want = app.trim().to_lowercase();
-        let ok = |n: &str| {
-            self.allowed
-                .iter()
-                .any(|a| a.to_lowercase() == n.to_lowercase())
-        };
-        if blocked(&want) || !ok(&want) {
+        let found = self
+            .allowed
+            .iter()
+            .find(|a| a.name.to_lowercase() == want || a.bundle.to_lowercase() == want)
+            .filter(|a| !blocked(&a.name) && !blocked_bundle(&a.bundle))
+            .cloned();
+        let Some(a) = found else {
             return Err(crate::tr!(
                 "'{app}' 은 허락한 앱이 아니에요. Calcifer 설정 › 컴퓨터 앱 대신 조작에서 허락한 앱만 조작할 수 있어요.",
                 app = app.trim()
             ));
-        }
+        };
         let running = self.backend.running()?;
         running
             .into_iter()
-            .find(|(n, d)| n.to_lowercase() == want || d.to_lowercase() == want)
-            .filter(|(n, d)| !blocked(n) && !blocked(d))
-            .map(|(n, _)| n)
+            .find(|(_, _, b)| b.eq_ignore_ascii_case(&a.bundle))
+            .filter(|(n, d, b)| !blocked(n) && !blocked(d) && !blocked_bundle(b))
+            .map(|(_, _, b)| b)
             .ok_or_else(|| {
                 crate::tr!(
                     "'{app}' 이 켜져 있지 않아요. 앱을 먼저 열어 달라고 사용자에게 말해 주세요.",
@@ -363,11 +577,8 @@ impl<B: Backend> Server<B> {
                     .allowed
                     .iter()
                     .map(|a| {
-                        let on = run.iter().any(|(n, d)| {
-                            n.to_lowercase() == a.to_lowercase()
-                                || d.to_lowercase() == a.to_lowercase()
-                        });
-                        format!("{a}: {}", if on { "running" } else { "not running" }) // i18n-ok: AI 에게 주는 도구 결과
+                        let on = run.iter().any(|(_, _, b)| b.eq_ignore_ascii_case(&a.bundle));
+                        format!("{}: {}", a.name, if on { "running" } else { "not running" }) // i18n-ok: AI 에게 주는 도구 결과
                     })
                     .collect();
                 if lines.is_empty() {
@@ -526,6 +737,62 @@ pub struct Mac;
 
 #[cfg(target_os = "macos")]
 impl Mac {
+    /// 앱 폴더(/Applications·유틸리티·시스템 앱·내 Applications, 한 단계 아래 폴더까지)의 .app 을 모아
+    /// 보이는 이름(한국어면 '메모')과 번들 ID 를 읽는다. 손쉬운 사용·자동화 권한 없이 된다
+    fn installed() -> Vec<App> {
+        let mut roots = vec![
+            std::path::PathBuf::from("/Applications"),
+            std::path::PathBuf::from("/Applications/Utilities"),
+            std::path::PathBuf::from("/System/Applications"),
+            std::path::PathBuf::from("/System/Applications/Utilities"),
+        ];
+        if let Some(home) = std::env::var_os("HOME") {
+            roots.push(std::path::PathBuf::from(home).join("Applications"));
+        }
+        let mut paths: Vec<String> = vec![];
+        let is_app = |p: &Path| p.extension().is_some_and(|e| e == "app");
+        for r in &roots {
+            for e in std::fs::read_dir(r).into_iter().flatten().flatten() {
+                let p = e.path();
+                if is_app(&p) {
+                    paths.push(p.display().to_string());
+                } else if p.is_dir() && !p.is_symlink() && !roots.contains(&p) {
+                    // Setapp 처럼 앱을 묶어 둔 폴더 한 단계
+                    for e in std::fs::read_dir(&p).into_iter().flatten().flatten() {
+                        if is_app(&e.path()) {
+                            paths.push(e.path().display().to_string());
+                        }
+                    }
+                }
+            }
+        }
+        paths.truncate(2000);
+        // i18n-ok-begin: 운영체제에 넘기는 스크립트
+        let script = r#"ObjC.import("Foundation");
+function run(argv) {
+  const fm = $.NSFileManager.defaultManager;
+  return JSON.stringify(JSON.parse(argv[0]).map((p) => {
+    const b = $.NSBundle.bundleWithPath(p);
+    return [ObjC.unwrap(fm.displayNameAtPath(p)) || "", b.isNil() ? "" : (ObjC.unwrap(b.bundleIdentifier) || "")];
+  }));
+}"#;
+        // i18n-ok-end
+        let arg = serde_json::to_string(&paths).unwrap_or_default();
+        let Ok(Some(out)) =
+            crate::engine::run_jxa(script, &[&arg], std::time::Duration::from_secs(ACT_SECS))
+        else {
+            return vec![];
+        };
+        let rows: Vec<(String, String)> = serde_json::from_slice(&out.stdout).unwrap_or_default();
+        rows.into_iter()
+            .map(|(n, b)| App {
+                name: n.trim().trim_end_matches(".app").to_string(),
+                bundle: b,
+            })
+            .filter(|a| !a.name.is_empty() && !a.bundle.is_empty())
+            .collect()
+    }
+
     fn run(script: &str, args: &[&str], secs: u64) -> Result<String, String> {
         let full = format!("{}\n{script}", Self::LIB);
         let out = crate::engine::run_jxa(&full, args, std::time::Duration::from_secs(secs))
@@ -570,7 +837,12 @@ impl Mac {
     // i18n-ok-begin: 운영체제에 넘기는 스크립트
     const LIB: &'static str = r#"
 const SE = Application("System Events");
-function proc(argv) { return SE.processes.byName(argv[0]); }
+// 앱은 번들 ID 로 찾는다(이름이 같은 다른 앱을 잡지 않게, 이슈 296)
+function proc(argv) {
+  const ps = SE.processes.whose({ bundleIdentifier: argv[0] });
+  if (ps.length === 0) throw new Error("calcifer:nowindow");
+  return ps[0];
+}
 function win(argv) {
   const p = proc(argv);
   if (p.windows.length === 0) throw new Error("calcifer:nowindow");
@@ -625,20 +897,20 @@ function front(argv) {
   delay(0.2);
   return isFront(argv);
 }
-function isFront(argv) { return SE.processes.whose({ frontmost: true }).name()[0] === argv[0]; }
+function isFront(argv) { return SE.processes.whose({ frontmost: true }).bundleIdentifier()[0] === argv[0]; }
 "#;
     // i18n-ok-end
 }
 
 #[cfg(target_os = "macos")]
 impl Backend for Mac {
-    fn running(&mut self) -> Result<Vec<(String, String)>, String> {
+    fn running(&mut self) -> Result<Vec<(String, String, String)>, String> {
         // i18n-ok-begin: 운영체제에 넘기는 스크립트
         let out = Self::run(
             r#"function run() {
   const ps = SE.processes.whose({ backgroundOnly: false });
-  const n = ps.name(), d = ps.displayedName();
-  return JSON.stringify(n.map((x, i) => [x, d[i] || x]));
+  const n = ps.name(), d = ps.displayedName(), b = ps.bundleIdentifier();
+  return JSON.stringify(n.map((x, i) => [x, d[i] || x, b[i] || ""]));
 }"#,
             &[],
             ACT_SECS,
@@ -775,17 +1047,16 @@ impl Backend for Mac {
 
 /// 실제로 조작할 앱: 실행 인자의 목록 중 이 컴퓨터 설정(`desktop_apps`)에도 있는 것만.
 /// 다른 프로그램이 `--desktop-mcp` 로 이 실행 파일을 띄워 Calcifer 의 권한을 빌려도 사용자가 설정 화면에서 허락한 앱 밖으로는 못 가게
-pub fn allowed_of(arg: &str, saved: &[String]) -> Vec<String> {
+pub fn allowed_of(arg: &str, saved: &[App]) -> Vec<App> {
     let asked: Vec<String> = serde_json::from_str(arg).unwrap_or_default();
-    let saved = apps(saved);
-    apps(&asked)
+    apps(saved)
         .into_iter()
-        .filter(|a| saved.iter().any(|s| s.to_lowercase() == a.to_lowercase()))
+        .filter(|s| asked.iter().any(|b| b.eq_ignore_ascii_case(&s.bundle)))
         .collect()
 }
 
 /// `--desktop-mcp <허락 목록 JSON>` 으로 띄웠을 때: 표준 입출력으로 조작 연결을 돌린다. `saved` 는 이 컴퓨터 설정의 허락 목록
-pub fn serve_stdio(arg: &str, saved: &[String]) {
+pub fn serve_stdio(arg: &str, saved: &[App]) {
     let allowed = allowed_of(arg, saved);
     #[cfg(target_os = "macos")]
     {
@@ -806,6 +1077,19 @@ mod tests {
         calls: Vec<String>,
         title: String,
         screen: Vec<Element>,
+        /// 켜진 앱을 바꿀 때(없으면 메모·터미널·Mail)
+        running: Option<Vec<(String, String, String)>>,
+    }
+
+    fn app(name: &str, bundle: &str) -> App {
+        App {
+            name: name.into(),
+            bundle: bundle.into(),
+        }
+    }
+
+    fn memo() -> App {
+        app("메모", "com.apple.Notes")
     }
 
     fn el(role: &str, name: &str) -> Element {
@@ -817,12 +1101,16 @@ mod tests {
     }
 
     impl Backend for Fake {
-        fn running(&mut self) -> Result<Vec<(String, String)>, String> {
-            Ok(vec![
-                ("Notes".into(), "메모".into()),
-                ("Terminal".into(), "터미널".into()),
-                ("Mail".into(), "Mail".into()),
-            ])
+        fn running(&mut self) -> Result<Vec<(String, String, String)>, String> {
+            let r = |n: &str, d: &str, b: &str| (n.to_string(), d.to_string(), b.to_string());
+            Ok(match &self.running {
+                Some(list) => list.clone(),
+                None => vec![
+                    r("Notes", "메모", "com.apple.Notes"),
+                    r("Terminal", "터미널", "com.apple.Terminal"),
+                    r("Mail", "Mail", "com.apple.mail"),
+                ],
+            })
         }
         fn look(&mut self, p: &str, limit: usize) -> Result<Screen, String> {
             self.calls.push(format!("look {p}"));
@@ -869,7 +1157,7 @@ mod tests {
             screen: vec![el("AXButton", "새 메모"), el("AXTextArea", "")],
             ..Fake::default()
         };
-        Server::new(vec!["메모".into()], fake)
+        Server::new(vec![memo()], fake)
     }
 
     fn is_err(v: &Value) -> bool {
@@ -894,9 +1182,9 @@ mod tests {
             "허락하지 않은 앱에는 아무것도 하지 않아요: {:?}",
             s.backend.calls
         );
-        // 보이는 이름(메모)으로 허락하면 프로세스 이름(Notes)으로 조작한다
+        // 보이는 이름(메모)으로 허락하면 번들 ID 로 그 앱을 조작한다
         assert!(!is_err(&s.call("desktop_look", &json!({"app": "메모"}))));
-        assert_eq!(s.backend.calls, ["look Notes"]);
+        assert_eq!(s.backend.calls, ["look com.apple.Notes"]);
     }
 
     #[test]
@@ -909,15 +1197,15 @@ mod tests {
         assert!(app_ok("메모").is_ok() && app_ok(" ").is_err() && app_ok("a\nb").is_err());
         assert_eq!(
             apps(&[
-                "메모".into(),
-                "메모".into(),
-                "Terminal".into(),
-                "Mail".into()
+                memo(),
+                app("메모", "com.apple.notes"),
+                app("Terminal", "com.apple.Terminal"),
+                app("Mail", "com.apple.mail"),
             ]),
-            ["메모", "Mail"]
+            [memo(), app("Mail", "com.apple.mail")]
         );
         // 허락 목록에 막는 앱을 넣어 띄워도 서버가 다시 거른다
-        let mut s = Server::new(vec!["Terminal".into()], Fake::default());
+        let mut s = Server::new(vec![app("Terminal", "com.apple.Terminal")], Fake::default());
         assert!(is_err(&s.call("desktop_look", &json!({"app": "Terminal"}))));
     }
 
@@ -938,7 +1226,11 @@ mod tests {
         assert!(!is_err(
             &s.call("desktop_press", &json!({"app": "메모", "index": 0}))
         ));
-        assert!(s.backend.calls.contains(&"press Notes 0".to_string()));
+        assert!(
+            s.backend
+                .calls
+                .contains(&"press com.apple.Notes 0".to_string())
+        );
         // 누른 뒤에는 다시 살펴야 한다
         assert!(is_err(
             &s.call("desktop_press", &json!({"app": "메모", "index": 0}))
@@ -1014,13 +1306,16 @@ mod tests {
     #[test]
     fn connection_passes_the_list_and_needs_confirmation_for_changes() {
         assert!(connection(&[], Path::new("/a/Calcifer")).is_none());
-        let c = connection(&["메모".into()], Path::new("/a/Calcifer"));
+        let c = connection(&[memo()], Path::new("/a/Calcifer"));
         if !supported() {
             assert!(c.is_none());
             return;
         }
         let c = c.unwrap();
-        assert_eq!(c.args, [FLAG.to_string(), r#"["메모"]"#.to_string()]);
+        assert_eq!(
+            c.args,
+            [FLAG.to_string(), r#"["com.apple.Notes"]"#.to_string()]
+        );
         assert!(c.missing().is_empty() && c.risky().is_empty());
         let read = c.read_tools();
         assert!(
@@ -1066,9 +1361,12 @@ mod tests {
     #[test]
     fn argv_list_is_limited_to_saved_settings() {
         // 다른 프로그램이 실행 인자로 Mail 을 넣어도 설정에 없으면 조작하지 않는다
-        assert_eq!(allowed_of(r#"["메모","Mail"]"#, &["메모".into()]), ["메모"]);
-        assert!(allowed_of(r#"["Mail"]"#, &[]).is_empty());
-        assert!(allowed_of("not json", &["메모".into()]).is_empty());
+        assert_eq!(
+            allowed_of(r#"["com.apple.Notes","com.apple.mail"]"#, &[memo()]),
+            [memo()]
+        );
+        assert!(allowed_of(r#"["com.apple.mail"]"#, &[]).is_empty());
+        assert!(allowed_of("not json", &[memo()]).is_empty());
         assert!(
             app_ok("메\u{200B}모").is_err()
                 && app_ok("Visual Studio Code").is_err()
@@ -1107,15 +1405,111 @@ mod tests {
             "{}",
             &txt[txt.len() - 80..]
         );
-        // 자리 표시처럼 보이는 앱 이름은 연결에서 빼서 연결 전체가 빠지지 않게
+        // 번들 ID 꼴이 아닌 항목(자리 표시 글자)은 연결에서 빼서 연결 전체가 빠지지 않게
         if supported() {
             let c = connection(
-                &["메모".into(), "<앱 이름>".into()],
+                &[memo(), app("<앱 이름>", "<번들>")],
                 Path::new("/a/Calcifer"),
             )
             .unwrap();
-            assert_eq!(c.args[1], r#"["메모"]"#);
+            assert_eq!(c.args[1], r#"["com.apple.Notes"]"#);
             assert!(c.missing().is_empty());
         }
+    }
+
+    #[test]
+    fn same_name_with_another_bundle_is_not_touched() {
+        // 이름이 같고 번들 ID 가 다른 앱은 조작하지 않아요(이슈 296)
+        let mut s = server();
+        s.backend.running = Some(vec![(
+            "Notes".into(),
+            "메모".into(),
+            "com.example.notes".into(),
+        )]);
+        for (tool, args) in [
+            ("desktop_look", json!({"app": "메모"})),
+            ("desktop_type", json!({"app": "메모", "text": "hi"})),
+            ("desktop_key", json!({"app": "메모", "key": "enter"})),
+        ] {
+            assert!(is_err(&s.call(tool, &args)), "{tool}");
+        }
+        assert!(s.backend.calls.is_empty(), "{:?}", s.backend.calls);
+        let out = s.call("desktop_apps", &json!({}));
+        assert_eq!(out["content"][0]["text"], "메모: not running");
+        // 번들 ID 로 불러도 같은 앱
+        s.backend.running = None;
+        assert!(!is_err(
+            &s.call("desktop_look", &json!({"app": "com.apple.Notes"}))
+        ));
+    }
+
+    #[test]
+    fn blocked_bundles_cannot_be_picked() {
+        // 막는 범주의 앱은 고를 수 없어요(이슈 296): 이름이 막는 목록에 없어도 번들 ID·접두어로 막는다
+        for id in [
+            "com.jetbrains.intellij",
+            "com.google.Chrome.canary",
+            "dev.warp.Warp-Stable",
+            "com.stablyai.orca",
+            "com.apple.ScreenContinuity",
+            "COM.APPLE.TERMINAL",
+            "io.github.eseungjun.calcifer",
+        ] {
+            assert!(blocked_bundle(id), "{id}");
+            assert!(app_check(&app("아무 이름", id)).is_err(), "{id}");
+        }
+        for id in [
+            "com.apple.Notes",
+            "com.kakao.KakaoTalkMac",
+            "com.google.Chromecast",
+            "com.apple.mail",
+        ] {
+            assert!(!blocked_bundle(id), "{id}");
+        }
+        // 번들 ID 꼴이 아니면 고를 수 없다
+        for id in ["", "notes", ".a.b", "a.b.", "a b.c", "a.b\nc"] {
+            assert!(app_check(&app("메모", id)).is_err(), "{id:?}");
+        }
+        let list = pickable(&[
+            app("Xcode", "com.apple.dt.Xcode"),
+            app("메모", "com.apple.Notes"),
+            app("카카오톡", "com.kakao.KakaoTalkMac"),
+            app("Orca", "com.stablyai.orca"),
+            app("메모 사본", "com.apple.Notes"),
+        ]);
+        assert_eq!(
+            list,
+            [
+                app("메모", "com.apple.Notes"),
+                app("카카오톡", "com.kakao.KakaoTalkMac")
+            ]
+        );
+    }
+
+    #[test]
+    fn old_name_lists_move_to_bundles() {
+        // 예전 이름 목록이 번들 ID 로 옮겨져요(이슈 296). 못 찾은 이름·막는 앱은 알린다
+        let installed = [
+            memo(),
+            app("Mail", "com.apple.mail"),
+            app("터미널", "com.apple.Terminal"),
+        ];
+        let old = json!(["메모", "mail", "없는 앱", "터미널", {"name": "카카오톡", "bundle": "com.kakao.KakaoTalkMac"}]);
+        let (list, lost) = migrate(Some(&old), &installed);
+        assert_eq!(
+            list,
+            [
+                memo(),
+                app("Mail", "com.apple.mail"),
+                app("카카오톡", "com.kakao.KakaoTalkMac")
+            ]
+        );
+        assert_eq!(lost, ["없는 앱", "터미널"]);
+        // 예전 이름 글자는 옮기기 전에는 허락으로 쓰지 않는다
+        assert_eq!(
+            saved(Some(&old)),
+            [app("카카오톡", "com.kakao.KakaoTalkMac")]
+        );
+        assert!(saved(None).is_empty());
     }
 }

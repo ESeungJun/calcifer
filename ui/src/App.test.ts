@@ -2004,33 +2004,49 @@ test("AI 가 브라우저를 조작하는 동안 대화 위에 띠가 보이고 
   ui.tabs = [];
 });
 
-test("설정 › 일반에서 허락한 앱을 엔진 확인을 거쳐 저장하고 거둘 수 있다(이슈 256)", async () => {
+test("설정 › 일반에서 설치된 앱 목록에서 골라 번들 ID 로 허락하고 거둘 수 있다(이슈 256·296)", async () => {
   const calls: { cmd: string; args: any }[] = [];
   mockIPC((cmd, args: any) => {
     calls.push({ cmd, args });
     if (cmd === "desktop_supported") return true;
-    if (cmd === "desktop_check") {
-      if (args.name.trim() === "Terminal") throw "'Terminal' 은 명령 실행·다른 앱 조작처럼 허락 범위를 넘을 수 있는 앱이라 허락할 수 없어요.";
-      return args.name.trim();
-    }
+    // 막는 앱은 엔진이 목록에서 뺀다(desktop::pickable)
+    if (cmd === "desktop_installed") return [{ name: "메모", bundle: "com.apple.Notes" }, { name: "카카오톡", bundle: "com.kakao.KakaoTalkMac" }];
     return cmd === "list" ? [] : undefined;
   });
   render(App);
   await waitFor(() => expect(ui.active).toBe("start"));
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
-  const box = (await screen.findByLabelText("허락할 앱")) as HTMLInputElement;
-  // 허락할 수 없는 앱은 저장하지 않는다
-  await fireEvent.input(box, { target: { value: "Terminal" } });
-  await fireEvent.click(screen.getByRole("button", { name: "앱 허락하기" }));
-  await waitFor(() => expect(calls.some((c) => c.cmd === "desktop_check")).toBe(true));
-  expect(calls.some((c) => c.cmd === "set_pref" && c.args.key === "desktop_apps")).toBe(false);
-  await fireEvent.input(box, { target: { value: " 메모 " } });
-  await fireEvent.click(screen.getByRole("button", { name: "앱 허락하기" }));
+  expect(screen.queryByLabelText("허락할 앱"), "이름을 치는 칸은 없어요").toBeNull();
+  await fireEvent.click(await screen.findByRole("button", { name: "설치된 앱에서 고르기" }));
+  await screen.findByRole("button", { name: "메모 허락하기" });
+  await fireEvent.input(screen.getByLabelText("허락할 앱 찾기"), { target: { value: "카카오" } });
+  expect(screen.queryByRole("button", { name: "메모 허락하기" })).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "카카오톡 허락하기" }));
   await waitFor(() =>
-    expect(calls.find((c) => c.cmd === "set_pref" && c.args.key === "desktop_apps")?.args).toEqual({ key: "desktop_apps", value: ["메모"] }),
+    expect(calls.find((c) => c.cmd === "set_pref" && c.args.key === "desktop_apps")?.args.value).toEqual([{ name: "카카오톡", bundle: "com.kakao.KakaoTalkMac" }]),
   );
-  await fireEvent.click(await screen.findByRole("button", { name: "메모 허락 거두기" }));
+  // 허락한 앱은 고르기 목록에서 빠지고, 아래에 번들 ID 와 함께 보인다
+  await waitFor(() => expect(screen.queryByRole("button", { name: "카카오톡 허락하기" })).toBeNull());
+  expect(screen.getByText("com.kakao.KakaoTalkMac")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "카카오톡 허락 거두기" }));
   await waitFor(() => expect(calls.filter((c) => c.cmd === "set_pref" && c.args.key === "desktop_apps").at(-1)?.args.value).toEqual([]));
+  expect(calls.filter((c) => c.cmd === "desktop_installed").length, "목록은 한 번만 읽어요").toBe(1);
+  ui.prefs.desktop_apps = undefined;
+});
+
+test("예전 이름 목록은 설정을 열 때 번들 ID 로 옮기고, 못 옮긴 이름은 알린다(이슈 296)", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "desktop_supported") return true;
+    if (cmd === "prefs") return { desktop_apps: ["메모", "없는 앱"] };
+    if (cmd === "desktop_migrate") return [[{ name: "메모", bundle: "com.apple.Notes" }], ["없는 앱"]];
+    return cmd === "list" ? [] : undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start"));
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await waitFor(() => expect(ui.toast?.text).toContain("다시 골라 주세요: 없는 앱"));
+  expect(ui.prefs.desktop_apps).toEqual([{ name: "메모", bundle: "com.apple.Notes" }]);
+  expect(await screen.findByRole("button", { name: "메모 허락 거두기" })).toBeTruthy();
   ui.prefs.desktop_apps = undefined;
 });
 

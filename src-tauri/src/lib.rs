@@ -388,6 +388,7 @@ pub fn run() {
             settings::link_enable,
             settings::link_fill,
             settings::link_helper_start,
+            settings::link_fill_check,
             settings::link_probe,
             settings::link_login,
             settings::link_login_cancel,

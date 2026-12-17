@@ -1650,9 +1650,10 @@ test("연결: 자주 쓰는 연결 카드로 더하고, 도구마다 그냥 쓰�
   await fireEvent.click(within(github).getByRole("button", { name: "직접 더하기" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "link_add")?.args.text).toContain("https://api.githubcopilot.com/mcp/"));
   const linear = (screen.getByText("Linear").closest(".lcard")) as HTMLElement;
-  // 이미 더한 연결은 다시 더하지 않고, 도움받아 마저 연결할 수 있다(이슈 348)
+  // 이미 연결된 것은 다시 더하지 않고 연결됐다고 보인다. 도우미 대화는 다시 열 수 있다(이슈 348)
   expect(within(linear).queryByRole("button", { name: "직접 더하기" })).toBeNull();
-  expect(within(linear).getByRole("button", { name: "도움받아 마저 연결하기" })).toBeTruthy();
+  expect(within(linear).getByText("연결됨")).toBeTruthy();
+  expect(within(linear).getByRole("button", { name: "도우미 대화 열기" })).toBeTruthy();
   const pick = screen.getByRole("combobox", { name: "linear delete_issue 쓰는 방식" }) as HTMLSelectElement;
   expect(pick.value).toBe("ask");
   await fireEvent.change(pick, { target: { value: "block" } });
@@ -1675,7 +1676,7 @@ test("연결: Notion 카드는 열쇠 없이 더하고, '브라우저로 로그�
   ui.settingsPage = "links";
   render(SettingsLinks);
   const notion = (await screen.findByText("Notion")).closest(".lcard") as HTMLElement;
-  expect(within(notion).getByText(/열쇠: 필요 없어요/)).toBeTruthy();
+  expect(within(notion).getByText(/토큰 없이 Notion 계정의 브라우저 로그인/)).toBeTruthy();
   await fireEvent.click(await screen.findByRole("button", { name: "브라우저로 로그인" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "link_login")?.args).toEqual({ name: "notion", service: "Claude Code" }));
   await fireEvent.click(await screen.findByRole("button", { name: "로그인 그만두기" }));
@@ -1699,7 +1700,7 @@ test("연결: GitHub 은 토큰 받는 순서와 여는 단추를 보여 주고,
   render(SettingsLinks);
   // 카드: 접힌 안내 안에 번호 순서와 권한 설명
   const card = (await screen.findByText("GitHub")).closest(".lcard") as HTMLElement;
-  expect(within(card).getByText("토큰 받는 방법")).toBeTruthy();
+  expect(within(card).getByText("직접 넣는 방법")).toBeTruthy();
   expect(within(card).getAllByRole("listitem").length).toBe(5);
   expect(card.textContent).toContain("Read-only");
   // 연결한 도구 줄: 채울 칸 위에 같은 안내와 여는 단추
@@ -2819,7 +2820,7 @@ test("연결하기를 누르면 연결을 더하고 AI 도우미 대화를 열�
     calls.push({ cmd, args });
     if (cmd === "links_get") return added ? [ghLink(true)] : [];
     if (cmd === "link_add") { added = true; return ["github"]; }
-    if (cmd === "link_helper_start") return "h1";
+    if (cmd === "link_helper_start") return ["h1", calls.filter((c) => c.cmd === "link_helper_start").length === 1];
     if (cmd === "models") return [];
     if (cmd === "send") return "now";
     return undefined;
@@ -2840,49 +2841,69 @@ test("연결하기를 누르면 연결을 더하고 AI 도우미 대화를 열�
   expect(sent.id).toBe("h1");
   expect(sent.text).toBe("GitHub 연결을 도와줘");
   expect(ui.active).toBe("h1");
+  // 다시 누르면 하던 도우미 대화로 돌아가기만 한다: 연결을 또 더하거나 첫 요청을 다시 보내지 않는다
+  await fireEvent.click(within(github).getByRole("button", { name: "이어서 연결하기" }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "link_helper_start").length).toBe(2));
+  await tick();
+  expect(calls.filter((c) => c.cmd === "send").length).toBe(1);
+  expect(calls.filter((c) => c.cmd === "link_add").length).toBe(1);
   unmount();
   ui.settingsPage = "general";
 });
 
 test("도우미 대화의 연결 칸: 토큰은 연결 파일로만 가고, 대화에는 확인 결과만 보낸다(이슈 348)", async () => {
-  const TOKEN = "github_pat_" + "A1b2C3d4E5";
+  const TOKEN = "github_pat_" + "A1b2C3d4E5f6G7h8I9";
   const calls: { cmd: string; args: any }[] = [];
   let filled = false;
+  let wrong = true;
+  const tools = [{ name: "list_issues", description: "", read_only: true }];
   const row = { id: "h1", folder: "/app/연결 도우미", folder_name: "연결 도우미", title: "GitHub 연결 도우미", status: "idle" };
   mockIPC((cmd, args) => {
     calls.push({ cmd, args });
     if (cmd === "list") return [row];
     if (cmd === "conversation") return { ...chat("h1", row.title, []), helper: "github" };
-    if (cmd === "links_get") return [ghLink(!filled, filled ? [{ name: "list_issues", description: "", read_only: true }] : [])];
-    if (cmd === "link_fill") { filled = true; return undefined; }
-    if (cmd === "link_probe") return { ok: true, tools: [{ name: "list_issues", description: "", read_only: true }], problem: "", detail: "" };
+    if (cmd === "links_get") return [ghLink(!filled, filled ? tools : [])];
+    if (cmd === "link_fill_check") {
+      if (wrong) return { ok: false, tools: [], problem: "열쇠가 맞지 않아요.", detail: "" };
+      filled = true;
+      return { ok: true, tools, problem: "", detail: "" };
+    }
     if (cmd === "send") return "now";
     return undefined;
   });
   render(App);
   await fireEvent.click(await screen.findByRole("button", { name: "GitHub 연결 도우미" }));
-  const box = within(await screen.findByRole("group", { name: "연결 칸" }));
-  const save = box.getByRole("button", { name: "저장하고 확인" }) as HTMLButtonElement;
+  const box = within(await screen.findByRole("group", { name: "GitHub 연결" }));
+  const save = (await box.findByRole("button", { name: "저장하고 확인" })) as HTMLButtonElement;
   expect(save.disabled).toBe(true);
   // 꼴이 다른 값은 저장 전에 알린다
   await fireEvent.input(box.getByLabelText("토큰"), { target: { value: "abc" } });
-  expect(box.getByRole("alert").textContent).toContain("github_pat_");
+  expect(box.getByText(/github_pat_ 나 ghp_ 로 시작해요/)).toBeTruthy();
   expect(save.disabled).toBe(true);
-  // 대화 입력창에 토큰을 적어 보내면 보내지 않고 연결 칸으로 안내한다
+  // 대화 입력창에 토큰을 적어 보내면(조사·부호가 붙어도) 보내지 않고 입력창을 비운다
   const input = screen.getByLabelText("요청 입력") as HTMLTextAreaElement;
-  await fireEvent.input(input, { target: { value: `이거야 ${TOKEN}` } });
+  await fireEvent.input(input, { target: { value: `토큰:${TOKEN}야.` } });
   await fireEvent.keyDown(input, { key: "Enter" });
   await tick();
   expect(calls.some((c) => c.cmd === "send")).toBe(false);
-  expect(await screen.findByText(/토큰은 대화에 적지 말고/)).toBeTruthy();
-  // 연결 칸에 넣으면 저장 → 확인 → 결과만 대화로
+  expect(await screen.findByText(/토큰이 보여서 보내지 않고/)).toBeTruthy();
+  await waitFor(() => expect(input.value).toBe(""));
+  expect(calls.filter((c) => c.cmd === "save_draft").at(-1)!.args.draft).toBe("");
+  // 확인을 통과하지 못하면 칸과 넣은 값이 남아 다시 넣을 수 있다
   await fireEvent.input(box.getByLabelText("토큰"), { target: { value: TOKEN } });
   await fireEvent.click(save);
-  await waitFor(() => expect(calls.find((c) => c.cmd === "send")).toBeTruthy());
-  expect(calls.find((c) => c.cmd === "link_fill")!.args).toMatchObject({ name: "github", place: "header", key: "Authorization", value: TOKEN });
-  expect(calls.some((c) => c.cmd === "link_probe")).toBe(true);
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "send").length).toBe(1));
+  expect((box.getByLabelText("토큰") as HTMLInputElement).value).toBe(TOKEN);
+  expect(box.getByText("연결 안 됨")).toBeTruthy();
+  // 통과하면 결과만 대화로 간다
+  wrong = false;
+  await fireEvent.click(await box.findByRole("button", { name: "저장하고 확인" }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "send").length).toBe(2));
+  expect(calls.find((c) => c.cmd === "link_fill_check")!.args).toMatchObject({ name: "github", address: "https://api.githubcopilot.com/mcp/", fills: [["header", "Authorization", TOKEN]] });
+  expect(calls.some((c) => c.cmd === "link_fill")).toBe(false);
   const sends = calls.filter((c) => c.cmd === "send");
-  expect(sends[0].args.input.text).toBe("연결 확인 결과: 성공했어요. 도구 1개를 쓸 수 있어요.");
+  expect(sends[0].args.input.text).toBe("연결 확인 결과: 실패했어요. 이유: 열쇠가 맞지 않아요.");
+  expect(sends[1].args.input.text).toBe("연결 확인 결과: 성공했어요. 도구 1개를 쓸 수 있어요.");
   expect(JSON.stringify(sends), "토큰은 AI 에게 가는 글에 없어요").not.toContain(TOKEN);
   expect(await box.findByText("도구 1개")).toBeTruthy();
 });

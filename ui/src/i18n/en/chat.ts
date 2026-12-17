@@ -264,7 +264,6 @@ export default {
   "폴더 {n}곳에 맡기기": ["Hand off to {n} folder", "Hand off to {n} folders"],
   "{n}개로 나눠서 맡기기": ["Split into {n} and hand off", "Split into {n} and hand off"],
   "페이지·데이터베이스를 찾고 읽어요. 만들기·고치기는 확인한 뒤에만 써요.": "Finds and reads pages and databases. Only creates or edits after you confirm.",
-  "필요 없어요. 더한 뒤 '브라우저로 로그인'을 눌러 Notion 계정으로 허락해 주세요": "Not needed. After adding, press 'Sign in with browser' and allow access with your Notion account",
   "저장소·이슈·PR 을 찾고 읽어요. 쓰기 도구는 확인한 뒤에만 써요.": "Finds and reads repositories, issues, and PRs. Only uses write tools after you confirm.",
   "GitHub 설정 › Developer settings › Personal access tokens 에서 만든 토큰": "A token made in GitHub Settings › Developer settings › Personal access tokens",
   "이슈·프로젝트를 찾고 읽어요. 만들기·고치기는 확인한 뒤에만 써요.": "Finds and reads issues and projects. Only creates or edits after you confirm.",

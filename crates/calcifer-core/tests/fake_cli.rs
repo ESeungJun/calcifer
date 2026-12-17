@@ -303,9 +303,15 @@ async fn answer_finished_while_away_stays_unread_until_opened() {
 #[tokio::test(flavor = "multi_thread")]
 async fn link_helper_keeps_its_title_and_facts() {
     let (calcifer, root, _) = setup("helper", &["가게"]);
-    let id = calcifer
+    let (id, fresh) = calcifer
         .create_link_helper("github", "GitHub 연결 도우미", "연결 이름: GitHub")
         .unwrap();
+    assert!(fresh);
+    // 같은 연결을 다시 누르면 새로 만들지 않고 있던 대화를 돌려준다
+    assert_eq!(
+        calcifer.create_link_helper("github", "다른 제목", "다른 사실"),
+        Ok((id.clone(), false))
+    );
     let mut first = ask(&id, "GitHub 연결을 도와줘");
     first.readonly = true;
     calcifer.submit(first, None, None).unwrap();

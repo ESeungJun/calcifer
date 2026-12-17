@@ -284,6 +284,8 @@ export type LinkView = {
   missing: Slot[]; values: string[]; unusual: boolean; needs_ok: boolean; program: string;
   /** 열쇠 없이 브라우저 로그인으로 쓰는 주소 연결(이슈 234) */
   login?: boolean;
+  /** 브라우저 로그인을 마쳤는지(이슈 348) */
+  logged?: boolean;
 };
 export type Outcome = { ok: boolean; tools: Tool[]; problem: string; detail: string };
 export type ExtItem = {
@@ -522,7 +524,10 @@ export const api = {
   links: () => invoke<LinkView[]>("links_get"),
   linkAdd: (text: string) => invoke<string[]>("link_add", { text }),
   /** 도구 연결 도우미 대화를 만든다(이슈 348). 돌려주는 것은 그 대화 id */
-  linkHelperStart: (name: string, title: string, facts: string) => invoke<string>("link_helper_start", { name, title, facts }),
+  /** 돌려주는 값은 [대화 id, 새로 만들었는지]. 그 연결의 도우미 대화가 있으면 그 대화다 */
+  linkHelperStart: (name: string, title: string, facts: string) => invoke<[string, boolean]>("link_helper_start", { name, title, facts }),
+  /** 연결 칸(이슈 348): 넣은 값으로 먼저 확인하고 통과했을 때만 저장한다. address 는 화면이 본 연결 주소 */
+  linkFillCheck: (name: string, address: string, fills: [string, string, string][]) => invoke<Outcome>("link_fill_check", { name, address, fills }),
   linkImport: () => invoke<string[]>("link_import"),
   linkRemove: (name: string) => invoke<void>("link_remove", { name }),
   linkEnable: (name: string, on: boolean) => invoke<void>("link_enable", { name, on }),

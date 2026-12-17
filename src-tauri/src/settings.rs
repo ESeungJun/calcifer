@@ -22,7 +22,7 @@ fn policy_links() -> Result<(), String> {
     }
 }
 
-fn links_book(core: &Core) -> Links {
+pub(crate) fn links_book(core: &Core) -> Links {
     Links::open(core.base.join("connections.json"))
 }
 
@@ -385,14 +385,57 @@ pub fn link_fill(
     }
 }
 
+/// 연결 칸(이슈 348)이 넣은 값으로 먼저 연결을 확인하고, 통과했을 때만 저장한다.
+/// 틀린 토큰이 저장돼 칸이 사라지면 다시 넣을 길이 없기 때문이다. `address` 는 화면이 본 연결 주소:
+/// 그 사이 이름이 같은 다른 주소 연결로 바뀌었으면 값을 넣지 않는다(공식 토큰이 다른 서버로 가지 않게).
+#[tauri::command]
+pub async fn link_fill_check(
+    core: State<'_, Core>,
+    name: String,
+    address: String,
+    fills: Vec<(String, String, String)>,
+) -> Result<mcpprobe::Outcome, String> {
+    policy_links()?;
+    let mut conn = links_book(&core)
+        .get(&name)
+        .cloned()
+        .ok_or(calcifer_core::tr!("연결을 찾지 못했어요."))?;
+    if conn.url.is_empty() || conn.url.trim_end_matches('/') != address.trim_end_matches('/') {
+        return Err(calcifer_core::tr!(
+            "연결 주소가 바뀌었어요. 설정 › 도구 연결에서 확인해 주세요."
+        )
+        .into());
+    }
+    for (place, key, value) in &fills {
+        if !conn.fill(place, key, value.trim()) {
+            return Err(calcifer_core::tr!("채울 칸을 찾지 못했어요.").into());
+        }
+    }
+    let trial = conn.clone();
+    let out =
+        tauri::async_runtime::spawn_blocking(move || mcpprobe::probe(&trial, mcpprobe::TIMEOUT))
+            .await
+            .map_err(|e| e.to_string())?;
+    if out.ok {
+        conn.tools = out.tools.clone();
+        let mut book = links_book(&core);
+        book.put(conn);
+        if !book.save() {
+            return Err(calcifer_core::tr!("연결을 저장하지 못했어요.").into());
+        }
+    }
+    Ok(out)
+}
+
 /// 도구 연결 도우미 대화를 만든다(이슈 348). 더해 둔 연결만 돕는다. `facts` 는 화면이 카드에서 정리한 사실(이름·주소·순서).
+/// 돌려주는 값은 (대화 id, 새로 만들었는지). 이미 있으면 그 대화를 돌려준다.
 #[tauri::command]
 pub fn link_helper_start(
     core: State<Core>,
     name: String,
     title: String,
     facts: String,
-) -> Result<String, String> {
+) -> Result<(String, bool), String> {
     policy_links()?;
     if links_book(&core).get(&name).is_none() {
         return Err(calcifer_core::tr!("연결을 찾지 못했어요.").into());
@@ -419,6 +462,14 @@ pub(crate) fn link_helper_guide(core: &Core, name: &str, facts: &str) -> String 
             )
             .to_string()
         }
+        Some(l) if l.logged => calcifer_core::tr!(
+            "지금 상태: 브라우저 로그인으로 연결됐어요. 로그인한 AI 도구의 대화에서 쓸 수 있어요."
+        )
+        .to_string(),
+        Some(l) if l.tools.is_empty() && l.login => calcifer_core::tr!(
+            "지금 상태: 아직 브라우저 로그인을 하지 않았어요. 연결 칸의 '브라우저로 로그인'을 눌러야 해요."
+        )
+        .to_string(),
         Some(l) if l.tools.is_empty() => {
             calcifer_core::tr!("지금 상태: 칸은 다 채웠고 연결 확인은 아직 통과하지 못했어요.")
                 .to_string()
@@ -455,7 +506,15 @@ pub async fn link_login(
         .ok_or(calcifer_core::tr!("연결을 찾지 못했어요."))?;
     let cwd = core.base.join("mcp-login");
     let stop = stop.0.clone();
-    calcifer_core::mcplogin::login(service, &conn, &cwd, &stop).await
+    calcifer_core::mcplogin::login(service, &conn, &cwd, &stop).await?;
+    // 로그인을 마친 것을 남긴다(이슈 348): 화면 알약과 도우미 안내의 '지금 상태'가 같은 값을 읽는다
+    let mut book = links_book(&core);
+    if let Some(mut c) = book.get(&name).cloned() {
+        c.logged = true;
+        book.put(c);
+        book.save();
+    }
+    Ok(())
 }
 
 /// 기다리는 로그인을 그만둔다

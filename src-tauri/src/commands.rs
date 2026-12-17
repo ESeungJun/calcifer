@@ -194,9 +194,9 @@ pub struct Conversation {
     marks: (Vec<String>, Vec<String>),
     /// 일하는 중에 맡겨 둔 다음 요청(이슈 208)
     queued: calcifer_core::run::QueueView,
-    /// 기록을 남기지 않는 대화(이슈 136)
     /// 도구 연결 도우미 대화면 그 연결 이름(이슈 348). 화면이 입력창 위에 연결 칸을 보인다
     helper: Option<String>,
+    /// 기록을 남기지 않는 대화(이슈 136)
     secret: bool,
     /// 대화 길이 단계 0·1·2(이슈 131, `run::context_level`)
     length: u8,
@@ -529,12 +529,30 @@ pub(crate) async fn send_with(
         return Err(calcifer_core::tr!("보낼 글을 적어 주세요.").into());
     }
     // 도구 연결 도우미 대화(이슈 348): 어느 길로 보내든(입력창·보기 단추·다시 보내기) 도우미 안내와 그 연결의 사실을 붙인다
-    let helper = core
+    // 대화 저장소 잠금은 값만 꺼내고 바로 놓는다(안내를 만들며 연결 파일을 읽는다)
+    let helper_of = core
         .store
         .lock()
         .unwrap()
         .get(&input.id)
-        .and_then(|s| s.link_helper())
+        .and_then(|s| s.link_helper());
+    // 도우미 대화에 토큰을 적어 보내면 AI 서비스로 가고 기록에도 남는다. 화면 검사와 별개로 여기서도 막는다:
+    // 다시 보내기·맡겨 둔 요청·예약처럼 화면 입력창을 거치지 않는 길이 있다
+    if let Some((name, _)) = &helper_of {
+        let saved = crate::settings::links_book(core)
+            .get(name)
+            .is_some_and(|c| c.holds_secret(&text));
+        if saved || calcifer_core::connections::token_like(&text) {
+            return Err(calcifer_core::tr!(
+                "토큰은 대화에 적지 말고 입력창 위 연결 칸에 넣어 주세요. 대화에 적으면 AI 서비스로 전송돼요."
+            )
+            .into());
+        }
+    }
+    let helping = helper_of.is_some();
+    // 요약 요청에는 도우미 규칙을 붙이지 않는다(요약 지시와 섞인다). 읽기만은 그대로다
+    let helper = helper_of
+        .filter(|_| !input.summary)
         .map(|(name, facts)| crate::settings::link_helper_guide(core, &name, &facts));
     let policy = calcifer_core::policy::current();
     if !policy.allows(input.service) {
@@ -592,7 +610,8 @@ pub(crate) async fn send_with(
         )
     };
     let remote = input.remote;
-    if remote {
+    // 도우미 대화는 안내만 한다: 웹 검색·스킬·다른 연결 도구를 주지 않는다(연결 실패 글처럼 밖에서 온 글이 섞여도 할 수 있는 일이 없게)
+    if remote || helping {
         extensions = false;
         web = false;
     }
@@ -609,7 +628,7 @@ pub(crate) async fn send_with(
         files_note: kept.note,
         guide: helper.clone().unwrap_or(input.guide),
         // 도우미 대화는 안내만 한다: 파일을 바꾸지 않는다
-        readonly: input.readonly || research || input.summary || helper.is_some(),
+        readonly: input.readonly || research || input.summary || helping,
         taste: String::new(),
         folder_note: String::new(),
         locked: false,
@@ -628,7 +647,7 @@ pub(crate) async fn send_with(
         }),
     };
     let (mut ask, mut remember, after) = crate::extras::prepare(core, memory, ask);
-    if remote {
+    if remote || helping {
         // 밖에서 온 글이 기억을 남겨 이 컴퓨터의 다른 요청에 섞이거나, 연결 도구·지난 대화·기억으로
         // 폴더 밖 내용을 답에 실어 내보내지 않게 한다
         ask.read_links = Default::default();

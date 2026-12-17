@@ -1144,6 +1144,8 @@ export const scenes = [
     name: theme === "light" ? "대화-연결도우미" : "대화-연결도우미-다크",
     prefs: { theme, tabs: [ids[0]] },
     conversations: helperThread(),
+    // 목록·탭 제목도 도우미 대화 이름으로(디자인 리뷰: 캡처에서 제목이 다른 대화로 찍혔음)
+    list: base.list.map((r, i) => (i === 0 ? { ...r, title: "GitHub 연결 도우미", folder_name: "연결 도우미" } : r)),
     mocks: {
       links_get: [{
         name: "github", kind: "http", summary: "https://api.githubcopilot.com/mcp/", enabled: true, source: "붙여 넣은 설정", transport: "http",

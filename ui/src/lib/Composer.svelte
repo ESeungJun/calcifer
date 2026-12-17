@@ -164,6 +164,19 @@
     saveTimer = setTimeout(() => api.saveDraft(at, v).catch(() => {}), 500);
   }
 
+  /** 지금 고른 AI. current() 와 달리 알림을 띄우지 않아 그리는 중에도 읽을 수 있다 */
+  export function picked(): ServiceId {
+    return service;
+  }
+
+  /** 입력창과 저장된 초안을 비운다(도우미 대화에 적힌 토큰이 초안으로 남지 않게, 이슈 348) */
+  export function wipe() {
+    clearTimeout(saveTimer);
+    text = "";
+    queueMicrotask(grow);
+    api.saveDraft(id, "").catch(() => {});
+  }
+
   /** 지금 입력창 글 */
   export function typed() {
     return text;

@@ -38,7 +38,7 @@ export const LINK_CARDS: LinkCard[] = [
     name: "notion",
     title: "Notion",
     what: tk("페이지·데이터베이스를 찾고 읽어요. 만들기·고치기는 확인한 뒤에만 써요."),
-    key: tk("필요 없어요. 더한 뒤 '브라우저로 로그인'을 눌러 Notion 계정으로 허락해 주세요"),
+    key: tk("토큰 없이 Notion 계정의 브라우저 로그인으로 연결해요."),
     config: oauth("notion", "https://mcp.notion.com/mcp"),
   },
   {
@@ -95,6 +95,9 @@ export const cardOf = (name: string, address: string, kind: string) =>
   LINK_CARDS.find((c) => kind === "http" && c.name === name && !!address && bare(urlOf(c)) === bare(address));
 export const guideOf = (name: string, address: string, kind: string) => cardOf(name, address, kind)?.guide;
 
+/** 글 안에 잘 알려진 토큰 꼴이 있는지(이슈 348). 앞뒤에 조사·문장 부호가 붙어도 찾는다. 엔진(connections.rs token_like)과 같은 식 */
+export const tokenLike = (text: string) => /(github_pat_|gh[pousr]_|lin_api_)[A-Za-z0-9_]{16,}/.test(text);
+
 /** 연결 도우미 대화(이슈 348)에서 AI 에게 알려 줄 그 연결의 사실. 확인해 둔 카드 내용만 담고 비밀 값은 없다.
  *  카드 안내의 마지막 단계(설정 화면에 붙여 넣기)는 대화의 연결 칸에 넣는 말로 바꾼다 */
 export function helperFacts(c: LinkCard): string {
@@ -105,7 +108,7 @@ export function helperFacts(c: LinkCard): string {
     lines.push(
       t("연결 방식: 사용자가 토큰을 만들어 연결 칸에 넣어요."),
       t("토큰을 만드는 페이지: {url} (연결 칸의 '{open}' 단추를 누르면 열려요)", { url: c.guide.url, open: t(c.guide.open) }),
-      t("순서:"),
+      t("순서(여기서 '아래 단추'는 연결 칸의 '{open}' 단추예요):", { open: t(c.guide.open) }),
       ...steps.map((s, i) => `${i + 1}. ${s}`),
     );
   } else {

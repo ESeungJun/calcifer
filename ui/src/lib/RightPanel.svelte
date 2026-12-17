@@ -237,5 +237,5 @@
   @media (prefers-reduced-motion: reduce) { .ib.spin :global(svg) { animation: none; } }
   /* 좁은 창: 대화 위에 덮어서 연다 */
   .rp.overlay { position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; border-left: 1px solid var(--border-strong); }
-  .content { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 12px; display: flex; flex-direction: column; }
+  .content { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 24px; display: flex; flex-direction: column; }
 </style>

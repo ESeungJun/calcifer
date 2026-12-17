@@ -888,7 +888,7 @@
         </div>
         <div class="r">
           <span class="ibox"><Icon name="brush" size={18} /></span>
-          <div class="txt"><div class="name">{t("일하는 동안 불씨 친구 보이기")}</div><div class="sub">{t("AI 가 일하는 동안 작은 불씨가 움직여 지금 상태를 보여 줘요. 끄면 동그라미 표시만 보여요.")}</div></div>
+          <div class="txt"><div class="name">{t("일하는 동안 불씨 친구 보이기")}</div><div class="sub">{t("AI 가 답을 만드는 동안 진행 줄 앞에 작은 불씨 캐릭터가 나와요. 일하는 중, 차례를 기다리는 중, 확인을 기다리는 중에 따라 모습이 달라요. 끄면 움직이지 않는 작은 아이콘으로 바뀌어요.")}</div></div>
           <Switch label={t("일하는 동안 불씨 친구 보이기")} checked={ui.prefs.buddy ?? true} onchange={(v) => ui.setPref("buddy", v)} />
         </div>
         <div class="r">
@@ -1211,7 +1211,8 @@
 
 <style>
   .settings { flex: 1; display: flex; min-height: 0; overflow-y: auto; }
-  .body { flex: 1; padding: 36px 44px 56px; max-width: 820px; display: flex; flex-direction: column; gap: 12px; word-break: keep-all; }
+  /* align-self: 늘어나면(stretch) 높이가 창에 맞춰져 내용이 넘치고, 맨 아래 여백이 스크롤 끝에서 사라진다(이슈 303) */
+  .body { flex: 1; align-self: flex-start; padding: 36px 44px 56px; max-width: 820px; display: flex; flex-direction: column; gap: 12px; word-break: keep-all; }
   .top { margin-bottom: 14px; }
   .top h2 { margin: 0; font-size: var(--fs-title); font-weight: 700; }
   .top p { margin: 6px 0 0; color: var(--text-2); text-wrap: pretty; }

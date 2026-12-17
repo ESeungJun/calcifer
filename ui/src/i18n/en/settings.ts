@@ -76,7 +76,8 @@ export default {
   "밝게": "Light",
   "어둡게": "Dark",
   "일하는 동안 불씨 친구 보이기": "Show the little flame while working",
-  "AI 가 일하는 동안 작은 불씨가 움직여 지금 상태를 보여 줘요. 끄면 동그라미 표시만 보여요.": "A little flame moves while the AI works to show what it's doing. Turn it off to show just a dot.",
+  "AI 가 답을 만드는 동안 진행 줄 앞에 작은 불씨 캐릭터가 나와요. 일하는 중, 차례를 기다리는 중, 확인을 기다리는 중에 따라 모습이 달라요. 끄면 움직이지 않는 작은 아이콘으로 바뀌어요.":
+    "While the AI is answering, a little flame character appears in front of the progress line. It looks different when working, waiting its turn, or waiting for your confirmation. Turn it off to show a small still icon instead.",
   "파일 패널 열어 두기": "Keep the files panel open",
   "대화 오른쪽에 폴더의 파일과 바뀐 파일을 보여요. 창이 좁으면 저절로 접혀요.": "Shows the folder's files and changed files to the right of the chat. Folds away on its own in a narrow window.",
   "사용량 저절로 새로 받기": "Refresh usage automatically",

@@ -6,7 +6,7 @@ fn main() {
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some(calcifer_core::desktop::FLAG) {
         // 허락 목록은 이 컴퓨터 설정에도 있는 앱만 쓴다(실행 인자만 믿지 않음, 보안 리뷰 #102·#256)
-        let mut saved: Vec<String> = vec![];
+        let mut saved: Vec<calcifer_core::desktop::App> = vec![];
         if let Some(base) = calcifer_core::paths::default_base() {
             let data = calcifer_core::paths::current(&base);
             let prefs = calcifer_core::store::Prefs::open(data.join("ui.json"));
@@ -17,11 +17,7 @@ fn main() {
                     .and_then(|v| v.as_str())
                     .unwrap_or("ko"),
             );
-            saved = prefs
-                .data
-                .get("desktop_apps")
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .unwrap_or_default();
+            saved = calcifer_core::desktop::saved(prefs.data.get("desktop_apps"));
         }
         calcifer_core::desktop::serve_stdio(&args.next().unwrap_or_default(), &saved);
         return;

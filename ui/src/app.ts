@@ -203,6 +203,9 @@ export type FileDiff =
   | { kind: "text"; hunks: DiffLine[][]; cut: boolean; same: boolean; office: boolean }
   | { kind: "image"; before: string | null; after: string | null }
   | { kind: "other"; reason: string };
+/** 허락한 컴퓨터 앱 하나(이슈 296): 보이는 이름과 번들 ID. 조작은 번들 ID 로만 찾는다 */
+export type DesktopApp = { name: string; bundle: string };
+
 export type Prefs = {
   /** 사용량을 15분마다 저절로 새로 받기(기본 켬) */
   usage_auto?: boolean;
@@ -233,8 +236,8 @@ export type Prefs = {
   quick_key?: boolean;
   /** 웹사이트 대신 조작을 허락한 사이트(https://host, 이슈 148). 비면 끔 */
   browse_sites?: string[];
-  /** 대신 조작해도 되는 컴퓨터 앱 이름(이슈 256) */
-  desktop_apps?: string[];
+  /** 대신 조작해도 되는 컴퓨터 앱(이슈 256·296). 글자 항목은 #296 전에 저장한 이름이라 설정 화면이 번들 ID 로 옮긴다 */
+  desktop_apps?: (DesktopApp | string)[];
   /** 답이 끝나면 컴퓨터 알림(기본 켬, #122) */
   notify_done?: boolean;
   /** 변경 확인이 필요하면 컴퓨터 알림(기본 켬, #122) */
@@ -369,7 +372,8 @@ export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   list: () => invoke<Row[]>("list"),
   // 컴퓨터 앱 대신 조작(이슈 256)
-  desktopCheck: (name: string) => invoke<string>("desktop_check", { name }),
+  desktopInstalled: () => invoke<DesktopApp[]>("desktop_installed"),
+  desktopMigrate: () => invoke<[DesktopApp[], string[]]>("desktop_migrate"),
   desktopSupported: () => invoke<boolean>("desktop_supported"),
   conversation: (id: string) => invoke<Conversation>("conversation", { id }),
   setOpen: (id: string | null) => invoke<void>("set_open", { id }),

@@ -69,7 +69,7 @@ fn links(core: &Core, service: calcifer_core::engine::ServiceId) -> (LinkSet, Li
         items.push(c);
     }
     // 컴퓨터 앱 대신 조작(이슈 256): 허락한 앱이 있으면 이 실행 파일을 조작 연결로 더한다(맥만)
-    let apps = pref_list(core, "desktop_apps");
+    let apps = calcifer_core::desktop::saved(core.prefs.lock().unwrap().data.get("desktop_apps"));
     if links_ok
         && let Ok(exe) = std::env::current_exe()
         && let Some(c) = calcifer_core::desktop::connection(&apps, &exe)

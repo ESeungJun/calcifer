@@ -827,14 +827,10 @@ fn pref_ok(key: &str, value: &Value) -> bool {
                         .is_some_and(|s| calcifer_core::browse::origin(s).as_deref() == Ok(s))
                 })
         }),
-        // 허락한 앱(#256): 앱 이름으로 읽히고 막는 앱이 아닌 것만
-        "desktop_apps" => value.as_array().is_some_and(|a| {
-            a.len() <= calcifer_core::desktop::MAX_APPS
-                && a.iter().all(|v| {
-                    v.as_str()
-                        .is_some_and(|s| calcifer_core::desktop::app_ok(s).as_deref() == Ok(s))
-                })
-        }),
+        // 허락한 앱(#256·#296): {name, bundle} 항목만, 다듬은 꼴 그대로이고 막는 앱·중복이 없을 때만
+        "desktop_apps" => {
+            value.is_array() && json!(calcifer_core::desktop::saved(Some(value))) == *value
+        }
         // 고른 계정(#252): {서비스 이름: 계정 id}. 서비스 이름은 아는 것만, id 는 Calcifer 가 만든 꼴만
         "accounts" => value.as_object().is_some_and(|m| {
             m.len() <= engine::SERVICES.len()
@@ -1295,10 +1291,44 @@ pub fn set_attaching(core: State<Core>, id: String, files: Vec<String>) {
     let _ = st.save();
 }
 
-/// 허락할 앱 이름을 확인한다(이슈 256). 다듬은 이름이나 허락할 수 없는 이유
+/// 고를 수 있는 앱: 설치된 앱 중 허락할 수 있는 것(이슈 296). 앱 폴더를 읽어 시간이 걸릴 수 있어 따로 돈다
 #[tauri::command]
-pub fn desktop_check(name: String) -> Result<String, String> {
-    calcifer_core::desktop::app_ok(&name)
+pub async fn desktop_installed() -> Vec<calcifer_core::desktop::App> {
+    tauri::async_runtime::spawn_blocking(|| {
+        calcifer_core::desktop::pickable(&calcifer_core::desktop::installed())
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// 예전 이름 목록 설정(#256)을 번들 ID 로 옮긴다(이슈 296). (옮긴 뒤 허락 목록, 못 옮긴 이름)을 돌려준다.
+/// 옮길 것이 없거나 관리자 정책으로 잠긴 설정이면 아무것도 쓰지 않는다
+#[tauri::command]
+pub async fn desktop_migrate(
+    core: State<'_, Core>,
+) -> Result<(Vec<calcifer_core::desktop::App>, Vec<String>), String> {
+    let old = core.prefs.lock().unwrap().data.get("desktop_apps").cloned();
+    let legacy = old
+        .as_ref()
+        .and_then(Value::as_array)
+        .is_some_and(|a| a.iter().any(Value::is_string));
+    if !legacy
+        || calcifer_core::policy::current()
+            .locked("desktop_apps")
+            .is_some()
+    {
+        return Ok((calcifer_core::desktop::saved(old.as_ref()), vec![]));
+    }
+    let installed = tauri::async_runtime::spawn_blocking(calcifer_core::desktop::installed)
+        .await
+        .unwrap_or_default();
+    let (list, lost) = calcifer_core::desktop::migrate(old.as_ref(), &installed);
+    let mut p = core.prefs.lock().unwrap();
+    p.data.insert("desktop_apps".into(), json!(list));
+    if !p.save() {
+        return Err(calcifer_core::tr!("설정을 저장하지 못했어요.").into());
+    }
+    Ok((list, lost))
 }
 
 /// 이 컴퓨터에서 앱 조작을 쓸 수 있나(지금은 맥만)
@@ -1363,6 +1393,7 @@ mod tests {
             json!(["https://a.example.com"]),
             json!("en"),
             json!({}),
+            json!([{"name": "메모", "bundle": "com.apple.Notes"}]),
         ];
         for k in PREF_KEYS {
             assert!(
@@ -1376,9 +1407,27 @@ mod tests {
         assert!(pref_ok("browse_sites", &json!([])));
         assert!(!pref_ok("browse_sites", &json!(["file:///etc"])));
         assert!(!pref_ok("browse_sites", &json!(["naver.com"])));
-        assert!(pref_ok("desktop_apps", &json!(["메모"])));
-        assert!(!pref_ok("desktop_apps", &json!(["Terminal"])));
-        assert!(!pref_ok("desktop_apps", &json!([" 메모"])));
+        // 허락한 앱(이슈 296): 번들 ID 항목만, 막는 앱·예전 이름 글자·덧붙인 칸·중복은 받지 않는다
+        let memo = json!({"name": "메모", "bundle": "com.apple.Notes"});
+        assert!(pref_ok("desktop_apps", &json!([memo])));
+        assert!(pref_ok("desktop_apps", &json!([])));
+        assert!(!pref_ok("desktop_apps", &json!(["메모"])));
+        assert!(!pref_ok(
+            "desktop_apps",
+            &json!([{"name": "터미널", "bundle": "com.apple.Terminal"}])
+        ));
+        assert!(!pref_ok(
+            "desktop_apps",
+            &json!([{"name": " 메모", "bundle": "com.apple.Notes"}])
+        ));
+        assert!(!pref_ok(
+            "desktop_apps",
+            &json!([{"name": "메모", "bundle": "com.apple.Notes", "x": 1}])
+        ));
+        assert!(!pref_ok(
+            "desktop_apps",
+            &json!([memo, {"name": "메모2", "bundle": "com.apple.Notes"}])
+        ));
         assert!(pref_ok("tone", &json!("쉽게")) && !pref_ok("tone", &json!("반말")));
         // 화면 언어(이슈 246): 고를 수 있는 것만
         assert!(pref_ok("lang", &json!("ko")) && !pref_ok("lang", &json!("fr")));

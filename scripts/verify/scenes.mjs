@@ -394,10 +394,13 @@ export const scenes = [
   })),
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "설정-앱조작" : "설정-앱조작-다크",
-    prefs: { theme, tabs: ["settings"], browse_sites: ["https://booking.example.com"], desktop_apps: ["메모", "캘린더"] },
-    mocks: { desktop_supported: true },
+    prefs: { theme, tabs: ["settings"], browse_sites: ["https://booking.example.com"], desktop_apps: [{ name: "메모", bundle: "com.apple.Notes" }, { name: "캘린더", bundle: "com.apple.iCal" }] },
+    // 고르기 목록(이슈 296): 막는 앱은 엔진이 뺀 뒤의 목록
+    mocks: { desktop_supported: true, desktop_installed: [{ name: "메모", bundle: "com.apple.Notes" }, { name: "캘린더", bundle: "com.apple.iCal" }, { name: "미리 알림", bundle: "com.apple.reminders" }, { name: "카카오톡", bundle: "com.kakao.KakaoTalkMac" }, { name: "Slack", bundle: "com.tinyspeck.slackmacgap" }] },
     act: async (page) => {
       await page.evaluate(() => (document.querySelector("#desktop") ?? document.querySelector("#browse"))?.scrollIntoView({ block: "start" }));
+      const pick = page.getByRole("button", { name: "설치된 앱에서 고르기" });
+      if (await pick.count()) await pick.click();
       await page.waitForTimeout(300);
     },
   })),

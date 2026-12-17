@@ -528,6 +528,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Enter an app name. e.g. Notes",
     ),
     (
+        "앱을 설치된 앱 목록에서 골라 주세요.",
+        "Pick the app from the installed apps list.",
+    ),
+    (
         "'{name}' 은 명령 실행·다른 앱 조작처럼 허락 범위를 넘을 수 있는 앱이라 허락할 수 없어요.",
         "'{name}' can go beyond what you allow, like running commands or controlling other apps, so it can't be allowed.",
     ),

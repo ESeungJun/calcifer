@@ -748,9 +748,13 @@ impl<B: Backend> Server<B> {
     }
 
     /// 한 줄에 요청 하나씩 읽어 답한다(입력이 끝나면 돌아온다)
-    pub fn serve(&mut self, input: impl BufRead, mut output: impl Write) {
-        for line in input.lines() {
-            let Ok(line) = line else { break };
+    pub fn serve(&mut self, input: impl BufRead, output: impl Write) {
+        self.serve_lines(input.lines().map_while(Result::ok), output);
+    }
+
+    /// 요청 줄마다 답한다. 중계가 이미 읽은 줄을 다시 답할 때도 쓴다(이슈 311)
+    pub fn serve_lines(&mut self, input: impl IntoIterator<Item = String>, mut output: impl Write) {
+        for line in input {
             let Ok(req) = serde_json::from_str::<Value>(&line) else {
                 let err = json!({ "jsonrpc": "2.0", "id": null,
                     "error": { "code": -32700, "message": "parse error" } }); // i18n-ok: 프로토콜 오류

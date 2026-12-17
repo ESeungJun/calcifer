@@ -136,13 +136,12 @@ pub fn peer_exe(stream: &std::os::unix::net::UnixStream) -> Option<PathBuf> {
 }
 
 /// 중계: AI CLI 의 표준 입출력을 도우미 앱 소켓으로 넘긴다. 도우미가 안 떠 있으면 LaunchServices 로 띄운다.
-/// 소켓 건너편이 자기와 같은 실행 파일(도우미 서버)인지 보고서야 허락 목록·MCP 를 보낸다(소켓을 선점한 다른 프로그램에 넘기지 않게)
+/// 소켓 건너편이 자기와 같은 실행 파일(도우미 서버)인지 보고서야 허락 목록·MCP 를 보낸다(소켓을 선점한 다른 프로그램에 넘기지 않게).
+/// 도우미에 붙지 못하면 끝내지 않고 그 자리에서 MCP 에 답해, 도구를 부를 때마다 이유를 오류 결과로 돌려준다(이슈 311)
 pub fn relay(arg: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        use std::io::Write;
-        use std::os::unix::net::UnixStream;
-        use std::time::{Duration, Instant};
+        use std::io::{BufRead, Write};
         // 설정 언어를 맞춘다(안내 문구가 설정 언어로 나가게). 허락 판정은 서버가 따로 읽는다
         let saved = crate::desktop::load_saved();
         let exe = std::env::current_exe()
@@ -153,52 +152,34 @@ pub fn relay(arg: &str) -> Result<(), String> {
             crate::desktop::serve_stdio(arg, &saved);
             return Ok(());
         };
-        let sock = socket_path(&app, &user_tmp()?);
-        let mut stream = match UnixStream::connect(&sock) {
+        // 잇는 쪽은 다른 스레드에서 읽으므로 잠금(StdinLock) 대신 Stdin 을 감싼다
+        let stdin = || {
+            std::io::BufReader::new(std::io::stdin())
+                .lines()
+                .map_while(Result::ok)
+        };
+        let mut stream = match connect(&app, &exe) {
             Ok(s) => s,
-            Err(_) => {
-                // 처음 띄울 때는 Gatekeeper 검사로 느릴 수 있어 30초까지 기다린다.
-                // 떠 있던 도우미가 막 끝나는 중이면 open 이 새로 띄우지 않으므로 3초마다 다시 부른다
-                let start = Instant::now();
-                let mut opened: Option<Instant> = None;
-                loop {
-                    if opened.is_none_or(|t| t.elapsed() >= Duration::from_secs(3)) {
-                        crate::engine::open_helper_app(&app, &[SERVE]);
-                        opened = Some(Instant::now());
-                    }
-                    std::thread::sleep(Duration::from_millis(100));
-                    if let Ok(s) = UnixStream::connect(&sock) {
-                        break s;
-                    }
-                    if start.elapsed() > Duration::from_secs(30) {
-                        return Err(crate::tr!(
-                            "앱 조작 도우미(Calcifer Desktop)를 띄우지 못했어요."
-                        )
-                        .into());
-                    }
-                }
+            Err(reason) => {
+                eprintln!("{reason}");
+                answer_down(&reason, arg, &saved, stdin(), std::io::stdout());
+                return Ok(());
             }
         };
-        if peer_exe(&stream).as_deref() != Some(exe.as_path()) {
-            return Err(
-                crate::tr!("앱 조작 도우미가 아닌 프로그램이 응답해서 연결하지 않았어요.").into(),
-            );
-        }
-        writeln!(stream, "{arg}").map_err(|e| e.to_string())?;
-        let mut up = stream.try_clone().map_err(|e| e.to_string())?;
-        std::thread::spawn(move || {
-            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut up);
-            let _ = up.shutdown(std::net::Shutdown::Write);
-        });
-        let mut out = std::io::stdout();
-        let got = std::io::copy(&mut stream, &mut out).map_err(|e| e.to_string())?;
-        let _ = out.flush();
-        if got == 0 {
-            // 서버가 연결을 받지 않고 끊었다(허락 목록 꼴이 틀림, 다른 실행 파일, 끝나는 중)
-            return Err(crate::tr!(
-                "앱 조작 도우미가 연결을 받지 않았어요. 잠시 뒤 다시 해 주세요."
-            )
-            .into());
+        // 허락 목록을 보내지 못했거나 서버가 답 없이 끊었으면(허락 목록 꼴이 틀림, 끝나는 중) 그동안의 요청을 여기서 답한다
+        let replay: Option<Box<dyn Iterator<Item = String>>> = if writeln!(stream, "{arg}").is_err()
+        {
+            Some(Box::new(stdin()))
+        } else {
+            forward(stream, stdin(), &mut std::io::stdout())?
+                .map(|r| Box::new(r) as Box<dyn Iterator<Item = String>>)
+        };
+        if let Some(replay) = replay {
+            let reason =
+                crate::tr!("앱 조작 도우미가 연결을 받지 않았어요. 잠시 뒤 다시 해 주세요.")
+                    .to_string();
+            eprintln!("{reason}");
+            answer_down(&reason, arg, &saved, replay, std::io::stdout());
         }
         Ok(())
     }
@@ -207,6 +188,167 @@ pub fn relay(arg: &str) -> Result<(), String> {
         let _ = arg;
         Ok(())
     }
+}
+
+/// 도우미 앱 소켓에 붙는다. 안 떠 있으면 띄우고 기다린다. 건너편이 같은 실행 파일이 아니면 오류
+#[cfg(target_os = "macos")]
+fn connect(app: &Path, exe: &Path) -> Result<std::os::unix::net::UnixStream, String> {
+    use std::os::unix::net::UnixStream;
+    use std::time::{Duration, Instant};
+    let sock = socket_path(app, &user_tmp()?);
+    let stream = match UnixStream::connect(&sock) {
+        Ok(s) => s,
+        Err(_) => {
+            // 처음 띄울 때는 Gatekeeper 검사로 느릴 수 있어 30초까지 기다린다.
+            // 떠 있던 도우미가 막 끝나는 중이면 open 이 새로 띄우지 않으므로 3초마다 다시 부른다
+            let start = Instant::now();
+            let mut opened: Option<Instant> = None;
+            loop {
+                if opened.is_none_or(|t| t.elapsed() >= Duration::from_secs(3)) {
+                    crate::engine::open_helper_app(app, &[SERVE]);
+                    opened = Some(Instant::now());
+                }
+                std::thread::sleep(Duration::from_millis(100));
+                if let Ok(s) = UnixStream::connect(&sock) {
+                    break s;
+                }
+                if start.elapsed() > Duration::from_secs(30) {
+                    return Err(
+                        crate::tr!("앱 조작 도우미(Calcifer Desktop)를 띄우지 못했어요.").into(),
+                    );
+                }
+            }
+        }
+    };
+    if peer_exe(&stream).as_deref() != Some(exe) {
+        return Err(
+            crate::tr!("앱 조작 도우미가 아닌 프로그램이 응답해서 연결하지 않았어요.").into(),
+        );
+    }
+    Ok(stream)
+}
+
+/// 서버가 답하지 않고 끊었을 때 중계가 다시 답할 요청: 이미 보낸 것, 그 뒤 들어오는 것 차례
+#[cfg(target_os = "macos")]
+type Replay = std::iter::Chain<std::vec::IntoIter<String>, std::sync::mpsc::IntoIter<String>>;
+
+/// 붙은 소켓과 표준 입출력을 잇는다. 서버가 한 바이트도 답하지 않고 끊으면, 그동안 보낸 요청과
+/// 앞으로 들어올 요청을 차례로 돌려준다(중계가 그 자리에서 답하게). 서버가 답했으면 None
+#[cfg(target_os = "macos")]
+fn forward(
+    stream: std::os::unix::net::UnixStream,
+    input: impl Iterator<Item = String> + Send + 'static,
+    out: &mut impl std::io::Write,
+) -> Result<Option<Replay>, String> {
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex, mpsc};
+    #[derive(Default)]
+    struct State {
+        /// 서버가 한 번이라도 답했다
+        answered: bool,
+        /// 서버가 답하지 않고 끊었다: 이제부터 들어오는 요청은 중계가 답한다
+        failed: bool,
+        /// 서버가 답하기 전에 보낸 요청(끊기면 중계가 다시 답한다)
+        pending: Vec<String>,
+    }
+    let state = Arc::new(Mutex::new(State::default()));
+    let (tx, rx) = mpsc::channel::<String>();
+    let mut up = stream.try_clone().map_err(|e| e.to_string())?;
+    {
+        let state = state.clone();
+        std::thread::spawn(move || {
+            for line in input {
+                // 상태를 보고 남기는 일은 한 번에 한다: 끊긴 뒤 들어온 줄이 어디에도 안 남는 틈이 없게
+                let Ok(mut s) = state.lock() else { break };
+                if s.failed {
+                    drop(s);
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                if !s.answered {
+                    s.pending.push(line.clone());
+                }
+                drop(s);
+                // 쓰기가 실패해도 계속 읽는다: 끊긴 것이면 다음 줄부터 중계가 답한다
+                let _ = writeln!(up, "{line}");
+            }
+            let _ = up.shutdown(std::net::Shutdown::Write);
+        });
+    }
+    let mut down = stream;
+    let mut buf = [0u8; 8192];
+    let mut answered = false;
+    loop {
+        let n = match down.read(&mut buf) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) if !answered => 0,
+            Err(e) => return Err(e.to_string()),
+        };
+        if n == 0 {
+            break;
+        }
+        if !answered {
+            answered = true;
+            if let Ok(mut s) = state.lock() {
+                s.answered = true;
+                s.pending.clear();
+            }
+        }
+        out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        let _ = out.flush();
+    }
+    if answered {
+        return Ok(None);
+    }
+    let pending = match state.lock() {
+        Ok(mut s) => {
+            s.failed = true;
+            std::mem::take(&mut s.pending)
+        }
+        Err(_) => vec![],
+    };
+    Ok(Some(pending.into_iter().chain(rx)))
+}
+
+/// 도우미에 붙지 못했을 때 그 자리에서 답하는 조작 쪽: 무엇을 하든 이유를 오류로 돌려준다(이슈 311)
+struct Down(String);
+
+impl crate::desktop::Backend for Down {
+    fn running(&mut self) -> Result<Vec<(String, String, String)>, String> {
+        Err(self.0.clone())
+    }
+    fn look(&mut self, _: &str, _: usize) -> Result<crate::desktop::Screen, String> {
+        Err(self.0.clone())
+    }
+    fn press(&mut self, _: &str, _: &str, _: &crate::desktop::Element) -> Result<(), String> {
+        Err(self.0.clone())
+    }
+    fn type_text(&mut self, _: &str, _: &str) -> Result<(), String> {
+        Err(self.0.clone())
+    }
+    fn key(&mut self, _: &str, _: &crate::desktop::Key) -> Result<(), String> {
+        Err(self.0.clone())
+    }
+}
+
+/// 도우미에 붙지 못한 채 MCP 에 답한다: 연결·도구 목록은 그대로 주고, 도구를 부르면 `reason` 을 오류 결과로 돌려준다.
+/// AI 가 "도구 서버가 닫힘"만 보고 같은 시도를 되풀이하지 않고 사용자에게 이유를 말하게(이슈 311)
+pub fn answer_down(
+    reason: &str,
+    arg: &str,
+    saved: &[crate::desktop::App],
+    input: impl IntoIterator<Item = String>,
+    output: impl std::io::Write,
+) {
+    crate::desktop::Server::new(
+        crate::desktop::allowed_of(arg, saved),
+        Down(reason.to_string()),
+    )
+    .later(saved)
+    .serve_lines(input, output);
 }
 
 /// 연결 하나를 맡는다: 건너편이 `me` 와 같은 실행 파일이어야 하고, 첫 줄(허락 목록)을 받은 뒤 MCP 를 처리한다.
@@ -479,6 +621,129 @@ mod tests {
         let _ = c.read_to_string(&mut out);
         t.join().unwrap();
         assert!(out.is_empty());
+    }
+
+    /// 도우미 없이 답한 줄들을 요청 번호 순서대로 읽는다
+    fn down_replies(reason: &str, lines: &[&str]) -> Vec<serde_json::Value> {
+        let memo = crate::desktop::App {
+            name: "메모".into(),
+            bundle: "com.apple.Notes".into(),
+            read_ask: false,
+        };
+        let mut out = Vec::new();
+        answer_down(
+            reason,
+            r#"["com.apple.Notes"]"#,
+            &[memo],
+            lines.iter().map(|l| l.to_string()),
+            &mut out,
+        );
+        String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    const INIT: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#;
+    const LIST: &str = r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#;
+    const APPS: &str = r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"desktop_apps","arguments":{}}}"#;
+    const LOOK: &str = r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"desktop_look","arguments":{"app":"메모"}}}"#;
+
+    #[test]
+    fn tool_calls_return_the_reason_when_the_helper_is_missing() {
+        // 도우미 없을 때 도구 호출은 이유를 돌려줌(이슈 311): 연결·목록은 되고, 도구는 이유를 담은 오류 결과
+        let reason = "앱 조작 도우미(Calcifer Desktop)를 띄우지 못했어요.";
+        let r = down_replies(reason, &[INIT, LIST, APPS, LOOK]);
+        assert_eq!(r.len(), 4);
+        assert!(
+            r[0].pointer("/result/protocolVersion").is_some(),
+            "{}",
+            r[0]
+        );
+        assert_eq!(
+            r[1].pointer("/result/tools")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            5
+        );
+        for call in &r[2..] {
+            assert_eq!(
+                call.pointer("/result/isError"),
+                Some(&serde_json::json!(true)),
+                "{call}"
+            );
+            assert_eq!(call.pointer("/result/content/0/text").unwrap(), reason);
+        }
+    }
+
+    #[test]
+    fn helper_failure_reason_follows_english_setting() {
+        // 영어 설정이면 이유가 영어로 나가요(이슈 311)
+        let r = crate::i18n::with_lang(crate::i18n::Lang::En, || {
+            let reason =
+                crate::tr!("앱 조작 도우미(Calcifer Desktop)를 띄우지 못했어요.").to_string();
+            down_replies(&reason, &[APPS])
+        });
+        assert_eq!(
+            r[0].pointer("/result/content/0/text").unwrap(),
+            "Couldn't start the app control helper (Calcifer Desktop)."
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn requests_sent_before_the_helper_hung_up_are_answered_again() {
+        // 서버가 한 줄도 답하지 않고 끊으면, 이미 보낸 initialize 와 그 뒤 요청을 중계가 돌려받아 답한다(이슈 311)
+        use std::io::BufRead;
+        use std::os::unix::net::UnixStream;
+        let (relay_end, server_end) = UnixStream::pair().unwrap();
+        let server = std::thread::spawn(move || {
+            // 첫 요청을 받은 뒤 답하지 않고 끊는다
+            let mut first = String::new();
+            std::io::BufReader::new(&server_end)
+                .read_line(&mut first)
+                .unwrap();
+            first
+        });
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        tx.send(INIT.to_string()).unwrap();
+        let mut out = Vec::new();
+        let replay = forward(relay_end, rx.into_iter(), &mut out)
+            .unwrap()
+            .expect("답이 없었으니 돌려받음");
+        assert_eq!(server.join().unwrap().trim_end(), INIT);
+        assert!(out.is_empty());
+        tx.send(APPS.to_string()).unwrap();
+        drop(tx);
+        let got: Vec<String> = replay.collect();
+        assert_eq!(got, vec![INIT.to_string(), APPS.to_string()]);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn answered_relay_passes_replies_through() {
+        // 서버가 답하면 그대로 넘기고 돌려받을 요청은 없다
+        use std::io::{BufRead, Write as _};
+        use std::os::unix::net::UnixStream;
+        let (relay_end, server_end) = UnixStream::pair().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut r = std::io::BufReader::new(server_end.try_clone().unwrap());
+            let mut first = String::new();
+            r.read_line(&mut first).unwrap();
+            let mut w = server_end;
+            writeln!(w, r#"{{"jsonrpc":"2.0","id":1,"result":{{}}}}"#).unwrap();
+        });
+        let mut out = Vec::new();
+        let replay = forward(relay_end, vec![INIT.to_string()].into_iter(), &mut out).unwrap();
+        server.join().unwrap();
+        assert!(replay.is_none());
+        assert_eq!(
+            String::from_utf8(out).unwrap().trim_end(),
+            r#"{"jsonrpc":"2.0","id":1,"result":{}}"#
+        );
     }
 
     /// 운영체제를 부르면 실패하는 가짜(시험에서 실제 앱을 건드리지 않게)

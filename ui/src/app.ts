@@ -203,8 +203,9 @@ export type FileDiff =
   | { kind: "text"; hunks: DiffLine[][]; cut: boolean; same: boolean; office: boolean }
   | { kind: "image"; before: string | null; after: string | null }
   | { kind: "other"; reason: string };
-/** 허락한 컴퓨터 앱 하나(이슈 296): 보이는 이름과 번들 ID. 조작은 번들 ID 로만 찾는다 */
-export type DesktopApp = { name: string; bundle: string };
+/** 허락한 컴퓨터 앱 하나(이슈 296): 보이는 이름과 번들 ID. 조작은 번들 ID 로만 찾는다.
+ *  read_ask: 창 읽기도 계획을 확인받은 뒤에만(이슈 298). 끈 값은 적지 않는다(엔진 저장 꼴과 같게) */
+export type DesktopApp = { name: string; bundle: string; read_ask?: true };
 
 export type Prefs = {
   /** 사용량을 15분마다 저절로 새로 받기(기본 켬) */

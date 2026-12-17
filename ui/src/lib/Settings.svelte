@@ -101,6 +101,10 @@
       ui.say(errText(e), true);
     }
   }
+  // 창 읽기도 확인 받기(이슈 298): 켠 값만 적는다
+  function setReadAsk(app: DesktopApp, on: boolean) {
+    ui.setPref("desktop_apps", desktopApps.map((x) => (x.bundle !== app.bundle ? x : on ? { name: x.name, bundle: x.bundle, read_ask: true as const } : { name: x.name, bundle: x.bundle })));
+  }
   function addApp(a: DesktopApp) {
     if (desktopApps.length >= MAX_APPS) return ui.say(t("앱은 {n}개까지 허락할 수 있어요.", { n: MAX_APPS }), true);
     ui.setPref("desktop_apps", [...desktopApps, a]);
@@ -743,7 +747,7 @@
           <div class="txt">
             <div class="name">{t("허락한 앱에서 AI 가 대신 눌러 보기")}</div>
             {#if appsOk !== false}
-              <div class="sub">{t("여기 고른 앱만 AI 가 창의 글과 단추를 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 처음 쓸 때 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer 를 켜 주셔야 하고, 이 권한은 Calcifer 가 띄우는 다른 도구 연결도 함께 받아요. 터미널·개발 도구·브라우저·암호 관리 앱처럼 다른 경계를 넘을 수 있는 앱은 목록에 나오지 않아요.")}</div>
+              <div class="sub">{t("여기 고른 앱만 AI 가 창의 글과 단추를 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 메일·메신저처럼 민감한 앱은 '읽기도 확인 받기'를 켜면 창을 읽는 것도 확인 뒤에만 해요. 처음 쓸 때 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer 를 켜 주셔야 하고, 이 권한은 Calcifer 가 띄우는 다른 도구 연결도 함께 받아요. 터미널·개발 도구·브라우저·암호 관리 앱처럼 다른 경계를 넘을 수 있는 앱은 목록에 나오지 않아요.")}</div>
             {:else}
               <div class="sub">{t("지금은 맥에서만 쓸 수 있어요.")}</div>
             {/if}
@@ -776,6 +780,10 @@
           {#each desktopApps as app (app.bundle)}
             <div class="r">
               <span class="grow"><span class="site">{app.name}</span><small class="bundle">{app.bundle}</small></span>
+              <span class="ask" title={t("켜면 메일·메신저처럼 민감한 앱의 창도 계획을 확인해 주신 뒤에만 읽어요.")}>
+                <span class="ask-l">{t("읽기도 확인 받기")}</span>
+                <Switch label={t("{app} 창 읽기도 확인 받기", { app: app.name })} checked={!!app.read_ask} onchange={(on) => setReadAsk(app, on)} />
+              </span>
               <button class="btn ghost" type="button" aria-label={t("{app} 허락 거두기", { app: app.name })} onclick={() => ui.setPref("desktop_apps", desktopApps.filter((x) => x.bundle !== app.bundle))}>{t("거두기")}</button>
             </div>
           {/each}
@@ -1275,6 +1283,8 @@
   .picks li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--r-sm); }
   .picks li:hover { background: var(--surface-hover); }
   .picks .grow { flex: 1 1 auto; min-width: 0; }
+  .ask { display: flex; align-items: center; gap: 8px; flex: none; }
+  .ask-l { color: var(--text-2); font-size: var(--fs-small); white-space: nowrap; }
   .picks .hint { color: var(--text-3); font-size: var(--fs-small); }
   .fill { display: flex; align-items: center; gap: 8px; margin-top: 6px; color: var(--text-3); }
   .fill input { flex: 1 1 auto; }

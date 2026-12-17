@@ -685,6 +685,30 @@ export const scenes = [
       await page.locator("#rp-tab-status").click();
     },
   })),
+  // 진행 상황 칸의 할 일(이슈 328): 할 일 하나를 '시작'한 직후(하는 중 2·할 일 1·끝남 1)
+  (() => {
+    const items = (second) => [
+      { id: "1", text: "메뉴판에 가격 넣기", state: "doing", created: 1 },
+      { id: "2", text: "가게 사진 크기 줄이기", state: second, created: 2 },
+      { id: "4", text: "영업시간 안내 넣기", state: "todo", created: 4 },
+      { id: "3", text: "소개 글 다듬기", state: "done", created: 3 },
+    ];
+    return {
+      name: "패널-할일",
+      prefs: { theme: "light", tabs: [ids[0]] },
+      mocks: {
+        progress_get: { items: items("todo"), suggestions: [] },
+        progress_move: { items: items("doing"), suggestions: [] },
+        send: "now",
+      },
+      act: async (page) => {
+        if (!(await page.locator("#rp-tab-progress").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
+        await page.locator("#rp-tab-progress").click();
+        await page.getByRole("button", { name: "'가게 사진 크기 줄이기' 시작" }).click();
+        await page.waitForTimeout(300);
+      },
+    };
+  })(),
   // 생각 과정 보기(#132): 작업 내역을 펼치고 생각 줄 하나를 펼친 모습
   {
     name: "대화-생각",

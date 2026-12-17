@@ -1,6 +1,7 @@
 <script lang="ts">
   // 대화 한 개: 말풍선 목록, 입력창, 오른쪽 패널. 공유·내보내기는 왼쪽 목록 ⋯ 메뉴(2026-12-14 사용자: 위쪽 버튼 줄은 필요 없음).
   // 말풍선 아래 단추(복사·듣기·저장·곁가지·새 대화·고치기·다시 보내기)는 두지 않는다(이슈 299, 2026-12-17 사용자: 단추가 너무 많음).
+  import { untrack } from "svelte";
   import { api, errText, type Conversation, type Linked, type ServiceId } from "../app";
   import AiTurn from "./AiTurn.svelte";
   import Composer from "./Composer.svelte";
@@ -212,6 +213,25 @@
       composer.fill(f.text);
     }
   });
+
+  // 할 일 '시작'(이슈 328): 진행 상황 칸에서 시작한 할 일을 입력창의 서비스·모델로 바로 보낸다.
+  // 일하는 중이면 다음 요청으로 맡겨진다. 입력창 초안·첨부는 둔다
+  $effect(() => {
+    const s = ui.starting;
+    if (!s || s.id !== id) return;
+    ui.starting = null;
+    untrack(() => void startTodo(s.item, s.text));
+  });
+  async function startTodo(item: string, text: string) {
+    const meta = composer?.current();
+    if (!meta || choosing) return void ui.say(t("지금은 보낼 수 없어요. 잠시 뒤 다시 눌러 주세요."), true);
+    choosing = true;
+    try {
+      if (await send(text, [], meta)) ui.started[id] = { item, ran: false };
+    } finally {
+      choosing = false;
+    }
+  }
 
   // 이 부분으로 묻기(이슈 135): AI 답에서 글을 고르면 그 옆에 단추를 띄워 인용으로 입력창에 넣는다
   let quote = $state<{ text: string; x: number; y: number } | null>(null);

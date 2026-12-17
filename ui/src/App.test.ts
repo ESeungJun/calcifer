@@ -1659,6 +1659,17 @@ test("정해진 시간마다 돌리기: 평일 오전 9시로 두고, 끄고, �
   await fireEvent.click(screen.getByRole("button", { name: "지우기" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "schedule_remove")?.args).toEqual({ id: "j1", chat: "a" }));
 });
+test("할 일 시작: 맡긴 대화가 일하기 시작한 것을 목록에서 보면 표시해 둔다(이슈 328)", async () => {
+  mockIPC((cmd) => (cmd === "list" ? [{ id: "a", live: { stage: "답" } }, { id: "b", live: null }] : undefined));
+  ui.started.a = { item: "2", ran: false };
+  ui.started.b = { item: "9", ran: false };
+  await ui.refresh();
+  expect(ui.started.a.ran).toBe(true);
+  expect(ui.started.b.ran).toBe(false);
+  ui.started = {};
+  ui.rows = [];
+});
+
 test("진행 상황 칸: 요약 줄, 제안을 눌러 넣기, 상태 옮기기, AI 에게 묻기, 이슈 읽기(이슈 112)", async () => {
   const calls: { cmd: string; args: any }[] = [];
   let items = [
@@ -1688,9 +1699,26 @@ test("진행 상황 칸: 요약 줄, 제안을 눌러 넣기, 상태 옮기기, 
   await fireEvent.click(screen.getByRole("button", { name: "'인쇄용 PDF' 할 일에 넣기" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "progress_add")?.args).toEqual({ id: "a", text: "인쇄용 PDF" }));
   await waitFor(() => expect(sum.textContent).toContain("할 일 3개 중 1개 끝남"));
+  // 시작(이슈 328): '하는 중'으로 옮기고 그 일을 이 대화에 보내 달라고 넘긴다
   await fireEvent.click(screen.getByRole("button", { name: "'사진 찍기' 시작" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "progress_move")?.args).toEqual({ id: "a", item: "2", state: "doing" }));
   expect(await screen.findByRole("region", { name: "하는 중" })).toBeTruthy();
+  await waitFor(() => expect(ui.starting).toEqual({ id: "a", item: "2", text: "사진 찍기" }));
+  // 대화 화면이 보낸 뒤: 맡겼다는 안내 → 일이 돌고 끝나면 끝남 표시를 권한다
+  ui.starting = null;
+  ui.started.a = { item: "2", ran: false };
+  expect(await screen.findByText("AI 에게 맡겼어요. 대화에서 진행을 볼 수 있어요.")).toBeTruthy();
+  ui.started.a.ran = true;
+  expect(await screen.findByText(/AI 가 답을 마쳤어요/)).toBeTruthy();
+  const finish = screen.getByRole("button", { name: "'사진 찍기' 끝남으로 표시" });
+  expect(finish.classList.contains("go")).toBe(true);
+  expect(finish.title).toContain("표시만 바꿔요");
+  // 시작하지 않은 할 일을 손으로 끝내는 단추는 AI 에게 맡기지 않는다고 알려 준다
+  expect(screen.getByRole("button", { name: "'인쇄용 PDF' 끝남으로 표시" }).title).toContain("AI 에게 맡기지 않아요");
+  await fireEvent.click(finish);
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "progress_move").at(-1)?.args).toEqual({ id: "a", item: "2", state: "done" }));
+  await waitFor(() => expect(ui.started.a).toBeUndefined());
+  expect(screen.queryByText(/AI 가 답을 마쳤어요/)).toBeNull();
   await fireEvent.click(screen.getByRole("button", { name: "AI 에게 다음 할 일 묻기" }));
   expect(ui.picked?.id).toBe("a");
   expect(ui.picked?.text).toContain("## 다음에 할 일");

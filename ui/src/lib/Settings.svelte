@@ -10,7 +10,7 @@
   } from "../app";
   import Icon from "./Icon.svelte";
   import { LANGS, lang, t, tk } from "../i18n/index.svelte";
-  import { LINK_CARDS, guideOf, type LinkCard } from "./linkcards";
+  import { LINK_CARDS, cardOf, guideOf, helperFacts, type LinkCard } from "./linkcards";
   import ServiceIcon from "./ServiceIcon.svelte";
   import Switch from "./Switch.svelte";
   import { SETTINGS_PAGES, ui } from "./store.svelte";
@@ -381,6 +381,34 @@
       await loadLinks();
       ui.say(t("{name} 연결을 더했어요. 아래에서 토큰을 넣고 '연결 확인'을 눌러 주세요.", { name: c.title }));
     });
+  }
+
+  // 연결하기(이슈 348): 연결을 더해 두고, AI 가 한 단계씩 알려 주는 도우미 대화를 연다. 토큰은 그 대화의 연결 칸에만 넣는다
+  let starting = $state(false);
+  async function startHelper(c: LinkCard) {
+    // 빨리 두 번 누르면 같은 연결이 이름만 바뀌어 또 더해진다: 진행 중에는 받지 않고, 목록은 새로 읽어 판단한다
+    if (starting) return;
+    starting = true;
+    try {
+      await act(async () => {
+      const mine = (await api.links()).find((l) => l.name === c.name);
+      // 이름만 같은 다른 서버가 이미 있으면 돕지 않는다(공식 토큰을 그 서버에 넣게 되므로)
+      if (mine && !cardOf(mine.name, mine.summary, mine.kind)) {
+        ui.say(t("'{name}' 이름의 연결이 다른 주소로 이미 있어요. 그 연결을 지우거나 이름을 바꾼 뒤 다시 눌러 주세요.", { name: c.name }), true);
+        return;
+      }
+      if (!mine) await api.linkAdd(c.config);
+      await loadLinks();
+      const [id, fresh] = await api.linkHelperStart(c.name, t("{name} 연결 도우미", { name: c.title }), helperFacts(c));
+      // 대화를 먼저 연다: 첫 요청이 실패해도 빈 대화가 목록에만 남지 않고, 연결 칸은 그 대화에서 바로 쓸 수 있다
+      ui.open(id);
+      // 하던 도우미 대화가 있으면 그 대화로 돌아가기만 한다(비어 있을 때만 첫 요청을 보낸다)
+      // i18n-ok: 엔진에 넘기는 생각할 시간 값
+      if (fresh) await api.send({ id, text: t("{name} 연결을 도와줘", { name: c.title }), service: ui.prefs.service ?? "Claude Code", model: ui.prefs.model ?? null, model_label: await modelLabel(), effort: ui.prefs.effort ?? "자동", files: [], guide: "", readonly: true });
+      });
+    } finally {
+      starting = false;
+    }
   }
 
   async function addLink() {
@@ -1024,22 +1052,32 @@
       {#if ui.policy?.connections === false}
         <div class="notice">{t("관리자 정책으로 도구 연결을 쓸 수 없어요. 더해 둔 연결도 AI 에게 넘기지 않아요.")}</div>
       {/if}
-      <div class="sec"><div class="st"><h3>{t("자주 쓰는 연결")}</h3><p>{t("눌러서 더한 뒤 토큰만 넣으면 돼요. 읽기 도구는 그냥 쓰고, 바꾸는 도구는 확인한 뒤에만 써요.")}</p></div></div>
+      <div class="sec"><div class="st"><h3>{t("자주 쓰는 연결")}</h3><p>{t("'연결하기'를 누르면 AI 가 대화로 한 단계씩 알려 줘요. 토큰은 AI 에게 보내지 않아요. 안내 없이 직접 넣으려면 '직접 더하기'를 눌러요.")}</p></div></div>
       <div class="cards">
         {#each LINK_CARDS as c (c.name)}
-          {@const have = links.some((l) => l.name === c.name)}
+          {@const mine = links.find((l) => l.name === c.name)}
+          <!-- 이름만 같은 다른 주소 연결은 이 카드의 연결이 아니다 -->
+          {@const done = !!mine && !!cardOf(mine.name, mine.summary, mine.kind) && (mine.tools.length > 0 || !!mine.logged)}
           <div class="lcard">
             <div class="name">{c.title}</div>
             <p>{t(c.what)}</p>
             {#if c.guide}
               <details class="kgd">
-                <summary>{t("토큰 받는 방법")}</summary>
+                <summary>{t("직접 넣는 방법")}</summary>
                 {@render keyGuide(c.guide)}
               </details>
             {:else}
-              <p class="sub">{t("열쇠: {key}", { key: t(c.key) })}</p>
+              <p class="sub">{t(c.key)}</p>
             {/if}
-            <button class="btn" type="button" disabled={have || ui.policy?.connections === false} onclick={() => addCard(c)}>{have ? t("더해 둠") : t("더하기")}</button>
+            <div class="lacts">
+              {#if done}
+                <span class="pill ok"><Icon name="check" size={12} />{t("연결됨")}</span>
+                <button class="btn ghost" type="button" disabled={ui.policy?.connections === false || starting} onclick={() => startHelper(c)}>{t("도우미 대화 열기")}</button>
+              {:else}
+                <button class="btn primary" type="button" disabled={ui.policy?.connections === false || starting} onclick={() => startHelper(c)}>{mine ? t("이어서 연결하기") : t("연결하기")}</button>
+                {#if !mine}<button class="btn ghost" type="button" disabled={ui.policy?.connections === false || starting} onclick={() => addCard(c)}>{t("직접 더하기")}</button>{/if}
+              {/if}
+            </div>
           </div>
         {/each}
       </div>
@@ -1276,12 +1314,15 @@
   }
   .withicon { gap: 10px; }
 
+  /* 카드 높이가 같아도 글 줄 수가 달라 단추 줄이 어긋난다: 아래로 붙인다 */
+  .lacts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: auto; padding-top: 4px; }
   .pill {
     display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-tiny); font-weight: 600; line-height: 1;
     padding: 4px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); background: var(--bg); white-space: nowrap;
   }
-  .pill.ok { color: var(--success); background: var(--success-soft); border-color: color-mix(in srgb, var(--success) 30%, transparent); }
-  .pill.bad { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--surface)); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+  /* 작은 글자는 대비가 맞는 글자·바탕 짝 토큰을 쓴다(DESIGN_SYSTEM: 화면 코드에서 color-mix 로 만들지 않기) */
+  .pill.ok { color: var(--success-text); background: var(--success-soft); border-color: transparent; }
+  .pill.bad { color: var(--danger-text); background: var(--danger-soft); border-color: transparent; }
 
   .meter { flex: none; display: flex; align-items: center; gap: 12px; }
   .meter b { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }

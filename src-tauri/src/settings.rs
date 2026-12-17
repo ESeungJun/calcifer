@@ -22,7 +22,7 @@ fn policy_links() -> Result<(), String> {
     }
 }
 
-fn links_book(core: &Core) -> Links {
+pub(crate) fn links_book(core: &Core) -> Links {
     Links::open(core.base.join("connections.json"))
 }
 
@@ -385,6 +385,118 @@ pub fn link_fill(
     }
 }
 
+/// 연결 칸(이슈 348)이 넣은 값으로 먼저 연결을 확인하고, 통과했을 때만 저장한다.
+/// 틀린 토큰이 저장돼 칸이 사라지면 다시 넣을 길이 없기 때문이다. `address` 는 화면이 본 연결 주소:
+/// 그 사이 이름이 같은 다른 주소 연결로 바뀌었으면 값을 넣지 않는다(공식 토큰이 다른 서버로 가지 않게).
+#[tauri::command]
+pub async fn link_fill_check(
+    core: State<'_, Core>,
+    name: String,
+    address: String,
+    fills: Vec<(String, String, String)>,
+) -> Result<mcpprobe::Outcome, String> {
+    policy_links()?;
+    // 넣을 값을 채운 사본을 만든다. 빈 칸이 아닌 자리(주소 등)는 받지 않고, 주소가 화면이 본 것과 같아야 한다
+    let filled = |core: &Core| -> Result<calcifer_core::connections::Connection, String> {
+        let mut conn = links_book(core)
+            .get(&name)
+            .cloned()
+            .ok_or(calcifer_core::tr!("연결을 찾지 못했어요."))?;
+        let same = |url: &str| {
+            !url.is_empty() && url.trim_end_matches('/') == address.trim_end_matches('/')
+        };
+        if !same(&conn.url) {
+            return Err(calcifer_core::tr!(
+                "연결 주소가 바뀌었어요. 설정 › 도구 연결에서 확인해 주세요."
+            )
+            .into());
+        }
+        let open = conn.missing();
+        for (place, key, value) in &fills {
+            if !open.contains(&(place.clone(), key.clone())) || !conn.fill(place, key, value.trim())
+            {
+                return Err(calcifer_core::tr!("채울 칸을 찾지 못했어요.").into());
+            }
+        }
+        if !same(&conn.url) {
+            return Err(calcifer_core::tr!("채울 칸을 찾지 못했어요.").into());
+        }
+        Ok(conn)
+    };
+    let trial = filled(&core)?;
+    let out =
+        tauri::async_runtime::spawn_blocking(move || mcpprobe::probe(&trial, mcpprobe::TIMEOUT))
+            .await
+            .map_err(|e| e.to_string())?;
+    if out.ok {
+        // 확인하는 동안(최대 90초) 설정에서 그 연결을 지우거나 껐을 수 있다: 지금 연결을 다시 읽어 그 위에 채운다
+        let mut conn = filled(&core)?;
+        conn.tools = out.tools.clone();
+        let mut book = links_book(&core);
+        book.put(conn);
+        if !book.save() {
+            return Err(calcifer_core::tr!("연결을 저장하지 못했어요.").into());
+        }
+    }
+    Ok(out)
+}
+
+/// 도구 연결 도우미 대화를 만든다(이슈 348). 더해 둔 연결만 돕는다. `facts` 는 화면이 카드에서 정리한 사실(이름·주소·순서).
+/// 돌려주는 값은 (대화 id, 새로 만들었는지). 이미 있으면 그 대화를 돌려준다.
+#[tauri::command]
+pub fn link_helper_start(
+    core: State<Core>,
+    name: String,
+    title: String,
+    facts: String,
+) -> Result<(String, bool), String> {
+    policy_links()?;
+    if links_book(&core).get(&name).is_none() {
+        return Err(calcifer_core::tr!("연결을 찾지 못했어요.").into());
+    }
+    core.create_link_helper(&name, &title, &facts)
+}
+
+/// 도우미 대화의 요청마다 붙는 안내: 규칙 + 그 연결의 사실 + 지금 상태. 열쇠 값은 들어가지 않는다(칸 이름만).
+pub(crate) fn link_helper_guide(core: &Core, name: &str, facts: &str) -> String {
+    let state = match links_book(core)
+        .views()
+        .into_iter()
+        .find(|l| l.name == name)
+    {
+        None => calcifer_core::tr!(
+            "지금 상태: 이 연결은 지워졌어요. 설정 › 도구 연결에서 다시 더해야 해요."
+        )
+        .to_string(),
+        Some(l) if !l.missing.is_empty() => {
+            let labels: Vec<String> = l.missing.iter().map(|m| m.label.clone()).collect();
+            calcifer_core::tr!(
+                "지금 상태: 아직 채우지 않은 칸이 있어요({labels}).",
+                labels = labels.join(", ")
+            )
+            .to_string()
+        }
+        Some(l) if l.logged => calcifer_core::tr!(
+            "지금 상태: 브라우저 로그인으로 연결됐어요. 로그인한 AI 도구의 대화에서 쓸 수 있어요."
+        )
+        .to_string(),
+        Some(l) if l.tools.is_empty() && l.login => calcifer_core::tr!(
+            "지금 상태: 아직 브라우저 로그인을 하지 않았어요. 연결 칸의 '브라우저로 로그인'을 눌러야 해요."
+        )
+        .to_string(),
+        Some(l) if l.tools.is_empty() => {
+            calcifer_core::tr!("지금 상태: 칸은 다 채웠고 연결 확인은 아직 통과하지 못했어요.")
+                .to_string()
+        }
+        Some(l) => calcifer_core::tr!(
+            "지금 상태: 연결됐어요. 도구 {n}개를 쓸 수 있어요.",
+            n = l.tools.len()
+        )
+        .to_string(),
+    };
+    format!("{}\n\n{facts}\n{state}", calcifer_core::engine::LINK_HELPER)
+}
+
 /// 브라우저 로그인을 기다리는 중인 것을 멈추는 신호(이슈 234). 한 번에 하나만 기다린다
 #[derive(Default)]
 pub struct LoginStop(pub std::sync::Arc<tokio::sync::Notify>);
@@ -408,7 +520,15 @@ pub async fn link_login(
         .ok_or(calcifer_core::tr!("연결을 찾지 못했어요."))?;
     let cwd = core.base.join("mcp-login");
     let stop = stop.0.clone();
-    calcifer_core::mcplogin::login(service, &conn, &cwd, &stop).await
+    calcifer_core::mcplogin::login(service, &conn, &cwd, &stop).await?;
+    // 로그인을 마친 것을 남긴다(이슈 348): 화면 알약과 도우미 안내의 '지금 상태'가 같은 값을 읽는다
+    let mut book = links_book(&core);
+    if let Some(mut c) = book.get(&name).cloned() {
+        c.logged = true;
+        book.put(c);
+        book.save();
+    }
+    Ok(())
 }
 
 /// 기다리는 로그인을 그만둔다

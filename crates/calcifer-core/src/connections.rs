@@ -150,6 +150,8 @@ pub struct Connection {
     pub secret: Vec<String>,
     /// 흔한 실행기가 아닌 프로그램을 켜도 된다고 사용자가 확인했는지. 확인 전에는 AI 에게 넘기지 않는다(보안 리뷰)
     pub approved: bool,
+    /// 브라우저 로그인으로 쓰는 연결에 로그인을 마쳤는지(이슈 348). 화면 알약과 도우미 안내가 같은 값을 읽는다
+    pub logged: bool,
 }
 
 impl Default for Connection {
@@ -168,6 +170,7 @@ impl Default for Connection {
             transport: String::new(),
             secret: vec![],
             approved: false,
+            logged: false,
         }
     }
 }
@@ -208,6 +211,19 @@ pub struct LinkView {
     pub program: String,
     /// 열쇠 없이 브라우저 로그인으로 쓸 수 있는 주소 연결인지(이슈 234)
     pub login: bool,
+    /// 브라우저 로그인을 마쳤는지(이슈 348)
+    pub logged: bool,
+}
+
+/// 글 안에 잘 알려진 토큰 꼴이 있는지(이슈 348). 앞뒤에 조사·문장 부호가 붙어도 찾는다.
+/// 꼴이 공개된 것만 본다: GitHub(`github_pat_`·`ghp_` 등), Linear(`lin_api_`)
+pub fn token_like(text: &str) -> bool {
+    static SHAPE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    SHAPE
+        .get_or_init(|| {
+            regex::Regex::new(r"(github_pat_|gh[pousr]_|lin_api_)[A-Za-z0-9_]{16,}").unwrap()
+        })
+        .is_match(text)
 }
 
 fn base_name(path: &str) -> &str {
@@ -462,6 +478,15 @@ impl Connection {
     }
 
     /// 오류 원문에서 가려야 하는 값들(열쇠·열쇠가 든 주소·인자). 짧은 값은 흔한 글자와 겹쳐 빼다.
+    /// 글에 이 연결의 열쇠 값이 그대로 들어 있는지(이슈 348: 도우미 대화로 열쇠가 AI 서비스에 가지 않게 한다).
+    /// 짧은 값·아직 채우지 않은 칸(`<…>`)은 우연히 맞을 수 있어 보지 않는다
+    pub fn holds_secret(&self, text: &str) -> bool {
+        self.secret_values().iter().any(|v| {
+            let v = v.strip_prefix(BEARER).unwrap_or(v).trim();
+            v.chars().count() >= 12 && !v.contains('<') && text.contains(v)
+        })
+    }
+
     pub(crate) fn secret_values(&self) -> Vec<String> {
         let mut out: Vec<String> = vec![];
         for (_, v) in self.env.iter().chain(&self.headers) {
@@ -529,6 +554,7 @@ impl Connection {
             needs_ok: self.unusual() && !self.approved,
             program: base_name(&self.command).to_string(),
             login: self.login_ok(),
+            logged: self.logged && self.login_ok(),
         }
     }
 
@@ -550,6 +576,9 @@ impl Connection {
         // 1.x 파일과 같은 모양을 지키려고 승인했을 때만 적는다
         if self.approved {
             v["approved"] = Value::Bool(true);
+        }
+        if self.logged {
+            v["logged"] = Value::Bool(true);
         }
         if !self.policy.is_empty() {
             v["policy"] = json!(self.policy);
@@ -1150,6 +1179,7 @@ impl Book {
                 .get("approved")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            logged: item.get("logged").and_then(Value::as_bool).unwrap_or(false),
         })
     }
 
@@ -2133,6 +2163,29 @@ mod tests {
             ..Connection::default()
         });
         assert_eq!(commands(&list), ["npx", "uvx"]);
+    }
+
+    #[test]
+    fn finds_tokens_inside_sentences() {
+        let token = format!("github_pat_{}", "A1b2C3d4E5f6G7h8I9j0");
+        for text in [
+            token.clone(),
+            format!("토큰:{token}"),
+            format!("이게 {token}야."),
+            format!("`{token}`"),
+            format!("lin_api_{}", "abcdefghij0123456789"),
+        ] {
+            assert!(token_like(&text), "{text}");
+        }
+        assert!(!token_like("github_pat_ 로 시작하는 토큰을 만들었어요"));
+        let mut conn = one(
+            r#"{"mcpServers":{"x":{"type":"http","url":"https://x.example.com/mcp","headers":{"Authorization":"Bearer <토큰>"}}}}"#,
+        );
+        assert!(!conn.holds_secret("Bearer <토큰> 을 넣으래요"));
+        let (place, key) = conn.missing().remove(0);
+        conn.fill(&place, &key, "plain-secret-value-0001");
+        assert!(conn.holds_secret("값은 plain-secret-value-0001 이에요"));
+        assert!(!conn.holds_secret("값을 넣었어요"));
     }
 
     #[test]

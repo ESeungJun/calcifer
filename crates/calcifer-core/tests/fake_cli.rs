@@ -299,6 +299,44 @@ async fn answer_finished_while_away_stays_unread_until_opened() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// 도구 연결 도우미 대화(이슈 348): 붙인 이름과 연결 사실이 첫 요청 뒤에도 남는다
+#[tokio::test(flavor = "multi_thread")]
+async fn link_helper_keeps_its_title_and_facts() {
+    let (calcifer, root, _) = setup("helper", &["가게"]);
+    let (id, fresh) = calcifer
+        .create_link_helper("github", "GitHub 연결 도우미", "연결 이름: GitHub")
+        .unwrap();
+    assert!(fresh);
+    // 같은 연결을 다시 누르면 새로 만들지 않고 있던 대화를 돌려준다
+    // (아직 아무 요청도 가지 않은 빈 대화라 둘째 값은 참: 화면이 첫 요청을 보낸다)
+    assert_eq!(
+        calcifer.create_link_helper("github", "다른 제목", "다른 사실"),
+        Ok((id.clone(), true))
+    );
+    let mut first = ask(&id, "GitHub 연결을 도와줘");
+    first.readonly = true;
+    calcifer.submit(first, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    let st = calcifer.store.lock().unwrap();
+    let s = st.get(&id).unwrap();
+    assert_eq!(s.title, "GitHub 연결 도우미");
+    assert_eq!(
+        s.link_helper(),
+        Some(("github".into(), "연결 이름: GitHub".into()))
+    );
+    assert!(
+        std::path::Path::new(&s.folder).starts_with(&calcifer.base),
+        "도우미 대화는 앱 자료 폴더 안에서만 돌아요"
+    );
+    drop(st);
+    // 요청이 오간 뒤에는 하던 대화로 돌아가기만 한다
+    assert_eq!(
+        calcifer.create_link_helper("github", "다른 제목", "다른 사실"),
+        Ok((id.clone(), false))
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn approval_accepted_writes_files() {
     let lists = Arc::new(std::sync::atomic::AtomicUsize::new(0));

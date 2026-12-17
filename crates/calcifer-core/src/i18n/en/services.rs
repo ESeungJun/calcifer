@@ -342,9 +342,9 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "The key isn't correct. Get a new key (token) from the site and enter it again.",
     ),
     (
-        "이 연결은 사이트 로그인이 필요해요. 아직 Calcifer 는 로그인 연결을 직접 열지 못해요. \
-             사이트에 열쇠(API 토큰)로 쓰는 방법이 있으면 그 설정을 붙여 넣어 주세요.",
-        "This connection needs a sign-in on the site. Calcifer can't open sign-in connections directly yet. If the site lets you use a key (API token) instead, paste those settings.",
+        "이 연결은 브라우저 로그인이 필요해요. '브라우저로 로그인'을 눌러 주세요. \
+             사이트에 열쇠(API 토큰)로 쓰는 방법이 있으면 그 설정을 붙여 넣어도 돼요.",
+        "This connection needs a browser sign-in. Press 'Sign in with browser'. If the site lets you use a key (API token) instead, you can paste that setup too.",
     ),
     (
         "주소에 연결이 없어요. 주소를 다시 확인해 주세요.",
@@ -383,6 +383,27 @@ pub const ENTRIES: &[(&str, &str)] = &[
     (
         "로그인 준비 폴더를 만들지 못했어요.",
         "Couldn't create the folder needed for signing in.",
+    ),
+    ("연결 도우미", "Connection helper"),
+    (
+        "연결 도우미 폴더를 만들지 못했어요.",
+        "Couldn't create the connection helper folder.",
+    ),
+    (
+        "지금 상태: 이 연결은 지워졌어요. 설정 › 도구 연결에서 다시 더해야 해요.",
+        "Current state: this connection was removed. It has to be added again under Settings › Tool connections.",
+    ),
+    (
+        "지금 상태: 아직 채우지 않은 칸이 있어요({labels}).",
+        "Current state: some fields are still empty ({labels}).",
+    ),
+    (
+        "지금 상태: 칸은 다 채웠고 연결 확인은 아직 통과하지 못했어요.",
+        "Current state: all fields are filled, and the connection check hasn't passed yet.",
+    ),
+    (
+        "지금 상태: 연결됐어요. 도구 {n}개를 쓸 수 있어요.",
+        "Current state: connected. {n} tools are available.",
     ),
     (
         "로그인하지 못했어요. 다시 눌러 주세요.",
@@ -483,5 +504,29 @@ pub const ENTRIES: &[(&str, &str)] = &[
     (
         "일하는 대화가 끝난 뒤 지워 주세요.",
         "Remove it after the conversations that are working finish.",
+    ),
+    (
+        "토큰은 대화에 적지 말고 입력창 위 연결 칸에 넣어 주세요. 대화에 적으면 AI 서비스로 전송돼요.",
+        "Don't type tokens into the chat. Put them in the connection box above the input. Anything typed in the chat is sent to the AI service.",
+    ),
+    (
+        "연결 주소가 바뀌었어요. 설정 › 도구 연결에서 확인해 주세요.",
+        "The connection's address has changed. Check it under Settings › Connections.",
+    ),
+    (
+        "지금 상태: 브라우저 로그인으로 연결됐어요. 로그인한 AI 도구의 대화에서 쓸 수 있어요.",
+        "Current state: connected through a browser sign-in. It can be used in chats with the AI tool that signed in.",
+    ),
+    (
+        "지금 상태: 아직 브라우저 로그인을 하지 않았어요. 연결 칸의 '브라우저로 로그인'을 눌러야 해요.",
+        "Current state: not signed in yet. The user needs to press 'Sign in with browser' in the connection box.",
+    ),
+    (
+        "연결 도우미 대화에서는 작업 공간을 만들 수 없어요. 보통 대화에서 해 주세요.",
+        "You can't create a workspace from a connection helper chat. Do it from a regular chat.",
+    ),
+    (
+        "이 연결은 사이트 로그인이 필요해요. 사이트에 열쇠(API 토큰)로 쓰는 방법이 있으면 그 설정을 붙여 넣어 주세요.",
+        "This connection needs a sign-in on the site. If the site lets you use a key (API token), paste that setup instead.",
     ),
 ];

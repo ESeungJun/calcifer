@@ -56,6 +56,13 @@ fn origin_of(core: &Core, id: &str) -> Result<String, String> {
             )
             .into());
         }
+        // 도구 연결 도우미 대화(이슈 348)는 안내만 한다: 가지를 치면 안내·읽기만이 빠진 보통 대화가 된다
+        if s.link_helper().is_some() {
+            return Err(calcifer_core::tr!(
+                "연결 도우미 대화에서는 작업 공간을 만들 수 없어요. 보통 대화에서 해 주세요."
+            )
+            .into());
+        }
         s.folder.clone()
     };
     if folders::Guides::open(core.base.join(folders::FILE)).readonly_for(&origin) {

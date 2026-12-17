@@ -309,6 +309,8 @@ export type SendInput = {
   rewind_body?: string;
   /** 자세히 조사하기(이슈 128): 읽기만·웹 검색·깊게, 보고서 꼴 */
   research?: boolean;
+  /** 글 머리말로 조사 모드를 켜지 않는다(할 일 '시작', 이슈 338) */
+  plain?: boolean;
   /** '요약하고 이어가기'(이슈 131): 글은 엔진이 정하고 읽기만 한다 */
   summary?: boolean;
   /** 고른 계정(이슈 252). 빼면 엔진이 화면 설정의 고른 계정을 쓴다 */

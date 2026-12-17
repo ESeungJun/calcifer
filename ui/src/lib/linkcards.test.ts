@@ -11,11 +11,14 @@ test("연결 카드: 열쇠를 넣어야 하는 카드마다 여는 주소와 �
     expect(!!c.guide!.check).toBe(!!c.guide!.bad);
   }
   // 브라우저 로그인으로 쓰는 연결은 안내가 필요 없다
-  expect(guideOf("notion")).toBeUndefined();
+  expect(guideOf("notion", "https://mcp.notion.com/mcp")).toBeUndefined();
+  // 이름만 github 인 다른 서버에는 공식 토큰 안내를 붙이지 않는다(이슈 338)
+  expect(guideOf("github", "https://example.com/mcp")).toBeUndefined();
+  expect(guideOf("github", "")).toBeUndefined();
 });
 
 test("연결 카드: GitHub 토큰은 머리글로 꼴을 본다(이슈 325)", () => {
-  const check = guideOf("github")!.check!;
+  const check = guideOf("github", "https://api.githubcopilot.com/mcp")!.check!;
   expect(check("github_pat_11ABCDEFG0abc_def")).toBe(true);
   expect(check("ghp_abcDEF123")).toBe(true);
   expect(check("Bearer ghp_abcDEF123")).toBe(false);

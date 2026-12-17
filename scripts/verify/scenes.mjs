@@ -937,6 +937,43 @@ export const scenes = [
         for (const el of document.querySelectorAll("*")) if (el.scrollHeight > el.clientHeight + 4) el.scrollTop = el.scrollHeight;
       }),
   },
+  // Esc 로 멈추기(이슈 326·338): 일하는 중에 창·메뉴·입력 칸을 Esc 로 닫아도 일은 멈추지 않고,
+  // 아무것도 떠 있지 않을 때만 멈춘다. 실제 브라우저에서만 드러난다(닫힌 창이 화면에서 사라진 뒤 키가 window 에 닿는다).
+  // 어긋나면 오류로 끝난다: `pnpm shots Esc-멈추기`
+  {
+    name: "Esc-멈추기",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 1, steps: 3, started: now0() - 75 } } : r)),
+    conversations: browsingThread(),
+    mocks: { share_list: { files: [], skipped: 0, truncated: false } },
+    act: async (page) => {
+      const stops = () => page.evaluate(() => window.__CALCIFER_UNKNOWN__.filter((c) => c === "stop").length);
+      const esc = async (what, want) => {
+        await page.waitForTimeout(250);
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(250);
+        const got = await stops();
+        if (got !== want) throw new Error(`Esc(${what}): 멈추기 호출 ${got}회, 기대 ${want}회`);
+        console.log(`  Esc(${what}): 멈추기 호출 ${got}회`);
+      };
+      const menu = async (item) => {
+        await page.getByRole("button", { name: /메뉴$/ }).first().click();
+        await page.getByRole("menuitem", { name: item }).click();
+      };
+      await page.locator("button[aria-haspopup=dialog]").first().click();
+      await esc("사용량 창", 0);
+      await menu("이름 바꾸기");
+      await esc("대화 이름 바꾸는 칸", 0);
+      await menu("결과 공유");
+      await page.getByRole("dialog", { name: "결과 공유" }).focus(); // 창 안에 초점이 있어야 Esc 로 닫힌다
+      await esc("결과 공유 창", 0);
+      await page.getByRole("dialog", { name: "결과 공유" }).waitFor({ state: "detached" });
+      await page.locator("textarea[data-esc-stop]").focus();
+      await esc("요청 입력창", 1);
+      await page.locator("body").click({ position: { x: 5, y: 300 } });
+      await esc("아무것도 없을 때", 2);
+    },
+  },
   // 탭 줄(이슈 322): 폴더 셋에 대화 넷을 탭으로 열어 둔 모습. 지금 폴더(메뉴 폴더)의 탭만 보인다
   {
     name: "탭-폴더별",

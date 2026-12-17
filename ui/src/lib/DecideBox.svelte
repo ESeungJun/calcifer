@@ -23,7 +23,8 @@
     options: Option[];
     onpick: (index: number) => void;
     /** write 선택지에 적은 글 */
-    onwrite?: (text: string) => void;
+    /** false 를 돌려주면(보내지 못함) 적은 글을 칸에 남긴다 */
+    onwrite?: (text: string) => unknown;
     /** 고르지 않고 닫기(오른쪽 위 ×, Esc). 주면 × 단추가 보인다(이슈 323) */
     onclose?: () => void;
     /** 상자 이름(화면 읽기용). 없으면 "확인해 주세요" */
@@ -65,9 +66,12 @@
   function send() {
     const v = text.trim();
     if (!v || disabled) return;
-    writing = false;
-    text = "";
-    onwrite?.(v);
+    // 보내지 못했으면(false) 적은 글을 지우지 않는다(이슈 338)
+    void Promise.resolve(onwrite?.(v)).then((sent) => {
+      if (sent === false) return;
+      writing = false;
+      text = "";
+    });
   }
 
   function onFieldKey(e: KeyboardEvent) {

@@ -106,12 +106,12 @@ class Ui {
     this.filling = { id, text };
   }
   /** 할 일 '시작'(이슈 328): 그 대화에 바로 보낼 할 일. 그 대화 화면이 받아 보내고 비운다 */
-  starting = $state<{ id: string; item: string; text: string } | null>(null);
+  starting = $state<{ id: string; item: string; text: string; done: (sent: boolean) => void } | null>(null);
   /** '시작'으로 맡긴 할 일(대화 id → 할 일 id). ran: 그 대화가 일하기 시작한 것을 봤는지. 일이 끝나면 진행 상황 칸이 끝남 표시를 권한다 */
   started = $state<Record<string, { item: string; ran: boolean }>>({});
 
-  startTodo(id: string, item: string, text: string) {
-    this.starting = { id, item, text };
+  startTodo(id: string, item: string, text: string): Promise<boolean> {
+    return new Promise((done) => (this.starting = { id, item, text, done }));
   }
   /** 마지막으로 본 대화(설정에서 점검 결과를 받을 곳) */
   lastChat = $state<string | null>(null);
@@ -418,7 +418,9 @@ class Ui {
     this.saveTabs();
     if (this.active === key) {
       const next = rest[Math.min(Math.max(at, 0), rest.length - 1)];
-      if (next) this.select(next);
+      // 그 폴더에 남은 탭이 없으면 다른 폴더의 가까운 탭으로 간다(탭이 남았는데 빈 화면이 되지 않게, 이슈 338)
+      const other = next ?? this.tabs[Math.min(i, this.tabs.length - 1)];
+      if (other) this.select(other);
       else {
         this.active = null;
         api.setOpen(null).catch(() => {});

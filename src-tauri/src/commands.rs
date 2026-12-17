@@ -373,6 +373,9 @@ pub struct SendInput {
     /// 자세히 조사하기(이슈 128): 읽기만·웹 검색·깊게로 보내고 보고서 꼴로 받는다
     #[serde(default)]
     research: bool,
+    /// 글이 조사 머리말로 시작해도 조사로 보지 않는다(할 일 '시작', 이슈 338): 사용자가 입력창에서 고르지 않은 웹 검색을 켜지 않으려고
+    #[serde(default)]
+    plain: bool,
     /// '요약하고 이어가기'(이슈 131): 글은 엔진의 요약 요청으로 바꾸고 읽기만 한다
     #[serde(default)]
     summary: bool,
@@ -421,6 +424,7 @@ impl SendInput {
             rewind: None,
             rewind_body: None,
             research: false,
+            plain: false,
             summary: false,
             account: None,
             remote: false,
@@ -480,7 +484,7 @@ pub(crate) async fn send_with(
     } else {
         text
     };
-    let research = input.research || text.starts_with(engine::RESEARCH_PREFIX);
+    let research = input.research || (!input.plain && text.starts_with(engine::RESEARCH_PREFIX));
     // i18n-ok-begin: 생각할 시간 값은 화면과 주고받는 저장 값
     let effort = if research && input.effort == "자동" {
         "깊게".to_string()

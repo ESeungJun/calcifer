@@ -2,7 +2,7 @@
   // 대화 한 개: 말풍선 목록, 입력창, 오른쪽 패널. 공유·내보내기는 왼쪽 목록 ⋯ 메뉴(2026-12-14 사용자: 위쪽 버튼 줄은 필요 없음).
   // 말풍선 아래 단추(복사·듣기·저장·곁가지·새 대화·고치기·다시 보내기)는 두지 않는다(이슈 299, 2026-12-17 사용자: 단추가 너무 많음).
   import { untrack } from "svelte";
-  import { escStops } from "./escstop";
+  import { escFree, escStops } from "./escstop";
   import { api, errText, type Conversation, type Linked, type ServiceId } from "../app";
   import AiTurn from "./AiTurn.svelte";
   import Composer from "./Composer.svelte";
@@ -191,13 +191,13 @@
     return null;
   });
 
-  async function send(text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean }) {
+  async function send(text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean; plain?: boolean }) {
     // 새 요청을 보내면 한도 예약은 지운다. 남겨 두면 나중에 옛 요청이 다시 가며 지금 대화를 앞 판으로 밀어낸다
     ui.cancelResume(id, true);
     try {
-      const how = await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files, research: meta.research || undefined });
+      const how = await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files, research: meta.research || undefined, plain: meta.plain || undefined });
       if (how === "now") stick = true;
-      return true;
+      return how ?? "now";
     } catch (e) {
       ui.say(errText(e), true);
       return false;
@@ -219,24 +219,40 @@
   // 일하는 중이면 다음 요청으로 맡겨진다. 입력창 초안·첨부는 둔다
   $effect(() => {
     const s = ui.starting;
-    if (!s || s.id !== id) return;
+    if (!s || s.id !== id || !composer) return; // 입력창이 준비되면 받는다
     ui.starting = null;
-    untrack(() => void startTodo(s.item, s.text));
+    untrack(() => void startTodo(s.item, s.text).then(s.done, () => s.done(false)));
   });
-  async function startTodo(item: string, text: string) {
-    const meta = composer?.current();
-    if (!meta || choosing) return void ui.say(t("지금은 보낼 수 없어요. 잠시 뒤 다시 눌러 주세요."), true);
+  /** 보냈으면 true. 못 보냈으면 진행 상황 칸이 할 일을 '하는 중'으로 옮기지 않는다(이슈 338) */
+  async function startTodo(item: string, text: string): Promise<boolean> {
+    if (choosing) {
+      ui.say(t("지금은 보낼 수 없어요. 잠시 뒤 다시 눌러 주세요."), true);
+      return false;
+    }
+    const meta = composer?.current(); // 설치·로그인이 안 됐으면 입력창이 이유를 알린다
+    if (!meta) return false;
     choosing = true;
     try {
-      if (await send(text, [], meta)) ui.started[id] = { item, ran: false };
+      // plain: 할 일 글의 머리말로 조사 모드(웹 검색)가 켜지지 않게 한다. AI 가 제안한 글일 수 있다
+      const how = await send(text, [], { ...meta, plain: true });
+      // 바로 시작했을 때만 '맡겼어요'로 본다. 차례를 기다리는 요청은 아직 시작하지 않았다
+      if (how === "now") ui.started[id] = { item, ran: false };
+      return !!how;
     } finally {
       choosing = false;
     }
   }
 
   // Esc 로 멈추기(이슈 326): 지금 보는 대화가 일하는 중일 때만(조건은 escstop.ts)
+  // 창·메뉴는 Esc 를 받자마자 사라지므로, 달리 쓸 곳이 있었는지는 키 입력이 시작될 때 적어 둔다(이슈 338)
+  let escFreeAtStart = false;
+  $effect(() => {
+    const note = (e: KeyboardEvent) => { if (e.key === "Escape") escFreeAtStart = escFree(e); };
+    window.addEventListener("keydown", note, true);
+    return () => window.removeEventListener("keydown", note, true);
+  });
   function escStop(e: KeyboardEvent) {
-    if (!escStops(e, busy, id === ui.active)) return;
+    if (!escFreeAtStart || !escStops(e, busy, id === ui.active)) return;
     e.preventDefault();
     void api.stop(id);
   }
@@ -259,10 +275,10 @@
 
   async function choose(text: string) {
     const meta = composer?.current();
-    if (!meta || busy || choosing) return; // 두 번 빨리 눌러도 한 번만 보낸다
+    if (!meta || busy || choosing) return false; // 두 번 빨리 눌러도 한 번만 보낸다
     choosing = true;
     try {
-      await send(text, [], meta);
+      return !!(await send(text, [], meta)); // 못 보냈으면 '직접 쓰기'에 적은 글을 남긴다
     } finally {
       choosing = false;
     }

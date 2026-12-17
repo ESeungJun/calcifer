@@ -207,6 +207,7 @@ export default {
   "지금 일이 끝나면 보내기 (Enter)": "Send when the current work is done (Enter)",
   "끝나면 보내기": "Send when done",
   "중지": "Stop",
+  "중지 (Esc)": "Stop (Esc)",
   "보내기 (Enter)": "Send (Enter)",
   "보내기": "Send",
   "보낸 내용과 첨부 파일은 고른 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.": "What you send and attach goes to the AI service you chose. Chat history is stored only on this device.",

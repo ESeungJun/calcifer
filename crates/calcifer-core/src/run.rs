@@ -1061,6 +1061,12 @@ impl Calcifer {
         Ok((folder, number, ctx))
     }
 
+    /// '바로 보내기'로 멈춘 단계에 남길 글(이슈 326). 사용자가 끼워 넣은 일이라 실패처럼 말하지 않는다
+    fn jump_note(&self, id: &str, error: &str) -> Option<String> {
+        (error == engine::STOPPED && self.jumping(id))
+            .then(|| tr!("새 요청을 먼저 하려고 여기서 멈췄어요.").to_string())
+    }
+
     fn stop_of(&self, id: &str) -> Stop {
         self.runs
             .lock()
@@ -1285,7 +1291,11 @@ impl Calcifer {
         {
             Ok(r) => r.text,
             Err(e) => {
-                self.push(&ask.id, Message::new(FAILED, engine::explain(&e)));
+                // 새 요청을 먼저 보내려고 멈춘 것은 오류 카드가 아니라 안내 한 줄로(이슈 326)
+                match self.jump_note(&ask.id, &e) {
+                    Some(n) => self.push(&ask.id, Message::new(NOTE, n)),
+                    None => self.push(&ask.id, Message::new(FAILED, engine::explain(&e))),
+                }
                 self.limit_card(ask, &e);
                 return false;
             }
@@ -1749,7 +1759,8 @@ impl Calcifer {
                 Err(e) => {
                     failure = true;
                     limit = limit.or_else(|| engine::is_limit(&e).then(|| e.clone()));
-                    engine::explain(&e)
+                    self.jump_note(&ask.id, &e)
+                        .unwrap_or_else(|| engine::explain(&e))
                 }
             };
             self.push(&ask.id, Message::new(role.name(), text.clone()));

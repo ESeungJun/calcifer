@@ -394,7 +394,7 @@
       {#if text.trim()}
         <button class="send later" type="button" title={t("지금 일이 끝나면 보내기 (Enter)")} aria-label={t("끝나면 보내기")} onclick={send}><Icon name="send" size={18} /></button>
       {/if}
-      <button class="send stop" class:paired={!!text.trim()} type="button" title={t("중지")} aria-label={t("중지")} onclick={onstop}><Icon name="stop" size={18} filled /></button>
+      <button class="send stop" class:paired={!!text.trim()} type="button" title={t("중지 (Esc)")} aria-label={t("중지")} onclick={onstop}><Icon name="stop" size={18} filled /></button>
     {:else}
       <button class="send" type="button" title={t("보내기 (Enter)")} aria-label={t("보내기")} disabled={!text.trim()} onclick={send}><Icon name="send" size={18} /></button>
     {/if}

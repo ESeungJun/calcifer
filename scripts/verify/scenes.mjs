@@ -937,6 +937,25 @@ export const scenes = [
         for (const el of document.querySelectorAll("*")) if (el.scrollHeight > el.clientHeight + 4) el.scrollTop = el.scrollHeight;
       }),
   },
+  // 아래 여백(이슈 303): 오른쪽 패널을 맨 아래까지 내렸을 때 마지막 칸이 창 끝에 붙지 않는다
+  {
+    name: "여백-패널-아래",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: {
+      progress_get: {
+        items: Array.from({ length: 9 }, (_, i) => ({ id: String(i), text: `할 일 ${i + 1}`, state: "todo", created: i })),
+        suggestions: [],
+      },
+    },
+    act: async (page) => {
+      if (!(await page.locator("#rp-tab-progress").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
+      await page.locator("#rp-tab-progress").click();
+      await page.getByRole("region", { name: "할 일", exact: true }).waitFor();
+      await page.evaluate(() => {
+        for (const el of document.querySelectorAll("*")) if (el.scrollHeight > el.clientHeight + 4) el.scrollTop = el.scrollHeight;
+      });
+    },
+  },
   // 확인 방식(이슈 149): 믿고 맡기기를 고르면 무엇이 되는지 설명이 바뀐다
   {
     name: "설정-확인방식",

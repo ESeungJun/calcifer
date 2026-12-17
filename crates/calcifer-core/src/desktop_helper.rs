@@ -8,7 +8,6 @@
 //!   - 서버(`--serve`, LaunchServices 로 뜸): 연결한 쪽이 같은 실행 파일인지 보고, 허락 목록(인자 ∩ 설정)으로 조작한다.
 //! - 개발 버전(앱 묶음 밖)은 중계 없이 그 자리에서 서버로 돈다. 권한은 개발 도구에 붙는다.
 
-use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 
 /// 본체 묶음 안 도우미 앱 이름(Contents/Helpers 아래)
@@ -126,6 +125,7 @@ pub fn peer_exe(stream: &std::os::unix::net::UnixStream) -> Option<PathBuf> {
 pub fn relay(arg: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
+        use std::io::Write;
         use std::os::unix::net::UnixStream;
         let exe = std::env::current_exe()
             .and_then(|e| e.canonicalize())
@@ -183,6 +183,7 @@ pub fn handle<B: crate::desktop::Backend>(
     backend: B,
     saved: &[crate::desktop::App],
 ) {
+    use std::io::{BufRead, BufReader, Read};
     if peer.as_deref() != Some(me) {
         return;
     }
@@ -267,6 +268,8 @@ pub fn serve() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    use std::io::Write;
 
     #[test]
     fn helper_sits_inside_the_bundle_or_next_to_the_dev_build() {

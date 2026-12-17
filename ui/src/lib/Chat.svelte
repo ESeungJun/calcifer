@@ -5,6 +5,8 @@
   import { escFree, escStops } from "./escstop";
   import { api, errText, type Conversation, type Linked, type ServiceId } from "../app";
   import Icon from "./Icon.svelte";
+  import LinkHelper from "./LinkHelper.svelte";
+  import { LINK_CARDS } from "./linkcards";
   import AiTurn from "./AiTurn.svelte";
   import Composer from "./Composer.svelte";
   import RightPanel from "./RightPanel.svelte";
@@ -237,6 +239,11 @@
 
   async function send(text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean; plain?: boolean }) {
     // 새 요청을 보내면 한도 예약은 지운다. 남겨 두면 나중에 옛 요청이 다시 가며 지금 대화를 앞 판으로 밀어낸다
+    // 도우미 대화에 토큰을 적어 보내면 AI 서비스로 전송되고 기록에도 남는다: 보내지 않고 연결 칸으로 안내한다(이슈 348)
+    if (conv?.helper && LINK_CARDS.some((c) => c.name === conv?.helper && text.split(/\s+/).some((w) => c.guide?.check?.(w)))) {
+      ui.say(t("토큰은 대화에 적지 말고 입력창 위 연결 칸에 넣어 주세요. 대화에 적으면 AI 서비스로 전송돼요."), true);
+      return false;
+    }
     ui.cancelResume(id, true);
     try {
       const how = await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files, research: meta.research || undefined, plain: meta.plain || undefined });
@@ -326,6 +333,12 @@
     } finally {
       choosing = false;
     }
+  }
+
+  // 연결 칸의 확인 결과(이슈 348)를 입력창의 서비스·모델로 보낸다. AI 가 답하는 중이면 다음 요청으로 맡겨진다
+  async function report(text: string) {
+    const meta = composer?.current();
+    if (meta) await send(text, [], meta);
   }
 
   // 다시 보내기(#129, 실패·중지·한도 카드에서): 그 요청과 뒤 기록은 이전 판으로 남는다.
@@ -527,6 +540,7 @@
             onclick={summarize}>{t("요약하고 이어가기")}</button>
         </div>
       {/if}
+      {#if conv.helper}<LinkHelper name={conv.helper} {busy} service={() => composer?.current()?.service} onreport={report} />{/if}
       {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} onedit={(text, f) => composer?.restore(text, f)} />{/if}
       <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace} queued={conv.queued?.items.length ?? 0}
         onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace ? undefined : addFolder} />

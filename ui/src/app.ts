@@ -109,6 +109,8 @@ export type Live = {
 };
 export type Conversation = {
   id: string;
+  /** 도구 연결 도우미 대화면 그 연결 이름(이슈 348) */
+  helper?: string | null;
   folder: string;
   folder_name: string;
   folder_ok: boolean;
@@ -519,6 +521,8 @@ export const api = {
   usageRefresh: (service: ServiceId, account: string | null = null) => invoke<Limits[]>("usage_refresh", { service, account }),
   links: () => invoke<LinkView[]>("links_get"),
   linkAdd: (text: string) => invoke<string[]>("link_add", { text }),
+  /** 도구 연결 도우미 대화를 만든다(이슈 348). 돌려주는 것은 그 대화 id */
+  linkHelperStart: (name: string, title: string, facts: string) => invoke<string>("link_helper_start", { name, title, facts }),
   linkImport: () => invoke<string[]>("link_import"),
   linkRemove: (name: string) => invoke<void>("link_remove", { name }),
   linkEnable: (name: string, on: boolean) => invoke<void>("link_enable", { name, on }),

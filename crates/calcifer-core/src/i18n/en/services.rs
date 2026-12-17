@@ -384,6 +384,27 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "로그인 준비 폴더를 만들지 못했어요.",
         "Couldn't create the folder needed for signing in.",
     ),
+    ("연결 도우미", "Connection helper"),
+    (
+        "연결 도우미 폴더를 만들지 못했어요.",
+        "Couldn't create the connection helper folder.",
+    ),
+    (
+        "지금 상태: 이 연결은 지워졌어요. 설정 › 도구 연결에서 다시 더해야 해요.",
+        "Current state: this connection was removed. It has to be added again under Settings › Tool connections.",
+    ),
+    (
+        "지금 상태: 아직 채우지 않은 칸이 있어요({labels}).",
+        "Current state: some fields are still empty ({labels}).",
+    ),
+    (
+        "지금 상태: 칸은 다 채웠고 연결 확인은 아직 통과하지 못했어요.",
+        "Current state: all fields are filled, and the connection check hasn't passed yet.",
+    ),
+    (
+        "지금 상태: 연결됐어요. 도구 {n}개를 쓸 수 있어요.",
+        "Current state: connected. {n} tools are available.",
+    ),
     (
         "로그인하지 못했어요. 다시 눌러 주세요.",
         "Couldn't sign in. Please try again.",

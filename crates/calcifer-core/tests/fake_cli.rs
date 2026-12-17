@@ -299,6 +299,32 @@ async fn answer_finished_while_away_stays_unread_until_opened() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// 도구 연결 도우미 대화(이슈 348): 붙인 이름과 연결 사실이 첫 요청 뒤에도 남는다
+#[tokio::test(flavor = "multi_thread")]
+async fn link_helper_keeps_its_title_and_facts() {
+    let (calcifer, root, _) = setup("helper", &["가게"]);
+    let id = calcifer
+        .create_link_helper("github", "GitHub 연결 도우미", "연결 이름: GitHub")
+        .unwrap();
+    let mut first = ask(&id, "GitHub 연결을 도와줘");
+    first.readonly = true;
+    calcifer.submit(first, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    let st = calcifer.store.lock().unwrap();
+    let s = st.get(&id).unwrap();
+    assert_eq!(s.title, "GitHub 연결 도우미");
+    assert_eq!(
+        s.link_helper(),
+        Some(("github".into(), "연결 이름: GitHub".into()))
+    );
+    assert!(
+        std::path::Path::new(&s.folder).starts_with(&calcifer.base),
+        "도우미 대화는 앱 자료 폴더 안에서만 돌아요"
+    );
+    drop(st);
+    std::fs::remove_dir_all(&root).ok();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn approval_accepted_writes_files() {
     let lists = Arc::new(std::sync::atomic::AtomicUsize::new(0));

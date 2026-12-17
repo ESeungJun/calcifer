@@ -1647,10 +1647,12 @@ test("연결: 자주 쓰는 연결 카드로 더하고, 도구마다 그냥 쓰�
   ui.settingsPage = "links";
   render(SettingsLinks);
   const github = (await screen.findByText("GitHub")).closest(".lcard") as HTMLElement;
-  await fireEvent.click(within(github).getByRole("button", { name: "더하기" }));
+  await fireEvent.click(within(github).getByRole("button", { name: "직접 더하기" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "link_add")?.args.text).toContain("https://api.githubcopilot.com/mcp/"));
   const linear = (screen.getByText("Linear").closest(".lcard")) as HTMLElement;
-  expect((within(linear).getByRole("button", { name: "더해 둠" }) as HTMLButtonElement).disabled).toBe(true);
+  // 이미 더한 연결은 다시 더하지 않고, 도움받아 마저 연결할 수 있다(이슈 348)
+  expect(within(linear).queryByRole("button", { name: "직접 더하기" })).toBeNull();
+  expect(within(linear).getByRole("button", { name: "도움받아 마저 연결하기" })).toBeTruthy();
   const pick = screen.getByRole("combobox", { name: "linear delete_issue 쓰는 방식" }) as HTMLSelectElement;
   expect(pick.value).toBe("ask");
   await fireEvent.change(pick, { target: { value: "block" } });
@@ -1995,7 +1997,7 @@ test("관리자 정책: 안내를 보여 주고, 잠긴 웹 검색 스위치와 
   render(Settings);
   expect(await screen.findByText(/관리자 정책으로 도구 연결을 쓸 수 없어요/)).toBeTruthy();
   const github = (screen.getByText("GitHub").closest(".lcard")) as HTMLElement;
-  expect((within(github).getByRole("button", { name: "더하기" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((within(github).getByRole("button", { name: "연결하기" }) as HTMLButtonElement).disabled).toBe(true);
   ui.policy = null;
   ui.settingsPage = "general";
 });
@@ -2803,4 +2805,84 @@ test("목록 위계: 딸린 대화는 원래 폴더의 그 대화 아래에 묶�
   expect(kids.contains(lone)).toBe(false);
   // 끝났거나 시작 전인 대화에도 아이콘이 있다
   expect(within(screen.getByRole("button", { name: "메뉴판" })).getByRole("img", { name: /^쉬고 있어요/ })).toBeTruthy();
+});
+
+const ghLink = (missing: boolean, tools: unknown[] = []) => ({
+  name: "github", kind: "http", summary: "https://api.githubcopilot.com/mcp/", enabled: true, source: "붙여넣기", transport: "http",
+  tools, read_tools: [], modes: {}, missing: missing ? [{ place: "header", key: "Authorization", label: "토큰", path: false }] : [], values: [], unusual: false, needs_ok: false, program: "",
+});
+
+test("연결하기를 누르면 연결을 더하고 AI 도우미 대화를 열어 첫 요청을 보낸다(이슈 348)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  let added = false;
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "links_get") return added ? [ghLink(true)] : [];
+    if (cmd === "link_add") { added = true; return ["github"]; }
+    if (cmd === "link_helper_start") return "h1";
+    if (cmd === "models") return [];
+    if (cmd === "send") return "now";
+    return undefined;
+  });
+  ui.settingsPage = "links";
+  const { unmount } = render(SettingsLinks);
+  const github = (await screen.findByText("GitHub")).closest(".lcard") as HTMLElement;
+  await fireEvent.click(within(github).getByRole("button", { name: "연결하기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "send")).toBeTruthy());
+  const start = calls.find((c) => c.cmd === "link_helper_start")!.args;
+  expect(start.name).toBe("github");
+  expect(start.title).toBe("GitHub 연결 도우미");
+  // AI 에게 가는 사실: 확인해 둔 주소와 순서, 그리고 토큰은 연결 칸에 넣는다는 말
+  expect(start.facts).toContain("https://github.com/settings/personal-access-tokens");
+  expect(start.facts).toContain("연결 칸");
+  expect(start.facts).not.toContain("'연결한 도구'의 GitHub 줄");
+  const sent = calls.find((c) => c.cmd === "send")!.args.input;
+  expect(sent.id).toBe("h1");
+  expect(sent.text).toBe("GitHub 연결을 도와줘");
+  expect(ui.active).toBe("h1");
+  unmount();
+  ui.settingsPage = "general";
+});
+
+test("도우미 대화의 연결 칸: 토큰은 연결 파일로만 가고, 대화에는 확인 결과만 보낸다(이슈 348)", async () => {
+  const TOKEN = "github_pat_" + "A1b2C3d4E5";
+  const calls: { cmd: string; args: any }[] = [];
+  let filled = false;
+  const row = { id: "h1", folder: "/app/연결 도우미", folder_name: "연결 도우미", title: "GitHub 연결 도우미", status: "idle" };
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return [row];
+    if (cmd === "conversation") return { ...chat("h1", row.title, []), helper: "github" };
+    if (cmd === "links_get") return [ghLink(!filled, filled ? [{ name: "list_issues", description: "", read_only: true }] : [])];
+    if (cmd === "link_fill") { filled = true; return undefined; }
+    if (cmd === "link_probe") return { ok: true, tools: [{ name: "list_issues", description: "", read_only: true }], problem: "", detail: "" };
+    if (cmd === "send") return "now";
+    return undefined;
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "GitHub 연결 도우미" }));
+  const box = within(await screen.findByRole("group", { name: "연결 칸" }));
+  const save = box.getByRole("button", { name: "저장하고 확인" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  // 꼴이 다른 값은 저장 전에 알린다
+  await fireEvent.input(box.getByLabelText("토큰"), { target: { value: "abc" } });
+  expect(box.getByRole("alert").textContent).toContain("github_pat_");
+  expect(save.disabled).toBe(true);
+  // 대화 입력창에 토큰을 적어 보내면 보내지 않고 연결 칸으로 안내한다
+  const input = screen.getByLabelText("요청 입력") as HTMLTextAreaElement;
+  await fireEvent.input(input, { target: { value: `이거야 ${TOKEN}` } });
+  await fireEvent.keyDown(input, { key: "Enter" });
+  await tick();
+  expect(calls.some((c) => c.cmd === "send")).toBe(false);
+  expect(await screen.findByText(/토큰은 대화에 적지 말고/)).toBeTruthy();
+  // 연결 칸에 넣으면 저장 → 확인 → 결과만 대화로
+  await fireEvent.input(box.getByLabelText("토큰"), { target: { value: TOKEN } });
+  await fireEvent.click(save);
+  await waitFor(() => expect(calls.find((c) => c.cmd === "send")).toBeTruthy());
+  expect(calls.find((c) => c.cmd === "link_fill")!.args).toMatchObject({ name: "github", place: "header", key: "Authorization", value: TOKEN });
+  expect(calls.some((c) => c.cmd === "link_probe")).toBe(true);
+  const sends = calls.filter((c) => c.cmd === "send");
+  expect(sends[0].args.input.text).toBe("연결 확인 결과: 성공했어요. 도구 1개를 쓸 수 있어요.");
+  expect(JSON.stringify(sends), "토큰은 AI 에게 가는 글에 없어요").not.toContain(TOKEN);
+  expect(await box.findByText("도구 1개")).toBeTruthy();
 });

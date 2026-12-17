@@ -317,6 +317,19 @@ impl Session {
         let w = self.extra.get("workspace")?;
         w.get("parent").and_then(Value::as_str).map(String::from)
     }
+    /// 도구 연결 도우미 대화면 (연결 이름, 화면이 정리한 그 연결의 사실: 이름·여는 주소·순서)(이슈 348).
+    /// 보낼 때마다 엔진이 도우미 안내와 함께 붙인다.
+    pub fn link_helper(&self) -> Option<(String, String)> {
+        let h = self.extra.get("link_helper")?;
+        let get = |k: &str| h.get(k).and_then(Value::as_str).map(String::from);
+        Some((get("name")?, get("facts").unwrap_or_default()))
+    }
+    pub fn set_link_helper(&mut self, name: &str, facts: &str) {
+        self.extra.insert(
+            "link_helper".into(),
+            serde_json::json!({ "name": name, "facts": facts }),
+        );
+    }
     pub fn set_secret(&mut self, on: bool) {
         if on {
             self.extra.insert("secret".into(), Value::Bool(true));

@@ -1007,7 +1007,8 @@ impl Calcifer {
             let mut ctx = context(&s.messages, &ask.text, &ask.files_note);
             let resend = earlier.is_some();
             // 제목은 처음 보낼 때만 정한다(맨 앞 요청을 고쳐 보내도 대화 이름은 그대로)
-            if s.messages.is_empty() && !resend {
+            // 도구 연결 도우미 대화는 만들 때 붙인 이름을 그대로 둔다(이슈 348)
+            if s.messages.is_empty() && !resend && s.link_helper().is_none() {
                 s.title = ask
                     .text
                     .lines()
@@ -2169,6 +2170,29 @@ impl Calcifer {
         }
         let mut s = Session::new(folder.display().to_string());
         s.set_secret(secret);
+        let id = s.id.clone();
+        let mut st = self.store.lock().unwrap();
+        st.sessions.insert(0, s);
+        st.save()
+            .map_err(|e| tr!("대화 기록을 저장하지 못했어요: {e}", e))?;
+        drop(st);
+        self.emit(&id, "list");
+        Ok(id)
+    }
+
+    /// 도구 연결 도우미 대화를 만든다(이슈 348). 폴더는 앱 자료 폴더 아래 전용 폴더라 사용자 파일이 없다.
+    /// `facts` 는 화면이 정리한 그 연결의 사실(비밀 값 없음)이고 보낼 때마다 안내에 붙는다.
+    pub fn create_link_helper(
+        &self,
+        name: &str,
+        title: &str,
+        facts: &str,
+    ) -> Result<String, String> {
+        let folder = self.base.join(tr!("연결 도우미"));
+        std::fs::create_dir_all(&folder).map_err(|_| tr!("연결 도우미 폴더를 만들지 못했어요."))?;
+        let mut s = Session::new(folder.display().to_string());
+        s.title = title.chars().take(60).collect();
+        s.set_link_helper(name, &facts.chars().take(4000).collect::<String>());
         let id = s.id.clone();
         let mut st = self.store.lock().unwrap();
         st.sessions.insert(0, s);

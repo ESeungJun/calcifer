@@ -385,6 +385,53 @@ pub fn link_fill(
     }
 }
 
+/// 도구 연결 도우미 대화를 만든다(이슈 348). 더해 둔 연결만 돕는다. `facts` 는 화면이 카드에서 정리한 사실(이름·주소·순서).
+#[tauri::command]
+pub fn link_helper_start(
+    core: State<Core>,
+    name: String,
+    title: String,
+    facts: String,
+) -> Result<String, String> {
+    policy_links()?;
+    if links_book(&core).get(&name).is_none() {
+        return Err(calcifer_core::tr!("연결을 찾지 못했어요.").into());
+    }
+    core.create_link_helper(&name, &title, &facts)
+}
+
+/// 도우미 대화의 요청마다 붙는 안내: 규칙 + 그 연결의 사실 + 지금 상태. 열쇠 값은 들어가지 않는다(칸 이름만).
+pub(crate) fn link_helper_guide(core: &Core, name: &str, facts: &str) -> String {
+    let state = match links_book(core)
+        .views()
+        .into_iter()
+        .find(|l| l.name == name)
+    {
+        None => calcifer_core::tr!(
+            "지금 상태: 이 연결은 지워졌어요. 설정 › 도구 연결에서 다시 더해야 해요."
+        )
+        .to_string(),
+        Some(l) if !l.missing.is_empty() => {
+            let labels: Vec<String> = l.missing.iter().map(|m| m.label.clone()).collect();
+            calcifer_core::tr!(
+                "지금 상태: 아직 채우지 않은 칸이 있어요({labels}).",
+                labels = labels.join(", ")
+            )
+            .to_string()
+        }
+        Some(l) if l.tools.is_empty() => {
+            calcifer_core::tr!("지금 상태: 칸은 다 채웠고 연결 확인은 아직 통과하지 못했어요.")
+                .to_string()
+        }
+        Some(l) => calcifer_core::tr!(
+            "지금 상태: 연결됐어요. 도구 {n}개를 쓸 수 있어요.",
+            n = l.tools.len()
+        )
+        .to_string(),
+    };
+    format!("{}\n\n{facts}\n{state}", calcifer_core::engine::LINK_HELPER)
+}
+
 /// 브라우저 로그인을 기다리는 중인 것을 멈추는 신호(이슈 234). 한 번에 하나만 기다린다
 #[derive(Default)]
 pub struct LoginStop(pub std::sync::Arc<tokio::sync::Notify>);

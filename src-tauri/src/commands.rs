@@ -195,6 +195,8 @@ pub struct Conversation {
     /// 일하는 중에 맡겨 둔 다음 요청(이슈 208)
     queued: calcifer_core::run::QueueView,
     /// 기록을 남기지 않는 대화(이슈 136)
+    /// 도구 연결 도우미 대화면 그 연결 이름(이슈 348). 화면이 입력창 위에 연결 칸을 보인다
+    helper: Option<String>,
     secret: bool,
     /// 대화 길이 단계 0·1·2(이슈 131, `run::context_level`)
     length: u8,
@@ -253,6 +255,7 @@ pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
         marks: s.marks(),
         queued: core.queued(id),
         secret: s.secret(),
+        helper: s.link_helper().map(|(name, _)| name),
         workspace: s.workspace().map(|(_, origin, label)| SpaceView {
             label,
             origin_name: folder_name(&origin),
@@ -525,6 +528,14 @@ pub(crate) async fn send_with(
     if text.is_empty() {
         return Err(calcifer_core::tr!("보낼 글을 적어 주세요.").into());
     }
+    // 도구 연결 도우미 대화(이슈 348): 어느 길로 보내든(입력창·보기 단추·다시 보내기) 도우미 안내와 그 연결의 사실을 붙인다
+    let helper = core
+        .store
+        .lock()
+        .unwrap()
+        .get(&input.id)
+        .and_then(|s| s.link_helper())
+        .map(|(name, facts)| crate::settings::link_helper_guide(core, &name, &facts));
     let policy = calcifer_core::policy::current();
     if !policy.allows(input.service) {
         return Err(calcifer_core::tr!(
@@ -596,8 +607,9 @@ pub(crate) async fn send_with(
         files: kept.files,
         dirs: kept.dirs,
         files_note: kept.note,
-        guide: input.guide,
-        readonly: input.readonly || research || input.summary,
+        guide: helper.clone().unwrap_or(input.guide),
+        // 도우미 대화는 안내만 한다: 파일을 바꾸지 않는다
+        readonly: input.readonly || research || input.summary || helper.is_some(),
         taste: String::new(),
         folder_note: String::new(),
         locked: false,

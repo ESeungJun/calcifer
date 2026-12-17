@@ -1,7 +1,7 @@
 // 자주 쓰는 연결 카드(이슈 146·234). 주소는 각 서비스의 공식 안내에서 확인한 것만 둔다(2026-12-16 확인).
 // 누르면 '연결 더하기'와 같은 길(link_add)로 더하고, 열쇠 칸은 비워 둬 화면이 채울 칸을 보인다.
 
-import { tk } from "../i18n/index.svelte";
+import { t, tk } from "../i18n/index.svelte";
 
 export type LinkCard = {
   name: string;
@@ -90,6 +90,26 @@ const urlOf = (c: LinkCard): string => {
 /** 그 연결에 열쇠 안내가 있으면 돌려준다(연결한 도구 줄에서 쓴다).
  *  이름뿐 아니라 주소도 카드의 공식 주소와 같아야 한다: 이름만 같은 다른 서버에 공식 토큰 안내를 붙이면
  *  진짜 토큰을 그 서버에 넣게 만든다(이슈 338) */
-export const guideOf = (name: string, address: string, kind: string) =>
+export const cardOf = (name: string, address: string, kind: string) =>
   // 주소 연결만: 프로그램을 실행하는 연결은 실행 파일 이름을 주소처럼 적을 수 있다
-  LINK_CARDS.find((c) => kind === "http" && c.name === name && !!address && bare(urlOf(c)) === bare(address))?.guide;
+  LINK_CARDS.find((c) => kind === "http" && c.name === name && !!address && bare(urlOf(c)) === bare(address));
+export const guideOf = (name: string, address: string, kind: string) => cardOf(name, address, kind)?.guide;
+
+/** 연결 도우미 대화(이슈 348)에서 AI 에게 알려 줄 그 연결의 사실. 확인해 둔 카드 내용만 담고 비밀 값은 없다.
+ *  카드 안내의 마지막 단계(설정 화면에 붙여 넣기)는 대화의 연결 칸에 넣는 말로 바꾼다 */
+export function helperFacts(c: LinkCard): string {
+  const lines = [t("연결 이름: {title}", { title: c.title }), t("이 연결로 할 수 있는 일: {what}", { what: t(c.what) })];
+  if (c.guide) {
+    const steps = c.guide.steps.slice(0, -1).map((s) => t(s));
+    steps.push(t("만든 토큰을 복사해 이 대화 입력창 위 연결 칸에 붙여 넣고 '저장하고 확인'을 눌러요. 토큰은 만든 직후 한 번만 보여요."));
+    lines.push(
+      t("연결 방식: 사용자가 토큰을 만들어 연결 칸에 넣어요."),
+      t("토큰을 만드는 페이지: {url} (연결 칸의 '{open}' 단추를 누르면 열려요)", { url: c.guide.url, open: t(c.guide.open) }),
+      t("순서:"),
+      ...steps.map((s, i) => `${i + 1}. ${s}`),
+    );
+  } else {
+    lines.push(t("연결 방식: 토큰 없이 브라우저 로그인으로 연결해요. 연결 칸의 '브라우저로 로그인'을 누르면 로그인 창이 열리고, 계정으로 허락하면 끝나요."));
+  }
+  return lines.join("\n");
+}

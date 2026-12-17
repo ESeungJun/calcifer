@@ -207,6 +207,12 @@ function choiceThread() {
   return thread(view("answer", "답변", "어떤 말투가 좋을까요?", { html: "<p>어떤 말투가 좋을까요? 손님이 처음 읽는 글이라 첫 문장이 중요해요.</p>",
     choices: ["따뜻하고 다정한 말투", "짧고 단정한 말투", "유쾌하고 가벼운 말투"] }));
 }
+// 도구 연결 도우미 대화(이슈 348): AI 가 한 단계씩 알려 주고, 토큰은 입력창 위 연결 칸에 넣는다
+function helperThread() {
+  const t = thread(view("answer", "답변", "먼저 토큰 페이지를 열어요.", { html: "<p>GitHub 연결을 같이 해 볼게요. 먼저 아래 연결 칸의 <b>GitHub 토큰 페이지 열기</b> 단추를 눌러 주세요. 페이지가 열리면 알려 주세요.</p>" }));
+  t[ids[0]] = { ...t[ids[0]], title: "GitHub 연결 도우미", helper: "github" };
+  return t;
+}
 // 컴퓨터 앱 대신 조작 중(이슈 256)
 function desktopThread() {
   const t = thread(view("answer", "답변", "메모 앱에 장보기 목록을 적을게요.", { html: "<p>메모 앱에 장보기 목록을 적을게요.</p>" }));
@@ -1124,6 +1130,27 @@ export const scenes = [
     },
   })),
   // 토큰 받는 방법(이슈 325): 채울 칸이 있는 GitHub 연결 줄에 꼴이 다른 토큰을 넣은 모습
+  // 연결 도우미(이슈 348): 카드의 '연결하기', 도우미 대화의 연결 칸
+  {
+    name: "설정-연결하기",
+    prefs: { theme: "light", tabs: ["settings"] },
+    act: async (page) => {
+      await page.getByRole("button", { name: "도구 연결", exact: true }).click();
+      await page.getByRole("button", { name: "연결하기" }).first().scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
+    },
+  },
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "대화-연결도우미" : "대화-연결도우미-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    conversations: helperThread(),
+    mocks: {
+      links_get: [{
+        name: "github", kind: "http", summary: "https://api.githubcopilot.com/mcp/", enabled: true, source: "붙여 넣은 설정", transport: "http",
+        tools: [], read_tools: [], missing: [{ place: "header", key: "Authorization", label: "토큰", path: false }], values: [], unusual: false, needs_ok: false, program: "",
+      }],
+    },
+  })),
   {
     name: "설정-토큰안내",
     prefs: { theme: "light", tabs: ["settings"] },

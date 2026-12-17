@@ -401,7 +401,9 @@ mod tests {
     }
 
     /// 운영체제를 부르면 실패하는 가짜(시험에서 실제 앱을 건드리지 않게)
+    #[cfg(target_os = "macos")]
     struct NoOs;
+    #[cfg(target_os = "macos")]
     impl crate::desktop::Backend for NoOs {
         fn running(&mut self) -> Result<Vec<(String, String, String)>, String> {
             Ok(vec![])

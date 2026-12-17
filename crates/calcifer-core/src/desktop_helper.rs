@@ -49,12 +49,25 @@ pub fn helper(main_exe: &Path) -> Option<PathBuf> {
     helper_path(main_exe).filter(|p| p.is_file())
 }
 
-/// 도우미 앱이 쓰는 소켓 자리. 사용자 전용 임시 폴더에 앱 자리마다 다른 이름(개발·출시본이 섞이지 않게).
+/// 도우미 앱이 쓰는 소켓 자리. 사용자 전용 임시 폴더에 앱 자리·판마다 다른 이름
+/// (개발·출시본이 섞이지 않고, 앱 안 업데이트 뒤 떠 있던 옛 도우미에 새 중계가 붙지 않게).
 /// 유닉스 소켓 경로 제한(104바이트) 안에 들게 짧게 한다
 pub fn socket_path(app: &Path, tmp: &Path) -> PathBuf {
+    socket_for(app, tmp, env!("CARGO_PKG_VERSION"))
+}
+
+fn socket_for(app: &Path, tmp: &Path, version: &str) -> PathBuf {
     use sha2::Digest;
-    let h = sha2::Sha256::digest(app.to_string_lossy().as_bytes());
-    let short: String = h.iter().take(4).map(|b| format!("{b:02x}")).collect();
+    let mut h = sha2::Sha256::new();
+    h.update(app.to_string_lossy().as_bytes());
+    h.update(b"\0");
+    h.update(version.as_bytes());
+    let short: String = h
+        .finalize()
+        .iter()
+        .take(4)
+        .map(|b| format!("{b:02x}"))
+        .collect();
     tmp.join(format!("calcifer-desktop-{short}.sock"))
 }
 
@@ -68,9 +81,10 @@ pub fn handshake(line: &str) -> Option<String> {
     Some(line.to_string())
 }
 
-/// 사용자 전용 임시 폴더(맥은 `_CS_DARWIN_USER_TEMP_DIR`, 0700)
+/// 사용자 전용 임시 폴더(맥은 `_CS_DARWIN_USER_TEMP_DIR`, 0700).
+/// 못 찾으면 여러 사용자가 같이 쓰는 /tmp 로 넘어가지 않고 오류(다른 사용자가 소켓을 먼저 잡지 못하게)
 #[cfg(target_os = "macos")]
-fn user_tmp() -> PathBuf {
+fn user_tmp() -> Result<PathBuf, String> {
     use std::os::unix::ffi::OsStringExt;
     let mut buf = vec![0u8; 1024];
     // SAFETY: buf 길이를 그대로 넘기고, 돌려준 길이(끝의 0 포함)만큼만 읽는다
@@ -82,10 +96,10 @@ fn user_tmp() -> PathBuf {
         )
     };
     if n == 0 || n > buf.len() {
-        return std::env::temp_dir();
+        return Err(crate::tr!("사용자 임시 폴더를 찾지 못했어요.").into());
     }
     buf.truncate(n - 1);
-    PathBuf::from(std::ffi::OsString::from_vec(buf))
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(buf)))
 }
 
 /// 소켓 건너편 프로세스의 실행 파일(정규화한 경로)
@@ -121,40 +135,55 @@ pub fn peer_exe(stream: &std::os::unix::net::UnixStream) -> Option<PathBuf> {
         .ok()
 }
 
-/// 중계: AI CLI 의 표준 입출력을 도우미 앱 소켓으로 넘긴다. 도우미가 안 떠 있으면 LaunchServices 로 띄운다
+/// 중계: AI CLI 의 표준 입출력을 도우미 앱 소켓으로 넘긴다. 도우미가 안 떠 있으면 LaunchServices 로 띄운다.
+/// 소켓 건너편이 자기와 같은 실행 파일(도우미 서버)인지 보고서야 허락 목록·MCP 를 보낸다(소켓을 선점한 다른 프로그램에 넘기지 않게)
 pub fn relay(arg: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         use std::io::Write;
         use std::os::unix::net::UnixStream;
+        use std::time::{Duration, Instant};
+        // 설정 언어를 맞춘다(안내 문구가 설정 언어로 나가게). 허락 판정은 서버가 따로 읽는다
+        let saved = crate::desktop::load_saved();
         let exe = std::env::current_exe()
             .and_then(|e| e.canonicalize())
             .map_err(|e| e.to_string())?;
         let Some(app) = bundle_of(&exe) else {
             // 개발 버전: 그 자리에서 서버로 돈다
-            crate::desktop::serve_stdio(arg, &crate::desktop::load_saved());
+            crate::desktop::serve_stdio(arg, &saved);
             return Ok(());
         };
-        let sock = socket_path(&app, &user_tmp());
+        let sock = socket_path(&app, &user_tmp()?);
         let mut stream = match UnixStream::connect(&sock) {
             Ok(s) => s,
             Err(_) => {
-                let ok = crate::engine::open_helper_app(&app, &[SERVE]);
-                let mut got = None;
-                if ok {
-                    for _ in 0..100 {
-                        std::thread::sleep(std::time::Duration::from_millis(100));
-                        if let Ok(s) = UnixStream::connect(&sock) {
-                            got = Some(s);
-                            break;
-                        }
+                // 처음 띄울 때는 Gatekeeper 검사로 느릴 수 있어 30초까지 기다린다.
+                // 떠 있던 도우미가 막 끝나는 중이면 open 이 새로 띄우지 않으므로 3초마다 다시 부른다
+                let start = Instant::now();
+                let mut opened: Option<Instant> = None;
+                loop {
+                    if opened.is_none_or(|t| t.elapsed() >= Duration::from_secs(3)) {
+                        crate::engine::open_helper_app(&app, &[SERVE]);
+                        opened = Some(Instant::now());
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                    if let Ok(s) = UnixStream::connect(&sock) {
+                        break s;
+                    }
+                    if start.elapsed() > Duration::from_secs(30) {
+                        return Err(crate::tr!(
+                            "앱 조작 도우미(Calcifer Desktop)를 띄우지 못했어요."
+                        )
+                        .into());
                     }
                 }
-                got.ok_or_else(|| {
-                    crate::tr!("앱 조작 도우미(Calcifer Desktop)를 띄우지 못했어요.")
-                })?
             }
         };
+        if peer_exe(&stream).as_deref() != Some(exe.as_path()) {
+            return Err(
+                crate::tr!("앱 조작 도우미가 아닌 프로그램이 응답해서 연결하지 않았어요.").into(),
+            );
+        }
         writeln!(stream, "{arg}").map_err(|e| e.to_string())?;
         let mut up = stream.try_clone().map_err(|e| e.to_string())?;
         std::thread::spawn(move || {
@@ -162,8 +191,15 @@ pub fn relay(arg: &str) -> Result<(), String> {
             let _ = up.shutdown(std::net::Shutdown::Write);
         });
         let mut out = std::io::stdout();
-        std::io::copy(&mut stream, &mut out).map_err(|e| e.to_string())?;
+        let got = std::io::copy(&mut stream, &mut out).map_err(|e| e.to_string())?;
         let _ = out.flush();
+        if got == 0 {
+            // 서버가 연결을 받지 않고 끊었다(허락 목록 꼴이 틀림, 다른 실행 파일, 끝나는 중)
+            return Err(crate::tr!(
+                "앱 조작 도우미가 연결을 받지 않았어요. 잠시 뒤 다시 해 주세요."
+            )
+            .into());
+        }
         Ok(())
     }
     #[cfg(not(target_os = "macos"))]
@@ -205,46 +241,79 @@ pub fn handle<B: crate::desktop::Backend>(
         .serve(reader, stream);
 }
 
-/// 서버: LaunchServices 로 뜬 도우미 앱. 소켓을 열고 연결마다 스레드로 처리한다. 10분 동안 연결이 없으면 끝난다
+/// 서버: LaunchServices 로 뜬 도우미 앱. 소켓을 열고 연결마다 스레드로 처리한다.
+/// - launchd 아래에서만 돈다: 다른 프로그램의 자식으로 뜨면 권한이 그 부모에 붙고 권한 창도 부모 이름으로 뜬다
+/// - 잠금 파일로 하나만 돈다. 소켓 파일은 자기가 묶은 것일 때만 지운다
+/// - 소켓 파일이 사라지거나 바뀌면 끝난다(다음 중계가 새로 띄우게). 10분 동안 연결이 없어도 끝난다
 pub fn serve() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        use std::os::unix::fs::PermissionsExt;
-        use std::os::unix::net::{UnixListener, UnixStream};
+        use std::os::fd::AsRawFd;
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+        use std::os::unix::net::UnixListener;
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::{Arc, Mutex};
         use std::time::{Duration, Instant};
+        // SAFETY: 인자 없는 시스템 호출
+        if unsafe { libc::getppid() } != 1 {
+            return Err(crate::tr!("앱 조작 도우미는 Calcifer 가 띄울 때만 돌아요.").into());
+        }
         let me = std::env::current_exe()
             .and_then(|e| e.canonicalize())
             .map_err(|e| e.to_string())?;
         let app = bundle_of(&me)
             .ok_or_else(|| crate::tr!("앱 조작 도우미는 Calcifer 앱 안에서만 돌아요."))?;
-        let sock = socket_path(&app, &user_tmp());
-        if UnixStream::connect(&sock).is_ok() {
-            return Ok(()); // 이미 다른 도우미가 듣고 있다
+        let sock = socket_path(&app, &user_tmp()?);
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .mode(0o600)
+            .open(sock.with_extension("lock"))
+            .map_err(|e| e.to_string())?;
+        // SAFETY: 열어 둔 파일의 fd. 잠금은 이 프로세스가 끝날 때 풀린다
+        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Ok(()); // 다른 도우미가 돌고 있다
         }
-        let _ = std::fs::remove_file(&sock);
+        let _ = std::fs::remove_file(&sock); // 잠금을 쥐었으니 남은 파일은 끝난 도우미의 것
         let listener = UnixListener::bind(&sock).map_err(|e| e.to_string())?;
         let _ = std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600));
+        let ino = std::fs::metadata(&sock)
+            .map(|m| m.ino())
+            .map_err(|e| e.to_string())?;
+        let ours = move |p: &Path| {
+            std::fs::metadata(p)
+                .map(|m| m.ino() == ino)
+                .unwrap_or(false)
+        };
         let active = Arc::new(AtomicUsize::new(0));
         let last = Arc::new(Mutex::new(Instant::now()));
         {
             let (active, last, sock) = (active.clone(), last.clone(), sock.clone());
             std::thread::spawn(move || {
+                let _lock = lock;
                 loop {
-                    std::thread::sleep(Duration::from_secs(30));
+                    std::thread::sleep(Duration::from_secs(10));
+                    if !ours(&sock) {
+                        std::process::exit(0);
+                    }
                     let idle = last.lock().map(|t| t.elapsed()).unwrap_or_default();
                     if active.load(Ordering::SeqCst) == 0 && idle > Duration::from_secs(600) {
+                        // 새 연결을 먼저 막고, 막 들어온 연결이 끝나기를 기다린 뒤 끝낸다
                         let _ = std::fs::remove_file(&sock);
+                        std::thread::sleep(Duration::from_secs(2));
+                        while active.load(Ordering::SeqCst) > 0 {
+                            std::thread::sleep(Duration::from_secs(1));
+                        }
                         std::process::exit(0);
                     }
                 }
             });
         }
         for stream in listener.incoming().flatten() {
+            active.fetch_add(1, Ordering::SeqCst);
             let peer = peer_exe(&stream);
             let (me, active, last) = (me.clone(), active.clone(), last.clone());
-            active.fetch_add(1, Ordering::SeqCst);
             std::thread::spawn(move || {
                 handle(
                     stream,
@@ -322,6 +391,18 @@ mod tests {
         );
         assert!(!c.command.contains("MacOS/calcifer-app"));
         assert_eq!(c.args[0], crate::desktop::FLAG);
+    }
+
+    #[test]
+    fn socket_name_differs_per_version() {
+        // 앱 안 업데이트 뒤 떠 있던 옛 도우미에 새 중계가 붙지 않게
+        let tmp = Path::new("/t");
+        let app = Path::new("/Applications/Calcifer.app/Contents/Helpers/Calcifer Desktop.app");
+        assert_ne!(socket_for(app, tmp, "2.0.0"), socket_for(app, tmp, "2.0.1"));
+        assert_eq!(
+            socket_path(app, tmp),
+            socket_for(app, tmp, env!("CARGO_PKG_VERSION"))
+        );
     }
 
     #[test]

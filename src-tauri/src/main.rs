@@ -18,4 +18,13 @@ mod tests {
             assert!(!code.contains(word), "{word}");
         }
     }
+
+    #[test]
+    fn main_app_never_asks_for_apple_events() {
+        // 본체가 Apple 이벤트 설명 문구를 가지면, 본체 아래 다른 도구 연결이 osascript 로
+        // 본체 이름의 자동화 허락 창을 띄울 수 있다. 그 문구는 앱 조작 도우미에만 둔다(이슈 297 보안 리뷰)
+        let plist = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Info.plist"))
+            .unwrap_or_default();
+        assert!(!plist.contains("NSAppleEventsUsageDescription"));
+    }
 }

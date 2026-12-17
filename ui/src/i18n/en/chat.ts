@@ -272,6 +272,7 @@ export default {
   "{name} 크게 보기": "View {name} larger",
   "요청을 처리하는 중이에요": "Working on your request",
   "같은 폴더를 쓰는 다른 대화가 끝나기를 기다려요": "Waiting for another chat using the same folder to finish",
+  "고를 것이 있어요. 열어서 골라 주세요": "There's something to choose. Open it and pick one",
   "새 답이 왔어요. 열면 사라져요": "New answer. It goes away when you open it",
   "끝나지 못했어요. 열어서 이유를 봐 주세요": "Didn't finish. Open it to see why",
   "열심히 일하는 중이에요": "Working hard",

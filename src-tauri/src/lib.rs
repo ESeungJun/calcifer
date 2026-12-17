@@ -146,8 +146,16 @@ pub fn run() {
         .plugin(updater::plugin())
         .plugin(hotkey::plugin())
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Focused(true) = event {
-                notify::on_focus(window.app_handle());
+            if let tauri::WindowEvent::Focused(on) = event {
+                if *on {
+                    notify::on_focus(window.app_handle());
+                }
+                // 다른 앱을 보는 동안 끝난 답은 열어 둔 대화여도 '새 답'으로 남긴다(이슈 303)
+                if window.label() == "main"
+                    && let Some(core) = window.app_handle().try_state::<commands::Core>()
+                {
+                    core.set_watching(*on);
+                }
             }
         })
         .setup(|app| {

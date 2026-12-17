@@ -261,6 +261,44 @@ async fn approval_declined_keeps_files() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// 열어 둔 대화여도 다른 앱을 보는 동안 끝나면 '새 답'으로 남고, 대화를 누르면 풀린다(이슈 303)
+#[tokio::test(flavor = "multi_thread")]
+async fn answer_finished_while_away_stays_unread_until_opened() {
+    let (calcifer, root, dirs) = setup("away", &["가게"]);
+    let id = calcifer.create(&dirs[0]).unwrap();
+    calcifer.set_open(Some(id.clone()));
+    calcifer.set_watching(false);
+    calcifer
+        .submit(ask(&id, "메뉴를 고쳐 줘"), None, None)
+        .unwrap();
+    assert!(
+        until(Duration::from_secs(20), || calcifer
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await
+    );
+    assert!(calcifer.confirm(&id, false, false, false));
+    let status = || {
+        let st = calcifer.store.lock().unwrap();
+        st.get(&id).unwrap().status().map(str::to_string)
+    };
+    assert!(
+        until(Duration::from_secs(20), || status().as_deref()
+            == Some("unread"))
+        .await,
+        "창이 뒤에 있을 때 끝난 답은 새 답으로 남아야 해요"
+    );
+    calcifer.set_watching(true);
+    assert_eq!(
+        status().as_deref(),
+        Some("unread"),
+        "창이 앞에 와도 그대로예요"
+    );
+    calcifer.set_open(Some(id.clone()));
+    assert_eq!(status(), None, "대화를 누르면 풀려요");
+    std::fs::remove_dir_all(&root).ok();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn approval_accepted_writes_files() {
     let lists = Arc::new(std::sync::atomic::AtomicUsize::new(0));

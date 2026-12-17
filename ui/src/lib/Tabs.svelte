@@ -5,6 +5,7 @@
   import { t } from "../i18n/index.svelte";
   import Icon from "./Icon.svelte";
   import StatusIcon from "./StatusIcon.svelte";
+  import { shownStatus } from "../app";
   import { SETTINGS, START, ui, homeOf } from "./store.svelte";
 
   let bar = $state<HTMLDivElement>();
@@ -67,7 +68,8 @@
     <span class="where" title={t("이 폴더에서 연 대화만 보여요. 다른 폴더의 탭은 왼쪽 목록에서 그 폴더의 대화를 누르면 보여요.")}><Icon name={folderRepo ? "repo" : "folder"} size={14} /><span class="wn">{folderName}</span></span>
   {/if}
   {#each ui.shownTabs as k (k)}
-    {@const st = k === START ? "idle" : (ui.row(k)?.status ?? "idle")}
+    {@const row = k === START ? undefined : ui.row(k)}
+    {@const st = row ? shownStatus(row) : "idle"}
     {@const on = ui.active === k}
     <div class="tab" class:on role="tab" tabindex={on ? 0 : -1} aria-selected={on} title={label(k)}
       onclick={() => ui.select(k)}

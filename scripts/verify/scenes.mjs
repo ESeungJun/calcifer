@@ -97,7 +97,10 @@ function rowStates(list) {
       ? { ...r, status: "running", live: { stage: "구현", step: 2, steps: 4, started: now - 135 } }
       : i === 1
         ? { ...r, status: "waiting", live: null }
-        : { ...r, status: "idle", updated: now - 3 * 3600, live: null },
+        // 셋째 줄: 창이 뒤에 있을 때 끝났고(굵게) 고를 것이 있다(이슈 303)
+        : i === 2
+          ? { ...r, status: "unread", pick: true, updated: now - 120, live: null }
+          : { ...r, status: "idle", updated: now - 3 * 3600, live: null },
   );
 }
 
@@ -309,6 +312,8 @@ export const scenes = [
     name: "보기-올림",
     prefs: { theme: "light", tabs: [ids[0]] },
     conversations: choiceThread(),
+    // 고를 것이 있는 대화는 목록·탭에도 표시가 뜬다(이슈 303)
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "idle", pick: true, live: null } : r)),
     act: async (page) => {
       const second = page.getByRole("group", { name: "보기" }).getByRole("button", { name: "짧고 단정한 말투" });
       await second.hover();

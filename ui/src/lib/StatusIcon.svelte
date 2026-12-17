@@ -1,13 +1,14 @@
 <script lang="ts">
-  // 대화 상태 아이콘(#96): 진행·확인 기다림(물음표)·새 답(초록 체크)·실패. 시안 2.0 의 ICON 과 같은 모양.
+  // 대화 상태 아이콘(#96): 진행·확인 기다림(물음표)·고를 것 있음(목록)·새 답(초록 체크)·실패. 시안 2.0 의 ICON 과 같은 모양.
   import type { Status } from "../app";
   import { t, tk } from "../i18n/index.svelte";
 
-  let { status }: { status: Status | "none" } = $props();
+  let { status }: { status: Status | "pick" | "none" } = $props();
   const TIP: Record<string, string> = {
     running: tk("요청을 처리하는 중이에요"),
     queued: tk("같은 폴더를 쓰는 다른 대화가 끝나기를 기다려요"),
     waiting: tk("변경을 시작할지 확인해 주세요"),
+    pick: tk("고를 것이 있어요. 열어서 골라 주세요"),
     unread: tk("새 답이 왔어요. 열면 사라져요"),
     failed: tk("끝나지 못했어요. 열어서 이유를 봐 주세요"),
     idle: tk("쉬고 있어요. 이어서 요청할 수 있어요"),
@@ -27,6 +28,15 @@
       <circle cx="8" cy="8" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4" />
       <path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" fill="none" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round" />
       <circle cx="8" cy="11.6" r=".8" fill="var(--accent-text)" />
+    </svg>
+  {:else if status === "pick"}
+    <!-- 보기 목록에서 하나를 고르는 모양: 물음표(변경 확인)와 같은 강조색, 다른 그림 -->
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4" />
+      <circle cx="5.4" cy="6" r="1" fill="var(--accent-text)" />
+      <path d="M7.6 6h3.2" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round" />
+      <circle cx="5.4" cy="10" r="1" fill="none" stroke="var(--accent-text)" stroke-width=".9" />
+      <path d="M7.6 10h3.2" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round" />
     </svg>
   {:else if status === "unread"}
     <svg viewBox="0 0 16 16" aria-hidden="true">

@@ -23,6 +23,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "This chat is still working.",
     ),
     (
+        "새 요청을 먼저 하려고 여기서 멈췄어요.",
+        "Stopped here to do your new request first.",
+    ),
+    (
         "이 대화가 일하는 중이라 바꿀 수 없어요.",
         "This chat is working, so you can't change it now.",
     ),

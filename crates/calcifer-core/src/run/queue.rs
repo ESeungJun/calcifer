@@ -157,6 +157,11 @@ impl Calcifer {
 
     /// 맡겨 둔 요청 하나를 맨 앞으로 당겨 바로 보낸다(이슈 259). 일하는 중이면 지금 일을 멈추고,
     /// 멈춘 뒤 대기열을 세우지 않고 그 요청부터 이어 보낸다.
+    /// '바로 보내기'로 지금 일을 멈추는 중인지(이슈 326). 멈춘 이유를 실패처럼 말하지 않으려고 본다
+    pub(crate) fn jumping(&self, id: &str) -> bool {
+        self.queue.lock().unwrap().get(id).is_some_and(|w| w.jump)
+    }
+
     pub fn queue_now(self: &Arc<Self>, id: &str, index: usize) -> Result<(), String> {
         let running = {
             let runs = self.runs.lock().unwrap();

@@ -1128,6 +1128,19 @@ async fn queue_take_and_send_now() {
         "바로 보낸 것이 먼저: {mine:?}"
     );
     assert!(!mine.iter().any(|b| b == "둘째"), "꺼낸 것은 보내지 않아요");
+    // 새 요청을 먼저 보내려고 멈춘 일은 실패 카드로 남지 않아요(이슈 326)
+    assert!(
+        !calcifer
+            .store
+            .lock()
+            .unwrap()
+            .get(&a)
+            .unwrap()
+            .messages
+            .iter()
+            .any(|m| m.title == calcifer_core::run::FAILED),
+        "바로 보내기로 멈춘 요청에 실패 카드가 남았어요"
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 

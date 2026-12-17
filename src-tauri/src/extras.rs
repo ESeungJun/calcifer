@@ -69,22 +69,30 @@ fn links(core: &Core, service: calcifer_core::engine::ServiceId) -> (LinkSet, Li
         items.push(c);
     }
     // 컴퓨터 앱 대신 조작(이슈 256): 허락한 앱이 있으면 이 실행 파일을 조작 연결로 더한다(맥만)
+    // 질문 단계와 확인 뒤 단계의 연결이 다르다: '읽기도 확인 받기'를 켠 앱은 질문 단계에 넘기지 않는다(이슈 298)
     let apps = calcifer_core::desktop::saved(core.prefs.lock().unwrap().data.get("desktop_apps"));
-    if links_ok
-        && let Ok(exe) = std::env::current_exe()
-        && let Some(c) = calcifer_core::desktop::connection(&apps, &exe)
-    {
+    let exe = std::env::current_exe().ok().filter(|_| links_ok);
+    let desk = |write: bool| {
+        exe.as_ref()
+            .and_then(|e| calcifer_core::desktop::connection(&apps, e, write))
+    };
+    let (desk_read, desk_write) = (desk(false), desk(true));
+    if desk_write.is_some() {
         // 같은 이름(desktop)의 사용자 연결은 뺀다: '허락한 앱을 조작하는 중' 띠가 허락 목록 없는 연결에 붙지 않게
-        items.retain(|i| i.name != c.name);
-        items.push(c);
+        items.retain(|i| i.name != calcifer_core::desktop::NAME);
     }
-    let paths: Vec<PathBuf> = connections::commands(&items)
+    // 조작 연결도 프로그램 경로 찾기에 넣는다(예전처럼 items 에 있던 때와 같게)
+    let mut found = items.clone();
+    found.extend(desk_write.clone());
+    let paths: Vec<PathBuf> = connections::commands(&found)
         .iter()
         .filter_map(|c| mcpprobe::find_program(c))
         .filter_map(|p| p.parent().map(Path::to_path_buf))
         .collect();
     let make = |write: bool| {
-        let usable: Vec<connections::Connection> = connections::usable(&items, write)
+        let mut staged = items.clone();
+        staged.extend(if write { &desk_write } else { &desk_read }.clone());
+        let usable: Vec<connections::Connection> = connections::usable(&staged, write)
             .into_iter()
             .cloned()
             .collect();

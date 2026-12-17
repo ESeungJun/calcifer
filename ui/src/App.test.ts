@@ -2034,6 +2034,29 @@ test("설정 › 일반에서 설치된 앱 목록에서 골라 번들 ID 로 �
   ui.prefs.desktop_apps = undefined;
 });
 
+test("설정에서 허락한 앱마다 창 읽기도 확인 받기를 켜고 끌 수 있다(이슈 298)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "desktop_supported") return true;
+    if (cmd === "prefs") return { desktop_apps: [{ name: "메모", bundle: "com.apple.Notes" }, { name: "Mail", bundle: "com.apple.mail" }] };
+    return cmd === "list" ? [] : undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start"));
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  const sw = await screen.findByRole("switch", { name: "Mail 창 읽기도 확인 받기" });
+  expect(sw.getAttribute("aria-checked")).toBe("false");
+  await fireEvent.click(sw);
+  const last = () => calls.filter((c) => c.cmd === "set_pref" && c.args.key === "desktop_apps").at(-1)?.args.value;
+  await waitFor(() => expect(last()).toEqual([{ name: "메모", bundle: "com.apple.Notes" }, { name: "Mail", bundle: "com.apple.mail", read_ask: true }]));
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Mail 창 읽기도 확인 받기" }).getAttribute("aria-checked")).toBe("true"));
+  // 끄면 그 칸을 적지 않는다(엔진 저장 꼴과 같게)
+  await fireEvent.click(screen.getByRole("switch", { name: "Mail 창 읽기도 확인 받기" }));
+  await waitFor(() => expect(last()).toEqual([{ name: "메모", bundle: "com.apple.Notes" }, { name: "Mail", bundle: "com.apple.mail" }]));
+  ui.prefs.desktop_apps = undefined;
+});
+
 test("예전 이름 목록은 설정을 열 때 번들 ID 로 옮기고, 못 옮긴 이름은 알린다(이슈 296)", async () => {
   mockIPC((cmd) => {
     if (cmd === "desktop_supported") return true;

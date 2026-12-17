@@ -329,7 +329,7 @@ export default {
   "앱은 {n}개까지 허락할 수 있어요.": "You can allow up to {n} apps.",
   "컴퓨터 앱 대신 조작": "Use apps for me",
   "허락한 앱에서 AI 가 대신 눌러 보기": "Let AI click around in allowed apps",
-  "여기 고른 앱만 AI 가 창의 글과 단추를 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 처음 쓸 때 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer 를 켜 주셔야 하고, 이 권한은 Calcifer 가 띄우는 다른 도구 연결도 함께 받아요. 터미널·개발 도구·브라우저·암호 관리 앱처럼 다른 경계를 넘을 수 있는 앱은 목록에 나오지 않아요.": "AI reads text and buttons only in the apps you pick here. It clicks or types only after you confirm the plan. The first time, turn on Calcifer in System Settings › Privacy & Security › Accessibility; other tool connections Calcifer starts get this permission too. Apps that can cross other boundaries, like terminals, developer tools, browsers or password managers, aren't listed.",
+  "여기 고른 앱만 AI 가 창의 글과 단추를 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 메일·메신저처럼 민감한 앱은 '읽기도 확인 받기'를 켜면 창을 읽는 것도 확인 뒤에만 해요. 처음 쓸 때 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer 를 켜 주셔야 하고, 이 권한은 Calcifer 가 띄우는 다른 도구 연결도 함께 받아요. 터미널·개발 도구·브라우저·암호 관리 앱처럼 다른 경계를 넘을 수 있는 앱은 목록에 나오지 않아요.": "AI reads text and buttons only in the apps you pick here. It clicks or types only after you confirm the plan. For sensitive apps like mail or messengers, turn on 'Ask before reading too' so it reads their windows only after you confirm. The first time, turn on Calcifer in System Settings › Privacy & Security › Accessibility; other tool connections Calcifer starts get this permission too. Apps that can cross other boundaries, like terminals, developer tools, browsers or password managers, aren't listed.",
   "지금은 맥에서만 쓸 수 있어요.": "Available on Mac only for now.",
   "{app} 허락 거두기": "Remove {app}",
   "설치된 앱에서 고르기": "Pick from installed apps",
@@ -340,5 +340,8 @@ export default {
   "찾는 앱이 없어요.": "No matching apps.",
   "고를 수 있는 앱이 없어요.": "No apps to pick.",
   "{app} 허락하기": "Allow {app}",
+  "읽기도 확인 받기": "Ask before reading too",
+  "{app} 창 읽기도 확인 받기": "Ask before reading {app} too",
+  "켜면 메일·메신저처럼 민감한 앱의 창도 계획을 확인해 주신 뒤에만 읽어요.": "When on, AI reads this app's windows only after you confirm the plan. Useful for mail or messengers.",
   "이 앱은 다시 골라 주세요: {apps}": "Please pick these apps again: {apps}",
 } satisfies Dict;

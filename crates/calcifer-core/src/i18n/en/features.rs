@@ -532,6 +532,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Pick the app from the installed apps list.",
     ),
     (
+        "'{app}' 은 사용자가 계획을 확인한 뒤에만 볼 수 있어요. 이 앱에서 할 일을 계획에 적어 확인을 받아 주세요.",
+        "'{app}' can be viewed only after the user confirms the plan. Put what you will do in this app into the plan and get it confirmed.",
+    ),
+    (
         "'{name}' 은 명령 실행·다른 앱 조작처럼 허락 범위를 넘을 수 있는 앱이라 허락할 수 없어요.",
         "'{name}' can go beyond what you allow, like running commands or controlling other apps, so it can't be allowed.",
     ),

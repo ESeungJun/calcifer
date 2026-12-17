@@ -5,6 +5,7 @@
 //! - 허락은 앱 이름이 아니라 번들 ID 로 한다(이슈 296). 이름이 같은 다른 앱은 허락을 이어받지 못한다.
 //!   AI 가 다른 앱 이름을 대도 조작하지 않는다(남이 만든 조작 도구는 도구 이름으로만 막을 수 있어 직접 만든다).
 //! - 보기(`desktop_apps`·`desktop_look`)는 질문 단계에서도, 누르기·입력·키는 계획을 확인받은 뒤 단계에서만(연결 정책 "ask").
+//!   '읽기도 확인 받기'를 켠 앱(이슈 298)은 질문 단계 연결에 넘기지 않아, 계획을 확인받은 뒤에만 창을 읽는다.
 //! - 터미널·시스템 설정·키체인·Calcifer 자신처럼 컴퓨터 전체를 바꿀 수 있는 앱은 허락할 수 없다.
 //! - 맥은 System Events(손쉬운 사용 권한)로 창의 요소를 읽고 누른다. 화면 캡처를 쓰지 않아 화면 기록 권한은 필요 없다.
 //!   다른 운영체제는 아직 붙이지 않는다(연결을 만들지 않음).
@@ -234,11 +235,14 @@ const BLOCKED_BUNDLES: &[&str] = &[
     "io.github.eseungjun.moru",
 ];
 
-/// 허락한 앱 하나(이슈 296): 사람이 보는 이름과 번들 ID. 조작할 앱은 번들 ID 로만 찾는다
+/// 허락한 앱 하나(이슈 296): 사람이 보는 이름과 번들 ID. 조작할 앱은 번들 ID 로만 찾는다.
+/// `read_ask`: 창 읽기도 계획을 확인받은 뒤에만(이슈 298). 끈 값은 저장하지 않는다
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct App {
     pub name: String,
     pub bundle: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_ask: bool,
 }
 
 /// 번들 ID 꼴인가: 영문·숫자·`.`·`-`·`_` 만, 점이 하나 이상, 점으로 시작·끝나지 않음
@@ -281,6 +285,7 @@ pub fn app_check(a: &App) -> Result<App, String> {
     Ok(App {
         name,
         bundle: bundle.to_string(),
+        read_ask: a.read_ask,
     })
 }
 
@@ -391,10 +396,15 @@ pub fn supported() -> bool {
     cfg!(target_os = "macos")
 }
 
-/// 허락한 앱이 있으면 붙일 조작 연결. `exe` 는 Calcifer 실행 파일
-pub fn connection(saved: &[App], exe: &Path) -> Option<Connection> {
+/// 허락한 앱이 있으면 붙일 조작 연결. `exe` 는 Calcifer 실행 파일.
+/// `write` 가 아니면(질문 단계) '읽기도 확인 받기'를 켠 앱은 넘기지 않는다(이슈 298): 서버가 인자에 없는 앱을 거절하므로 그 앱 창은 읽지 못한다
+pub fn connection(saved: &[App], exe: &Path, write: bool) -> Option<Connection> {
     // 실행 인자에는 번들 ID 만 넘긴다(번들 ID 꼴이 아닌 항목은 apps 가 뺀다: 자리 표시 글자로 연결 전체가 빠지지 않게)
-    let list: Vec<String> = apps(saved).into_iter().map(|a| a.bundle).collect();
+    let list: Vec<String> = apps(saved)
+        .into_iter()
+        .filter(|a| write || !a.read_ask)
+        .map(|a| a.bundle)
+        .collect();
     if list.is_empty() || !supported() {
         return None;
     }
@@ -492,6 +502,8 @@ pub fn key_of(name: &str) -> Option<Key> {
 /// 운영체제 쪽(`Backend`)에는 앱을 번들 ID 로 넘긴다
 pub struct Server<B: Backend> {
     allowed: Vec<App>,
+    /// 이 단계에서는 못 쓰고 계획을 확인받은 뒤에만 쓰는 앱(이슈 298). 허락으로 쓰지 않고 안내에만 쓴다
+    later: Vec<App>,
     backend: B,
     seen: HashMap<String, Screen>,
 }
@@ -512,9 +524,20 @@ impl<B: Backend> Server<B> {
     pub fn new(allowed: Vec<App>, backend: B) -> Self {
         Self {
             allowed: apps(&allowed),
+            later: vec![],
             backend,
             seen: HashMap::new(),
         }
+    }
+
+    /// 설정에는 있지만 '읽기도 확인 받기'라 이 단계 인자에 없는 앱(이슈 298). AI 가 그 앱을 부르면 거절하되 계획을 세우라고 안내한다
+    pub fn later(mut self, saved: &[App]) -> Self {
+        let allowed = &self.allowed;
+        self.later = apps(saved)
+            .into_iter()
+            .filter(|a| a.read_ask && !allowed.iter().any(|x| x.bundle == a.bundle))
+            .collect();
+        self
     }
 
     /// 허락한 앱(이름이나 번들 ID 로 부름)이면 켜져 있는 그 앱의 번들 ID. 허락하지 않았거나 꺼져 있으면 오류.
@@ -528,6 +551,16 @@ impl<B: Backend> Server<B> {
             .filter(|a| !blocked(&a.name) && !blocked_bundle(&a.bundle))
             .cloned();
         let Some(a) = found else {
+            if let Some(l) = self
+                .later
+                .iter()
+                .find(|a| a.name.to_lowercase() == want || a.bundle.to_lowercase() == want)
+            {
+                return Err(crate::tr!(
+                    "'{app}' 은 사용자가 계획을 확인한 뒤에만 볼 수 있어요. 이 앱에서 할 일을 계획에 적어 확인을 받아 주세요.",
+                    app = l.name
+                ));
+            }
             return Err(crate::tr!(
                 "'{app}' 은 허락한 앱이 아니에요. Calcifer 설정 › 컴퓨터 앱 대신 조작에서 허락한 앱만 조작할 수 있어요.",
                 app = app.trim()
@@ -573,7 +606,7 @@ impl<B: Backend> Server<B> {
         };
         let result = match name {
             "desktop_apps" => self.backend.running().map(|run| {
-                let lines: Vec<String> = self
+                let mut lines: Vec<String> = self
                     .allowed
                     .iter()
                     .map(|a| {
@@ -581,6 +614,8 @@ impl<B: Backend> Server<B> {
                         format!("{}: {}", a.name, if on { "running" } else { "not running" }) // i18n-ok: AI 에게 주는 도구 결과
                     })
                     .collect();
+                // 확인 뒤에만 쓰는 앱도 알려 준다: 질문 단계에서 '허락 안 됨'으로 오해하지 않고 계획에 넣게
+                lines.extend(self.later.iter().map(|a| format!("{}: only after the user confirms the plan", a.name))); // i18n-ok: AI 에게 주는 도구 결과
                 if lines.is_empty() {
                     "(no allowed apps)".to_string() // i18n-ok: AI 에게 주는 도구 결과
                 } else {
@@ -788,6 +823,7 @@ function run(argv) {
             .map(|(n, b)| App {
                 name: n.trim().trim_end_matches(".app").to_string(),
                 bundle: b,
+                read_ask: false,
             })
             .filter(|a| !a.name.is_empty() && !a.bundle.is_empty())
             .collect()
@@ -1061,7 +1097,9 @@ pub fn serve_stdio(arg: &str, saved: &[App]) {
     #[cfg(target_os = "macos")]
     {
         let stdin = std::io::stdin();
-        Server::new(allowed, Mac).serve(stdin.lock(), std::io::stdout());
+        Server::new(allowed, Mac)
+            .later(saved)
+            .serve(stdin.lock(), std::io::stdout());
     }
     #[cfg(not(target_os = "macos"))]
     let _ = allowed;
@@ -1085,6 +1123,7 @@ mod tests {
         App {
             name: name.into(),
             bundle: bundle.into(),
+            read_ask: false,
         }
     }
 
@@ -1305,8 +1344,8 @@ mod tests {
 
     #[test]
     fn connection_passes_the_list_and_needs_confirmation_for_changes() {
-        assert!(connection(&[], Path::new("/a/Calcifer")).is_none());
-        let c = connection(&[memo()], Path::new("/a/Calcifer"));
+        assert!(connection(&[], Path::new("/a/Calcifer"), true).is_none());
+        let c = connection(&[memo()], Path::new("/a/Calcifer"), false);
         if !supported() {
             assert!(c.is_none());
             return;
@@ -1410,6 +1449,7 @@ mod tests {
             let c = connection(
                 &[memo(), app("<앱 이름>", "<번들>")],
                 Path::new("/a/Calcifer"),
+                true,
             )
             .unwrap();
             assert_eq!(c.args[1], r#"["com.apple.Notes"]"#);
@@ -1511,5 +1551,49 @@ mod tests {
             [app("카카오톡", "com.kakao.KakaoTalkMac")]
         );
         assert!(saved(None).is_empty());
+    }
+
+    #[test]
+    fn read_ask_apps_are_read_only_after_confirmation() {
+        // 읽기 확인을 켠 앱은 질문 단계에서 창을 읽지 않아요(이슈 298)
+        let mail = App {
+            read_ask: true,
+            ..app("Mail", "com.apple.mail")
+        };
+        let list = [memo(), mail.clone()];
+        if supported() {
+            let read = connection(&list, Path::new("/a/Calcifer"), false).unwrap();
+            assert_eq!(read.args[1], r#"["com.apple.Notes"]"#);
+            let write = connection(&list, Path::new("/a/Calcifer"), true).unwrap();
+            assert_eq!(write.args[1], r#"["com.apple.Notes","com.apple.mail"]"#);
+            // 읽기 확인 앱만 있으면 질문 단계에는 연결이 없다
+            assert!(
+                connection(std::slice::from_ref(&mail), Path::new("/a/Calcifer"), false).is_none()
+            );
+        }
+        // 질문 단계의 서버는 인자에 없는 Mail 을 거절한다(설정에 있어도)
+        let mut s =
+            Server::new(allowed_of(r#"["com.apple.Notes"]"#, &list), Fake::default()).later(&list);
+        let r = s.call("desktop_look", &json!({"app": "Mail"}));
+        assert!(is_err(&r));
+        assert!(r.to_string().contains("계획을 확인한 뒤에만"));
+        assert!(s.backend.calls.is_empty());
+        // 앱 목록에도 '확인 뒤에만'으로 보인다(허락 안 됨으로 오해하지 않게)
+        let r = s.call("desktop_apps", &json!({}));
+        assert!(
+            r.to_string()
+                .contains("Mail: only after the user confirms the plan")
+        );
+        let mut s = Server::new(
+            allowed_of(r#"["com.apple.Notes","com.apple.mail"]"#, &list),
+            Fake::default(),
+        );
+        assert!(!is_err(&s.call("desktop_look", &json!({"app": "Mail"}))));
+        // 저장: 끈 값은 적지 않고, 켠 값은 그대로 남는다
+        assert_eq!(
+            json!(memo()),
+            json!({"name": "메모", "bundle": "com.apple.Notes"})
+        );
+        assert_eq!(saved(Some(&json!([&mail]))), [mail]);
     }
 }

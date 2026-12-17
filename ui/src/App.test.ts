@@ -2723,22 +2723,30 @@ test("한 폴더의 마지막 탭을 닫으면 다른 폴더에 남은 탭으로
 test("목록 위계: 딸린 대화는 원래 폴더의 그 대화 아래에 묶이고, 줄마다 상태 아이콘이 있고, 새 답은 굵다(이슈 327)", async () => {
   const rows = [
     { id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle", repo: true },
-    { id: "k1", folder: "/spaces/w/1", folder_name: "1", title: "메뉴판 (안 1)", status: "unread", parent: "a", origin: "/x/카페", origin_name: "카페", label: "안 1" },
-    { id: "k2", folder: "/spaces/w/2", folder_name: "2", title: "메뉴판 (안 2)", status: "idle", parent: "gone", origin: "/x/카페", origin_name: "카페", label: "안 2" },
+    { id: "k1", folder: "/spaces/w1/카페", folder_name: "카페", title: "메뉴판 (안 1)", status: "unread", parent: "a", origin: "/x/카페", origin_name: "카페", label: "안 1" },
+    { id: "k2", folder: "/spaces/w2/카페", folder_name: "카페", title: "메뉴판 (안 2)", status: "idle", parent: "gone", origin: "/x/카페", origin_name: "카페", label: "안 2" },
+    { id: "k3", folder: "/spaces/w3/카페", folder_name: "카페", title: "표로 정리한 안", status: "idle", parent: "a", origin: "/x/카페", origin_name: "카페", label: "안 3" },
+    // 자기 자신을 부모로 든 줄(손으로 고친 기록)도 사라지지 않는다
+    { id: "k4", folder: "/spaces/w4/카페", folder_name: "카페", title: "혼자 도는 줄", status: "idle", parent: "k4", origin: "/x/카페", origin_name: "카페", label: "안 4" },
   ];
   mockIPC((cmd, args) => (cmd === "list" ? rows : cmd === "conversation" ? chat((args as { id: string }).id, "대화", []) : undefined));
   render(App);
-  const kids = await screen.findByRole("group", { name: "메뉴판 에 딸린 대화" });
-  // 사본 폴더 이름("1")으로 묶음이 따로 생기지 않고 원래 폴더 하나에 모인다
+  const kids = await screen.findByRole("group", { name: "'메뉴판'에 딸린 대화" });
+  // 사본 폴더로 묶음이 따로 생기지 않고 원래 폴더 하나에 모인다
   expect(screen.getAllByRole("button", { name: /폴더에서 새 대화$/ }).length).toBe(1);
-  expect(screen.getByRole("img", { name: "저장 기록이 있는 폴더" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: /^저장 기록이 있는 폴더예요/ })).toBeTruthy();
   const kid = within(kids).getByRole("button", { name: "메뉴판 (안 1)" });
   expect(kid.textContent).toContain("안 1");
+  expect(kid.textContent).not.toContain("메뉴판");
+  expect(kid.getAttribute("title")).toContain("'메뉴판' 대화에서 따로 맡긴 대화예요");
   expect(kid.closest(".row")!.classList.contains("bold")).toBe(true);
   expect(within(kid).getByRole("img", { name: "새 답이 왔어요. 열면 사라져요" })).toBeTruthy();
+  // 이름을 바꾼 딸린 대화는 바꾼 이름이 보인다
+  expect(within(kids).getByRole("button", { name: "표로 정리한 안" }).textContent).toContain("표로 정리한 안");
+  expect(screen.getByRole("button", { name: "혼자 도는 줄" })).toBeTruthy();
   // 갈라져 나온 대화가 없는 딸린 대화는 폴더 바로 아래에 둔다
   const lone = screen.getByRole("button", { name: "메뉴판 (안 2)" });
   expect(kids.contains(lone)).toBe(false);
   // 끝났거나 시작 전인 대화에도 아이콘이 있다
-  expect(within(screen.getByRole("button", { name: "메뉴판" })).getByRole("img", { name: "지금 하는 일이 없어요" })).toBeTruthy();
+  expect(within(screen.getByRole("button", { name: "메뉴판" })).getByRole("img", { name: /^쉬고 있어요/ })).toBeTruthy();
 });

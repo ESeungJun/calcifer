@@ -75,23 +75,31 @@
   type Node = { row: Row; kids: Row[] };
   const groups = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    const shown = ui.rows.filter((r) => !q || r.title.toLowerCase().includes(q) || r.folder_name.toLowerCase().includes(q) || !!hits[r.id]);
-    const ids = new Set(shown.map((r) => r.id));
+    const shown = ui.rows.filter((r) => !q || r.title.toLowerCase().includes(q) || (r.origin_name ?? r.folder_name).toLowerCase().includes(q) || !!hits[r.id]);
+    const byId = new Map(shown.map((r) => [r.id, r]));
+    // 딸린 줄이 되는 조건: 부모가 보이고, 그 부모는 딸린 대화가 아니다. 그 밖(깊은 단계·자기 자신·순환)은 폴더 바로 아래에 둬 줄이 사라지지 않게 한다
+    const under = (r: Row) => {
+      const p = r.parent && r.parent !== r.id ? byId.get(r.parent) : undefined;
+      return p && !(p.parent && p.parent !== p.id && byId.has(p.parent)) ? p : undefined;
+    };
     const map = new Map<string, { name: string; repo: boolean; rows: Row[]; nodes: Node[] }>();
-    const byId = new Map<string, Node>();
+    const nodes = new Map<string, Node>();
     for (const r of shown) {
+      if (under(r)) continue;
       const folder = homeOf(r)!;
       if (!map.has(folder)) map.set(folder, { name: r.origin_name ?? r.folder_name, repo: !!r.repo, rows: [], nodes: [] });
-      const g = map.get(folder)!;
-      g.rows.push(r);
-      if (r.parent && ids.has(r.parent)) continue;
       const node = { row: r, kids: [] };
-      byId.set(r.id, node);
-      g.nodes.push(node);
+      nodes.set(r.id, node);
+      map.get(folder)!.nodes.push(node);
     }
-    for (const r of shown) if (r.parent && ids.has(r.parent)) (byId.get(r.parent) ?? byId.get(shown.find((p) => p.id === r.parent)?.parent ?? ""))?.kids.push(r);
-    return [...map.entries()].map(([folder, g]) => ({ folder, ...g }));
+    for (const r of shown) {
+      const p = under(r);
+      if (p) nodes.get(p.id)!.kids.push(r);
+    }
+    return [...map.entries()].map(([folder, g]) => ({ folder, ...g, rows: g.nodes.flatMap((n) => [n.row, ...n.kids]) }));
   });
+  /** 딸린 줄에 보일 이름: 엔진이 붙인 제목("부모 제목 (안 1)") 그대로면 짧은 이름표만, 사용자가 이름을 바꿨으면 그 제목 */
+  const kidName = (r: Row) => (r.label && r.title.endsWith(` (${r.label})`) ? r.label : r.title);
 
   async function exportChat(id: string, format: "md" | "html" | "pdf") {
     menu = null;
@@ -142,18 +150,19 @@
 
 <svelte:window onclick={() => (menu = null)} />
 
-{#snippet rowItem(r: Row, kid: boolean)}
+{#snippet rowItem(r: Row, parent: Row | null)}
+{@const kid = !!parent}
           <div class="row" class:kid class:sel={ui.active === r.id} class:bold={r.status === "unread"}>
             {#if editing === r.id}
               <input class="edit" bind:value={editText} use:focus onblur={() => finishRename(r)} onkeydown={(e) => keyRename(e, r)} aria-label={t("대화 이름")} />
             {:else}
               {@const line = rowLine(r, now, ui.resume[r.id])}
               {@const hit = query.trim() ? hits[r.id] : undefined}
-              <button class="open" type="button" onclick={() => openHit(r)} ondblclick={() => startRename(r)} title={r.title}
+              <button class="open" type="button" onclick={() => openHit(r)} ondblclick={() => startRename(r)} title={parent ? t("'{parent}' 대화에서 따로 맡긴 대화예요: {title}", { parent: parent.title, title: r.title }) : r.title}
                 aria-label={r.title} aria-describedby={hit ? `hit-${r.id}` : line ? `sub-${r.id}` : undefined}>
                 <StatusIcon status={r.status} />
                 <span class="lines">
-                  <span class="t">{kid && r.label ? r.label : r.title}</span>
+                  <span class="t">{kid ? kidName(r) : r.title}</span>
                   {#if hit}
                     <span class="hit" id="hit-{r.id}">{#each parts(hit.snippet, query) as p}{#if p.on}<b>{p.t}</b>{:else}{p.t}{/if}{/each}{#if hit.count > 1}<span class="more-hits"> {t("(외 {n}곳)", { n: hit.count - 1 })}</span>{/if}</span>
                   {:else if line}
@@ -222,21 +231,25 @@
     {#each groups as g (g.folder)}
       <div class="group" title={g.folder}>
         <button class="fold" type="button" onclick={() => (folded[g.folder] = !folded[g.folder])} aria-expanded={!folded[g.folder]}>
-          <span class="caret">{folded[g.folder] ? "▸" : "▾"}</span>
-          <span class="kind" role="img" title={g.repo ? t("저장 기록이 있는 폴더") : t("폴더")} aria-label={g.repo ? t("저장 기록이 있는 폴더") : t("폴더")}><Icon name={g.repo ? "branch" : "folder"} size={14} /></span>
+          <span class="caret" aria-hidden="true">{folded[g.folder] ? "▸" : "▾"}</span>
+          {#if g.repo}
+            <span class="kind" role="img" title={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")} aria-label={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")}><Icon name="repo" size={14} /></span>
+          {:else}
+            <span class="kind" aria-hidden="true"><Icon name="folder" size={14} /></span>
+          {/if}
           <span class="gname">{g.name}</span>
           <StatusIcon status={worst(g.rows)} />
-          <span class="count">{g.nodes.length}</span>
+          <span class="count" title={g.rows.length > g.nodes.length ? t("대화 {n}개, 딸린 대화 {k}개", { n: g.nodes.length, k: g.rows.length - g.nodes.length }) : t("대화 {n}개", { n: g.nodes.length })}>{g.nodes.length}</span>
         </button>
         <button class="plus" type="button" title={t("이 폴더에서 새 대화")} aria-label={t("{name} 폴더에서 새 대화", { name: g.name })} onclick={() => ui.startIn(g.folder)}>＋</button>
       </div>
       {#if !folded[g.folder]}
         <div class="tree">
           {#each g.nodes as n (n.row.id)}
-            {@render rowItem(n.row, false)}
+            {@render rowItem(n.row, null)}
             {#if n.kids.length}
-              <div class="kids" role="group" aria-label={t("{name} 에 딸린 대화", { name: n.row.title })}>
-                {#each n.kids as k (k.id)}{@render rowItem(k, true)}{/each}
+              <div class="kids" role="group" aria-label={t("'{name}'에 딸린 대화", { name: n.row.title })}>
+                {#each n.kids as k (k.id)}{@render rowItem(k, n.row)}{/each}
               </div>
             {/if}
           {/each}
@@ -303,16 +316,20 @@
   .kids { margin-left: 16px; padding-left: 6px; border-left: 1px solid var(--border-strong); }
   .row.kid { font-size: var(--fs-small); }
   .row.kid .open { padding-top: 4px; padding-bottom: 4px; }
-  .row.kid .sub:not(.live) { display: none; } /* 딸린 대화는 한 줄로. 일하는 중일 때만 단계를 보인다 */
-  .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--success); }
-  .row:hover .dot, .row.sel .dot { display: none; }
+  .row.kid .more { top: 1px; }
+  .row.kid .sub { display: none; } /* 딸린 대화는 한 줄로(시안). 상태는 앞 아이콘이 전한다 */
+  .tree .open { padding-left: 6px; } /* 들여쓴 만큼 글자 칸을 되찾는다 */
+  /* 초록 점은 ⋯ 단추 자리에 겹친다: 글자 칸을 쓰지 않고, 마우스를 올려도 제목이 밀리지 않는다 */
+  .dot { position: absolute; right: 10px; top: 13px; width: 7px; height: 7px; border-radius: 50%; background: var(--success); pointer-events: none; }
+  .row.kid .dot { top: 10px; }
+  .row:hover .dot, .row.sel .dot, .row:focus-within .dot { opacity: 0; }
   .kind { display: inline-grid; place-items: center; flex: none; color: var(--text-2); }
   .open {
     flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; padding: 7px 4px 7px 10px;
     border: 0; background: none; color: inherit; cursor: pointer; text-align: left;
   }
   .lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .t { min-width: 0; margin-right: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hit { font-size: var(--fs-tiny); color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; }
   .hit b { color: var(--text-1); font-weight: 600; }
   .more-hits { color: var(--text-3); margin-left: 4px; }
@@ -324,7 +341,8 @@
   .model { flex: 1 1 0; min-width: 12px; display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 2em 4px; height: 1.5em; overflow: hidden; }
   .mname { white-space: nowrap; line-height: 1.5em; }
   .time { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
-  .more { width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); cursor: pointer; opacity: 0; border-radius: var(--r-sm); }
+  /* ⋯ 단추는 제목 줄 오른쪽에 띄운다: 둘째 줄(상태·시간)이 줄 끝까지 써서 들여쓴 목록에서도 몇 단계인지가 잘리지 않는다 */
+  .more { position: absolute; right: 2px; top: 4px; width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); cursor: pointer; opacity: 0; border-radius: var(--r-sm); }
   .row:hover .more, .row.sel .more, .more:focus-visible { opacity: 1; }
   .menu {
     position: absolute; right: 0; top: 100%; z-index: 10; display: flex; flex-direction: column; min-width: 140px;

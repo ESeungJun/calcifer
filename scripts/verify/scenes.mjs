@@ -944,7 +944,7 @@ export const scenes = [
     list: (() => {
       const [a, b, c] = rowStates(base.list);
       const kid = (n, status, live = null) => ({
-        ...a, id: `kid-${n}`, title: `${a.title} (안 ${n})`, folder: `/Users/me/Library/Calcifer/spaces/w1/${n}`, folder_name: String(n),
+        ...a, id: `kid-${n}`, title: `${a.title} (안 ${n})`, folder: `/Users/me/Library/Calcifer/spaces/w${n}/${a.folder_name}`, folder_name: a.folder_name,
         status, live, parent: a.id, origin: a.folder, origin_name: a.folder_name, label: `안 ${n}`,
       });
       return [{ ...a, repo: true }, kid(1, "running", a.live), kid(2, "unread"), kid(3, "idle"), b, { ...c, status: "unread" }];

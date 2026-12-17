@@ -16,6 +16,7 @@
     const r = ui.tabFolder ? ui.rows.find((r) => homeOf(r) === ui.tabFolder) : undefined;
     return r ? (r.origin_name ?? r.folder_name) : "";
   });
+  const folderRepo = $derived(!!ui.tabFolder && ui.rows.some((r) => homeOf(r) === ui.tabFolder && r.repo));
 
   function label(key: string): string {
     if (key === START) return t("새 대화");
@@ -63,7 +64,7 @@
 
 <div class="tabs" role="tablist" aria-label={t("열린 대화")} bind:this={bar} onwheel={wheel}>
   {#if folderName}
-    <span class="where" title={t("이 폴더에서 연 대화만 보여요. 다른 폴더의 탭은 왼쪽 목록에서 그 폴더의 대화를 누르면 보여요.")}><Icon name="folder" size={14} /><span class="wn">{folderName}</span></span>
+    <span class="where" title={t("이 폴더에서 연 대화만 보여요. 다른 폴더의 탭은 왼쪽 목록에서 그 폴더의 대화를 누르면 보여요.")}><Icon name={folderRepo ? "repo" : "folder"} size={14} /><span class="wn">{folderName}</span></span>
   {/if}
   {#each ui.shownTabs as k (k)}
     {@const st = k === START ? "idle" : (ui.row(k)?.status ?? "idle")}

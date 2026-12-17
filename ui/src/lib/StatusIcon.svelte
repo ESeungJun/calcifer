@@ -10,7 +10,7 @@
     waiting: tk("변경을 시작할지 확인해 주세요"),
     unread: tk("새 답이 왔어요. 열면 사라져요"),
     failed: tk("끝나지 못했어요. 열어서 이유를 봐 주세요"),
-    idle: tk("지금 하는 일이 없어요"),
+    idle: tk("쉬고 있어요. 이어서 요청할 수 있어요"),
   };
 </script>
 
@@ -35,7 +35,7 @@
     </svg>
   {:else if status === "idle"}
     <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.5 3.5h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H8l-2.8 2.3v-2.3H3.5A1.5 1.5 0 0 1 2 10V5a1.5 1.5 0 0 1 1.5-1.5z" fill="none" stroke="var(--control)" stroke-width="1.3" stroke-linejoin="round" />
+      <path d="M3.5 3.5h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H8l-2.8 2.3v-2.3H3.5A1.5 1.5 0 0 1 2 10V5a1.5 1.5 0 0 1 1.5-1.5z" fill="none" stroke="var(--text-3)" stroke-width="1.3" stroke-linejoin="round" />
     </svg>
   {:else if status === "failed"}
     <svg viewBox="0 0 16 16" aria-hidden="true">

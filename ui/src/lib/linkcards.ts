@@ -90,5 +90,6 @@ const urlOf = (c: LinkCard): string => {
 /** 그 연결에 열쇠 안내가 있으면 돌려준다(연결한 도구 줄에서 쓴다).
  *  이름뿐 아니라 주소도 카드의 공식 주소와 같아야 한다: 이름만 같은 다른 서버에 공식 토큰 안내를 붙이면
  *  진짜 토큰을 그 서버에 넣게 만든다(이슈 338) */
-export const guideOf = (name: string, address: string) =>
-  LINK_CARDS.find((c) => c.name === name && !!address && bare(urlOf(c)) === bare(address))?.guide;
+export const guideOf = (name: string, address: string, kind: string) =>
+  // 주소 연결만: 프로그램을 실행하는 연결은 실행 파일 이름을 주소처럼 적을 수 있다
+  LINK_CARDS.find((c) => kind === "http" && c.name === name && !!address && bare(urlOf(c)) === bare(address))?.guide;

@@ -144,7 +144,7 @@
             <li class:done={i.state === "done"}>
               <span class="t">{i.text}</span>
               {#if i.state === "todo"}
-                <button class="btn" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("이 일을 AI 에게 맡겨요")} onclick={() => start(i)}>{t("시작")}</button>
+                <button class="btn" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("이 일을 AI 에게 맡겨요")} disabled={sending} onclick={() => start(i)}>{t("시작")}</button>
                 <button class="x" type="button" aria-label={t("'{text}' 끝남으로 표시", { text: i.text })} title={t("직접 했으면 끝남으로 표시해요 (AI 에게 맡기지 않아요)")} onclick={() => mark(i, "done")}>✓</button>
               {:else if i.state === "doing"}
                 <button class="btn" class:go={begun?.item === i.id && begun.ran && !busy} type="button" aria-label={t("'{text}' 끝남으로 표시", { text: i.text })}

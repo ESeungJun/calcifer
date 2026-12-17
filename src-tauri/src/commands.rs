@@ -478,6 +478,13 @@ pub(crate) async fn send_with(
         )
         .into());
     }
+    // plain 요청(할 일 '시작')은 글 앞의 조사 표시를 떼고 보낸다. 표시가 남으면 실패·한도 뒤
+    // '다시 보내기'가 그 글을 다시 읽어 조사 모드(웹 검색)를 켠다(이슈 338 2회차 리뷰)
+    let text = if input.plain && !input.research {
+        strip_research(&text)
+    } else {
+        text
+    };
     // 조사는 요청 글 앞에 표시를 붙여 말풍선과 다시 보내기에도 남게 한다(이슈 128)
     let text = if input.research && !text.starts_with(engine::RESEARCH_PREFIX) {
         format!("{}{text}", engine::RESEARCH_PREFIX)
@@ -1341,9 +1348,34 @@ pub fn desktop_supported() -> bool {
     calcifer_core::desktop::supported()
 }
 
+/// 글 앞의 조사 표시를 뗀다(여러 번 붙어 있어도 전부)
+fn strip_research(text: &str) -> String {
+    let mark = engine::RESEARCH_PREFIX.trim_end();
+    let mut rest = text.trim_start();
+    while let Some(r) = rest.strip_prefix(mark) {
+        rest = r.trim_start();
+    }
+    rest.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_request_drops_research_mark() {
+        let p = engine::RESEARCH_PREFIX;
+        assert_eq!(
+            strip_research(&format!("{p}경쟁 가게 가격")),
+            "경쟁 가게 가격"
+        );
+        assert_eq!(
+            strip_research(&format!("  {p}{p}경쟁 가게 가격")),
+            "경쟁 가게 가격"
+        );
+        assert_eq!(strip_research("사진 찍기"), "사진 찍기");
+        assert!(!strip_research(&format!("{p}{}", p.trim_end())).starts_with(p));
+    }
 
     #[test]
     fn messenger_requests_are_readonly() {

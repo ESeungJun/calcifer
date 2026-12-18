@@ -58,10 +58,13 @@ th{color:var(--text-3);font-weight:500}
 .tab .x{color:var(--text-3)}
 .tab.on{background:var(--bg);color:var(--text-1);border:1px solid var(--border);border-bottom-color:var(--bg);margin-bottom:-1px;height:35px}
 .tab.hover{background:var(--surface-hover)}
-.list{width:236px;background:var(--sidebar);border:1px solid var(--border);border-radius:var(--r-lg);padding:8px}
-.li{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:var(--r-md);color:var(--text-2);white-space:nowrap}
+.list{width:300px;background:var(--sidebar);border:1px solid var(--border);border-radius:var(--r-lg);padding:8px}
+.li{display:flex;align-items:center;gap:6px;padding:7px 8px;border-radius:var(--r-md);color:var(--text-2);white-space:nowrap}
 .li .t{overflow:hidden;text-overflow:ellipsis;flex:1}
 .li .when{color:var(--text-3);font-size:11px}
+/* 한 줄 대화 줄(이슈 372): 상태 · 서비스 · 제목 · 모델 · 시간. 상태 글은 툴팁 */
+.li .svc{width:12px;height:12px;flex:none;border-radius:50%;background:var(--accent-soft);box-shadow:inset 0 0 0 3px var(--accent-soft),inset 0 0 0 6px var(--accent)}
+.li .mdl{color:var(--text-3);font-size:11px;flex:none}
 .li.sel{background:var(--surface-selected);color:var(--text-1)}
 .li.hover{background:var(--surface-hover)}
 .li.bold .t{font-weight:700;color:var(--text-1)}
@@ -215,10 +218,10 @@ function draw(){
 document.getElementById('radii').innerHTML = ['xs','sm','md','lg','xl'].map(n=>`<div style="border-radius:var(--r-${n})">--r-${n}</div>`).join('');
 document.getElementById('icons').innerHTML = Object.keys(ICON).map(k=>`<span class="row-c" style="margin:0 16px 0 0">${ICON[k]}${NAME[k]}</span>`).join('');
 document.getElementById('tabs').innerHTML = `<div class="tab on">${ICON.done}<span class="t">작은 카페의 메뉴와 위치</span><span class="x">×</span></div><div class="tab hover">${ICON.run}<span class="t">매주 정산표 합치기</span><span class="x">×</span></div><div class="tab">${ICON.ask}<span class="t">메뉴판 사진 넣기</span><span class="x">×</span></div>`;
-document.getElementById('list').innerHTML = '<div class="lhead">▾ <span>가게 홈페이지</span>'+ICON.run+'<span class="n">4</span></div>' + [['done','작은 카페의 메뉴와 위치','','sel bold'],['run','매주 정산표 합치기','1분','hover'],['idle','안 1','','kid'],['done','안 2','','kid bold'],['ask','메뉴판 사진 넣기','3분','bold'],['fail','정산 메일 초안','어제',''],['idle','글 목록 페이지 고치기','3일','']].map(([i,t,w,c])=>`<div class="li ${c}">${ICON[i]}<span class="t">${t}</span>${c.includes('bold')?'<span class="dot"></span>':`<span class="when">${w}</span>`}</div>`).join('');
+document.getElementById('list').innerHTML = '<div class="lhead">▾ <span>가게 홈페이지</span>'+ICON.run+'<span class="n">4</span></div>' + [['done','작은 카페의 메뉴와 위치','','sel bold'],['run','매주 정산표 합치기','1분','hover'],['idle','안 1','','kid'],['done','안 2','','kid bold'],['ask','메뉴판 사진 넣기','3분','bold'],['fail','정산 메일 초안','어제',''],['idle','글 목록 페이지 고치기','3일','']].map(([i,t,w,c])=>`<div class="li ${c}">${ICON[i]}<span class="svc"></span><span class="t">${t}</span>${i === 'run' ? '<span class="mdl">Opus 5.5</span>' : ''}${c.includes('bold')?'<span class="dot"></span>':''}<span class="when">${i === 'run' ? '2/4' : w}</span></div>`).join('');
 const FOLDER = (repo, size) => `<svg class="ico" style="width:${size}px;height:${size}px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z${repo ? 'M9 11.2v4.6M9 10.2a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM9 14.8a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM14.5 12a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM13.5 13.3c-1.4.6-2.6.6-4.5.6' : ''}"/></svg>`;
 const fhead = (name, {box, gathered, repo, open = true, st = 'idle', n}) => `<div class="fg${gathered ? ' gathered' : ''}"><span class="car">${open ? '▾' : '▸'}</span><span class="lead${box ? ' box' : ''}">${FOLDER(repo, box ? 12 : 14)}</span><span class="gname">${name}</span>${ICON[st]}<span class="cnt">${n}</span><span class="pl">＋</span></div>`;
-const frow = (st, t, w, c = '') => `<div class="li ${c}">${ICON[st]}<span class="t">${t}</span>${c.includes('bold') ? '<span class="dot"></span>' : `<span class="when">${w}</span>`}</div>`;
+const frow = (st, t, w, c = '') => `<div class="li ${c}">${ICON[st]}<span class="svc"></span><span class="t">${t}</span>${c.includes('bold') ? '<span class="dot"></span>' : ''}<span class="when">${w}</span></div>`;
 const fchip = (n, open, busy, hover) => `<div class="chipf${hover ? ' hover' : ''}">${FOLDER(false, 12)}<span>폴더 ${n}개</span>${busy ? `<span class="busy">${ICON[busy[0]]}${busy[1]}</span>` : ''}<span class="car" style="color:var(--text-3)">${open ? '▾' : '▸'}</span></div>`;
 const fsub = (name, when, repo, st) => `<div class="fsub"><span class="car" style="color:var(--text-3);font-size:10px;width:10px">▾</span>${FOLDER(repo, 14)}<span class="sname">${name}</span>${st ? ICON[st] : ''}${when ? `<span class="when">${when}</span>` : ''}<span class="pl">＋</span></div>`;
 const fig = (cap, body) => `<figure><figcaption>${cap}</figcaption><div class="list">${body}</div></figure>`;

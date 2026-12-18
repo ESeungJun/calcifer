@@ -1029,11 +1029,12 @@ export const scenes = [
         // 하위 폴더 안의 딸린 대화(가장 깊은 들여쓰기, 리뷰 지적)
         at(d, "f-kid", `/Users/me/Library/Calcifer/spaces/w1/홈페이지`, "첫 화면 사진 바꾸기 (안 1)",
           { status: "unread", parent: ids[0], origin: `${shop}/홈페이지`, origin_name: "홈페이지", label: "안 1", updated: ago(4) }),
-        at(d, "f-shop", shop, "올해 행사 계획", { updated: ago(180) }),
+        // 고른 모델은 한 줄 끝에 보인다(이슈 372). 기본 모델이면 서비스 아이콘만
+        at(d, "f-shop", shop, "올해 행사 계획", { updated: ago(180), meta: "Claude Code, Opus 5.5, 균형" }),
         at(b, "f-menu", `${shop}/메뉴판`, "겨울 메뉴 가격 정리", { updated: ago(25) }),
         at(d, "f-menu2", `${shop}/메뉴판`, "봄 메뉴 사진 고르기", { updated: ago(600) }),
         at(c, "f-blog", `${web}/블로그`, "글 목록 화면 고치기", { repo: true }),
-        at(d, "f-mall", `${web}/쇼핑몰`, "주문 확인 메일 문구", { repo: true, updated: ago(300) }),
+        at(d, "f-mall", `${web}/쇼핑몰`, "주문 확인 메일 문구", { repo: true, updated: ago(300), meta: "Codex, GPT-5.5, 자동" }),
         at(d, "f-calc", "/Users/me/Documents/Calcifer/메뉴 폴더", "가격표 정리"),
         at(d, "f-calc2", "/Users/me/Documents/Calcifer/빈 폴더", "카페 소개 페이지"),
       ];

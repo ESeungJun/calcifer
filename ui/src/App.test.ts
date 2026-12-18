@@ -474,7 +474,34 @@ test("보내기 아이콘: 보내기·중지 버튼이 그린 아이콘이고 �
   expect(stop.textContent).not.toContain("■");
 });
 
-test("목록 줄 진행 정보: 도는 대화는 단계·모델·지난 시간, 끝난 대화는 끝난 상태(이슈 118)", async () => {
+test("목록 폭(이슈 372): 넓은 창에서 끌기 손잡이를 키보드로 움직이면 폭을 저장하고, 좁은 창에는 손잡이가 없어요", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  const rows = [{ id: "a", folder: "/x/a", folder_name: "a", title: "가격표", status: "idle" }];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    return cmd === "list" ? rows : undefined;
+  });
+  const before = window.innerWidth;
+  try {
+    window.innerWidth = 1280;
+    const view = render(App);
+    await screen.findByRole("button", { name: "가격표" }); // 설정을 다 읽은 뒤에 움직인다
+    const grip = await screen.findByRole("separator", { name: "목록 폭" });
+    expect(grip.getAttribute("aria-valuenow")).toBe("300");
+    await fireEvent.keyDown(grip, { key: "ArrowRight" });
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "set_pref", args: { key: "sidebar_width", value: 316 } }));
+    await waitFor(() => expect(grip.getAttribute("aria-valuenow")).toBe("316"));
+    view.unmount();
+    window.innerWidth = 1000;
+    render(App);
+    await screen.findByRole("button", { name: "가격표" });
+    expect(screen.queryByRole("separator", { name: "목록 폭" })).toBeNull();
+  } finally {
+    window.innerWidth = before;
+  }
+});
+
+test("목록 줄 진행 정보: 한 줄에 제목·모델·시간(작업 중이면 '2/4'), 상태 글은 툴팁과 화면 읽기(이슈 118·372)", async () => {
   const now = Math.floor(Date.now() / 1000);
   const rows = [
     { id: "r", folder: "/x/a", folder_name: "a", title: "가격표", status: "running", meta: "Claude Code, Opus 5.5, 균형", updated: now, live: { stage: "구현", step: 2, steps: 4, started: now - 5 } },
@@ -484,14 +511,17 @@ test("목록 줄 진행 정보: 도는 대화는 단계·모델·지난 시간, 
   mockIPC((cmd) => (cmd === "list" ? rows : undefined));
   render(App);
   const run = await screen.findByRole("button", { name: "가격표" });
-  expect(run.textContent).toContain("구현 중 (2/4단계)");
-  expect(run.textContent).toContain("Opus 5.5");
-  expect(run.textContent).toMatch(/\d+초/);
+  expect(run.querySelector(".model")?.textContent).toBe("Opus 5.5");
+  expect(run.querySelector(".time")?.textContent, "작업 중이면 시간 자리에 몇 단계째인지").toBe("2/4");
+  expect(run.getAttribute("title"), "툴팁: 제목·상태 글·모델 이름을 줄마다").toBe("가격표\n구현 중 (2/4단계)\nOpus 5.5");
+  // 상태 글은 눈에는 숨기고 화면 읽기 프로그램이 제목 다음에 읽어요
+  expect(document.getElementById(run.getAttribute("aria-describedby")!)?.textContent).toBe("구현 중 (2/4단계)");
   const done = screen.getByRole("button", { name: "소개글" });
-  expect(done.textContent).toContain("완료");
-  expect(done.textContent).toContain("Codex");
-  expect(done.textContent).toContain("2시간 전");
-  expect(screen.getByRole("button", { name: "빈 대화" }).querySelector(".sub"), "보낸 것이 없으면 둘째 줄이 없어요").toBeNull();
+  expect(done.querySelector(".model"), "기본 모델이면 서비스 아이콘만").toBeNull();
+  expect(done.querySelector(".svc svg")).toBeTruthy();
+  expect(done.querySelector(".time")?.textContent).toBe("2시간 전");
+  expect(done.getAttribute("title")).toBe("소개글\n완료");
+  expect(screen.getByRole("button", { name: "빈 대화" }).querySelector(".sub"), "보낸 것이 없으면 상태 글이 없어요").toBeNull();
 });
 
 // 이슈 129·120(P1-5·P1-8)·299: 실패·한도 카드의 다시 보내기·판 넘기기. 말풍선 버튼(수정·다시 보내기 등)는 두지 않는다

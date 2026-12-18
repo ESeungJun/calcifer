@@ -201,7 +201,7 @@ const ICON = {
   idle:'<svg class="ico" viewBox="0 0 16 16"><path d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7.5L5 13.8v-2.3H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z" fill="none" stroke="var(--text-3)" stroke-width="1.3" stroke-linejoin="round"/></svg>',
   fail:'<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="var(--danger)" stroke-width="1.4"/><path d="M8 4.5v4.2" stroke="var(--danger)" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.3" r=".9" fill="var(--danger)"/></svg>'
 };
-const NAME = {run:'진행 중', ask:'내 확인을 기다림', done:'새 답(안 읽음)', idle:'하는 일 없음(목록 줄)', fail:'실패'};
+const NAME = {run:'진행 중', ask:'내 차례(확인·고르기)', done:'새 답(안 읽음)', idle:'하는 일 없음(목록 줄)', fail:'실패'};
 const COLORS = ['bg','sidebar','surface','surface-hover','surface-selected','tabbar','bubble','ai-bubble','border','border-strong','text-1','text-2','text-3','text-on-primary','primary','primary-hover','primary-disabled','accent','accent-text','accent-soft','success','success-soft','danger','control','focus'];
 const PAIRS = [['text-1','bg'],['text-2','bg'],['text-3','bg'],['text-3','sidebar'],['text-1','ai-bubble'],['text-1','bubble'],['accent-text','bg'],['accent-text','accent-soft'],['success','bg'],['danger','bg'],['text-on-primary','primary'],['text-2','tabbar']];
 const v = n => getComputedStyle(document.documentElement).getPropertyValue('--'+n).trim();

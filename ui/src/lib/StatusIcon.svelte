@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 대화 상태 아이콘(#96): 진행·확인 기다림(물음표)·고를 것 있음(목록)·새 답(초록 체크)·실패. 시안 2.0 의 ICON 과 같은 모양.
+  // 대화 상태 아이콘(#96): 진행·내 차례(물음표: 확인 기다림·고를 것 있음, 이슈 371)·새 답(초록 체크)·실패. 시안 2.0 의 ICON 과 같은 모양.
   import type { Status } from "../app";
   import { t, tk } from "../i18n/index.svelte";
 
@@ -23,20 +23,12 @@
       <circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2" />
       <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" />
     </svg>
-  {:else if status === "waiting"}
+  {:else if status === "waiting" || status === "pick"}
+    <!-- 변경 확인과 고를 것은 같은 '내 차례' 물음표(이슈 371: 보기 목록 모양은 목록·메뉴 아이콘으로 읽혔다). 무엇을 할지는 툴팁과 줄 아래 글이 가른다 -->
     <svg viewBox="0 0 16 16" aria-hidden="true">
       <circle cx="8" cy="8" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4" />
       <path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" fill="none" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round" />
       <circle cx="8" cy="11.6" r=".8" fill="var(--accent-text)" />
-    </svg>
-  {:else if status === "pick"}
-    <!-- 보기 목록에서 하나를 고르는 모양: 물음표(변경 확인)와 같은 강조색, 다른 그림 -->
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4" />
-      <circle cx="5.4" cy="6" r="1" fill="var(--accent-text)" />
-      <path d="M7.6 6h3.2" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round" />
-      <circle cx="5.4" cy="10" r="1" fill="none" stroke="var(--accent-text)" stroke-width=".9" />
-      <path d="M7.6 10h3.2" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round" />
     </svg>
   {:else if status === "unread"}
     <svg viewBox="0 0 16 16" aria-hidden="true">

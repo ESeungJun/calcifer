@@ -110,7 +110,9 @@
   const BUSY: string[] = ["waiting", "pick", "running", "queued"];
   function urgent(subs: Folder[]): { status: Status | "pick"; n: number } | null {
     const w = worst(subs.flatMap((f) => f.rows));
-    return w !== "none" && BUSY.includes(w) ? { status: w, n: subs.filter((f) => worst(f.rows) === w).length } : null;
+    // 확인 기다림과 고를 것은 같은 물음표라(이슈 371) 수도 함께 센다
+    const look = (s: string) => (s === "pick" ? "waiting" : s);
+    return w !== "none" && BUSY.includes(w) ? { status: w, n: subs.filter((f) => look(worst(f.rows)) === look(w)).length } : null;
   }
   const convCount = (fs: Folder[]) => fs.reduce((n, f) => n + f.nodes.length, 0);
   /** 딸린 줄에 보일 이름: 엔진이 붙인 제목("부모 제목 (안 1)") 그대로면 짧은 이름표만, 사용자가 이름을 바꿨으면 그 제목 */

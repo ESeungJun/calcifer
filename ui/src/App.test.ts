@@ -2799,6 +2799,18 @@ test("폴더 묶음(이슈 363): 접어 둔 하위 폴더 안의 대화를 열�
   expect(screen.getByRole("button", { name: /폴더 1개/ }).getAttribute("aria-expanded")).toBe("true");
 });
 
+test("폴더 묶음(이슈 371): 확인 기다림과 고를 것은 같은 물음표라 칩이 둘을 함께 센다", async () => {
+  const rows = [
+    { id: "b", folder: "/Users/me/Projects/웹/블로그", folder_name: "블로그", title: "글 목록", status: "waiting" },
+    { id: "s", folder: "/Users/me/Projects/웹/쇼핑몰", folder_name: "쇼핑몰", title: "주문 메일", status: "idle", pick: true },
+  ];
+  mockIPC((cmd) => (cmd === "list" ? rows : undefined));
+  render(App);
+  await screen.findByRole("button", { name: "글 목록" });
+  const chip = screen.getByRole("button", { name: /폴더 2개/ });
+  expect(chip.getAttribute("title")).toBe("가장 급한 상태인 폴더 2개");
+});
+
 test("옮기거나 이름을 바꾼 폴더의 ＋를 누르면 대화를 열지 않고 엔진 안내를 보인다(이슈 367)", async () => {
   const say = "폴더를 찾지 못했어요. 옮겼거나 이름을 바꿨다면 '새 대화'에서 폴더를 다시 골라 주세요.";
   const rows = [{ id: "a", folder: "/Users/me/Desktop/가게", folder_name: "가게", title: "행사 계획", status: "idle" }];

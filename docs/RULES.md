@@ -29,6 +29,7 @@
 | 14 | 문서가 코드 전환을 따라오고, 실수 기록이 멈추지 않는다(경고) | keel #108·#110 | `scripts/harness/check-drift.sh` | `scripts/harness/tests/check-drift.test.sh` | 문서를 고친 뒤 새 폴더, 규칙표 뒤 fix 커밋 10개 초과, 같은 범위 fix 3번을 알림. 관계없는 폴더는 `scripts/harness/drift.ignore`. review-all 이 리뷰 시작 때 돌림 |
 | 16 | 화면 글은 `t("…")`(목록은 `tk`)로 감싸고 영어 사전에 함께 넣는다 | 이슈 246 | `scripts/harness/check-i18n.sh` | `scripts/harness/tests/check-i18n.test.sh` | 한국어 문장 자체가 키(gettext 방식). 사전은 `ui/src/i18n/en/<영역>.ts`. 번역하면 안 되는 글(엔진 값과 비교, AI 에게 보내는 지시)은 그 줄이나 윗줄에 `// i18n-ok: 이유`. CI 는 rust 작업(pnpm install 뒤) |
 | 17 | 엔진이 사용자에게 보이는 글은 `tr!("…")` 로 감싸고 영어 사전에 함께 넣는다. 화면은 엔진 글을 글자로 비교하지 않는다 | 이슈 246 | `scripts/harness/check-i18n-rust.sh` | `scripts/harness/tests/check-i18n-rust.test.sh` | 사전은 `crates/calcifer-core/src/i18n/en/<영역>.rs`. AI 지시·화면이 비교하는 값·로그는 줄 끝 `// i18n-ok: 이유`, 여러 줄은 `// i18n-ok-begin/end`. 화면이 엔진 실패 종류를 알아야 하면 표시·칸으로 보낸다(GitErr.handoff, SetupState.cancellable) |
+| 18 | 사용자에게 보이는 글은 낱말 표의 말을 쓴다(더하기·단추·허락·그만두기·갈래 같은 옛 낱말 금지) | 이슈 357, 사용자 2026-12-18 | `scripts/harness/check-words.sh` | `scripts/harness/tests/check-words.test.sh` | 표는 `docs/design/DESIGN_SYSTEM.md`. 화면·엔진 영어 사전의 키를 본다. 그대로 둘 문장은 이유와 함께 `scripts/harness/words.allow` |
 | 15 | CI 자리가 하네스 검사·시험을 다 부른다 | keel #121 | `scripts/harness/check-ci.sh` | `scripts/harness/tests/check-ci.test.sh` | CI 자리는 `.github/workflows/desktop.yml` 의 harness 작업(check-rust·check-deps 는 rust 작업). 검사를 더하거나 CI 를 옮기면 같은 PR 에서 고친다 |
 
 ## 실수 기록

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import More from "./More.svelte";
   import { t } from "../i18n/index.svelte";
   // 클라우드로 넘기기(이슈 157): 이 폴더의 일을 Claude Code 클라우드로 넘기고, 끝나면 클라우드가 GitHub 에 올린 갈래를 가져온다.
   // 넘기기 전에 남은 준비를 쉬운 말로 보여 주고, 남았으면 넘기기 단추 대신 다시 확인 단추를 둔다.
@@ -79,9 +80,9 @@
     {#if !st}
       <p>{t("준비가 됐는지 살펴보는 중이에요.")}</p>
     {:else}
-      <p>{t("이 폴더의 일을 Claude Code 클라우드로 넘겨요. 맥을 덮어도 클라우드에서 계속하고, 진행은 claude.ai 에서 볼 수 있어요.")}</p>
+      <p><More text={t("이 폴더의 일을 Claude Code 클라우드로 넘겨요. 맥을 덮어도 클라우드에서 계속하고, 진행은 claude.ai 에서 볼 수 있어요.")} /></p>
       {#if ready}
-        <p>{t("클라우드는 GitHub 에 올린 '{branch}' 브랜치에서 시작해요. 끝나면 GitHub 에 새 브랜치로 올려요.", { branch: st.branch ?? "" })}</p>
+        <p><More text={t("클라우드는 GitHub 에 올린 '{branch}' 브랜치에서 시작해요. 끝나면 GitHub 에 새 브랜치로 올려요.", { branch: st.branch ?? "" })} /></p>
         <label class="field">
           <span>{t("클라우드에서 할 일")}</span>
           <textarea rows="3" maxlength="4000" bind:value={task} placeholder={t("예: 메뉴판에 가격을 넣고 모바일에서도 보기 좋게 바꿔 줘")}></textarea>

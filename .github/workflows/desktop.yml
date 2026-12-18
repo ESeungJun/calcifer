@@ -55,6 +55,9 @@ jobs:
       - run: bash scripts/harness/tests/check-i18n.test.sh
       - run: bash scripts/harness/check-i18n-rust.sh
       - run: bash scripts/harness/tests/check-i18n-rust.test.sh
+      # 낱말 표 검사와 그 시험(이슈 357)
+      - run: bash scripts/harness/check-words.sh
+      - run: bash scripts/harness/tests/check-words.test.sh
       - run: pnpm test
       - run: pnpm build
       - run: cargo fmt --all --check

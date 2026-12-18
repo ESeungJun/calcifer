@@ -1,4 +1,5 @@
 <script lang="ts">
+  import More from "./More.svelte";
   // 여러 안 받기(이슈 144): 같은 요청을 폴더 사본 여러 개에서 동시에 돌려 안을 비교한다.
   // 원래 폴더는 그대로 두고, 마음에 드는 안의 바뀐 것만 나중에 넣는다.
   import { api, errText, type ServiceId } from "../app";
@@ -51,8 +52,8 @@
   <div class="box" role="dialog" aria-modal="true" aria-label={t("여러 안 받기")} tabindex="-1"
     onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && !busy && onclose()}>
     <h2>{t("여러 안 받기")}</h2>
-    <p>{t("같은 요청을 폴더 사본 여러 개에서 동시에 맡겨요. 원래 폴더는 그대로 두고, 안마다 대화가 따로 열려요. 비교해 보고 마음에 드는 안만 원래 폴더에 넣으면 돼요.")}</p>
-    <p class="sub">{t("폴더를 안 수만큼 홈의 'Calcifer 작업 공간' 폴더에 복사해서 디스크를 그만큼 더 써요. 너무 큰 폴더(파일 5,000개·200MB 넘음)는 복사하지 않아요.")}</p>
+    <p><More text={t("같은 요청을 폴더 사본 여러 개에서 동시에 맡겨요. 원래 폴더는 그대로 두고, 안마다 대화가 따로 열려요. 비교해 보고 마음에 드는 안만 원래 폴더에 넣으면 돼요.")} /></p>
+    <p class="sub"><More text={t("폴더를 안 수만큼 홈의 'Calcifer 작업 공간' 폴더에 복사해서 디스크를 그만큼 더 써요. 너무 큰 폴더(파일 5,000개·200MB 넘음)는 복사하지 않아요.")} /></p>
     <form class="form" onsubmit={go}>
       <textarea bind:value={text} rows="3" placeholder={t("예: 소개 페이지를 더 따뜻한 말투로 바꿔 줘")} aria-label={t("맡길 일")}></textarea>
       <fieldset class="row">

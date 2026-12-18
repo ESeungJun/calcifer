@@ -1,4 +1,5 @@
 <script lang="ts">
+  import More from "./More.svelte";
   import { t } from "../i18n/index.svelte";
   // 이 폴더 지침(이슈 137): 지침·항상 지킬 것·늘 참고할 파일·기억 범위.
   // 값은 앱 데이터 폴더(folders.json)에 두고, 이 폴더에서 보내는 새 요청부터 모든 단계 앞에 붙는다.
@@ -181,7 +182,7 @@
     {#if !loaded}
       <p>{t("불러오는 중이에요.")}</p>
     {:else}
-      <p>{t("'{name}' 폴더에서 보내는 요청마다 AI 에게 먼저 전해요. 이 컴퓨터에만 저장하고, 새 요청부터 써요.", { name })}</p>
+      <p><More text={t("'{name}' 폴더에서 보내는 요청마다 AI 에게 먼저 전해요. 이 컴퓨터에만 저장하고, 새 요청부터 써요.", { name })} /></p>
       <div class="body">
         <label class="field">
           <b>{t("하는 일과 원하는 방식")}</b>
@@ -199,7 +200,7 @@
         </label>
         <div class="field">
           <b>{t("늘 참고할 파일")}</b>
-          <span class="sub">{t("일과 관련 있으면 AI 가 먼저 읽어요. {n}개까지 고를 수 있고, 비밀값이 보이는 파일은 고를 수 없어요.", { n: REFS_MAX })}</span>
+          <span class="sub"><More text={t("일과 관련 있으면 AI 가 먼저 읽어요. {n}개까지 고를 수 있고, 비밀값이 보이는 파일은 고를 수 없어요.", { n: REFS_MAX })} /></span>
           {#if refs.length}
             <ul class="refs">
               {#each refs as r (r)}

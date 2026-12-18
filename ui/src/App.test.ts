@@ -2907,3 +2907,17 @@ test("도우미 대화의 연결 칸: 토큰은 연결 파일로만 가고, 대�
   expect(JSON.stringify(sends), "토큰은 AI 에게 가는 글에 없어요").not.toContain(TOKEN);
   expect(await box.findByText("도구 1개")).toBeTruthy();
 });
+
+test("긴 안내 글은 첫 문장만 보이고 '자세히'를 누르면 나머지가 펼쳐진다(이슈 357)", async () => {
+  mockIPC((cmd) => (cmd === "list" ? [] : undefined));
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start"));
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  const head = await screen.findByText(/AI 가 일하는 동안 컴퓨터가 잠자기에 들어가지 않게 해요\./);
+  const more = within(head as HTMLElement).getByRole("button", { name: "자세히" });
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  const before = head.textContent!.length;
+  await fireEvent.click(more);
+  expect(within(head as HTMLElement).getByRole("button", { name: "접기" }).getAttribute("aria-expanded")).toBe("true");
+  expect(head.textContent!.length).toBeGreaterThan(before);
+});

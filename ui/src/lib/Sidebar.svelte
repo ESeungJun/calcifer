@@ -336,6 +336,9 @@
     flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; padding: 7px 4px 7px 10px;
     border: 0; background: none; color: inherit; cursor: pointer; text-align: left;
   }
+  /* 앞 아이콘은 제목 줄과 가운데를 맞춘다: 위로 붙이면 14px 아이콘이 글자 줄(약 17px)보다 낮아 위로 떠 보인다.
+     아이콘 칸 높이를 제목 한 줄 높이로 둔다(1lh 를 모르는 웹뷰는 앞 값을 쓴다) */
+  .open > :global(.ico) { height: 17px; height: 1lh; }
   .lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .t { min-width: 0; margin-right: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hit { font-size: var(--fs-tiny); color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; }

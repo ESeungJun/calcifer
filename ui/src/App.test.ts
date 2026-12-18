@@ -2799,6 +2799,28 @@ test("폴더 묶음(이슈 363): 접어 둔 하위 폴더 안의 대화를 열�
   expect(screen.getByRole("button", { name: /폴더 1개/ }).getAttribute("aria-expanded")).toBe("true");
 });
 
+test("폴더 묶음(이슈 379): 하위 폴더 하나 접기 — 그 폴더 대화만 숨고, 접어도 가장 급한 상태가 보인다", async () => {
+  const rows = [
+    { id: "b", folder: "/Users/me/Projects/웹/블로그", folder_name: "블로그", title: "글 목록", status: "idle" },
+    { id: "s", folder: "/Users/me/Projects/웹/쇼핑몰", folder_name: "쇼핑몰", title: "주문 메일", status: "waiting" },
+  ];
+  mockIPC((cmd) => (cmd === "list" ? rows : undefined));
+  render(App);
+  await screen.findByRole("button", { name: "주문 메일" });
+  expect(screen.getByText("프로젝트")).toBeTruthy();
+  const shop = screen.getAllByRole("button", { name: /^쇼핑몰/ }).find((b) => b.hasAttribute("aria-expanded"))!;
+  await fireEvent.click(shop);
+  expect(shop.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: "주문 메일" })).toBeNull();
+  expect(screen.getByRole("button", { name: "글 목록" })).toBeTruthy();
+  expect(within(shop).getByRole("img", { name: "변경을 시작할지 확인해 주세요" })).toBeTruthy();
+  // 지금 연 대화가 든 하위 폴더도 접힌다(연 대화가 바뀔 때만 펼침)
+  await waitFor(() => expect(ui.active).toBe("b"));
+  const blog = screen.getAllByRole("button", { name: /^블로그/ }).find((b) => b.hasAttribute("aria-expanded"))!;
+  await fireEvent.click(blog);
+  expect(blog.getAttribute("aria-expanded")).toBe("false");
+});
+
 test("폴더 묶음(이슈 371): 확인 기다림과 고를 것은 같은 물음표라 칩이 둘을 함께 센다", async () => {
   const rows = [
     { id: "b", folder: "/Users/me/Projects/웹/블로그", folder_name: "블로그", title: "글 목록", status: "waiting" },

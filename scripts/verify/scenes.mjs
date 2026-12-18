@@ -115,6 +115,22 @@ function planThread() {
   return t;
 }
 
+// 긴 변경 계획(이슈 377): 제목·번호 목록·코드 조각·표가 든 계획 카드가 읽히는지
+function longPlanThread() {
+  const html = "<p>이름 정리 계획이에요. 대상 파일 6개가 지금 폴더에 모두 있는 것을 확인했어요.</p>"
+    + "<h3>바꿀 것</h3><h4>1. 지울 파일(내용이 같은 사본)</h4><ul><li><code>자료/메뉴판 (1).pdf</code> : 원본과 같은 파일이라 지우기만 해요.</li></ul>"
+    + "<h4>2. 새 버전을 원본 이름으로</h4><p>이름이 겹치지 않게 아래 순서를 지켜요.</p>"
+    + "<ol><li>옛 버전을 <code>_이전</code> 이름으로 복사해요.</li><li><code>(2)</code> 파일을 원본 이름 자리에 덮어써요.</li><li><code>(2)</code> 파일을 지워요.</li></ol>"
+    + "<table><thead><tr><th>지금 이름</th><th>바꾼 뒤 이름</th></tr></thead><tbody>"
+    + "<tr><td><code>자료/가격표.html</code> (옛 버전)</td><td><code>자료/가격표_이전.html</code></td></tr>"
+    + "<tr><td><code>자료/가격표 (2).html</code></td><td><code>자료/가격표.html</code></td></tr>"
+    + "<tr><td><code>자료/가게 소개.pdf</code> (옛 버전)</td><td><code>자료/가게 소개_이전.pdf</code></td></tr>"
+    + "<tr><td><code>자료/가게 소개 (2).pdf</code></td><td><code>자료/가게 소개.pdf</code></td></tr></tbody></table>";
+  const t = thread(view("plan", "변경 계획", "이름 정리 계획이에요.", { html }));
+  t[ids[0]].live = waitingLive;
+  return t;
+}
+
 // 명령 실행 허용(이슈 150): AI 가 돌릴 명령을 쉬운 설명과 함께 따로 체크받는 카드
 function runThread() {
   const t = thread(view("plan", "변경 계획", "가게 소개 페이지를 만들고, 다 만든 뒤 링크가 깨지지 않았는지 확인할게요.", {
@@ -617,6 +633,12 @@ export const scenes = [
     prefs: { theme, tabs: [ids[0]] },
     list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
     conversations: runThread(),
+  })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "계획-긴글" : "계획-긴글-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
+    conversations: longPlanThread(),
   })),
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "계획-지울파일" : "계획-지울파일-다크",

@@ -504,7 +504,13 @@
   .report { border-left: 2px solid var(--border); padding: 6px 0 6px 10px; color: var(--text-1); font-size: var(--fs-body); }
   .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; font-size: var(--fs-small); }
   .card { border: 1px solid var(--border); border-radius: var(--r-lg); padding: 12px 16px 14px; background: var(--surface); }
-  .card.plan { border-color: var(--accent); background: var(--accent-soft); }
+  /* 확인을 기다리는 계획: 본문은 보통 카드 바탕 그대로(표·코드 칸이 옅은 강조색 위에서 흐려졌다, 이슈 377).
+     기다린다는 표시는 강조 테두리와 머리 줄 띠에만 둔다 */
+  .card.plan { border-color: var(--accent); }
+  .card.plan:not(.done) > .role {
+    margin: -12px -16px 10px; padding: 9px 16px; background: var(--accent-soft);
+    border-bottom: 1px solid var(--accent); border-radius: var(--r-lg) var(--r-lg) 0 0;
+  }
   .card.plan.done { border-color: var(--border); background: var(--surface); }
   .card.plan .role { color: var(--accent-text); }
   .card.plan.done .role { color: var(--text-2); }

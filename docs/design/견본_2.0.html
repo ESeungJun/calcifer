@@ -88,6 +88,29 @@ th{color:var(--text-3);font-weight:500}
 .bar i{display:block;height:100%;background:var(--success)}
 .bar.warn i{background:var(--accent)}
 .notice{background:var(--surface-hover);border-radius:var(--r-md);padding:10px 12px;color:var(--text-2);max-width:420px}
+/* 폴더 묶음(이슈 363). 값은 ui/src/lib/Sidebar.svelte 와 같다. 규칙은 .claude/skills/calcifer-folder-list */
+.fl-row{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start}
+.fl-row figure{margin:0}
+.fl-row figcaption{font-size:12px;color:var(--text-3);margin:0 0 6px}
+.fg{display:flex;align-items:center;gap:6px;padding:6px;font-weight:600;color:var(--text-1);border-radius:var(--r-md)}
+.fg .car{color:var(--text-3);width:10px;flex:none;font-size:10px}
+.fg .gname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fg .cnt{color:var(--text-3);font-weight:400;font-size:var(--fs-small)}
+.fg .pl,.fsub .pl{color:var(--text-3);font-weight:400;width:18px;text-align:center}
+.fg.gathered .gname{color:var(--text-2)}
+.lead{flex:none;width:18px;height:18px;display:inline-grid;place-items:center;color:var(--text-2)}
+.lead.box{border:1px solid var(--border-strong);border-radius:var(--r-xs);background:var(--surface)}
+.ftree{margin:0 0 6px 11px;padding-left:7px;border-left:1px solid var(--border-strong)}
+.ftree.inner{margin:0 0 4px 4px}
+.ftree .li{padding:5px 6px}
+.chipf{display:inline-flex;align-items:center;gap:5px;margin:4px 0 4px 6px;padding:3px 7px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--surface);color:var(--text-2);font-size:var(--fs-tiny);white-space:nowrap}
+.chipf.hover{background:var(--surface-hover);color:var(--text-1)}
+.chipf .busy{display:inline-flex;align-items:center;gap:3px;margin-left:2px;padding-left:6px;border-left:1px solid var(--border)}
+.chipf .ico{width:12px;height:12px}
+.fsub{position:relative;display:flex;align-items:center;gap:6px;padding:4px 0 2px 6px;color:var(--text-2);font-weight:500}
+.fsub::before{content:"";position:absolute;left:-7px;top:50%;width:6px;border-top:1px solid var(--border-strong)}
+.fsub .sname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fsub .when{color:var(--text-3);font-weight:400;font-size:var(--fs-tiny)}
 iframe{width:100%;height:900px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--bg)}
 </style>
 </head>
@@ -142,6 +165,10 @@ iframe{width:100%;height:900px;border:1px solid var(--border);border-radius:var(
   <h3>목록 줄</h3>
   <div class="list" id="list"></div>
 
+  <h3>폴더 묶음 (이슈 363)</h3>
+  <p style="margin:0 0 10px;color:var(--text-2);font-size:12px">한 폴더 안의 작업 폴더는 그 폴더 아래로, 같은 부모의 형제 둘 이상은 부모 이름으로 묶여요. 묶음 머리는 테두리 상자 안 폴더 아이콘, 혼자인 폴더는 상자 없는 아이콘이에요(앞 칸 18px 로 이름 시작이 같음).</p>
+  <div class="fl-row" id="folder-groups"></div>
+
   <h3>말풍선·작업 내역·카드</h3>
   <div class="chat">
     <div class="bubble-me">작은 카페의 메뉴와 위치를 보여 주는 웹사이트를 만들고 싶어.</div>
@@ -188,6 +215,18 @@ document.getElementById('radii').innerHTML = ['xs','sm','md','lg','xl'].map(n=>`
 document.getElementById('icons').innerHTML = Object.keys(ICON).map(k=>`<span class="row-c" style="margin:0 16px 0 0">${ICON[k]}${NAME[k]}</span>`).join('');
 document.getElementById('tabs').innerHTML = `<div class="tab on">${ICON.done}<span class="t">작은 카페의 메뉴와 위치</span><span class="x">×</span></div><div class="tab hover">${ICON.run}<span class="t">매주 정산표 합치기</span><span class="x">×</span></div><div class="tab">${ICON.ask}<span class="t">메뉴판 사진 넣기</span><span class="x">×</span></div>`;
 document.getElementById('list').innerHTML = '<div class="lhead">▾ <span>가게 홈페이지</span>'+ICON.run+'<span class="n">4</span></div>' + [['done','작은 카페의 메뉴와 위치','','sel bold'],['run','매주 정산표 합치기','1분','hover'],['idle','안 1','','kid'],['done','안 2','','kid bold'],['ask','메뉴판 사진 넣기','3분','bold'],['fail','정산 메일 초안','어제',''],['idle','글 목록 페이지 고치기','3일','']].map(([i,t,w,c])=>`<div class="li ${c}">${ICON[i]}<span class="t">${t}</span>${c.includes('bold')?'<span class="dot"></span>':`<span class="when">${w}</span>`}</div>`).join('');
+const FOLDER = (repo, size) => `<svg class="ico" style="width:${size}px;height:${size}px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z${repo ? 'M9 11.2v4.6M9 10.2a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM9 14.8a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM14.5 12a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM13.5 13.3c-1.4.6-2.6.6-4.5.6' : ''}"/></svg>`;
+const fhead = (name, {box, gathered, repo, open = true, st = 'idle', n}) => `<div class="fg${gathered ? ' gathered' : ''}"><span class="car">${open ? '▾' : '▸'}</span><span class="lead${box ? ' box' : ''}">${FOLDER(repo, box ? 12 : 14)}</span><span class="gname">${name}</span>${ICON[st]}<span class="cnt">${n}</span><span class="pl">＋</span></div>`;
+const frow = (st, t, w, c = '') => `<div class="li ${c}">${ICON[st]}<span class="t">${t}</span>${c.includes('bold') ? '<span class="dot"></span>' : `<span class="when">${w}</span>`}</div>`;
+const fchip = (n, open, busy, hover) => `<div class="chipf${hover ? ' hover' : ''}">${FOLDER(false, 12)}<span>폴더 ${n}개</span>${busy ? `<span class="busy">${ICON[busy[0]]}${busy[1]}</span>` : ''}<span class="car" style="color:var(--text-3)">${open ? '▾' : '▸'}</span></div>`;
+const fsub = (name, when, repo) => `<div class="fsub">${FOLDER(repo, 14)}<span class="sname">${name}</span>${when ? `<span class="when">${when}</span>` : ''}<span class="pl">＋</span></div>`;
+const fig = (cap, body) => `<figure><figcaption>${cap}</figcaption><div class="list">${body}</div></figure>`;
+document.getElementById('folder-groups').innerHTML = [
+  fig('혼자인 폴더(상자 없음)', fhead('정산', {st: 'done', n: 1}) + `<div class="ftree">${frow('done', '매주 정산표 합치기', '', 'bold')}</div>`),
+  fig('묶음 펼침: 머리 대화 → 칩 → 하위 폴더', fhead('가게', {box: true, st: 'run', n: 4}) + `<div class="ftree">${frow('idle', '가게 운영 메모', '2일')}${fchip(2, true, ['run', 1])}${fsub('홈페이지', '', true)}<div class="ftree inner">${frow('run', '메뉴 페이지 만들기', '1분')}</div>${fsub('메뉴판', '3분')}<div class="ftree inner">${frow('ask', '메뉴판 사진 넣기', '3분', 'bold')}${frow('idle', '가격표 고치기', '어제')}</div></div>`),
+  fig('부모 이름으로 모은 묶음, 칩 접힘(바쁜 폴더 있음)', fhead('웹', {box: true, gathered: true, st: 'ask', n: 3}) + `<div class="ftree">${fchip(2, false, ['ask', 1])}</div>`),
+  fig('칩 접힘(바쁜 폴더 없음), 마우스 올림', fhead('사진', {box: true, gathered: true, n: 2}) + `<div class="ftree">${fchip(2, false, null, true)}</div>`) + fig('묶음 접힘', fhead('가게', {box: true, open: false, st: 'run', n: 4}))
+].join('');
 document.getElementById('ask-h').insertAdjacentHTML('afterbegin', ICON.ask);
 document.getElementById('done-h').insertAdjacentHTML('afterbegin', ICON.done);
 const btn = document.getElementById('theme'), frame = document.getElementById('screens-frame');

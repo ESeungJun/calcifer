@@ -73,7 +73,10 @@ jobs:
   mac:
     # macOS 전용 시험과 앱 묶음 빌드(ui-dist 를 넣는 길·번들 설정, 서명 없음).
     # 러너 대기로 PR 이 막히지 않게 main 에 들어간 뒤와 손으로 돌릴 때만 한다(이슈 217). 릴리스 전에는 release.yml 이 다시 빌드한다
+    # GitHub macOS 러너가 모자라면 러너를 못 받고 취소돼 실행 전체가 실패로 알림이 왔다(이슈 374): 이 작업의 실패는 실행 결과에 넣지 않는다.
+    # 작업 자체의 성공·실패는 Actions 화면 작업 목록에 그대로 남는다
     if: github.event_name != 'pull_request'
+    continue-on-error: true
     runs-on: macos-latest
     timeout-minutes: 30
     steps:

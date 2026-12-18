@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Caret from "./Caret.svelte";
   // AI 쪽 한 차례: 접힌 작업 내역 + 답 말풍선·변경 계획 카드·변경 요약 카드·안내. 지금 도는 차례면 진행 줄.
   import { api, errText, type Live, type ServiceKind, type View } from "../app";
   import Markdown from "../Markdown.svelte";
@@ -184,7 +185,7 @@
       {#if turn.stages.length}
         <div class="log">
           <button class="head" type="button" onclick={() => (open = !open)} aria-expanded={open}>
-            <span class="caret">{open ? "▾" : "▸"}</span><b>{t("작업 내역")}</b><span class="sum">{summary(turn.stages)}</span>
+            <span class="caret"><Caret {open} /></span><b>{t("작업 내역")}</b><span class="sum">{summary(turn.stages)}</span>
           </button>
           {#if open}
             <div class="items">
@@ -492,7 +493,7 @@
   .head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 12px; cursor: pointer; border: 0; background: none; text-align: left; color: inherit; }
   .head b { font-weight: 600; color: var(--text-1); flex: none; }
   .sum { color: var(--text-3); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .caret { color: var(--text-3); width: 10px; flex: none; }
+  .caret { color: var(--text-3); width: 10px; flex: none; display: inline-grid; place-items: center; }
   .items { border-top: 1px solid var(--border); padding: 6px 12px 10px; display: flex; flex-direction: column; gap: 4px; }
   .it { display: flex; gap: 8px; align-items: baseline; }
   .it .k { flex: none; width: 64px; color: var(--text-3); }

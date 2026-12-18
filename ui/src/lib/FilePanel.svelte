@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Caret from "./Caret.svelte";
   // 오른쪽 파일 패널: 폴더 구조와 마지막 변경의 '새 파일'·'바뀐 파일' 표시(#99). 파일을 누르면 패널 안에서 보인다(#204).
   import { api, errText, type Node } from "../app";
   import { tick as settled } from "svelte";
@@ -75,7 +76,7 @@
       {#if query.trim() || !hidden(n)}
         <button class="n" class:d={n.dir} type="button" style="padding-left:{6 + n.depth * 14}px"
           data-rel={n.rel} onclick={() => pick(n)} title={n.rel}>
-          <span class="caret">{n.dir ? (shut[n.rel] ? "▸" : "▾") : ""}</span>
+          <span class="caret">{#if n.dir}<Caret open={!shut[n.rel]} />{/if}</span>
           {#if n.dir}
             <span class="ic dir"><Icon name={shut[n.rel] ? "folder" : "folderOpen"} size={18} /></span>
           {:else}
@@ -105,7 +106,7 @@
   }
   .n:hover { background: var(--surface-hover); }
   .n.d { color: var(--text-1); font-weight: 500; }
-  .caret { width: 10px; flex: none; color: var(--text-3); font-size: var(--fs-tiny); }
+  .caret { width: 10px; flex: none; display: inline-grid; place-items: center; color: var(--text-3); font-size: var(--fs-tiny); }
   /* 종류 아이콘(이슈 185): 모양으로 먼저 구분하고, 폴더·표·PDF 만 색으로 한 번 더 */
   .ic { display: inline-flex; flex: none; color: var(--text-3); }
   .ic.dir { color: var(--accent-text); }

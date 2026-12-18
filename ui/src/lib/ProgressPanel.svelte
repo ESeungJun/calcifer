@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 진행 상황 칸(이슈 112): 폴더마다 할 일(할 일·하는 중·끝남), 마지막 답의 '다음에 할 만한 것' 제안,
+  // 진행 상황 칸(이슈 112): 폴더마다 할 일(할 일·진행 중·완료), 마지막 답의 '추천 할 일' 제안,
   // 쉬운 말 요약 한 줄, GitHub 열린 이슈(누를 때만 읽음). 제안은 눌러야 목록에 들어간다.
   import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
@@ -16,7 +16,7 @@
   let issues = $state<Issues | null>(null);
   let issuesBusy = $state(false);
 
-  /** 'AI 에게 다음 할 일 묻기'가 입력창에 넣는 글. 답의 '## 다음에 할 일' 목록이 제안으로 뜬다 */
+  /** '다음 할 일 추천받기'가 입력창에 넣는 글. 답의 '## 다음에 할 일' 목록이 제안으로 뜬다 */
   const ASK_NEXT =
     // i18n-ok: 엔진이 답에서 '## 다음에 할 일' 제목을 찾아 제안을 뽑는다(엔진 글 번역 때 함께 바꾼다)
     "지금까지 이 폴더에서 한 일을 바탕으로 다음에 할 만한 일을 3~5개 골라 주세요. '## 다음에 할 일' 제목 아래 한 줄짜리 목록으로 써 주세요. 파일은 바꾸지 마세요.";
@@ -66,9 +66,9 @@
   const items = $derived(data?.items ?? []);
   const done = $derived(items.filter((i) => i.state === "done").length);
   const GROUPS: { state: ProgressState; name: string }[] = [
-    { state: "doing", name: tk("하는 중") },
+    { state: "doing", name: tk("진행 중") },
     { state: "todo", name: tk("할 일") },
-    { state: "done", name: tk("끝남") },
+    { state: "done", name: tk("완료") },
   ];
   const ISSUE_STATE: Record<string, string> = {
     no_gh: tk("GitHub 도구(gh)가 없어 이슈를 읽지 못했어요."),
@@ -107,31 +107,31 @@
 
 <div class="pg">
   <ul class="sum" aria-label={t("요약")}>
-    <li>{items.length ? t("할 일 {total}개 중 {done}개 끝남", { total: items.length, done }) : t("할 일이 아직 없어요")}</li>
+    <li>{items.length ? t("할 일 {total}개 중 {done}개 완료", { total: items.length, done }) : t("할 일이 아직 없어요")}</li>
     {#if changed}<li>{t("기록에 아직 안 남긴 변경 {n}개", { n: changed })}</li>{/if}
     {#if openPrs}<li>{t("열린 검토 요청 {n}개", { n: openPrs })}</li>{/if}
   </ul>
 
   {#if error}<p class="err" role="alert">{error}</p>{/if}
 
-  <section aria-label={t("다음에 할 만한 것")}>
-    <h4>{t("다음에 할 만한 것")}</h4>
+  <section aria-label={t("추천 할 일")}>
+    <h4>{t("추천 할 일")}</h4>
     {#if data?.suggestions.length}
-      <p class="hint">{t("마지막 답에서 찾았어요. 넣을 것만 눌러 주세요.")}</p>
+      <p class="hint">{t("마지막 답에서 찾은 추천이에요.")}</p>
       <ul class="sug">
         {#each data.suggestions as s (s)}
-          <li><span>{s}</span><button class="btn" type="button" aria-label={t("'{s}' 할 일에 넣기", { s })} onclick={() => act(api.progressAdd(id, s))}>{t("넣기")}</button></li>
+          <li><span>{s}</span><button class="btn" type="button" aria-label={t("'{s}' 할 일에 추가", { s })} onclick={() => act(api.progressAdd(id, s))}>{t("추가")}</button></li>
         {/each}
       </ul>
     {:else}
-      <p class="hint">{t("AI 에게 물어보면 답에 나온 목록이 여기 떠요. 보내기 전에 입력창에서 고칠 수 있어요.")}</p>
+      <p class="hint">{t("AI 답에 나온 목록이 여기 떠요.")}</p>
     {/if}
-    <button class="btn wide" type="button" onclick={ask}>{t("AI 에게 다음 할 일 묻기")}</button>
+    <button class="btn wide" type="button" onclick={ask}>{t("다음 할 일 추천받기")}</button>
   </section>
 
   <form class="add" onsubmit={add}>
-    <input bind:value={text} placeholder={t("할 일 더하기")} aria-label={t("새 할 일")} maxlength="300" />
-    <button class="btn" type="submit" disabled={!text.trim()}>{t("더하기")}</button>
+    <input bind:value={text} placeholder={t("할 일 추가")} aria-label={t("새 할 일")} maxlength="300" />
+    <button class="btn" type="submit" disabled={!text.trim()}>{t("추가")}</button>
   </form>
 
   {#each GROUPS as g (g.state)}
@@ -139,7 +139,7 @@
     {#if list.length}
       <section aria-label={t(g.name)}>
         <h4>{t(g.name)} <small>{list.length}</small>
-          {#if g.state === "done"}<button class="link" type="button" onclick={() => act(api.progressClearDone(id))}>{t("끝난 것 지우기")}</button>{/if}
+          {#if g.state === "done"}<button class="link" type="button" onclick={() => act(api.progressClearDone(id))}>{t("완료 목록 정리")}</button>{/if}
         </h4>
         <ul class="items">
           {#each list as i (i.id)}
@@ -149,16 +149,16 @@
               <p class="t">{i.text}</p>
               <div class="acts">
               {#if i.state === "todo"}
-                <button class="lk" type="button" aria-label={t("'{text}' 끝남으로 표시", { text: i.text })} title={t("직접 했으면 끝남으로 표시해요 (AI 에게 맡기지 않아요)")} onclick={() => mark(i, "done")}>{t("끝남으로 표시")}</button>
-                <button class="btn pri" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("이 일을 AI 에게 맡겨요")} disabled={sending} onclick={() => start(i)}><Icon name="play" size={12} />{t("시작")}</button>
+                <button class="lk" type="button" aria-label={t("'{text}' 완료", { text: i.text })} title={t("직접 한 일을 완료로 옮겨요 (AI 에게 맡기지 않아요)")} onclick={() => mark(i, "done")}>{t("완료")}</button>
+                <button class="btn pri only" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("AI 에게 맡기기")} disabled={sending} onclick={() => start(i)}><Icon name="play" size={13} /></button>
               {:else if i.state === "doing"}
                 {#if begun?.item === i.id}
-                  <p class="note" role="status">{#if !(begun.ran && !busy)}<StatusIcon status="running" />{/if}<span>{begun.ran && !busy ? t("AI 가 답을 마쳤어요. 결과를 보고 다 됐으면 '끝남으로 표시'를 눌러 주세요.") : t("AI 에게 맡겼어요. 대화에서 진행을 볼 수 있어요.")}</span></p>
+                  <p class="note" role="status">{#if !(begun.ran && !busy)}<StatusIcon status="running" />{/if}<span>{begun.ran && !busy ? t("답이 왔어요. 확인하고 완료를 눌러 주세요.") : t("AI 가 작업 중이에요.")}</span></p>
                 {/if}
-                <button class="btn" class:pri={begun?.item === i.id && begun.ran && !busy} type="button" aria-label={t("'{text}' 끝남으로 표시", { text: i.text })}
-                  title={t("표시만 바꿔요. AI 가 하던 일은 멈추지 않아요.")} onclick={() => mark(i, "done")}><Icon name="check" size={12} />{t("끝남으로 표시")}</button>
+                <button class="btn" class:pri={begun?.item === i.id && begun.ran && !busy} type="button" aria-label={t("'{text}' 완료", { text: i.text })}
+                  title={t("표시만 바꿔요. AI 작업은 멈추지 않아요.")} onclick={() => mark(i, "done")}><Icon name="check" size={12} />{t("완료")}</button>
               {:else}
-                <span class="fin"><Icon name="check" size={12} />{t("끝남")}</span>
+                <span class="fin"><Icon name="check" size={12} />{t("완료")}</span>
                 <button class="lk" type="button" aria-label={t("'{text}' 다시 하기", { text: i.text })} onclick={() => mark(i, "todo")}>{t("다시 하기")}</button>
               {/if}
               </div>
@@ -218,6 +218,7 @@
   .items .fin { margin-right: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--success-text); font-size: var(--fs-small); font-weight: 600; }
   .items .btn { display: inline-flex; align-items: center; gap: 5px; }
   .btn.pri { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
+  .btn.only { padding: 5px 9px; }
   .btn.pri:hover { background: var(--primary-hover); }
   .lk { border: 0; background: none; padding: 4px 2px; font: inherit; font-size: var(--fs-small); color: var(--text-2); cursor: pointer; border-radius: var(--r-sm); }
   .lk:hover { color: var(--text-1); text-decoration: underline; }

@@ -39,12 +39,12 @@
   let busy = $state(false);
 
   const STATE: Record<Status | "gone", string> = {
-    running: tk("하는 중"),
+    running: tk("진행 중"),
     queued: tk("차례 기다림"),
     waiting: tk("확인해 주세요"),
-    unread: tk("끝남, 새 답"),
+    unread: tk("완료, 새 답"),
     failed: tk("끝나지 못함"),
-    idle: tk("끝남"),
+    idle: tk("완료"),
     gone: tk("지운 대화"),
   };
 
@@ -74,7 +74,7 @@
 
 <div class="card split" role="group" aria-label={route ? t("폴더별 계획") : t("나눈 계획")}>
   {#if jobs}
-    <div class="head"><b>{route ? t("폴더마다 맡긴 일") : t("나눠 맡긴 일")}</b><span>{t("{done}/{total} 끝남", { done: finished, total: rows.length })}</span></div>
+    <div class="head"><b>{route ? t("폴더마다 맡긴 일") : t("나눠 맡긴 일")}</b><span>{t("{done}/{total} 완료", { done: finished, total: rows.length })}</span></div>
     {#each rows as r (r.chat)}
       <div class="line">
         <StatusIcon status={r.row ? (r.row.status === "idle" ? "none" : r.row.status) : "none"} />

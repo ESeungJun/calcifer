@@ -699,7 +699,7 @@ export const scenes = [
       await page.locator("#rp-tab-status").click();
     },
   })),
-  // 진행 상황 칸의 할 일(이슈 328): 할 일 하나를 '시작'한 직후(하는 중 2·할 일 1·끝남 1)
+  // 진행 상황 칸의 할 일(이슈 328): 할 일 하나를 '시작'한 직후(진행 중 2·할 일 1·완료 1)
   (() => {
     const items = (second) => [
       { id: "1", text: "메뉴판에 가격 넣기", state: "doing", created: 1 },

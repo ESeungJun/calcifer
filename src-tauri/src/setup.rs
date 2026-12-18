@@ -186,7 +186,7 @@ pub fn install_service(
     let cancel = Arc::new(AtomicBool::new(false));
     update(&app, &slot, |e| {
         e.cancel = Some(cancel.clone());
-        e.state.step = calcifer_core::tr!("준비하는 중이에요").into();
+        e.state.step = calcifer_core::tr!("준비 중이에요").into();
         e.state.cancellable = true;
     });
     let base = core.base.clone();

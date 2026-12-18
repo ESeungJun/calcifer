@@ -198,7 +198,7 @@ pub fn pack_apply(
         && let Some(g) = &pack.guide
     {
         let folder = folder_of(&core, input.id.as_deref())
-            .ok_or(calcifer_core::tr!("지침을 더할 대화를 찾지 못했어요."))?;
+            .ok_or(calcifer_core::tr!("지침을 추가할 대화를 찾지 못했어요."))?;
         let mut guides = Guides::open(core.base.join(folders::FILE));
         let mut now = guides.get(&folder);
         if !g.guide.trim().is_empty() && !now.guide.contains(g.guide.trim()) {

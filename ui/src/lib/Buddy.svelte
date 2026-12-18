@@ -6,7 +6,7 @@
 
   let { status }: { status: Status } = $props();
   const TIP: Partial<Record<Status, string>> = {
-    running: tk("열심히 일하는 중이에요"),
+    running: tk("열심히 작업 중이에요"),
     queued: tk("차례를 기다리며 쉬는 중이에요"),
     waiting: tk("확인해 주시길 기다려요"),
   };

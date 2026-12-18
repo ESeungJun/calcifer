@@ -70,7 +70,7 @@ pub struct PackSkill {
 pub struct Pack {
     pub guide: Option<SharedGuide>,
     pub skills: Vec<PackSkill>,
-    /// 연결 설정 글(그대로 '연결 더하기'에 넣는다). 없으면 빈 글
+    /// 연결 설정 글(그대로 '연결 추가'에 넣는다). 없으면 빈 글
     pub links: String,
     /// 연결 이름들(미리 보기)
     pub link_names: Vec<String>,

@@ -228,7 +228,7 @@ pub fn on_done(app: &AppHandle, id: &str) {
                     body
                 }
             })
-            .unwrap_or_else(|| tr!("끝났어요. 자세한 것은 Calcifer 에서 봐 주세요.").to_string())
+            .unwrap_or_else(|| tr!("완료했어요. 자세한 것은 Calcifer 에서 봐 주세요.").to_string())
     };
     let dir = base(app);
     tauri::async_runtime::spawn(async move {

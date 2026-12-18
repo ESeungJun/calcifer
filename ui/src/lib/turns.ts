@@ -83,7 +83,7 @@ export function summary(stages: Stage[]): string {
   const parts: string[] = [];
   // i18n-ok: 엔진이 보내는 작업 종류 이름과 비교
   const read = count("읽기");
-  const wrote = count("쓰기") + count("고치기"); // i18n-ok: 위와 같음
+  const wrote = count("쓰기") + count("수정"); // i18n-ok: 위와 같음
   const skills = count("스킬"); // i18n-ok: 위와 같음
   const agents = count("에이전트"); // i18n-ok: 위와 같음
   if (read) parts.push(t("읽은 파일 {n}개", { n: read }));

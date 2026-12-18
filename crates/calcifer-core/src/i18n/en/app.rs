@@ -43,7 +43,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     ("업데이트하지 못했어요: {other}", "Couldn't update: {other}"),
     (
-        "{n}개 대화가 일하는 중이에요. 다시 켜면 하던 일이 멈춰서, 끝난 뒤 업데이트해 주세요.",
+        "{n}개 대화가 작업 중이에요. 다시 켜면 하던 일이 멈춰서, 끝난 뒤 업데이트해 주세요.",
         "{n} chat is still working. Restarting would stop its work, so update after it finishes.\u{1f}{n} chats are still working. Restarting would stop their work, so update after they finish.",
     ),
     (
@@ -66,15 +66,15 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "{n} chat is waiting for your OK\u{1f}{n} chats are waiting for your OK",
     ),
     (
-        "{n}개 대화가 일하는 중이에요",
+        "{n}개 대화가 작업 중이에요",
         "{n} chat is working\u{1f}{n} chats are working",
     ),
     (
-        "{n}개 대화가 일하는 중이에요(확인 기다림 {w}개)",
+        "{n}개 대화가 작업 중이에요(확인 기다림 {w}개)",
         "{n} chat is working ({w} waiting for your OK)\u{1f}{n} chats are working ({w} waiting for your OK)",
     ),
     (
-        "{n}개 대화가 아직 일하는 중이에요. 끝내면 하던 일이 멈춰요.",
+        "{n}개 대화가 아직 작업 중이에요. 끝내면 하던 일이 멈춰요.",
         "{n} chat is still working. Quitting will stop its work.\u{1f}{n} chats are still working. Quitting will stop their work.",
     ),
     ("메뉴 막대", "menu bar"),
@@ -179,7 +179,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "This setting is locked by your administrator's policy.",
     ),
     ("설정을 저장하지 못했어요.", "Couldn't save the setting."),
-    ("알 수 없는 갈래 일이에요.", "Unknown branch action."),
+    ("알 수 없는 브랜치 일이에요.", "Unknown branch action."),
     ("알 수 없는 일이에요.", "Unknown action."),
     ("열지 못했어요: {e}", "Couldn't open it: {e}"),
     (
@@ -227,7 +227,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "This plan has already been split up.",
     ),
     (
-        "아직 일하는 중이에요. 끝난 뒤 넣어 주세요.",
+        "아직 작업 중이에요. 끝난 뒤 넣어 주세요.",
         "Still working. Please apply it after it finishes.",
     ),
     (
@@ -261,7 +261,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     ("이미 기억하고 있어요.", "Already remembered."),
     (
-        "더 기억할 자리가 없어요. 쓰지 않는 기억을 지운 뒤 다시 더해 주세요.",
+        "더 기억할 자리가 없어요. 쓰지 않는 기억을 지운 뒤 다시 추가해 주세요.",
         "No room for more memories. Delete one you don't use, then try again.",
     ),
     (
@@ -320,12 +320,12 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("받은 꾸러미 열기", "Open a received pack"),
     ("먼저 꾸러미를 열어 주세요.", "Please open a pack first."),
     (
-        "지침을 더할 대화를 찾지 못했어요.",
+        "지침을 추가할 대화를 찾지 못했어요.",
         "Couldn't find the chat to add the instructions to.",
     ),
     (
         "예상하지 못한 문제로 멈췄어요. 다시 눌러 주세요.",
         "Stopped because of an unexpected problem. Please try again.",
     ),
-    ("준비하는 중이에요", "Getting ready"),
+    ("준비 중이에요", "Getting ready"),
 ];

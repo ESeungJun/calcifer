@@ -231,7 +231,7 @@ pub(super) fn current_branch(exe: &Path, folder: &Path) -> Option<String> {
 
 pub(super) fn on_branch(exe: &Path, folder: &Path) -> Result<String, String> {
     current_branch(exe, folder).ok_or_else(|| {
-        crate::tr!("지난 기록 하나를 꺼내 보는 중이라 하지 않았어요. 갈래로 돌아간 뒤 해 주세요.")
+        crate::tr!("지난 기록 하나를 꺼내 보는 중이라 하지 않았어요. 브랜치로 돌아간 뒤 해 주세요.")
             .into()
     })
 }
@@ -290,7 +290,7 @@ pub fn tidy_message(message: &str, files: usize) -> String {
 /// 새 갈래 이름 다듬기와 검사. 띄어쓰기는 '-' 로 바꾸고, 글자·숫자·'-'·'_'·'.'·'/' 만 받는다.
 pub fn tidy_name(name: &str) -> Result<String, String> {
     let n = name.split_whitespace().collect::<Vec<_>>().join("-");
-    let bad = crate::tr!("갈래 이름은 글자·숫자·'-'·'_' 로 40자까지 써 주세요.");
+    let bad = crate::tr!("브랜치 이름은 글자·숫자·'-'·'_' 로 40자까지 써 주세요.");
     if n.is_empty() || n.chars().count() > NAME_LIMIT {
         return Err(bad.into());
     }
@@ -321,7 +321,7 @@ fn existing(exe: &Path, folder: &Path, name: &str) -> Result<String, String> {
         || git_text(exe, folder, &["check-ref-format", "--branch", name]).as_deref() != Some(name)
         || !has_branch(exe, folder, name)
     {
-        return Err(crate::tr!("그 갈래를 찾지 못했어요. 다시 불러온 뒤 골라 주세요.").into());
+        return Err(crate::tr!("그 브랜치를 찾지 못했어요. 다시 불러온 뒤 골라 주세요.").into());
     }
     Ok(name.to_string())
 }
@@ -497,11 +497,11 @@ pub fn new_try(folder: &Path, name: &str) -> Result<String, String> {
     }
     let n = tidy_name(name)?;
     if git_text(&exe, folder, &["check-ref-format", "--branch", &n]).is_none() {
-        return Err(crate::tr!("갈래 이름은 글자·숫자·'-'·'_' 로 40자까지 써 주세요.").into());
+        return Err(crate::tr!("브랜치 이름은 글자·숫자·'-'·'_' 로 40자까지 써 주세요.").into());
     }
     if has_branch(&exe, folder, &n) {
         return Err(crate::tr!(
-            "'{n}' 갈래가 이미 있어요. 다른 이름을 써 주세요.",
+            "'{n}' 브랜치가 이미 있어요. 다른 이름을 써 주세요.",
             n
         ));
     }
@@ -509,7 +509,7 @@ pub fn new_try(folder: &Path, name: &str) -> Result<String, String> {
         return Err(crate::tr!("시도를 시작하지 못했어요.").into());
     }
     Ok(crate::tr!(
-        "'{n}' 시도를 시작했어요. '{from}' 갈래는 그대로예요.",
+        "'{n}' 시도를 시작했어요. '{from}' 브랜치는 그대로예요.",
         n,
         from
     ))
@@ -520,16 +520,16 @@ pub fn switch(folder: &Path, name: &str) -> Result<String, String> {
     let exe = ready(folder)?;
     let n = existing(&exe, folder, name)?;
     if current_branch(&exe, folder).as_deref() == Some(n.as_str()) {
-        return Err(crate::tr!("이미 그 갈래예요.").into());
+        return Err(crate::tr!("이미 그 브랜치예요.").into());
     }
     clean(&exe, folder)?;
     let target = format!("refs/heads/{n}");
     ignored_guard(&exe, folder, &["HEAD", &target])?;
     if !ok(&exe, folder, &["checkout", "-q", &n, "--"]) {
-        return Err(crate::tr!("갈래를 바꾸지 못했어요.").into());
+        return Err(crate::tr!("브랜치를 바꾸지 못했어요.").into());
     }
     Ok(crate::tr!(
-        "'{n}' 갈래로 옮겼어요. 폴더 파일이 그 갈래 상태로 바뀌었어요.",
+        "'{n}' 브랜치로 옮겼어요. 폴더 파일이 그 브랜치 상태로 바뀌었어요.",
         n
     ))
 }
@@ -540,7 +540,7 @@ pub fn merge(folder: &Path, name: &str) -> Result<String, String> {
     let into = on_branch(&exe, folder)?;
     let n = existing(&exe, folder, name)?;
     if n == into {
-        return Err(crate::tr!("지금 갈래는 자기 자신에 합칠 수 없어요.").into());
+        return Err(crate::tr!("지금 브랜치는 자기 자신에 합칠 수 없어요.").into());
     }
     clean(&exe, folder)?;
     let range = format!("HEAD..refs/heads/{n}");
@@ -581,13 +581,13 @@ pub fn merge(folder: &Path, name: &str) -> Result<String, String> {
             .into());
         }
         return Err(super::handoff(crate::tr!(
-            "두 갈래가 같은 곳을 서로 다르게 바꿔서 합치지 못했어요. 아무것도 바꾸지 않았어요. AI 에게 \"'{n}' 갈래를 '{into}' 에 합쳐 줘\"라고 하면 하나씩 맞춰 줘요.",
+            "두 브랜치가 같은 곳을 서로 다르게 바꿔서 합치지 못했어요. 아무것도 바꾸지 않았어요. AI 에게 \"'{n}' 브랜치를 '{into}' 에 합쳐 줘\"라고 하면 하나씩 맞춰 줘요.",
             n,
             into
         )));
     }
     Ok(crate::tr!(
-        "'{name}' 시도의 기록 {n}개를 '{into}' 갈래에 합쳤어요.",
+        "'{name}' 시도의 기록 {n}개를 '{into}' 브랜치에 합쳤어요.",
         name = n,
         n = only,
         into
@@ -600,14 +600,14 @@ pub fn drop(folder: &Path, name: &str) -> Result<String, String> {
     let n = existing(&exe, folder, name)?;
     if current_branch(&exe, folder).as_deref() == Some(n.as_str()) {
         return Err(crate::tr!(
-            "지금 쓰는 갈래는 지울 수 없어요. 다른 갈래로 옮긴 뒤 지워 주세요."
+            "지금 쓰는 브랜치는 지울 수 없어요. 다른 브랜치로 옮긴 뒤 지워 주세요."
         )
         .into());
     }
     if !ok(&exe, folder, &["branch", "-q", "-D", &n]) {
-        return Err(crate::tr!("갈래를 지우지 못했어요.").into());
+        return Err(crate::tr!("브랜치를 지우지 못했어요.").into());
     }
-    Ok(crate::tr!("'{n}' 갈래를 지웠어요.", n))
+    Ok(crate::tr!("'{n}' 브랜치를 지웠어요.", n))
 }
 
 #[cfg(test)]

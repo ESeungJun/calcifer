@@ -19,7 +19,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Couldn't find the message to resend. The chat may have changed.",
     ),
     (
-        "이 대화는 아직 일하는 중이에요.",
+        "이 대화는 아직 작업 중이에요.",
         "This chat is still working.",
     ),
     (
@@ -27,7 +27,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Stopped here to do your new request first.",
     ),
     (
-        "이 대화가 일하는 중이라 바꿀 수 없어요.",
+        "이 대화가 작업 중이라 바꿀 수 없어요.",
         "This chat is working, so you can't change it now.",
     ),
     ("그 판을 찾지 못했어요.", "Couldn't find that version."),
@@ -45,7 +45,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Some changes were refused ({denied}). Please check which files actually changed.{blocked}",
     ),
     (
-        "\n설정 → 기억에서 고치거나 지울 수 있어요.",
+        "\n설정 → 기억에서 수정하거나 지울 수 있어요.",
         "\nYou can edit or delete it in Settings → Memory.",
     ),
     (
@@ -133,7 +133,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Couldn't compare the changes. ({e})",
     ),
     (
-        "AI 가 이 폴더에서 일하는 중이에요. 끝난 뒤 다시 해 주세요.",
+        "AI 가 이 폴더에서 작업 중이에요. 끝난 뒤 다시 해 주세요.",
         "The AI is working in this folder. Please try again after it finishes.",
     ),
     (
@@ -141,7 +141,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Another chat is changing this folder. Please try again after it finishes.",
     ),
     (
-        "이 대화가 일하는 중이라 되돌릴 수 없어요.",
+        "이 대화가 작업 중이라 되돌릴 수 없어요.",
         "This chat is working, so you can't undo now.",
     ),
     (
@@ -173,7 +173,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("새 대화를 만들지 못했어요.", "Couldn't create a new chat."),
     ("가져올 글이 없어요.", "There's nothing to import."),
     (
-        "일하는 중인 대화는 지울 수 없어요. 먼저 중지해 주세요.",
+        "작업 중인 대화는 지울 수 없어요. 먼저 중지해 주세요.",
         "You can't delete a chat that is working. Please stop it first.",
     ),
     (
@@ -200,7 +200,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Couldn't create {files}. Please ask again.",
     ),
     (
-        "허락하지 않은 명령은 막았어요: {cmds}{more}. 그 명령이 꼭 필요하면 다시 요청할 때 그 명령도 실행해 달라고 적고, 계획 카드에서 허락해 주세요.",
+        "허용하지 않은 명령은 막았어요: {cmds}{more}. 그 명령이 꼭 필요하면 다시 요청할 때 그 명령도 실행해 달라고 적고, 계획 카드에서 허용해 주세요.",
         "Commands you didn't allow were blocked: {cmds}{more}. If you need them, ask again, say you want those commands run, and allow them on the plan card.",
     ),
     // run/queue.rs

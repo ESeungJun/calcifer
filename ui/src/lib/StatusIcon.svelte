@@ -5,12 +5,12 @@
 
   let { status }: { status: Status | "pick" | "none" } = $props();
   const TIP: Record<string, string> = {
-    running: tk("요청을 처리하는 중이에요"),
+    running: tk("요청을 처리 중이에요"),
     queued: tk("같은 폴더를 쓰는 다른 대화가 끝나기를 기다려요"),
     waiting: tk("변경을 시작할지 확인해 주세요"),
     pick: tk("고를 것이 있어요. 열어서 골라 주세요"),
     unread: tk("새 답이 왔어요. 열면 사라져요"),
-    failed: tk("끝나지 못했어요. 열어서 이유를 봐 주세요"),
+    failed: tk("실패했어요. 열어서 이유를 봐 주세요"),
     idle: tk("쉬고 있어요. 이어서 요청할 수 있어요"),
   };
 </script>

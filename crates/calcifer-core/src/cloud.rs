@@ -71,11 +71,11 @@ pub fn problems(s: &Summary, auth: Option<&str>) -> Vec<String> {
             p.push(crate::tr!("GitHub 저장소와 이어져 있지 않아요. 클라우드는 GitHub 에 올린 기록에서 일을 시작해요.").into());
         } else if s.branch.is_none() {
             p.push(
-                crate::tr!("지난 기록 하나를 꺼내 보는 중이에요. 갈래로 돌아간 뒤 넘겨 주세요.")
+                crate::tr!("지난 기록 하나를 꺼내 보는 중이에요. 브랜치로 돌아간 뒤 넘겨 주세요.")
                     .into(),
             );
         } else if s.upstream.is_none() {
-            p.push(crate::tr!("이 갈래를 아직 GitHub 에 올리지 않았어요. 저장 기록 칸에서 '올리기'를 먼저 해 주세요.").into());
+            p.push(crate::tr!("이 브랜치를 아직 GitHub 에 올리지 않았어요. 저장 기록 칸에서 '올리기'를 먼저 해 주세요.").into());
         } else if s.ahead > 0 {
             let n = s.ahead;
             p.push(crate::tr!(

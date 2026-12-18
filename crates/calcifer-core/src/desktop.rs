@@ -278,7 +278,7 @@ pub fn app_check(a: &App) -> Result<App, String> {
     }
     if blocked_bundle(bundle) {
         return Err(crate::tr!(
-            "'{name}' 은 명령 실행·다른 앱 조작처럼 허락 범위를 넘을 수 있는 앱이라 허락할 수 없어요.",
+            "'{name}' 은 명령 실행·다른 앱 조작처럼 허용 범위를 넘을 수 있는 앱이라 허용할 수 없어요.",
             name = name
         ));
     }
@@ -309,7 +309,7 @@ pub fn app_ok(input: &str) -> Result<String, String> {
     }
     if blocked(name) {
         return Err(crate::tr!(
-            "'{name}' 은 명령 실행·다른 앱 조작처럼 허락 범위를 넘을 수 있는 앱이라 허락할 수 없어요.",
+            "'{name}' 은 명령 실행·다른 앱 조작처럼 허용 범위를 넘을 수 있는 앱이라 허용할 수 없어요.",
             name = name
         ));
     }
@@ -617,7 +617,7 @@ impl<B: Backend> Server<B> {
                 ));
             }
             return Err(crate::tr!(
-                "'{app}' 은 허락한 앱이 아니에요. Calcifer 설정 › 컴퓨터 앱 대신 조작에서 허락한 앱만 조작할 수 있어요.",
+                "'{app}' 은 허용한 앱이 아니에요. Calcifer 설정 › 컴퓨터 앱 대신 조작에서 허용한 앱만 조작할 수 있어요.",
                 app = app.trim()
             ));
         };
@@ -935,7 +935,7 @@ function run(argv) {
         // -1743: 자동화(System Events 보내기) 거절
         if err.contains("-1743") {
             return Err(crate::tr!(
-                "앱 조작 도우미(Calcifer Desktop)가 System Events 를 쓰도록 허락되지 않았어요. 시스템 설정 › 개인정보 보호 및 보안 › 자동화에서 Calcifer Desktop 아래 System Events 를 켜 달라고 사용자에게 말해 주세요."
+                "앱 조작 도우미(Calcifer Desktop)가 System Events 를 쓰도록 허용되지 않았어요. 시스템 설정 › 개인정보 보호 및 보안 › 자동화에서 Calcifer Desktop 아래 System Events 를 켜 달라고 사용자에게 말해 주세요."
             )
             .into());
         }
@@ -1120,7 +1120,7 @@ impl Backend for Mac {
         match out.as_str() {
             "ok" => Ok(()),
             "moved" => Err(crate::tr!(
-                "입력하는 중에 다른 앱이 앞으로 나와 멈췄어요. 일부만 입력됐을 수 있어요."
+                "입력 중에 다른 앱이 앞으로 나와 멈췄어요. 일부만 입력됐을 수 있어요."
             )
             .into()),
             _ => Err(crate::tr!("그 앱을 맨 앞으로 가져오지 못해 입력하지 않았어요.").into()),

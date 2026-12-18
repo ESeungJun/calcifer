@@ -60,7 +60,7 @@ test("작업 내역이 없는 1.x 기록의 보안 검토는 예전처럼 접어
   expect(turns[0].ai.shown.map((s) => s.title)).toEqual(["결과 보고"]);
 });
 
-test("이 대화에서 쓴 양은 단계 기록을 더하고, 대화 상태 칸 값으로 모인다(이슈 158·300)", () => {
+test("이 대화에서 쓴 양은 단계 기록을 추가하고, 대화 상태 칸 값으로 모인다(이슈 158·300)", () => {
   expect(chatUsage([v("mine", "요청"), v("answer", "답")])).toBeNull();
   const a = v("log", "작업 내역", { log: { stage: "답", seconds: 1, tokens: 1200, cost: 0.004, items: [], denied: [], failed: false } });
   const b = v("log", "작업 내역", { log: { stage: "구현", seconds: 1, tokens: 3400, cost: 0.31, items: [], denied: [], failed: true } });

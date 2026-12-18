@@ -45,7 +45,7 @@
         <div><dt>{t("보낸 요청")}</dt><dd>{t("{n}번", { n: stat.asks })}</dd></div>
         <div><dt>{t("AI 가 일한 단계")}</dt><dd>{t("{n}개", { n: stat.stages })}</dd></div>
       </dl>
-      <p class="hint">{t("단계마다 AI 서비스가 알려 준 양을 더했어요. 비용은 서비스가 계산한 추정값이에요.")}</p>
+      <p class="hint">{t("단계마다 AI 서비스가 알려 준 양을 추가했어요. 비용은 서비스가 계산한 추정값이에요.")}</p>
     </section>
   {/if}
 </div>

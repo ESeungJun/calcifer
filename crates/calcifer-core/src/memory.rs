@@ -373,7 +373,10 @@ impl Book {
         book.items = safe;
         if dropped > 0 {
             let n = dropped;
-            book.notice = crate::tr!("개인정보처럼 보이는 기억 {n}개는 보내지 않고 뺐어요.", n);
+            book.notice = crate::tr!(
+                "개인정보처럼 보이는 기억 {n}개는 보내지 않고 제외했어요.",
+                n
+            );
             book.save(); // 뺀 것을 파일에서도 지워, 켤 때마다 같은 안내가 뜨지 않게
         }
         book

@@ -856,7 +856,7 @@ impl Calcifer {
         {
             let mut runs = self.runs.lock().unwrap();
             if runs.contains_key(&ask.id) {
-                return Err(tr!("이 대화는 아직 일하는 중이에요.").into());
+                return Err(tr!("이 대화는 아직 작업 중이에요.").into());
             }
             runs.insert(ask.id.clone(), Run::new());
         }
@@ -950,7 +950,7 @@ impl Calcifer {
             // 잠금 안에서 본다: 밖에서 보면 그사이 보내기가 기록을 바꿀 수 있다(코드 리뷰).
             // runs 를 쥔 채 store 를 잠그는 곳은 없어서 이 순서로 잡아도 엇갈리지 않는다
             if self.is_running(id) {
-                return Err(tr!("이 대화가 일하는 중이라 바꿀 수 없어요.").into());
+                return Err(tr!("이 대화가 작업 중이라 바꿀 수 없어요.").into());
             }
             let s = st.get_mut(id).ok_or(tr!("대화를 찾지 못했어요."))?;
             let total = s.messages.get(index).map_or(0, |m| m.versions.len() + 1);
@@ -1319,7 +1319,7 @@ impl Calcifer {
                             NOTE,
                             format!(
                                 "{REMEMBERED}{saved}{}",
-                                tr!("\n설정 → 기억에서 고치거나 지울 수 있어요.")
+                                tr!("\n설정 → 기억에서 수정하거나 지울 수 있어요.")
                             ),
                         ),
                     );
@@ -1972,7 +1972,7 @@ impl Calcifer {
                 .any(|s| self.is_running(&s.id))
         };
         if busy {
-            return Err(tr!("AI 가 이 폴더에서 일하는 중이에요. 끝난 뒤 다시 해 주세요.").into());
+            return Err(tr!("AI 가 이 폴더에서 작업 중이에요. 끝난 뒤 다시 해 주세요.").into());
         }
         let key = format!("git:{}", uuid::Uuid::new_v4());
         if !self.locks.try_take(folder, &key) {
@@ -2027,7 +2027,7 @@ impl Calcifer {
     /// 되돌리기. only 가 있으면 그 파일만.
     pub async fn revert(&self, id: &str, only: Option<Vec<String>>) -> Result<String, String> {
         if self.is_running(id) {
-            return Err(tr!("이 대화가 일하는 중이라 되돌릴 수 없어요.").into());
+            return Err(tr!("이 대화가 작업 중이라 되돌릴 수 없어요.").into());
         }
         let snap = self.last_change(id).ok_or(tr!("되돌릴 변경이 없어요."))?;
         // 다른 대화가 이 폴더를 바꾸는 중이면 기다리지 않고 알려 준다. 열쇠는 부를 때마다 달라 같은 되돌리기 두 번도 막는다(코드 리뷰)
@@ -2112,7 +2112,7 @@ impl Calcifer {
     /// 그 앞 변경 사본은 남아 더 앞으로도 돌아갈 수 있다.
     pub async fn revert_to(&self, id: &str, msg: usize) -> Result<String, String> {
         if self.is_running(id) {
-            return Err(tr!("이 대화가 일하는 중이라 되돌릴 수 없어요.").into());
+            return Err(tr!("이 대화가 작업 중이라 되돌릴 수 없어요.").into());
         }
         let (snap, undo) = self.earlier_point(id, msg)?;
         let key = format!("revert:{id}:{}", uuid::Uuid::new_v4());
@@ -2300,7 +2300,7 @@ impl Calcifer {
     /// 대화 지우기(도는 중이면 거절). 그 대화의 사본도 지운다.
     pub fn remove(&self, id: &str) -> Result<(), String> {
         if self.is_running(id) {
-            return Err(tr!("일하는 중인 대화는 지울 수 없어요. 먼저 중지해 주세요.").into());
+            return Err(tr!("작업 중인 대화는 지울 수 없어요. 먼저 중지해 주세요.").into());
         }
         // 되돌리는 동안 사본을 지우면 치워 둔 지금 파일(undone)까지 사라진다(#211 보안 리뷰)
         if self.locks.held_by(&format!("revert:{id}:")) {
@@ -2542,7 +2542,7 @@ pub fn blocked_note(blocked: &[String]) -> String {
     };
     let cmds = shown.join(", ");
     tr!(
-        "허락하지 않은 명령은 막았어요: {cmds}{more}. 그 명령이 꼭 필요하면 다시 요청할 때 그 명령도 실행해 달라고 적고, 계획 카드에서 허락해 주세요.",
+        "허용하지 않은 명령은 막았어요: {cmds}{more}. 그 명령이 꼭 필요하면 다시 요청할 때 그 명령도 실행해 달라고 적고, 계획 카드에서 허용해 주세요.",
         cmds,
         more
     )

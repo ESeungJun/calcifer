@@ -303,8 +303,8 @@ impl Changes {
             ),
             (
                 self.modified.len(),
-                |n: usize| crate::tr!("{n}개를 고치고", n),
-                |n: usize| crate::tr!("{n}개를 고쳤어요.", n),
+                |n: usize| crate::tr!("{n}개를 수정하고", n),
+                |n: usize| crate::tr!("{n}개를 수정했어요.", n),
             ),
             (
                 self.removed.len(),
@@ -822,7 +822,7 @@ mod tests {
         assert!(
             changes
                 .summary()
-                .starts_with("파일 1개를 만들고, 1개를 고치고, 1개를 지웠어요.")
+                .starts_with("파일 1개를 만들고, 1개를 수정하고, 1개를 지웠어요.")
         );
         assert!(changes.summary().contains("바뀐 파일  menu.txt"));
         assert_eq!(snap.restore(None).unwrap(), 3);

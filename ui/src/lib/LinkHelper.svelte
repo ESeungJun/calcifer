@@ -109,7 +109,7 @@
     if (!link || !card || !sv || working) return;
     working = "login";
     stopped = false;
-    note = { text: t("브라우저에 로그인 창이 열려요. 허락한 뒤 이 창으로 돌아와 주세요."), bad: false };
+    note = { text: t("브라우저에 로그인 창이 열려요. 허용한 뒤 이 창으로 돌아와 주세요."), bad: false };
     try {
       await api.linkLogin(link.name, sv.id);
       await load();
@@ -139,14 +139,14 @@
     {:else if !link}<span class="pill">{t("지워진 연결")}</span>
     {:else if done}<span class="pill ok"><Icon name="check" size={12} />{link.tools.length ? t("도구 {n}개", { n: link.tools.length }) : t("로그인함")}</span>
     {:else if note?.bad}<span class="pill bad">{t("연결 안 됨")}</span>
-    {:else if link.missing.length}<span class="pill">{t("토큰 넣기 전")}</span>
+    {:else if link.missing.length}<span class="pill">{t("토큰 입력 전")}</span>
     {:else}<span class="pill">{link.login ? t("로그인 전") : t("연결 확인 전")}</span>{/if}
     {#if done && link && card}
       <span class="end">
         {#if link.tools.length}
-          <button class="btn" type="button" disabled={!!working} aria-busy={working === "probe"} onclick={probe}><Icon name="refresh" />{working === "probe" ? t("확인하는 중") : t("연결 확인")}</button>
+          <button class="btn" type="button" disabled={!!working} aria-busy={working === "probe"} onclick={probe}><Icon name="refresh" />{working === "probe" ? t("확인 중") : t("연결 확인")}</button>
         {:else if working === "login"}
-          <button class="btn" type="button" onclick={stopLogin}>{t("로그인 그만두기")}</button>
+          <button class="btn" type="button" onclick={stopLogin}>{t("로그인 취소")}</button>
         {:else if loginWith}
           <button class="btn" type="button" disabled={!!working} onclick={login}>{t("다시 로그인")}</button>
         {/if}
@@ -166,7 +166,7 @@
       {#each link.missing as m (m.place + m.key)}
         <input type={m.path ? "text" : "password"} bind:value={fills[`${m.place}/${m.key}`]} placeholder={t("복사한 {label} 붙여 넣기", { label: m.label })} aria-label={m.label} aria-invalid={!!badKey} aria-describedby={badKey ? "lh-bad" : undefined} autocomplete="off" />
       {/each}
-      <button class="btn primary" type="submit" disabled={!ready || !!badKey || !!working} aria-busy={working === "save"}>{working ? t("확인하는 중") : t("저장하고 확인")}</button>
+      <button class="btn primary" type="submit" disabled={!ready || !!badKey || !!working} aria-busy={working === "save"}>{working ? t("확인 중") : t("저장하고 확인")}</button>
       {#if guide}<button class="btn" type="button" onclick={() => api.openUrl(guide.url).catch((e) => ui.say(errText(e), true))}><Icon name="globe" />{t(guide.open)}</button>{/if}
     </form>
     {#if badKey}<p class="sub bad" id="lh-bad">{badKey}</p>{/if}
@@ -175,14 +175,14 @@
     <div class="row">
       {#if link.login}
         {#if working === "login"}
-          <button class="btn" type="button" onclick={stopLogin}>{t("로그인 그만두기")}</button>
+          <button class="btn" type="button" onclick={stopLogin}>{t("로그인 취소")}</button>
         {:else if loginWith}
           <button class="btn primary" type="button" disabled={!!working} onclick={login}>{t("브라우저로 로그인")}</button>
         {:else}
           <span class="sub">{t("브라우저 로그인은 Claude Code 나 Codex 가 있어야 해요.")}</span>
         {/if}
       {:else}
-        <button class="btn" type="button" disabled={!!working} aria-busy={working === "probe"} onclick={probe}><Icon name="refresh" />{working === "probe" ? t("확인하는 중") : t("연결 확인")}</button>
+        <button class="btn" type="button" disabled={!!working} aria-busy={working === "probe"} onclick={probe}><Icon name="refresh" />{working === "probe" ? t("확인 중") : t("연결 확인")}</button>
       {/if}
     </div>
   {/if}

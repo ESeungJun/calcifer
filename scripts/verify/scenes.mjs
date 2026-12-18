@@ -115,7 +115,7 @@ function planThread() {
   return t;
 }
 
-// 명령 실행 허락(이슈 150): AI 가 돌릴 명령을 쉬운 설명과 함께 따로 체크받는 카드
+// 명령 실행 허용(이슈 150): AI 가 돌릴 명령을 쉬운 설명과 함께 따로 체크받는 카드
 function runThread() {
   const t = thread(view("plan", "변경 계획", "가게 소개 페이지를 만들고, 다 만든 뒤 링크가 깨지지 않았는지 확인할게요.", {
     html: "<p>메뉴 자료를 정리하고, 다 만든 뒤 형식과 가격 계산이 맞는지 확인할게요.</p>",
@@ -144,13 +144,13 @@ function readThread() {
   return { [ids[0]]: { ...conv0, messages: msgs, live: null, can_revert: false, attaching: ["/Users/me/Downloads/행사 기획.hwp", "/Users/me/Downloads/사진.png"] } };
 }
 
-// 저장 기록 쓰기(이슈 153): 기록 시작 전, 남길 변경과 시도 갈래가 있는 폴더
+// 저장 기록 쓰기(이슈 153): 기록 시작 전, 남길 변경과 시도 브랜치가 있는 폴더
 const now = Math.floor(Date.now() / 1000);
 const gitCommit = (hash, subject, ago) => ({ hash: hash.repeat(40).slice(0, 40), short: hash.repeat(7).slice(0, 7), subject, author: "나", at: now - ago, files: 2, insertions: 5, deletions: 1, merge: false, pushed: false });
 const gitBase = {
   state: "ok", branch: "main", upstream: null, ahead: 0, behind: 0, web: null,
   changed: [{ kind: "modified", path: "메뉴판.html" }, { kind: "untracked", path: "가격표.xlsx" }],
-  commits: [gitCommit("c", "가격 고침", 600), gitCommit("b", "메뉴 사진 더함", 7200), gitCommit("a", "기록 시작", 86400)],
+  commits: [gitCommit("c", "가격 고침", 600), gitCommit("b", "메뉴 사진 추가", 7200), gitCommit("a", "기록 시작", 86400)],
   branches: [{ name: "main", current: true, only: 0 }, { name: "새-메뉴판", current: false, only: 2 }],
   remote: "origin", upstream: "origin/main", ahead: 2, behind: 1,
 };
@@ -166,7 +166,7 @@ function pageThread() {
   const F = "/Users/me/카페/";
   const page = (name) => ({ path: F + name, name, image: false, page: true, read: false, unreadable: false });
   return thread(
-    view("answer", "답변", "", { html: "<p>가게 소개 페이지를 만들었어요. 미리보기로 열어 보고 고칠 곳을 눌러 알려 주세요.</p>" }),
+    view("answer", "답변", "", { html: "<p>가게 소개 페이지를 만들었어요. 미리보기로 열어 보고 수정할 곳을 눌러 알려 주세요.</p>" }),
     view("summary", "변경 요약", "", { head: "새 파일 2개", changes: [{ tag: "new", path: "index.html" }, { tag: "new", path: "style.css" }], files: [page("index.html")] }),
   );
 }
@@ -209,7 +209,7 @@ function choiceThread() {
 }
 // 도구 연결 도우미 대화(이슈 348): AI 가 한 단계씩 알려 주고, 토큰은 입력창 위 연결 칸에 넣는다
 function helperThread() {
-  const t = thread(view("answer", "답변", "먼저 토큰 페이지를 열어요.", { html: "<p>GitHub 연결을 같이 해 볼게요. 먼저 아래 연결 칸의 <b>GitHub 토큰 페이지 열기</b> 단추를 눌러 주세요. 페이지가 열리면 알려 주세요.</p>" }));
+  const t = thread(view("answer", "답변", "먼저 토큰 페이지를 열어요.", { html: "<p>GitHub 연결을 같이 해 볼게요. 먼저 아래 연결 칸의 <b>GitHub 토큰 페이지 열기</b> 버튼을 눌러 주세요. 페이지가 열리면 알려 주세요.</p>" }));
   t[ids[0]] = { ...t[ids[0]], title: "GitHub 연결 도우미", helper: "github" };
   return t;
 }
@@ -303,7 +303,7 @@ export const scenes = [
     },
   })),
   ...["light", "dark"].map((theme) => ({
-    name: theme === "light" ? "대기열-고치기" : "대기열-고치기-다크",
+    name: theme === "light" ? "대기열-수정" : "대기열-수정-다크",
     prefs: { theme, tabs: [ids[0]] },
     list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 1, steps: 3, started: now0() - 75 } } : r)),
     conversations: queueThread(),
@@ -457,14 +457,14 @@ export const scenes = [
     prefs: { theme, tabs: [ids[0]] },
     mocks: { folders_get: [{ path: "/Users/me/Documents/가게 사진", name: "가게 사진" }, { path: "/Users/me/Documents/블로그 원고 2026", name: "블로그 원고 2026" }] },
   })),
-  // 올리기·받기와 검토 요청(이슈 154): 시도 갈래에 열린 요청 하나(검사 실패), 만들 수 있는 상태
+  // 올리기·받기와 검토 요청(이슈 154): 시도 브랜치에 열린 요청 하나(검사 실패), 만들 수 있는 상태
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "검토요청-신호등" : "검토요청-신호등-다크",
     prefs: { theme, tabs: [ids[0]] },
     mocks: {
       git_summary: { ...gitBase, branch: "새-메뉴판", upstream: "origin/새-메뉴판", ahead: 0, behind: 0, changed: [] },
       git_prs: { state: "ok", detail: null, items: [
-        { number: 12, title: "메뉴판에 계절 메뉴 더하기", state: "OPEN", draft: false, author: "나", updated_at: new Date(Date.now() - 3600e3).toISOString(), url: "https://github.com/a/b/pull/12", head: "새-메뉴판", base: "main", head_oid: "1a2b3c4d" },
+        { number: 12, title: "메뉴판에 계절 메뉴 추가", state: "OPEN", draft: false, author: "나", updated_at: new Date(Date.now() - 3600e3).toISOString(), url: "https://github.com/a/b/pull/12", head: "새-메뉴판", base: "main", head_oid: "1a2b3c4d" },
         { number: 11, title: "가격표 글자 키우기", state: "OPEN", draft: false, author: "나", updated_at: new Date(Date.now() - 86400e3).toISOString(), url: "https://github.com/a/b/pull/11", head: "글자", base: "main", head_oid: "2b3c4d5e" },
         { number: 9, title: "첫 화면 사진 바꾸기", state: "MERGED", draft: false, author: "나", updated_at: new Date(Date.now() - 3 * 86400e3).toISOString(), url: "https://github.com/a/b/pull/9", head: "사진", base: "main", head_oid: "3c4d5e6f" },
       ] },
@@ -489,7 +489,7 @@ export const scenes = [
     mocks: { git_summary: gitBase },
     act: async (page) => {
       await openHistory(page);
-      await page.getByRole("button", { name: /메뉴 사진 더함/ }).click();
+      await page.getByRole("button", { name: /메뉴 사진 추가/ }).click();
       await page.waitForTimeout(150);
     },
   })),
@@ -503,7 +503,7 @@ export const scenes = [
     },
     act: async (page) => {
       await openHistory(page);
-      await page.getByRole("button", { name: /메뉴 사진 더함/ }).click();
+      await page.getByRole("button", { name: /메뉴 사진 추가/ }).click();
       const back = page.getByRole("button", { name: "이때로 돌아가기" });
       if (await back.count()) await back.click();
       await page.waitForTimeout(200);
@@ -516,7 +516,7 @@ export const scenes = [
     conversations: pageThread(),
     mocks: pageMocks,
   })),
-  // 앞선 변경 시점으로 되돌리기(이슈 210): 세 번 고친 대화. 앞 두 요약 카드에 '이 변경 전으로 되돌리기'
+  // 앞선 변경 시점으로 되돌리기(이슈 210): 세 번 수정한 대화. 앞 두 요약 카드에 '이 변경 전으로 되돌리기'
   ...["light", "dark", "box"].map((theme) => ({
     name: { light: "앞선변경", dark: "앞선변경-다크", box: "앞선변경-확인" }[theme],
     prefs: { theme: theme === "dark" ? "dark" : "light", tabs: [ids[0]] },
@@ -527,7 +527,7 @@ export const scenes = [
         view("answer", "답변", "", { html: "<p>소개 글을 짧게 다듬었어요.</p>" }),
         sum("바뀐 파일 1개", "소개.md"),
         ask("가격표도 넣어 줘"),
-        view("answer", "답변", "", { html: "<p>가격표를 더했어요.</p>" }),
+        view("answer", "답변", "", { html: "<p>가격표를 추가했어요.</p>" }),
         sum("바뀐 파일 1개", "메뉴.md"),
         ask("사진은 가로로 두 장씩 놓아 줘"),
         view("answer", "답변", "", { html: "<p>사진 배치를 바꿨어요.</p>" }),
@@ -552,7 +552,7 @@ export const scenes = [
     prefs: { theme: theme === "dark" ? "dark" : "light", tabs: [ids[0]] },
     conversations: (() => {
       const c = thread(
-        view("answer", "답변", "", { html: "<p>메뉴판의 가격을 올리고 새 메뉴를 더했어요.</p>" }),
+        view("answer", "답변", "", { html: "<p>메뉴판의 가격을 올리고 새 메뉴를 추가했어요.</p>" }),
         view("summary", "변경 요약", "", { head: "바뀐 파일 2개", changes: [{ tag: "mod", path: "메뉴.md" }, { tag: "new", path: "가격표.csv" }], files: [] }),
       );
       c[ids[0]].can_revert = true;
@@ -723,7 +723,7 @@ export const scenes = [
       },
     };
   })(),
-  // 대화를 올려 보는 중(이슈 303): 스크롤 막대 없이 '최신 메시지로' 단추가 뜬다
+  // 대화를 올려 보는 중(이슈 303): 스크롤 막대 없이 '최신 메시지로' 버튼이 뜬다
   {
     name: "대화-최신으로",
     prefs: { theme: "light", tabs: [ids[0]] },
@@ -735,7 +735,7 @@ export const scenes = [
       await page.waitForTimeout(300);
     },
   },
-  // 할 일 글이 길 때(이슈 303): 글이 단추에 밀려 좁게 꺾이지 않는지
+  // 할 일 글이 길 때(이슈 303): 글이 버튼에 밀려 좁게 꺾이지 않는지
   {
     name: "패널-할일-긴글",
     prefs: { theme: "light", tabs: [ids[0]] },
@@ -774,13 +774,13 @@ export const scenes = [
     ),
     act: async (page) => {
       await page.getByRole("button", { name: /작업 내역/ }).first().click();
-      // 고치기 전 화면(전 캡처)에는 접힘 칸이 없다
+      // 수정 전 화면(전 캡처)에는 접힘 칸이 없다
       const think = page.locator("details.think summary");
       if (await think.count()) await think.first().click();
       await page.waitForTimeout(200);
     },
   },
-  // 일하는 도우미 목록(#132): 하위 에이전트 둘 중 하나가 아직 일하는 중
+  // 일하는 도우미 목록(#132): 하위 에이전트 둘 중 하나가 아직 작업 중
   {
     name: "대화-도우미",
     prefs: { theme: "light", tabs: [ids[0]] },
@@ -798,7 +798,7 @@ export const scenes = [
       return t;
     })(),
   },
-  // 일하는 중에 다음 요청 맡겨 두기(이슈 208): 도는 중, 대기열 하나, 입력창에 다음 요청을 적는 중
+  // 작업 중에 다음 요청 맡겨 두기(이슈 208): 도는 중, 대기열 하나, 입력창에 다음 요청을 적는 중
   ...["light", "dark", "held"].map((theme) => ({
     name: { light: "대기열", dark: "대기열-다크", held: "대기열-멈춤" }[theme],
     prefs: { theme: theme === "dark" ? "dark" : "light", tabs: [ids[0]] },
@@ -822,7 +822,7 @@ export const scenes = [
       await page.waitForTimeout(150);
     },
   })),
-  // 보기 단추(#120 P1-3): AI 가 고를 것을 물은 마지막 답
+  // 보기 버튼(#120 P1-3): AI 가 고를 것을 물은 마지막 답
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "대화-보기" : "대화-보기-다크",
     prefs: { theme, tabs: [ids[0]] },
@@ -833,7 +833,7 @@ export const scenes = [
       }),
     ),
   })),
-  // 대화 줄 ⋯ 메뉴(이슈 137 에서 '폴더 지침'을 더함)
+  // 대화 줄 ⋯ 메뉴(이슈 137 에서 '폴더 지침'을 추가)
   {
     name: "대화메뉴",
     prefs: { theme: "light", tabs: [ids[0]] },
@@ -941,7 +941,7 @@ export const scenes = [
     conversations: { [ids[0]]: { ...conv0, messages: [], live: null, can_revert: false, draft: "" } },
     mocks: { accounts_get: ACCOUNTS, usage_get: { today: 0, week: 0, week_cost: 0, limits: ACCOUNT_LIMITS() } },
   },
-  // 입력창 아래 설정 팝업(이슈 290): 단추를 눌러 연 모습. 모델 설명이 보이게 모델 둘
+  // 입력창 아래 설정 팝업(이슈 290): 버튼을 눌러 연 모습. 모델 설명이 보이게 모델 둘
   ...[["입력창-설정팝업", "light"], ["입력창-설정팝업-다크", "dark"]].map(([name, theme]) => ({
     name,
     prefs: { theme, tabs: [ids[0]], accounts: { "Claude Code": ACCOUNTS[0].id } },
@@ -991,7 +991,7 @@ export const scenes = [
       return [{ ...a, repo: true }, kid(1, "running", a.live), kid(2, "unread"), kid(3, "idle"), b, { ...c, status: "unread" }];
     })(),
   })),
-  // Esc 로 멈추기(이슈 326·338): 일하는 중에 창·메뉴·입력 칸을 Esc 로 닫아도 일은 멈추지 않고,
+  // Esc 로 멈추기(이슈 326·338): 작업 중에 창·메뉴·입력 칸을 Esc 로 닫아도 일은 멈추지 않고,
   // 아무것도 떠 있지 않을 때만 멈춘다. 실제 브라우저에서만 드러난다(닫힌 창이 화면에서 사라진 뒤 키가 window 에 닿는다).
   // 어긋나면 오류로 끝난다: `pnpm shots Esc-멈추기`
   {
@@ -1063,7 +1063,7 @@ export const scenes = [
       await page.waitForTimeout(200);
     },
   },
-  // 검토 결과 카드(이슈 149): 보안 검토가 꼽은 고칠 것과 '모두 고쳐 달라고 하기'
+  // 검토 결과 카드(이슈 149): 보안 검토가 꼽은 수정할 것과 '모두 수정해 달라고 하기'
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "검토결과" : "검토결과-다크",
     prefs: { theme, tabs: [ids[0]] },

@@ -19,10 +19,10 @@ export default {
   // FolderBox
   "{n}줄까지 적을 수 있어요.": ["You can write up to {n} line.", "You can write up to {n} lines."],
   "한 줄에 {n}자까지 적을 수 있어요.": ["Each line can be up to {n} character.", "Each line can be up to {n} characters."],
-  "고친 내용을 저장하지 않고 닫을까요?": "Close without saving your changes?",
+  "수정한 내용을 저장하지 않고 닫을까요?": "Close without saving your changes?",
   "계속 쓰기": "Keep editing",
   "'{name}' 폴더 지침을 비웠어요.": "Cleared the instructions for the '{name}' folder.",
-  "'{name}' 폴더 지침을 저장했어요. 새 요청부터 써요. 없어진 파일 {n}개는 뺐어요.": [
+  "'{name}' 폴더 지침을 저장했어요. 새 요청부터 써요. 없어진 파일 {n}개는 제외했어요.": [
     "Saved the instructions for the '{name}' folder. It applies from your next request. Removed {n} file that no longer exists.",
     "Saved the instructions for the '{name}' folder. It applies from your next request. Removed {n} files that no longer exist.",
   ],
@@ -48,8 +48,8 @@ export default {
     "The AI reads these first when they relate to the task. You can pick up to {n}, and files with secrets can't be picked.",
   ],
   "지금 없어요": "Missing now",
-  "{path} 빼기": "Remove {path}",
-  "빼기": "Remove",
+  "{path} 제외": "Remove {path}",
+  "제외": "Remove",
   "파일 이름으로 찾기": "Search by file name",
   "'{q}'에 맞는 파일이 없어요.": "No files match '{q}'.",
   "폴더에 고를 파일이 없어요.": "There are no files to pick in this folder.",
@@ -77,8 +77,8 @@ export default {
   "꾸러미를 저장했어요: {path}": "Saved the pack: {path}",
   "스킬 {names}": "Skill {names}",
   "연결 {names}": "Connection {names}",
-  "더했어요: {list}": "Added: {list}",
-  "더한 것이 없어요.": "Nothing was added.",
+  "추가했어요: {list}": "Added: {list}",
+  "추가한 것이 없어요.": "Nothing was added.",
   "(같은 이름이 있어 건너뜀: {names})": "(Skipped because the name already exists: {names})",
   "연결은 설정 › 도구 연결에서 내 열쇠를 채워 주세요.": "For connections, fill in your own keys in Settings › Connected tools.",
   "팀 꾸러미": "Team pack",
@@ -92,17 +92,17 @@ export default {
   "연결": "Connections",
   "연결이 없어요.": "No connections.",
   "zip 으로 저장": "Save as zip",
-  "팀원에게 받은 꾸러미(zip)를 열어요. 무엇이 들었는지 먼저 보여 드리고, 고른 것만 더해요.":
+  "팀원에게 받은 꾸러미(zip)를 열어요. 무엇이 들었는지 먼저 보여 드리고, 고른 것만 추가해요.":
     "Open a pack (zip) from a teammate. You'll see what's inside first, and only what you pick gets added.",
   "꾸러미 고르기": "Choose a pack",
-  "이 대화 폴더 지침에 더해요.": "Adds to this chat's folder instructions.",
-  "대화를 열고 받아야 더할 수 있어요.": "Open a chat first to add this.",
+  "이 대화 폴더 지침에 추가해요.": "Adds to this chat's folder instructions.",
+  "대화를 열고 받아야 추가할 수 있어요.": "Open a chat first to add this.",
   "(읽기만)": "(Read only)",
   "{desc} (파일 {n}개)": ["{desc} ({n} file)", "{desc} ({n} files)"],
   "SKILL.md 보기": "View SKILL.md",
-  "열쇠는 비어 있어요. 더한 뒤 내 열쇠를 채워야 켜져요.": "Keys are empty. Fill in your own keys after adding to turn them on.",
+  "열쇠는 비어 있어요. 추가한 뒤 내 열쇠를 채워야 켜져요.": "Keys are empty. Fill in your own keys after adding to turn them on.",
   "빈 꾸러미예요.": "This pack is empty.",
-  "고른 것 더하기": "Add selected",
+  "고른 것 추가": "Add selected",
 
   // ScheduleBox
   "월요일": "Monday",
@@ -116,7 +116,7 @@ export default {
   "평일(월~금)": "Weekdays (Mon–Fri)",
   "매주": "Every week",
   "다음: {month}월 {day}일 {hour}:{min}": "Next: {month}/{day} {hour}:{min}",
-  "예약을 고쳤어요.": "Schedule updated.",
+  "예약을 수정했어요.": "Schedule updated.",
   "예약을 두었어요.": "Schedule set.",
   "정해진 시간마다 돌리기": "Run on a schedule",
   "차례가 되면 이 대화에 같은 요청을 보내고, 끝나면 알려 드려요. 자동으로 도는 요청은 읽기만 해서 파일을 바꾸지 않아요.":
@@ -124,19 +124,19 @@ export default {
   "Calcifer 가 켜져 있을 때만 돌아요. 창을 닫아도 돌게 하려면 설정 › 일반 › '창을 닫으면'을 '늘 남기'로 두세요.":
     "It runs only while Calcifer is open. To keep it running after you close the window, set 'When you close the window' to 'Always stay' in Settings › General.",
   "{when} 예약 켜기": "Turn on schedule for {when}",
-  "고치기": "Edit",
+  "수정": "Edit",
   "예: 받은편지함에서 오늘 온 메일을 요약해 줘": "e.g. Summarize today's emails in my inbox",
   "돌릴 요청": "Request to run",
   "반복": "Repeat",
   "요일": "Day",
   "시각": "Time",
   "새로 두기": "New schedule",
-  "고친 대로 두기": "Save changes",
+  "수정한 대로 두기": "Save changes",
   "예약 두기": "Set schedule",
 
   // MergeBox
   "새 파일": "New file",
-  "고친 파일": "Edited file",
+  "수정한 파일": "Edited file",
   "지운 파일": "Deleted file",
   "{n}개 넣음": ["{n} added", "{n} added"],
   "{n}개 지움": ["{n} deleted", "{n} deleted"],
@@ -167,7 +167,7 @@ export default {
   "준비가 됐는지 살펴보는 중이에요.": "Checking if everything's ready.",
   "이 폴더의 일을 Claude Code 클라우드로 넘겨요. 맥을 덮어도 클라우드에서 계속하고, 진행은 claude.ai 에서 볼 수 있어요.":
     "Moves this folder's work to Claude Code in the cloud. It keeps going even if you close your Mac, and you can follow along on claude.ai.",
-  "클라우드는 GitHub 에 올린 '{branch}' 갈래에서 시작해요. 끝나면 GitHub 에 새 갈래로 올려요.":
+  "클라우드는 GitHub 에 올린 '{branch}' 브랜치에서 시작해요. 끝나면 GitHub 에 새 브랜치로 올려요.":
     "The cloud starts from the '{branch}' branch on GitHub. When it's done, it pushes a new branch to GitHub.",
   "클라우드에서 할 일": "What to do in the cloud",
   "예: 메뉴판에 가격을 넣고 모바일에서도 보기 좋게 바꿔 줘": "e.g. Add prices to the menu and make it look good on mobile",
@@ -176,17 +176,17 @@ export default {
     "{n} thing to do before moving",
     "{n} things to do before moving",
   ],
-  "확인하는 중": "Checking",
+  "확인 중": "Checking",
   "다시 확인": "Check again",
   "넘긴 일": "Moved work",
-  "{ago} ('{branch}' 갈래에서)": "{ago} (from the '{branch}' branch)",
+  "{ago} ('{branch}' 브랜치에서)": "{ago} (from the '{branch}' branch)",
   "클라우드에서 보기": "View in the cloud",
   "결과 가져오기": "Get the results",
-  "클라우드가 GitHub 에 올린 갈래를 받아 그 갈래로 옮겨요. 지금 갈래는 그대로 남아요.":
+  "클라우드가 GitHub 에 올린 브랜치를 받아 그 브랜치로 옮겨요. 지금 브랜치는 그대로 남아요.":
     "Gets the branch the cloud pushed to GitHub and switches to it. Your current branch stays as is.",
-  "지금 갈래": "Current branch",
-  "이 갈래로 옮기기": "Switch to this branch",
-  "클라우드가 올린 갈래가 아직 없어요. 클라우드에서 일이 끝나면 다시 가져와 주세요.":
+  "지금 브랜치": "Current branch",
+  "이 브랜치로 옮기기": "Switch to this branch",
+  "클라우드가 올린 브랜치가 아직 없어요. 클라우드에서 일이 끝나면 다시 가져와 주세요.":
     "The cloud hasn't pushed a branch yet. Try again once the work in the cloud is done.",
   "받는 중": "Getting",
   "다시 가져오기": "Get again",

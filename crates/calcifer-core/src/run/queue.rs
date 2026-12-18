@@ -71,7 +71,7 @@ impl Calcifer {
             let runs = self.runs.lock().unwrap();
             if runs.contains_key(&ask.id) {
                 if ask.rewind.is_some() {
-                    return Err(tr!("이 대화는 아직 일하는 중이에요.").into());
+                    return Err(tr!("이 대화는 아직 작업 중이에요.").into());
                 }
                 let mut queue = self.queue.lock().unwrap();
                 let w = queue.entry(ask.id.clone()).or_default();
@@ -193,7 +193,7 @@ impl Calcifer {
         let next = {
             let mut runs = self.runs.lock().unwrap();
             if runs.contains_key(id) {
-                return Err(tr!("이 대화는 아직 일하는 중이에요.").into());
+                return Err(tr!("이 대화는 아직 작업 중이에요.").into());
             }
             let mut queue = self.queue.lock().unwrap();
             let w = queue.get_mut(id).ok_or(tr!("맡겨 둔 요청이 없어요."))?;

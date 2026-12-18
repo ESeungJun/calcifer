@@ -43,7 +43,7 @@
     queued: tk("차례 기다림"),
     waiting: tk("확인해 주세요"),
     unread: tk("완료, 새 답"),
-    failed: tk("끝나지 못함"),
+    failed: tk("실패"),
     idle: tk("완료"),
     gone: tk("지운 대화"),
   };

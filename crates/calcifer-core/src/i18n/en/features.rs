@@ -21,7 +21,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("확인해 주세요", "Please review"),
     ("불러오는 중이에요.", "Loading..."),
     (
-        "지울 파일과 명령 실행은 여기서 허락하지 않아요. 필요하면 컴퓨터에서 골라 주세요. 같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요.",
+        "지울 파일과 명령 실행은 여기서 허용하지 않아요. 필요하면 컴퓨터에서 골라 주세요. 같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요.",
         "Deleting files and running commands cannot be approved here. If needed, choose on your computer. Anyone on the same Wi-Fi who knows this address can also tap these buttons.",
     ),
     (
@@ -70,11 +70,11 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "This folder is not connected to a GitHub repository. The cloud starts from the history uploaded to GitHub.",
     ),
     (
-        "지난 기록 하나를 꺼내 보는 중이에요. 갈래로 돌아간 뒤 넘겨 주세요.",
+        "지난 기록 하나를 꺼내 보는 중이에요. 브랜치로 돌아간 뒤 넘겨 주세요.",
         "You are looking at an older checkpoint. Go back to a branch, then hand it off.",
     ),
     (
-        "이 갈래를 아직 GitHub 에 올리지 않았어요. 저장 기록 칸에서 '올리기'를 먼저 해 주세요.",
+        "이 브랜치를 아직 GitHub 에 올리지 않았어요. 저장 기록 칸에서 '올리기'를 먼저 해 주세요.",
         "This branch has not been uploaded to GitHub yet. Use 'Upload' in the history panel first.",
     ),
     (
@@ -160,7 +160,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("폴더", "Folder"),
     ("← 위로", "← Up"),
     (
-        "개인정보처럼 보이는 기억 {n}개는 보내지 않고 뺐어요.",
+        "개인정보처럼 보이는 기억 {n}개는 보내지 않고 제외했어요.",
         "{n} memory that looks like personal information was removed and will not be sent.\u{1f}{n} memories that look like personal information were removed and will not be sent.",
     ),
     (
@@ -221,7 +221,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Could not prepare the preview: {e}",
     ),
     (
-        "빌드한 화면을 보여 줘요. 고친 뒤에는 AI 에게 다시 빌드를 부탁해야 화면이 바뀌어요.",
+        "빌드한 화면을 보여 줘요. 수정한 뒤에는 AI 에게 다시 빌드를 부탁해야 화면이 바뀌어요.",
         "This shows the built version. After changes, ask the AI to build again to update the screen.",
     ),
     (
@@ -233,7 +233,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "This web app has not been built yet, so the screen may look empty. Building inside the app is not available on this computer.",
     ),
     (
-        "미리보기에서 고른 부분을 고쳐 줘.",
+        "미리보기에서 고른 부분을 수정해 줘.",
         "Please change the part I picked in the preview.",
     ),
     ("- 페이지: {page}\n", "- Page: {page}\n"),
@@ -246,7 +246,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("- 바꿀 것: {change}", "- What to change: {change}"),
     ("제목", "Heading"),
     ("문단", "Paragraph"),
-    ("단추", "Button"),
+    ("버튼", "Button"),
     ("링크", "Link"),
     ("그림", "Image"),
     ("영상", "Video"),
@@ -297,7 +297,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "This looks like it contains a secret. Do not put keys or passwords in a command.",
     ),
     (
-        "단추는 {MAX_BUTTONS}개까지 둘 수 있어요.",
+        "버튼은 {MAX_BUTTONS}개까지 둘 수 있어요.",
         "You can have up to {MAX_BUTTONS} buttons.",
     ),
     ("준비하기(설치)", "Set up (install)"),
@@ -466,7 +466,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Couldn't finish the task: {body}",
     ),
     (
-        "끝났어요. 자세한 것은 Calcifer 에서 봐 주세요.",
+        "완료했어요. 자세한 것은 Calcifer 에서 봐 주세요.",
         "Done. See the details in Calcifer.",
     ),
     (
@@ -568,11 +568,11 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "'{app}' can be viewed only after the user confirms the plan. Put what you will do in this app into the plan and get it confirmed.",
     ),
     (
-        "'{name}' 은 명령 실행·다른 앱 조작처럼 허락 범위를 넘을 수 있는 앱이라 허락할 수 없어요.",
+        "'{name}' 은 명령 실행·다른 앱 조작처럼 허용 범위를 넘을 수 있는 앱이라 허용할 수 없어요.",
         "'{name}' can go beyond what you allow, like running commands or controlling other apps, so it can't be allowed.",
     ),
     (
-        "'{app}' 은 허락한 앱이 아니에요. Calcifer 설정 › 컴퓨터 앱 대신 조작에서 허락한 앱만 조작할 수 있어요.",
+        "'{app}' 은 허용한 앱이 아니에요. Calcifer 설정 › 컴퓨터 앱 대신 조작에서 허용한 앱만 조작할 수 있어요.",
         "'{app}' is not an allowed app. Only apps allowed in Calcifer Settings › Use apps for me can be controlled.",
     ),
     (
@@ -614,7 +614,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "An open/save panel or dialog is open in that app, so nothing was done. Ask the user to close it.",
     ),
     (
-        "입력하는 중에 다른 앱이 앞으로 나와 멈췄어요. 일부만 입력됐을 수 있어요.",
+        "입력 중에 다른 앱이 앞으로 나와 멈췄어요. 일부만 입력됐을 수 있어요.",
         "Stopped because another app came to the front while typing. Only part of the text may have been typed.",
     ),
     (
@@ -626,7 +626,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "That app has no open window. Ask the user to open one.",
     ),
     (
-        "앱 조작 도우미(Calcifer Desktop)가 System Events 를 쓰도록 허락되지 않았어요. 시스템 설정 › 개인정보 보호 및 보안 › 자동화에서 Calcifer Desktop 아래 System Events 를 켜 달라고 사용자에게 말해 주세요.",
+        "앱 조작 도우미(Calcifer Desktop)가 System Events 를 쓰도록 허용되지 않았어요. 시스템 설정 › 개인정보 보호 및 보안 › 자동화에서 Calcifer Desktop 아래 System Events 를 켜 달라고 사용자에게 말해 주세요.",
         "The app control helper (Calcifer Desktop) isn't allowed to use System Events. Ask the user to turn on System Events under Calcifer Desktop in System Settings › Privacy & Security › Automation.",
     ),
 ];

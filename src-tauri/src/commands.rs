@@ -1164,7 +1164,7 @@ pub async fn git_branch(
         "drop" => save::drop,
         _ => {
             return Err(GitErr::from(
-                calcifer_core::tr!("알 수 없는 갈래 일이에요.").to_string(),
+                calcifer_core::tr!("알 수 없는 브랜치 일이에요.").to_string(),
             ));
         }
     };

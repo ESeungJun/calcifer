@@ -1,5 +1,5 @@
 // 자주 쓰는 연결 카드(이슈 146·234). 주소는 각 서비스의 공식 안내에서 확인한 것만 둔다(2026-12-16 확인).
-// 누르면 '연결 더하기'와 같은 길(link_add)로 더하고, 열쇠 칸은 비워 둬 화면이 채울 칸을 보인다.
+// 누르면 '연결 추가'와 같은 길(link_add)로 더하고, 열쇠 칸은 비워 둬 화면이 채울 칸을 보인다.
 
 import { t, tk } from "../i18n/index.svelte";
 
@@ -37,7 +37,7 @@ export const LINK_CARDS: LinkCard[] = [
   {
     name: "notion",
     title: "Notion",
-    what: tk("페이지·데이터베이스를 찾고 읽어요. 만들기·고치기는 확인한 뒤에만 써요."),
+    what: tk("페이지·데이터베이스를 찾고 읽어요. 만들기·수정은 확인한 뒤에만 써요."),
     key: tk("토큰 없이 Notion 계정의 브라우저 로그인으로 연결해요."),
     config: oauth("notion", "https://mcp.notion.com/mcp"),
   },
@@ -51,7 +51,7 @@ export const LINK_CARDS: LinkCard[] = [
       url: "https://github.com/settings/personal-access-tokens",
       open: tk("GitHub 토큰 페이지 열기"),
       steps: [
-        tk("아래 단추로 GitHub 의 토큰 페이지를 열어요. (GitHub › Settings › Developer settings › Personal access tokens › Fine-grained tokens)"),
+        tk("아래 버튼으로 GitHub 의 토큰 페이지를 열어요. (GitHub › Settings › Developer settings › Personal access tokens › Fine-grained tokens)"),
         tk("'Generate new token' 을 누르고 이름과 만료일을 정해요."),
         tk("'Repository access' 에서 AI 가 봐도 되는 저장소만 골라요."),
         tk("'Permissions' 에서 맡길 일에 필요한 것만 켜요. 읽기만 맡기려면 Contents·Issues·Pull requests 를 'Read-only' 로, 이슈·PR 을 쓰게 하려면 그 항목만 'Read and write' 로 해요."),
@@ -64,14 +64,14 @@ export const LINK_CARDS: LinkCard[] = [
   {
     name: "linear",
     title: "Linear",
-    what: tk("이슈·프로젝트를 찾고 읽어요. 만들기·고치기는 확인한 뒤에만 써요."),
+    what: tk("이슈·프로젝트를 찾고 읽어요. 만들기·수정은 확인한 뒤에만 써요."),
     key: tk("Linear 설정 › API 에서 만든 개인 API 키"),
     config: http("linear", "https://mcp.linear.app/mcp"),
     guide: {
       url: "https://linear.app/settings/account/security",
       open: tk("Linear 설정 열기"),
       steps: [
-        tk("아래 단추로 Linear 의 'Security & access' 설정을 열어요. (Settings › Account › Security & Access)"),
+        tk("아래 버튼으로 Linear 의 'Security & access' 설정을 열어요. (Settings › Account › Security & Access)"),
         tk("'Personal API keys' 에서 새 키를 만들어요. 읽기만 맡기려면 권한을 'Read' 만 켜요."),
         tk("만든 키를 복사해 '연결한 도구'의 Linear 줄 칸에 붙여 넣고 '저장', '연결 확인'을 차례로 눌러요."),
       ],
@@ -107,12 +107,12 @@ export function helperFacts(c: LinkCard): string {
     steps.push(t("만든 토큰을 복사해 이 대화 입력창 위 연결 칸에 붙여 넣고 '저장하고 확인'을 눌러요. 토큰은 만든 직후 한 번만 보여요."));
     lines.push(
       t("연결 방식: 사용자가 토큰을 만들어 연결 칸에 넣어요."),
-      t("토큰을 만드는 페이지: {url} (연결 칸의 '{open}' 단추를 누르면 열려요)", { url: c.guide.url, open: t(c.guide.open) }),
-      t("순서(여기서 '아래 단추'는 연결 칸의 '{open}' 단추예요):", { open: t(c.guide.open) }),
+      t("토큰을 만드는 페이지: {url} (연결 칸의 '{open}' 버튼을 누르면 열려요)", { url: c.guide.url, open: t(c.guide.open) }),
+      t("순서(여기서 '아래 버튼'는 연결 칸의 '{open}' 버튼이에요):", { open: t(c.guide.open) }),
       ...steps.map((s, i) => `${i + 1}. ${s}`),
     );
   } else {
-    lines.push(t("연결 방식: 토큰 없이 브라우저 로그인으로 연결해요. 연결 칸의 '브라우저로 로그인'을 누르면 로그인 창이 열리고, 계정으로 허락하면 끝나요."));
+    lines.push(t("연결 방식: 토큰 없이 브라우저 로그인으로 연결해요. 연결 칸의 '브라우저로 로그인'을 누르면 로그인 창이 열리고, 계정으로 허용하면 끝나요."));
   }
   return lines.join("\n");
 }

@@ -60,7 +60,7 @@
     { id: "status", icon: "usage", name: tk("대화 상태(맥락·토큰)") },
     { id: "history", icon: "commit", name: tk("저장 기록(커밋)") },
     { id: "reviews", icon: "pr", name: tk("검토 요청(PR)") },
-    { id: "run", icon: "terminal", name: tk("실행 단추·명령 창") },
+    { id: "run", icon: "terminal", name: tk("실행 버튼·명령 창") },
     { id: "phone", icon: "phone", name: tk("폰 화면") },
   ];
   const TITLE: Record<View, string> = { files: "", progress: tk("진행 상황"), status: tk("대화 상태"), history: tk("저장 기록"), reviews: tk("검토 요청"), run: tk("실행"), phone: tk("폰 화면") };

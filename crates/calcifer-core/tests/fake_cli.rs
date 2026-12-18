@@ -819,7 +819,7 @@ async fn commands_need_their_own_approval() {
             assert_eq!(
                 notes
                     .iter()
-                    .filter(|n| n.contains("허락하지 않은 명령은 막았어요: 'curl x'"))
+                    .filter(|n| n.contains("허용하지 않은 명령은 막았어요: 'curl x'"))
                     .count(),
                 1,
                 "막힌 명령을 한 번 알려요: {notes:?}"

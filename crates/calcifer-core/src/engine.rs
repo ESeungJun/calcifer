@@ -1494,7 +1494,7 @@ pub fn claude_activity(name: &str, input: &serde_json::Value, folder: &Path) -> 
         "Glob" => Activity::new("찾기", s("pattern")),
         "Grep" => Activity::new("찾기", format!("'{}'", s("pattern"))),
         "Write" => Activity::new("쓰기", short(&s("file_path"), folder)),
-        "Edit" | "MultiEdit" => Activity::new("고치기", short(&s("file_path"), folder)),
+        "Edit" | "MultiEdit" => Activity::new("수정", short(&s("file_path"), folder)),
         "Skill" => Activity::new("스킬", s("skill")),
         "WebSearch" => Activity::new("웹 검색", format!("'{}'", s("query"))),
         "Bash" => Activity::new("명령", s("command").chars().take(120).collect::<String>())
@@ -1698,7 +1698,7 @@ pub fn codex_line(
                     let kind = if c["kind"] == "add" {
                         "쓰기"
                     } else {
-                        "고치기"
+                        "수정"
                     };
                     // i18n-ok-end
                     on(Activity::new(

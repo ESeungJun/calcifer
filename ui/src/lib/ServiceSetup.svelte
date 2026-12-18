@@ -69,7 +69,7 @@
 
   // 누르자마자 보이게 화면에서 먼저 바꾼다. 순번은 그대로 두어 엔진 이벤트가 이어서 덮는다
   function install() {
-    ui.setup[key] = { ...IDLE_SETUP, phase: "installing", job: "install", step: t("준비하는 중이에요"), started: Date.now() / 1000, seq: st.seq };
+    ui.setup[key] = { ...IDLE_SETUP, phase: "installing", job: "install", step: t("준비 중이에요"), started: Date.now() / 1000, seq: st.seq };
     api.installService(service).catch(() => (ui.setup[key] = { ...IDLE_SETUP, job: "install", failed: true, message: t("설치를 시작하지 못했어요. 다시 눌러 주세요."), seq: st.seq }));
   }
 
@@ -110,7 +110,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="setup" onkeydown={onKey}>
   {#if st.phase === "installing"}
-    <p class="live" role="status"><span class="spin" aria-hidden="true"></span>{t("{step}. 1~2분 걸릴 수 있어요.", { step: st.step || t("설치하는 중이에요") })}</p>
+    <p class="live" role="status"><span class="spin" aria-hidden="true"></span>{t("{step}. 1~2분 걸릴 수 있어요.", { step: st.step || t("설치 중이에요") })}</p>
     {#if slow}<p>{t("인터넷이 느리면 더 걸릴 수 있어요. 창을 닫지 말고 기다려 주세요.")}</p>{/if}
     {#if canCancel}<div class="acts"><button class="link" type="button" bind:this={cancelBtn} onclick={() => api.installCancel(service)}>{t("취소")}</button></div>{/if}
   {:else if st.phase === "logging"}
@@ -120,10 +120,10 @@
       <p class:err={st.code_wrong}>{st.code_wrong ? t("코드가 맞지 않아요. 브라우저에서 다시 복사해 붙여 넣어 주세요.") : t("브라우저에 코드가 보이면 여기에 붙여 넣어 주세요. 코드가 안 보이면 그대로 기다리면 돼요.")}</p>
       <form class="code" onsubmit={(e) => { e.preventDefault(); sendCode(); }}>
         <input aria-label={t("로그인 코드")} placeholder={t("로그인 코드")} bind:this={codeBox} bind:value={code} autocomplete="off" spellcheck="false" />
-        <button class="btn" type="submit" disabled={!codeOk(code)}>{t("코드 넣기")}</button>
+        <button class="btn" type="submit" disabled={!codeOk(code)}>{t("코드 입력")}</button>
       </form>
     {:else if sentCode}
-      <p role="status">{t("코드를 넣었어요. 확인하는 중이에요.")}</p>
+      <p role="status">{t("코드를 넣었어요. 확인 중이에요.")}</p>
     {/if}
     <div class="acts">
       {#if st.url}<button class="link" type="button" onclick={() => api.openUrl(st.url!)}>{t("로그인 창 다시 열기")}</button>{/if}

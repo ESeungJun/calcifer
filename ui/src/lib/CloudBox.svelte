@@ -81,7 +81,7 @@
     {:else}
       <p>{t("이 폴더의 일을 Claude Code 클라우드로 넘겨요. 맥을 덮어도 클라우드에서 계속하고, 진행은 claude.ai 에서 볼 수 있어요.")}</p>
       {#if ready}
-        <p>{t("클라우드는 GitHub 에 올린 '{branch}' 갈래에서 시작해요. 끝나면 GitHub 에 새 갈래로 올려요.", { branch: st.branch ?? "" })}</p>
+        <p>{t("클라우드는 GitHub 에 올린 '{branch}' 브랜치에서 시작해요. 끝나면 GitHub 에 새 브랜치로 올려요.", { branch: st.branch ?? "" })}</p>
         <label class="field">
           <span>{t("클라우드에서 할 일")}</span>
           <textarea rows="3" maxlength="4000" bind:value={task} placeholder={t("예: 메뉴판에 가격을 넣고 모바일에서도 보기 좋게 바꿔 줘")}></textarea>
@@ -95,7 +95,7 @@
         <ul class="todo">{#each st.problems as p (p)}<li>{p}</li>{/each}</ul>
         <div class="acts">
           <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
-          <button class="btn primary" type="button" disabled={!!busy} onclick={load}>{busy === "check" ? t("확인하는 중") : t("다시 확인")}</button>
+          <button class="btn primary" type="button" disabled={!!busy} onclick={load}>{busy === "check" ? t("확인 중") : t("다시 확인")}</button>
         </div>
       {/if}
 
@@ -106,7 +106,7 @@
             <li>
               <span class="what">
                 <span class="task">{h.task}</span>
-                <span class="sub">{h.branch ? t("{ago} ('{branch}' 갈래에서)", { ago: ago(Math.floor(h.at / 1000), now()), branch: h.branch }) : ago(Math.floor(h.at / 1000), now())}</span>
+                <span class="sub">{h.branch ? t("{ago} ('{branch}' 브랜치에서)", { ago: ago(Math.floor(h.at / 1000), now()), branch: h.branch }) : ago(Math.floor(h.at / 1000), now())}</span>
               </span>
               <button class="btn" type="button" onclick={() => open(h.url)}>{t("클라우드에서 보기")}</button>
             </li>
@@ -115,7 +115,7 @@
       {/if}
 
       <h3>{t("결과 가져오기")}</h3>
-      <p>{t("클라우드가 GitHub 에 올린 갈래를 받아 그 갈래로 옮겨요. 지금 갈래는 그대로 남아요.")}</p>
+      <p>{t("클라우드가 GitHub 에 올린 브랜치를 받아 그 브랜치로 옮겨요. 지금 브랜치는 그대로 남아요.")}</p>
       {#if branches}
         {#if branches.length}
           <ul class="rows">
@@ -126,15 +126,15 @@
                   <span class="sub">{b.subject || t("설명 없음")} ({ago(b.at, now())})</span>
                 </span>
                 {#if b.current}
-                  <span class="here">{t("지금 갈래")}</span>
+                  <span class="here">{t("지금 브랜치")}</span>
                 {:else}
-                  <button class="btn" type="button" disabled={!!busy} onclick={() => take(b.name)}>{t("이 갈래로 옮기기")}</button>
+                  <button class="btn" type="button" disabled={!!busy} onclick={() => take(b.name)}>{t("이 브랜치로 옮기기")}</button>
                 {/if}
               </li>
             {/each}
           </ul>
         {:else}
-          <p class="sub">{t("클라우드가 올린 갈래가 아직 없어요. 클라우드에서 일이 끝나면 다시 가져와 주세요.")}</p>
+          <p class="sub">{t("클라우드가 올린 브랜치가 아직 없어요. 클라우드에서 일이 끝나면 다시 가져와 주세요.")}</p>
         {/if}
       {/if}
       <div class="acts">

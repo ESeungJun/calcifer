@@ -79,7 +79,7 @@
       if (r.skills.length) said.push(t("스킬 {names}", { names: r.skills.join(", ") }));
       if (r.links.length) said.push(t("연결 {names}", { names: r.links.join(", ") }));
       // 따로 읽는 문장끼리만 빈칸으로 잇는다
-      const lines = [said.length ? t("더했어요: {list}", { list: said.join(" / ") }) : t("더한 것이 없어요.")];
+      const lines = [said.length ? t("추가했어요: {list}", { list: said.join(" / ") }) : t("추가한 것이 없어요.")];
       if (r.skipped.length) lines.push(t("(같은 이름이 있어 건너뜀: {names})", { names: r.skipped.join(", ") }));
       if (r.links.length) lines.push(t("연결은 설정 › 도구 연결에서 내 열쇠를 채워 주세요."));
       ui.say(lines.join(" "));
@@ -130,7 +130,7 @@
       </div>
     {:else}
       {#if !pack}
-        <p>{t("팀원에게 받은 꾸러미(zip)를 열어요. 무엇이 들었는지 먼저 보여 드리고, 고른 것만 더해요.")}</p>
+        <p>{t("팀원에게 받은 꾸러미(zip)를 열어요. 무엇이 들었는지 먼저 보여 드리고, 고른 것만 추가해요.")}</p>
         <div class="acts">
           <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
           <button class="btn primary" type="button" disabled={busy} onclick={open}>{t("꾸러미 고르기")}</button>
@@ -138,7 +138,7 @@
       {:else}
         <div class="list">
           {#if pack.guide}
-            <label class="f"><input type="checkbox" bind:checked={takeGuide} disabled={!id} /><span><b>{t("폴더 지침")}</b><small>{id ? t("이 대화 폴더 지침에 더해요.") : t("대화를 열고 받아야 더할 수 있어요.")}</small></span></label>
+            <label class="f"><input type="checkbox" bind:checked={takeGuide} disabled={!id} /><span><b>{t("폴더 지침")}</b><small>{id ? t("이 대화 폴더 지침에 추가해요.") : t("대화를 열고 받아야 추가할 수 있어요.")}</small></span></label>
             <pre class="peek">{pack.guide.guide}{#each pack.guide.keep as k}{"\n"}· {k}{/each}{pack.guide.readonly ? "\n" + t("(읽기만)") : ""}</pre>
           {/if}
           {#each pack.skills as s (s.name)}
@@ -146,13 +146,13 @@
             <details class="more"><summary>{t("SKILL.md 보기")}</summary><pre class="peek">{s.body}</pre></details>
           {/each}
           {#if pack.link_names.length}
-            <label class="f"><input type="checkbox" bind:checked={takeLinks} /><span><b>{t("연결 {names}", { names: pack.link_names.join(", ") })}</b><small>{t("열쇠는 비어 있어요. 더한 뒤 내 열쇠를 채워야 켜져요.")}</small></span></label>
+            <label class="f"><input type="checkbox" bind:checked={takeLinks} /><span><b>{t("연결 {names}", { names: pack.link_names.join(", ") })}</b><small>{t("열쇠는 비어 있어요. 추가한 뒤 내 열쇠를 채워야 켜져요.")}</small></span></label>
           {/if}
           {#if !pack.guide && !pack.skills.length && !pack.link_names.length}<p class="none">{t("빈 꾸러미예요.")}</p>{/if}
         </div>
         <div class="acts">
           <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
-          <button class="btn primary" type="button" disabled={busy || !anyTake} onclick={apply}>{t("고른 것 더하기")}</button>
+          <button class="btn primary" type="button" disabled={busy || !anyTake} onclick={apply}>{t("고른 것 추가")}</button>
         </div>
       {/if}
     {/if}

@@ -25,7 +25,7 @@ pnpm shots --align                            # 아이콘과 옆 글자의 세�
 ```
 - 맥 앱 창과 같은 WebKit 으로 화면 밖에서 그려요. 화면이 잠겨 있어도 돼요.
 - 장면은 `scripts/verify/scenes.mjs`, 대화 자료는 진짜 엔진이 만든 `scenes/base.json`. 새 화면이면 장면을 더해요.
-- 전후 비교는 고치기 전에 "전"을 먼저 찍어요(`before-after`). 결과물은 `~/Documents/검토요청/moru/YYYY-MM-DD_<작업>/`.
+- 전후 비교는 고치기 전에 "전"을 먼저 찍어요(`before-after`). 결과물은 `~/Documents/검토요청/calcifer/YYYY-MM-DD_<작업>/`.
 
 ## 3. 화면 밖 실제 앱 (필요할 때만)
 

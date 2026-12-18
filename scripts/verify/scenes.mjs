@@ -991,6 +991,32 @@ export const scenes = [
       return [{ ...a, repo: true }, kid(1, "running", a.live), kid(2, "unread"), kid(3, "idle"), b, { ...c, status: "unread" }];
     })(),
   })),
+  // 폴더 묶음(이슈 363): 한 상위 폴더 안의 작업 폴더는 그 폴더 아래로, 같은 부모의 형제 둘은 부모 이름으로 묶는다.
+  // 문서/Calcifer(새 폴더 기본 자리)는 넓은 폴더라 그 안의 폴더는 묶지 않는다
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "폴더-묶음" : "폴더-묶음-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    list: (() => {
+      const [a, b, c, d] = rowStates([...base.list, base.list[0]]);
+      const at = (r, id, folder, title, extra = {}) => ({ ...r, id, title, folder, folder_name: folder.split("/").pop(), ...extra });
+      const shop = "/Users/me/Desktop/가게";
+      const web = "/Users/me/Projects/웹";
+      const ago = (m) => now0() - m * 60;
+      return [
+        at(a, ids[0], `${shop}/홈페이지`, "첫 화면 사진 바꾸기", { repo: true, updated: ago(3) }),
+        // 하위 폴더 안의 딸린 대화(가장 깊은 들여쓰기, 리뷰 지적)
+        at(d, "f-kid", `/Users/me/Library/Calcifer/spaces/w1/홈페이지`, "첫 화면 사진 바꾸기 (안 1)",
+          { status: "unread", parent: ids[0], origin: `${shop}/홈페이지`, origin_name: "홈페이지", label: "안 1", updated: ago(4) }),
+        at(d, "f-shop", shop, "올해 행사 계획", { updated: ago(180) }),
+        at(b, "f-menu", `${shop}/메뉴판`, "겨울 메뉴 가격 정리", { updated: ago(25) }),
+        at(d, "f-menu2", `${shop}/메뉴판`, "봄 메뉴 사진 고르기", { updated: ago(600) }),
+        at(c, "f-blog", `${web}/블로그`, "글 목록 화면 고치기", { repo: true }),
+        at(d, "f-mall", `${web}/쇼핑몰`, "주문 확인 메일 문구", { repo: true, updated: ago(300) }),
+        at(d, "f-calc", "/Users/me/Documents/Calcifer/메뉴 폴더", "가격표 정리"),
+        at(d, "f-calc2", "/Users/me/Documents/Calcifer/빈 폴더", "카페 소개 페이지"),
+      ];
+    })(),
+  })),
   // Esc 로 멈추기(이슈 326·338): 작업 중에 창·메뉴·입력 칸을 Esc 로 닫아도 일은 멈추지 않고,
   // 아무것도 떠 있지 않을 때만 멈춘다. 실제 브라우저에서만 드러난다(닫힌 창이 화면에서 사라진 뒤 키가 window 에 닿는다).
   // 어긋나면 오류로 끝난다: `pnpm shots Esc-멈추기`

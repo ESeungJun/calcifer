@@ -895,6 +895,8 @@ const PREF_KEYS: &[&str] = &[
     "tabs",
     "extensions",
     "files_open",
+    // 왼쪽 목록 폭(이슈 372)
+    "sidebar_width",
     "usage_auto",
     "web",
     "confirm",
@@ -949,6 +951,8 @@ fn pref_ok(key: &str, value: &Value) -> bool {
                         && v.as_str().is_some_and(calcifer_core::accounts::valid_id)
                 })
         }),
+        // 왼쪽 목록 폭(이슈 372): 화면이 쓰는 범위(220~420px) 안의 정수만
+        "sidebar_width" => value.as_u64().is_some_and(|w| (220..=420).contains(&w)),
         "close_mode" => value
             .as_str()
             .is_some_and(|v| matches!(v, "auto" | "tray" | "quit")),
@@ -1527,6 +1531,7 @@ mod tests {
             json!("en"),
             json!({}),
             json!([{"name": "메모", "bundle": "com.apple.Notes"}]),
+            json!(300),
         ];
         for k in PREF_KEYS {
             assert!(
@@ -1536,6 +1541,12 @@ mod tests {
         }
         assert!(PREF_KEYS.contains(&"confirm") && PREF_KEYS.contains(&"usage_auto"));
         assert!(!pref_ok("confirm", &json!("yolo")));
+        // 목록 폭(이슈 372): 범위 밖·정수 아닌 값은 받지 않는다
+        assert!(pref_ok("sidebar_width", &json!(220)) && pref_ok("sidebar_width", &json!(420)));
+        assert!(!pref_ok("sidebar_width", &json!(219)) && !pref_ok("sidebar_width", &json!(9999)));
+        assert!(
+            !pref_ok("sidebar_width", &json!(300.5)) && !pref_ok("sidebar_width", &json!("300"))
+        );
         // 허락한 사이트(이슈 148): 맞춘 꼴만, 파일 주소·맞추지 않은 꼴은 받지 않는다
         assert!(pref_ok("browse_sites", &json!([])));
         assert!(!pref_ok("browse_sites", &json!(["file:///etc"])));

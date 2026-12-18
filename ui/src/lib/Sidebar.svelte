@@ -60,8 +60,36 @@
   let menu = $state<string | null>(null);
   let editing = $state<string | null>(null);
   let editText = $state("");
-  // 둘째 줄의 지난 시간(#118). 도는 대화가 있으면 1초, 없으면 30초마다 다시 센다
+  // 줄 끝 지난 시간(#118). 도는 대화가 있으면 1초, 없으면 30초마다 다시 센다
   let now = $state(Math.floor(Date.now() / 1000));
+
+  // 목록 폭(이슈 372): 넓은 창에서는 오른쪽 끝을 끌어 조절하고 설정에 남긴다. 좁은 창(1100px 미만)은 236px 그대로
+  const SIDE = { narrow: 236, base: 300, min: 220, max: 420, step: 16 };
+  let winW = $state(1280);
+  let dragW = $state<number | null>(null);
+  const clampW = (w: number) => Math.round(Math.min(SIDE.max, Math.max(SIDE.min, w)));
+  const wide = $derived(winW >= 1100);
+  const sideW = $derived(wide ? clampW(dragW ?? ui.prefs.sidebar_width ?? SIDE.base) : SIDE.narrow);
+  let dragFrom: { x: number; w: number } | null = null;
+  function gripDown(e: PointerEvent) {
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    dragFrom = { x: e.clientX, w: sideW };
+  }
+  function gripMove(e: PointerEvent) {
+    if (dragFrom) dragW = clampW(dragFrom.w + e.clientX - dragFrom.x);
+  }
+  function gripUp() {
+    if (dragFrom && dragW !== null) void ui.setPref("sidebar_width", dragW);
+    dragFrom = null;
+    dragW = null;
+  }
+  function gripKey(e: KeyboardEvent) {
+    const d = e.key === "ArrowLeft" ? -SIDE.step : e.key === "ArrowRight" ? SIDE.step : 0;
+    if (e.key === "Home") void ui.setPref("sidebar_width", SIDE.base);
+    else if (d) void ui.setPref("sidebar_width", clampW(sideW + d));
+    else return;
+    e.preventDefault();
+  }
   const ticking = $derived(ui.rows.some((r) => r.live));
   $effect(() => {
     const timer = setInterval(() => (now = Math.floor(Date.now() / 1000)), ticking ? 1000 : 30000);
@@ -169,7 +197,7 @@
   }
 </script>
 
-<svelte:window onclick={() => (menu = null)} />
+<svelte:window bind:innerWidth={winW} onclick={() => (menu = null)} />
 
 {#snippet folderRows(f: Folder)}
   {#each f.nodes as n (n.row.id)}
@@ -185,31 +213,34 @@
 
 {#snippet rowItem(r: Row, parent: Row | null)}
 {@const kid = !!parent}
-          <div class="row" class:kid class:sel={ui.active === r.id} class:bold={r.status === "unread"}>
+          <div class="row" class:kid class:sel={ui.active === r.id} class:bold={r.status === "unread"} class:menuon={menu === r.id}>
             {#if editing === r.id}
               <input class="edit" bind:value={editText} use:focus onblur={() => finishRename(r)} onkeydown={(e) => keyRename(e, r)} aria-label={t("대화 이름")} />
             {:else}
               {@const line = rowLine(r, now, ui.resume[r.id])}
               {@const hit = query.trim() ? hits[r.id] : undefined}
-              <button class="open" type="button" onclick={() => openHit(r)} ondblclick={() => startRename(r)} title={parent ? t("'{parent}' 대화에서 따로 맡긴 대화예요: {title}", { parent: parent.title, title: r.title }) : r.title}
+              {@const tip = parent ? t("'{parent}' 대화에서 따로 맡긴 대화예요: {title}", { parent: parent.title, title: r.title }) : r.title}
+              <!-- 한 줄(이슈 372): 상태 아이콘 · 서비스 아이콘 · 제목 · 모델 · 시간. 폭이 모자라면 제목이 먼저 준다.
+                   상태 글은 툴팁(둘째 줄)과 화면 읽기 프로그램(.sub, 눈에는 숨김)에 준다 -->
+              <button class="open" class:hitrow={!!hit} type="button" onclick={() => openHit(r)} ondblclick={() => startRename(r)} title={line && !hit ? [tip, line.state, line.model].filter(Boolean).join("\n") : tip}
                 aria-label={r.title} aria-describedby={hit ? `hit-${r.id}` : line ? `sub-${r.id}` : undefined}>
                 <StatusIcon status={shownStatus(r)} />
-                <span class="lines">
-                  <span class="t">{kid ? kidName(r) : r.title}</span>
-                  {#if hit}
+                {#if hit}
+                  <span class="lines">
+                    <span class="t">{kid ? kidName(r) : r.title}</span>
                     <span class="hit" id="hit-{r.id}">{#each parts(hit.snippet, query) as p}{#if p.on}<b>{p.t}</b>{:else}{p.t}{/if}{/each}{#if hit.count > 1}<span class="more-hits"> {t("(외 {n}곳)", { n: hit.count - 1 })}</span>{/if}</span>
-                  {:else if line}
-                    <span class="sub" id="sub-{r.id}" class:live={!!r.live}>
-                      <span class="state">{line.state}</span>
-                      {#if line.model}
-                        <span class="model" title={line.model}><ServiceIcon kind={serviceOf(r.meta, "Claude Code")} size={12} /><span class="mname">{line.model}</span></span>
-                      {/if}
-                      {#if line.time}<span class="time">{line.time}</span>{/if}
-                    </span>
+                  </span>
+                {:else}
+                  <span class="svc" aria-hidden="true">{#if line}<ServiceIcon kind={serviceOf(r.meta, "Claude Code")} size={12} />{/if}</span>
+                  <span class="t">{kid ? kidName(r) : r.title}</span>
+                  {#if line}
+                    {#if line.model}<span class="model">{line.model}</span>{/if}
+                    {#if r.status === "unread"}<span class="dot" aria-hidden="true"></span>{/if}
+                    {#if line.time}<span class="time" class:live={!!r.live && r.status === "running"}>{line.time}</span>{/if}
+                    <span class="sub" id="sub-{r.id}">{line.state}</span>
                   {/if}
-                </span>
+                {/if}
               </button>
-              {#if r.status === "unread"}<span class="dot" aria-hidden="true"></span>{/if}
               <button class="more" type="button" aria-label={t("{name} 메뉴", { name: r.title })} onclick={(e) => { e.stopPropagation(); menu = menu === r.id ? null : r.id; }}>⋯</button>
               {#if menu === r.id}
                 <div class="menu" role="menu">
@@ -236,7 +267,15 @@
           </div>
 {/snippet}
 
-<aside class="side">
+<aside class="side" style:width="{sideW}px">
+{#if wide}
+  <!-- 끌어서 목록 폭 조절(두 번 누르거나 Home 키면 처음 폭). 키보드로 움직이는 창 나누기(separator)는 WAI-ARIA 에서 초점을 받는 요소라 경고를 끈다 -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+  <div class="grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label={t("목록 폭")} title={t("끌어서 목록 폭을 바꿔요. 두 번 누르면 처음 폭으로 돌아가요")}
+    aria-valuenow={sideW} aria-valuemin={SIDE.min} aria-valuemax={SIDE.max} class:on={dragW !== null}
+    onpointerdown={gripDown} onpointermove={gripMove} onpointerup={gripUp} onpointercancel={gripUp} onkeydown={gripKey}
+    ondblclick={() => void ui.setPref("sidebar_width", SIDE.base)}></div>
+{/if}
 {#if ui.active === SETTINGS}
   <button class="back" type="button" onclick={() => ui.leaveSettings()}>
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -339,9 +378,11 @@
 
 <style>
   .side {
-    width: 236px; flex: none; display: flex; flex-direction: column; min-height: 0;
+    position: relative; width: 236px; flex: none; container: side / inline-size; display: flex; flex-direction: column; min-height: 0;
     padding: 16px 12px 12px; background: var(--sidebar); border-right: 1px solid var(--border);
   }
+  .grip { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; z-index: 5; cursor: col-resize; touch-action: none; }
+  .grip:hover, .grip.on, .grip:focus-visible { background: var(--border-strong); }
   .brand { display: flex; align-items: center; gap: 8px; padding: 0 6px 12px; font-weight: 700; font-size: var(--fs-window); }
   .logo { width: 24px; height: 24px; }
   .btn {
@@ -393,9 +434,6 @@
   .when { flex: none; color: var(--text-3); font-weight: 400; font-size: var(--fs-tiny); font-variant-numeric: tabular-nums; }
   /* 하위 폴더 대화는 12px 만 더 들여쓴다: 바깥 .tree 의 padding 7 + 선 1 을 물려받으므로 margin 은 4 */
   .tree.inner { margin: 0 0 4px 4px; }
-  /* 들여쓴 줄에서는 몇 단계인지(상태)가 잘리지 않게 모델 칸이 먼저 아이콘만 남기고 준다 */
-  .tree.inner .state { flex: none; }
-  .tree.inner .model { min-width: 12px; }
   .row { position: relative; display: flex; align-items: center; border-radius: var(--r-md); color: var(--text-2); }
   .row:hover { background: var(--surface-hover); }
   .row.sel { background: var(--surface-selected); color: var(--text-1); }
@@ -405,39 +443,38 @@
   .kids { margin-left: 16px; padding-left: 6px; border-left: 1px solid var(--border-strong); }
   .row.kid { font-size: var(--fs-small); }
   .row.kid .open { padding-top: 4px; padding-bottom: 4px; }
-  .row.kid .more { top: 2px; }
-  .row.kid .sub { display: none; } /* 딸린 대화는 한 줄로(시안). 상태는 앞 아이콘이 전한다 */
   .tree .open { padding-left: 6px; } /* 들여쓴 만큼 글자 칸을 되찾는다 */
-  /* 초록 점은 ⋯ 단추 자리에 겹친다: 글자 칸을 쓰지 않고, 마우스를 올려도 제목이 밀리지 않는다 */
-  .dot { position: absolute; right: 10px; top: 13px; width: 7px; height: 7px; border-radius: 50%; background: var(--success); pointer-events: none; }
-  .row.kid .dot { top: 10px; }
-  .row:hover .dot, .row.sel .dot, .row:focus-within .dot { opacity: 0; }
+  /* 새 답 초록 점은 줄 끝 시간 앞에 붙는다(한 줄, 이슈 372). 마우스를 올리면 ⋯ 버튼과 함께 숨는다 */
+  .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
   .kind { display: inline-grid; place-items: center; flex: none; color: var(--text-2); }
   .open {
-    flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 8px; padding: 7px 4px 7px 10px;
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 7px 6px 7px 10px;
     border: 0; background: none; color: inherit; cursor: pointer; text-align: left;
   }
-  /* 앞 아이콘은 제목 줄과 가운데를 맞춘다: 위로 붙이면 14px 아이콘이 글자 줄(약 17px)보다 낮아 위로 떠 보인다.
-     아이콘 칸 높이를 제목 한 줄 높이로 둔다(1lh 를 모르는 웹뷰는 앞 값을 쓴다) */
-  .open > :global(.ico) { height: 17px; height: 1lh; }
+  /* 검색 결과 줄은 찾은 문장이 아래에 붙어 두 줄: 앞 아이콘은 제목 줄과 가운데를 맞춘다(1lh 를 모르는 웹뷰는 앞 값) */
+  .open.hitrow { align-items: flex-start; }
+  .open.hitrow > :global(.ico) { height: 17px; height: 1lh; }
   .lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .t { min-width: 0; margin-right: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lines .t { margin-right: 22px; }
+  .svc { flex: none; display: inline-grid; place-items: center; width: 12px; }
+  /* 폭이 모자라면 제목만 준다. 모델 이름은 반쯤 잘리면 읽히지 않아 줄이지 않고, 목록이 좁으면 통째로 숨긴다 */
+  .t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hit { font-size: var(--fs-tiny); color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: keep-all; overflow-wrap: anywhere; }
   .hit b { color: var(--text-1); font-weight: 600; }
   .more-hits { color: var(--text-3); margin-left: 4px; }
-  .sub { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--fs-tiny); color: var(--text-3); }
-  .sub.live .state { color: var(--primary); }
-  /* 폭이 모자라면 상태(몇 단계인지)는 끝까지 보이고, 모델 이름은 다 들어갈 때만 보인다.
-     안 들어가면 이름이 둘째 줄로 넘어가 가려져 아이콘만 남는다(반쯤 잘린 이름을 보이지 않게). 이름은 title 로 */
-  .state { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .model { flex: 1 1 0; min-width: 12px; display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: 2em 4px; height: 1.5em; overflow: hidden; }
-  /* 이름이 다음 줄로 넘어가 가려지면 아이콘만 남아 위로 붙는다: 아이콘 위아래를 줄 높이만큼 채워 가운데에 둔다 */
-  .model > :global(.ic) { margin-block: calc((1.5em - 12px) / 2); }
-  .mname { white-space: nowrap; line-height: 1.5em; }
-  .time { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
-  /* ⋯ 단추는 제목 줄 오른쪽에 띄운다: 둘째 줄(상태·시간)이 줄 끝까지 써서 들여쓴 목록에서도 몇 단계인지가 잘리지 않는다 */
-  .more { position: absolute; right: 2px; top: 4px; width: 24px; height: 22px; border: 0; background: none; color: var(--text-3); cursor: pointer; opacity: 0; border-radius: var(--r-sm); }
-  .row:hover .more, .row.sel .more, .more:focus-visible { opacity: 1; }
+  /* 상태 글은 눈에는 숨기고 화면 읽기 프로그램이 제목 다음에 읽는다(aria-describedby) */
+  .sub { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* 목록이 좁으면(작은 창 236px) 제목과 모델이 함께 잘려 읽히지 않는다: 모델은 숨기고 툴팁으로만 */
+  @container side (max-width: 259px) { .model { display: none; } }
+  .model { flex: none; white-space: nowrap; font-size: var(--fs-tiny); color: var(--text-3); }
+  .time { flex: none; font-size: var(--fs-tiny); color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .time.live { color: var(--primary); }
+  /* ⋯ 버튼은 줄 끝 시간 자리에 겹친다. 마우스를 올리거나 버튼에 키보드 초점이 오면 시간·점을 숨기고 버튼을 보인다.
+     고른 줄도 시간(작업 중이면 '2/4')은 그대로 보인다 */
+  .more { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 24px; height: 22px; border: 0; background: none; color: var(--text-3); cursor: pointer; opacity: 0; border-radius: var(--r-sm); }
+  .row:hover .more, .more:focus-visible, .row.menuon .more { opacity: 1; }
+  :is(.row:hover, .row.menuon, .row:has(.more:focus-visible)) .open:not(.hitrow) :is(.time, .dot) { visibility: hidden; }
+  .open.hitrow ~ .more { top: 4px; transform: none; }
   .menu {
     position: absolute; right: 0; top: 100%; z-index: 10; display: flex; flex-direction: column; min-width: 140px;
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 4px;

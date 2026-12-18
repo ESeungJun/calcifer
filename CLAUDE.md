@@ -7,5 +7,6 @@
 ## Claude 작업 방식
 
 - 화면·동작 확인은 `.claude/skills/calcifer-verify` 순서를 따른다. 사용자 화면·마우스는 쓰지 않는다.
+- 폴더별로 대화·작업을 보여 주는 목록(왼쪽 목록 등)을 만들거나 고칠 때는 `.claude/skills/calcifer-folder-list` 의 묶기·배치 규칙을 따른다(이슈 363).
 - 한 단계 개발이 끝나 보고할 때(머지·보고 직전) 개발 버전을 띄워 둔다. 저장소 루트에서 `pnpm tauri dev` 를 백그라운드로 돌리고(로그 `.work/dev/tauri-dev.log`), 창이 뜬 것을 확인한 뒤 보고에 "띄워 둠"을 적는다. 이미 자기가 띄운 개발 버전이 있으면 닫고 새로 띄운다. 사용자가 켜 둔 설치본은 건드리지 않는다(2026-12-14 사용자).
 - 이름은 Calcifer(2026-12-15 Moru 에서 바꿈)다. 로컬 폴더(`~/Desktop/Claude Project/calcifer`)와 GitHub 저장소(`ESeungJun/calcifer`), 검토 결과물 폴더(`~/Documents/검토요청/calcifer/`)도 같은 이름이다(2026-12-18 폴더 이름 바꿈).

@@ -2799,6 +2799,28 @@ test("폴더 묶음(이슈 363): 접어 둔 하위 폴더 안의 대화를 열�
   expect(screen.getByRole("button", { name: /폴더 1개/ }).getAttribute("aria-expanded")).toBe("true");
 });
 
+test("옮기거나 이름을 바꾼 폴더의 ＋를 누르면 대화를 열지 않고 엔진 안내를 보인다(이슈 367)", async () => {
+  const say = "폴더를 찾지 못했어요. 옮겼거나 이름을 바꿨다면 '새 대화'에서 폴더를 다시 골라 주세요.";
+  const rows = [{ id: "a", folder: "/Users/me/Desktop/가게", folder_name: "가게", title: "행사 계획", status: "idle" }];
+  let created = 0;
+  const others: string[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "list") return rows;
+    if (cmd === "create") {
+      created++;
+      throw say;
+    }
+    if (cmd === "conversation" && (args as { id: string }).id !== "a") others.push((args as { id: string }).id);
+    return undefined;
+  });
+  render(App);
+  await screen.findByRole("button", { name: "행사 계획" });
+  await fireEvent.click(screen.getByRole("button", { name: "가게 폴더에서 새 대화" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(say);
+  expect(created).toBe(1);
+  expect(others).toEqual([]); // 새 대화를 열지 않았다(있던 대화 'a' 만 열림)
+});
+
 test("대화를 올려 보면 '최신 메시지로' 버튼이 뜨고, 누르면 맨 아래로 간다(이슈 303)", async () => {
   const row = { id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" };
   mockIPC((cmd) => (cmd === "list" ? [row] : cmd === "conversation" ? chat("a", "메뉴판", []) : undefined));

@@ -54,7 +54,7 @@
     } catch (e) {
       if (errText(e) === "runnable") {
         // 실행되는 파일은 열기 전에 묻는다(1.x RUNNABLE)
-        if (await ui.ask(t("'{name}' 는 실행되는 파일이에요. 열면 이 컴퓨터에서 실행돼요. 열까요?", { name: n.name }), t("열기"), t("그만두기"))) {
+        if (await ui.ask(t("'{name}' 는 실행되는 파일이에요. 열면 이 컴퓨터에서 실행돼요. 열까요?", { name: n.name }), t("열기"), t("취소"))) {
           api.openFile(id, n.rel, true).catch((err) => ui.say(errText(err), true));
         }
       } else ui.say(errText(e), true);

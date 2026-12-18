@@ -56,8 +56,8 @@ pub fn status_text(running: usize, waiting: usize) -> String {
     match (running, waiting) {
         (0, _) => calcifer_core::tr!("일하는 대화가 없어요").into(),
         (n, w) if w >= n => calcifer_core::tr!("{n}개 대화가 확인을 기다려요", n),
-        (n, 0) => calcifer_core::tr!("{n}개 대화가 일하는 중이에요", n),
-        (n, w) => calcifer_core::tr!("{n}개 대화가 일하는 중이에요(확인 기다림 {w}개)", n, w),
+        (n, 0) => calcifer_core::tr!("{n}개 대화가 작업 중이에요", n),
+        (n, w) => calcifer_core::tr!("{n}개 대화가 작업 중이에요(확인 기다림 {w}개)", n, w),
     }
 }
 
@@ -74,7 +74,7 @@ pub fn nothing_to_do(last: Option<Seen>, now: Seen, awake_held: bool, awake_on: 
 /// 끝내기 전에 물을 말.
 pub fn quit_question(running: usize) -> String {
     calcifer_core::tr!(
-        "{n}개 대화가 아직 일하는 중이에요. 끝내면 하던 일이 멈춰요.",
+        "{n}개 대화가 아직 작업 중이에요. 끝내면 하던 일이 멈춰요.",
         n = running
     )
 }
@@ -519,11 +519,11 @@ mod tests {
         assert!(!quit_when_idle(CloseMode::Auto, true, 1));
         assert!(!quit_when_idle(CloseMode::Auto, false, 0));
         assert!(!quit_when_idle(CloseMode::Tray, true, 0));
-        assert_eq!(status_text(2, 0), "2개 대화가 일하는 중이에요");
+        assert_eq!(status_text(2, 0), "2개 대화가 작업 중이에요");
         assert_eq!(status_text(1, 1), "1개 대화가 확인을 기다려요");
         assert_eq!(
             status_text(3, 1),
-            "3개 대화가 일하는 중이에요(확인 기다림 1개)"
+            "3개 대화가 작업 중이에요(확인 기다림 1개)"
         );
     }
 

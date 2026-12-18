@@ -526,7 +526,7 @@ fn activity(name: &str, p: &serde_json::Value, folder: &Path) -> Activity {
             Activity::new("찾기", crate::engine::short(&d, folder))
         }
         "write_file" => Activity::new("쓰기", crate::engine::short(&path(), folder)),
-        "replace" | "edit" => Activity::new("고치기", crate::engine::short(&path(), folder)),
+        "replace" | "edit" => Activity::new("수정", crate::engine::short(&path(), folder)),
         "run_shell_command" => {
             Activity::new("명령", s("command").chars().take(120).collect::<String>())
                 .with_raw(s("command"))

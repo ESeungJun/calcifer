@@ -47,16 +47,16 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Files kept out of the history could be overwritten or deleted, so nothing was done: {names}{more}. Move those files somewhere else, then try again.",
     ),
     (
-        "지난 기록 하나를 꺼내 보는 중이라 하지 않았어요. 갈래로 돌아간 뒤 해 주세요.",
+        "지난 기록 하나를 꺼내 보는 중이라 하지 않았어요. 브랜치로 돌아간 뒤 해 주세요.",
         "You are looking at an older checkpoint, so nothing was done. Go back to a branch, then try again.",
     ),
     ("파일 {n}개 바꿈", "{n} file changed\u{1f}{n} files changed"),
     (
-        "갈래 이름은 글자·숫자·'-'·'_' 로 40자까지 써 주세요.",
+        "브랜치 이름은 글자·숫자·'-'·'_' 로 40자까지 써 주세요.",
         "A branch name can use letters, numbers, '-' and '_', up to 40 characters.",
     ),
     (
-        "그 갈래를 찾지 못했어요. 다시 불러온 뒤 골라 주세요.",
+        "그 브랜치를 찾지 못했어요. 다시 불러온 뒤 골라 주세요.",
         "Could not find that branch. Reload the list and pick again.",
     ),
     (
@@ -136,22 +136,22 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Save a checkpoint first, then start a try.",
     ),
     (
-        "'{n}' 갈래가 이미 있어요. 다른 이름을 써 주세요.",
+        "'{n}' 브랜치가 이미 있어요. 다른 이름을 써 주세요.",
         "A branch named '{n}' already exists. Use a different name.",
     ),
     ("시도를 시작하지 못했어요.", "Could not start the try."),
     (
-        "'{n}' 시도를 시작했어요. '{from}' 갈래는 그대로예요.",
+        "'{n}' 시도를 시작했어요. '{from}' 브랜치는 그대로예요.",
         "Started the '{n}' try. The '{from}' branch is unchanged.",
     ),
-    ("이미 그 갈래예요.", "You are already on that branch."),
-    ("갈래를 바꾸지 못했어요.", "Could not switch branches."),
+    ("이미 그 브랜치예요.", "You are already on that branch."),
+    ("브랜치를 바꾸지 못했어요.", "Could not switch branches."),
     (
-        "'{n}' 갈래로 옮겼어요. 폴더 파일이 그 갈래 상태로 바뀌었어요.",
+        "'{n}' 브랜치로 옮겼어요. 폴더 파일이 그 브랜치 상태로 바뀌었어요.",
         "Moved to the '{n}' branch. The files in the folder now match that branch.",
     ),
     (
-        "지금 갈래는 자기 자신에 합칠 수 없어요.",
+        "지금 브랜치는 자기 자신에 합칠 수 없어요.",
         "A branch cannot be merged into itself.",
     ),
     (
@@ -164,25 +164,25 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "The merge stopped without finishing. Reload the history panel to check.",
     ),
     (
-        "두 갈래가 같은 곳을 서로 다르게 바꿔서 합치지 못했어요. 아무것도 바꾸지 않았어요. AI 에게 \"'{n}' 갈래를 '{into}' 에 합쳐 줘\"라고 하면 하나씩 맞춰 줘요.",
+        "두 브랜치가 같은 곳을 서로 다르게 바꿔서 합치지 못했어요. 아무것도 바꾸지 않았어요. AI 에게 \"'{n}' 브랜치를 '{into}' 에 합쳐 줘\"라고 하면 하나씩 맞춰 줘요.",
         "The two branches changed the same place in different ways, so they were not merged. Nothing was changed. Ask the AI to \"merge '{n}' into '{into}'\" and it will match them up one by one.",
     ),
     (
-        "'{name}' 시도의 기록 {n}개를 '{into}' 갈래에 합쳤어요.",
+        "'{name}' 시도의 기록 {n}개를 '{into}' 브랜치에 합쳤어요.",
         "Merged {n} checkpoint from the '{name}' try into the '{into}' branch.\u{1f}Merged {n} checkpoints from the '{name}' try into the '{into}' branch.",
     ),
     (
-        "지금 쓰는 갈래는 지울 수 없어요. 다른 갈래로 옮긴 뒤 지워 주세요.",
+        "지금 쓰는 브랜치는 지울 수 없어요. 다른 브랜치로 옮긴 뒤 지워 주세요.",
         "You cannot delete the branch you are on. Move to another branch, then delete it.",
     ),
-    ("갈래를 지우지 못했어요.", "Could not delete the branch."),
-    ("'{n}' 갈래를 지웠어요.", "Deleted the '{n}' branch."),
+    ("브랜치를 지우지 못했어요.", "Could not delete the branch."),
+    ("'{n}' 브랜치를 지웠어요.", "Deleted the '{n}' branch."),
     (
         "GitHub 저장소와 아직 이어져 있지 않아요. GitHub 에 빈 저장소를 만든 뒤 AI 에게 \"이 폴더를 그 저장소에 올려 줘\"라고 해 주세요.",
         "This folder is not connected to a GitHub repository yet. Create an empty repository on GitHub, then ask the AI to \"upload this folder to that repository\".",
     ),
     (
-        "아직 GitHub 에 올리지 않은 갈래예요. 먼저 '올리기'를 해 주세요.",
+        "아직 GitHub 에 올리지 않은 브랜치예요. 먼저 '올리기'를 해 주세요.",
         "This branch has not been uploaded to GitHub yet. Upload it first.",
     ),
     (
@@ -239,7 +239,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Uploaded {n} checkpoint to GitHub ({repo}).\u{1f}Uploaded {n} checkpoints to GitHub ({repo}).",
     ),
     (
-        "'{branch}' 갈래를 GitHub({repo}) 에 처음 올렸어요.",
+        "'{branch}' 브랜치를 GitHub({repo}) 에 처음 올렸어요.",
         "Uploaded the '{branch}' branch to GitHub ({repo}) for the first time.",
     ),
     (
@@ -259,11 +259,11 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Sign in to GitHub. Follow the instructions in the review requests panel.",
     ),
     (
-        "이 갈래의 검토 요청이 이미 있어요. 목록을 다시 불러와 주세요.",
+        "이 브랜치의 검토 요청이 이미 있어요. 목록을 다시 불러와 주세요.",
         "A review request for this branch already exists. Reload the list.",
     ),
     (
-        "기본 갈래와 다른 기록이 없어서 검토 요청을 만들지 않았어요.",
+        "기본 브랜치와 다른 기록이 없어서 검토 요청을 만들지 않았어요.",
         "There are no checkpoints different from the main branch, so no review request was created.",
     ),
     (
@@ -275,7 +275,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "It cannot be merged yet because of the repository rules (required checks or reviews). Check what is left on the GitHub page.",
     ),
     (
-        "기본 갈래와 부딪히는 곳이 있어서 합치지 못했어요. AI 에게 기본 갈래를 받아서 맞춰 달라고 해 주세요.",
+        "기본 브랜치와 부딪히는 곳이 있어서 합치지 못했어요. AI 에게 기본 브랜치를 받아서 맞춰 달라고 해 주세요.",
         "Some changes conflict with the main branch, so it was not merged. Ask the AI to download the main branch and match them up.",
     ),
     (
@@ -295,31 +295,31 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "The review request information is out of date. Reload the list.",
     ),
     (
-        "#{number} 을 합쳤어요. 이 컴퓨터에도 받으려면 기본 갈래로 옮긴 뒤 '받기'를 눌러 주세요.",
+        "#{number} 을 합쳤어요. 이 컴퓨터에도 받으려면 기본 브랜치로 옮긴 뒤 '받기'를 눌러 주세요.",
         "Merged #{number}. To download it to this computer too, move to the main branch and press Download.",
     ),
     (
-        "클라우드 갈래 이름이 아니에요. '가져오기'를 다시 눌러 목록에서 골라 주세요.",
+        "클라우드 브랜치 이름이 아니에요. '가져오기'를 다시 눌러 목록에서 골라 주세요.",
         "That is not a cloud branch name. Press Bring in again and pick from the list.",
     ),
     (
-        "그 갈래를 GitHub 에서 찾지 못했어요. '가져오기'를 다시 눌러 주세요.",
+        "그 브랜치를 GitHub 에서 찾지 못했어요. '가져오기'를 다시 눌러 주세요.",
         "Could not find that branch on GitHub. Press Bring in again.",
     ),
     (
-        "이 컴퓨터의 '{name}' 갈래에 클라우드에 없는 기록이 있어서 하지 않았어요. AI 에게 \"'{name}' 갈래를 클라우드 갈래와 맞춰 줘\"라고 하면 하나씩 맞춰 줘요.",
+        "이 컴퓨터의 '{name}' 브랜치에 클라우드에 없는 기록이 있어서 하지 않았어요. AI 에게 \"'{name}' 브랜치를 클라우드 브랜치와 맞춰 줘\"라고 하면 하나씩 맞춰 줘요.",
         "This computer's '{name}' branch has checkpoints the cloud does not have, so nothing was done. Ask the AI to \"match the '{name}' branch with the cloud branch\" and it will match them up one by one.",
     ),
     (
-        "클라우드 갈래로 옮기지 못했어요. 저장 기록 칸을 다시 불러와 확인해 주세요.",
+        "클라우드 브랜치로 옮기지 못했어요. 저장 기록 칸을 다시 불러와 확인해 주세요.",
         "Could not move to the cloud branch. Reload the history panel to check.",
     ),
     (
-        "클라우드 갈래 '{name}' 로 옮겼어요. 폴더 파일이 클라우드가 한 일 상태로 바뀌었어요. 원래 '{f}' 갈래는 그대로예요.",
+        "클라우드 브랜치 '{name}' 로 옮겼어요. 폴더 파일이 클라우드가 한 일 상태로 바뀌었어요. 원래 '{f}' 브랜치는 그대로예요.",
         "Moved to the cloud branch '{name}'. The files in the folder now match what the cloud did. Your original '{f}' branch is unchanged.",
     ),
     (
-        "클라우드 갈래 '{name}' 로 옮겼어요. 폴더 파일이 클라우드가 한 일 상태로 바뀌었어요.",
+        "클라우드 브랜치 '{name}' 로 옮겼어요. 폴더 파일이 클라우드가 한 일 상태로 바뀌었어요.",
         "Moved to the cloud branch '{name}'. The files in the folder now match what the cloud did.",
     ),
     (
@@ -333,8 +333,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("바뀐 파일이 없어요.", "No files changed."),
     ("{n}개를 만들고", "{n} created"),
     ("{n}개를 만들었어요.", "{n} created."),
-    ("{n}개를 고치고", "{n} changed"),
-    ("{n}개를 고쳤어요.", "{n} changed."),
+    ("{n}개를 수정하고", "{n} changed"),
+    ("{n}개를 수정했어요.", "{n} changed."),
     ("{n}개를 지우고", "{n} deleted"),
     ("{n}개를 지웠어요.", "{n} deleted."),
     ("새 파일  {p}", "New file  {p}"),

@@ -119,7 +119,7 @@ fn why_text(why: Option<&Why>) -> String {
         }
         Some(Why::Exists) => calcifer_core::tr!("이미 기억하고 있어요.").into(),
         Some(Why::Full) => calcifer_core::tr!(
-            "더 기억할 자리가 없어요. 쓰지 않는 기억을 지운 뒤 다시 더해 주세요."
+            "더 기억할 자리가 없어요. 쓰지 않는 기억을 지운 뒤 다시 추가해 주세요."
         )
         .into(),
         _ => calcifer_core::tr!("기억을 저장하지 못했어요. 잠시 뒤 다시 해 주세요.").into(),
@@ -240,7 +240,7 @@ pub async fn account_remove(
         .ok_or(calcifer_core::tr!("그 계정을 찾지 못했어요."))?;
     if crate::setup::busy(&setups, a.service, &a.id) {
         return Err(calcifer_core::tr!(
-            "이 계정으로 로그인하는 중이에요. 로그인을 끝내거나 취소한 뒤 지워 주세요."
+            "이 계정으로 로그인 중이에요. 로그인을 끝내거나 취소한 뒤 지워 주세요."
         )
         .into());
     }
@@ -465,7 +465,7 @@ pub(crate) fn link_helper_guide(core: &Core, name: &str, facts: &str) -> String 
         .find(|l| l.name == name)
     {
         None => calcifer_core::tr!(
-            "지금 상태: 이 연결은 지워졌어요. 설정 › 도구 연결에서 다시 더해야 해요."
+            "지금 상태: 이 연결은 지워졌어요. 설정 › 도구 연결에서 다시 추가해야 해요."
         )
         .to_string(),
         Some(l) if !l.missing.is_empty() => {

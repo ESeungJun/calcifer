@@ -115,16 +115,16 @@
   function allowNote(v: View): string {
     const d = v.deletes?.length && allowDelete ? v.deletes.length : 0;
     const r = v.runs?.length && allowRun ? v.runs.length : 0;
-    if (d && r) return t("파일 {files} 지우기와 명령 {cmds} 실행까지 허락해요.", { files: t("{n}개", { n: d }), cmds: t("{n}개", { n: r }) });
-    if (d) return t("파일 {n}개 지우기까지 허락해요.", { n: d });
-    if (r) return t("명령 {n}개 실행까지 허락해요.", { n: r });
+    if (d && r) return t("파일 {files} 지우기와 명령 {cmds} 실행까지 허용해요.", { files: t("{n}개", { n: d }), cmds: t("{n}개", { n: r }) });
+    if (d) return t("파일 {n}개 지우기까지 허용해요.", { n: d });
+    if (r) return t("명령 {n}개 실행까지 허용해요.", { n: r });
     return t("계획대로 파일을 바꿔요.");
   }
   /** 검토 결과 카드에서 펼친 보고서(이슈 149) */
   let openReview = $state<number | null>(null);
   /** 검토가 꼽은 고칠 것을 그대로 고쳐 달라는 요청 글 */
   function fixRequest(fixes: string[]): string {
-    return t("검토에서 나온 고칠 것을 고쳐 줘.\n{list}", { list: fixes.map((f) => `- ${f}`).join("\n") });
+    return t("검토에서 나온 것을 수정해 줘.\n{list}", { list: fixes.map((f) => `- ${f}`).join("\n") });
   }
   // 계획이 바뀌면(다시 보내기로 같은 자리에 새 계획) 체크를 다시 끈다
   const planKey = $derived.by(() => {
@@ -318,7 +318,7 @@
               <!-- 허락 상자(이슈 260): 무엇을 정하는지 한 줄, 번호 선택지, 숫자·↑↓·Enter·Esc -->
               <DecideBox title={t("이대로 바꿀까요?")} cancel={1} disabled={answering !== null}
                 options={[
-                  { label: answering === true ? t("시작하는 중") : startLabel(v), primary: true, desc: allowNote(v) },
+                  { label: answering === true ? t("시작 중") : startLabel(v), primary: true, desc: allowNote(v) },
                   { label: t("그대로 두기"), desc: t("아무 파일도 바꾸지 않아요.") },
                   { label: t("다르게 해 달라고 하기"), desc: t("그대로 둔 뒤 입력창에서 바라는 점을 적어 주세요.") },
                 ]}
@@ -328,23 +328,23 @@
         {:else if v.kind === "review"}
           <!-- 검토 결과(이슈 149): 고칠 것을 목록으로, 마지막 차례면 한 번에 고쳐 달라고 보낼 수 있다 -->
           <div class="card review">
-            <div class="role" class:has-fix={v.fixes?.length}>{v.fixes?.length ? t("검토 결과: 고칠 것 {n}건", { n: v.fixes.length + (v.fixes_left ?? 0) }) : t("검토 결과")}</div>
+            <div class="role" class:has-fix={v.fixes?.length}>{v.fixes?.length ? t("검토 결과: 수정할 것 {n}건", { n: v.fixes.length + (v.fixes_left ?? 0) }) : t("검토 결과")}</div>
             {#if v.fixes?.length}
               <ul class="fixes">{#each v.fixes as f}<li>{f}</li>{/each}</ul>
               {#if v.fixes_left}<div class="hint">{t("그 밖에 {n}건은 보고서에 있어요.", { n: v.fixes_left })}</div>{/if}
               {#if last}
                 <div class="acts">
                   <button class="btn" type="button" disabled={!onpick} title={onpick ? undefined : t("지금 일이 끝나면 누를 수 있어요")}
-                    onclick={() => onpick?.(fixRequest(v.fixes ?? []))}>{t("모두 고쳐 달라고 하기")}</button>
+                    onclick={() => onpick?.(fixRequest(v.fixes ?? []))}>{t("모두 수정해 달라고 하기")}</button>
                 </div>
                 <div class="hint">
                   {ui.prefs.confirm === "trust"
-                    ? t("목록을 새 요청으로 보내요(바로 고쳐요). 고치고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.")
-                    : t("목록을 새 요청으로 보내요(계획을 먼저 보여 드려요). 고치고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.")}
+                    ? t("목록을 새 요청으로 보내요(바로 수정해요). 수정하고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.")
+                    : t("목록을 새 요청으로 보내요(계획을 먼저 보여 드려요). 수정하고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.")}
                 </div>
               {/if}
             {:else}
-              <div>{t("목록으로 정리된 고칠 것은 없어요. 자세한 내용은 '보고서 보기'에서 확인해 주세요.")}</div>
+              <div>{t("목록으로 정리된 수정할 것은 없어요. 자세한 내용은 '보고서 보기'에서 확인해 주세요.")}</div>
             {/if}
             {#if v.html}
               <button class="link" type="button" aria-expanded={openReview === i} onclick={() => (openReview = openReview === i ? null : i)}>{openReview === i ? t("보고서 접기") : t("보고서 보기")}</button>
@@ -453,7 +453,7 @@
               {@const a = live.activities[live.activities.length - 1]}
               <!-- i18n-ok: 엔진이 보내는 작업 종류와 비교 -->
               {#if a.kind === "생각"}
-                <span class="steps">{t("생각하는 중")} <span class="first">{firstLine(a.detail)}</span></span>
+                <span class="steps">{t("생각 중")} <span class="first">{firstLine(a.detail)}</span></span>
               {:else}
                 <span class="steps">{a.kind} <code>{a.detail}</code></span>
               {/if}

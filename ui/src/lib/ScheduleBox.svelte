@@ -54,7 +54,7 @@
     try {
       const on = editing ? (jobs?.find((j) => j.id === editing)?.on ?? true) : true;
       jobs = await api.scheduleSave({ id: editing, chat: id, text, repeat, hour: h, minute: m, weekday, on });
-      ui.say(editing ? t("예약을 고쳤어요.") : t("예약을 두었어요."));
+      ui.say(editing ? t("예약을 수정했어요.") : t("예약을 두었어요."));
       reset();
     } catch (err) {
       ui.say(errText(err), true);
@@ -98,7 +98,7 @@
               {#if j.on && j.next}<small>{nextText(j.next)}</small>{/if}
             </div>
             <Switch label={t("{when} 예약 켜기", { when: j.when })} checked={j.on} onchange={(v) => toggle(j, v)} />
-            <button class="btn" type="button" onclick={() => edit(j)}>{t("고치기")}</button>
+            <button class="btn" type="button" onclick={() => edit(j)}>{t("수정")}</button>
             <button class="btn" type="button" onclick={() => remove(j)}>{t("지우기")}</button>
           </div>
         {/each}
@@ -121,7 +121,7 @@
       <div class="acts">
         {#if editing}<button class="btn" type="button" onclick={reset}>{t("새로 두기")}</button>{/if}
         <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
-        <button class="btn primary" type="submit" disabled={busy || !text.trim() || !time}>{editing ? t("고친 대로 두기") : t("예약 두기")}</button>
+        <button class="btn primary" type="submit" disabled={busy || !text.trim() || !time}>{editing ? t("수정한 대로 두기") : t("예약 두기")}</button>
       </div>
     </form>
   </div>

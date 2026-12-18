@@ -34,6 +34,6 @@ export function rowLine(r: Row, now: number, resume?: number): RowLine | null {
     :     r.status === "queued" ? t("차례를 기다려요")
     : r.status === "failed" ? t("실패했어요")
     : r.status === "unread" ? t("새 답이 있어요")
-    : t("끝났어요");
+    : t("완료");
   return { state, model, time: r.updated ? ago(r.updated, now) : "" };
 }

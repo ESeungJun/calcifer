@@ -40,6 +40,12 @@ test("접힌 줄 요약", () => {
   expect(s).toBe("구현 → 보안 검토 끝, 읽은 파일 2개 (20초)");
 });
 
+test("접힌 줄 요약은 옛 기록의 '고치기'도 쓴 파일로 센다(이슈 357)", () => {
+  const l = log("구현").log!;
+  l.items = [{ kind: "고치기", detail: "a.txt" }, { kind: "수정", detail: "b.txt" }, { kind: "쓰기", detail: "c.txt" }];
+  expect(summary([{ log: l, report: null }])).toContain("쓴 파일 3개");
+});
+
 import { serviceOf } from "./ServiceIcon.svelte";
 
 test("AI 아바타는 그 차례에 쓴 서비스 아이콘을 고른다", () => {
@@ -60,7 +66,7 @@ test("작업 내역이 없는 1.x 기록의 보안 검토는 예전처럼 접어
   expect(turns[0].ai.shown.map((s) => s.title)).toEqual(["결과 보고"]);
 });
 
-test("이 대화에서 쓴 양은 단계 기록을 더하고, 대화 상태 칸 값으로 모인다(이슈 158·300)", () => {
+test("이 대화에서 쓴 양은 단계 기록을 합치고, 대화 상태 칸 값으로 모인다(이슈 158·300)", () => {
   expect(chatUsage([v("mine", "요청"), v("answer", "답")])).toBeNull();
   const a = v("log", "작업 내역", { log: { stage: "답", seconds: 1, tokens: 1200, cost: 0.004, items: [], denied: [], failed: false } });
   const b = v("log", "작업 내역", { log: { stage: "구현", seconds: 1, tokens: 3400, cost: 0.31, items: [], denied: [], failed: true } });

@@ -11,7 +11,7 @@ export default {
   "진행 상황·할 일": "Progress & to-dos",
   "저장 기록(커밋)": "History (commits)",
   "검토 요청(PR)": "Review requests (PRs)",
-  "실행 단추·명령 창": "Run buttons & command box",
+  "실행 버튼·명령 창": "Run buttons & command box",
   "폰 화면": "Phone screen",
   "진행 상황": "Progress",
   "저장 기록": "History",
@@ -104,7 +104,7 @@ export default {
 
   // 저장 기록 칸(GitHistory)
   "저장 기록을 불러오지 못했어요": "Couldn't load history",
-  "위쪽 ↻ 단추로 다시 불러와 주세요.": "Reload with the ↻ button at the top.",
+  "위쪽 ↻ 버튼으로 다시 불러와 주세요.": "Reload with the ↻ button at the top.",
   "기록을 읽는 프로그램(git)이 없어요": "The history program (git) isn't installed",
   "터미널 앱을 열어 아래 명령을 붙여 넣으면 설치 창이 떠요.":
     "Open the Terminal app and paste the command below to bring up the installer.",
@@ -119,12 +119,12 @@ export default {
   "이 폴더는 변경 기록을 남기지 않고 있어요": "This folder isn't keeping a history of changes",
   "기록을 시작하면 언제 무엇을 바꿨는지 남고, 마음에 안 들 때 그때 상태로 돌아갈 수 있어요.":
     "Start history to keep track of what changed and when, so you can go back if you don't like a change.",
-  "시작하는 중": "Starting",
+  "시작 중": "Starting",
   "기록 시작": "Start history",
-  "작업 갈래": "Working branch",
+  "브랜치": "Branch",
   "지난 기록 하나를 꺼내 보는 중": "Looking at an earlier checkpoint",
   "아직 남긴 기록이 없어요.": "No checkpoints yet.",
-  "아직 GitHub 에 올리지 않은 갈래예요.": "This branch isn't on GitHub yet.",
+  "아직 GitHub 에 올리지 않은 브랜치예요.": "This branch isn't on GitHub yet.",
   "GitHub 과 같아요.": "Same as GitHub.",
   "GitHub 에 올리지 않은 기록 {n}개": ["{n} checkpoint not uploaded to GitHub", "{n} checkpoints not uploaded to GitHub"],
   "GitHub 에만 있는 기록 {n}개": ["{n} checkpoint only on GitHub", "{n} checkpoints only on GitHub"],
@@ -133,7 +133,7 @@ export default {
   "GitHub 에 올리기": "Upload to GitHub",
   "받는 중": "Getting",
   "받기 ({n}개)": "Download ({n})",
-  "확인하는 중": "Checking",
+  "확인 중": "Checking",
   "GitHub 새 기록 확인": "Check GitHub for new checkpoints",
   "GitHub 과 이어지지 않은 폴더예요.": "This folder isn't connected to GitHub.",
   "이 폴더를 GitHub 에 새 비공개 저장소로 만들어 올려 줘. 비밀 값이 들어간 파일은 빼 줘.":
@@ -144,12 +144,12 @@ export default {
   "기록 설명": "Checkpoint description",
   "남기는 중": "Saving",
   "기록 남기기": "Save checkpoint",
-  "시도 갈래": "Try-out branches",
+  "시도 브랜치": "Try-out branches",
   "{n}개": ["{n}", "{n}"],
-  "지금 것을 그대로 두고 따로 고쳐 볼 때 써요. 마음에 들면 합치고, 아니면 지우면 돼요.":
+  "지금 것을 그대로 두고 따로 수정해 볼 때 써요. 마음에 들면 합치고, 아니면 지우면 돼요.":
     "Use these to try changes while keeping what you have. Merge if you like the result, or delete it.",
-  "지금 갈래에 없는 기록 {n}개": ["{n} checkpoint not in the current branch", "{n} checkpoints not in the current branch"],
-  "지금 갈래에 다 들어 있어요": "All in the current branch",
+  "지금 브랜치에 없는 기록 {n}개": ["{n} checkpoint not in the current branch", "{n} checkpoints not in the current branch"],
+  "지금 브랜치에 다 들어 있어요": "All in the current branch",
   "옮기기": "Switch",
   "합치기": "Merge",
   "시도 이름 (예: 새 메뉴판)": "Try-out name (e.g. new menu)",
@@ -157,10 +157,10 @@ export default {
   "새 시도": "New try-out",
   "최근 기록": "Recent checkpoints",
   "안 올림": "Not uploaded",
-  "갈래 합침": "Branch merge",
-  "파일 {files}개, {ins}줄 더함, {del}줄 지움": "Files: {files}, lines added: {ins}, lines removed: {del}",
+  "브랜치 합침": "Branch merge",
+  "파일 {files}개, {ins}줄 추가, {del}줄 지움": "Files: {files}, lines added: {ins}, lines removed: {del}",
   "파일 {n}개": ["{n} file", "{n} files"],
-  "{n}줄 더함": ["{n} line added", "{n} lines added"],
+  "{n}줄 추가": ["{n} line added", "{n} lines added"],
   "{n}줄 지움": ["{n} line removed", "{n} lines removed"],
   "바뀐 파일을 읽는 중이에요.": "Reading the changed files.",
   "바뀐 파일을 읽지 못했어요.": "Couldn't read the changed files.",
@@ -168,13 +168,13 @@ export default {
   "GitHub 에서 보기": "View on GitHub",
   "GitHub 기록을 받아서 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.":
     "Download the checkpoints from GitHub and merge them. Show me each conflict one at a time and resolve it.",
-  "'{from}' 갈래를 '{to}' 갈래에 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.":
+  "'{from}' 브랜치를 '{to}' 브랜치에 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.":
     "Merge the '{from}' branch into the '{to}' branch. Show me each conflict one at a time and resolve it.",
   "기록 {n}개를 {where} 에 올릴까요?\n저장소를 볼 수 있는 사람은 올린 기록과 파일을 모두 볼 수 있어요.": [
     "Upload {n} checkpoint to {where}?\nAnyone who can see the repository can see the uploaded checkpoints and files.",
     "Upload {n} checkpoints to {where}?\nAnyone who can see the repository can see the uploaded checkpoints and files.",
   ],
-  "'{branch}' 갈래를 {where} 에 처음 올릴까요?\n저장소를 볼 수 있는 사람은 올린 기록과 파일을 모두 볼 수 있어요.":
+  "'{branch}' 브랜치를 {where} 에 처음 올릴까요?\n저장소를 볼 수 있는 사람은 올린 기록과 파일을 모두 볼 수 있어요.":
     "Upload the '{branch}' branch to {where} for the first time?\nAnyone who can see the repository can see the uploaded checkpoints and files.",
   "올리기": "Upload",
   "기록에 안 남긴 변경이 있어요. 먼저 기록을 남긴 뒤 받아 주세요.":
@@ -195,12 +195,12 @@ export default {
   "'{subject}' 때 상태로 돌아갈까요?\n{parts}.\n지금까지의 기록은 지우지 않아서, 다시 지금 상태로 돌아올 수 있어요.":
     "Go back to how things were at '{subject}'?\n{parts}.\nYour history so far is kept, so you can come back to where you are now.",
   "돌아가기": "Go back",
-  "'{name}' 갈래를 지울까요?\n합치지 않은 기록 {n}개도 함께 사라져요.": [
+  "'{name}' 브랜치를 지울까요?\n합치지 않은 기록 {n}개도 함께 사라져요.": [
     "Delete the '{name}' branch?\n{n} unmerged checkpoint will be lost too.",
     "Delete the '{name}' branch?\n{n} unmerged checkpoints will be lost too.",
   ],
-  "'{name}' 갈래를 지울까요?": "Delete the '{name}' branch?",
-  "'{name}' 의 기록 {n}개를 '{branch}' 갈래에 합칠까요?": [
+  "'{name}' 브랜치를 지울까요?": "Delete the '{name}' branch?",
+  "'{name}' 의 기록 {n}개를 '{branch}' 브랜치에 합칠까요?": [
     "Merge {n} checkpoint from '{name}' into the '{branch}' branch?",
     "Merge {n} checkpoints from '{name}' into the '{branch}' branch?",
   ],
@@ -220,28 +220,28 @@ export default {
   "이 폴더에 프로그램을 실행하게 하는 설정이 들어 있어요. 남에게 받은 폴더라면 그분께 무엇을 넣었는지 확인해 주세요.":
     "This folder has settings that can run programs. If someone gave you this folder, ask them what they put in it.",
   "GitHub 이 제때 답하지 않았어요": "GitHub didn't respond in time",
-  "인터넷 연결을 확인하고 위쪽 ↻ 단추로 다시 불러와 주세요.":
+  "인터넷 연결을 확인하고 위쪽 ↻ 버튼으로 다시 불러와 주세요.":
     "Check your internet connection and reload with the ↻ button at the top.",
   "검토 요청을 불러오지 못했어요": "Couldn't load review requests",
   "자세히": "Details",
-  "'{branch}' 갈래로 검토 요청을 만들려면 먼저 저장 기록 칸에서 GitHub 에 올려 주세요.":
+  "'{branch}' 브랜치로 검토 요청을 만들려면 먼저 저장 기록 칸에서 GitHub 에 올려 주세요.":
     "To make a review request from the '{branch}' branch, upload it to GitHub in the History tab first.",
-  "'{branch}' 갈래로 검토 요청 만들기": "Make a review request from '{branch}'",
+  "'{branch}' 브랜치로 검토 요청 만들기": "Make a review request from '{branch}'",
   "제목": "Title",
   "검토 요청 제목": "Review request title",
   "무엇을 왜 바꿨는지 (비워도 돼요)": "What you changed and why (optional)",
   "검토 요청 설명": "Review request description",
   "만드는 중": "Creating",
   "아직 검토 요청이 없어요": "No review requests yet",
-  "바꾼 내용을 합치기 전에 다른 사람에게 확인받는 요청이에요. 시도 갈래를 GitHub 에 올린 뒤 위 단추로 만들 수 있어요.":
+  "바꾼 내용을 합치기 전에 다른 사람에게 확인받는 요청이에요. 시도 브랜치를 GitHub 에 올린 뒤 위 버튼으로 만들 수 있어요.":
     "A review request asks someone to check your changes before they're merged. Upload a try-out branch to GitHub, then make one with the button above.",
   "GitHub 에서 열기": "Open on GitHub",
   "초안": "Draft",
-  "{head} 갈래를 {base} 에 합치려는 요청": "Request to merge {head} into {base}",
-  "지금 갈래의 요청": "Request from current branch",
+  "{head} 브랜치를 {base} 에 합치려는 요청": "Request to merge {head} into {base}",
+  "지금 브랜치의 요청": "Request from current branch",
   "검사 결과를 못 읽음": "Couldn't read checks",
   "검사 확인 중": "Checking test results",
-  "AI 에게 고쳐 달라고 하기": "Ask the AI to fix it",
+  "AI 에게 수정해 달라고 하기": "Ask the AI to fix it",
   "합치는 중": "Merging",
   "열림": "Open",
   "합쳐짐": "Merged",
@@ -258,15 +258,15 @@ export default {
   "검사 결과를 읽지 못했어요.": "Couldn't read the check results.",
   "검사가 실패한 채로 합쳐요.": "Checks failed, but it will be merged anyway.",
   "검사가 아직 끝나지 않았어요.": "Checks haven't finished yet.",
-  "#{num} '{title}' 을 '{base}' 갈래에 합칠까요?\n{warn}\n바꾼 기록이 한 기록으로 묶여 들어가요.":
+  "#{num} '{title}' 을 '{base}' 브랜치에 합칠까요?\n{warn}\n바꾼 기록이 한 기록으로 묶여 들어가요.":
     "Merge #{num} '{title}' into the '{base}' branch?\n{warn}\nIts checkpoints will be combined into one.",
-  "#{num} '{title}' 을 '{base}' 갈래에 합칠까요?\n바꾼 기록이 한 기록으로 묶여 들어가요.":
+  "#{num} '{title}' 을 '{base}' 브랜치에 합칠까요?\n바꾼 기록이 한 기록으로 묶여 들어가요.":
     "Merge #{num} '{title}' into the '{base}' branch?\nIts checkpoints will be combined into one.",
-  "검토 요청 #{num} 의 검사가 실패했어요({failed}). 실패 원인을 찾아 고치고, 기록으로 남겨 줘.":
+  "검토 요청 #{num} 의 검사가 실패했어요({failed}). 실패 원인을 찾아 수정하고, 기록으로 남겨 줘.":
     "Checks failed on review request #{num} ({failed}). Find the cause, fix it, and save a checkpoint.",
-  "검토 요청 #{num} 의 검사가 실패했어요. 실패 원인을 찾아 고치고, 기록으로 남겨 줘.":
+  "검토 요청 #{num} 의 검사가 실패했어요. 실패 원인을 찾아 수정하고, 기록으로 남겨 줘.":
     "Checks failed on review request #{num}. Find the cause, fix it, and save a checkpoint.",
-  "'{branch}' 갈래로 검토 요청을 만들까요?\n저장소를 볼 수 있는 사람이 요청과 바뀐 내용을 볼 수 있어요.":
+  "'{branch}' 브랜치로 검토 요청을 만들까요?\n저장소를 볼 수 있는 사람이 요청과 바뀐 내용을 볼 수 있어요.":
     "Make a review request from the '{branch}' branch?\nAnyone who can see the repository can see the request and the changes.",
   "검토 요청을 만들었어요. {url}": "Made the review request. {url}",
 
@@ -274,15 +274,15 @@ export default {
   "처음 한 번 준비가 필요해 보여요. 이 폴더에 필요한 것을 설치해요.":
     "Looks like a one-time setup is needed. This installs what the folder needs.",
   "준비하기": "Set up",
-  "실행 단추": "Run buttons",
-  "아직 단추가 없어요. 아래 제안에서 고르거나 명령 창에서 만들 수 있어요.":
+  "실행 버튼": "Run buttons",
+  "아직 버튼이 없어요. 아래 제안에서 고르거나 명령 창에서 만들 수 있어요.":
     "No buttons yet. Pick from the suggestions below or make one in the command box.",
-  "단추 빼기": "Remove button",
-  "{name} 단추 빼기": "Remove {name} button",
-  "이 폴더에 맞는 단추": "Buttons for this folder",
-  "폴더 파일을 보고 골랐어요. '두기'를 눌러야 단추가 돼요.":
+  "버튼 삭제": "Remove button",
+  "{name} 버튼 삭제": "Remove {name} button",
+  "이 폴더에 맞는 버튼": "Buttons for this folder",
+  "폴더 파일을 보고 골랐어요. '두기'를 눌러야 버튼이 돼요.":
     "Picked by looking at the folder's files. Click 'Keep' to make it a button.",
-  "{name} 단추로 두기": "Keep {name} as a button",
+  "{name} 버튼으로 두기": "Keep {name} as a button",
   "두기": "Keep",
   "명령 창(고급)": "Command box (advanced)",
   "적은 명령을 이 폴더에서 바로 돌려요. AI 를 거치지 않고, 파일을 바꾸는 명령이면 실제로 바뀌어요.":
@@ -290,14 +290,14 @@ export default {
   "예: npm run build": "e.g. npm run build",
   "돌릴 명령": "Command to run",
   "돌리기": "Run",
-  "단추로 두기": "Keep as button",
+  "버튼으로 두기": "Keep as button",
   "멈추기": "Stop",
   "실행 결과": "Run output",
-  "'{name}' 단추를 두었어요.": "Added the '{name}' button.",
-  "'{name}' 단추를 뺐어요.": "Removed the '{name}' button.",
+  "'{name}' 버튼을 두었어요.": "Added the '{name}' button.",
+  "'{name}' 버튼을 삭제했어요.": "Removed the '{name}' button.",
   "돌고 있어요": "Running",
   "멈췄어요": "Stopped",
-  "끝났어요(오류 번호 {code})": "Stopped with error {code}",
+  "종료(오류 번호 {code})": "Stopped with error {code}",
 
   // 바뀐 내용 보기(ChangesBox·DiffView)
   "바뀐 내용": "Changes",
@@ -305,7 +305,7 @@ export default {
   "바뀐 파일이 없어요.": "No files changed.",
   "마지막 변경에서 바뀐 파일이에요. 파일 이름을 누르면 바꾸기 전과 지금을 비교해요.":
     "Files changed in the last change. Click a file name to compare before and now.",
-  "비교하는 중…": "Comparing…",
+  "비교 중…": "Comparing…",
   "문서에서 글만 뽑아 비교했어요. 모양 바뀜은 보이지 않아요.":
     "Compared only the text from the document. Layout changes aren't shown.",
   "글은 그대로예요. 저장 시각만 바뀌었을 수 있어요.": "The text is the same. Only the save time may have changed.",
@@ -318,7 +318,7 @@ export default {
   "{path} 지금": "{path} now",
   "지운 사진이에요.": "This image was deleted.",
   "지운 줄": "Removed line",
-  "더한 줄": "Added line",
+  "추가한 줄": "Added line",
 
   // 폰 화면 칸(PhonePanel)
   "켜져 있는 기기를 찾는 중…": "Looking for running devices…",

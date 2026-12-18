@@ -31,7 +31,7 @@
       <span>{t("앞 요청이 끝나지 않아 맡겨 둔 요청을 보내지 않았어요.")}</span>
       <button class="btn" type="button" disabled={busy || working} onclick={() => act(() => api.queueResume(id))}>{t("지금 보내기")}</button>
     {:else}
-      <span>{t("지금 일이 끝나면 차례로 보낼게요 ({n}개). 입력창이 비었을 때 ↑ 키로 마지막 요청을 다시 고칠 수 있어요.", { n: queued.items.length })}</span>
+      <span>{t("지금 일이 끝나면 차례로 보낼게요 ({n}개). 입력창이 비었을 때 ↑ 키로 마지막 요청을 다시 수정할 수 있어요.", { n: queued.items.length })}</span>
     {/if}
   </div>
   <ol>
@@ -39,11 +39,11 @@
       <li>
         <span class="tx" title={q.text}>{q.text}</span>
         {#if q.files}<span class="fs">{t("(첨부 {n}개)", { n: q.files })}</span>{/if}
-        <button class="lk" type="button" aria-label={t("고치기: {text}", { text: q.text })} title={t("입력창으로 꺼내 고치기")} disabled={working}
-          onclick={() => act(async () => { const got = await api.queueTake(id, i); onedit?.(got.text, got.files); })}>{t("고치기")}</button>
+        <button class="lk" type="button" aria-label={t("수정: {text}", { text: q.text })} title={t("입력창으로 꺼내 수정")} disabled={working}
+          onclick={() => act(async () => { const got = await api.queueTake(id, i); onedit?.(got.text, got.files); })}>{t("수정")}</button>
         <button class="lk" type="button" aria-label={t("바로 보내기: {text}", { text: q.text })} title={busy ? t("지금 일을 멈추고 이 요청부터 보내요") : t("이 요청부터 보내요")} disabled={working}
           onclick={() => act(() => api.queueNow(id, i))}>{t("바로 보내기")}</button>
-        <button class="x" type="button" aria-label={t("맡겨 둔 요청 빼기: {text}", { text: q.text })} title={t("빼기")} disabled={working}
+        <button class="x" type="button" aria-label={t("맡겨 둔 요청 삭제: {text}", { text: q.text })} title={t("삭제")} disabled={working}
           onclick={() => act(() => api.queueRemove(id, i))}>✕</button>
       </li>
     {/each}

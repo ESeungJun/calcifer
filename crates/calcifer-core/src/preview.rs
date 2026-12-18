@@ -154,7 +154,9 @@ const BUILD_DIRS: &[&str] = &["dist", "build", "out"];
 
 /// 빌드한 화면을 보여 줄 때의 안내
 pub fn built_note() -> &'static str {
-    crate::tr!("빌드한 화면을 보여 줘요. 고친 뒤에는 AI 에게 다시 빌드를 부탁해야 화면이 바뀌어요.")
+    crate::tr!(
+        "빌드한 화면을 보여 줘요. 수정한 뒤에는 AI 에게 다시 빌드를 부탁해야 화면이 바뀌어요."
+    )
 }
 /// 빌드 결과가 없는 웹앱의 안내
 pub fn not_built_note() -> &'static str {
@@ -280,7 +282,7 @@ fn visible_rel(root: &Path, real: &Path) -> Option<Vec<String>> {
 
 /// 입력칸에 넣는 글의 첫 줄. 여러 곳을 고르면 두 번째부터는 이 줄을 빼고 붙인다.
 pub fn pick_head() -> &'static str {
-    crate::tr!("미리보기에서 고른 부분을 고쳐 줘.")
+    crate::tr!("미리보기에서 고른 부분을 수정해 줘.")
 }
 
 /// 미리보기 창에서 고른 곳을 입력칸에 넣을 글로 만든다. 보내기는 사용자가 한다.
@@ -317,7 +319,7 @@ fn tag_word(tag: &str) -> &'static str {
     match tag.to_ascii_lowercase().as_str() {
         "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => crate::tr!("제목"),
         "p" => crate::tr!("문단"),
-        "button" => crate::tr!("단추"),
+        "button" => crate::tr!("버튼"),
         "a" => crate::tr!("링크"),
         "img" | "picture" | "svg" | "canvas" => crate::tr!("그림"),
         "video" => crate::tr!("영상"),
@@ -1182,7 +1184,7 @@ mod tests {
         );
         assert_eq!(
             n,
-            "미리보기에서 고른 부분을 고쳐 줘.\n- 페이지: 소개.html\n- 고른 부분: 단추 \"지금 예약\" (위치: main > a.cta)\n- 바꿀 것: "
+            "미리보기에서 고른 부분을 수정해 줘.\n- 페이지: 소개.html\n- 고른 부분: 버튼 \"지금 예약\" (위치: main > a.cta)\n- 바꿀 것: "
         );
         // 페이지가 꾸며 보낸 줄바꿈은 한 줄로 접힌다(보안 리뷰)
         let n = pick_note(

@@ -54,7 +54,7 @@
     if (!(e && typeof e === "object" && (e as { handoff?: unknown }).handoff === true)) return null;
     if (what === "pull") return t("GitHub 기록을 받아서 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.");
     if (what.startsWith("merge") && summary?.branch)
-      return t("'{from}' 갈래를 '{to}' 갈래에 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.", { from: what.slice(5), to: summary.branch });
+      return t("'{from}' 브랜치를 '{to}' 브랜치에 합쳐 줘. 부딪히는 곳은 하나씩 보여 주고 맞춰 줘.", { from: what.slice(5), to: summary.branch });
     return null;
   }
 
@@ -84,21 +84,21 @@
     const where = summary.web ? `GitHub(${summary.web.replace("https://github.com/", "")})` : "GitHub";
     const what = summary.upstream
       ? t("기록 {n}개를 {where} 에 올릴까요?\n저장소를 볼 수 있는 사람은 올린 기록과 파일을 모두 볼 수 있어요.", { n, where })
-      : t("'{branch}' 갈래를 {where} 에 처음 올릴까요?\n저장소를 볼 수 있는 사람은 올린 기록과 파일을 모두 볼 수 있어요.", { branch: summary.branch ?? "", where });
-    if (await confirm(what, t("올리기"), t("그만두기"))) run("push", () => api.gitSync(id, "push"));
+      : t("'{branch}' 브랜치를 {where} 에 처음 올릴까요?\n저장소를 볼 수 있는 사람은 올린 기록과 파일을 모두 볼 수 있어요.", { branch: summary.branch ?? "", where });
+    if (await confirm(what, t("올리기"), t("취소"))) run("push", () => api.gitSync(id, "push"));
   }
 
   async function pull() {
     if (!summary) return;
     if (summary.changed.length) return ui.say(t("기록에 안 남긴 변경이 있어요. 먼저 기록을 남긴 뒤 받아 주세요."), true);
-    if (await confirm(t("GitHub 의 기록 {n}개를 받을까요?\n폴더 파일이 GitHub 의 상태로 바뀌어요.", { n: summary.behind }), t("받기"), t("그만두기"))) run("pull", () => api.gitSync(id, "pull"));
+    if (await confirm(t("GitHub 의 기록 {n}개를 받을까요?\n폴더 파일이 GitHub 의 상태로 바뀌어요.", { n: summary.behind }), t("받기"), t("취소"))) run("pull", () => api.gitSync(id, "pull"));
   }
 
   async function startLog() {
     const ok = await confirm(
       t("이 폴더의 지금 파일을 첫 기록으로 남기고, 그 뒤로 언제 무엇을 바꿨는지 남겨요.\n비밀 파일(.env)과 설치 폴더(node_modules)는 빼요. 폴더 안에 숨김 폴더 .git 이 생겨요."),
       t("기록 시작"),
-      t("그만두기"),
+      t("취소"),
     );
     if (ok) run("start", () => api.gitStart(id));
   }
@@ -131,7 +131,7 @@
     const ok = await confirm(
       t("'{subject}' 때 상태로 돌아갈까요?\n{parts}.\n지금까지의 기록은 지우지 않아서, 다시 지금 상태로 돌아올 수 있어요.", { subject, parts: parts.join(", ") }),
       t("돌아가기"),
-      t("그만두기"),
+      t("취소"),
     );
     if (ok) run("restore", () => api.gitRestore(id, hash));
   }
@@ -149,11 +149,11 @@
   async function branchAct(kind: "switch" | "merge" | "drop", name: string, only: number) {
     if (kind === "drop") {
       const text = only
-        ? t("'{name}' 갈래를 지울까요?\n합치지 않은 기록 {n}개도 함께 사라져요.", { name, n: only })
-        : t("'{name}' 갈래를 지울까요?", { name });
-      if (!(await confirm(text, t("지우기"), t("그만두기")))) return;
+        ? t("'{name}' 브랜치를 지울까요?\n합치지 않은 기록 {n}개도 함께 사라져요.", { name, n: only })
+        : t("'{name}' 브랜치를 지울까요?", { name });
+      if (!(await confirm(text, t("지우기"), t("취소")))) return;
     }
-    if (kind === "merge" && !(await confirm(t("'{name}' 의 기록 {n}개를 '{branch}' 갈래에 합칠까요?", { name, n: only, branch: summary?.branch ?? "" }), t("합치기"), t("그만두기")))) return;
+    if (kind === "merge" && !(await confirm(t("'{name}' 의 기록 {n}개를 '{branch}' 브랜치에 합칠까요?", { name, n: only, branch: summary?.branch ?? "" }), t("합치기"), t("취소")))) return;
     run(kind + name, () => api.gitBranch(id, kind, name));
   }
 
@@ -198,7 +198,7 @@
   <div class="empty">
     <b>{t("저장 기록을 불러오지 못했어요")}</b>
     <p>{error}</p>
-    <p>{t("위쪽 ↻ 단추로 다시 불러와 주세요.")}</p>
+    <p>{t("위쪽 ↻ 버튼으로 다시 불러와 주세요.")}</p>
   </div>
 {:else if !summary}
   <p class="empty">{t("불러오는 중이에요.")}</p>
@@ -222,14 +222,14 @@
   <div class="empty">
     <b>{t("이 폴더는 변경 기록을 남기지 않고 있어요")}</b>
     <p>{t("기록을 시작하면 언제 무엇을 바꿨는지 남고, 마음에 안 들 때 그때 상태로 돌아갈 수 있어요.")}</p>
-    <button class="btn primary start" type="button" disabled={!!working} onclick={startLog}>{working === "start" ? t("시작하는 중") : t("기록 시작")}</button>
+    <button class="btn primary start" type="button" disabled={!!working} onclick={startLog}>{working === "start" ? t("시작 중") : t("기록 시작")}</button>
   </div>
 {:else}
   <div class="card">
     <div class="row">
       <span class="ic"><Icon name="branch" size={15} /></span>
       <div class="txt">
-        <span class="lbl">{t("작업 갈래")}</span>
+        <span class="lbl">{t("브랜치")}</span>
         {#if summary.branch}<code class="name">{summary.branch}</code>{:else}<span class="name">{t("지난 기록 하나를 꺼내 보는 중")}</span>{/if}
       </div>
     </div>
@@ -237,7 +237,7 @@
       {#if summary.state === "empty"}
         <span class="ic"><Icon name="about" size={15} /></span><span class="msg">{t("아직 남긴 기록이 없어요.")}</span>
       {:else if !summary.upstream}
-        <span class="ic"><Icon name="up" size={15} /></span><span class="msg">{t("아직 GitHub 에 올리지 않은 갈래예요.")}</span>
+        <span class="ic"><Icon name="up" size={15} /></span><span class="msg">{t("아직 GitHub 에 올리지 않은 브랜치예요.")}</span>
       {:else if !summary.ahead && !summary.behind}
         <span class="ic ok"><Icon name="check" size={15} /></span><span class="msg">{t("GitHub 과 같아요.")}</span>
       {:else}
@@ -258,7 +258,7 @@
           {#if summary.upstream && summary.behind}
             <button class="btn" type="button" disabled={!!working} onclick={pull}><Icon name="down" size={13} />{working === "pull" ? t("받는 중") : t("받기 ({n}개)", { n: summary.behind })}</button>
           {/if}
-          <button class="link check" type="button" disabled={!!working} onclick={() => run("fetch", () => api.gitSync(id, "fetch"))}>{working === "fetch" ? t("확인하는 중") : t("GitHub 새 기록 확인")}</button>
+          <button class="link check" type="button" disabled={!!working} onclick={() => run("fetch", () => api.gitSync(id, "fetch"))}>{working === "fetch" ? t("확인 중") : t("GitHub 새 기록 확인")}</button>
         </div>
       {:else}
         <div class="row acts2">
@@ -293,14 +293,14 @@
 
   {#if summary.state === "ok"}
     {@const others = (summary.branches ?? []).filter((b) => !b.current)}
-    <div class="sec"><b>{t("시도 갈래")}</b>{#if others.length}<span>{t("{n}개", { n: others.length })}</span>{/if}</div>
-    <p class="hint">{t("지금 것을 그대로 두고 따로 고쳐 볼 때 써요. 마음에 들면 합치고, 아니면 지우면 돼요.")}</p>
+    <div class="sec"><b>{t("시도 브랜치")}</b>{#if others.length}<span>{t("{n}개", { n: others.length })}</span>{/if}</div>
+    <p class="hint">{t("지금 것을 그대로 두고 따로 수정해 볼 때 써요. 마음에 들면 합치고, 아니면 지우면 돼요.")}</p>
     {#if others.length}
       <ul class="branches">
         {#each others as b (b.name)}
           <li>
             <span class="bname"><Icon name="branch" size={13} /><code title={b.name}>{b.name}</code></span>
-            <span class="bmeta">{b.only ? t("지금 갈래에 없는 기록 {n}개", { n: b.only }) : t("지금 갈래에 다 들어 있어요")}</span>
+            <span class="bmeta">{b.only ? t("지금 브랜치에 없는 기록 {n}개", { n: b.only }) : t("지금 브랜치에 다 들어 있어요")}</span>
             <span class="bacts">
               <button class="link" type="button" disabled={!!working} onclick={() => branchAct("switch", b.name, b.only)}>{t("옮기기")}</button>
               {#if b.only && summary.branch}<button class="link" type="button" disabled={!!working} onclick={() => branchAct("merge", b.name, b.only)}>{t("합치기")}</button>{/if}
@@ -340,14 +340,14 @@
               {#if (summary.upstream && !c.pushed) || c.merge}
                 <span class="tags">
                   {#if summary.upstream && !c.pushed}<span class="tag local">{t("안 올림")}</span>{/if}
-                  {#if c.merge}<span class="tag plain">{t("갈래 합침")}</span>{/if}
+                  {#if c.merge}<span class="tag plain">{t("브랜치 합침")}</span>{/if}
                 </span>
               {/if}
             </span>
           </button>
           {#if open === c.hash}
             <div class="detail">
-              <p class="stat" aria-label={t("파일 {files}개, {ins}줄 더함, {del}줄 지움", { files: c.files, ins: c.insertions, del: c.deletions })}>{t("파일 {n}개", { n: c.files })}<span class="plus" title={t("{n}줄 더함", { n: c.insertions })}>+{c.insertions}</span><span class="minus" title={t("{n}줄 지움", { n: c.deletions })}>−{c.deletions}</span></p>
+              <p class="stat" aria-label={t("파일 {files}개, {ins}줄 추가, {del}줄 지움", { files: c.files, ins: c.insertions, del: c.deletions })}>{t("파일 {n}개", { n: c.files })}<span class="plus" title={t("{n}줄 추가", { n: c.insertions })}>+{c.insertions}</span><span class="minus" title={t("{n}줄 지움", { n: c.deletions })}>−{c.deletions}</span></p>
               {#if f === "loading"}<p class="muted">{t("바뀐 파일을 읽는 중이에요.")}</p>
               {:else if f === "error"}<p class="muted">{t("바뀐 파일을 읽지 못했어요.")}</p>
               {:else if f}{@render changeList(f)}{/if}

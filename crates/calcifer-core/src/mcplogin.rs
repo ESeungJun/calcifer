@@ -41,7 +41,7 @@ pub fn steps(id: ServiceId, c: &Connection) -> Result<Vec<Vec<String>>, String> 
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
     if !ok {
-        return Err(crate::tr!("연결 이름이 로그인에 쓸 수 없는 꼴이에요. 영문·숫자로 시작하는 이름으로 다시 더해 주세요.").into());
+        return Err(crate::tr!("연결 이름이 로그인에 쓸 수 없는 꼴이에요. 영문·숫자로 시작하는 이름으로 다시 추가해 주세요.").into());
     }
     Ok(match id {
         ServiceId::Gemini => {
@@ -155,7 +155,7 @@ pub async fn login(id: ServiceId, c: &Connection, cwd: &Path, stop: &Notify) -> 
                     crate::tr!("로그인하지 못했어요: {line}", line)
                 });
             }
-            Ran::Cancelled => return Err(crate::tr!("로그인을 그만뒀어요.").into()),
+            Ran::Cancelled => return Err(crate::tr!("로그인을 취소했어요.").into()),
             Ran::TimedOut => {
                 return Err(
                     crate::tr!("로그인을 너무 오래 기다려 멈췄어요. 다시 눌러 주세요.").into(),

@@ -49,12 +49,12 @@ fn cancelled() -> &'static str {
 }
 /// 설치 프로그램을 돌리는 단계 글. 이 단계부터는 끊으면 반쯤 설치된 채로 남아 취소하지 않는다
 pub fn installing() -> String {
-    crate::tr!("설치하는 중이에요").to_string()
+    crate::tr!("설치 중이에요").to_string()
 }
 
 /// 이 단계 글이 설치 단계인지(화면 '취소' 단추를 숨김). 언어를 바꾼 뒤에도 맞게 두 말 모두 본다
 pub fn is_installing(step: &str) -> bool {
-    const KO: &str = "설치하는 중이에요"; // i18n-ok: 언어와 상관없이 두 말 모두 비교
+    const KO: &str = "설치 중이에요"; // i18n-ok: 언어와 상관없이 두 말 모두 비교
     step == KO || step == crate::i18n::english(KO)
 }
 
@@ -322,7 +322,7 @@ fn fetch_claude(
         cancel,
         &mut report,
     )?;
-    step(crate::tr!("받은 파일을 확인하는 중이에요").into());
+    step(crate::tr!("받은 파일을 확인 중이에요").into());
     if size.is_some_and(|s| s != bytes.len() as u64) || !checksum_ok(&bytes, &sum) {
         return Err(bad_file().into());
     }
@@ -735,7 +735,7 @@ mod tests {
         let en = crate::i18n::with_lang(crate::i18n::Lang::En, installing);
         assert_eq!(en, "Installing");
         assert!(is_installing(&en));
-        assert!(is_installing("설치하는 중이에요"));
+        assert!(is_installing("설치 중이에요"));
         assert!(!is_installing("받는 중이에요(45%)"));
     }
     use std::io::Write;
@@ -820,13 +820,7 @@ mod tests {
         let b = fetch_claude(&base, &dir, &no(), &|_| {}).unwrap();
         assert_ne!(a, b, "겹쳐 받아도 서로 덮어쓰지 않아요");
         assert_eq!(std::fs::read(&a).unwrap(), bin);
-        assert!(
-            steps
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|s| s.contains("확인하는 중"))
-        );
+        assert!(steps.lock().unwrap().iter().any(|s| s.contains("확인 중")));
         sweep(&dir, "codex-install-");
         assert_eq!(
             std::fs::read_dir(&dir).unwrap().count(),

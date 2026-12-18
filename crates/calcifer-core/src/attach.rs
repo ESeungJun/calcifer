@@ -54,11 +54,11 @@ pub fn check(paths: &[String], already: usize) -> (Vec<String>, Vec<String>) {
         let meta = fs::metadata(path).ok().filter(|m| m.is_file());
         match meta {
             None => notes.push(tr!(
-                "'{name}' 은(는) 파일이 아니어서 뺐어요. 폴더는 첨부할 수 없어요.",
+                "'{name}' 은(는) 파일이 아니어서 제외했어요. 폴더는 첨부할 수 없어요.",
                 name
             )),
             Some(m) if m.len() > MAX_BYTES => notes.push(tr!(
-                "'{name}' 은(는) {mb}MB 보다 커서 뺐어요.",
+                "'{name}' 은(는) {mb}MB 보다 커서 제외했어요.",
                 name,
                 mb = MAX_BYTES / 1024 / 1024
             )),

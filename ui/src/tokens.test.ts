@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-// 어두운 값은 tokens.css 두 곳(data-theme="dark", 컴퓨터 설정 따라가기)에 적어요. 한쪽만 고치면 색이 조용히 갈라지니 같은지 본다.
+// 어두운 값은 tokens.css 두 곳(data-theme="dark", 컴퓨터 설정 따라가기)에 적어요. 한쪽만 수정하면 색이 조용히 갈라지니 같은지 본다.
 const css = readFileSync(fileURLToPath(new URL("./tokens.css", import.meta.url)), "utf8");
 
 function block(after: string): Record<string, string> {
@@ -21,7 +21,7 @@ test("어두운 토큰 두 벌이 같다", () => {
   expect(system).toEqual(fixed);
 });
 
-// 이번에 더한 작은 글자 짝(배지·상태 꼬리표, 11px 굵게)은 두 테마 모두 AA(4.5:1)를 넘어야 한다
+// 이번에 추가한 작은 글자 짝(배지·상태 꼬리표, 11px 굵게)은 두 테마 모두 AA(4.5:1)를 넘어야 한다
 function lum(hex: string): number {
   const c = hex.replace("#", "").match(/../g)!.map((h) => parseInt(h, 16) / 255);
   const [r, g, b] = c.map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));

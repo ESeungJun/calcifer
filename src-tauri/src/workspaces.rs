@@ -302,7 +302,7 @@ pub async fn workspace_apply(
     mine: Vec<String>,
 ) -> Result<calcifer_core::workspace::Applied, String> {
     if core.is_running(&id) {
-        return Err(calcifer_core::tr!("아직 일하는 중이에요. 끝난 뒤 넣어 주세요.").into());
+        return Err(calcifer_core::tr!("아직 작업 중이에요. 끝난 뒤 넣어 주세요.").into());
     }
     let ws = workspace_of(&core, &id)?;
     let origin = ws.origin.clone();

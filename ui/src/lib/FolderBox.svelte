@@ -93,7 +93,7 @@
 
   async function close() {
     if (busy) return;
-    if (dirty && !(await ui.ask(t("고친 내용을 저장하지 않고 닫을까요?"), t("닫기"), t("계속 쓰기")))) {
+    if (dirty && !(await ui.ask(t("수정한 내용을 저장하지 않고 닫을까요?"), t("닫기"), t("계속 쓰기")))) {
       first?.focus();
       return;
     }
@@ -134,7 +134,7 @@
         empty
           ? t("'{name}' 폴더 지침을 비웠어요.", { name })
           : dropped
-            ? t("'{name}' 폴더 지침을 저장했어요. 새 요청부터 써요. 없어진 파일 {n}개는 뺐어요.", { name, n: dropped })
+            ? t("'{name}' 폴더 지침을 저장했어요. 새 요청부터 써요. 없어진 파일 {n}개는 제외했어요.", { name, n: dropped })
             : t("'{name}' 폴더 지침을 저장했어요. 새 요청부터 써요.", { name }),
       );
       finish();
@@ -206,7 +206,7 @@
                 <li>
                   <span class="path">{r}</span>
                   {#if missing.includes(r)}<span class="gone">{t("지금 없어요")}</span>{/if}
-                  <button class="link" type="button" aria-label={t("{path} 빼기", { path: r })} onclick={() => (refs = refs.filter((x) => x !== r))}>{t("빼기")}</button>
+                  <button class="link" type="button" aria-label={t("{path} 제외", { path: r })} onclick={() => (refs = refs.filter((x) => x !== r))}>{t("제외")}</button>
                 </li>
               {/each}
             </ul>

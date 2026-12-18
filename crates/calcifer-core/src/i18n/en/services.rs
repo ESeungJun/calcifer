@@ -59,10 +59,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     ("받는 중이에요({pct}%)", "Downloading ({pct}%)"),
     ("받는 중이에요", "Downloading"),
-    (
-        "받은 파일을 확인하는 중이에요",
-        "Checking the downloaded file",
-    ),
+    ("받은 파일을 확인 중이에요", "Checking the downloaded file"),
     (
         "설치가 너무 오래 걸려 멈췄어요. 다시 눌러 주세요. {manual}",
         "The installation took too long and stopped. Please try again. {manual}",
@@ -112,7 +109,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("자료 정리", "Organizing data"),
     ("보고서 다듬기", "Polish a report"),
     (
-        "쓴 글을 결론 먼저, 짧은 문장으로 고쳐 써요. 바꾼 곳을 따로 알려 줘요.",
+        "쓴 글을 결론 먼저, 짧은 문장으로 다듬어요. 바꾼 곳을 따로 알려 줘요.",
         "Rewrites your text with the conclusion first and short sentences. It tells you what it changed.",
     ),
     (
@@ -120,7 +117,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "/report-polish Polish this week's report.docx",
     ),
     (
-        "---\nname: report-polish\ndescription: 보고서·안내문 같은 업무 글을 결론 먼저, 짧은 문장으로 다듬을 때 쓴다. \"다듬어 줘\", \"보고서 고쳐 줘\" 요청에.\n---\n\n# 보고서 다듬기\n\n1. 글의 목적과 읽을 사람을 한 줄로 적는다. 모르면 먼저 묻는다.\n2. 맨 앞에 결론(무엇을 정했는지·무엇을 부탁하는지)을 두 줄 안으로 둔다.\n3. 한 문장에 한 가지만 쓰고, 같은 뜻을 두 번 쓰지 않는다.\n4. 숫자·날짜·이름은 원문 그대로 두고 지어내지 않는다.\n5. 고친 글 아래에 '바꾼 곳'을 3~5줄로 적는다.\n",
+        "---\nname: report-polish\ndescription: 보고서·안내문 같은 업무 글을 결론 먼저, 짧은 문장으로 다듬을 때 쓴다. \"다듬어 줘\", \"보고서 수정해 줘\" 요청에.\n---\n\n# 보고서 다듬기\n\n1. 글의 목적과 읽을 사람을 한 줄로 적는다. 모르면 먼저 묻는다.\n2. 맨 앞에 결론(무엇을 정했는지·무엇을 부탁하는지)을 두 줄 안으로 둔다.\n3. 한 문장에 한 가지만 쓰고, 같은 뜻을 두 번 쓰지 않는다.\n4. 숫자·날짜·이름은 원문 그대로 두고 지어내지 않는다.\n5. 수정한 글 아래에 '바꾼 곳'을 3~5줄로 적는다.\n",
         "---\nname: report-polish\ndescription: Use when polishing a work document such as a report or notice so the conclusion comes first and sentences are short. For requests like \"polish this\" or \"fix my report\".\n---\n\n# Polish a report\n\n1. Write the purpose of the text and who will read it in one line. If you don't know, ask first.\n2. Put the conclusion (what was decided or what is being requested) at the very top, in two lines or fewer.\n3. Say one thing per sentence, and never say the same thing twice.\n4. Keep numbers, dates, and names exactly as in the original. Never make them up.\n5. Under the revised text, list what you changed in 3 to 5 lines under \"What changed\".\n",
     ),
     ("회의록 정리", "Organize meeting notes"),
@@ -368,7 +365,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "This connection isn't used with a browser sign-in. Enter a key (token).",
     ),
     (
-        "연결 이름이 로그인에 쓸 수 없는 꼴이에요. 영문·숫자로 시작하는 이름으로 다시 더해 주세요.",
+        "연결 이름이 로그인에 쓸 수 없는 꼴이에요. 영문·숫자로 시작하는 이름으로 다시 추가해 주세요.",
         "The connection name can't be used for signing in. Add it again with a name that starts with a letter or number.",
     ),
     (
@@ -390,7 +387,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Couldn't create the connection helper folder.",
     ),
     (
-        "지금 상태: 이 연결은 지워졌어요. 설정 › 도구 연결에서 다시 더해야 해요.",
+        "지금 상태: 이 연결은 지워졌어요. 설정 › 도구 연결에서 다시 추가해야 해요.",
         "Current state: this connection was removed. It has to be added again under Settings › Tool connections.",
     ),
     (
@@ -410,13 +407,12 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Couldn't sign in. Please try again.",
     ),
     ("로그인하지 못했어요: {line}", "Couldn't sign in: {line}"),
-    ("로그인을 그만뒀어요.", "Sign-in stopped."),
     (
         "로그인을 너무 오래 기다려 멈췄어요. 다시 눌러 주세요.",
         "Waited too long for the sign-in and stopped. Please try again.",
     ),
     (
-        "웹사이트 주소(https://…)만 허락할 수 있어요.",
+        "웹사이트 주소(https://…)만 허용할 수 있어요.",
         "Only website addresses (https://…) can be allowed.",
     ),
     (
@@ -481,7 +477,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "This service can't have more than one account yet.",
     ),
     (
-        "계정은 서비스마다 {n}개까지 더할 수 있어요.",
+        "계정은 서비스마다 {n}개까지 추가할 수 있어요.",
         "You can add up to {n} accounts per service.",
     ),
     ("그 계정을 찾지 못했어요.", "Couldn't find that account."),
@@ -498,7 +494,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Account names can't contain special characters such as line breaks.",
     ),
     (
-        "이 계정으로 로그인하는 중이에요. 로그인을 끝내거나 취소한 뒤 지워 주세요.",
+        "이 계정으로 로그인 중이에요. 로그인을 끝내거나 취소한 뒤 지워 주세요.",
         "This account is signing in. Finish or cancel the sign-in, then remove it.",
     ),
     (

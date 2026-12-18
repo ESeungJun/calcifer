@@ -149,7 +149,7 @@ impl Accounts {
         let name = clean_name(name)?;
         if self.list.iter().filter(|a| a.service == service).count() >= MAX_PER_SERVICE {
             return Err(crate::tr!(
-                "계정은 서비스마다 {n}개까지 더할 수 있어요.",
+                "계정은 서비스마다 {n}개까지 추가할 수 있어요.",
                 n = MAX_PER_SERVICE
             ));
         }

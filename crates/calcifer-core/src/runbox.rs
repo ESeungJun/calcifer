@@ -2,7 +2,7 @@
 //!
 //! - 단추는 사용자 폴더가 아니라 앱 데이터 폴더의 `runs.json` 에 폴더마다 둔다. 남이 만든 폴더를 열었을 때
 //!   그 폴더 파일이 '누르면 도는 명령'을 정하지 못하게 하려는 것이다(folders.rs 와 같은 이유).
-//! - 폴더 파일(package.json·requirements.txt)은 '제안'으로만 쓴다. 사용자가 '단추로 두기'를 눌러야 저장된다.
+//! - 폴더 파일(package.json·requirements.txt)은 '제안'으로만 쓴다. 사용자가 '버튼으로 두기'를 눌러야 저장된다.
 //! - 준비 단추(npm install 같은)는 저절로 돌지 않는다. 필요해 보이면(node_modules 없음) 화면이 권하기만 한다.
 //! - 명령은 사용자 셸이 아니라 `sh -c`(Windows 는 `cmd /C`)로, 그 폴더를 작업 폴더로 해서 새 프로세스 묶음으로 띄운다.
 //!   중지하면 묶음째 끝낸다. 출력은 마지막 `KEEP_LINES` 줄만 둔다.
@@ -119,7 +119,7 @@ pub fn clean(buttons: Vec<Button>) -> Result<Vec<Button>, String> {
     }
     if out.len() > MAX_BUTTONS {
         return Err(crate::tr!(
-            "단추는 {MAX_BUTTONS}개까지 둘 수 있어요.",
+            "버튼은 {MAX_BUTTONS}개까지 둘 수 있어요.",
             MAX_BUTTONS
         ));
     }

@@ -22,7 +22,7 @@ fn no_remote() -> &'static str {
 }
 
 fn not_up() -> &'static str {
-    crate::tr!("아직 GitHub 에 올리지 않은 갈래예요. 먼저 '올리기'를 해 주세요.")
+    crate::tr!("아직 GitHub 에 올리지 않은 브랜치예요. 먼저 '올리기'를 해 주세요.")
 }
 const TITLE_LIMIT: usize = 120;
 const BODY_LIMIT: usize = 4000;
@@ -295,7 +295,7 @@ pub fn push(folder: &Path) -> Result<String, String> {
                 ],
             )?;
             Ok(crate::tr!(
-                "'{branch}' 갈래를 GitHub({repo}) 에 처음 올렸어요.",
+                "'{branch}' 브랜치를 GitHub({repo}) 에 처음 올렸어요.",
                 branch,
                 repo
             ))
@@ -428,10 +428,11 @@ fn gh_error(out: &std::process::Output) -> String {
         return crate::tr!("GitHub 에 로그인해 주세요. 검토 요청 칸의 안내를 따라 주세요.").into();
     }
     if low.contains("already exists") {
-        return crate::tr!("이 갈래의 검토 요청이 이미 있어요. 목록을 다시 불러와 주세요.").into();
+        return crate::tr!("이 브랜치의 검토 요청이 이미 있어요. 목록을 다시 불러와 주세요.")
+            .into();
     }
     if low.contains("no commits between") {
-        return crate::tr!("기본 갈래와 다른 기록이 없어서 검토 요청을 만들지 않았어요.").into();
+        return crate::tr!("기본 브랜치와 다른 기록이 없어서 검토 요청을 만들지 않았어요.").into();
     }
     if low.contains("head branch was modified") || low.contains("match-head-commit") {
         return crate::tr!("신호등을 본 뒤 새 기록이 올라와서 합치지 않았어요. 목록을 다시 불러와 검사 결과를 확인해 주세요.").into();
@@ -450,7 +451,7 @@ fn gh_error(out: &std::process::Output) -> String {
         return crate::tr!("저장소 규칙(필수 검사·검토) 때문에 아직 합칠 수 없어요. GitHub 페이지에서 무엇이 남았는지 확인해 주세요.").into();
     }
     if low.contains("conflict") || low.contains("cleanly") {
-        return crate::tr!("기본 갈래와 부딪히는 곳이 있어서 합치지 못했어요. AI 에게 기본 갈래를 받아서 맞춰 달라고 해 주세요.").into();
+        return crate::tr!("기본 브랜치와 부딪히는 곳이 있어서 합치지 못했어요. AI 에게 기본 브랜치를 받아서 맞춰 달라고 해 주세요.").into();
     }
     net_error(&err)
 }
@@ -539,7 +540,7 @@ pub async fn pr_merge(folder: &Path, number: u32, head: &str) -> Result<String, 
         return Err(gh_error(&out));
     }
     Ok(crate::tr!(
-        "#{number} 을 합쳤어요. 이 컴퓨터에도 받으려면 기본 갈래로 옮긴 뒤 '받기'를 눌러 주세요.",
+        "#{number} 을 합쳤어요. 이 컴퓨터에도 받으려면 기본 브랜치로 옮긴 뒤 '받기'를 눌러 주세요.",
         number
     ))
 }
@@ -621,7 +622,7 @@ pub fn take_cloud(folder: &Path, name: &str) -> Result<String, String> {
         || git_text(&exe, folder, &["check-ref-format", "--branch", name]).as_deref() != Some(name)
     {
         return Err(crate::tr!(
-            "클라우드 갈래 이름이 아니에요. '가져오기'를 다시 눌러 목록에서 골라 주세요."
+            "클라우드 브랜치 이름이 아니에요. '가져오기'를 다시 눌러 목록에서 골라 주세요."
         )
         .into());
     }
@@ -632,7 +633,7 @@ pub fn take_cloud(folder: &Path, name: &str) -> Result<String, String> {
     let target = format!("refs/remotes/{remote}/{name}");
     if git_text(&exe, folder, &["rev-parse", "-q", "--verify", &target]).is_none() {
         return Err(crate::tr!(
-            "그 갈래를 GitHub 에서 찾지 못했어요. '가져오기'를 다시 눌러 주세요."
+            "그 브랜치를 GitHub 에서 찾지 못했어요. '가져오기'를 다시 눌러 주세요."
         )
         .into());
     }
@@ -649,7 +650,7 @@ pub fn take_cloud(folder: &Path, name: &str) -> Result<String, String> {
         .is_ok();
         if !behind_only {
             return Err(crate::tr!(
-                "이 컴퓨터의 '{name}' 갈래에 클라우드에 없는 기록이 있어서 하지 않았어요. AI 에게 \"'{name}' 갈래를 클라우드 갈래와 맞춰 줘\"라고 하면 하나씩 맞춰 줘요.",
+                "이 컴퓨터의 '{name}' 브랜치에 클라우드에 없는 기록이 있어서 하지 않았어요. AI 에게 \"'{name}' 브랜치를 클라우드 브랜치와 맞춰 줘\"라고 하면 하나씩 맞춰 줘요.",
                 name
             ));
         }
@@ -663,17 +664,17 @@ pub fn take_cloud(folder: &Path, name: &str) -> Result<String, String> {
         step(&["checkout", "-q", "-b", name, "--track", &target, "--"])
     };
     done.map_err(|_| {
-        crate::tr!("클라우드 갈래로 옮기지 못했어요. 저장 기록 칸을 다시 불러와 확인해 주세요.")
+        crate::tr!("클라우드 브랜치로 옮기지 못했어요. 저장 기록 칸을 다시 불러와 확인해 주세요.")
             .to_string()
     })?;
     Ok(match from.filter(|f| f != name) {
         Some(f) => crate::tr!(
-            "클라우드 갈래 '{name}' 로 옮겼어요. 폴더 파일이 클라우드가 한 일 상태로 바뀌었어요. 원래 '{f}' 갈래는 그대로예요.",
+            "클라우드 브랜치 '{name}' 로 옮겼어요. 폴더 파일이 클라우드가 한 일 상태로 바뀌었어요. 원래 '{f}' 브랜치는 그대로예요.",
             name,
             f
         ),
         None => crate::tr!(
-            "클라우드 갈래 '{name}' 로 옮겼어요. 폴더 파일이 클라우드가 한 일 상태로 바뀌었어요.",
+            "클라우드 브랜치 '{name}' 로 옮겼어요. 폴더 파일이 클라우드가 한 일 상태로 바뀌었어요.",
             name
         ),
     })
@@ -948,7 +949,7 @@ mod tests {
         std::fs::remove_file(a.join("임시.txt")).unwrap();
 
         let msg = take_cloud(&a, "claude/menu-price").unwrap();
-        assert!(msg.contains("'main' 갈래는 그대로"), "{msg}");
+        assert!(msg.contains("'main' 브랜치는 그대로"), "{msg}");
         assert_eq!(
             std::fs::read_to_string(a.join("메뉴.txt")).unwrap(),
             "라테 4500원\n"

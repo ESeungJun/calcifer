@@ -28,7 +28,7 @@
   const extWord = (v: string) => (EXT_WORDS.includes(v) ? t(v, { n: 1 }) : v);
   const place = $derived(isMac ? t("메뉴 막대") : t("작업 표시줄 오른쪽 아래"));
   const CLOSE_SUB = $derived({
-    auto: t("AI 가 일하는 중이면 {place}에 남아 끝까지 일하고, 다 끝나면 Calcifer 도 끝나요.", { place }),
+    auto: t("AI 가 작업 중이면 {place}에 남아 끝까지 일하고, 다 끝나면 Calcifer 도 끝나요.", { place }),
     tray: isMac
       ? t("일이 없어도 {place}에 남아요. 완전히 끝내려면 ⌘Q 를 눌러요.", { place })
       : t("일이 없어도 {place}에 남아요. 완전히 끝내려면 아이콘 메뉴의 '끝내기'를 눌러요.", { place }),
@@ -59,8 +59,8 @@
   function addSite() {
     const o = siteOrigin(siteText);
     if (!o) return ui.say(t("사이트 주소로 읽지 못했어요. 예: naver.com"), true);
-    if (browseSites.includes(o)) return ui.say(t("이미 허락한 사이트예요."));
-    if (browseSites.length >= MAX_SITES) return ui.say(t("사이트는 {n}곳까지 허락할 수 있어요.", { n: MAX_SITES }), true);
+    if (browseSites.includes(o)) return ui.say(t("이미 허용한 사이트예요."));
+    if (browseSites.length >= MAX_SITES) return ui.say(t("사이트는 {n}곳까지 허용할 수 있어요.", { n: MAX_SITES }), true);
     ui.setPref("browse_sites", [...browseSites, o]);
     siteText = "";
   }
@@ -106,7 +106,7 @@
     ui.setPref("desktop_apps", desktopApps.map((x) => (x.bundle !== app.bundle ? x : on ? { name: x.name, bundle: x.bundle, read_ask: true as const } : { name: x.name, bundle: x.bundle })));
   }
   function addApp(a: DesktopApp) {
-    if (desktopApps.length >= MAX_APPS) return ui.say(t("앱은 {n}개까지 허락할 수 있어요.", { n: MAX_APPS }), true);
+    if (desktopApps.length >= MAX_APPS) return ui.say(t("앱은 {n}개까지 허용할 수 있어요.", { n: MAX_APPS }), true);
     ui.setPref("desktop_apps", [...desktopApps, a]);
   }
   // 휴대폰으로 확인하기(이슈 156): 켜 둔 주소. 앱을 끄면 함께 꺼진다
@@ -251,7 +251,7 @@
       addName = "";
       await ui.loadAccounts();
       checkAccount(a);
-      ui.say(t("'{name}' 계정을 더했어요. 로그인하면 입력창에서 고를 수 있어요.", { name: a.name }));
+      ui.say(t("'{name}' 계정을 추가했어요. 로그인하면 입력창에서 고를 수 있어요.", { name: a.name }));
     } catch (e) {
       ui.say(errText(e), true);
     }
@@ -273,7 +273,7 @@
   }
 
   async function removeAccount(a: Account) {
-    if (!(await ui.ask(t("'{name}' 계정을 지울까요? 이 계정의 로그인도 함께 지워져요. 다시 쓰려면 새로 더해 로그인해야 해요.", { name: a.name }), t("지우기"), t("그만두기")))) return;
+    if (!(await ui.ask(t("'{name}' 계정을 지울까요? 이 계정의 로그인도 함께 지워져요. 다시 쓰려면 새로 추가해 로그인해야 해요.", { name: a.name }), t("지우기"), t("취소")))) return;
     try {
       const clean = await api.accountRemove(a.id);
       await ui.loadAccounts();
@@ -299,7 +299,7 @@
 
   const READY: Record<string, [string, "ok" | "bad" | "plain"]> = {
     ready: [tk("쓸 수 있음"), "ok"], missing: [tk("설치 안 됨"), "bad"], logged_out: [tk("로그인 필요"), "bad"],
-    unknown: [tk("확인 못 함"), "plain"], checking: [tk("확인하는 중"), "plain"],
+    unknown: [tk("확인 못 함"), "plain"], checking: [tk("확인 중"), "plain"],
   };
 
   $effect(() => {
@@ -336,7 +336,7 @@
       const [added, skipped] = await api.shopInstall(names);
       await Promise.all([loadShop(), loadExt()]);
       const parts = [];
-      if (added.length) parts.push(t("{names} 을(를) 더했어요. 입력창에 / 를 치면 부를 수 있어요.", { names: added.join(", ") }));
+      if (added.length) parts.push(t("{names} 을(를) 추가했어요. 입력창에 / 를 치면 부를 수 있어요.", { names: added.join(", ") }));
       if (skipped.length) parts.push(t("{names} 은(는) 이미 있어서 그대로 두었어요.", { names: skipped.join(", ") }));
       ui.say(parts.join(" "));
     } catch (e) {
@@ -379,7 +379,7 @@
     await act(async () => {
       await api.linkAdd(c.config);
       await loadLinks();
-      ui.say(t("{name} 연결을 더했어요. 아래에서 토큰을 넣고 '연결 확인'을 눌러 주세요.", { name: c.title }));
+      ui.say(t("{name} 연결을 추가했어요. 아래에서 토큰을 넣고 '연결 확인'을 눌러 주세요.", { name: c.title }));
     });
   }
 
@@ -416,7 +416,7 @@
       const names = await api.linkAdd(linkText);
       linkText = "";
       await loadLinks();
-      ui.say(t("연결을 더했어요: {names}. '연결 확인'으로 켜지는지 봐 주세요.", { names: names.join(", ") }));
+      ui.say(t("연결을 추가했어요: {names}. '연결 확인'으로 켜지는지 봐 주세요.", { names: names.join(", ") }));
     });
   }
 
@@ -429,7 +429,7 @@
   }
 
   async function probe(l: LinkView) {
-    if (l.needs_ok && !(await ui.ask(t("'{program}' 프로그램을 이 컴퓨터에서 실행해 연결을 확인해요. 믿을 수 있는 설정일 때만 진행해 주세요. 확인한 뒤에는 AI 도 이 연결을 써요.", { program: l.program }), t("실행해서 확인"), t("그만두기")))) return;
+    if (l.needs_ok && !(await ui.ask(t("'{program}' 프로그램을 이 컴퓨터에서 실행해 연결을 확인해요. 믿을 수 있는 설정일 때만 진행해 주세요. 확인한 뒤에는 AI 도 이 연결을 써요.", { program: l.program }), t("실행해서 확인"), t("취소")))) return;
     probing = l.name;
     try {
       const out = await api.linkProbe(l.name, l.needs_ok);
@@ -446,7 +446,7 @@
   // 브라우저 로그인(이슈 234): 그 AI 도구가 로그인 창을 열고, 허락하면 그 AI 대화에서 이 연결을 써요
   async function login(l: LinkView, service: ServiceId, label: string) {
     logging = l.name;
-    ui.say(t("브라우저에서 로그인 창이 열려요. 허락하면 {service} 대화에서 '{name}' 을 쓸 수 있어요.", { service: label, name: l.name }));
+    ui.say(t("브라우저에서 로그인 창이 열려요. 허용하면 {service} 대화에서 '{name}' 을 쓸 수 있어요.", { service: label, name: l.name }));
     try {
       await api.linkLogin(l.name, service);
       ui.say(t("로그인했어요. 이제 {service} 대화에서 '{name}' 을 써요.", { service: label, name: l.name }));
@@ -563,7 +563,7 @@
               {#if ready[sv.id] === "missing" || ready[sv.id] === "logged_out"}
                 <ServiceSetup service={sv.id} ready={ready[sv.id]} recheck={false} onready={(r) => { ready[sv.id] = r; loadWho(sv.id, sv.id, null, r); }} />
               {:else}
-                <div class="sub">{ready[sv.id] === "ready" ? t("로그인돼 있어요.") : t("확인하는 중이에요.")}</div>
+                <div class="sub">{ready[sv.id] === "ready" ? t("로그인돼 있어요.") : t("확인 중이에요.")}</div>
               {/if}
             </div>
           </div>
@@ -607,7 +607,7 @@
                     <!-- svelte-ignore a11y_autofocus -->
                     <input aria-label={t("새 계정 이름")} maxlength="30" bind:value={renameText} autofocus onkeydown={(e) => { if (e.key === "Escape") { e.stopPropagation(); renaming = null; } }} />
                     <button class="btn" type="submit" disabled={!renameText.trim()}>{t("저장")}</button>
-                    <button class="btn ghost" type="button" onclick={() => (renaming = null)}>{t("그만두기")}</button>
+                    <button class="btn ghost" type="button" onclick={() => (renaming = null)}>{t("취소")}</button>
                   </form>
                 {:else}
                   <div class="name">{a.name}<span class="cur">({svcName(a.service)})</span><span class="pill {st[1]}">{#if st[1] === "ok"}<Icon name="check" size={12} />{/if}{t(st[0])}</span></div>
@@ -628,18 +628,18 @@
               {/if}
             </div>
           {:else}
-            <div class="empty">{t("아직 더한 계정이 없어요.")}</div>
+            <div class="empty">{t("아직 추가한 계정이 없어요.")}</div>
           {/each}
           <form class="r wrap" onsubmit={(e) => { e.preventDefault(); addAccount(); }}>
-            <div class="txt"><div class="name">{t("계정 더하기")}</div><div class="sub">{t("이름을 붙여 더한 뒤 로그인해요. 기본 폴더의 스킬·에이전트·지침은 함께 써요.")}</div></div>
+            <div class="txt"><div class="name">{t("계정 추가")}</div><div class="sub">{t("이름을 붙여 추가한 뒤 로그인해요. 기본 폴더의 스킬·에이전트·지침은 함께 써요.")}</div></div>
             <div class="keyrow">
               {#if accServices.length > 1}
-                <select aria-label={t("계정을 더할 서비스")} bind:value={addService}>
+                <select aria-label={t("계정을 추가할 서비스")} bind:value={addService}>
                   {#each accServices as sv (sv.id)}<option value={sv.id}>{sv.name}</option>{/each}
                 </select>
               {/if}
               <input aria-label={t("계정 이름")} placeholder={t("예: 회사, 개인")} maxlength="30" bind:value={addName} />
-              <button class="btn" type="submit" disabled={!addName.trim()}><Icon name="plus" />{t("더하기")}</button>
+              <button class="btn" type="submit" disabled={!addName.trim()}><Icon name="plus" />{t("추가")}</button>
             </div>
           </form>
         </div>
@@ -777,18 +777,18 @@
       <div class="card" id="browse">
         <div class="r">
           <div class="txt">
-            <div class="name">{t("허락한 사이트에서 AI 가 대신 눌러 보기")}</div>
-            <div class="sub">{t("여기 더한 사이트만 AI 가 새 브라우저 창으로 열어 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 평소 쓰는 브라우저의 로그인은 쓰지 않아요. 컴퓨터에 Chrome 과 Node.js 가 있어야 해요.")}</div>
+            <div class="name">{t("허용한 사이트에서 AI 가 대신 눌러 보기")}</div>
+            <div class="sub">{t("여기 추가한 사이트만 AI 가 새 브라우저 창으로 열어 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 평소 쓰는 브라우저의 로그인은 쓰지 않아요. 컴퓨터에 Chrome 과 Node.js 가 있어야 해요.")}</div>
           </div>
         </div>
         <form class="r add" onsubmit={(e) => { e.preventDefault(); addSite(); }}>
-          <input bind:value={siteText} placeholder={t("예: naver.com")} aria-label={t("허락할 사이트")} maxlength="200" spellcheck="false" />
-          <button class="btn" type="submit" disabled={!siteText.trim()}><Icon name="plus" />{t("허락하기")}</button>
+          <input bind:value={siteText} placeholder={t("예: naver.com")} aria-label={t("허용할 사이트")} maxlength="200" spellcheck="false" />
+          <button class="btn" type="submit" disabled={!siteText.trim()}><Icon name="plus" />{t("허용")}</button>
         </form>
         {#each browseSites as site (site)}
           <div class="r">
             <span class="grow site">{site}</span>
-            <button class="btn ghost" type="button" aria-label={t("{site} 허락 거두기", { site })} onclick={() => ui.setPref("browse_sites", browseSites.filter((x) => x !== site))}>{t("거두기")}</button>
+            <button class="btn ghost" type="button" aria-label={t("{site} 허용 해제", { site })} onclick={() => ui.setPref("browse_sites", browseSites.filter((x) => x !== site))}>{t("해제")}</button>
           </div>
         {/each}
       </div>
@@ -797,9 +797,9 @@
       <div class="card" id="desktop">
         <div class="r">
           <div class="txt">
-            <div class="name">{t("허락한 앱에서 AI 가 대신 눌러 보기")}</div>
+            <div class="name">{t("허용한 앱에서 AI 가 대신 눌러 보기")}</div>
             {#if appsOk !== false}
-              <div class="sub">{t("여기 고른 앱만 AI 가 창의 글과 단추를 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 메일·메신저처럼 민감한 앱은 '읽기도 확인 받기'를 켜면 창을 읽는 것도 확인 뒤에만 해요. 처음 쓸 때 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer Desktop 을 켜 주셔야 해요. 이 권한은 앱 조작 도우미에만 붙어서, 다른 도구 연결이 직접 쓰지는 못해요. 터미널·개발 도구·브라우저·암호 관리 앱처럼 다른 경계를 넘을 수 있는 앱은 목록에 나오지 않아요.")}</div>
+              <div class="sub">{t("여기 고른 앱만 AI 가 창의 글과 버튼을 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 메일·메신저처럼 민감한 앱은 '읽기도 확인 받기'를 켜면 창을 읽는 것도 확인 뒤에만 해요. 처음 쓸 때 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer Desktop 을 켜 주셔야 해요. 이 권한은 앱 조작 도우미에만 붙어서, 다른 도구 연결이 직접 쓰지는 못해요. 터미널·개발 도구·브라우저·암호 관리 앱처럼 다른 경계를 넘을 수 있는 앱은 목록에 나오지 않아요.")}</div>
             {:else}
               <div class="sub">{t("지금은 맥에서만 쓸 수 있어요.")}</div>
             {/if}
@@ -812,7 +812,7 @@
             </div>
           {:else}
             <div class="r add">
-              <input bind:value={appQuery} placeholder={t("앱 이름으로 찾기")} aria-label={t("허락할 앱 찾기")} maxlength="60" spellcheck="false" />
+              <input bind:value={appQuery} placeholder={t("앱 이름으로 찾기")} aria-label={t("허용할 앱 찾기")} maxlength="60" spellcheck="false" />
               <button class="btn ghost" type="button" onclick={() => (picking = false)}>{t("닫기")}</button>
             </div>
             <ul class="picks" aria-label={t("설치된 앱")}>
@@ -824,7 +824,7 @@
               {#each choices as a (a.bundle)}
                 <li>
                   <span class="grow"><span class="site">{a.name}</span><small class="bundle">{a.bundle}</small></span>
-                  <button class="btn" type="button" aria-label={t("{app} 허락하기", { app: a.name })} onclick={() => addApp(a)}>{t("허락하기")}</button>
+                  <button class="btn" type="button" aria-label={t("{app} 허용", { app: a.name })} onclick={() => addApp(a)}>{t("허용")}</button>
                 </li>
               {/each}
             </ul>
@@ -836,7 +836,7 @@
                 <span class="ask-l">{t("읽기도 확인 받기")}</span>
                 <Switch label={t("{app} 창 읽기도 확인 받기", { app: app.name })} checked={!!app.read_ask} onchange={(on) => setReadAsk(app, on)} />
               </span>
-              <button class="btn ghost" type="button" aria-label={t("{app} 허락 거두기", { app: app.name })} onclick={() => ui.setPref("desktop_apps", desktopApps.filter((x) => x.bundle !== app.bundle))}>{t("거두기")}</button>
+              <button class="btn ghost" type="button" aria-label={t("{app} 허용 해제", { app: app.name })} onclick={() => ui.setPref("desktop_apps", desktopApps.filter((x) => x.bundle !== app.bundle))}>{t("해제")}</button>
             </div>
           {/each}
         {/if}
@@ -847,7 +847,7 @@
         <div class="r">
           <div class="txt">
             <div class="name">{t("자리를 비워도 휴대폰에서 변경 시작·그대로 두기")}</div>
-            <div class="sub">{t("켜면 같은 와이파이의 휴대폰 브라우저로 여는 주소가 생겨요. 확인을 기다리는 계획이 보이고, 열어 둔 동안 새 요청이 오면 진동으로 알려요. 지울 파일과 명령 실행은 컴퓨터에서만 허락할 수 있어요.")}</div>
+            <div class="sub">{t("켜면 같은 와이파이의 휴대폰 브라우저로 여는 주소가 생겨요. 확인을 기다리는 계획이 보이고, 열어 둔 동안 새 요청이 오면 진동으로 알려요. 지울 파일과 명령 실행은 컴퓨터에서만 허용할 수 있어요.")}</div>
             {#if phoneUrl}
               <code class="site">{phoneUrl}</code>
               <div class="sub warn">{t("같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요. 다 쓰셨으면 꺼 주세요. 앱을 끄면 함께 꺼져요.")}</div>
@@ -873,7 +873,7 @@
           </div>
           <form class="r add" onsubmit={(e) => { e.preventDefault(); msgrConnect(); }}>
             <input type="password" bind:value={botToken} placeholder={t("봇 토큰")} aria-label={t("텔레그램 봇 토큰")} maxlength="120" spellcheck="false" autocomplete="off" />
-            <button class="btn" type="submit" disabled={!botToken.trim() || msgrBusy}>{msgrBusy ? t("확인하는 중") : t("연결하기")}</button>
+            <button class="btn" type="submit" disabled={!botToken.trim() || msgrBusy}>{msgrBusy ? t("확인 중") : t("연결하기")}</button>
           </form>
         {:else}
           <div class="r">
@@ -940,7 +940,7 @@
         </div>
         <div class="r">
           <span class="ibox"><Icon name="brush" size={18} /></span>
-          <div class="txt"><div class="name">{t("일하는 동안 불씨 친구 보이기")}</div><div class="sub">{t("AI 가 답을 만드는 동안 진행 줄 앞에 작은 불씨 캐릭터가 나와요. 일하는 중, 차례를 기다리는 중, 확인을 기다리는 중에 따라 모습이 달라요. 끄면 움직이지 않는 작은 아이콘으로 바뀌어요.")}</div></div>
+          <div class="txt"><div class="name">{t("일하는 동안 불씨 친구 보이기")}</div><div class="sub">{t("AI 가 답을 만드는 동안 진행 줄 앞에 작은 불씨 캐릭터가 나와요. 작업 중, 차례를 기다리는 중, 확인을 기다리는 중에 따라 모습이 달라요. 끄면 움직이지 않는 작은 아이콘으로 바뀌어요.")}</div></div>
           <Switch label={t("일하는 동안 불씨 친구 보이기")} checked={ui.prefs.buddy ?? true} onchange={(v) => ui.setPref("buddy", v)} />
         </div>
         <div class="r">
@@ -977,7 +977,7 @@
           </div>
           {#if hasLimits(sv.id)}
           <button class="btn" type="button" disabled={!!ui.refreshingUsage || ready[sv.id] !== "ready"} onclick={() => ui.refreshUsage(sv.id)}>
-            <Icon name="refresh" />{ui.refreshingUsage === limitKey(sv.id) ? t("확인하는 중") : t("지금 확인")}
+            <Icon name="refresh" />{ui.refreshingUsage === limitKey(sv.id) ? t("확인 중") : t("지금 확인")}
           </button>
           {/if}
         </div>
@@ -999,7 +999,7 @@
                 </p>
               </div>
               <button class="btn" type="button" disabled={!!ui.refreshingUsage || accReady[a.id] !== "ready"} onclick={() => ui.refreshUsage(sv.id, false, a.id)}>
-                <Icon name="refresh" />{ui.refreshingUsage === key ? t("확인하는 중") : t("지금 확인")}
+                <Icon name="refresh" />{ui.refreshingUsage === key ? t("확인 중") : t("지금 확인")}
               </button>
             </div>
             {@render meters(alim, accReady[a.id], label)}
@@ -1022,23 +1022,23 @@
         <div class="sec">
           <div class="st"><h3>{t("기억한 취향")} <span class="count">{memory.items.length}</span></h3></div>
           {#if memory.items.length}
-            <button class="btn ghost" type="button" onclick={async () => { if (await ui.ask(t("기억한 취향을 모두 지울까요? 되돌릴 수 없어요."), t("모두 지우기"), t("그만두기"))) act(async () => { await api.memoryClear(); await loadMemory(); }); }}>{t("모두 지우기")}</button>
+            <button class="btn ghost" type="button" onclick={async () => { if (await ui.ask(t("기억한 취향을 모두 지울까요? 되돌릴 수 없어요."), t("모두 지우기"), t("취소"))) act(async () => { await api.memoryClear(); await loadMemory(); }); }}>{t("모두 지우기")}</button>
           {/if}
         </div>
         <div class="card">
           <form class="r add" onsubmit={(e) => { e.preventDefault(); addMemory(); }}>
             <input bind:value={memText} placeholder={t("예: 답은 표보다 목록으로 짧게")} aria-label={t("기억할 취향")} maxlength="200" />
-            <button class="btn" type="submit" disabled={!memText.trim()}><Icon name="plus" />{t("더하기")}</button>
+            <button class="btn" type="submit" disabled={!memText.trim()}><Icon name="plus" />{t("추가")}</button>
           </form>
           {#each memory.items as it, i (it.at + it.text)}
             <div class="r">
               {#if editing === i}
-                <input class="grow" bind:value={editText} aria-label={t("기억 고치기")} onkeydown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && editText.trim()) saveEdit(i); if (e.key === "Escape") editing = null; }} />
+                <input class="grow" bind:value={editText} aria-label={t("기억 수정")} onkeydown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229 && editText.trim()) saveEdit(i); if (e.key === "Escape") editing = null; }} />
                 <button class="btn" type="button" onclick={() => saveEdit(i)}>{t("저장")}</button>
                 <button class="btn ghost" type="button" onclick={() => (editing = null)}>{t("취소")}</button>
               {:else}
                 <div class="txt"><div class="name plain">{it.text}</div><div class="sub">{it.by === "me" ? t("직접 적음") : t("대화에서 기억함")}{#if it.folder}<br /><span title={it.folder}>{t("'{folder}' 폴더에서만", { folder: it.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? "" })}</span>{/if}</div></div>
-                <button class="ib" type="button" aria-label={t("고치기")} title={t("고치기")} onclick={() => { editing = i; editText = it.text; }}><Icon name="edit" /></button>
+                <button class="ib" type="button" aria-label={t("수정")} title={t("수정")} onclick={() => { editing = i; editText = it.text; }}><Icon name="edit" /></button>
                 <button class="ib danger" type="button" aria-label={t("지우기")} title={t("지우기")} onclick={() => act(async () => { await api.memoryRemove(i); await loadMemory(); })}><Icon name="trash" /></button>
               {/if}
             </div>
@@ -1050,9 +1050,9 @@
 
     {:else if ui.settingsPage === "links"}
       {#if ui.policy?.connections === false}
-        <div class="notice">{t("관리자 정책으로 도구 연결을 쓸 수 없어요. 더해 둔 연결도 AI 에게 넘기지 않아요.")}</div>
+        <div class="notice">{t("관리자 정책으로 도구 연결을 쓸 수 없어요. 추가해 둔 연결도 AI 에게 넘기지 않아요.")}</div>
       {/if}
-      <div class="sec"><div class="st"><h3>{t("자주 쓰는 연결")}</h3><p>{t("'연결하기'를 누르면 AI 가 대화로 한 단계씩 알려 줘요. 토큰은 AI 에게 보내지 않아요. 안내 없이 직접 넣으려면 '직접 더하기'를 눌러요.")}</p></div></div>
+      <div class="sec"><div class="st"><h3>{t("자주 쓰는 연결")}</h3><p>{t("'연결하기'를 누르면 AI 가 대화로 한 단계씩 알려 줘요. 토큰은 AI 에게 보내지 않아요. 안내 없이 직접 넣으려면 '직접 추가'를 눌러요.")}</p></div></div>
       <div class="cards">
         {#each LINK_CARDS as c (c.name)}
           {@const mine = links.find((l) => l.name === c.name)}
@@ -1075,19 +1075,19 @@
                 <button class="btn ghost" type="button" disabled={ui.policy?.connections === false || starting} onclick={() => startHelper(c)}>{t("도우미 대화 열기")}</button>
               {:else}
                 <button class="btn primary" type="button" disabled={ui.policy?.connections === false || starting} onclick={() => startHelper(c)}>{mine ? t("이어서 연결하기") : t("연결하기")}</button>
-                {#if !mine}<button class="btn ghost" type="button" disabled={ui.policy?.connections === false || starting} onclick={() => addCard(c)}>{t("직접 더하기")}</button>{/if}
+                {#if !mine}<button class="btn ghost" type="button" disabled={ui.policy?.connections === false || starting} onclick={() => addCard(c)}>{t("직접 추가")}</button>{/if}
               {/if}
             </div>
           </div>
         {/each}
       </div>
       <div class="sec">
-        <div class="st"><h3>{t("연결 더하기")}</h3><p>{t("서비스 안내에 있는 연결 설정(JSON)이나 명령 줄을 그대로 붙여 넣어 주세요.")}</p></div>
+        <div class="st"><h3>{t("연결 추가")}</h3><p>{t("서비스 안내에 있는 연결 설정(JSON)이나 명령 줄을 그대로 붙여 넣어 주세요.")}</p></div>
         <button class="btn" type="button" onclick={importLinks}><Icon name="download" />{t("Claude Code 에서 가져오기")}</button>
       </div>
       <div class="card pad">
         <textarea bind:value={linkText} rows="3" placeholder={'{"mcpServers": { … }}'} aria-label={t("연결 설정")}></textarea>
-        <div class="end"><button class="btn primary" type="button" disabled={!linkText.trim()} onclick={addLink}><Icon name="plus" />{t("연결 더하기")}</button></div>
+        <div class="end"><button class="btn primary" type="button" disabled={!linkText.trim()} onclick={addLink}><Icon name="plus" />{t("연결 추가")}</button></div>
       </div>
       <div class="sec"><div class="st"><h3>{t("연결한 도구")} <span class="count">{links.length}</span></h3><p>{t("바꾼 연결은 새 요청부터 써요.")}</p></div></div>
       <div class="card">
@@ -1137,7 +1137,7 @@
             <div class="acts">
             {#if l.login}
               {#if logging === l.name}
-                <button class="btn" type="button" onclick={() => api.linkLoginCancel()}>{t("로그인 그만두기")}</button>
+                <button class="btn" type="button" onclick={() => api.linkLoginCancel()}>{t("로그인 취소")}</button>
               {:else}
                 {#each ui.services.filter((x) => x.id === "Claude Code" || (x.id === "Codex" && l.transport !== "sse")) as sv (sv.id)}
                   <button class="btn" type="button" disabled={!!logging} title={t("{service} 로 브라우저 로그인", { service: sv.name })} onclick={() => login(l, sv.id, sv.name)}>
@@ -1147,10 +1147,10 @@
               {/if}
             {/if}
             <button class="btn" type="button" disabled={probing === l.name || l.missing.length > 0} onclick={() => probe(l)}>
-              <Icon name="refresh" />{probing === l.name ? t("확인하는 중") : t("연결 확인")}
+              <Icon name="refresh" />{probing === l.name ? t("확인 중") : t("연결 확인")}
             </button>
             <Switch label={t("{name} 켜기", { name: l.name })} checked={l.enabled} onchange={(v) => act(async () => { await api.linkEnable(l.name, v); await loadLinks(); })} />
-            <button class="ib danger" type="button" aria-label={t("{name} 지우기", { name: l.name })} title={t("지우기")} onclick={async () => { if (await ui.ask(t("'{name}' 연결을 지울까요?", { name: l.name }), t("지우기"), t("그만두기"))) act(async () => { await api.linkRemove(l.name); await loadLinks(); }); }}><Icon name="trash" /></button>
+            <button class="ib danger" type="button" aria-label={t("{name} 지우기", { name: l.name })} title={t("지우기")} onclick={async () => { if (await ui.ask(t("'{name}' 연결을 지울까요?", { name: l.name }), t("지우기"), t("취소"))) act(async () => { await api.linkRemove(l.name); await loadLinks(); }); }}><Icon name="trash" /></button>
             </div>
           </div>
         {:else}
@@ -1168,9 +1168,9 @@
         <div class="end"><button class="btn primary" type="button" disabled={!wish.trim() || !ui.lastChat} onclick={advise}><Icon name="extensions" />{t("추천받기")}</button></div>
       </div>
       <div class="sec">
-        <div class="st"><h3>{t("스킬 모음")}</h3><p>{t("자주 하는 일을 위한 스킬이에요. 미리 보고 더하면 모든 폴더에서 써요. 이미 있는 것은 덮어쓰지 않아요.")}</p></div>
+        <div class="st"><h3>{t("스킬 모음")}</h3><p>{t("자주 하는 일을 위한 스킬이에요. 미리 보고 추가하면 모든 폴더에서 써요. 이미 있는 것은 덮어쓰지 않아요.")}</p></div>
         {#if shelf.some((x) => !x.installed)}
-          <button class="btn" type="button" onclick={() => addSkills(shelf.filter((x) => !x.installed).map((x) => x.name))}><Icon name="plus" />{t("이 꾸러미 모두 더하기")}</button>
+          <button class="btn" type="button" onclick={() => addSkills(shelf.filter((x) => !x.installed).map((x) => x.name))}><Icon name="plus" />{t("이 꾸러미 모두 추가")}</button>
         {/if}
       </div>
       <div class="roles" role="tablist" aria-label={t("직무별 꾸러미")}>
@@ -1183,13 +1183,13 @@
           <div class="r top">
             <span class="ibox"><Icon name="extensions" size={18} /></span>
             <div class="txt">
-              <div class="name">{it.title}{#if it.installed}<span class="pill ok"><Icon name="check" size={12} />{t("더함")}</span>{/if}</div>
+              <div class="name">{it.title}{#if it.installed}<span class="pill ok"><Icon name="check" size={12} />{t("추가됨")}</span>{/if}</div>
               <div class="sub">{it.summary}</div>
               <div class="sub">{t("이렇게 불러요:")} <code>{it.example}</code></div>
               <details class="peek"><summary>{t("미리 보기")}</summary><pre>{it.body}</pre></details>
             </div>
             <div class="acts">
-              {#if !it.installed}<button class="btn" type="button" aria-label={t("{name} 더하기", { name: it.title })} onclick={() => addSkills([it.name])}>{t("더하기")}</button>{/if}
+              {#if !it.installed}<button class="btn" type="button" aria-label={t("{name} 추가", { name: it.title })} onclick={() => addSkills([it.name])}>{t("추가")}</button>{/if}
             </div>
           </div>
         {/each}
@@ -1213,7 +1213,7 @@
             <div class="acts">
             {#if !it.linked}
               <Switch label={t("{name} 켜기", { name: it.name })} checked={it.on} onchange={() => act(async () => { await api.extToggle(folder, it.path); await loadExt(); })} />
-              <button class="ib danger" type="button" aria-label={t("{name} 휴지통으로", { name: it.name })} title={t("휴지통으로")} onclick={async () => { if (await ui.ask(t("'{name}' 을 휴지통으로 옮길까요?", { name: it.name }), t("휴지통으로"), t("그만두기"))) act(async () => { await api.extTrash(folder, it.path); await loadExt(); }); }}><Icon name="trash" /></button>
+              <button class="ib danger" type="button" aria-label={t("{name} 휴지통으로", { name: it.name })} title={t("휴지통으로")} onclick={async () => { if (await ui.ask(t("'{name}' 을 휴지통으로 옮길까요?", { name: it.name }), t("휴지통으로"), t("취소"))) act(async () => { await api.extTrash(folder, it.path); await loadExt(); }); }}><Icon name="trash" /></button>
             {:else}
               <span class="pill plain">{t("다른 곳에서 연결해 둔 것이라 여기서 바꿀 수 없어요")}</span>
             {/if}
@@ -1237,7 +1237,7 @@
               <Icon name="download" />{ui.installing === null ? (ui.canInstall ? t("업데이트하고 다시 켜기") : t("새 버전 받기")) : ui.installing < 0 ? t("받는 중") : t("받는 중 {pct}%", { pct: ui.installing })}
             </button>
           {:else}
-            <button class="btn" type="button" disabled={checking} onclick={checkUpdate}><Icon name="refresh" />{checking ? t("확인하는 중") : t("지금 확인")}</button>
+            <button class="btn" type="button" disabled={checking} onclick={checkUpdate}><Icon name="refresh" />{checking ? t("확인 중") : t("지금 확인")}</button>
           {/if}
         </div>
         <div class="r">

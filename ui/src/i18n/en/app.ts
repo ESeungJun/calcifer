@@ -5,7 +5,6 @@ export default {
   "확인": "OK",
   "취소": "Cancel",
   "지우기": "Delete",
-  "그만두기": "Cancel",
   "만들기": "Create",
   "알 수 없는 오류가 났어요.": "Something went wrong.",
   "복사하지 못했어요.": "Couldn't copy.",
@@ -77,7 +76,7 @@ export default {
   "실패했어요": "Failed",
   "새 답이 있어요": "New answer",
   "골라 주세요": "Pick one",
-  "끝났어요": "Done",
+  "완료": "Done",
 
   // 시작 화면
   "어느 폴더에서 일할까요?": "Which folder should we work in?",
@@ -92,7 +91,7 @@ export default {
   "폴더 고르기": "Choose folder",
   "일할 폴더를 고르거나 새로 만들어요.": "Pick a folder to work in, or make a new one.",
   "하고 싶은 일 쓰기": "Write what you want",
-  "질문도 되고, 파일을 만들거나 고쳐 달라고 해도 돼요.": "Ask a question, or ask it to make or fix files.",
+  "질문도 되고, 파일을 만들거나 수정해 달라고 해도 돼요.": "Ask a question, or ask it to make or fix files.",
   "결과 확인하기": "Check the result",
   "바꿀 땐 계획 확인": "Check the plan before changes",
   "마음에 안 들면 '변경 되돌리기'로 돌려요.": "Don't like it? Use 'Undo changes' to roll back.",

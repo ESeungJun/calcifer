@@ -146,11 +146,11 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     // attach.rs
     (
-        "'{name}' 은(는) 파일이 아니어서 뺐어요. 폴더는 첨부할 수 없어요.",
+        "'{name}' 은(는) 파일이 아니어서 제외했어요. 폴더는 첨부할 수 없어요.",
         "Left out '{name}' because it isn't a file. Folders can't be attached.",
     ),
     (
-        "'{name}' 은(는) {mb}MB 보다 커서 뺐어요.",
+        "'{name}' 은(는) {mb}MB 보다 커서 제외했어요.",
         "Left out '{name}' because it's larger than {mb} MB.",
     ),
     (

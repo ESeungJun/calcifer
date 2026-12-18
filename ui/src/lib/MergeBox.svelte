@@ -10,7 +10,7 @@
   let busy = $state(false);
   let asking = $state(false);
 
-  const KIND = { added: tk("새 파일"), modified: tk("고친 파일"), removed: tk("지운 파일") } as const;
+  const KIND = { added: tk("새 파일"), modified: tk("수정한 파일"), removed: tk("지운 파일") } as const;
   const conflicts = $derived(plan?.files.filter((f) => f.conflict) ?? []);
   const plain = $derived(plan?.files.filter((f) => !f.conflict) ?? []);
 

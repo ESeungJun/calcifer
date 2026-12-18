@@ -48,7 +48,7 @@ pub fn origin(input: &str) -> Result<String, String> {
         None => ("https".to_string(), s),
     };
     if scheme != "https" && scheme != "http" {
-        return Err(crate::tr!("웹사이트 주소(https://…)만 허락할 수 있어요.").into());
+        return Err(crate::tr!("웹사이트 주소(https://…)만 허용할 수 있어요.").into());
     }
     let host = rest
         .split(['/', '?', '#'])

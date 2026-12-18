@@ -426,18 +426,18 @@
         <div class="linked" role="group" aria-label={t("함께 쓰는 폴더")}>
           <span class="lab">{t("함께 쓰는 폴더")}</span>
           {#each linked as l (l.path)}
-            <span class="chip" title={l.path}>{l.name}<button type="button" aria-label={t("{name} 폴더 떼기", { name: l.name })} title={t("떼기(폴더 안 파일은 그대로)")} onclick={() => removeFolder(l)}>×</button></span>
+            <span class="chip" title={l.path}>{l.name}<button type="button" aria-label={t("{name} 폴더 연결 해제", { name: l.name })} title={t("연결 해제(폴더 안 파일은 그대로)")} onclick={() => removeFolder(l)}>×</button></span>
           {/each}
-          <button class="link" type="button" onclick={addFolder}>{t("＋ 폴더 더하기")}</button>
+          <button class="link" type="button" onclick={addFolder}>{t("＋ 폴더 추가")}</button>
         </div>
       {/if}
       {#if operating}
         <div class="space browsing" role="status">
           <span>{operating === "desktop"
-            ? t("AI 가 허락한 앱을 조작하는 중이에요. 그동안 마우스·키보드를 쓰시면 엉뚱한 곳이 눌릴 수 있어요.")
+            ? t("AI 가 허용한 앱을 조작 중이에요. 그동안 마우스·키보드를 쓰시면 엉뚱한 곳이 눌릴 수 있어요.")
             : operating === "desktop-look"
-              ? t("AI 가 허락한 앱의 창을 살펴보는 중이에요.")
-              : t("AI 가 허락한 사이트에서 브라우저를 조작하는 중이에요.")}</span>
+              ? t("AI 가 허용한 앱의 창을 살펴보는 중이에요.")
+              : t("AI 가 허용한 사이트에서 브라우저를 조작 중이에요.")}</span>
           <button class="link" type="button" onclick={() => api.stop(id)}>{t("멈추기")}</button>
         </div>
       {/if}
@@ -461,7 +461,7 @@
             <p>{ui.prefs.confirm === "trust"
               ? t("질문엔 바로 답하고, 파일도 바로 바꿔요. '변경 되돌리기'로 돌릴 수 있어요.")
               : t("질문엔 바로 답하고, 파일을 바꿀 땐 계획을 먼저 보여 드려요.")}</p>
-            <p class="exhint" id="ex-hint">{t("예시를 누르면 입력창에 들어가요. 고쳐서 보내도, 그대로 보내도 돼요.")}</p>
+            <p class="exhint" id="ex-hint">{t("예시를 누르면 입력창에 들어가요. 수정해서 보내도, 그대로 보내도 돼요.")}</p>
             <div class="examples" role="group" aria-label={t("예시 요청")}>
               {#each EXAMPLES as ex}
                 <button class="ex" type="button" aria-describedby="ex-hint" onclick={() => composer?.fill(t(ex.text))}><b>{t(ex.kind)}</b><span>{t(ex.text).trim()}</span></button>

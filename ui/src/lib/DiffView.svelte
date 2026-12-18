@@ -18,14 +18,14 @@
   });
 
   const sign = { same: " ", del: "−", add: "+" } as const;
-  const said = { same: "", del: tk("지운 줄"), add: tk("더한 줄") } as const;
+  const said = { same: "", del: tk("지운 줄"), add: tk("추가한 줄") } as const;
 </script>
 
 <div class="dv">
   {#if error}
     <p class="msg warn">{error}</p>
   {:else if !diff}
-    <p class="msg">{t("비교하는 중…")}</p>
+    <p class="msg">{t("비교 중…")}</p>
   {:else if diff.kind === "text"}
     {#if diff.office}<p class="msg">{t("문서에서 글만 뽑아 비교했어요. 모양 바뀜은 보이지 않아요.")}</p>{/if}
     {#if diff.same}

@@ -89,9 +89,9 @@
     const warn = c === "error" || !c ? t("검사 결과를 읽지 못했어요.") : c.state === "fail" ? t("검사가 실패한 채로 합쳐요.") : c.state === "pending" ? t("검사가 아직 끝나지 않았어요.") : "";
     const v = { num: p.number, title: p.title, base: p.base, warn };
     const text = warn
-      ? t("#{num} '{title}' 을 '{base}' 갈래에 합칠까요?\n{warn}\n바꾼 기록이 한 기록으로 묶여 들어가요.", v)
-      : t("#{num} '{title}' 을 '{base}' 갈래에 합칠까요?\n바꾼 기록이 한 기록으로 묶여 들어가요.", v);
-    const ok = await confirm(text, t("합치기"), t("그만두기"));
+      ? t("#{num} '{title}' 을 '{base}' 브랜치에 합칠까요?\n{warn}\n바꾼 기록이 한 기록으로 묶여 들어가요.", v)
+      : t("#{num} '{title}' 을 '{base}' 브랜치에 합칠까요?\n바꾼 기록이 한 기록으로 묶여 들어가요.", v);
+    const ok = await confirm(text, t("합치기"), t("취소"));
     if (ok) act("merge" + p.number, () => api.gitPrMerge(id, p.number, p.head_oid));
   }
 
@@ -101,8 +101,8 @@
     ui.fillComposer(
       id,
       failed.length
-        ? t("검토 요청 #{num} 의 검사가 실패했어요({failed}). 실패 원인을 찾아 고치고, 기록으로 남겨 줘.", { num: p.number, failed: failed.join(", ") })
-        : t("검토 요청 #{num} 의 검사가 실패했어요. 실패 원인을 찾아 고치고, 기록으로 남겨 줘.", { num: p.number }),
+        ? t("검토 요청 #{num} 의 검사가 실패했어요({failed}). 실패 원인을 찾아 수정하고, 기록으로 남겨 줘.", { num: p.number, failed: failed.join(", ") })
+        : t("검토 요청 #{num} 의 검사가 실패했어요. 실패 원인을 찾아 수정하고, 기록으로 남겨 줘.", { num: p.number }),
     );
   }
 
@@ -119,7 +119,7 @@
   }
   async function create(e: SubmitEvent) {
     e.preventDefault();
-    if (!(await confirm(t("'{branch}' 갈래로 검토 요청을 만들까요?\n저장소를 볼 수 있는 사람이 요청과 바뀐 내용을 볼 수 있어요.", { branch: branch ?? "" }), t("만들기"), t("그만두기")))) return;
+    if (!(await confirm(t("'{branch}' 브랜치로 검토 요청을 만들까요?\n저장소를 볼 수 있는 사람이 요청과 바뀐 내용을 볼 수 있어요.", { branch: branch ?? "" }), t("만들기"), t("취소")))) return;
     act("create", async () => {
       const url = await api.gitPrCreate(id, title, body);
       making = false;
@@ -155,7 +155,7 @@
 {:else if prs.state === "timeout"}
   <div class="empty">
     <b>{t("GitHub 이 제때 답하지 않았어요")}</b>
-    <p>{t("인터넷 연결을 확인하고 위쪽 ↻ 단추로 다시 불러와 주세요.")}</p>
+    <p>{t("인터넷 연결을 확인하고 위쪽 ↻ 버튼으로 다시 불러와 주세요.")}</p>
   </div>
 {:else if prs.state === "error"}
   <div class="empty">
@@ -166,10 +166,10 @@
 {:else}
   {#if canMake}
     {#if !summary?.upstream || summary.ahead}
-      <p class="note">{t("'{branch}' 갈래로 검토 요청을 만들려면 먼저 저장 기록 칸에서 GitHub 에 올려 주세요.", { branch: branch ?? "" })}</p>
+      <p class="note">{t("'{branch}' 브랜치로 검토 요청을 만들려면 먼저 저장 기록 칸에서 GitHub 에 올려 주세요.", { branch: branch ?? "" })}</p>
     {:else if making}
       <form class="make" onsubmit={create}>
-        <b>{t("'{branch}' 갈래로 검토 요청 만들기", { branch: branch ?? "" })}</b>
+        <b>{t("'{branch}' 브랜치로 검토 요청 만들기", { branch: branch ?? "" })}</b>
         <!-- svelte-ignore a11y_autofocus -->
         <input bind:value={title} maxlength="120" placeholder={t("제목")} aria-label={t("검토 요청 제목")} autofocus disabled={!!working} />
         <textarea bind:value={body} maxlength="4000" rows="3" placeholder={t("무엇을 왜 바꿨는지 (비워도 돼요)")} aria-label={t("검토 요청 설명")} disabled={!!working}></textarea>
@@ -179,13 +179,13 @@
         </div>
       </form>
     {:else}
-      <button class="btn newpr" type="button" onclick={openForm}><Icon name="plus" size={13} />{t("'{branch}' 갈래로 검토 요청 만들기", { branch: branch ?? "" })}</button>
+      <button class="btn newpr" type="button" onclick={openForm}><Icon name="plus" size={13} />{t("'{branch}' 브랜치로 검토 요청 만들기", { branch: branch ?? "" })}</button>
     {/if}
   {/if}
   {#if !sorted.length}
   <div class="empty">
     <b>{t("아직 검토 요청이 없어요")}</b>
-    <p>{t("바꾼 내용을 합치기 전에 다른 사람에게 확인받는 요청이에요. 시도 갈래를 GitHub 에 올린 뒤 위 단추로 만들 수 있어요.")}</p>
+    <p>{t("바꾼 내용을 합치기 전에 다른 사람에게 확인받는 요청이에요. 시도 브랜치를 GitHub 에 올린 뒤 위 버튼으로 만들 수 있어요.")}</p>
   </div>
   {:else}
   <ul class="list">
@@ -198,8 +198,8 @@
             <span class="when">{ago(isoSec(p.updated_at), ui.now)}</span>
           </span>
           <span class="title">{p.title}</span>
-          <span class="flow" title={t("{head} 갈래를 {base} 에 합치려는 요청", { head: p.head, base: p.base })}><code>{p.head}</code><Icon name="up" size={11} /><code>{p.base}</code></span>
-          {#if branch !== null && p.head === branch}<span class="here">{t("지금 갈래의 요청")}</span>{/if}
+          <span class="flow" title={t("{head} 브랜치를 {base} 에 합치려는 요청", { head: p.head, base: p.base })}><code>{p.head}</code><Icon name="up" size={11} /><code>{p.base}</code></span>
+          {#if branch !== null && p.head === branch}<span class="here">{t("지금 브랜치의 요청")}</span>{/if}
         </button>
         {#if p.state === "OPEN"}
           {@const c = checks[p.number]}
@@ -212,7 +212,7 @@
               <span class="light none"><span class="lamp"></span>{t("검사 확인 중")}</span>
             {/if}
             {#if c && c !== "error" && c.state === "fail" && p.head === branch}
-              <button class="link" type="button" onclick={() => askFix(p)}>{t("AI 에게 고쳐 달라고 하기")}</button>
+              <button class="link" type="button" onclick={() => askFix(p)}>{t("AI 에게 수정해 달라고 하기")}</button>
             {/if}
             {#if !p.draft}
               <button class="link merge" type="button" disabled={!!working} onclick={() => merge(p)}>{working === "merge" + p.number ? t("합치는 중") : t("합치기")}</button>

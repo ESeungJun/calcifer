@@ -85,7 +85,7 @@ const LIMIT: Duration = Duration::from_secs(15 * 60);
 
 fn busy_note(n: usize) -> String {
     calcifer_core::tr!(
-        "{n}개 대화가 일하는 중이에요. 다시 켜면 하던 일이 멈춰서, 끝난 뒤 업데이트해 주세요.",
+        "{n}개 대화가 작업 중이에요. 다시 켜면 하던 일이 멈춰서, 끝난 뒤 업데이트해 주세요.",
         n
     )
 }

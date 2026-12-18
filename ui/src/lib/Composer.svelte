@@ -343,7 +343,7 @@
         <span class="chip" title={noRead(f) ? t("{path}\nAI 가 이 형식은 내용을 못 읽어요. PDF 나 docx 로 저장해 첨부해 주세요.", { path: f }) : f}>
           <span class="nm">{name(f)}</span>
           {#if noRead(f)}<span class="warn">{t("AI 가 못 읽어요")}</span>{/if}
-          <button type="button" aria-label={t("{name} 첨부 빼기", { name: name(f) })} onclick={() => drop(f)}>✕</button>
+          <button type="button" aria-label={t("{name} 첨부 제외", { name: name(f) })} onclick={() => drop(f)}>✕</button>
         </span>
       {/each}
     </div>
@@ -359,7 +359,7 @@
       {/each}
     </ul>
   {:else if mention && loaded && !matches.length}
-    <div class="mention empty" role="status">{mention.slash ? t("켜 둔 스킬이 없어요. 설정 › 스킬·에이전트의 '스킬 모음'에서 더할 수 있어요.") : t("맞는 파일이 없어요.")}</div>
+    <div class="mention empty" role="status">{mention.slash ? t("켜 둔 스킬이 없어요. 설정 › 스킬·에이전트의 '스킬 모음'에서 추가할 수 있어요.") : t("맞는 파일이 없어요.")}</div>
   {/if}
   <textarea data-esc-stop bind:this={box} bind:value={text} oninput={changed} onkeydown={key} onclick={findMention} onblur={() => (mention = null)} rows="2"
     placeholder={busy
@@ -369,10 +369,10 @@
   <div class="row2">
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <span class="plus" onkeydown={plusKey}>
-      <button class="clip" type="button" title={t("파일 첨부·자세히 조사하기")} aria-label={t("더하기")} aria-haspopup="menu" aria-expanded={plus}
+      <button class="clip" type="button" title={t("파일 첨부·자세히 조사하기")} aria-label={t("추가")} aria-haspopup="menu" aria-expanded={plus}
         onclick={() => (plus = !plus)}>＋</button>
       {#if plus}
-        <div class="menu" role="menu" aria-label={t("더하기")}>
+        <div class="menu" role="menu" aria-label={t("추가")}>
           <button type="button" role="menuitem" onclick={() => { plus = false; void attach(); }}>
             <b>{t("파일 첨부")}</b><span>{t("사진·문서를 AI 에게 같이 보내요")}</span>
           </button>

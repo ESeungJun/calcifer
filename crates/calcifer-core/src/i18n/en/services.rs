@@ -109,7 +109,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("자료 정리", "Organizing data"),
     ("보고서 다듬기", "Polish a report"),
     (
-        "쓴 글을 결론 먼저, 짧은 문장으로 수정해 써요. 바꾼 곳을 따로 알려 줘요.",
+        "쓴 글을 결론 먼저, 짧은 문장으로 다듬어요. 바꾼 곳을 따로 알려 줘요.",
         "Rewrites your text with the conclusion first and short sentences. It tells you what it changed.",
     ),
     (

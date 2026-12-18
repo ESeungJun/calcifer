@@ -41,7 +41,7 @@ pub fn shop() -> [ShopItem; 6] {
             title: crate::tr!("보고서 다듬기"),
             role: crate::tr!("글·문서"),
             summary: crate::tr!(
-                "쓴 글을 결론 먼저, 짧은 문장으로 수정해 써요. 바꾼 곳을 따로 알려 줘요."
+                "쓴 글을 결론 먼저, 짧은 문장으로 다듬어요. 바꾼 곳을 따로 알려 줘요."
             ),
             example: crate::tr!("/report-polish 이번 주 보고서.docx 다듬어 줘"),
             body: crate::tr!(

@@ -258,7 +258,7 @@ export default {
   "브라우저에 코드가 보이면 여기에 붙여 넣어 주세요. 코드가 안 보이면 그대로 기다리면 돼요.": "If the browser shows a code, paste it here. If not, just wait.",
   "로그인 코드": "Sign-in code",
   "코드 입력": "Enter code",
-  "코드를 넣었어요. 확인 중이에요.": "Code entered. Checking.",
+  "코드를 입력했어요. 확인 중이에요.": "Code entered. Checking.",
   "로그인 창 다시 열기": "Reopen sign-in",
   "자세히": "Details",
   "'설치하기'를 누르면 Calcifer 가 공식 배포처에서 받아 설치해요(1~2분).": "Click 'Install' and Calcifer downloads it from the official source and installs it (1–2 minutes).",
@@ -400,5 +400,5 @@ export default {
   "도우미 대화 열기": "Open helper chat",
   "이어서 연결하기": "Continue connecting",
   "토큰 없이 Notion 계정의 브라우저 로그인으로 연결해요.": "Connects with a browser sign-in to your Notion account, no token needed.",
-  "순서(여기서 '아래 버튼'는 연결 칸의 '{open}' 버튼이에요):": "Steps (here 'the button below' means the '{open}' button in the connection box):",
+  "순서(여기서 '아래 버튼'은 연결 칸의 '{open}' 버튼이에요):": "Steps (here 'the button below' means the '{open}' button in the connection box):",
 } satisfies Dict;

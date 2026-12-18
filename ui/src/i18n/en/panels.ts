@@ -121,7 +121,7 @@ export default {
     "Start history to keep track of what changed and when, so you can go back if you don't like a change.",
   "시작 중": "Starting",
   "기록 시작": "Start history",
-  "브랜치": "Working branch",
+  "브랜치": "Branch",
   "지난 기록 하나를 꺼내 보는 중": "Looking at an earlier checkpoint",
   "아직 남긴 기록이 없어요.": "No checkpoints yet.",
   "아직 GitHub 에 올리지 않은 브랜치예요.": "This branch isn't on GitHub yet.",

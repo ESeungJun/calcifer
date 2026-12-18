@@ -466,7 +466,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Couldn't finish the task: {body}",
     ),
     (
-        "완료했어요. 자세한 것은 Calcifer 에서 봐 주세요.",
+        "작업이 끝났어요. 자세한 것은 Calcifer 에서 봐 주세요.",
         "Done. See the details in Calcifer.",
     ),
     (

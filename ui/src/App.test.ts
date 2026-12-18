@@ -841,7 +841,7 @@ test("검토 결과 카드의 '모두 수정해 달라고 하기'는 수정할 �
   render(AiTurn, { id: "a", turn: { stages: [], shown: [review] }, live: null, last: true, folderName: "카페", onrevert: () => {}, onpick: (t: string) => picked.push(t) } as any);
   expect(screen.getByText(/검토 결과: 수정할 것 2건/)).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "모두 수정해 달라고 하기" }));
-  expect(picked[0]).toBe("검토에서 나온 수정할 것을 수정해 줘.\n- 비밀번호를 글자로 저장해요\n- 오류 문구에 경로가 보여요");
+  expect(picked[0]).toBe("검토에서 나온 것을 수정해 줘.\n- 비밀번호를 글자로 저장해요\n- 오류 문구에 경로가 보여요");
 });
 
 test("알림 설정: 설정 › 일반에 알림 스위치 두 개와 시험 알림 버튼이 있고, 끄면 저장한다(이슈 122)", async () => {

@@ -123,7 +123,7 @@
         <button class="btn" type="submit" disabled={!codeOk(code)}>{t("코드 입력")}</button>
       </form>
     {:else if sentCode}
-      <p role="status">{t("코드를 넣었어요. 확인 중이에요.")}</p>
+      <p role="status">{t("코드를 입력했어요. 확인 중이에요.")}</p>
     {/if}
     <div class="acts">
       {#if st.url}<button class="link" type="button" onclick={() => api.openUrl(st.url!)}>{t("로그인 창 다시 열기")}</button>{/if}

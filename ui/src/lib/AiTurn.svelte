@@ -124,7 +124,7 @@
   let openReview = $state<number | null>(null);
   /** 검토가 꼽은 고칠 것을 그대로 고쳐 달라는 요청 글 */
   function fixRequest(fixes: string[]): string {
-    return t("검토에서 나온 수정할 것을 수정해 줘.\n{list}", { list: fixes.map((f) => `- ${f}`).join("\n") });
+    return t("검토에서 나온 것을 수정해 줘.\n{list}", { list: fixes.map((f) => `- ${f}`).join("\n") });
   }
   // 계획이 바뀌면(다시 보내기로 같은 자리에 새 계획) 체크를 다시 끈다
   const planKey = $derived.by(() => {

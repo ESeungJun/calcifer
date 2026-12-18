@@ -108,7 +108,7 @@ export function helperFacts(c: LinkCard): string {
     lines.push(
       t("연결 방식: 사용자가 토큰을 만들어 연결 칸에 넣어요."),
       t("토큰을 만드는 페이지: {url} (연결 칸의 '{open}' 버튼을 누르면 열려요)", { url: c.guide.url, open: t(c.guide.open) }),
-      t("순서(여기서 '아래 버튼'는 연결 칸의 '{open}' 버튼이에요):", { open: t(c.guide.open) }),
+      t("순서(여기서 '아래 버튼'은 연결 칸의 '{open}' 버튼이에요):", { open: t(c.guide.open) }),
       ...steps.map((s, i) => `${i + 1}. ${s}`),
     );
   } else {

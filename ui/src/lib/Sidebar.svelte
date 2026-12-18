@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Caret from "./Caret.svelte";
   // 왼쪽: 새 대화, 대화 검색, 폴더별 대화 묶음(상태 아이콘, #96), 아래쪽 설정.
   // 설정 탭을 보면 이 패널 자체가 설정 메뉴로 바뀐다(#103 작업 중 요청).
@@ -10,6 +11,8 @@
   import UsageBar from "./UsageBar.svelte";
   import ServiceIcon, { serviceOf } from "./ServiceIcon.svelte";
   import { rowLine } from "./rowline";
+  import { ago } from "./time";
+  import { folderTree, tildePath, type Folder } from "./foldertree";
   import { copyText } from "./clipboard";
   import { SETTINGS, SETTINGS_PAGES, homeOf, ui } from "./store.svelte";
 
@@ -71,42 +74,45 @@
     return ORDER.find((s) => rows.some((r) => shownStatus(r) === s)) ?? "none";
   }
 
-  // 폴더 → 대화 → 딸린 대화(이슈 327). 딸린 대화(여러 안·나눠 맡긴 일)는 사본 폴더를 쓰지만 원래 폴더 아래,
-  // 갈라져 나온 대화 밑에 보인다. 그 대화가 없으면(지웠거나 예전에 만든 것) 폴더 바로 아래에 둔다
-  type Node = { row: Row; kids: Row[] };
+  // 상위 폴더 → 하위 폴더 → 대화 → 딸린 대화(이슈 327·363). 묶는 계산은 foldertree.ts, 규칙은 .claude/skills/calcifer-folder-list
   const groups = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    const shown = ui.rows.filter((r) => !q || r.title.toLowerCase().includes(q) || (r.origin_name ?? r.folder_name).toLowerCase().includes(q) || !!hits[r.id]);
-    const byId = new Map(shown.map((r) => [r.id, r]));
-    // 딸린 줄이 되는 조건: 부모가 보이고, 그 부모는 딸린 대화가 아니다. 그 밖(깊은 단계·자기 자신·순환)은 폴더 바로 아래에 둬 줄이 사라지지 않게 한다
-    const under = (r: Row) => {
-      const p = r.parent && r.parent !== r.id ? byId.get(r.parent) : undefined;
-      return p && !(p.parent && p.parent !== p.id && byId.has(p.parent)) ? p : undefined;
-    };
-    const map = new Map<string, { name: string; repo: boolean; rows: Row[]; nodes: Node[] }>();
-    const nodes = new Map<string, Node>();
-    for (const r of shown) {
-      // 딸린 줄은 부모의 폴더에 든다
-      const top = under(r) ?? r;
-      const folder = homeOf(top)!;
-      if (!map.has(folder)) map.set(folder, { name: top.origin_name ?? top.folder_name, repo: !!top.repo, rows: [], nodes: [] });
-      if (top !== r) continue;
-      const node = { row: r, kids: [] };
-      nodes.set(r.id, node);
-      map.get(folder)!.nodes.push(node);
-    }
-    for (const r of shown) {
-      const p = under(r);
-      if (p) nodes.get(p.id)!.kids.push(r);
-    }
-    // 폴더 순서는 그 폴더의 가장 오래된 대화로 정한다(이슈 303): 새 대화를 만들어도 폴더가 위로 튀지 않고, 처음 쓰는 폴더만 맨 위에 생긴다.
-    // 검색으로 줄이 걸러져도 순서가 같게 전체 목록으로 센다. 가장 오래된 대화를 지우면 그 폴더 자리는 바뀔 수 있다
-    const oldest = new Map<string, number>();
-    ui.rows.forEach((r, i) => oldest.set(homeOf(r)!, i));
-    return [...map.entries()]
-      .sort((a, b) => (oldest.get(a[0]) ?? 0) - (oldest.get(b[0]) ?? 0))
-      .map(([folder, g]) => ({ folder, ...g, rows: g.nodes.flatMap((n) => [n.row, ...n.kids]) }));
+    if (!q) return folderTree(ui.rows);
+    // 묶음 머리 이름(부모 이름으로 만든 '웹' 등)으로 찾아도 그 묶음 줄이 다 보이게: 모양은 전체 목록으로 먼저 만든다
+    const named = new Set(folderTree(ui.rows).filter((g) => g.name.toLowerCase().includes(q)).flatMap((g) => g.rows.map((r) => r.id)));
+    const shown = ui.rows.filter((r) => named.has(r.id) || r.title.toLowerCase().includes(q) || (r.origin_name ?? r.folder_name).toLowerCase().includes(q) || !!hits[r.id]);
+    return folderTree(ui.rows, shown);
   });
+  // 검색 중 접기는 따로 둔다: 검색 중에는 다 펼쳐 보이되 누르면 바로 접히고, 검색을 지우면 버린다
+  let searchFolded = $state<Record<string, boolean>>({});
+  $effect(() => {
+    if (!query.trim()) searchFolded = {};
+  });
+  const opened = (key: string) => (query.trim() ? !searchFolded[key] : !folded[key]);
+  function toggle(key: string) {
+    if (query.trim()) searchFolded[key] = !searchFolded[key];
+    else folded[key] = !folded[key];
+  }
+  /** 하위 폴더 접기 키(묶음 머리 접기와 따로) */
+  const subsKey = (key: string) => `${key}#subs`;
+  // 지금 연 대화가 접힌 묶음·하위 폴더 안에 있으면 펼친다(새 하위 폴더에서 연 대화가 숨지 않게)
+  // 연 대화가 바뀔 때만 본다: 접기·목록 변화까지 지켜보면 그 대화가 든 묶음을 접을 수 없다
+  $effect(() => {
+    const id = ui.active;
+    untrack(() => {
+      const g = groups.find((x) => x.rows.some((r) => r.id === id));
+      if (!g) return;
+      if (folded[g.key]) folded[g.key] = false;
+      if (g.subs.some((f) => f.rows.some((r) => r.id === id)) && folded[subsKey(g.key)]) folded[subsKey(g.key)] = false;
+    });
+  });
+  /** 하위 폴더 칩: 가장 급한 상태와 그 상태인 하위 폴더 수(작업 중·확인 대기·고를 것이 있을 때만). 접어도 보인다 */
+  const BUSY: string[] = ["waiting", "pick", "running", "queued"];
+  function urgent(subs: Folder[]): { status: Status | "pick"; n: number } | null {
+    const w = worst(subs.flatMap((f) => f.rows));
+    return w !== "none" && BUSY.includes(w) ? { status: w, n: subs.filter((f) => worst(f.rows) === w).length } : null;
+  }
+  const convCount = (fs: Folder[]) => fs.reduce((n, f) => n + f.nodes.length, 0);
   /** 딸린 줄에 보일 이름: 엔진이 붙인 제목("부모 제목 (안 1)") 그대로면 짧은 이름표만, 사용자가 이름을 바꿨으면 그 제목 */
   const kidName = (r: Row) => (r.label && r.title.endsWith(` (${r.label})`) ? r.label : r.title);
 
@@ -158,6 +164,18 @@
 </script>
 
 <svelte:window onclick={() => (menu = null)} />
+
+{#snippet folderRows(f: Folder)}
+  {#each f.nodes as n (n.row.id)}
+    {@render rowItem(n.row, null)}
+    {#if n.kids.length}
+      <div class="kids" role="group" aria-label={t("'{name}'에 딸린 대화", { name: n.row.title })}>
+        {#each n.kids as k (k.id)}{@render rowItem(k, n.row)}{/each}
+      </div>
+    {/if}
+  {/each}
+{/snippet}
+
 
 {#snippet rowItem(r: Row, parent: Row | null)}
 {@const kid = !!parent}
@@ -237,31 +255,55 @@
     {#if !groups.length}
       <p class="empty">{query ? t("찾는 대화가 없어요.") : t("아직 대화가 없어요.")}</p>
     {/if}
-    {#each groups as g (g.folder)}
-      <div class="group" title={g.folder}>
-        <button class="fold" type="button" onclick={() => (folded[g.folder] = !folded[g.folder])} aria-expanded={!folded[g.folder]}>
-          <span class="caret" aria-hidden="true"><Caret open={!folded[g.folder]} /></span>
-          {#if g.repo}
-            <span class="kind" role="img" title={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")} aria-label={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")}><Icon name="repo" size={14} /></span>
+    {#each groups as g (g.key)}
+      {@const all = g.head ? [g.head, ...g.subs] : g.subs}
+      {@const convs = convCount(all)}
+      <div class="group" class:gathered={!g.head && g.nested}
+        title={!g.head && g.nested ? t("{path}\n안에 있는 폴더를 모아 보여요", { path: tildePath(g.key) }) : tildePath(g.key)}>
+        <button class="fold" type="button" onclick={() => toggle(g.key)} aria-expanded={opened(g.key)}>
+          <span class="caret" aria-hidden="true"><Caret open={opened(g.key)} /></span>
+          {#if g.head?.repo}
+            <span class="lead" class:box={g.nested} role="img" title={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")} aria-label={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")}><Icon name="repo" size={g.nested ? 12 : 14} /></span>
           {:else}
-            <span class="kind" aria-hidden="true"><Icon name="folder" size={14} /></span>
+            <span class="lead" class:box={g.nested} aria-hidden="true"><Icon name="folder" size={g.nested ? 12 : 14} /></span>
           {/if}
           <span class="gname">{g.name}</span>
           <StatusIcon status={worst(g.rows)} />
-          <span class="count" title={g.rows.length > g.nodes.length ? t("대화 {n}개, 딸린 대화 {k}개", { n: g.nodes.length, k: g.rows.length - g.nodes.length }) : t("대화 {n}개", { n: g.nodes.length })}>{g.nodes.length}</span>
+          <span class="count" title={g.rows.length > convs ? t("대화 {n}개, 딸린 대화 {k}개", { n: convs, k: g.rows.length - convs }) : t("대화 {n}개", { n: convs })}>{convs}</span>
         </button>
-        <button class="plus" type="button" title={t("이 폴더에서 새 대화")} aria-label={t("{name} 폴더에서 새 대화", { name: g.name })} onclick={() => ui.startIn(g.folder)}>＋</button>
+        <button class="plus" type="button" title={t("이 폴더에서 새 대화")} aria-label={t("{name} 폴더에서 새 대화", { name: g.name })} onclick={() => ui.startIn(g.head?.folder ?? g.key)}>＋</button>
       </div>
-      {#if !folded[g.folder]}
+      {#if opened(g.key)}
         <div class="tree">
-          {#each g.nodes as n (n.row.id)}
-            {@render rowItem(n.row, null)}
-            {#if n.kids.length}
-              <div class="kids" role="group" aria-label={t("'{name}'에 딸린 대화", { name: n.row.title })}>
-                {#each n.kids as k (k.id)}{@render rowItem(k, n.row)}{/each}
+          {#if g.head}{@render folderRows(g.head)}{/if}
+          {#if g.subs.length}
+            {@const u = urgent(g.subs)}
+            <button class="subs-toggle" type="button" onclick={() => toggle(subsKey(g.key))} aria-expanded={opened(subsKey(g.key))}
+              title={u ? t("가장 급한 상태인 폴더 {n}개", { n: u.n }) : t("안에 있는 폴더 {n}개", { n: g.subs.length })}>
+              <Icon name="folder" size={12} />
+              <span>{t("폴더 {n}개", { n: g.subs.length })}</span>
+              {#if u}<span class="busy"><StatusIcon status={u.status} />{u.n}</span>{/if}
+              <span class="toggle-caret" aria-hidden="true"><Caret open={opened(subsKey(g.key))} /></span>
+            </button>
+            {#if opened(subsKey(g.key))}
+              <div role="group" aria-label={t("'{name}' 안의 폴더", { name: g.name })}>
+                {#each g.subs as f (f.folder)}
+                  <div class="subhead" title={tildePath(f.folder)}>
+                    {#if f.repo}
+                      <span class="kind" role="img" title={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")} aria-label={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")}><Icon name="repo" size={14} /></span>
+                    {:else}
+                      <span class="kind" aria-hidden="true"><Icon name="folder" size={14} /></span>
+                    {/if}
+                    <span class="sname">{f.name}</span>
+                    <!-- 대화가 하나뿐이면 그 대화 줄에 같은 시간이 있어 빼고, 둘 이상일 때만 가장 최근 시간을 보인다 -->
+                    {#if f.updated && f.nodes.length > 1}<span class="when">{ago(f.updated, now)}</span>{/if}
+                    <button class="plus" type="button" title={t("이 폴더에서 새 대화")} aria-label={t("{name} 폴더에서 새 대화", { name: f.name })} onclick={() => ui.startIn(f.folder)}>＋</button>
+                  </div>
+                  <div class="tree inner">{@render folderRows(f)}</div>
+                {/each}
               </div>
             {/if}
-          {/each}
+          {/if}
         </div>
       {/if}
     {/each}
@@ -316,6 +358,28 @@
   .count { color: var(--text-3); font-weight: 400; font-size: var(--fs-small); }
   .plus { width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); cursor: pointer; border-radius: var(--r-sm); }
   .plus:hover { background: var(--surface-hover); color: var(--text-1); }
+  /* 폴더 묶음(이슈 363). 규칙은 .claude/skills/calcifer-folder-list.
+     머리 앞 칸은 18px 로 고정해 묶음(상자)과 혼자인 폴더(아이콘)의 이름 시작이 같다 */
+  .lead { flex: none; width: 18px; height: 18px; display: inline-grid; place-items: center; color: var(--text-2); }
+  .lead.box { border: 1px solid var(--border-strong); border-radius: var(--r-xs); background: var(--surface); }
+  .group.gathered .gname { color: var(--text-2); } /* 대화한 적 없는 부모 이름으로 모은 묶음 */
+  .subs-toggle {
+    display: inline-flex; align-items: center; gap: 5px; margin: 4px 0 4px 6px; padding: 3px 7px;
+    border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: var(--text-2);
+    font: inherit; font-size: var(--fs-tiny); cursor: pointer; white-space: nowrap;
+  }
+  .subs-toggle:hover { background: var(--surface-hover); color: var(--text-1); }
+  .subs-toggle .busy { display: inline-flex; align-items: center; gap: 3px; margin-left: 2px; padding-left: 6px; border-left: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+  .toggle-caret { color: var(--text-3); display: inline-grid; place-items: center; }
+  .subhead { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 0 2px 6px; color: var(--text-2); font-weight: 500; }
+  .subhead::before { content: ""; position: absolute; left: -7px; top: 50%; width: 6px; border-top: 1px solid var(--border-strong); }
+  .sname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .when { flex: none; color: var(--text-3); font-weight: 400; font-size: var(--fs-tiny); font-variant-numeric: tabular-nums; }
+  /* 하위 폴더 대화는 12px 만 더 들여쓴다: 바깥 .tree 의 padding 7 + 선 1 을 물려받으므로 margin 은 4 */
+  .tree.inner { margin: 0 0 4px 4px; }
+  /* 들여쓴 줄에서는 몇 단계인지(상태)가 잘리지 않게 모델 칸이 먼저 아이콘만 남기고 준다 */
+  .tree.inner .state { flex: none; }
+  .tree.inner .model { min-width: 12px; }
   .row { position: relative; display: flex; align-items: center; border-radius: var(--r-md); color: var(--text-2); }
   .row:hover { background: var(--surface-hover); }
   .row.sel { background: var(--surface-selected); color: var(--text-1); }

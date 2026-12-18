@@ -2747,17 +2747,56 @@ test("한 폴더의 마지막 탭을 닫으면 다른 폴더에 남은 탭으로
 });
 
 test("새 대화를 만들어도 폴더 순서가 바뀌지 않는다: 폴더는 가장 오래된 대화 순서로 선다(이슈 303)", async () => {
+  // 바탕화면 아래 형제는 묶지 않는다(넓은 폴더, 이슈 363): 두 폴더가 따로 선다.
   // 목록은 새 대화가 앞에 온다. '빵집'에 방금 새 대화를 만들었어도 '카페'가 그대로 위다
   const rows = [
-    { id: "n", folder: "/x/빵집", folder_name: "빵집", title: "새 대화", status: "idle" },
-    { id: "c", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" },
-    { id: "b", folder: "/x/빵집", folder_name: "빵집", title: "가격표", status: "idle" },
+    { id: "n", folder: "/Users/me/Desktop/빵집", folder_name: "빵집", title: "새 대화", status: "idle" },
+    { id: "c", folder: "/Users/me/Desktop/카페", folder_name: "카페", title: "메뉴판", status: "idle" },
+    { id: "b", folder: "/Users/me/Desktop/빵집", folder_name: "빵집", title: "가격표", status: "idle" },
   ];
   mockIPC((cmd) => (cmd === "list" ? rows : undefined));
   render(App);
   await screen.findByRole("button", { name: "메뉴판" });
   const names = screen.getAllByRole("button", { name: /폴더에서 새 대화$/ }).map((b) => b.getAttribute("aria-label"));
   expect(names.map((n) => (n!.includes("카페") ? "카페" : "빵집"))).toEqual(["카페", "빵집"]);
+});
+
+test("폴더 묶음(이슈 363): 형제 폴더는 부모 이름으로 묶이고, 묶음 이름으로 찾고, 검색 중 접기가 바로 먹는다", async () => {
+  const rows = [
+    { id: "b", folder: "/Users/me/Projects/웹/블로그", folder_name: "블로그", title: "글 목록", status: "idle" },
+    { id: "s", folder: "/Users/me/Projects/웹/쇼핑몰", folder_name: "쇼핑몰", title: "주문 메일", status: "idle" },
+  ];
+  mockIPC((cmd) => (cmd === "list" ? rows : cmd === "search" ? [] : undefined));
+  render(App);
+  await screen.findByRole("button", { name: "글 목록" });
+  const inside = screen.getByRole("group", { name: "'웹' 안의 폴더" });
+  expect(within(inside).getByText("블로그")).toBeTruthy();
+  expect(within(inside).getByText("쇼핑몰")).toBeTruthy();
+  // 묶음 이름 '웹'으로 찾으면 두 대화가 다 보인다(폴더 이름에는 '웹'이 없음)
+  await fireEvent.input(screen.getByRole("searchbox", { name: "대화 검색" }), { target: { value: "웹" } });
+  await screen.findByRole("button", { name: "주문 메일" });
+  expect(screen.getByRole("button", { name: "글 목록" })).toBeTruthy();
+  // 검색 중에 '폴더 2개'를 누르면 바로 접힌다
+  const toggle = screen.getByRole("button", { name: /폴더 2개/ });
+  await fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("button", { name: "주문 메일" })).toBeNull();
+});
+
+test("폴더 묶음(이슈 363): 접어 둔 하위 폴더 안의 대화를 열면 펼쳐져 그 줄이 보인다", async () => {
+  const rows = [
+    { id: "g", folder: "/Users/me/Desktop/가게", folder_name: "가게", title: "행사 계획", status: "idle" },
+    { id: "s", folder: "/Users/me/Desktop/가게/메뉴판", folder_name: "메뉴판", title: "가격 정리", status: "idle" },
+  ];
+  mockIPC((cmd) => (cmd === "list" ? rows : cmd === "conversation" ? chat("s", "가격 정리", []) : undefined));
+  render(App);
+  await screen.findByRole("button", { name: "행사 계획" });
+  // 열린 대화가 든 묶음이라도 접을 수 있다
+  await fireEvent.click(screen.getByRole("button", { name: /폴더 1개/ }));
+  expect(screen.queryByRole("button", { name: "가격 정리" })).toBeNull();
+  ui.open("s");
+  await screen.findByRole("button", { name: "가격 정리" });
+  expect(screen.getByRole("button", { name: /폴더 1개/ }).getAttribute("aria-expanded")).toBe("true");
 });
 
 test("대화를 올려 보면 '최신 메시지로' 버튼이 뜨고, 누르면 맨 아래로 간다(이슈 303)", async () => {

@@ -2,6 +2,8 @@
   // 진행 상황 칸(이슈 112): 폴더마다 할 일(할 일·하는 중·끝남), 마지막 답의 '다음에 할 만한 것' 제안,
   // 쉬운 말 요약 한 줄, GitHub 열린 이슈(누를 때만 읽음). 제안은 눌러야 목록에 들어간다.
   import { untrack } from "svelte";
+  import Icon from "./Icon.svelte";
+  import StatusIcon from "./StatusIcon.svelte";
   import { api, errText, type Issues, type ProgressItem, type ProgressState, type ProgressView } from "../app";
   import { ui } from "./store.svelte";
   import { t, tk } from "../i18n/index.svelte";
@@ -141,26 +143,25 @@
         </h4>
         <ul class="items">
           {#each list as i (i.id)}
-            <li class:done={i.state === "done"}>
-              <span class="t">{i.text}</span>
-              <!-- 긴 글은 줄 폭을 다 쓰고 단추는 아래 줄로 내려간다(이슈 303: 단추에 밀려 글이 좁게 꺾였음) -->
+            <li class:done={i.state === "done"} class:doing={i.state === "doing"}>
+              <!-- 지우기(×)는 카드 오른쪽 위 모서리에만 있다: 글은 그 옆을 돌아 흐르고 아래 줄부터는 카드 폭을 다 쓴다(이슈 303) -->
+              <button class="x" type="button" aria-label={t("'{text}' 지우기", { text: i.text })} title={t("지우기")} onclick={() => remove(i)}><Icon name="close" size={13} /></button>
+              <p class="t">{i.text}</p>
               <div class="acts">
               {#if i.state === "todo"}
-                <button class="btn" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("이 일을 AI 에게 맡겨요")} disabled={sending} onclick={() => start(i)}>{t("시작")}</button>
-                <!-- 표시(✓)만 있던 단추는 무엇을 하는지 알 수 없었다: 글자로 적는다(이슈 303) -->
-                <button class="btn" type="button" aria-label={t("'{text}' 끝남으로 표시", { text: i.text })} title={t("직접 했으면 끝남으로 표시해요 (AI 에게 맡기지 않아요)")} onclick={() => mark(i, "done")}>{t("끝남으로 표시")}</button>
+                <button class="lk" type="button" aria-label={t("'{text}' 끝남으로 표시", { text: i.text })} title={t("직접 했으면 끝남으로 표시해요 (AI 에게 맡기지 않아요)")} onclick={() => mark(i, "done")}>{t("끝남으로 표시")}</button>
+                <button class="btn pri" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("이 일을 AI 에게 맡겨요")} disabled={sending} onclick={() => start(i)}><Icon name="play" size={12} />{t("시작")}</button>
               {:else if i.state === "doing"}
-                <button class="btn" class:go={begun?.item === i.id && begun.ran && !busy} type="button" aria-label={t("'{text}' 끝남으로 표시", { text: i.text })}
-                  title={t("표시만 바꿔요. AI 가 하던 일은 멈추지 않아요.")} onclick={() => mark(i, "done")}>{t("끝남으로 표시")}</button>
+                {#if begun?.item === i.id}
+                  <p class="note" role="status">{#if !(begun.ran && !busy)}<StatusIcon status="running" />{/if}<span>{begun.ran && !busy ? t("AI 가 답을 마쳤어요. 결과를 보고 다 됐으면 '끝남으로 표시'를 눌러 주세요.") : t("AI 에게 맡겼어요. 대화에서 진행을 볼 수 있어요.")}</span></p>
+                {/if}
+                <button class="btn" class:pri={begun?.item === i.id && begun.ran && !busy} type="button" aria-label={t("'{text}' 끝남으로 표시", { text: i.text })}
+                  title={t("표시만 바꿔요. AI 가 하던 일은 멈추지 않아요.")} onclick={() => mark(i, "done")}><Icon name="check" size={12} />{t("끝남으로 표시")}</button>
               {:else}
-                <button class="btn" type="button" aria-label={t("'{text}' 다시 하기", { text: i.text })} onclick={() => mark(i, "todo")}>{t("다시 하기")}</button>
+                <span class="fin"><Icon name="check" size={12} />{t("끝남")}</span>
+                <button class="lk" type="button" aria-label={t("'{text}' 다시 하기", { text: i.text })} onclick={() => mark(i, "todo")}>{t("다시 하기")}</button>
               {/if}
               </div>
-              <!-- 닫기·지우기 류 단추는 카드 오른쪽 위에 둔다(DESIGN_SYSTEM 원칙) -->
-              <button class="x" type="button" aria-label={t("'{text}' 지우기", { text: i.text })} title={t("지우기")} onclick={() => remove(i)}>×</button>
-              {#if i.state === "doing" && begun?.item === i.id}
-                <p class="note" role="status">{begun.ran && !busy ? t("AI 가 답을 마쳤어요. 결과를 보고 다 됐으면 '끝남으로 표시'를 눌러 주세요.") : t("AI 에게 맡겼어요. 대화에서 진행을 볼 수 있어요.")}</p>
-              {/if}
             </li>
           {/each}
         </ul>
@@ -200,18 +201,26 @@
   .err { margin: 0; color: var(--danger); }
   ul { list-style: none; margin: 0; padding: 0; }
   .sug, .items, .issues { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
-  .items li { flex-wrap: wrap; }
-  .items .acts { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-  .items .note { flex-basis: 100%; margin: 0; color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
-  .btn.go { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
   .sug li, .items li { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); }
-  /* 지우기(×)는 카드 오른쪽 위. 그 자리만큼 오른쪽을 비워 글·단추와 겹치지 않게 한다 */
-  .items li { position: relative; padding-right: 34px; }
-  .items .x { position: absolute; top: 4px; right: 4px; }
   .sug span, .items .t { flex: 1; min-width: 5em; overflow-wrap: anywhere; color: var(--text-1); }
-  /* 글이 한 줄에 들어가면 단추가 옆에, 길면 글이 줄 폭을 다 쓰고 단추는 아래 줄로 내려간다 */
-  .items .t { flex: 1 1 auto; min-width: 0; text-wrap: pretty; }
+  /* 할 일 카드: 위는 글(오른쪽 위 모서리에 ×), 아래는 상태 글과 단추 줄 */
+  .items { gap: 6px; }
+  .items li { display: block; padding: 10px 12px 8px; background: var(--surface); border-radius: var(--r-lg); }
+  .items li:hover { border-color: var(--border-strong); }
+  .items li.doing { border-color: var(--accent); }
+  .items .x { float: right; display: grid; place-items: center; margin: -5px -7px 0 4px; }
+  .items .t { display: block; margin: 0; min-width: 0; line-height: 1.5; text-wrap: pretty; }
   .items li.done .t { color: var(--text-3); text-decoration: line-through; }
+  .items .acts { clear: both; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
+  /* 글이 두 줄로 꺾여도 도는 아이콘은 첫 줄 가운데에 둔다 */
+  .items .note :global(.ico) { height: 18px; height: 1lh; }
+  .items .note { flex: 1 1 12em; display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--accent-text); font-size: var(--fs-small); text-wrap: pretty; }
+  .items .fin { margin-right: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--success-text); font-size: var(--fs-small); font-weight: 600; }
+  .items .btn { display: inline-flex; align-items: center; gap: 5px; }
+  .btn.pri { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
+  .btn.pri:hover { background: var(--primary-hover); }
+  .lk { border: 0; background: none; padding: 4px 2px; font: inherit; font-size: var(--fs-small); color: var(--text-2); cursor: pointer; border-radius: var(--r-sm); }
+  .lk:hover { color: var(--text-1); text-decoration: underline; }
   .add { display: flex; gap: 6px; }
   .add input { flex: 1; min-width: 0; font: inherit; color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 8px; }
   .btn { flex: none; font: inherit; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 4px 9px; cursor: pointer; }

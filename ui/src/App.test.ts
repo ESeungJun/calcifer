@@ -1800,7 +1800,7 @@ test("진행 상황 칸: 요약 줄, 제안을 눌러 넣기, 상태 옮기기, 
   ui.started.a.ran = true;
   expect(await screen.findByText(/AI 가 답을 마쳤어요/)).toBeTruthy();
   const finish = screen.getByRole("button", { name: "'사진 찍기' 끝남으로 표시" });
-  expect(finish.classList.contains("go")).toBe(true);
+  expect(finish.classList.contains("pri")).toBe(true);
   expect(finish.title).toContain("표시만 바꿔요");
   // 시작하지 않은 할 일을 손으로 끝내는 단추는 AI 에게 맡기지 않는다고 알려 준다
   expect(screen.getByRole("button", { name: "'인쇄용 PDF' 끝남으로 표시" }).title).toContain("AI 에게 맡기지 않아요");

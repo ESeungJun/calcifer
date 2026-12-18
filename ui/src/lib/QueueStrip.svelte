@@ -43,7 +43,7 @@
           onclick={() => act(async () => { const got = await api.queueTake(id, i); onedit?.(got.text, got.files); })}>{t("수정")}</button>
         <button class="lk" type="button" aria-label={t("바로 보내기: {text}", { text: q.text })} title={busy ? t("지금 일을 멈추고 이 요청부터 보내요") : t("이 요청부터 보내요")} disabled={working}
           onclick={() => act(() => api.queueNow(id, i))}>{t("바로 보내기")}</button>
-        <button class="x" type="button" aria-label={t("맡겨 둔 요청 삭제: {text}", { text: q.text })} title={t("제외")} disabled={working}
+        <button class="x" type="button" aria-label={t("맡겨 둔 요청 삭제: {text}", { text: q.text })} title={t("삭제")} disabled={working}
           onclick={() => act(() => api.queueRemove(id, i))}>✕</button>
       </li>
     {/each}

@@ -241,6 +241,7 @@ export default {
   "이 요청부터 보내요": "Sends this request first",
   "바로 보내기": "Send right away",
   "맡겨 둔 요청 삭제: {text}": "Remove queued request: {text}",
+  "삭제": "Remove",
   "제외": "Remove",
   "진행 중": "In progress",
   "차례 기다림": "Waiting for turn",

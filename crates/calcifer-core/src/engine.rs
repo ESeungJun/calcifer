@@ -2367,7 +2367,7 @@ mod tests {
         let codex = image_guide(ServiceId::Codex, false);
         assert!(codex.contains("image_gen") && codex.contains("images/"));
         // 폴더 밖 복사 명령을 AI 에게 허락하지 않는다(보안 리뷰). 옮기기는 Calcifer 가 한다
-        assert!(codex.contains("직접 복사하지 마세요") && !codex.contains("허락"));
+        assert!(codex.contains("직접 복사하지 마세요") && !codex.contains("허락") && !codex.contains("허용"));
         let claude = image_guide(ServiceId::Claude, false);
         assert!(claude.contains("SVG") && claude.contains("images/") && claude.contains("Codex"));
         assert!(

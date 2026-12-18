@@ -40,6 +40,12 @@ test("접힌 줄 요약", () => {
   expect(s).toBe("구현 → 보안 검토 끝, 읽은 파일 2개 (20초)");
 });
 
+test("접힌 줄 요약은 옛 기록의 '고치기'도 쓴 파일로 센다(이슈 357)", () => {
+  const l = log("구현").log!;
+  l.items = [{ kind: "고치기", detail: "a.txt" }, { kind: "수정", detail: "b.txt" }, { kind: "쓰기", detail: "c.txt" }];
+  expect(summary([{ log: l, report: null }])).toContain("쓴 파일 3개");
+});
+
 import { serviceOf } from "./ServiceIcon.svelte";
 
 test("AI 아바타는 그 차례에 쓴 서비스 아이콘을 고른다", () => {

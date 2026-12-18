@@ -16,7 +16,7 @@ export type LinkCard = {
   guide?: {
     /** 열쇠를 만드는 페이지 */
     url: string;
-    /** 그 페이지를 여는 단추 이름 */
+    /** 그 페이지를 여는 버튼 이름 */
     open: string;
     steps: string[];
     /** 붙여 넣은 열쇠의 꼴이 맞는지. 꼴이 공개된 서비스만 둔다 */

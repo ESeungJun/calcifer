@@ -59,6 +59,77 @@ function fakeTauri({ data, defaults }) {
   };
 }
 
+// --align: 캡처 대신 아이콘과 옆 글자의 세로 가운데가 어긋난 곳을 수치로 찾는다(이슈 303).
+// 가로로 늘어놓은 줄(flex row)에서 작은 아이콘(24px 이하)의 가운데와, 옆 칸 첫 글자 줄의 가운데를 잰다.
+const align = args.includes("--align");
+const found = new Map();
+function measureAlign() {
+  const res = [];
+  const path = (el) => {
+    const parts = [];
+    for (let e = el; e && e !== document.body && parts.length < 3; e = e.parentElement) {
+      parts.unshift(e.tagName.toLowerCase() + (typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\s+/).filter((c) => !c.startsWith("s-") && !c.startsWith("svelte-")).join(".") : ""));
+    }
+    return parts.join(" > ");
+  };
+  const firstLine = (el) => {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (!n.textContent.trim()) continue;
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      const rect = [...r.getClientRects()].find((x) => x.width > 0 && x.height > 0);
+      if (rect) return rect;
+    }
+    return null;
+  };
+  const isIcon = (el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.width > 24 || r.height > 24) return false;
+    if (el.tagName.toLowerCase() === "svg") return true;
+    return !el.textContent.trim() && !!el.querySelector("svg");
+  };
+  for (const box of document.querySelectorAll("body *")) {
+    const cs = getComputedStyle(box);
+    if (!cs.display.includes("flex") || cs.flexDirection.startsWith("column")) continue;
+    const kids = [...box.children].filter((k) => { const r = k.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(k).position !== "absolute"; });
+    const icons = kids.filter(isIcon);
+    if (!icons.length) continue;
+    const holder = kids.find((k) => !isIcon(k) && firstLine(k));
+    const text = holder && firstLine(holder);
+    if (!text) continue;
+    const br = box.getBoundingClientRect();
+    if (text.top >= br.bottom || text.bottom <= br.top) continue; // 잘려서 안 보이는 글(폭이 모자라 숨긴 모델 이름)
+    const tc = text.top + text.height / 2;
+    const hr = holder.getBoundingClientRect();
+    for (const ic of icons) {
+      const r = ic.getBoundingClientRect();
+      const d = Math.round((r.top + r.height / 2 - tc) * 10) / 10;
+      // 제목·설명 두 줄 묶음 옆 아이콘은 묶음 가운데에 두는 것이 의도다
+      if (hr.height > text.height * 1.6 && Math.abs(r.top + r.height / 2 - (hr.top + hr.height / 2)) <= 0.5) continue;
+      if (Math.abs(d) > 0.5) res.push({ where: path(box), icon: path(ic).split(" > ").pop(), diff: d });
+    }
+  }
+  // 글 줄 안에 섞인 아이콘(부모가 flex 가 아님): 같은 부모의 첫 글자 줄과 잰다
+  for (const ic of document.querySelectorAll("body svg, body .ico, body .ic")) {
+    const box = ic.parentElement;
+    if (!box || !isIcon(ic) || getComputedStyle(box).display.includes("flex") || getComputedStyle(box).display.includes("grid")) continue;
+    const own = [...box.childNodes].filter((n) => n !== ic && !(n.nodeType === 1 && isIcon(n)));
+    let text = null;
+    for (const n of own) {
+      if (n.nodeType === 3 && n.textContent.trim()) { const r = document.createRange(); r.selectNodeContents(n); text = [...r.getClientRects()].find((x) => x.width > 0); }
+      else if (n.nodeType === 1) text = firstLine(n);
+      if (text) break;
+    }
+    if (!text) continue;
+    const r = ic.getBoundingClientRect();
+    if (Math.abs(r.top - text.top) > 20) continue; // 다른 줄
+    const d = Math.round((r.top + r.height / 2 - (text.top + text.height / 2)) * 10) / 10;
+    if (Math.abs(d) > 0.5) res.push({ where: path(box) + " (글 줄 안)", icon: path(ic).split(" > ").pop(), diff: d });
+  }
+  return res;
+}
+
 const server = await createServer({ logLevel: "error", server: { port: 0, strictPort: false } });
 await server.listen();
 const url = server.resolvedUrls.local[0];
@@ -67,7 +138,7 @@ mkdirSync(out, { recursive: true });
 let count = 0;
 try {
   for (const scene of scenes.filter((s) => !pick || s.name.includes(pick))) {
-    for (const [w, h] of sizes) {
+    for (const [w, h] of align ? [sizes[0]] : sizes) {
       // 처음 켠 장면은 컴퓨터 언어를 따르므로 한국어로 고정한다(영어 장면은 prefs.lang 으로, 이슈 246)
       const page = await browser.newPage({
         locale: "ko-KR",
@@ -82,6 +153,15 @@ try {
       await page.waitForFunction(() => document.querySelector("main, .app, #app > *"));
       await page.waitForTimeout(400);
       if (scene.act) await scene.act(page);
+      if (align) {
+        for (const m of await page.evaluate(measureAlign)) {
+          const key = `${m.where} | ${m.icon}`;
+          if (!found.has(key)) found.set(key, { ...m, scene: scene.name });
+        }
+        await page.close();
+        count++;
+        continue;
+      }
       const file = join(out, `${scene.name}_${w}x${h}.png`);
       await page.screenshot({ path: file });
       const unknown = await page.evaluate(() => window.__CALCIFER_UNKNOWN__);
@@ -95,4 +175,7 @@ try {
   await browser.close();
   await server.close();
 }
-console.log(`장면 ${count}장을 찍었어요: ${out}`);
+if (align) {
+  for (const m of [...found.values()].sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff))) console.log(`${m.diff > 0 ? "+" : ""}${m.diff}px  ${m.where}  [${m.icon}]  (${m.scene})`);
+  console.log(`장면 ${count}개를 쟀어요. 아이콘과 글자 가운데가 0.5px 넘게 어긋난 곳: ${found.size}`);
+} else console.log(`장면 ${count}장을 찍었어요: ${out}`);

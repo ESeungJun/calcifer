@@ -221,7 +221,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Couldn't save the to-do. Please try again.",
     ),
     (
-        "할 일은 {MAX_ITEMS}개까지 둘 수 있어요. 끝난 것을 지워 주세요.",
+        "할 일은 {MAX_ITEMS}개까지예요. 완료 목록을 정리해 주세요.",
         "You can keep up to {MAX_ITEMS} to-dos. Please delete finished ones.",
     ),
     ("그 할 일을 찾지 못했어요.", "Couldn't find that to-do."),

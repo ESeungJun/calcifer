@@ -1771,12 +1771,12 @@ test("진행 상황 칸: 요약 줄, 제안을 눌러 넣기, 상태 옮기기, 
   });
   render(ProgressPanel, { id: "a", tick: 0, changed: 2, openPrs: 1 });
   const sum = await screen.findByRole("list", { name: "요약" });
-  await waitFor(() => expect(sum.textContent).toContain("할 일 2개 중 1개 끝남"));
+  await waitFor(() => expect(sum.textContent).toContain("할 일 2개 중 1개 완료"));
   expect(sum.textContent).toContain("기록에 아직 안 남긴 변경 2개");
   expect(sum.textContent).toContain("열린 검토 요청 1개");
-  await fireEvent.click(screen.getByRole("button", { name: "'인쇄용 PDF' 할 일에 넣기" }));
+  await fireEvent.click(screen.getByRole("button", { name: "'인쇄용 PDF' 할 일에 추가" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "progress_add")?.args).toEqual({ id: "a", text: "인쇄용 PDF" }));
-  await waitFor(() => expect(sum.textContent).toContain("할 일 3개 중 1개 끝남"));
+  await waitFor(() => expect(sum.textContent).toContain("할 일 3개 중 1개 완료"));
   // 시작(이슈 328·338): 그 일을 이 대화에 보내 달라고 넘기고, 보낸 뒤에야 '하는 중'으로 옮긴다
   const startBtn = screen.getByRole("button", { name: "'사진 찍기' 시작" });
   await fireEvent.click(startBtn);
@@ -1793,22 +1793,22 @@ test("진행 상황 칸: 요약 줄, 제안을 눌러 넣기, 상태 옮기기, 
   ui.starting!.done(true);
   ui.starting = null;
   await waitFor(() => expect(calls.find((c) => c.cmd === "progress_move")?.args).toEqual({ id: "a", item: "2", state: "doing" }));
-  expect(await screen.findByRole("region", { name: "하는 중" })).toBeTruthy();
+  expect(await screen.findByRole("region", { name: "진행 중" })).toBeTruthy();
   // 대화 화면이 보낸 뒤: 맡겼다는 안내 → 일이 돌고 끝나면 끝남 표시를 권한다
   ui.started.a = { item: "2", ran: false };
-  expect(await screen.findByText("AI 에게 맡겼어요. 대화에서 진행을 볼 수 있어요.")).toBeTruthy();
+  expect(await screen.findByText("AI 가 작업 중이에요.")).toBeTruthy();
   ui.started.a.ran = true;
-  expect(await screen.findByText(/AI 가 답을 마쳤어요/)).toBeTruthy();
-  const finish = screen.getByRole("button", { name: "'사진 찍기' 끝남으로 표시" });
+  expect(await screen.findByText(/답이 왔어요/)).toBeTruthy();
+  const finish = screen.getByRole("button", { name: "'사진 찍기' 완료" });
   expect(finish.classList.contains("pri")).toBe(true);
   expect(finish.title).toContain("표시만 바꿔요");
   // 시작하지 않은 할 일을 손으로 끝내는 단추는 AI 에게 맡기지 않는다고 알려 준다
-  expect(screen.getByRole("button", { name: "'인쇄용 PDF' 끝남으로 표시" }).title).toContain("AI 에게 맡기지 않아요");
+  expect(screen.getByRole("button", { name: "'인쇄용 PDF' 완료" }).title).toContain("AI 에게 맡기지 않아요");
   await fireEvent.click(finish);
   await waitFor(() => expect(calls.filter((c) => c.cmd === "progress_move").at(-1)?.args).toEqual({ id: "a", item: "2", state: "done" }));
   await waitFor(() => expect(ui.started.a).toBeUndefined());
-  expect(screen.queryByText(/AI 가 답을 마쳤어요/)).toBeNull();
-  await fireEvent.click(screen.getByRole("button", { name: "AI 에게 다음 할 일 묻기" }));
+  expect(screen.queryByText(/답이 왔어요/)).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "다음 할 일 추천받기" }));
   expect(ui.picked?.id).toBe("a");
   expect(ui.picked?.text).toContain("## 다음에 할 일");
   ui.picked = null;
@@ -1889,9 +1889,9 @@ test("나눈 계획 카드: 고른 일만 맡기고, 맡긴 뒤에는 줄마다 
     { id: "s1", folder: "/x", folder_name: "x", title: "t", status: "running", meta: "", updated: 0, live: null },
     { id: "s2", folder: "/x", folder_name: "x", title: "t", status: "idle", meta: "", updated: 0, live: null },
   ];
-  expect(await screen.findByText("1/2 끝남")).toBeTruthy();
-  expect(screen.getByText("(하는 중)")).toBeTruthy();
-  expect(screen.getByText("(끝남)")).toBeTruthy();
+  expect(await screen.findByText("1/2 완료")).toBeTruthy();
+  expect(screen.getByText("(진행 중)")).toBeTruthy();
+  expect(screen.getByText("(완료)")).toBeTruthy();
 });
 test("문제 알리기: 적은 글·버전·운영체제·최근 오류를 붙여 복사하고 이슈 페이지를 연다(이슈 160)", async () => {
   const calls: { cmd: string; args: any }[] = [];

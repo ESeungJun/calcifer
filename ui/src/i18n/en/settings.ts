@@ -90,7 +90,6 @@ export default {
   "{service} {window} 사용": "{service} {window} usage",
   "'지금 확인'은 가장 작은 모델로 짧은 요청을 한 번 보내 확인해요.": "'Check now' sends one short request to the smallest model.",
   "이 서비스를 쓸 수 있게 되면 여기에 사용량이 보여요.": "Usage shows here once this service is ready.",
-  "넣기": "Add",
   "취향 기억하기": "Remember preferences",
   "켜 두면 같은 폴더의 지난 대화 중 관련 있는 것도 찾아 참고해요. 끄면 기억한 것을 AI 에 보내지 않고 새로 기억하지도 않아요.": "With this on, related past chats in the same folder are used too. Turn it off to stop sending what's remembered to the AI and stop remembering new things.",
   "기억한 취향": "Remembered preferences",

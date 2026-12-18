@@ -2165,8 +2165,9 @@ impl Calcifer {
 
     /// `secret` 이면 기록을 남기지 않는 대화(이슈 136): 기록 파일·기억에 쓰지 않는다.
     pub fn create_with(&self, folder: &Path, secret: bool) -> Result<String, String> {
+        // 왼쪽 목록의 ＋ 는 대화에 남은 경로로 부른다: 그사이 옮기거나 이름을 바꾼 폴더면 무엇을 하면 되는지까지 알린다(이슈 367)
         if !folder.is_dir() {
-            return Err(tr!("폴더를 찾지 못했어요.").into());
+            return Err(tr!("폴더를 찾지 못했어요. 옮겼거나 이름을 바꿨다면 '새 대화'에서 폴더를 다시 골라 주세요.").into());
         }
         let mut s = Session::new(folder.display().to_string());
         s.set_secret(secret);
@@ -2777,6 +2778,26 @@ mod tests {
         assert!(st.get(&kept).is_some());
         assert!(st.get(&gone).is_none(), "다시 켜면 사라져요");
         drop(st);
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 없는 폴더(옮기거나 이름을 바꿈)에서는 대화를 만들지 않고, 다시 고르라고 알린다(이슈 367)
+    #[test]
+    fn create_in_missing_folder_says_what_to_do() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&base).unwrap();
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let err = calcifer.create(&base.join("옮긴 가게")).unwrap_err();
+        assert!(err.contains("다시 골라"), "{err}");
+        assert!(
+            calcifer.store.lock().unwrap().sessions.is_empty(),
+            "대화를 만들지 않아요"
+        );
         std::fs::remove_dir_all(&base).ok();
     }
 

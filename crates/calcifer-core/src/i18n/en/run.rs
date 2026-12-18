@@ -36,6 +36,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Couldn't save the chat history: {e}",
     ),
     (
+        "폴더를 찾지 못했어요. 옮겼거나 이름을 바꿨다면 '새 대화'에서 폴더를 다시 골라 주세요.",
+        "Couldn't find the folder. If you moved or renamed it, choose it again from 'New chat'.",
+    ),
+    (
         "폴더를 찾지 못했어요. 폴더가 옮겨졌거나 지워졌는지 확인해 주세요.",
         "Couldn't find the folder. Check whether it was moved or deleted.",
     ),

@@ -32,7 +32,7 @@ export default {
 
   // 왼쪽 목록
   "대화 검색": "Search chats",
-  "폴더별 대화": "Chats by folder",
+  "프로젝트": "Projects",
   "대화 목록": "Chat list",
   "찾는 대화가 없어요.": "No matching chats.",
   "아직 대화가 없어요.": "No chats yet.",

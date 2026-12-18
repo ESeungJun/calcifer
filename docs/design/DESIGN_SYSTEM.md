@@ -30,6 +30,7 @@
   | 버튼 | 단추 |
   | 브랜치 | 갈래, 작업 갈래 |
   | 확인 중, 시작 중, 작업 중 | 확인하는 중, 시작하는 중, 일하는 중 |
+  | 프로젝트 (왼쪽 목록 머리, 이슈 379) | 폴더별 대화 |
 
   '기록'(commit)·'검토 요청'(PR)·'꾸러미'는 2026-12-14 결정대로 둬요.
   옛 낱말이 다시 들어오면 `scripts/harness/check-words.sh` 가 막아요.
@@ -133,7 +134,7 @@
 | 되돌리기 확인 창 | `filepanel.RevertBox`(QMessageBox + 체크 목록 `#revertList`) | 파일마다 체크(처음엔 모두), 하나도 안 고르면 되돌리기 버튼 꺼짐 | SC-05 캡처 |
 | 파일 패널 | `#files`·`#fileTree`·`#filesRail`·`#filesFold`, 표시는 `filepanel.Marks` | 펼침(252px)·접힌 막대(40px, 바뀐 파일 있으면 점·accent-text)·'새로'(accent-soft/accent-text)·'고침'(surface-hover/text-2)·변경 든 폴더 점(accent)·제외 폴더 흐림(text-3) | 시안 `시안/3단_화면.html` |
 | 대화 목록 행 | `#chats::item` (QTreeWidget) | 기본·호버·선택. 폴더 묶음 머리는 굵게, 대화 수·＋는 text-3, 고를 수 없고 누르면 접힘 | "대화 목록 행", 시안 `시안/3단_화면.html` |
-| 폴더 묶음(이슈 363) | `ui/src/lib/Sidebar.svelte` `.lead.box`·`.subs-toggle`·`.subhead` | 묶음 머리: 테두리 상자(border-strong, surface) 안 폴더 아이콘. 부모 이름으로 모은 묶음은 이름 text-2. 폴더 칩: 기본·호버·펼침/접힘, 바쁜 상태 있음(아이콘+수)/없음. 하위 폴더 줄: 500·text-2, 앞 가로 눈금, 시간은 대화 둘 이상일 때. 규칙은 `.claude/skills/calcifer-folder-list` | 장면 `pnpm shots 폴더-묶음`, 견본 2절 「폴더 묶음」(이슈 366) |
+| 폴더 묶음(이슈 363) | `ui/src/lib/Sidebar.svelte` `.lead.box`·`.subs-toggle`·`.subhead` | 묶음 머리: 테두리 상자(border-strong, surface) 안 폴더 아이콘. 부모 이름으로 모은 묶음은 이름 text-2. 폴더 칩: 기본·호버·펼침/접힘, 바쁜 상태 있음(아이콘+수)/없음. 하위 폴더 줄: 500·text-2, 앞 가로 눈금, 접기 화살표(하나씩 접힘, 이슈 379)·가장 급한 상태, 시간은 대화 둘 이상일 때. 규칙은 `.claude/skills/calcifer-folder-list` | 장면 `pnpm shots 폴더-묶음`, 견본 2절 「폴더 묶음」(이슈 366) |
 | 말풍선 | `#bubble` + `#meta` | 하나 | "대화" |
 | 보고 카드 | `#report[kind=""/"plan"/"error"]` | 단계 보고·변경 계획·오류 | "보고 카드" |
 | 안내 띠 | `#notice` + `#code`(명령) | 설치 필요·로그인 필요. 띠가 보이면 추천 카드는 숨김 | "안내 띠" |

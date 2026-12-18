@@ -7,7 +7,7 @@ ui="${1:-ui/src/i18n/en}"; core="${2:-crates/calcifer-core/src/i18n/en}"; allow=
 exec python3 - "$ui" "$core" "$allow" <<'PY'
 import io, os, re, sys
 ui, core, allow = sys.argv[1:4]
-BAN = r"더하기|단추|허락|그만두기|끝났어요|끝나지 못|작업 갈래|갈래|하는 중|고치기|거두기|떼기"
+BAN = r"폴더별 대화|더하기|단추|허락|그만두기|끝났어요|끝나지 못|작업 갈래|갈래|하는 중|고치기|거두기|떼기"
 skip = set()
 if os.path.exists(allow):
     skip = {l.rstrip("\n") for l in io.open(allow, encoding="utf-8") if l.strip() and not l.startswith("#")}

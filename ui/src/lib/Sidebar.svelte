@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import Caret from "./Caret.svelte";
-  // 왼쪽: 새 대화, 대화 검색, 폴더별 대화 묶음(상태 아이콘, #96), 아래쪽 설정.
+  // 왼쪽: 새 대화, 대화 검색, 프로젝트(폴더) 묶음(상태 아이콘, #96), 아래쪽 설정.
   // 설정 탭을 보면 이 패널 자체가 설정 메뉴로 바뀐다(#103 작업 중 요청).
   import logo from "../assets/calcifer.svg";
   import { t } from "../i18n/index.svelte";
@@ -95,6 +95,8 @@
   }
   /** 하위 폴더 접기 키(묶음 머리 접기와 따로) */
   const subsKey = (key: string) => `${key}#subs`;
+  /** 하위 폴더 하나 접기 키(이슈 379). 묶음 키와 겹치지 않게 앞에 붙인다 */
+  const folderKey = (folder: string) => `sub#${folder}`;
   // 지금 연 대화가 접힌 묶음·하위 폴더 안에 있으면 펼친다(새 하위 폴더에서 연 대화가 숨지 않게)
   // 연 대화가 바뀔 때만 본다: 접기·목록 변화까지 지켜보면 그 대화가 든 묶음을 접을 수 없다
   $effect(() => {
@@ -103,7 +105,9 @@
       const g = groups.find((x) => x.rows.some((r) => r.id === id));
       if (!g) return;
       if (folded[g.key]) folded[g.key] = false;
-      if (g.subs.some((f) => f.rows.some((r) => r.id === id)) && folded[subsKey(g.key)]) folded[subsKey(g.key)] = false;
+      const sub = g.subs.find((f) => f.rows.some((r) => r.id === id));
+      if (sub && folded[subsKey(g.key)]) folded[subsKey(g.key)] = false;
+      if (sub && folded[folderKey(sub.folder)]) folded[folderKey(sub.folder)] = false;
     });
   });
   /** 하위 폴더 칩: 가장 급한 상태와 그 상태인 하위 폴더 수(작업 중·확인 대기·고를 것이 있을 때만). 접어도 보인다 */
@@ -252,7 +256,7 @@
   <div class="brand"><img class="logo" src={logo} alt="" />Calcifer</div>
   <button class="btn new" type="button" onclick={() => ui.newChat()}>＋ {t("새 대화")}</button>
   <input class="search" type="search" placeholder={t("대화 검색")} bind:value={query} aria-label={t("대화 검색")} />
-  <div class="section">{t("폴더별 대화")}</div>
+  <div class="section">{t("프로젝트")}</div>
   <nav class="chats" aria-label={t("대화 목록")}>
     {#if !groups.length}
       <p class="empty">{query ? t("찾는 대화가 없어요.") : t("아직 대화가 없어요.")}</p>
@@ -291,17 +295,22 @@
               <div role="group" aria-label={t("'{name}' 안의 폴더", { name: g.name })}>
                 {#each g.subs as f (f.folder)}
                   <div class="subhead" title={tildePath(f.folder)}>
-                    {#if f.repo}
-                      <span class="kind" role="img" title={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")} aria-label={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")}><Icon name="repo" size={14} /></span>
-                    {:else}
-                      <span class="kind" aria-hidden="true"><Icon name="folder" size={14} /></span>
-                    {/if}
-                    <span class="sname">{f.name}</span>
-                    <!-- 대화가 하나뿐이면 그 대화 줄에 같은 시간이 있어 빼고, 둘 이상일 때만 가장 최근 시간을 보인다 -->
-                    {#if f.updated && f.nodes.length > 1}<span class="when">{ago(f.updated, now)}</span>{/if}
+                    <!-- 하위 폴더도 하나씩 접는다(이슈 379). 접어도 그 폴더의 가장 급한 상태는 이름 뒤에 남는다 -->
+                    <button class="subfold" type="button" onclick={() => toggle(folderKey(f.folder))} aria-expanded={opened(folderKey(f.folder))}>
+                      <span class="caret" aria-hidden="true"><Caret open={opened(folderKey(f.folder))} /></span>
+                      {#if f.repo}
+                        <span class="kind" role="img" title={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")} aria-label={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")}><Icon name="repo" size={14} /></span>
+                      {:else}
+                        <span class="kind" aria-hidden="true"><Icon name="folder" size={14} /></span>
+                      {/if}
+                      <span class="sname">{f.name}</span>
+                      <StatusIcon status={worst(f.rows)} />
+                      <!-- 대화가 하나뿐이면 그 대화 줄에 같은 시간이 있어 빼고, 둘 이상일 때만 가장 최근 시간을 보인다 -->
+                      {#if f.updated && f.nodes.length > 1}<span class="when">{ago(f.updated, now)}</span>{/if}
+                    </button>
                     <button class="plus" type="button" title={t("이 폴더에서 새 대화")} aria-label={t("{name} 폴더에서 새 대화", { name: f.name })} onclick={() => ui.startIn(f.folder)}>＋</button>
                   </div>
-                  <div class="tree inner">{@render folderRows(f)}</div>
+                  {#if opened(folderKey(f.folder))}<div class="tree inner">{@render folderRows(f)}</div>{/if}
                 {/each}
               </div>
             {/if}
@@ -373,7 +382,12 @@
   .subs-toggle:hover { background: var(--surface-hover); color: var(--text-1); }
   .subs-toggle .busy { display: inline-flex; align-items: center; gap: 3px; margin-left: 2px; padding-left: 6px; border-left: 1px solid var(--border); font-variant-numeric: tabular-nums; }
   .toggle-caret { color: var(--text-3); display: inline-grid; place-items: center; }
-  .subhead { position: relative; display: flex; align-items: center; gap: 6px; padding: 4px 0 2px 6px; color: var(--text-2); font-weight: 500; }
+  .subhead { position: relative; display: flex; align-items: center; padding: 2px 0 0 2px; color: var(--text-2); font-weight: 500; }
+  .subfold {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 3px 4px; border: 0; background: none;
+    color: inherit; font: inherit; cursor: pointer; border-radius: var(--r-md); text-align: left;
+  }
+  .subfold:hover { background: var(--surface-hover); }
   .subhead::before { content: ""; position: absolute; left: -7px; top: 50%; width: 6px; border-top: 1px solid var(--border-strong); }
   .sname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .when { flex: none; color: var(--text-3); font-weight: 400; font-size: var(--fs-tiny); font-variant-numeric: tabular-nums; }

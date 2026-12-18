@@ -110,6 +110,47 @@ function measureAlign() {
       if (Math.abs(d) > 0.5) res.push({ where: path(box), icon: path(ic).split(" > ").pop(), diff: d });
     }
   }
+  // 한 줄에 놓인 것들의 '보이는' 가운데(이슈 303): 글자는 줄 상자가 아니라 실제 획(잉크)의 가운데를 잰다.
+  // 숫자·한글·줄표는 줄 상자 가운데가 같아도 획의 가운데가 달라 어긋나 보인다. 아이콘은 상자 가운데.
+  const cv = document.createElement("canvas").getContext("2d");
+  const ink = (el) => {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const t = n.textContent.trim();
+      if (!t) continue;
+      const r = document.createRange();
+      r.selectNodeContents(n);
+      const rect = [...r.getClientRects()].find((x) => x.width > 0 && x.height > 0);
+      if (!rect) continue;
+      const c = getComputedStyle(n.parentElement);
+      cv.font = `${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
+      const m = cv.measureText(t);
+      const base = rect.top + (rect.height - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent;
+      return { y: base - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2, t: t.slice(0, 8) };
+    }
+    return null;
+  };
+  for (const box of document.querySelectorAll("body *")) {
+    const cs = getComputedStyle(box);
+    if (!cs.display.includes("flex") || cs.flexDirection.startsWith("column") || cs.flexWrap !== "nowrap") continue;
+    const br = box.getBoundingClientRect();
+    if (!br.height || br.height > 44) continue; // 한 줄짜리 줄만
+    const parts = [];
+    const walk = (el) => {
+      for (const k of el.children) {
+        const r = k.getBoundingClientRect();
+        if (!r.width || !r.height || getComputedStyle(k).position === "absolute") continue;
+        if (isIcon(k)) parts.push({ y: r.top + r.height / 2, t: "[아이콘]" });
+        else if (getComputedStyle(k).display.includes("flex") && !getComputedStyle(k).flexDirection.startsWith("column")) walk(k);
+        else if (r.height <= 30) { const i = ink(k); if (i && i.y > br.top && i.y < br.bottom) parts.push(i); } // 잘려 안 보이는 글은 뺀다
+      }
+    };
+    walk(box);
+    if (parts.length < 2 || !parts.some((p) => p.t === "[아이콘]")) continue;
+    const mid = br.top + br.height / 2;
+    const off = parts.map((p) => Math.round((p.y - mid) * 10) / 10);
+    if (Math.max(...off) - Math.min(...off) > 1.5) res.push({ where: path(box) + " (보이는 가운데)", icon: parts.map((p, i) => `${p.t}${off[i] > 0 ? "+" : ""}${off[i]}`).join(" "), diff: Math.round((Math.max(...off) - Math.min(...off)) * 10) / 10 });
+  }
   // 글 줄 안에 섞인 아이콘(부모가 flex 가 아님): 같은 부모의 첫 글자 줄과 잰다
   for (const ic of document.querySelectorAll("body svg, body .ico, body .ic")) {
     const box = ic.parentElement;

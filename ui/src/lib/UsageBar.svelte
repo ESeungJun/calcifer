@@ -74,7 +74,7 @@
       {@const w = main(sv.id)}
       <span class="svc">
         <ServiceIcon kind={kind(sv.id)} size={16} />
-        {#if w}<b class={tone(w.used)}>{Math.round(w.used)}<small>%</small></b>{:else}<span class="dash">–</span>{/if}
+        {#if w}<b class={tone(w.used)}>{Math.round(w.used)}<small>%</small></b>{:else}<span class="dash" role="img" aria-label={t("값 없음")}></span>{/if}
       </span>
     {/each}
     {#if ui.refreshingUsage}<span class="spin" aria-label={t("받는 중")}><Icon name="refresh" size={13} /></span>{/if}
@@ -144,7 +144,8 @@
   .svc b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-1); }
   .svc b small { font-size: var(--fs-tiny); font-weight: 500; color: var(--text-3); }
   .svc b.warn { color: var(--accent-text); }
-  .dash { color: var(--text-3); }
+  /* 줄표 글자(–)는 줄 가운데보다 아래에 그려져 옆 아이콘과 어긋났다: 가운데에 놓이는 막대로 그린다 */
+  .dash { width: 8px; height: 1.5px; border-radius: 1px; background: var(--text-3); }
   .spin { display: inline-grid; margin-left: auto; color: var(--text-3); animation: sp 1s linear infinite; }
   @keyframes sp { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }

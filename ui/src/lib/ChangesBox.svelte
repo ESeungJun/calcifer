@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Caret from "./Caret.svelte";
   // 바뀐 내용 보기(이슈 206): 마지막 변경에서 바뀐 파일 목록과 파일마다 전후 비교. 읽기만 한다.
   import { api, errText, type Changes } from "../app";
   import DiffView from "./DiffView.svelte";
@@ -51,7 +52,7 @@
           {@const [k, label] = tag(p)}
           <section class="f">
             <button class="hd" type="button" aria-expanded={!!open[p]} onclick={() => (open[p] = !open[p])}>
-              <span class="caret" aria-hidden="true">{open[p] ? "▾" : "▸"}</span>
+              <span class="caret" aria-hidden="true"><Caret open={!!open[p]} /></span>
               <span class="tag {k}">{t(label)}</span><code>{p}</code>
             </button>
             {#if open[p]}<div class="body"><DiffView {id} path={p} /></div>{/if}
@@ -76,7 +77,7 @@
   .f { display: flex; flex-direction: column; gap: 6px; }
   .hd { display: flex; gap: 8px; align-items: center; border: 0; background: none; padding: 4px 2px; text-align: left; cursor: pointer; color: var(--text-1); border-radius: var(--r-sm); }
   .hd:hover { background: var(--surface-hover); }
-  .caret { width: 10px; flex: none; color: var(--text-3); font-size: var(--fs-tiny); }
+  .caret { width: 10px; flex: none; display: inline-grid; place-items: center; color: var(--text-3); font-size: var(--fs-tiny); }
   .hd code { font: var(--fs-small)/1.4 "SF Mono", Menlo, monospace; overflow-wrap: anywhere; min-width: 5em; }
   .body { padding: 0 0 6px 18px; }
   .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; }

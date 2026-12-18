@@ -556,6 +556,8 @@
   .note { font-size: var(--fs-small); color: var(--text-2); white-space: pre-line; padding: 2px 4px; }
   .note.memory { color: var(--success); }
   .running { display: flex; align-items: center; gap: 8px; color: var(--accent-text); font-size: var(--fs-small); flex-wrap: wrap; }
+  /* 첫 답 전이라 진행 줄이 열의 첫 줄이면 왼쪽 서비스 아이콘(위 여백 2 + 26px)과 가운데를 맞춘다(이슈 376) */
+  .col > .running:first-child { min-height: 30px; }
   .steps { color: var(--text-3); }
   .first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 46ch; display: inline-block; vertical-align: bottom; }
   .it.think { display: block; }

@@ -110,6 +110,17 @@ function measureAlign() {
       if (Math.abs(d) > 0.5) res.push({ where: path(box), icon: path(ic).split(" > ").pop(), diff: d });
     }
   }
+  // 옆 칸의 첫 줄과 가운데를 맞춰야 하는 큰 아이콘(24px 넘음, 위 검사가 건너뜀, 이슈 376): [아이콘, 그 옆 첫 줄]
+  // 아이콘 칸(.avatar)은 열 높이로 늘어나므로 그 안의 아이콘 자체(.ic)를 잰다
+  for (const [box, iconSel, lineSel] of [[".ai", ".avatar .ic", ".ai > .col > .running:first-child"]]) {
+    for (const line of document.querySelectorAll(lineSel)) {
+      const ic = line.closest(box)?.querySelector(iconSel);
+      if (!ic) continue;
+      const a = ic.getBoundingClientRect(), r = line.getBoundingClientRect();
+      const d = Math.round((a.top + a.height / 2 - (r.top + r.height / 2)) * 10) / 10;
+      if (Math.abs(d) > 0.5) res.push({ where: path(line), icon: path(ic).split(" > ").pop(), diff: d });
+    }
+  }
   // 한 줄에 놓인 것들의 '보이는' 가운데(이슈 303): 글자는 줄 상자가 아니라 실제 획(잉크)의 가운데를 잰다.
   // 숫자·한글·줄표는 줄 상자 가운데가 같아도 획의 가운데가 달라 어긋나 보인다. 아이콘은 상자 가운데.
   const cv = document.createElement("canvas").getContext("2d");

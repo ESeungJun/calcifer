@@ -47,7 +47,7 @@
 | 말풍선 | 내 요청(오른쪽), AI 답(왼쪽, 마크다운 표) | 2절 「말풍선·작업 내역·카드」 | `--bubble` `--ai-bubble` |
 | 첨부 읽음 표시(이슈 139) | 내 요청 첨부 썸네일 아래 바탕 없는 작은 글(간격 xs 4): 읽음·안 읽음·못 읽는 형식. 그 아래 할 일 안내(간격 sm 8). 썸네일 버튼이 `aria-describedby` 로 읽음 글을 가리킴 | 시안 없음(꼬리표보다 가벼운 표시라 바탕을 두지 않음) | `--fs-tiny` `--success-text`(읽음) `--text-2`(안 읽음·안내) `--danger-text`(못 읽는 형식) |
 | 작업 내역 | 접힘(한 줄 요약), 펼침 | 같은 곳 | `--border` `--text-2` |
-| 카드 | 변경 확인(강조), 변경 요약('새 파일'·'바뀐 파일' 꼬리표) | 같은 곳 | `--accent-soft` `--accent-text` `--surface-selected` |
+| 카드 | 변경 확인(강조 테두리 + 머리 줄 띠만 옅은 강조색, 본문은 보통 카드 바탕, 이슈 377), 변경 요약('새 파일'·'바뀐 파일' 꼬리표) | 같은 곳 | `--accent-soft` `--accent-text` `--surface-selected` |
 | 오른쪽 패널 | 아이콘 줄(고른 칸 `--surface-selected`, 숫자 배지), 칸 제목 줄(아이콘 버튼, 다시 불러오는 동안 돎), 좁은 창에서 덮어 열기 | 앱 캡처(`~/Documents/검토요청/calcifer/2026-12-14_2.0-전체-기능/`) | `--badge` `--text-on-badge` `--surface-selected` `--border-strong` |
 | 파일 종류 아이콘 | 폴더(닫힘·열림), 그림·문서·표·발표·PDF·영상·소리·압축·코드·웹페이지·설정 자료·일반 파일(18px, 종이 모양 바탕에 안쪽 그림만 다름). 확장자로 고름(`ui/src/lib/filekind.ts`, #185) | 앱 캡처(`~/Documents/검토요청/calcifer/2026-12-15_파일목록-아이콘/`) | 기본 `--text-3`, 폴더 `--accent-text`, 표 `--success-text`, PDF `--danger-text` |
 | 저장 기록·검토 요청 | 불러오는 중, 오류, 기록 없음, 목록(안 올림·갈래 합침 꼬리표), 열림·합쳐짐·닫힘·초안 꼬리표, 명령 복사 상자 | 같은 곳 | `--accent-soft` `--accent-text` `--success-soft` `--success-text` `--danger-soft` `--danger-text` |

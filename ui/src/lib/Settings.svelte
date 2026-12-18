@@ -1,4 +1,5 @@
 <script lang="ts">
+  import More from "./More.svelte";
   // 창 안 설정 페이지(#99). 메뉴는 왼쪽 패널(Sidebar)이 설정 메뉴로 바뀌어 보여 준다.
   import ServiceSetup from "./ServiceSetup.svelte";
   import {
@@ -708,7 +709,7 @@
         <div class="r">
           <div class="txt">
             <div class="name">{t("알림에 대화 이름 보이기")}</div>
-            <div class="sub">{t("대화 이름은 처음 보낸 요청 글이라 잠금 화면에도 보일 수 있어요. 끄면 'Calcifer'로만 알려 드려요.")}</div>
+            <div class="sub"><More text={t("대화 이름은 처음 보낸 요청 글이라 잠금 화면에도 보일 수 있어요. 끄면 'Calcifer'로만 알려 드려요.")} /></div>
           </div>
           <Switch label={t("알림에 대화 이름 보이기")} checked={ui.prefs.notify_name ?? true} onchange={(v) => ui.setPref("notify_name", v)} />
         </div>
@@ -748,7 +749,7 @@
           <span class="ibox"><Icon name="moon" size={18} /></span>
           <div class="txt">
             <div class="name">{t("일하는 동안 잠들지 않기")}</div>
-            <div class="sub">{t("AI 가 일하는 동안 컴퓨터가 잠자기에 들어가지 않게 해요. 화면은 꺼져도 돼요. 노트북 덮개를 닫으면 잠드니 열어 두세요.")}</div>
+            <div class="sub"><More text={t("AI 가 일하는 동안 컴퓨터가 잠자기에 들어가지 않게 해요. 화면은 꺼져도 돼요. 노트북 덮개를 닫으면 잠드니 열어 두세요.")} /></div>
           </div>
           <Switch label={t("일하는 동안 잠들지 않기")} checked={ui.prefs.keep_awake ?? true} onchange={(v) => ui.setPref("keep_awake", v)} />
         </div>
@@ -756,7 +757,7 @@
           <span class="ibox"><Icon name="keyboard" size={18} /></span>
           <div class="txt">
             <div class="name">{t("어디서나 Calcifer 부르기")}</div>
-            <div class="sub">{t("다른 앱을 쓰다가도 {key} 를 누르면 Calcifer 가 앞으로 와서 입력창에 바로 적을 수 있어요. 다른 앱이 같은 단축키를 쓰면 켜지지 않아요.", { key: isMac ? "⌘ Shift Space" : "Ctrl+Shift+Space" })}</div>
+            <div class="sub"><More text={t("다른 앱을 쓰다가도 {key} 를 누르면 Calcifer 가 앞으로 와서 입력창에 바로 적을 수 있어요. 다른 앱이 같은 단축키를 쓰면 켜지지 않아요.", { key: isMac ? "⌘ Shift Space" : "Ctrl+Shift+Space" })} /></div>
           </div>
           <Switch label={t("어디서나 Calcifer 부르기")} checked={ui.prefs.quick_key ?? false} onchange={(v) => ui.setPref("quick_key", v)} />
         </div>
@@ -767,7 +768,7 @@
         <div class="r">
           <div class="txt">
             <div class="name">{t("질문에 답할 때 웹에서 찾아보기")}</div>
-            <div class="sub">{t("최신 정보가 필요하면 AI 가 웹을 검색하고 답 끝에 출처 링크를 달아요. 검색어는 검색 서비스로 보내지고 작업 내역에 보여요. 파일을 바꾸는 단계에서는 찾지 않아요.")}</div>
+            <div class="sub"><More text={t("최신 정보가 필요하면 AI 가 웹을 검색하고 답 끝에 출처 링크를 달아요. 검색어는 검색 서비스로 보내지고 작업 내역에 보여요. 파일을 바꾸는 단계에서는 찾지 않아요.")} /></div>
           </div>
           <Switch label={t("질문에 답할 때 웹에서 찾아보기")} checked={ui.prefs.web ?? true} disabled={ui.policy?.web != null} onchange={(v) => ui.setPref("web", v)} />
         </div>
@@ -778,7 +779,7 @@
         <div class="r">
           <div class="txt">
             <div class="name">{t("허용한 사이트에서 AI 가 대신 눌러 보기")}</div>
-            <div class="sub">{t("여기 추가한 사이트만 AI 가 새 브라우저 창으로 열어 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 평소 쓰는 브라우저의 로그인은 쓰지 않아요. 컴퓨터에 Chrome 과 Node.js 가 있어야 해요.")}</div>
+            <div class="sub"><More text={t("여기 추가한 사이트만 AI 가 새 브라우저 창으로 열어 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 평소 쓰는 브라우저의 로그인은 쓰지 않아요. 컴퓨터에 Chrome 과 Node.js 가 있어야 해요.")} /></div>
           </div>
         </div>
         <form class="r add" onsubmit={(e) => { e.preventDefault(); addSite(); }}>
@@ -799,7 +800,7 @@
           <div class="txt">
             <div class="name">{t("허용한 앱에서 AI 가 대신 눌러 보기")}</div>
             {#if appsOk !== false}
-              <div class="sub">{t("여기 고른 앱만 AI 가 창의 글과 버튼을 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 메일·메신저처럼 민감한 앱은 '읽기도 확인 받기'를 켜면 창을 읽는 것도 확인 뒤에만 해요. 처음 쓸 때 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer Desktop 을 켜 주셔야 해요. 이 권한은 앱 조작 도우미에만 붙어서, 다른 도구 연결이 직접 쓰지는 못해요. 터미널·개발 도구·브라우저·암호 관리 앱처럼 다른 경계를 넘을 수 있는 앱은 목록에 나오지 않아요.")}</div>
+              <div class="sub"><More text={t("여기 고른 앱만 AI 가 창의 글과 버튼을 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 메일·메신저처럼 민감한 앱은 '읽기도 확인 받기'를 켜면 창을 읽는 것도 확인 뒤에만 해요. 처음 쓸 때 시스템 설정 › 개인정보 보호 및 보안 › 손쉬운 사용에서 Calcifer Desktop 을 켜 주셔야 해요. 이 권한은 앱 조작 도우미에만 붙어서, 다른 도구 연결이 직접 쓰지는 못해요. 터미널·개발 도구·브라우저·암호 관리 앱처럼 다른 경계를 넘을 수 있는 앱은 목록에 나오지 않아요.")} /></div>
             {:else}
               <div class="sub">{t("지금은 맥에서만 쓸 수 있어요.")}</div>
             {/if}
@@ -862,7 +863,7 @@
         </div>
       </div>
 
-      <div class="sec"><div class="st"><h3>{t("메신저로 일 맡기기")}</h3><p>{t("밖에서 텔레그램으로 일을 맡기고 답을 받아요. 맡긴 일은 정해 둔 폴더에서 읽기만 하고 파일은 바꾸지 않아요. 맡긴 글과 답은 텔레그램 서버를 거쳐 가요.")}</p></div></div>
+      <div class="sec"><div class="st"><h3>{t("메신저로 일 맡기기")}</h3><p><More text={t("밖에서 텔레그램으로 일을 맡기고 답을 받아요. 맡긴 일은 정해 둔 폴더에서 읽기만 하고 파일은 바꾸지 않아요. 맡긴 글과 답은 텔레그램 서버를 거쳐 가요.")} /></p></div></div>
       <div class="card" id="messenger">
         {#if !msgr?.connected}
           <div class="r">
@@ -940,7 +941,7 @@
         </div>
         <div class="r">
           <span class="ibox"><Icon name="brush" size={18} /></span>
-          <div class="txt"><div class="name">{t("일하는 동안 불씨 친구 보이기")}</div><div class="sub">{t("AI 가 답을 만드는 동안 진행 줄 앞에 작은 불씨 캐릭터가 나와요. 작업 중, 차례를 기다리는 중, 확인을 기다리는 중에 따라 모습이 달라요. 끄면 움직이지 않는 작은 아이콘으로 바뀌어요.")}</div></div>
+          <div class="txt"><div class="name">{t("일하는 동안 불씨 친구 보이기")}</div><div class="sub"><More text={t("AI 가 답을 만드는 동안 진행 줄 앞에 작은 불씨 캐릭터가 나와요. 작업 중, 차례를 기다리는 중, 확인을 기다리는 중에 따라 모습이 달라요. 끄면 움직이지 않는 작은 아이콘으로 바뀌어요.")} /></div></div>
           <Switch label={t("일하는 동안 불씨 친구 보이기")} checked={ui.prefs.buddy ?? true} onchange={(v) => ui.setPref("buddy", v)} />
         </div>
         <div class="r">
@@ -956,7 +957,7 @@
           <span class="ibox"><Icon name="refresh" size={18} /></span>
           <div class="txt">
             <div class="name">{t("사용량 저절로 새로 받기")}</div>
-            <div class="sub">{t("요청할 때마다 값이 바로 바뀌어요. 켜 두면 15분 넘게 요청이 없을 때 가장 작은 모델로 짧은 요청을 보내 새로 받아요(사용량을 아주 조금 써요).")}</div>
+            <div class="sub"><More text={t("요청할 때마다 값이 바로 바뀌어요. 켜 두면 15분 넘게 요청이 없을 때 가장 작은 모델로 짧은 요청을 보내 새로 받아요(사용량을 아주 조금 써요).")} /></div>
           </div>
           <Switch label={t("사용량 저절로 새로 받기")} checked={ui.prefs.usage_auto ?? true} onchange={(v) => ui.setPref("usage_auto", v)} />
         </div>
@@ -1015,7 +1016,7 @@
         <div class="card">
           <div class="r">
             <span class="ibox"><Icon name="memory" size={18} /></span>
-            <div class="txt"><div class="name">{t("취향 기억하기")}</div><div class="sub">{t("켜 두면 같은 폴더의 지난 대화 중 관련 있는 것도 찾아 참고해요. 끄면 기억한 것을 AI 에 보내지 않고 새로 기억하지도 않아요.")}</div></div>
+            <div class="txt"><div class="name">{t("취향 기억하기")}</div><div class="sub"><More text={t("켜 두면 같은 폴더의 지난 대화 중 관련 있는 것도 찾아 참고해요. 끄면 기억한 것을 AI 에 보내지 않고 새로 기억하지도 않아요.")} /></div></div>
             <Switch label={t("취향 기억하기")} checked={memory.on} onchange={(v) => act(async () => { await api.memoryTurn(v); await loadMemory(); })} />
           </div>
         </div>
@@ -1052,7 +1053,7 @@
       {#if ui.policy?.connections === false}
         <div class="notice">{t("관리자 정책으로 도구 연결을 쓸 수 없어요. 추가해 둔 연결도 AI 에게 넘기지 않아요.")}</div>
       {/if}
-      <div class="sec"><div class="st"><h3>{t("자주 쓰는 연결")}</h3><p>{t("'연결하기'를 누르면 AI 가 대화로 한 단계씩 알려 줘요. 토큰은 AI 에게 보내지 않아요. 안내 없이 직접 넣으려면 '직접 추가'를 눌러요.")}</p></div></div>
+      <div class="sec"><div class="st"><h3>{t("자주 쓰는 연결")}</h3><p><More text={t("'연결하기'를 누르면 AI 가 대화로 한 단계씩 알려 줘요. 토큰은 AI 에게 보내지 않아요. 안내 없이 직접 넣으려면 '직접 추가'를 눌러요.")} /></p></div></div>
       <div class="cards">
         {#each LINK_CARDS as c (c.name)}
           {@const mine = links.find((l) => l.name === c.name)}
@@ -1245,7 +1246,7 @@
           <div class="txt"><div class="name">{t("기록 폴더")}</div><div class="sub">{t("대화 기록·기억·연결 설정은 이 컴퓨터의 이 폴더에만 저장돼요.")}</div><code class="mono">{dataDir ?? ""}</code></div>
         </div>
       </div>
-      <div class="sec"><div class="st"><h3>{t("문제 알리기")}</h3><p>{t("무슨 일이 있었는지 적으면 앱 버전·운영체제·최근 오류 알림을 붙인 글을 만들어요. 보내기 전에 글을 다 볼 수 있고, 경로의 사용자 이름은 가려요.")}</p></div></div>
+      <div class="sec"><div class="st"><h3>{t("문제 알리기")}</h3><p><More text={t("무슨 일이 있었는지 적으면 앱 버전·운영체제·최근 오류 알림을 붙인 글을 만들어요. 보내기 전에 글을 다 볼 수 있고, 경로의 사용자 이름은 가려요.")} /></p></div></div>
       <div class="card report">
         <textarea bind:value={what} rows="3" placeholder={t("예: 보내기를 눌렀는데 답이 오지 않아요")} aria-label={t("무슨 일이 있었나요")}></textarea>
         <details class="peek"><summary>{t("보낼 글 보기")}</summary><pre>{report}</pre></details>
@@ -1253,7 +1254,7 @@
           <button class="btn" type="button" onclick={() => copyText(report, t("알림 글을 복사했어요."))}>{t("글 복사")}</button>
           <button class="btn primary" type="button" onclick={sendReport}>{t("GitHub 에 알리기")}</button>
         </div>
-        <p class="sub">{t("GitHub 에 알리면 글을 복사한 뒤 새 이슈 페이지를 열어요. 붙여 넣고 올리면 누구나 볼 수 있으니 비밀값은 지워 주세요.")}</p>
+        <p class="sub"><More text={t("GitHub 에 알리면 글을 복사한 뒤 새 이슈 페이지를 열어요. 붙여 넣고 올리면 누구나 볼 수 있으니 비밀값은 지워 주세요.")} /></p>
       </div>
       <div class="sec"><div class="st"><h3>{t("Calcifer 가 일하는 순서")}</h3></div></div>
       <ol class="card steps">

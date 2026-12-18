@@ -1,4 +1,5 @@
 <script lang="ts">
+  import More from "./More.svelte";
   // 오른쪽 패널 '검토 요청(PR)' 칸(이슈 111). 누르면 GitHub 페이지를 브라우저로 연다.
   // 이슈 154: 지금 갈래로 요청 만들기, 열린 요청의 검사 신호등·합치기, 검사가 실패하면 AI 에게 고쳐 달라고 하기
   import { api, errText, type Checks, type GitSummary, type Pr, type Prs } from "../app";
@@ -185,7 +186,7 @@
   {#if !sorted.length}
   <div class="empty">
     <b>{t("아직 검토 요청이 없어요")}</b>
-    <p>{t("바꾼 내용을 합치기 전에 다른 사람에게 확인받는 요청이에요. 시도 브랜치를 GitHub 에 올린 뒤 위 버튼으로 만들 수 있어요.")}</p>
+    <p><More text={t("바꾼 내용을 합치기 전에 다른 사람에게 확인받는 요청이에요. 시도 브랜치를 GitHub 에 올린 뒤 위 버튼으로 만들 수 있어요.")} /></p>
   </div>
   {:else}
   <ul class="list">

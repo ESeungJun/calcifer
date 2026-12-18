@@ -1,4 +1,5 @@
 <script lang="ts">
+  import More from "./More.svelte";
   import { t } from "../i18n/index.svelte";
   // 함께 쓰는 작업 공간(이슈 248): 여러 사람이 함께 쓰는 폴더(iCloud Drive·Dropbox·NAS 등)에서
   // 나누기를 켜면 같은 폴더를 쓰는 사람끼리 대화 목록과 결과를 읽기만으로 본다.
@@ -62,7 +63,7 @@
   <div class="box" role="dialog" aria-modal="true" aria-label={t("함께 쓰기")} tabindex="-1"
     onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && onclose()}>
     <h2>{t("함께 쓰기")}{#if view?.folder}<small>{view.folder}</small>{/if}</h2>
-    <p>{t("이 폴더를 iCloud Drive·Dropbox·NAS 처럼 여러 사람이 함께 쓰는 곳에 두고 나누기를 켜면, 같은 폴더를 쓰는 사람끼리 대화와 결과를 볼 수 있어요. 한 사람이 파일을 바꾸는 동안 다른 사람의 변경은 기다려요.")}</p>
+    <p><More text={t("이 폴더를 iCloud Drive·Dropbox·NAS 처럼 여러 사람이 함께 쓰는 곳에 두고 나누기를 켜면, 같은 폴더를 쓰는 사람끼리 대화와 결과를 볼 수 있어요. 한 사람이 파일을 바꾸는 동안 다른 사람의 변경은 기다려요.")} /></p>
 
     {#if !view}
       <p>{t("살펴보는 중이에요.")}</p>
@@ -88,7 +89,7 @@
           <div class="acts">
             <button class="btn primary" type="button" disabled={busy || !name.trim()} onclick={() => act(() => api.teamJoin(id, name))}>{t("나누기 켜기")}</button>
           </div>
-          <small>{t("켜면 이 폴더 안 '.calcifer-team' 에 내 대화 목록과 결과가 적혀요. 기록 남기지 않는 대화는 나누지 않아요.")}</small>
+          <small><More text={t("켜면 이 폴더 안 '.calcifer-team' 에 내 대화 목록과 결과가 적혀요. 기록 남기지 않는 대화는 나누지 않아요.")} /></small>
         {/if}
       </div>
 

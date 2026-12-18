@@ -1,4 +1,5 @@
 <script lang="ts">
+  import More from "./More.svelte";
   import { t } from "../i18n/index.svelte";
   // 같은 와이파이로 보여 주기(이슈 142): 대화 폴더를 같은 네트워크의 휴대폰·컴퓨터에서 링크로 연다.
   // 켜기 전에 무엇이 보이고 무엇을 빼는지 보여 주고, 켠 뒤에는 링크·복사·끄기.
@@ -72,7 +73,7 @@
     {:else if !pre}
       <p>{t("폴더를 살펴보는 중이에요.")}</p>
     {:else}
-      <p>{t("이 폴더의 파일 {n}개를 같은 와이파이의 휴대폰·컴퓨터에서 링크로 볼 수 있어요. 읽기만 되고, 켠 동안에만 열려요.", { n: pre.shown })}</p>
+      <p><More text={t("이 폴더의 파일 {n}개를 같은 와이파이의 휴대폰·컴퓨터에서 링크로 볼 수 있어요. 읽기만 되고, 켠 동안에만 열려요.", { n: pre.shown })} /></p>
       {#if pre.app}<p>{t("index.html 이 있어서 링크를 열면 그 페이지가 바로 떠요. 만든 앱을 휴대폰에서 써 볼 수 있어요.")}</p>{/if}
       {#if pre.sample.length}
         <ul class="list">{#each pre.sample as f (f)}<li><code>{f}</code></li>{/each}</ul>

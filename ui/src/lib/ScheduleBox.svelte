@@ -1,4 +1,5 @@
 <script lang="ts">
+  import More from "./More.svelte";
   import { t, tk } from "../i18n/index.svelte";
   // 정해진 시간마다 같은 요청 돌리기(이슈 159). 이 대화에 예약을 두고, 차례가 되면 읽기만으로 보낸다.
   import { api, errText, type ScheduleJob, type Repeat } from "../app";
@@ -85,8 +86,8 @@
   <div class="box" role="dialog" aria-modal="true" aria-label={t("정해진 시간마다 돌리기")} tabindex="-1"
     onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && onclose()}>
     <h2>{t("정해진 시간마다 돌리기")}</h2>
-    <p>{t("차례가 되면 이 대화에 같은 요청을 보내고, 끝나면 알려 드려요. 자동으로 도는 요청은 읽기만 해서 파일을 바꾸지 않아요.")}</p>
-    <p class="sub">{t("Calcifer 가 켜져 있을 때만 돌아요. 창을 닫아도 돌게 하려면 설정 › 일반 › '창을 닫으면'을 '늘 남기'로 두세요.")}</p>
+    <p><More text={t("차례가 되면 이 대화에 같은 요청을 보내고, 끝나면 알려 드려요. 자동으로 도는 요청은 읽기만 해서 파일을 바꾸지 않아요.")} /></p>
+    <p class="sub"><More text={t("Calcifer 가 켜져 있을 때만 돌아요. 창을 닫아도 돌게 하려면 설정 › 일반 › '창을 닫으면'을 '늘 남기'로 두세요.")} /></p>
 
     {#if jobs?.length}
       <div class="list">

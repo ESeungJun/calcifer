@@ -1,4 +1,5 @@
 <script lang="ts">
+  import More from "./More.svelte";
   // 결과 공유: 대화 폴더에서 보낼 파일을 골라 zip 하나로 묶는다. 비밀값으로 보이는 파일은 기본으로 뺀다.
   import { api, errText, type Candidates } from "../app";
   import { ui } from "./store.svelte";
@@ -54,7 +55,7 @@
     {:else if !list.files.length}
       <p>{t("보낼 파일이 없어요.")}</p>
     {:else}
-      <p>{t("zip 파일 하나로 묶어요. 비밀값이 들어 있을 것 같은 파일은 빼 두었어요. 넣기 전에 내용을 꼭 확인해 주세요.")}</p>
+      <p><More text={t("zip 파일 하나로 묶어요. 비밀값이 들어 있을 것 같은 파일은 빼 두었어요. 넣기 전에 내용을 꼭 확인해 주세요.")} /></p>
       {#if list.cut}<p class="warn">{t("파일이 많아 앞부분만 보여요.")}</p>{/if}
       {#if list.partial}<p class="warn">{t("파일이 커서 일부는 내용을 다 살펴보지 못했어요.")}</p>{/if}
       <div class="list">

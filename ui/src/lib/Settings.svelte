@@ -768,7 +768,7 @@
         <div class="r">
           <div class="txt">
             <div class="name">{t("질문에 답할 때 웹에서 찾아보기")}</div>
-            <div class="sub"><More text={t("최신 정보가 필요하면 AI 가 웹을 검색하고 답 끝에 출처 링크를 달아요. 검색어는 검색 서비스로 보내지고 작업 내역에 보여요. 파일을 바꾸는 단계에서는 찾지 않아요.")} /></div>
+            <div class="sub">{t("최신 정보가 필요하면 AI 가 웹을 검색하고 답 끝에 출처 링크를 달아요. 검색어는 검색 서비스로 보내지고 작업 내역에 보여요. 파일을 바꾸는 단계에서는 찾지 않아요.")}</div>
           </div>
           <Switch label={t("질문에 답할 때 웹에서 찾아보기")} checked={ui.prefs.web ?? true} disabled={ui.policy?.web != null} onchange={(v) => ui.setPref("web", v)} />
         </div>
@@ -863,7 +863,7 @@
         </div>
       </div>
 
-      <div class="sec"><div class="st"><h3>{t("메신저로 일 맡기기")}</h3><p><More text={t("밖에서 텔레그램으로 일을 맡기고 답을 받아요. 맡긴 일은 정해 둔 폴더에서 읽기만 하고 파일은 바꾸지 않아요. 맡긴 글과 답은 텔레그램 서버를 거쳐 가요.")} /></p></div></div>
+      <div class="sec"><div class="st"><h3>{t("메신저로 일 맡기기")}</h3><p>{t("밖에서 텔레그램으로 일을 맡기고 답을 받아요. 맡긴 일은 정해 둔 폴더에서 읽기만 하고 파일은 바꾸지 않아요. 맡긴 글과 답은 텔레그램 서버를 거쳐 가요.")}</p></div></div>
       <div class="card" id="messenger">
         {#if !msgr?.connected}
           <div class="r">
@@ -1254,7 +1254,7 @@
           <button class="btn" type="button" onclick={() => copyText(report, t("알림 글을 복사했어요."))}>{t("글 복사")}</button>
           <button class="btn primary" type="button" onclick={sendReport}>{t("GitHub 에 알리기")}</button>
         </div>
-        <p class="sub"><More text={t("GitHub 에 알리면 글을 복사한 뒤 새 이슈 페이지를 열어요. 붙여 넣고 올리면 누구나 볼 수 있으니 비밀값은 지워 주세요.")} /></p>
+        <p class="sub">{t("GitHub 에 알리면 글을 복사한 뒤 새 이슈 페이지를 열어요. 붙여 넣고 올리면 누구나 볼 수 있으니 비밀값은 지워 주세요.")}</p>
       </div>
       <div class="sec"><div class="st"><h3>{t("Calcifer 가 일하는 순서")}</h3></div></div>
       <ol class="card steps">

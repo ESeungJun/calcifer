@@ -307,10 +307,13 @@
         title={!g.head && g.nested ? t("{path}\n안에 있는 폴더를 모아 보여요", { path: tildePath(g.key) }) : tildePath(g.key)}>
         <button class="fold" type="button" onclick={() => toggle(g.key)} aria-expanded={opened(g.key)}>
           <span class="caret" aria-hidden="true"><Caret open={opened(g.key)} /></span>
+          <!-- 안에 작업 폴더를 묶은 묶음은 겹친 폴더, 혼자인 폴더는 한 장(이슈 384). 테두리 상자로 구분하던 것은 뜻이 바로 읽히지 않았다 -->
           {#if g.head?.repo}
-            <span class="lead" class:box={g.nested} role="img" title={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")} aria-label={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")}><Icon name="repo" size={g.nested ? 12 : 14} /></span>
+            <span class="lead" role="img" title={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")} aria-label={t("저장 기록이 있는 폴더예요. 바꾼 내용을 기록으로 남길 수 있어요")}><Icon name={g.nested ? "repos" : "repo"} size={g.nested ? 16 : 14} /></span>
+          {:else if g.nested}
+            <span class="lead" title={t("안에 작업 폴더를 묶었어요")} aria-hidden="true"><Icon name="folders" size={16} /></span>
           {:else}
-            <span class="lead" class:box={g.nested} aria-hidden="true"><Icon name="folder" size={g.nested ? 12 : 14} /></span>
+            <span class="lead" aria-hidden="true"><Icon name="folder" size={14} /></span>
           {/if}
           <span class="gname">{g.name}</span>
           <StatusIcon status={worst(g.rows)} />
@@ -413,7 +416,6 @@
   /* 폴더 묶음(이슈 363). 규칙은 .claude/skills/calcifer-folder-list.
      머리 앞 칸은 18px 로 고정해 묶음(상자)과 혼자인 폴더(아이콘)의 이름 시작이 같다 */
   .lead { flex: none; width: 18px; height: 18px; display: inline-grid; place-items: center; color: var(--text-2); }
-  .lead.box { border: 1px solid var(--border-strong); border-radius: var(--r-xs); background: var(--surface); }
   .group.gathered .gname { color: var(--text-2); } /* 대화한 적 없는 부모 이름으로 모은 묶음 */
   .subs-toggle {
     display: inline-flex; align-items: center; gap: 5px; margin: 4px 0 4px 6px; padding: 3px 7px;

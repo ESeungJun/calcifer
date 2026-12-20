@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/svelte";
 import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import App from "./App.svelte";
+import { PATHS } from "./lib/Icon.svelte";
 import AiTurn from "./lib/AiTurn.svelte";
 import Composer from "./lib/Composer.svelte";
 import ServiceSetup from "./lib/ServiceSetup.svelte";
@@ -2827,6 +2828,20 @@ test("폴더 묶음(이슈 363): 접어 둔 하위 폴더 안의 대화를 열�
   ui.open("s");
   await screen.findByRole("button", { name: "가격 정리" });
   expect(screen.getByRole("button", { name: /폴더 1개/ }).getAttribute("aria-expanded")).toBe("true");
+});
+
+test("폴더 묶음(이슈 384): 묶음 머리는 겹친 폴더, 혼자인 폴더는 한 장 폴더 아이콘", async () => {
+  const rows = [
+    { id: "b", folder: "/Users/me/Projects/웹/블로그", folder_name: "블로그", title: "글 목록", status: "idle" },
+    { id: "s", folder: "/Users/me/Projects/웹/쇼핑몰", folder_name: "쇼핑몰", title: "주문 메일", status: "idle" },
+    { id: "c", folder: "/Users/me/Desktop/정산", folder_name: "정산", title: "정산표", status: "idle" },
+  ];
+  mockIPC((cmd) => (cmd === "list" ? rows : undefined));
+  render(App);
+  await screen.findByRole("button", { name: "정산표" });
+  const lead = (name: RegExp) => screen.getAllByRole("button", { name }).find((b) => b.classList.contains("fold"))!.querySelector(".lead path")?.getAttribute("d");
+  expect(lead(/^웹/)).toBe(PATHS.folders);
+  expect(lead(/^정산/)).toBe(PATHS.folder);
 });
 
 test("폴더 묶음(이슈 379): 하위 폴더 하나 접기 — 그 폴더 대화만 숨고, 접어도 가장 급한 상태가 보인다", async () => {

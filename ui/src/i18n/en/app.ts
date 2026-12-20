@@ -34,6 +34,7 @@ export default {
   "대화 검색": "Search chats",
   "프로젝트": "Projects",
   "목록 폭": "List width",
+  "안에 작업 폴더를 묶었어요": "Groups the work folders inside",
   "끌어서 목록 폭을 바꿔요. 두 번 누르면 처음 폭으로 돌아가요": "Drag to resize the list. Double-click to reset.",
   "대화 목록": "Chat list",
   "찾는 대화가 없어요.": "No matching chats.",

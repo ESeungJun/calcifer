@@ -46,6 +46,7 @@ afterEach(() => {
   ui.setup = {};
   ui.accounts = [];
   ui.prefs = {};
+  ui.loaded = false; // 앱은 늘 읽기 전에서 시작한다(이슈 383: 접힘을 설정·목록을 읽은 뒤 한 번 적용)
 });
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -489,6 +490,7 @@ test("목록 폭(이슈 372): 넓은 창에서 끌기 손잡이를 키보드로 
     await screen.findByRole("button", { name: "가격표" }); // 설정을 다 읽은 뒤에 움직인다
     const grip = await screen.findByRole("separator", { name: "목록 폭" });
     expect(grip.getAttribute("aria-valuenow")).toBe("300");
+    expect(grip.getAttribute("aria-valuetext"), "화면 읽기 프로그램이 단위와 함께 읽어요(이슈 383)").toBe("300픽셀");
     await fireEvent.keyDown(grip, { key: "ArrowRight" });
     await waitFor(() => expect(calls).toContainEqual({ cmd: "set_pref", args: { key: "sidebar_width", value: 316 } }));
     await waitFor(() => expect(grip.getAttribute("aria-valuenow")).toBe("316"));
@@ -2828,6 +2830,32 @@ test("폴더 묶음(이슈 363): 접어 둔 하위 폴더 안의 대화를 열�
   ui.open("s");
   await screen.findByRole("button", { name: "가격 정리" });
   expect(screen.getByRole("button", { name: /폴더 1개/ }).getAttribute("aria-expanded")).toBe("true");
+});
+
+test("폴더 묶음(이슈 383): 접어 둔 하위 폴더는 다시 켜도 접혀 있고, 연 대화가 든 폴더는 펼치고, 접으면 설정에 남겨요", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  const rows = [
+    { id: "b", folder: "/Users/me/Projects/웹/블로그", folder_name: "블로그", title: "글 목록", status: "idle" },
+    { id: "s", folder: "/Users/me/Projects/웹/쇼핑몰", folder_name: "쇼핑몰", title: "주문 메일", status: "idle" },
+  ];
+  // 지난번에 두 하위 폴더를 다 접고, 지금 없는 폴더 키도 하나 남아 있던 설정
+  const saved = ["sub#/Users/me/Projects/웹/블로그", "sub#/Users/me/Projects/웹/쇼핑몰", "sub#/Users/me/없어진 폴더"];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    return cmd === "list" ? rows : cmd === "prefs" ? { folded: saved } : undefined;
+  });
+  render(App);
+  // 켜면 첫 대화(블로그)를 열어서 그 폴더는 펼치고, 쇼핑몰은 접힌 채예요
+  await screen.findByRole("button", { name: "글 목록" });
+  await waitFor(() => expect(screen.queryByRole("button", { name: "주문 메일" })).toBeNull());
+  expect(screen.getByRole("button", { name: "글 목록" })).toBeTruthy();
+  const shop = screen.getAllByRole("button", { name: /^쇼핑몰/ }).find((b) => b.hasAttribute("aria-expanded"))!;
+  expect(shop.getAttribute("aria-expanded")).toBe("false");
+  // 펼치면 지금 접힌 것만 남기고, 목록에 없는 폴더 키는 걸러 내요
+  await fireEvent.click(shop);
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "set_pref").at(-1)?.args).toEqual({ key: "folded", value: [] }));
+  await fireEvent.click(shop);
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "set_pref").at(-1)?.args).toEqual({ key: "folded", value: ["sub#/Users/me/Projects/웹/쇼핑몰"] }));
 });
 
 test("폴더 묶음(이슈 384): 묶음 머리는 겹친 폴더, 혼자인 폴더는 한 장 폴더 아이콘", async () => {

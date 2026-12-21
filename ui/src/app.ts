@@ -246,6 +246,8 @@ export type Prefs = {
   files_open?: boolean;
   /** 왼쪽 목록 폭(px, 이슈 372). 넓은 창에서만 쓴다. 없으면 300 */
   sidebar_width?: number;
+  /** 접어 둔 묶음·하위 폴더 키(이슈 383). 다시 켜도 접힌 채로 */
+  folded?: string[];
   /** 확인 방식(이슈 149): 꼼꼼히(계획을 확인받음, 기본) · 믿고 맡기기(바로 바꿈) */
   confirm?: "careful" | "trust";
   /** 일하는 동안 작은 불씨 친구 보이기(기본 켬, 이슈 160) */

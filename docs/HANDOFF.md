@@ -4,6 +4,10 @@
 - main 이 원격과 같고 열린 PR 은 없다(저녁 피드백 처리분은 아래 절). 오늘(2026-12-17) 머지: #314(#312 화면 시험 localStorage), #315(#311 도우미에 못 붙을 때 이유 답하기), #317. 닫음: #100·#311·#312·#189·#310. 오늘 머지에 #318·#319 추가.
 - 앱 조작 구조(#297): 조작 서버는 `Calcifer.app/Contents/Helpers/Calcifer Desktop.app` 이 돌리고, 손쉬운 사용·자동화 권한도 거기에만 붙는다. 본체 `src-tauri/Info.plist` 는 지웠다(다시 넣으면 시험 `main_app_never_asks_for_apple_events` 가 막음). 자세한 것은 설계서 「앱 조작 도우미 (이슈 297)」.
 
+## 2026-12-21: Claude 데스크톱 앱 대화(이슈 407)
+- 데스크톱 앱(Code 탭) 세션을 복사본으로 왼쪽 목록에 보인다(`desktop_sessions.rs`, `Calcifer::sync_desktop`, 명령 `desktop_sync`). 손대지 않은 복사본만 따라가고, 보낸 복사본은 사용자 대화로 남는다. 설정 › 일반 › 다른 앱의 대화에서 끈다.
+- 알려진 것: 세션 정보 파일 꼴은 공개 약속이 아니라 앱이 바뀌면 조용히 안 보일 수 있다. 실제 데스크톱 앱과 함께 띄워 확인하지 않았다(흉내 폴더 시험만). 윈도·리눅스 경로는 추정이다.
+
 ## 2026-12-21: 터미널 안내를 앱 안 단추로(이슈 404)
 - GitHub 로그인(gh 기기 코드)·git 설치 창(맥)·Node.js 받기(nodejs.org, 확인값·서명)·Gemini CLI 설치·구글 로그인·Chrome 준비·claude.ai 연결을 앱 안에서 한다. 코드는 `crates/calcifer-core/src/prereq.rs`·`src-tauri/src/prereq.rs`·`GhLogin.svelte`·`NodeSetup.svelte`, 자세한 것은 설계서 「미리 있어야 하는 프로그램 (이슈 404)」.
 - 알려진 것: 실계정·실제 설치 창으로 돌려 보지 않았다(gh·Gemini CLI 출력 꼴은 따로 된 홈으로, Node 받기는 가짜 배포처로 확인). gh 자체가 없으면(no_gh) 아직 cli.github.com 으로 보낸다. 윈도 msi 는 앱이 서명을 보지 않는다(Authenticode 남음). Gemini 로그인 중 브라우저 탭을 닫으면 '로그인 창 다시 열기'가 없어 취소 뒤 다시 눌러야 한다. 클라우드 실패 단추는 오류 글에 'claude.ai/code' 가 들어 있는지로 보인다.

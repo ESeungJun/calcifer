@@ -3399,3 +3399,32 @@ test("긴 안내 글은 첫 문장만 보이고 '자세히'를 누르면 나머�
   expect(within(head as HTMLElement).getByRole("button", { name: "접기" }).getAttribute("aria-expanded")).toBe("true");
   expect(head.textContent!.length).toBeGreaterThan(before);
 });
+
+test("Claude 데스크톱 앱 대화는 '데스크톱 앱' 표시로 보이고, 설정에서 끄면 다시 맞춰 목록에서 빠진다(이슈 407)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  const desk = { id: "d", folder: "/x/카페", folder_name: "카페", title: "메뉴판 정리", status: "idle", desktop: true };
+  const mine = { id: "a", folder: "/x/카페", folder_name: "카페", title: "가격표", status: "idle" };
+  let on = true;
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "list") return on ? [desk, mine] : [mine];
+    if (cmd === "set_pref" && args.key === "desktop_sessions") on = args.value;
+    if (cmd === "desktop_sync") return !on;
+    return undefined;
+  });
+  render(App);
+  const row = (await screen.findByRole("button", { name: "메뉴판 정리" })).closest(".row") as HTMLElement;
+  expect(within(row).getByText("데스크톱 앱")).toBeTruthy();
+  const other = screen.getByRole("button", { name: "가격표" }).closest(".row") as HTMLElement;
+  expect(within(other).queryByText("데스크톱 앱")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  const sw = await screen.findByRole("switch", { name: "Claude 데스크톱 앱 대화 보이기" });
+  expect(sw.getAttribute("aria-checked")).toBe("true");
+  const before = calls.filter((c) => c.cmd === "desktop_sync").length;
+  await fireEvent.click(sw);
+  await waitFor(() => expect(calls).toContainEqual({ cmd: "set_pref", args: { key: "desktop_sessions", value: false } }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "desktop_sync").length).toBe(before + 1));
+  await fireEvent.click(screen.getByRole("button", { name: "대화로 돌아가기" }));
+  expect(await screen.findByRole("button", { name: "가격표" })).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "메뉴판 정리" })).toBeNull());
+});

@@ -75,6 +75,8 @@ pub struct Row {
     label: Option<String>,
     /// 저장 기록(.git)이 있는 폴더인지(폴더 머리줄 아이콘)
     repo: bool,
+    /// Claude 데스크톱 앱 세션의 복사본(이슈 407). 줄에 '데스크톱 앱' 표시
+    desktop: bool,
 }
 
 #[derive(Serialize)]
@@ -142,6 +144,14 @@ pub(crate) fn rows(core: &Calcifer) -> Vec<Row> {
     rows
 }
 
+fn desktop_mark(
+    s: &calcifer_core::store::Session,
+) -> Option<calcifer_core::desktop_sessions::Mark> {
+    calcifer_core::desktop_sessions::Mark::from_value(
+        s.extra.get(calcifer_core::desktop_sessions::MARK)?,
+    )
+}
+
 fn rows_locked(core: &Calcifer) -> Vec<Row> {
     let st = core.store.lock().unwrap();
     let ids: std::collections::HashSet<&str> = st.sessions.iter().map(|s| s.id.as_str()).collect();
@@ -163,7 +173,11 @@ fn rows_locked(core: &Calcifer) -> Vec<Row> {
             status: core.status_of(s),
             pick: core.live(&s.id).is_none() && view::asks(&s.messages),
             meta: last_meta(s),
-            updated: s.updated(),
+            // 데스크톱 앱 복사본은 그 앱의 마지막 활동 때(밀리초)를 함께 본다
+            updated: s
+                .updated()
+                .max(desktop_mark(s).map(|m| m.at / 1000).unwrap_or(0)),
+            desktop: desktop_mark(s).is_some(),
             live: core.live(&s.id).map(|l| RowLive {
                 stage: l.stage,
                 step: l.step,
@@ -907,6 +921,7 @@ const PREF_KEYS: &[&str] = &[
     "notify_done",
     // 새 버전 미리 받아 두기(이슈 390)
     "auto_update",
+    "desktop_sessions",
     "notify_ask",
     "notify_name",
     "tone",
@@ -932,9 +947,8 @@ fn pref_ok(key: &str, value: &Value) -> bool {
             .as_array()
             .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
         "extensions" | "files_open" | "usage_auto" | "web" | "keep_awake" | "notify_done"
-        | "auto_update" | "notify_ask" | "notify_name" | "buddy" | "quick_key" => {
-            value.is_boolean()
-        }
+        | "auto_update" | "notify_ask" | "notify_name" | "buddy" | "quick_key"
+        | "desktop_sessions" => value.is_boolean(),
         // 허락한 사이트(이슈 148): 사이트 주소로 읽히는 것만
         "browse_sites" => value.as_array().is_some_and(|a| {
             a.len() <= calcifer_core::browse::MAX_SITES

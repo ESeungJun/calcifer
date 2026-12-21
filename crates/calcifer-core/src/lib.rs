@@ -10,6 +10,7 @@ pub mod cloud;
 pub mod connections;
 pub mod desktop;
 pub mod desktop_helper;
+pub mod desktop_sessions;
 pub mod engine;
 pub mod exportdoc;
 pub mod extensions;

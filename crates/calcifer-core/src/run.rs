@@ -2289,6 +2289,93 @@ impl Calcifer {
         Ok(new)
     }
 
+    /// 데스크톱 앱 세션을 복사본으로 맞춘다(이슈 407). 손대지 않은 복사본만 따라가고,
+    /// 한 번이라도 보낸 복사본은 사용자 대화로 남긴다. 무엇이든 바뀌었으면 true
+    pub fn sync_desktop(&self, on: bool, home: &Path) -> bool {
+        use crate::desktop_sessions as ds;
+        let live = if on {
+            ds::sessions(&ds::info_root(home), home)
+        } else {
+            vec![]
+        };
+        // 보냈거나, 글·제목이 바뀌었거나, 적다 만 글이 있으면 사용자 대화로 본다
+        let untouched = |s: &Session, mark: &ds::Mark| {
+            s.count == 0
+                && s.messages.len() == mark.n
+                && s.title == mark.title
+                && s.draft.is_empty()
+        };
+        let copies: Vec<ds::Copy> = {
+            let st = self.store.lock().unwrap();
+            st.sessions
+                .iter()
+                .filter_map(|s| {
+                    let mark = ds::Mark::from_value(s.extra.get(ds::MARK)?)?;
+                    Some(ds::Copy {
+                        chat: s.id.clone(),
+                        touched: !untouched(s, &mark),
+                        mark,
+                    })
+                })
+                .collect()
+        };
+        let plan = ds::plan(on, &live, &copies);
+        let mut changed = false;
+        for id in &plan.remove {
+            changed |= self.remove(id).is_ok();
+        }
+        for (id, d) in &plan.refresh {
+            let msgs = ds::messages(d);
+            if msgs.is_empty() {
+                continue;
+            }
+            let title = ds::title(d, &msgs);
+            let mark = ds::Mark {
+                id: d.id.clone(),
+                at: d.last,
+                n: msgs.len(),
+                title: title.clone(),
+            };
+            // 읽는 사이에 보냈으면 건드리지 않는다
+            changed |= self
+                .with_session(id, |x| {
+                    ds::Mark::from_value(x.extra.get(ds::MARK)?).filter(|m| untouched(x, m))?;
+                    x.title = title;
+                    x.messages = msgs;
+                    x.extra.insert(ds::MARK.into(), mark.to_value());
+                    Some(())
+                })
+                .flatten()
+                .is_some();
+        }
+        for d in &plan.add {
+            let msgs = ds::messages(d);
+            if msgs.is_empty() {
+                continue;
+            }
+            let Ok(id) = self.create_with(Path::new(&d.cwd), false) else {
+                continue; // 그 폴더가 없어짐
+            };
+            let title = ds::title(d, &msgs);
+            let mark = ds::Mark {
+                id: d.id.clone(),
+                at: d.last,
+                n: msgs.len(),
+                title: title.clone(),
+            };
+            self.with_session(&id, |x| {
+                x.title = title;
+                x.messages = msgs;
+                x.extra.insert(ds::MARK.into(), mark.to_value());
+            });
+            changed = true;
+        }
+        if changed {
+            self.emit("", "list");
+        }
+        changed
+    }
+
     /// 기록을 남기지 않는 대화인지(이슈 136).
     pub fn is_secret(&self, id: &str) -> bool {
         self.store
@@ -2755,6 +2842,77 @@ mod tests {
             "안쪽 폴더 변경도 낡은 사본으로 본다"
         );
         assert!(!calcifer.wrote_since(&a, calcifer.write_mark()));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 데스크톱 앱 세션 복사본(이슈 407): 켜면 복사, 다시 맞춰도 그대로, 보낸 복사본은 끄거나 보관해도 남는다
+    #[test]
+    fn desktop_copies_follow_only_while_untouched() {
+        use crate::desktop_sessions::{self as ds, tests::fake};
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let home = base.join("home");
+        let folder = base.join("카페");
+        std::fs::create_dir_all(&folder).unwrap();
+        fake(&home, "local_a.json", "aaaa-1", &folder, false, 1000);
+        fake(&home, "local_b.json", "bbbb-2", &folder, false, 2000);
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let copies = |c: &Calcifer| -> Vec<(String, String)> {
+            c.store
+                .lock()
+                .unwrap()
+                .sessions
+                .iter()
+                .filter_map(|s| {
+                    let m = ds::Mark::from_value(s.extra.get(ds::MARK)?)?;
+                    Some((m.id, s.title.clone()))
+                })
+                .collect()
+        };
+        assert!(calcifer.sync_desktop(true, &home));
+        let mut got = copies(&calcifer);
+        got.sort();
+        assert_eq!(
+            got,
+            [
+                ("aaaa-1".to_string(), "제목 aaaa-1".to_string()),
+                ("bbbb-2".to_string(), "제목 bbbb-2".to_string())
+            ]
+        );
+        assert!(!calcifer.sync_desktop(true, &home), "두 번 맞춰도 그대로");
+        // a 복사본에서 보냈다고 치고, a 를 보관한 뒤 끈다
+        let a_id = calcifer
+            .store
+            .lock()
+            .unwrap()
+            .sessions
+            .iter()
+            .find(|s| s.title == "제목 aaaa-1")
+            .unwrap()
+            .id
+            .clone();
+        calcifer.with_session(&a_id, |s| s.count += 1);
+        fake(&home, "local_a.json", "aaaa-1", &folder, true, 3000);
+        assert!(
+            !calcifer.sync_desktop(true, &home),
+            "보낸 복사본은 따라가지 않음"
+        );
+        assert_eq!(copies(&calcifer).len(), 2, "보낸 복사본은 보관해도 남음");
+        fake(&home, "local_b.json", "bbbb-2", &folder, false, 5000);
+        assert!(
+            calcifer.sync_desktop(true, &home),
+            "손대지 않은 복사본은 새 활동을 다시 읽음"
+        );
+        assert!(calcifer.sync_desktop(false, &home));
+        assert_eq!(
+            copies(&calcifer),
+            [("aaaa-1".to_string(), "제목 aaaa-1".to_string())],
+            "끄면 손대지 않은 b 만 빠짐"
+        );
         std::fs::remove_dir_all(&base).ok();
     }
 

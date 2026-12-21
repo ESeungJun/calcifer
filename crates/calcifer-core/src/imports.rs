@@ -51,7 +51,7 @@ pub struct Found {
 }
 
 /// Claude Code 가 폴더 경로로 기록 폴더 이름을 만드는 방식(영숫자 밖은 '-')
-fn claude_dir_name(folder: &Path) -> String {
+pub(crate) fn claude_dir_name(folder: &Path) -> String {
     folder
         .display()
         .to_string()
@@ -206,7 +206,7 @@ fn modified(path: &Path) -> u64 {
 }
 
 /// 읽을 만한 기록 파일인지(링크가 아니고 너무 크지 않은 .jsonl)
-fn readable(path: &Path) -> bool {
+pub(crate) fn readable(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == "jsonl")
         && fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE)
 }

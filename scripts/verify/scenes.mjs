@@ -761,6 +761,12 @@ export const scenes = [
     prefs: { theme: "dark", tabs: [ids[0]] },
     list: rowStates(base.list),
   },
+  // Claude 데스크톱 앱 대화 복사본(이슈 407): 줄에 '데스크톱 앱' 표시
+  {
+    name: "목록-데스크톱앱",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    list: base.list.map((r, i) => (i === 1 ? { ...r, title: "주말 메뉴판 정리", desktop: true } : r)),
+  },
   {
     name: "대화-표답",
     prefs: { theme: "light", tabs: [ids[0]] },

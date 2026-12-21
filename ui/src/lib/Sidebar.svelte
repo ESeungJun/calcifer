@@ -286,6 +286,7 @@
                 {:else}
                   <span class="svc" aria-hidden="true">{#if line}<ServiceIcon kind={serviceOf(r.meta, "Claude Code")} size={12} />{/if}</span>
                   <span class="t">{kid ? kidName(r) : r.title}</span>
+                  {#if r.desktop}<span class="desk" title={t("Claude 데스크톱 앱에서 쓰던 대화를 복사해 왔어요. 여기서 보내면 이 복사본으로 이어 가요.")}>{t("데스크톱 앱")}</span>{/if}
                   {#if line}
                     {#if line.model}<span class="model">{line.model}</span>{/if}
                     {#if r.status === "unread"}<span class="dot" aria-hidden="true"></span>{/if}
@@ -527,6 +528,7 @@
   .sub { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   /* 목록이 좁으면(작은 창 236px) 제목과 모델이 함께 잘려 읽히지 않는다: 모델은 숨기고 툴팁으로만 */
   @container side (max-width: 259px) { .model { display: none; } }
+  .desk { flex: none; white-space: nowrap; font-size: var(--fs-tiny); color: var(--text-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 0 4px; }
   .model { flex: none; white-space: nowrap; font-size: var(--fs-tiny); color: var(--text-3); }
   .time { flex: none; font-size: var(--fs-tiny); color: var(--text-3); font-variant-numeric: tabular-nums; }
   .time.live { color: var(--primary); }

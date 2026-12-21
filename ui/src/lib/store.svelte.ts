@@ -213,6 +213,9 @@ class Ui {
       // 시험(mockIPC)에서는 이벤트가 없다
     }
     this.ready = true;
+    // 데스크톱 앱 세션(이슈 407): 켤 때와 창이 앞에 올 때 맞춘다
+    void this.syncDesktop();
+    window.addEventListener("focus", () => void this.syncDesktop());
     this.loadLimits();
     setInterval(() => {
       this.now = Math.floor(Date.now() / 1000);
@@ -222,6 +225,14 @@ class Ui {
     void this.checkUpdates();
     // 오래 켜 두어도 새 버전을 알게(엔진은 하루 한 번만 GitHub 을 읽는다)
     setInterval(() => void this.checkUpdates(), 6 * 60 * 60 * 1000);
+  }
+
+  private desktopAt = 0;
+  /** Claude 데스크톱 앱 세션을 복사본으로 맞춘다(이슈 407). 30초에 한 번까지, force 면 바로 */
+  async syncDesktop(force = false) {
+    if (!force && Date.now() - this.desktopAt < 30_000) return;
+    this.desktopAt = Date.now();
+    if (await api.desktopSync().catch(() => false)) await this.refresh();
   }
 
   onEvent(e: RunEvent) {

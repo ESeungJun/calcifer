@@ -416,4 +416,7 @@ export default {
   "공식 배포처에서 받고 있어요(1~2분).": "Downloading from the official source (1–2 min).",
   "Node.js 설치하기": "Install Node.js",
   "Node.js 내려받기 페이지": "Node.js download page",
+  "다른 앱의 대화": "Chats from other apps",
+  "Claude 데스크톱 앱 대화 보이기": "Show Claude desktop app chats",
+  "Claude 데스크톱 앱(Code)에서 쓰던 대화를 왼쪽 목록에 '데스크톱 앱' 표시와 함께 복사해 보여요. 여기서 보내면 복사본으로 이어 가고, 데스크톱 앱의 대화는 바꾸지 않아요. 끄면 아직 보내지 않은 복사본은 목록에서 빠져요.": "Copies chats from the Claude desktop app (Code) into the left list, marked 'Desktop app'. Sending here continues in the copy; the desktop app's chat isn't changed. Turning this off removes copies you haven't sent from.",
 } satisfies Dict;

@@ -393,6 +393,7 @@ pub fn run() {
             deeplink::link_pending,
             importer::import_list,
             importer::import_chat,
+            importer::desktop_sync,
             settings::link_import,
             settings::link_remove,
             settings::link_enable,

@@ -57,3 +57,31 @@ pub async fn import_chat(
     );
     core.import_chat(&folder, &title, messages)
 }
+
+/// 데스크톱 앱 세션을 복사본으로 맞춘다(이슈 407). 설정에서 끄면 손대지 않은 복사본을 뺀다.
+/// 화면이 켤 때·창이 앞에 올 때·설정을 바꿀 때 부른다. 이미 도는 중이면 건너뛴다. 바뀌었으면 true
+#[tauri::command]
+pub async fn desktop_sync(core: State<'_, Core>) -> Result<bool, String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return Ok(false);
+    }
+    let on = core
+        .prefs
+        .lock()
+        .unwrap()
+        .data
+        .get("desktop_sessions")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    let c = core.inner().clone();
+    let r = match home() {
+        Ok(home) => tauri::async_runtime::spawn_blocking(move || c.sync_desktop(on, &home))
+            .await
+            .map_err(|e| e.to_string()),
+        Err(e) => Err(e),
+    };
+    BUSY.store(false, Ordering::Release);
+    r
+}

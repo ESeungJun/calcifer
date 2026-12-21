@@ -603,7 +603,7 @@
   .btn { padding: 6px 12px; }
   .gone { margin: auto; color: var(--text-2); }
   .long { margin: 0 var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-md); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; font-size: var(--fs-small); color: var(--text-2); word-break: keep-all; text-wrap: pretty; }
-  .long.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+  .long.over { border-color: transparent; background: var(--accent-soft); color: var(--accent-text); }
   .long span { flex: 1 1 16em; }
   .space { margin: 10px max(16px, var(--wide, 0px)) 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .space span { flex: 1; min-width: 14em; }

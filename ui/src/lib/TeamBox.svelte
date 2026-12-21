@@ -126,7 +126,7 @@
 
 <style>
   .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .box { width: min(620px, 92vw); max-height: 84vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px 20px; word-break: keep-all; }
+  .box { width: min(620px, 92vw); max-height: 84vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; word-break: keep-all; }
   h2 { margin: 0; font-size: var(--fs-section); display: flex; flex-direction: column; gap: 2px; }
   h2 small { font-size: var(--fs-small); font-weight: 400; color: var(--text-3); overflow-wrap: anywhere; }
   h3 { margin: 6px 0 0; font-size: var(--fs-small); color: var(--text-2); }

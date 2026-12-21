@@ -542,7 +542,7 @@
   .menu {
     position: absolute; right: 0; top: 100%; z-index: 10; display: flex; flex-direction: column; min-width: 140px;
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 4px;
-    border-color: var(--border-strong);
+    border-color: var(--border-strong); box-shadow: var(--shadow-pop);
   }
   .menu button { border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: var(--r-sm); cursor: pointer; }
   .menu button:hover { background: var(--surface-hover); }
@@ -573,7 +573,7 @@
   .ver { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 0; color: var(--text-3); font-size: var(--fs-small); }
   .gear { display: flex; align-items: center; gap: 6px; padding: 6px 8px; }
   .update {
-    margin-top: 6px; padding: 7px 10px; border: 1px solid var(--accent); border-radius: var(--r-md);
+    margin-top: 6px; padding: 7px 10px; border: 1px solid transparent; border-radius: var(--r-md);
     background: var(--accent-soft); color: var(--accent-text); font-weight: 600; font-size: var(--fs-small); cursor: pointer;
   }
 </style>

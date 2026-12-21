@@ -192,7 +192,7 @@
 </div>
 
 <style>
-  .lh { margin: 0 var(--gutter, 28px) 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-small); word-break: keep-all; }
+  .lh { margin: 0 var(--gutter, 28px) 8px; padding: 12px; border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); background: var(--surface); display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-small); word-break: keep-all; }
   .lh.slim { padding: 8px 12px; }
   .head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--text-1); }
   .head b { min-width: 0; overflow-wrap: anywhere; }
@@ -209,7 +209,6 @@
   .note:focus { outline: none; }
   .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; white-space: nowrap; }
   .btn.primary { min-width: 8em; justify-content: center; }
-  .btn.primary:disabled { opacity: 1; background: var(--primary-disabled); border-color: var(--primary-disabled); }
   .pill { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-tiny); font-weight: 600; line-height: 1; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); background: var(--bg); white-space: nowrap; }
   /* 작은 글자는 대비가 맞는 글자·바탕 짝 토큰을 쓴다 */
   .pill.ok { color: var(--success-text); background: var(--success-soft); border-color: transparent; }

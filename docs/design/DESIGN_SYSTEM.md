@@ -6,7 +6,13 @@
 - 눈으로 보는 견본: [견본_2.0.html](견본_2.0.html) 세 장. 1·2절은 토큰 파일을 그대로 불러와 그려서 값이 어긋나지 않아요(이 파일에 색 값 없음). 3절은 확정 시안을 그대로 띄워요. 1 Foundations(색 25개·글자 대비·모서리·글자 단계), 2 Components(상태별), 3 Screens(확정 시안)
 - 테마: 기본은 컴퓨터 설정을 따르고, `<html data-theme="light|dark">` 로 고정해요.
 - 값을 바꿀 때는 **tokens.css → 견본 캡처로 확인 → 이 문서** 순서. 화면 코드(`ui/src/**/*.svelte`)에는 색 값을 쓰지 않아요(`check-tokens.sh`, RULES.md 2번).
-- 글자 크기 토큰: `--fs-title` 22 · `--fs-window` 16 · `--fs-section` 14 · `--fs-body` 13 · `--fs-small` 12 · `--fs-tiny` 11(px, 견본 1절 글자 단계와 같음). 화면 코드는 px 대신 이 변수를 써요.
+- 글자 크기 토큰(이슈 431에서 다시 나눔): `--fs-title` 24 제목 · `--fs-window` 17 화면 이름 · `--fs-section` 15 묶음 제목 · `--fs-body` 14 본문(대화 글) · `--fs-small` 13 이름·단추·목록 · `--fs-tiny` 11.5 보조·시간·꼬리표(px, 견본 1절과 같음). 화면 코드는 px 대신 이 변수를 쓰고, 글의 역할(본문인지 보조인지)로 고르세요. 왼쪽 목록은 `.side` 에서 13으로 한 단계 낮춰요.
+- 글꼴: Pretendard Variable 을 앱에 넣어 써요(`pretendard` 패키지, OFL, `ui/src/main.ts` 가 불러옴, 약 2MB). 없으면 시스템 글꼴로 넘어가요.
+- 회색 단계: `--text-1` 본문 · `--text-2` 이름·보조 단추 · `--text-3` 시간·안내. 셋이 눈으로 갈리게 벌려 두고, `--text-3` 도 목록 바탕(`--sidebar`) 위 AA 를 넘어요(`tokens.test.ts`).
+- 단추(이슈 431): 모양은 `ui/src/base.css` 의 공용 `.btn` 한 곳에서 정해요. 화면 코드는 `class="btn"`(보조)·`"btn primary"`(주 행동)·`"btn ghost"`(조용한 단추)만 붙이고, 크기가 다를 때만 `padding` 같은 자리 값을 덮어써요. 색·테두리·그림자를 화면마다 다시 적지 않아요. 보조 단추는 얇은 그림자(`--shadow-btn`)와 누를 때 1px 내려감, 주 행동은 불꽃색 `--action`(흰 글자 AA), 누를 수 없는 주 단추는 회색 면. 한 화면(카드 묶음)에 주 행동 단추는 하나만 둬요.
+- 면 띄우기(이슈 431): 카드·확인 상자는 테두리 대신 고리 그림자 `--shadow-card`, 입력창은 `--shadow-raise`, 떠서 열리는 메뉴는 `--shadow-pop`. 입력칸·칩은 테두리 그대로예요.
+- 주황 외곽선을 두지 않아요(2026-12-21 사용자). 확인을 기다리는 변경 계획·AI 가 묻는 상자·안내 띠는 옅은 주황 면(`--accent-soft`)이나 머리 줄 띠로만 표시하고, 고른 줄은 먹색 테두리로 표시해요. 키보드 포커스 고리(`--focus`)는 그대로예요.
+- 작업 내역은 상자 없이 조용한 한 줄로 두고, 펼치면 왼쪽 선 아래에 단계가 보여요.
 - 어두운 값은 tokens.css 두 곳(어둡게 고정·컴퓨터 설정 따라가기)에 같게 적고, `ui/src/tokens.test.ts` 가 둘이 같은지 봐요.
 - 글자 대비: 두 테마 모두 견본 1절 표의 12쌍이 WCAG AA(4.5:1)를 넘어요(2026-12-14 계산).
 - 작은 글자 짝(11px 굵게): 배지 `--text-on-badge`/`--badge`, 상태 꼬리표 `--success-text`/`--success-soft`·`--danger-text`/`--danger-soft`·`--accent-text`/`--accent-soft` 도 두 테마에서 AA 를 넘어요. `ui/src/tokens.test.ts` 가 계산해서 막아요. 화면 코드에서 `color-mix` 로 옅은 바탕을 만들지 않고 이 토큰을 써요.
@@ -42,7 +48,7 @@
 
 | 컴포넌트 | 상태 | 견본 위치 | 토큰 |
 |---|---|---|---|
-| 버튼(기본·주요·위험) | 기본, 눌러 볼 때, 키보드 선택, 쓸 수 없음 | 2절 「버튼」 | `--surface` `--primary` `--primary-hover` `--primary-disabled` `--focus` `--danger` |
+| 버튼(기본·주요·조용한·위험) | 기본, 눌러 볼 때, 누르는 중, 키보드 선택, 쓸 수 없음 | 2절 「버튼」 | `--surface` `--action` `--action-hover` `--text-on-action` `--shadow-btn` `--focus` `--danger` |
 | 입력 | 기본, 선택, 오류(+안내 글) | 2절 「입력」 | `--border` `--focus` `--danger` |
 | 상태 아이콘 | 진행 중(돌기, 움직임 줄이기 설정이면 멈춤), 내 차례(물음표: 변경 확인 기다림·고를 것 있음, 이슈 371), 새 답, 실패, 하는 일 없음(회색 말풍선, 목록 줄에서만) | 2절 「상태 아이콘」 | `--accent` `--accent-soft` `--success` `--success-soft` `--danger` |
 | 탭 | 열림, 눌러 볼 때, 기본 + 상태 아이콘·닫기 | 2절 「탭」 | `--tabbar` `--bg` `--surface-hover` |
@@ -50,7 +56,7 @@
 | 말풍선 | 내 요청(오른쪽), AI 답(왼쪽, 마크다운 표) | 2절 「말풍선·작업 내역·카드」 | `--bubble` `--ai-bubble` |
 | 첨부 읽음 표시(이슈 139) | 내 요청 첨부 썸네일 아래 바탕 없는 작은 글(간격 xs 4): 읽음·안 읽음·못 읽는 형식. 그 아래 할 일 안내(간격 sm 8). 썸네일 버튼이 `aria-describedby` 로 읽음 글을 가리킴 | 시안 없음(꼬리표보다 가벼운 표시라 바탕을 두지 않음) | `--fs-tiny` `--success-text`(읽음) `--text-2`(안 읽음·안내) `--danger-text`(못 읽는 형식) |
 | 작업 내역 | 접힘(한 줄 요약), 펼침 | 같은 곳 | `--border` `--text-2` |
-| 카드 | 변경 확인(강조 테두리 + 머리 줄 띠만 옅은 강조색, 본문은 보통 카드 바탕, 이슈 377), 변경 요약('새 파일'·'바뀐 파일' 꼬리표) | 같은 곳 | `--accent-soft` `--accent-text` `--surface-selected` |
+| 카드 | 변경 확인(머리 줄 띠만 옅은 강조색, 본문은 보통 카드 바탕, 이슈 377, 주황 외곽선 없음 이슈 431), 고리 그림자 `--shadow-card`, 변경 요약('새 파일'·'바뀐 파일' 꼬리표) | 같은 곳 | `--accent-soft` `--accent-text` `--surface-selected` |
 | 오른쪽 패널 | 아이콘 줄(고른 칸 `--surface-selected`, 숫자 배지), 칸 제목 줄(아이콘 버튼, 다시 불러오는 동안 돎), 좁은 창에서 덮어 열기 | 앱 캡처(`~/Documents/검토요청/calcifer/2026-12-14_2.0-전체-기능/`) | `--badge` `--text-on-badge` `--surface-selected` `--border-strong` |
 | 파일 종류 아이콘 | 폴더(닫힘·열림), 그림·문서·표·발표·PDF·영상·소리·압축·코드·웹페이지·설정 자료·일반 파일(18px, 종이 모양 바탕에 안쪽 그림만 다름). 확장자로 고름(`ui/src/lib/filekind.ts`, #185) | 앱 캡처(`~/Documents/검토요청/calcifer/2026-12-15_파일목록-아이콘/`) | 기본 `--text-3`, 폴더 `--accent-text`, 표 `--success-text`, PDF `--danger-text` |
 | 저장 기록·검토 요청 | 불러오는 중, 오류, 기록 없음, 목록(안 올림·갈래 합침 꼬리표), 열림·합쳐짐·닫힘·초안 꼬리표, 명령 복사 상자 | 같은 곳 | `--accent-soft` `--accent-text` `--success-soft` `--success-text` `--danger-soft` `--danger-text` |
@@ -65,8 +71,8 @@
 - 앱 아이콘 원본은 [`assets/calcifer.svg`](../../assets/calcifer.svg)(B 화로, #183), 2.0 아이콘은 `src-tauri/icons/` 에 있어요.
 
 ## 방향
-- 흰 배경, 따뜻한 옅은 회색, 강조색은 **불꽃(ember)** 하나. 주 버튼은 강조색이 아니라 짙은 먹색(primary)으로 두고, 강조색은 로고 불꽃·변경 계획 카드·진행 중 글자에만 써요.
-- 테두리는 가늘고 옅게, 그림자 없이 면 색 차이로 위계를 나눠요.
+- 흰 배경, 따뜻한 옅은 회색, 강조색은 **불꽃(ember)** 하나. 주 행동 단추(폴더 고르기·보내기 등)는 불꽃색 `action`, 강조색 면은 확인을 기다리는 띠·진행 중 글자에 써요(2026-12-21 이슈 431에서 바꿈, 그 전엔 주 버튼이 먹색).
+- 카드·단추는 옅은 그림자로 면에서 띄우고, 테두리는 입력칸·칩에만 가늘게 둬요(2026-12-21 이슈 431에서 바꿈, 그 전엔 그림자 없이 면 색 차이만).
 - 밝게·어둡게 두 테마(#50). 기본은 컴퓨터 설정을 따라가고, 왼쪽 아래 **설정**에서 밝게·어둡게로 고정할 수 있어요. 두 테마는 같은 의미 토큰 이름을 쓰고(`theme.LIGHT`·`theme.DARK`), `theme.use()` 가 바꿔 끼워요. 화면 코드는 그대로예요.
 
 ## 색 (의미 토큰)
@@ -82,8 +88,9 @@
 | `control-on` / `text-on-control` | ember-600 / white | 체크·라디오를 켰을 때 채움 / 그 위 체크 표시(`assets/check.svg`) |
 | `focus` | ember-500 | 한 줄·여러 줄 입력과 버튼의 키보드 포커스 테두리, 체크·라디오 호버·포커스 테두리 |
 | `text-1` / `text-2` / `text-3` | gray-900 / gray-600 / gray-500 | 본문 / 보조 / 설명·캡션 (2026-12-13 #50 에 gray-600·500 을 어둡게 조정) |
-| `primary` / `primary-hover` / `primary-disabled` | gray-900 / gray-800 / gray-300 | 보내기·중지 버튼 |
-| `accent` / `accent-text` / `accent-soft` | ember-500 / ember-700 / ember-50 | 변경 계획 카드 테두리 / 진행 중 글자 / 변경 계획 카드 면·선택 영역 |
+| `primary` / `primary-hover` / `primary-disabled` | gray-900 / gray-800 / gray-300 | 중지 버튼, 고른 칸(설정 나눔 단추) |
+| `action` / `action-hover` / `text-on-action` | ember-700 / ember-800 / white (어둡게: ember-500 / ember-400 / gray-900) | 주 행동 단추·보내기(이슈 431) |
+| `accent` / `accent-text` / `accent-soft` | ember-500 / ember-700 / ember-50 | 왼쪽 띠·작은 점 / 진행 중 글자 / 확인 기다리는 띠·안내 면·선택 영역 |
 | `danger` / `success` | red-600 / green-600 | 오류 카드·글자 / (예약) |
 
 큰 화면 배치(이슈 389): 대화 칸·입력창·그 위 알림 줄은 가운데 기둥(최대 880px)에 둬요. 좌우 여백 `--gutter` 하나를 `Chat.svelte` `.center` 가 정하고(좁으면 28px, 넓으면 남는 폭의 반) 입력창·옵션 줄·맡겨 둔 요청·연결 도우미가 함께 써요. 설정 본문(최대 820px)은 남은 칸 가운데에 둬요. 새 줄을 대화 칸에 더하면 좌우 여백을 `var(--gutter, 28px)` 로 써요.
@@ -111,7 +118,7 @@
 | `label` | 12 / 500 | 버튼, 선택 상자, 보고 카드 제목 |
 | `caption` | 12 / 400 | 설명, 진행 줄, 설정 표시 |
 
-글꼴: Pretendard(설치돼 있으면) → Apple SD Gothic Neo / SF Pro Text(macOS) → Segoe UI / Malgun Gothic(Windows). 앱이 글꼴 파일을 싣지는 않아요.
+글꼴: 앱에 넣은 Pretendard Variable → Pretendard(설치돼 있으면) → 시스템 글꼴(macOS SF Pro·Apple SD Gothic Neo, Windows Segoe UI·Malgun Gothic). 2026-12-21 이슈 431부터 앱이 글꼴 파일을 실어요(그 전엔 싣지 않아 대부분 Apple SD Gothic Neo 로 나왔어요).
 
 **한국어 줄바꿈**: Qt `QLabel.setWordWrap` 은 웹의 `word-break: keep-all` 같은 설정이 없어요. 문구를 짧게 써서 한 줄에 들어가게 하고, 두 줄이 되는 곳(추천 카드 설명)은 띄어쓰기에서 끊기는지 캡처로 확인해요.
 

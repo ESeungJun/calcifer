@@ -316,7 +316,7 @@
   .mb:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .menu {
     position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; width: 268px; padding: 4px;
-    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column;
+    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column; box-shadow: var(--shadow-pop);
   }
   .menu button {
     display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 0; border-radius: var(--r-sm);

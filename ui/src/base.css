@@ -30,5 +30,7 @@ button { font: inherit; color: inherit; }
 .btn:disabled { opacity: .5; cursor: default; box-shadow: none; }
 .btn.primary { background: var(--action); border-color: var(--action); color: var(--text-on-action); font-weight: 600; box-shadow: var(--shadow-action); }
 .btn.primary:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
+/* 누를 수 없는 주 단추는 흐린 주황 대신 회색 면(이슈 431) */
+.btn.primary:disabled { opacity: 1; background: var(--surface-hover); border-color: var(--border); color: var(--text-3); }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .btn { transition: none; } .btn:active:not(:disabled) { transform: none; } }

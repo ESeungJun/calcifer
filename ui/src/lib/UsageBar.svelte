@@ -153,7 +153,7 @@
   .pop {
     position: absolute; left: 0; bottom: calc(100% + 6px); width: 340px; z-index: 30;
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl);
-    border-color: var(--border-strong); overflow: hidden;
+    border-color: var(--border-strong); overflow: hidden; box-shadow: var(--shadow-pop);
   }
   .head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; }
   .head b { font-weight: 650; }

@@ -53,6 +53,8 @@ export const defaults = {
   // 로그인한 사람(이슈 324): 이름을 알려 주는 서비스만. 메일은 지어낸 값
   whoami: { $by: "service", map: { "Claude Code": { name: "cafe@example.com", plan: "max" } }, else: null },
   keys_retired: false,
+  // 스킬 가게 목록(설정 > 스킬): 없으면 null 이 와서 화면이 깨졌다(이슈 431 에서 찾음)
+  shop_list: [],
   models: [{ label: "기본 모델", value: null }],
   efforts: ["자동", "보통", "깊게"],
   usage_get: { today: 0, week: 0, week_cost: 0, limits: [] },

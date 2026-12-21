@@ -52,7 +52,7 @@
 
 <style>
   .qs {
-    margin: 0 var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-lg);
+    margin: 0 var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg);
     background: var(--surface); font-size: var(--fs-small); display: flex; flex-direction: column; gap: 6px;
   }
   .qs.held { border-color: var(--danger); }

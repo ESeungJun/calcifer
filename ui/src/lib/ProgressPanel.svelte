@@ -209,7 +209,7 @@
   .items { gap: 6px; }
   .items li { display: block; padding: 10px 12px 8px; background: var(--surface); border-radius: var(--r-lg); }
   .items li:hover { border-color: var(--border-strong); }
-  .items li.doing { border-color: var(--accent); }
+  .items li.doing { border-color: transparent; background: var(--accent-soft); }
   .items .x { float: right; display: grid; place-items: center; margin: -5px -7px 0 4px; }
   .items .t { display: block; margin: 0; min-width: 0; line-height: 1.5; text-wrap: pretty; }
   .items li.done .t { color: var(--text-3); text-decoration: line-through; }

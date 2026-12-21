@@ -1107,7 +1107,7 @@
                 <span class="pill ok"><Icon name="check" size={12} />{t("연결됨")}</span>
                 <button class="btn ghost" type="button" disabled={ui.policy?.connections === false || starting} onclick={() => startHelper(c)}>{t("도우미 대화 열기")}</button>
               {:else}
-                <button class="btn primary" type="button" disabled={ui.policy?.connections === false || starting} onclick={() => startHelper(c)}>{mine ? t("이어서 연결하기") : t("연결하기")}</button>
+                <button class="btn" type="button" disabled={ui.policy?.connections === false || starting} onclick={() => startHelper(c)}>{mine ? t("이어서 연결하기") : t("연결하기")}</button>
                 {#if !mine}<button class="btn ghost" type="button" disabled={ui.policy?.connections === false || starting} onclick={() => addCard(c)}>{t("직접 추가")}</button>{/if}
               {/if}
             </div>
@@ -1363,7 +1363,7 @@
   }
   .count { font-size: var(--fs-tiny); font-weight: 600; color: var(--text-2); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
 
-  .card { border: 1px solid var(--border); border-radius: var(--r-xl); background: var(--surface); padding: 0 20px; }
+  .card { border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-xl); background: var(--surface); padding: 0 20px; }
   .card.pad { padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
   .r { display: flex; align-items: center; gap: 14px; padding: 16px 0; min-height: 40px; }
   .r + .r, .r + .empty, form.r + .r { border-top: 1px solid var(--border); }
@@ -1402,7 +1402,7 @@
   .bar i.warn { background: var(--accent); }
 
   .empty { color: var(--text-3); padding: 18px 0; font-size: var(--fs-small); text-wrap: pretty; }
-  .notice { padding: 12px 16px; border: 1px solid var(--accent); border-radius: var(--r-lg); background: var(--accent-soft); font-size: var(--fs-small); }
+  .notice { padding: 12px 16px; border: 1px solid transparent; border-radius: var(--r-lg); background: var(--accent-soft); font-size: var(--fs-small); }
 
   select {
     flex: none; font: inherit; font-size: var(--fs-small); color: var(--text-1); padding: 7px 10px; min-width: 180px;
@@ -1442,7 +1442,7 @@
   .keyrow { display: flex; gap: 8px; flex-wrap: wrap; }
   .keyrow input { flex: 1 1 14em; min-width: 0; }
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(16em, 1fr)); gap: 10px; }
-  .lcard { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; word-break: keep-all; }
+  .lcard { border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); background: var(--surface); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; word-break: keep-all; }
   .lcard p { margin: 0; font-size: var(--fs-small); color: var(--text-2); }
   .lcard .sub { font-size: var(--fs-tiny); color: var(--text-3); }
   .lcard .btn { align-self: flex-start; }

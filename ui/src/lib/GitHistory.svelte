@@ -390,7 +390,7 @@
   .empty { color: var(--text-3); margin: 8px 4px; word-break: keep-all; }
   .empty b { color: var(--text-1); display: block; margin-bottom: 4px; }
   .empty p { margin: 0; text-wrap: pretty; line-height: 1.55; }
-  .card { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); padding: 4px; display: flex; flex-direction: column; }
+  .card { border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); background: var(--surface); padding: 4px; display: flex; flex-direction: column; }
   .row { display: flex; align-items: center; gap: 10px; padding: 8px; min-width: 0; }
   .row + .row { border-top: 1px solid var(--border); }
   .btnrow { border: 0; border-top: 1px solid var(--border); background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; border-radius: 0 0 var(--r-md) var(--r-md); }

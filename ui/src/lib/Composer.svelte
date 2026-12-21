@@ -430,7 +430,7 @@
   .mention button.on, .mention button:hover { background: var(--surface-hover); }
   .mention .note { display: block; color: var(--text-2); font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .notice {
-    margin: 0 var(--gutter, 28px) 8px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--r-lg);
+    margin: 0 var(--gutter, 28px) 8px; padding: 10px 14px; border: 1px solid transparent; border-radius: var(--r-lg);
     background: var(--accent-soft); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: var(--fs-small);
   }
   .notice b { color: var(--accent-text); }
@@ -470,7 +470,7 @@
   .plus { position: relative; }
   .menu {
     position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 5; min-width: 240px; padding: 4px;
-    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column;
+    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column; box-shadow: var(--shadow-pop);
   }
   .menu button {
     display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border: 0; border-radius: var(--r-sm);

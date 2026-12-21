@@ -170,10 +170,22 @@ const gitBase = {
   branches: [{ name: "main", current: true, only: 0 }, { name: "새-메뉴판", current: false, only: 2 }],
   remote: "origin", upstream: "origin/main", ahead: 2, behind: 1,
 };
+// 오른쪽 칸 열기. 좁은 창은 패널이 접혀 있어 먼저 열고, 이 폴더에 필요 없어 숨은 칸은 '더 보기'에서 연다(이슈 401)
+const TAB_NAMES = { history: "저장 기록(커밋)", reviews: "검토 요청(PR)", run: "실행 버튼·명령 창", phone: "폰 화면" };
+const openTab = async (page, id) => {
+  await page.waitForTimeout(150);
+  const tab = page.locator(`#rp-tab-${id}`);
+  const opener = page.getByRole("button", { name: "오른쪽 패널 열기" });
+  if (!(await tab.isVisible()) && (await opener.isVisible())) {
+    await opener.click();
+    await page.waitForTimeout(150);
+  }
+  if (await tab.isVisible()) return tab.click();
+  await page.getByRole("button", { name: "더 보기" }).click();
+  await page.getByRole("menuitem", { name: new RegExp(TAB_NAMES[id].replace(/[()]/g, "\\$&")) }).click();
+};
 const openHistory = async (page) => {
-  // 좁은 창은 패널이 접혀 있어 먼저 연다
-  if (!(await page.locator("#rp-tab-history").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
-  await page.locator("#rp-tab-history").click();
+  await openTab(page, "history");
   await page.waitForTimeout(150);
 };
 
@@ -486,8 +498,7 @@ export const scenes = [
     prefs: { theme, tabs: [ids[0]] },
     mocks: { phone_list: [{ kind: "android", id: "emulator-5554", name: "Pixel 8 (에뮬레이터)" }, { kind: "ios", id: "A1B2C3D4-0000-1111-2222-333344445555", name: "iPhone 16 Pro" }], phone_shot: PIXEL },
     act: async (page) => {
-      if (!(await page.locator("#rp-tab-phone").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
-      await page.locator("#rp-tab-phone").click();
+      await openTab(page, "phone");
       await page.waitForTimeout(600);
     },
   })),
@@ -501,7 +512,7 @@ export const scenes = [
     name: theme === "light" ? "검토요청-신호등" : "검토요청-신호등-다크",
     prefs: { theme, tabs: [ids[0]] },
     mocks: {
-      git_summary: { ...gitBase, branch: "새-메뉴판", upstream: "origin/새-메뉴판", ahead: 0, behind: 0, changed: [] },
+      git_summary: { ...gitBase, branch: "새-메뉴판", upstream: "origin/새-메뉴판", ahead: 0, behind: 0, changed: [], web: "https://github.com/a/b" },
       git_prs: { state: "ok", detail: null, items: [
         { number: 12, title: "메뉴판에 계절 메뉴 추가", state: "OPEN", draft: false, author: "나", updated_at: new Date(Date.now() - 3600e3).toISOString(), url: "https://github.com/a/b/pull/12", head: "새-메뉴판", base: "main", head_oid: "1a2b3c4d" },
         { number: 11, title: "가격표 글자 키우기", state: "OPEN", draft: false, author: "나", updated_at: new Date(Date.now() - 86400e3).toISOString(), url: "https://github.com/a/b/pull/11", head: "글자", base: "main", head_oid: "2b3c4d5e" },
@@ -510,9 +521,21 @@ export const scenes = [
       git_pr_checks: { state: "fail", items: [{ name: "검사", bucket: "fail", link: "https://github.com/a/b/actions" }] },
     },
     act: async (page) => {
-      if (!(await page.locator("#rp-tab-reviews").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
-      await page.locator("#rp-tab-reviews").click();
+      await openTab(page, "reviews");
       await page.waitForTimeout(250);
+    },
+  })),
+  // 필요한 칸만 보이는 오른쪽 패널과 '더 보기'(이슈 401): 기록·실행할 것·기기가 없는 폴더
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "패널-더보기" : "패널-더보기-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    mocks: { git_summary: { ...gitBase, state: "not_repo", branch: null, changed: [], commits: [], branches: [] } },
+    act: async (page) => {
+      await page.waitForTimeout(200);
+      const opener = page.getByRole("button", { name: "오른쪽 패널 열기" });
+      if (await opener.isVisible()) await opener.click();
+      await page.getByRole("button", { name: "더 보기" }).click();
+      await page.waitForTimeout(150);
     },
   })),
   // 저장 기록 쓰기(이슈 153)
@@ -740,8 +763,7 @@ export const scenes = [
     act: async (page) => {
       // 이 칸이 없는 판(전 캡처)에서는 파일 칸 그대로 찍는다
       if (!(await page.locator("#rp-tab-status").count())) return;
-      if (!(await page.locator("#rp-tab-status").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
-      await page.locator("#rp-tab-status").click();
+      await openTab(page, "status");
     },
   })),
   // 진행 상황 칸의 할 일(이슈 328): 할 일 하나를 '시작'한 직후(진행 중 2·할 일 1·완료 1)
@@ -761,8 +783,7 @@ export const scenes = [
         send: "now",
       },
       act: async (page) => {
-        if (!(await page.locator("#rp-tab-progress").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
-        await page.locator("#rp-tab-progress").click();
+        await openTab(page, "progress");
         await page.getByRole("button", { name: "'가게 사진 크기 줄이기' 시작" }).click();
         await page.waitForTimeout(300);
       },
@@ -795,8 +816,7 @@ export const scenes = [
       },
     },
     act: async (page) => {
-      if (!(await page.locator("#rp-tab-progress").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
-      await page.locator("#rp-tab-progress").click();
+      await openTab(page, "progress");
       await page.waitForTimeout(300);
     },
   },
@@ -1104,8 +1124,7 @@ export const scenes = [
       },
     },
     act: async (page) => {
-      if (!(await page.locator("#rp-tab-progress").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
-      await page.locator("#rp-tab-progress").click();
+      await openTab(page, "progress");
       await page.getByRole("region", { name: "할 일", exact: true }).waitFor();
       await page.evaluate(() => {
         for (const el of document.querySelectorAll("*")) if (el.scrollHeight > el.clientHeight + 4) el.scrollTop = el.scrollHeight;

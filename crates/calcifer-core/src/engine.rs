@@ -1354,6 +1354,45 @@ fn app_data_dirs() -> Vec<String> {
         .collect()
 }
 
+/// 읽기 도구 거부 규칙(이슈 423): 비밀 폴더와 앱 데이터를 막되, 이 대화의 폴더·이번 요청의 첨부 사본으로 가는 길과
+/// (스킬·에이전트를 켰으면) `~/.claude` 의 스킬·에이전트·명령·플러그인은 남긴다
+fn read_deny_rules(req: &StageRequest, extensions: bool) -> Vec<String> {
+    let home = crate::scope::home();
+    let mut keep: Vec<PathBuf> = vec![req.folder.clone()];
+    // 첨부 보관함 전체가 아니라 이번 요청의 첨부 사본만(다른 대화의 첨부는 막힌 채로)
+    keep.extend(req.dirs.iter().cloned());
+    keep.extend(req.files.iter().map(|(p, _)| p.clone()));
+    if extensions && let Some(h) = &home {
+        keep.extend(["skills", "agents", "commands", "plugins"].map(|d| h.join(".claude").join(d)));
+    }
+    crate::scope::read_denials(&secret_paths(), &keep)
+        .iter()
+        .flat_map(|p| read_rule(p, home.as_deref()))
+        .collect()
+}
+
+/// 경로 하나를 Read 거부 규칙으로. 홈 안은 `~/…`, 그 밖은 `//…`(맥·리눅스). 폴더는 `/**`, 없는 경로는 둘 다
+fn read_rule(p: &Path, home: Option<&Path>) -> Vec<String> {
+    let join = |r: &Path| {
+        r.components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/")
+    };
+    let base = match home.and_then(|h| p.strip_prefix(h).ok()) {
+        Some(rel) => format!("~/{}", join(rel)),
+        None if cfg!(unix) => format!("/{}", p.display()),
+        None => return vec![],
+    };
+    if p.is_dir() {
+        vec![format!("Read({base}/**)")]
+    } else if p.exists() {
+        vec![format!("Read({base})")]
+    } else {
+        vec![format!("Read({base})"), format!("Read({base}/**)")]
+    }
+}
+
 /// 미리보기 서버가 내주지 않는 곳(이슈 141): 명령이 못 읽는 곳과 같은 목록을 실제 경로로 펼친다.
 pub fn secret_paths() -> Vec<PathBuf> {
     let home = std::env::home_dir();
@@ -1525,6 +1564,12 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
     let mut settings = serde_json::Map::new();
     if extensions {
         settings.insert("disableAllHooks".into(), true.into());
+    }
+    // 읽기 도구가 비밀 폴더·앱 데이터를 읽지 못하게(이슈 423). Grep·Glob 에도 걸린다(공식 문서: best-effort).
+    // 주된 방어는 넓은 폴더로 대화를 못 하게 하는 scope 검사이고, 이것은 그 안쪽 두 번째 방어다
+    let deny = read_deny_rules(req, extensions);
+    if !deny.is_empty() {
+        settings.insert("permissions".into(), serde_json::json!({ "deny": deny }));
     }
     if !commands.is_empty() {
         settings.insert(
@@ -2341,12 +2386,37 @@ mod tests {
         &a[i + 1]
     }
 
+    /// 이슈 423: 홈 폴더 대화에서도 읽기 도구가 비밀 폴더·앱 데이터를 읽지 못하게 거부 규칙을 넘긴다.
+    /// 이 대화의 폴더·첨부 사본은 막지 않는다
+    #[test]
+    fn read_tools_are_denied_secret_folders() {
+        if std::env::home_dir().is_none() {
+            return;
+        }
+        let a = claude_args(&req(Role::Chat, false));
+        let s: serde_json::Value = serde_json::from_str(after(&a, "--settings")).unwrap();
+        let deny: Vec<&str> = s["permissions"]["deny"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect();
+        assert!(deny.contains(&"Read(~/.ssh/**)"), "{deny:?}");
+        assert!(deny.contains(&"Read(~/.netrc)"));
+        assert!(
+            !deny.iter().any(|d| d.contains("/w)") || d.contains("/att")),
+            "대화 폴더·첨부는 막지 않아요"
+        );
+    }
+
     #[test]
     fn read_stage_cannot_write_even_with_skills() {
         let a = claude_args(&req(Role::Chat, true));
         assert_eq!(after(&a, "--tools"), "Read,Glob,Grep,Agent,Skill");
         assert_eq!(after(&a, "--permission-mode"), "dontAsk");
-        assert_eq!(after(&a, "--settings"), r#"{"disableAllHooks":true}"#);
+        let s: serde_json::Value = serde_json::from_str(after(&a, "--settings")).unwrap();
+        assert_eq!(s["disableAllHooks"], true);
+        assert!(s.get("sandbox").is_none());
         assert!(!a.contains(&"--restricted".to_string()));
         assert_eq!(after(&a, "--effort"), "medium");
         assert_eq!(after(&a, "--add-dir"), "/att");
@@ -2501,7 +2571,11 @@ mod tests {
             !a.iter().any(|x| x.contains("Bash")),
             "읽는 단계는 명령을 열지 않아요"
         );
-        assert!(!a.iter().any(|x| x == "--settings"));
+        let s: serde_json::Value = serde_json::from_str(after(&a, "--settings")).unwrap();
+        assert!(
+            s.get("sandbox").is_none(),
+            "읽는 단계는 샌드박스 명령 설정이 없어요"
+        );
         // 스킬·에이전트를 켰어도 명령을 연 단계는 사용자 설정(전역 Bash 허락·샌드박스 예외)을 읽지 않는다(보안 검토)
         let mut e = req(Role::Build, true);
         e.commands = vec!["npm test".into()];

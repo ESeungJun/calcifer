@@ -154,6 +154,14 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "SKILL.md has text that looks like a secret, so it wasn't added to the pack. Remove that text and make the pack again.",
     ),
     (
+        "홈 폴더나 디스크 맨 위처럼 넓은 폴더에서는 일할 수 없어요. 일할 파일을 폴더 하나에 넣어 그 폴더를 골라 주세요.",
+        "You can't work in a wide folder like your home folder or the top of a disk. Put the files in one folder and choose that folder.",
+    ),
+    (
+        "비밀값이 들어 있을 수 있는 폴더라 대화 폴더로 쓸 수 없어요. 다른 폴더를 골라 주세요.",
+        "This folder may hold secrets, so it can't be a chat folder. Choose another folder.",
+    ),
+    (
         "꺼졌거나 없는 링크예요.",
         "This link is turned off or does not exist.",
     ),

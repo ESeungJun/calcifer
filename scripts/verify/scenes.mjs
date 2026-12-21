@@ -259,6 +259,7 @@ const lanMocks = {
 };
 const openLan = async (page) => {
   await page.getByRole("button", { name: /메뉴$/ }).first().click();
+  await page.getByRole("menuitem", { name: "공유…" }).click(); // 이슈 403
   await page.getByRole("menuitem", { name: "같은 와이파이로 보여 주기" }).click();
   await page.waitForTimeout(400);
 };
@@ -277,6 +278,7 @@ const cloudMocks = (st) => ({
 });
 const openCloud = async (page) => {
   await page.getByRole("button", { name: /메뉴$/ }).first().click();
+  await page.getByRole("menuitem", { name: "공유…" }).click(); // 이슈 403
   await page.getByRole("menuitem", { name: "클라우드로 넘기기" }).click();
   await page.waitForTimeout(400);
 };
@@ -447,6 +449,7 @@ export const scenes = [
     mocks: { team_get: view },
     act: async (page) => {
       await page.getByRole("button", { name: /메뉴$/ }).first().click();
+      await page.getByRole("menuitem", { name: "공유…" }).click(); // 이슈 403
       await page.getByRole("menuitem", { name: "함께 쓰기" }).click();
       await page.waitForTimeout(400);
       if (view.joined) {
@@ -902,6 +905,16 @@ export const scenes = [
       }),
     ),
   })),
+  // 공유 갈래를 펼친 대화 메뉴(이슈 403)
+  {
+    name: "대화메뉴-공유",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    act: async (page) => {
+      await page.getByRole("button", { name: /메뉴$/ }).first().click();
+      await page.getByRole("menuitem", { name: "공유…" }).click();
+      await page.waitForTimeout(300);
+    },
+  },
   // 대화 줄 ⋯ 메뉴(이슈 137 에서 '폴더 지침'을 추가)
   {
     name: "대화메뉴",
@@ -1094,6 +1107,8 @@ export const scenes = [
       };
       const menu = async (item) => {
         await page.getByRole("button", { name: /메뉴$/ }).first().click();
+        // 공유 갈래는 '공유…' 한 단계 안에(이슈 403)
+        if (["결과 공유", "링크 복사", "같은 와이파이로 보여 주기", "함께 쓰기", "팀 꾸러미", "클라우드로 넘기기"].includes(item)) await page.getByRole("menuitem", { name: "공유…" }).click();
         await page.getByRole("menuitem", { name: item }).click();
       };
       await page.locator("button[aria-haspopup=dialog]").first().click();

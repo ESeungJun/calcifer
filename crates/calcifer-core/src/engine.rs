@@ -337,8 +337,8 @@ pub fn codex_models(home: &Path, account: Option<&Path>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// 실행 파일 찾기. Finder 로 연 앱은 셸 설정의 PATH 를 받지 못해 흔한 설치 위치를 더 본다.
-pub fn executable(name: &str) -> Option<PathBuf> {
+/// 실행 파일을 찾는 폴더 순서. Finder 로 연 앱은 셸 설정의 PATH 를 받지 못해 흔한 설치 위치를 더 본다.
+fn search_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
@@ -356,6 +356,10 @@ pub fn executable(name: &str) -> Option<PathBuf> {
         ] {
             dirs.push(home.join(rel));
         }
+        // 윈도의 npm --prefix 는 bin 없이 바로 아래에 둔다(Gemini CLI 앱 안 설치, #404)
+        if cfg!(windows) {
+            dirs.push(home.join(".npm-global"));
+        }
         if let Ok(rd) = std::fs::read_dir(home.join(".nvm/versions/node")) {
             let mut vers: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("bin")).collect();
             vers.sort();
@@ -365,7 +369,15 @@ pub fn executable(name: &str) -> Option<PathBuf> {
     }
     dirs.push("/opt/homebrew/bin".into());
     dirs.push("/usr/local/bin".into());
-    let names: Vec<String> = if cfg!(windows) {
+    // 윈도 공식 Node.js 설치 위치(#404)
+    if let Some(pf) = std::env::var_os("ProgramFiles") {
+        dirs.push(PathBuf::from(pf).join("nodejs"));
+    }
+    dirs
+}
+
+fn exe_names(name: &str) -> Vec<String> {
+    if cfg!(windows) {
         vec![
             format!("{name}.exe"),
             format!("{name}.cmd"),
@@ -373,16 +385,71 @@ pub fn executable(name: &str) -> Option<PathBuf> {
         ]
     } else {
         vec![name.to_string()]
-    };
-    for dir in dirs {
+    }
+}
+
+/// 실행 파일 찾기. 찾는 순서는 [`search_dirs`]
+pub fn executable(name: &str) -> Option<PathBuf> {
+    let names = exe_names(name);
+    search_dirs()
+        .into_iter()
+        .find_map(|d| names.iter().map(|n| d.join(n)).find(|p| is_exe(p)))
+}
+
+/// 같은 이름의 실행 파일을 찾는 순서대로 모두(같은 파일은 한 번)
+pub fn executables(name: &str) -> Vec<PathBuf> {
+    let names = exe_names(name);
+    let mut out: Vec<PathBuf> = vec![];
+    for d in search_dirs() {
         for n in &names {
-            let p = dir.join(n);
+            let p = d.join(n);
             if is_exe(&p) {
-                return Some(p);
+                let real = std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
+                if !out
+                    .iter()
+                    .any(|o| std::fs::canonicalize(o).unwrap_or_else(|_| o.clone()) == real)
+                {
+                    out.push(p);
+                }
             }
         }
     }
-    None
+    out
+}
+
+/// "v22.12.0" → (22, 12, 0). 읽지 못하면 None
+pub fn node_version_key(v: &str) -> Option<(u32, u32, u32)> {
+    let mut it = v
+        .trim()
+        .trim_start_matches('v')
+        .split('.')
+        .map(|x| x.parse::<u32>().ok());
+    Some((it.next()??, it.next()??, it.next().flatten().unwrap_or(0)))
+}
+
+/// 이 컴퓨터의 Node.js 중 가장 새 것(경로, "v22.12.0"). 옛 nvm·homebrew Node 가 먼저 잡혀
+/// 새로 깐 공식 Node 를 못 보는 일을 막는다(#404 사용자 리뷰)
+pub fn best_node() -> Option<(PathBuf, String)> {
+    executables("node")
+        .into_iter()
+        .filter_map(|p| {
+            let out = quick_output(&p, &["--version".as_ref()])?;
+            let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            let key = node_version_key(&v).filter(|_| out.status.success())?;
+            Some((key, p, v))
+        })
+        .max_by_key(|(k, ..)| *k)
+        .map(|(_, p, v)| (p, v))
+}
+
+/// 앞이 `#!` 인 스크립트인지(처음 두 바이트만 읽는다)
+fn is_script(p: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 2];
+    std::fs::File::open(p)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok()
+        && &head == b"#!"
 }
 
 fn is_exe(p: &Path) -> bool {
@@ -402,10 +469,19 @@ fn is_exe(p: &Path) -> bool {
 }
 
 /// 실행 파일이 있는 폴더를 PATH 앞에 둔 환경(node 로 도는 CLI 가 node 를 찾게).
-fn path_with(exe: &Path, extra: &[PathBuf]) -> std::ffi::OsString {
+/// 스크립트(`#!`)인데 옆에 node 가 없으면(앱이 ~/.npm-global 에 깐 Gemini CLI 등, #404) 가장 새 Node.js 폴더를 그다음에 둔다
+pub(crate) fn path_with(exe: &Path, extra: &[PathBuf]) -> std::ffi::OsString {
     let mut dirs: Vec<PathBuf> = vec![];
     if let Some(d) = exe.parent() {
         dirs.push(d.to_path_buf());
+        let has_node = exe_names("node").iter().any(|n| is_exe(&d.join(n)));
+        if !has_node
+            && is_script(exe)
+            && let Some((node, _)) = best_node()
+            && let Some(nd) = node.parent()
+        {
+            dirs.push(nd.to_path_buf());
+        }
     }
     dirs.extend(extra.iter().cloned());
     if let Some(p) = std::env::var_os("PATH") {
@@ -458,6 +534,67 @@ pub fn last_line(text: &str) -> String {
         .filter(|c| !c.is_control())
         .take(200)
         .collect()
+}
+
+/// 짧게 끝나는 확인 명령의 출력(이슈 404: `node --version`, `pkgutil --check-signature`). 표준 입력은 닫고,
+/// 윈도에서 콘솔 창을 띄우지 않으며, 10초 안에 끝나지 않으면 끄고 None
+pub fn quick_output(program: &Path, args: &[&std::ffi::OsStr]) -> Option<std::process::Output> {
+    use std::io::Read;
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn().ok()?;
+    let end = std::time::Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) if std::time::Instant::now() < end => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    let mut stdout = vec![];
+    child.stdout.take()?.read_to_end(&mut stdout).ok()?;
+    Some(std::process::Output {
+        status,
+        stdout,
+        stderr: vec![],
+    })
+}
+
+/// 운영체제의 설치 창을 띄운다(이슈 404: `xcode-select --install`, `open 파일.pkg`, `msiexec /i`).
+/// 설치 창은 사용자가 보고 누르는 것이라 권한 인자가 없다. 끝나면 따로 거둬 좀비로 남지 않게 한다
+pub fn launch(program: &Path, args: &[&std::ffi::OsStr]) -> std::io::Result<()> {
+    let mut child = std::process::Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// 띄운 CLI 를 묶음째 끝내고 거둔다. 자기를 다시 띄우는 CLI(Gemini CLI)·윈도 .cmd 감싸개도 남지 않게(#404 리뷰)
+pub async fn stop(child: &mut tokio::process::Child) {
+    if let Some(pid) = child.id() {
+        kill_tree(pid);
+    }
+    let _ = child.kill().await;
 }
 
 /// 설치 단계를 돌린다(이슈 124, 권한 인자 없음). 묻는 단계가 없게 표준 입력은 닫는다.

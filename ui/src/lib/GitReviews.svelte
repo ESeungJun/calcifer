@@ -3,7 +3,7 @@
   // 오른쪽 패널 '검토 요청(PR)' 칸(이슈 111). 누르면 GitHub 페이지를 브라우저로 연다.
   // 이슈 154: 지금 갈래로 요청 만들기, 열린 요청의 검사 신호등·합치기, 검사가 실패하면 AI 에게 고쳐 달라고 하기
   import { api, errText, type Checks, type GitSummary, type Pr, type Prs } from "../app";
-  import { copyText } from "./clipboard";
+  import GhLogin from "./GhLogin.svelte";
   import Icon from "./Icon.svelte";
   import { ui } from "./store.svelte";
   import { ago, isoSec } from "./time";
@@ -12,6 +12,7 @@
   let { id = "", prs, summary = null, onchange = () => {} }:
     { id?: string; prs: Prs | null; summary?: GitSummary | null; onchange?: () => void } = $props();
   const branch = $derived(summary?.branch ?? null);
+  let ghBusy = $state(false);
 
   const STATE: Record<Pr["state"], string> = { OPEN: tk("열림"), MERGED: tk("합쳐짐"), CLOSED: tk("닫힘") };
   // 열린 것 먼저, 그 안에서는 최근 순
@@ -19,12 +20,6 @@
     [...(prs?.items ?? [])].sort((a, b) => Number(b.state === "OPEN") - Number(a.state === "OPEN") || isoSec(b.updated_at) - isoSec(a.updated_at)),
   );
 
-  let copied = $state(false);
-  async function copy(text: string) {
-    if (!(await copyText(text))) return;
-    copied = true;
-    setTimeout(() => (copied = false), 1500);
-  }
 
   // gh 원문(영어)은 '자세히' 아래로 두고, 자주 나는 원인만 쉬운 말로
   function plain(detail: string | null): string {
@@ -140,8 +135,8 @@
 {:else if prs.state === "logged_out"}
   <div class="empty">
     <b>{t("GitHub 에 로그인해 주세요")}</b>
-    <p>{t("터미널 앱을 열어 아래 명령을 붙여 넣고, 안내대로 로그인한 뒤 다시 불러와 주세요.")}</p>
-    <div class="cmd"><code>gh auth login</code><button class="link" type="button" onclick={() => copy("gh auth login")}>{copied ? t("복사했어요") : t("복사")}</button></div>
+    {#if !ghBusy}<p>{t("'GitHub 로그인'을 누르면 브라우저에서 코드를 입력해 로그인해요. 끝나면 검토 요청을 불러와요.")}</p>{/if}
+    <GhLogin ondone={onchange} bind:busy={ghBusy} />
   </div>
 {:else if prs.state === "no_remote"}
   <div class="empty">
@@ -249,8 +244,6 @@
   .flow :global(svg) { transform: rotate(90deg); flex: none; }
   .flow code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .here { color: var(--accent-text); font-size: var(--fs-tiny); }
-  .cmd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
-  .cmd code { color: var(--text-1); }
   details summary { cursor: pointer; color: var(--text-3); font-size: var(--fs-tiny); }
   .raw { font-size: var(--fs-tiny); color: var(--text-3); margin-top: 4px; }
   /* 이슈 154: 만들기·신호등·합치기 */

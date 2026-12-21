@@ -2,12 +2,14 @@
   import More from "./More.svelte";
   // 창 안 설정 페이지(#99). 메뉴는 왼쪽 패널(Sidebar)이 설정 메뉴로 바뀌어 보여 준다.
   import ServiceSetup from "./ServiceSetup.svelte";
+  import NodeSetup from "./NodeSetup.svelte";
   import {
     api, errText, hasLimits, limitKey, multiAccount, svcKind, type Account, type AppInfo, type Limits, type Choice, type ExtItem, type ShopShelf, type LinkView, type MemoryView, type Readiness, type ServiceId,
     type Who,
     type MessengerView,
     type ToolMode,
     type DesktopApp,
+    type Prereq,
   } from "../app";
   import Icon from "./Icon.svelte";
   import { LANGS, lang, t, tk } from "../i18n/index.svelte";
@@ -82,6 +84,14 @@
   $effect(() => {
     api.desktopSupported().then((v) => (appsOk = v === true)).catch(() => (appsOk = false));
   });
+  // 웹사이트 대신 조작에 있어야 하는 것(Chrome·Node.js 18 이상, 이슈 404)
+  let prereq = $state<Prereq | null>(null);
+  const loadPrereq = () => api.prereqStatus().then((v) => (prereq = v ?? null)).catch(() => (prereq = null));
+  $effect(() => {
+    if (ui.settingsPage === "control") void loadPrereq();
+  });
+  // 내려받기 페이지·설치 창에서 돌아오면 다시 본다
+  const onFocusPrereq = () => ui.settingsPage === "control" && prereq && !(prereq.chrome && prereq.node_major >= 18) && loadPrereq();
   // #296 전에 이름 글자로 저장한 목록은 한 번 번들 ID 로 옮기고, 못 옮긴 이름은 알린다
   $effect(() => {
     if (!appsOk || !(ui.prefs.desktop_apps ?? []).some((a) => typeof a === "string")) return;
@@ -514,6 +524,8 @@
   }
 </script>
 
+<svelte:window onfocus={onFocusPrereq} />
+
 <!-- 사용량 막대 묶음(서비스·더한 계정이 함께 쓴다, 이슈 252) -->
 {#snippet keyGuide(g: NonNullable<LinkCard["guide"]>)}
   <ol class="kg">{#each g.steps as s}<li>{t(s)}</li>{/each}</ol>
@@ -772,9 +784,23 @@
         <div class="r">
           <div class="txt">
             <div class="name">{t("허용한 사이트에서 AI 가 대신 눌러 보기")}</div>
-            <div class="sub"><More text={t("여기 추가한 사이트만 AI 가 새 브라우저 창으로 열어 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 평소 쓰는 브라우저의 로그인은 쓰지 않아요. 컴퓨터에 Chrome 과 Node.js 가 있어야 해요.")} /></div>
+            <div class="sub"><More text={t("여기 추가한 사이트만 AI 가 새 브라우저 창으로 열어 읽어요. 누르기·입력은 계획을 확인해 주신 뒤에만 해요. 평소 쓰는 브라우저의 로그인은 쓰지 않아요.")} /></div>
           </div>
         </div>
+        {#if prereq}
+          <div class="r prep">
+            <div class="txt">
+              {#if prereq.chrome && prereq.node_major >= 18}
+                <div class="sub">{t("필요한 프로그램(Chrome·Node.js)이 모두 있어요.")}</div>
+              {:else}
+                <div class="sub">{prereq.chrome ? t("Chrome 이 있어요.") : t("Chrome 이 필요해요.")}</div>
+                {#if !prereq.chrome}<div class="prep-acts"><button class="btn" type="button" onclick={() => api.openUrl("https://www.google.com/chrome/").catch((e) => ui.say(errText(e), true))}>{t("Chrome 내려받기 페이지")}</button></div>{/if}
+                <NodeSetup need={18} status={prereq} onrecheck={loadPrereq} recheck={false} />
+                <div class="prep-acts"><button class="btn" type="button" onclick={loadPrereq}>{t("다시 확인")}</button></div>
+              {/if}
+            </div>
+          </div>
+        {/if}
         <form class="r add" onsubmit={(e) => { e.preventDefault(); addSite(); }}>
           <input bind:value={siteText} placeholder={t("예: naver.com")} aria-label={t("허용할 사이트")} maxlength="200" spellcheck="false" />
           <button class="btn" type="submit" disabled={!siteText.trim()}><Icon name="plus" />{t("허용")}</button>
@@ -1398,6 +1424,8 @@
   .report .sub { margin: 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
   .peek summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
   .peek pre { margin: 6px 0 0; padding: 8px 10px; max-height: 240px; overflow: auto; white-space: pre-wrap; border-radius: var(--r-sm); background: var(--surface-hover); font: var(--fs-tiny)/1.5 "SF Mono", Menlo, Consolas, monospace; color: var(--text-1); }
+  .prep .txt { gap: 6px; }
+  .prep-acts { display: flex; margin-bottom: 4px; }
   .txt code { font: var(--fs-tiny)/1.4 "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
   .keyrow { display: flex; gap: 8px; flex-wrap: wrap; }
   .keyrow input { flex: 1 1 14em; min-width: 0; }

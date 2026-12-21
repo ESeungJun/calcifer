@@ -29,15 +29,20 @@
     void load();
   });
 
+  // 클라우드가 GitHub 저장소에 못 들어가면 claude.ai 에서 잇는 단추를 보인다(이슈 404, 터미널의 /web-setup 대신)
+  let needGh = $state(false);
   async function send() {
     busy = "send";
     try {
       const h = await api.cloudSend(id, task);
       task = "";
+      needGh = false;
       ui.say(t("클라우드로 넘겼어요. 진행은 claude.ai 에서 볼 수 있어요."));
       st = await api.cloudState(id).catch(() => (st ? { ...st, list: [h, ...st.list] } : st));
     } catch (e) {
-      ui.say(errText(e), true);
+      const text = errText(e);
+      needGh = text.includes("claude.ai/code");
+      if (!needGh) ui.say(text, true); // GitHub 연결 문제는 아래 글과 단추 하나로
     } finally {
       busy = "";
     }
@@ -91,6 +96,10 @@
           <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
           <button class="btn primary" type="button" disabled={!!busy || !task.trim()} onclick={send}>{busy === "send" ? t("넘기는 중") : t("클라우드로 넘기기")}</button>
         </div>
+        {#if needGh}
+          <p class="warn">{t("클라우드가 GitHub 저장소에 들어가지 못했어요. claude.ai/code 에서 GitHub 를 연결하고 이 저장소를 허용한 뒤 다시 넘겨 주세요.")}</p>
+          <div class="acts"><button class="btn" type="button" onclick={() => open("https://claude.ai/code")}>{t("claude.ai 에서 GitHub 연결")}</button></div>
+        {/if}
       {:else}
         <p class="warn">{t("넘기기 전에 해 주셔야 하는 것 {n}개", { n: st.problems.length })}</p>
         <ul class="todo">{#each st.problems as p (p)}<li>{p}</li>{/each}</ul>

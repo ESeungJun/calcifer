@@ -329,13 +329,34 @@ test("목록 줄에 진행·확인 대기·새 답·실패 아이콘이 상태�
   }
 });
 
-test("검토 요청 칸은 gh 가 없거나 로그인 안 됐을 때 이유와 할 일을 보여 준다(이슈 111)", () => {
+test("검토 요청 칸은 gh 가 없으면 이유를, 로그인 전이면 앱 안 'GitHub 로그인'으로 코드를 보여 주고 끝나면 다시 불러온다(이슈 111·404)", async () => {
+  const { emit } = await import("@tauri-apps/api/event");
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    return undefined;
+  }, { shouldMockEvents: true });
   const { unmount } = render(GitReviews, { props: { prs: { state: "no_gh", items: [], detail: null } } });
   expect(screen.getByText("GitHub 연결 프로그램(gh)이 필요해요")).toBeTruthy();
   unmount();
-  render(GitReviews, { props: { prs: { state: "logged_out", items: [], detail: null } } });
+  const onchange = vi.fn();
+  render(GitReviews, { props: { prs: { state: "logged_out", items: [], detail: null }, onchange } });
   expect(screen.getByText("GitHub 에 로그인해 주세요")).toBeTruthy();
-  expect(screen.getByText(/gh auth login/)).toBeTruthy();
+  expect(screen.queryByText(/터미널|gh auth login/), "터미널 명령은 없어요").toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "GitHub 로그인" }));
+  await waitFor(() => expect(calls.some((c) => c.cmd === "gh_login_start")).toBe(true));
+  await emit("gh-login", { kind: "code", code: "AB12-CD34", url: "https://github.com/login/device" });
+  expect(await screen.findByText("AB12-CD34")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: /코드 복사하고 로그인 창 열기|복사했어요/ }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "open_url")?.args.url).toBe("https://github.com/login/device"));
+  await emit("gh-login", { kind: "done", ok: true, cancelled: false, message: "GitHub 에 로그인했어요." });
+  await waitFor(() => expect(onchange).toHaveBeenCalled());
+  expect(screen.queryByText("AB12-CD34")).toBeNull();
+  // 취소·실패는 그 자리에 글로 남고 다시 누를 수 있다
+  await fireEvent.click(screen.getByRole("button", { name: "GitHub 로그인" }));
+  await emit("gh-login", { kind: "done", ok: false, cancelled: false, message: "GitHub 로그인을 마치지 못했어요. 다시 눌러 주세요." });
+  expect((await screen.findByRole("alert")).textContent).toContain("마치지 못했어요");
+  expect(screen.getByRole("button", { name: "GitHub 로그인" })).toBeTruthy();
 });
 
 // 2.0 판 완료 기준(#94·#99): 1.x 화면 시험(test_screen)이 하던 확인을 옮겼어요
@@ -2824,26 +2845,70 @@ test("설정 › 화면에서 English 를 고르면 다시 켜지 않아도 화�
   ui.settingsPage = "general";
 });
 
-test("Gemini CLI 는 앱 안 설치·로그인 대신 설치 명령과 터미널 로그인으로 안내한다(이슈 253·324)", async () => {
+test("Gemini CLI 도 앱 안에서 설치·로그인한다. Node.js 가 낮으면 'Node.js 설치하기'가 먼저 나온다(이슈 253·324·404)", async () => {
   const calls: string[] = [];
+  let node = { node: "v18.0.0", node_major: 18, chrome: true, node_installable: true, git_installable: true };
   mockIPC((cmd) => {
     calls.push(cmd);
     if (cmd === "setup_state") return IDLE_SETUP;
+    if (cmd === "prereq_status") return node;
+    if (cmd === "node_install") return "Node.js v24.11.1 설치 창을 띄웠어요. 설치 창에서 끝까지 진행한 뒤 '다시 확인'을 눌러 주세요.";
     return undefined;
   });
   ui.services = [{ id: "Gemini CLI", name: "Gemini CLI", login: "gemini", guide: "https://example.invalid/guide" }];
   const missing = render(ServiceSetup, { service: "Gemini CLI", ready: "missing", onready: () => {} });
-  expect(await screen.findByText("npm install -g @google/gemini-cli")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "설치하기" }), "설치는 터미널에서").toBeNull();
+  expect(await screen.findByText("Node.js 버전(v18.0.0)이 낮아요. 20 이상이 필요해요.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "설치하기" }), "Node.js 부터, 설치하기는 그다음").toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Node.js 설치하기" }));
+  expect(await screen.findByText(/설치 창을 띄웠어요/)).toBeTruthy();
+  node = { ...node, node: "v22.12.0", node_major: 22 };
+  await fireEvent.click(screen.getByRole("button", { name: "다시 확인" }));
+  expect(await screen.findByRole("button", { name: "설치하기" })).toBeTruthy();
+  expect(screen.queryByText(/설치 창을 띄웠어요/), "다시 확인하면 지난 글은 지워요").toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "설치하기" }));
+  await waitFor(() => expect(calls).toContain("install_service"));
+  expect(document.body.textContent).not.toMatch(/터미널|npm install/);
   missing.unmount();
+  for (const k of Object.keys(ui.setup)) delete ui.setup[k]; // 설치 누름이 남긴 진행 상태를 비운다
   render(ServiceSetup, { service: "Gemini CLI", ready: "logged_out", onready: () => {} });
-  expect(screen.queryByRole("button", { name: "로그인하기" }), "앱 안 로그인 없음").toBeNull();
-  // 키 넣기는 없앴다(이슈 324): 터미널 로그인 안내만 남는다
-  expect(await screen.findByText(/터미널을 열어 아래 명령을 실행하면/)).toBeTruthy();
+  expect(await screen.findByText("'로그인하기'를 누르면 브라우저에서 구글 로그인 창이 열려요.")).toBeTruthy();
+  // 키 넣기는 없앴다(이슈 324)
   expect(screen.queryByRole("button", { name: "API 키 넣기" })).toBeNull();
-  expect(screen.getByRole("button", { name: "로그인 안내 보기" })).toBeTruthy();
-  expect(calls).not.toContain("login_start");
-  expect(calls).not.toContain("install_service");
+  await fireEvent.click(screen.getByRole("button", { name: "로그인하기" }));
+  await waitFor(() => expect(calls).toContain("login_start"));
+  expect(document.body.textContent).not.toMatch(/터미널/);
+});
+
+test("저장 기록 칸은 git 이 없을 때(맥) '설치 창 띄우기'로 개발 도구 설치 창을 연다(이슈 404)", async () => {
+  const calls: string[] = [];
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "prereq_status") return { node: null, node_major: 0, chrome: false, node_installable: true, git_installable: true };
+    return undefined;
+  });
+  render(GitHistory, { id: "a", summary: { state: "no_git", branch: null, upstream: null, ahead: 0, behind: 0, changed: [], commits: [], web: null } as any, error: null, onchange: () => {} });
+  expect(screen.queryByText(/터미널|xcode-select/)).toBeNull();
+  await fireEvent.click(await screen.findByRole("button", { name: "설치 창 띄우기" }));
+  await waitFor(() => expect(calls).toContain("git_install_start"));
+  expect(await screen.findByText(/설치 창을 띄웠어요/)).toBeTruthy();
+});
+
+test("설정 › 웹·앱 쓰기의 웹사이트 대신 조작은 Chrome·Node.js 가 있는지 보이고 없으면 준비 단추를 둔다(이슈 404)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "prereq_status") return { node: null, node_major: 0, chrome: false, node_installable: true, git_installable: true };
+    return undefined;
+  });
+  ui.settingsPage = "control";
+  render(Settings);
+  expect(await screen.findByText("Chrome 이 필요해요.")).toBeTruthy();
+  expect(screen.getByText("Node.js(18 이상, AI 도구를 돌리는 프로그램)가 필요해요.")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Chrome 내려받기 페이지" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "open_url")?.args.url).toBe("https://www.google.com/chrome/"));
+  expect(screen.getByRole("button", { name: "Node.js 설치하기" })).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "다시 확인" })).toHaveLength(1);
+  ui.settingsPage = "general";
 });
 
 test("사용량 줄은 한도를 알려 주는 서비스만 보인다(Gemini CLI 는 빠짐, 이슈 253)", async () => {

@@ -118,8 +118,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Could not create the cloud chat. There was no answer for 3 minutes. Please try again in a moment.",
     ),
     (
-        "클라우드가 GitHub 저장소에 들어가지 못했어요. 터미널에서 Claude Code 를 열어 /web-setup 으로 GitHub 를 이어 준 뒤 다시 해 주세요.",
-        "The cloud could not access the GitHub repository. Open Claude Code in a terminal, connect GitHub with /web-setup, then try again.",
+        "클라우드가 GitHub 저장소에 들어가지 못했어요. claude.ai/code 에서 GitHub 를 연결하고 이 저장소를 허용한 뒤 다시 해 주세요.",
+        "The cloud could not access the GitHub repository. At claude.ai/code, connect GitHub and allow this repository, then try again.",
     ),
     (
         "이 계정에서는 클라우드를 쓸 수 없어요. claude.ai 의 Pro·Max·Team 계정이 필요해요.",

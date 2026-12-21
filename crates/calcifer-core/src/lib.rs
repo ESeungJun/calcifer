@@ -32,6 +32,7 @@ pub mod office;
 pub mod paths;
 pub mod phone;
 pub mod policy;
+pub mod prereq;
 pub mod preview;
 pub mod progress;
 pub mod routes;

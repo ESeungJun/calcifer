@@ -204,6 +204,10 @@ export type Pr = {
   /** 요청 갈래의 맨 끝 기록. 합칠 때 이 기록일 때만 합친다 */
   head_oid: string;
 };
+/** 기능마다 미리 있어야 하는 프로그램(이슈 404). node 는 찾은 버전(v22.12.0) */
+export type Prereq = { node: string | null; node_major: number; chrome: boolean; node_installable: boolean; git_installable: boolean };
+/** GitHub 브라우저 로그인 진행(이슈 404) */
+export type GhEvent = { kind: "code"; code: string; url: string } | { kind: "done"; ok: boolean; cancelled: boolean; message: string };
 export type Prs = { state: "ok" | "no_gh" | "logged_out" | "no_remote" | "unsafe" | "timeout" | "error"; items: Pr[]; detail: string | null };
 /** 진행 상황 칸(이슈 112) */
 export type ProgressState = "todo" | "doing" | "done";
@@ -436,6 +440,14 @@ export const api = {
   loginStart: (service: ServiceId, account: string | null = null) => invoke<void>("login_start", { service, account }),
   loginCode: (service: ServiceId, code: string, account: string | null = null) => invoke<void>("login_code", { service, code, account }),
   loginCancel: (service: ServiceId, account: string | null = null) => invoke<void>("login_cancel", { service, account }),
+  /** 미리 있어야 하는 프로그램 준비(이슈 404) */
+  prereqStatus: () => invoke<Prereq>("prereq_status"),
+  gitInstallStart: () => invoke<void>("git_install_start"),
+  nodeInstall: () => invoke<string>("node_install"),
+  nodeInstallCancel: () => invoke<void>("node_install_cancel"),
+  ghLoginState: () => invoke<GhEvent | null>("gh_login_state"),
+  ghLoginStart: () => invoke<GhEvent | null>("gh_login_start"),
+  ghLoginCancel: () => invoke<void>("gh_login_cancel"),
   models: (service: ServiceId, account: string | null = null) => invoke<Choice[]>("models", { service, account }),
   /** 계정 여러 개(이슈 252) */
   accountsGet: () => invoke<Account[]>("accounts_get"),

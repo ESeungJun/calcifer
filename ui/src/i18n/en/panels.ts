@@ -106,8 +106,6 @@ export default {
   "저장 기록을 불러오지 못했어요": "Couldn't load history",
   "위쪽 ↻ 버튼으로 다시 불러와 주세요.": "Reload with the ↻ button at the top.",
   "기록을 읽는 프로그램(git)이 없어요": "The history program (git) isn't installed",
-  "터미널 앱을 열어 아래 명령을 붙여 넣으면 설치 창이 떠요.":
-    "Open the Terminal app and paste the command below to bring up the installer.",
   "복사했어요": "Copied",
   "복사": "Copy",
   "git 을 설치하면 여기에 기록이 보여요. 설치 파일은 아래 주소에 있어요.":
@@ -218,8 +216,6 @@ export default {
   "검토 요청을 보려면 gh 를 설치하고 GitHub 에 로그인해 주세요.": "To see review requests, install gh and sign in to GitHub.",
   "설치 안내 보기": "See install guide",
   "GitHub 에 로그인해 주세요": "Sign in to GitHub",
-  "터미널 앱을 열어 아래 명령을 붙여 넣고, 안내대로 로그인한 뒤 다시 불러와 주세요.":
-    "Open the Terminal app, paste the command below, sign in as guided, then reload.",
   "GitHub 저장소와 이어져 있지 않아요": "Not connected to a GitHub repository",
   "이 폴더를 GitHub 에 올리면 여기에서 검토 요청을 볼 수 있어요.":
     "Upload this folder to GitHub to see review requests here.",
@@ -353,4 +349,15 @@ export default {
   "보낸 요청": "Requests sent",
   "{n}번": "{n}",
   "AI 가 일한 단계": "AI steps",
+  "아래 코드를 GitHub 창에 입력하고, 다음 화면에서 'Authorize github'를 눌러 주세요. 끝나면 저절로 바뀌어요.": "Enter the code below in the GitHub window, then click 'Authorize github' on the next screen. This updates by itself when you're done.",
+  "GitHub 로그인 코드": "GitHub sign-in code",
+  "코드 복사하고 로그인 창 열기": "Copy code and open sign-in",
+  "로그인 코드를 받는 중이에요.": "Getting a sign-in code.",
+  "GitHub 로그인": "Sign in to GitHub",
+  "'GitHub 로그인'을 누르면 브라우저에서 코드를 입력해 로그인해요. 끝나면 검토 요청을 불러와요.": "Click 'Sign in to GitHub' to sign in by entering a code in your browser. Pull requests load when you're done.",
+  "설치 창을 띄웠어요. 창에서 '설치'를 누르고, 끝나면 '다시 확인'을 눌러 주세요. 창이 안 보이면 Dock 이나 다른 창 뒤를 봐 주세요.": "Opened the installer. Click 'Install' there, then click 'Check again' when it's done. If you don't see it, look in the Dock or behind other windows.",
+  "'설치 창 띄우기'를 누르면 macOS 의 개발 도구 설치 창이 떠요(10분 넘게 걸릴 수 있어요).": "Click 'Open installer' to open the macOS developer tools installer (it can take more than 10 minutes).",
+  "설치 창 띄우기": "Open installer",
+  "클라우드가 GitHub 저장소에 들어가지 못했어요. claude.ai/code 에서 GitHub 를 연결하고 이 저장소를 허용한 뒤 다시 넘겨 주세요.": "The cloud couldn't access the GitHub repository. At claude.ai/code, connect GitHub and allow this repository, then hand off again.",
+  "claude.ai 에서 GitHub 연결": "Connect GitHub at claude.ai",
 } satisfies Dict;

@@ -202,8 +202,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Could not connect to GitHub. Check your internet connection.",
     ),
     (
-        "GitHub 로그인이 필요하거나 이 저장소를 바꿀 권한이 없어요. GitHub 앱이나 터미널에서 로그인한 뒤 다시 해 주세요.",
-        "You need to sign in to GitHub, or you do not have permission to change this repository. Sign in with the GitHub app or a terminal, then try again.",
+        "GitHub 에 로그인하지 않았거나, 로그인한 계정에 이 저장소를 바꿀 권한이 없어요. 로그인 전이면 오른쪽 칸 '검토 요청'에서 로그인하고, 로그인했다면 쓰기 권한이 있는 계정인지 확인해 주세요.",
+        "You're not signed in to GitHub, or the signed-in account can't change this repository. If you're not signed in, sign in from the right panel's Pull requests tab; if you are, check that the account has write access.",
     ),
     (
         "이 컴퓨터와 GitHub 에 서로 다른 기록이 있어서 그대로 받을 수 없어요. 아무것도 바꾸지 않았어요. AI 에게 \"GitHub 기록을 받아서 합쳐 줘\"라고 하면 맞춰 줘요.",

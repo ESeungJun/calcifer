@@ -12,6 +12,7 @@ mod messenger;
 mod notify;
 mod pdf;
 mod phone;
+mod prereq;
 mod preview;
 mod progress;
 mod routes;
@@ -202,6 +203,8 @@ pub fn run() {
             app.manage(core);
             keep::setup(app.handle());
             app.manage(setup::Setups::default());
+            app.manage(prereq::GhLogin::default());
+            app.manage(prereq::NodeInstall::default());
             app.manage(calcifer_core::lan::Lan::default());
             app.manage(calcifer_core::approve::Approve::default());
             app.manage(teampack::Opened::default());
@@ -302,6 +305,13 @@ pub fn run() {
             setup::login_start,
             setup::login_code,
             setup::login_cancel,
+            prereq::prereq_status,
+            prereq::git_install_start,
+            prereq::node_install,
+            prereq::node_install_cancel,
+            prereq::gh_login_state,
+            prereq::gh_login_start,
+            prereq::gh_login_cancel,
             commands::models,
             commands::services,
             commands::efforts,

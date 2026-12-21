@@ -545,6 +545,42 @@ export const scenes = [
       await page.waitForTimeout(150);
     },
   })),
+  // 터미널로 끝나던 안내를 앱 안에서(이슈 404): GitHub 로그인 전, git 이 없을 때, 웹사이트 조작 준비
+  {
+    name: "검토요청-로그인필요",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: { git_summary: { ...gitBase, web: "https://github.com/me/cafe" }, git_prs: { state: "logged_out", items: [], detail: null } },
+    act: async (page) => {
+      await openTab(page, "reviews");
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    name: "검토요청-로그인코드",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: { git_summary: { ...gitBase, web: "https://github.com/me/cafe" }, git_prs: { state: "logged_out", items: [], detail: null }, gh_login_state: { kind: "code", code: "AB12-CD34", url: "https://github.com/login/device" } },
+    act: async (page) => {
+      await openTab(page, "reviews");
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    name: "저장기록-git없음",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: { git_summary: { ...gitBase, state: "no_git", branch: null, changed: [], commits: [], branches: [], web: null }, prereq_status: { node: null, node_major: 0, chrome: false, node_installable: true, git_installable: true } },
+    act: openHistory,
+  },
+  {
+    name: "설정-웹사이트조작",
+    prefs: { theme: "light", tabs: ["settings"] },
+    mocks: { prereq_status: { node: null, node_major: 0, chrome: false, node_installable: true, git_installable: true } },
+    act: async (page) => {
+      await page.getByRole("button", { name: "웹·앱 쓰기" }).click();
+      await page.waitForTimeout(200);
+      await page.evaluate(() => document.querySelector("#browse")?.scrollIntoView({ block: "center" }));
+      await page.waitForTimeout(200);
+    },
+  },
   // 저장 기록 쓰기(이슈 153)
   {
     name: "저장기록-시작",
@@ -983,6 +1019,13 @@ export const scenes = [
       await page2.waitForTimeout(200);
     },
   })),
+  // Node.js 가 낮으면 'Node.js 설치하기'가 먼저(이슈 404)
+  {
+    name: "띠-gemini-노드필요",
+    prefs: { theme: "light", tabs: [ids[0]], service: "Gemini CLI" },
+    conversations: { [ids[0]]: { ...conv0, messages: [], live: null, can_revert: false, draft: "" } },
+    mocks: { readiness: "missing", services: GEMINI_SERVICES, prereq_status: { node: "v18.20.4", node_major: 18, chrome: true, node_installable: true, git_installable: true } },
+  },
   ...[["설치필요", "missing"], ["로그인필요", "logged_out"]].map(([name, readiness]) => ({
     name: `띠-gemini-${name}`,
     prefs: { theme: "light", tabs: [ids[0]], service: "Gemini CLI" },

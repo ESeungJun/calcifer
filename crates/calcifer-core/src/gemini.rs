@@ -48,6 +48,47 @@ pub fn ready(home: &Path, has_key: bool) -> Readiness {
     }
 }
 
+/// 앱 안 로그인 전에(#404): 로그인 방식을 아직 안 골랐으면 '구글 계정 로그인'으로 적어 둔다.
+/// 다른 방식(API 키·Vertex 등)을 골라 둔 사람의 설정은 건드리지 않고, 나머지 설정도 그대로 둔다.
+/// 파일이 있는데 JSON 으로 읽지 못하면 덮어쓰지 않고 실패한다
+pub fn choose_google(home: &Path) -> std::io::Result<()> {
+    let dir = home.join(".gemini");
+    let path = dir.join("settings.json");
+    let mut v: serde_json::Value = match std::fs::read_to_string(&path) {
+        Ok(t) if t.trim_start_matches('\u{feff}').trim().is_empty() => serde_json::json!({}),
+        Ok(t) => {
+            serde_json::from_str(t.trim_start_matches('\u{feff}')).map_err(std::io::Error::other)?
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
+        Err(e) => return Err(e),
+    };
+    if !v.is_object() {
+        return Err(std::io::Error::other("settings.json 이 객체가 아님")); // i18n-ok: 화면에 안 나감
+    }
+    let chosen = v["security"]["auth"]["selectedType"].as_str().is_some()
+        || v["selectedAuthType"].as_str().is_some();
+    if chosen {
+        return Ok(());
+    }
+    if !v["security"].is_object() {
+        v["security"] = serde_json::json!({});
+    }
+    if !v["security"]["auth"].is_object() {
+        v["security"]["auth"] = serde_json::json!({});
+    }
+    v["security"]["auth"]["selectedType"] = "oauth-personal".into();
+    std::fs::create_dir_all(&dir)?;
+    // 옆 파일에 다 쓴 뒤 바꿔 끼운다: 도중에 끊겨도 사용자 설정이 깨지지 않게
+    let tmp = dir.join(format!("settings.json.calcifer-{}", std::process::id()));
+    std::fs::write(
+        &tmp,
+        serde_json::to_string_pretty(&v).map_err(std::io::Error::other)?,
+    )?;
+    std::fs::rename(&tmp, &path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
 /// 실행 인자. `policy` 는 [`write_policy`] 가 쓴 파일
 pub fn args(req: &StageRequest, policy: &Path) -> Vec<String> {
     let mode = if req.role.writes() {
@@ -540,6 +581,42 @@ fn activity(name: &str, p: &serde_json::Value, folder: &Path) -> Activity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 구글_로그인_방식은_안_골랐을_때만_적는다() {
+        let home = std::env::temp_dir().join(format!("calcifer-gem-{}", std::process::id()));
+        let dir = home.join(".gemini");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        // 없음 → 적음
+        let _ = std::fs::remove_file(&path);
+        choose_google(&home).unwrap();
+        assert_eq!(ready(&home, false), Readiness::LoggedOut);
+        // 다른 설정은 그대로
+        std::fs::write(&path, r#"{"ui":{"theme":"dark"}}"#).unwrap();
+        choose_google(&home).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["ui"]["theme"], "dark");
+        assert_eq!(v["security"]["auth"]["selectedType"], "oauth-personal");
+        // 다른 방식을 골라 뒀으면 건드리지 않음
+        std::fs::write(
+            &path,
+            r#"{"security":{"auth":{"selectedType":"gemini-api-key"}}}"#,
+        )
+        .unwrap();
+        choose_google(&home).unwrap();
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("gemini-api-key")
+        );
+        // 읽지 못하는 파일은 덮어쓰지 않음
+        std::fs::write(&path, "{깨진").unwrap();
+        assert!(choose_google(&home).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{깨진");
+        let _ = std::fs::remove_dir_all(&home);
+    }
     use crate::engine::{Role, ServiceId};
 
     fn req(role: Role, web: bool) -> StageRequest {

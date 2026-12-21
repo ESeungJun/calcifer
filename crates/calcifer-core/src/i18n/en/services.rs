@@ -448,12 +448,53 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Check the Gemini CLI response.",
     ),
     (
-        "Gemini CLI 는 터미널에서 설치해요. Node.js 20 이상을 깐 뒤 'npm install -g @google/gemini-cli' 를 실행하고 '다시 확인'을 눌러 주세요.",
-        "Install Gemini CLI in the Terminal. Install Node.js 20 or later, run 'npm install -g @google/gemini-cli', then click 'Check again'.",
+        "Node.js 와 함께 깔리는 npm 을 찾지 못했어요. Node.js 를 공식 배포처(nodejs.org)에서 다시 설치해 주세요.",
+        "Couldn't find npm, which comes with Node.js. Reinstall Node.js from the official site (nodejs.org).",
     ),
     (
-        "Gemini CLI 는 앱 안에서 로그인하지 못해요. 터미널에서 'gemini' 를 한 번 실행해 구글 계정으로 로그인한 뒤 '다시 확인'을 눌러 주세요.",
-        "Gemini CLI can't sign in inside the app. Run 'gemini' once in the Terminal and sign in with your Google account, then click 'Check again'.",
+        "이미 Node.js 를 받고 있어요. 끝날 때까지 기다려 주세요.",
+        "Node.js is already downloading. Please wait until it finishes.",
+    ),
+    (
+        "Gemini CLI 를 설치하려면 Node.js 20 이상이 필요해요. 위 'Node.js 설치하기'를 먼저 눌러 주세요.",
+        "Installing Gemini CLI needs Node.js 20 or later. Click 'Install Node.js' above first.",
+    ),
+    (
+        "Gemini 설정 파일(~/.gemini/settings.json)을 읽지 못해 로그인을 시작하지 않았어요. 그 파일을 고친 뒤 다시 눌러 주세요.",
+        "Couldn't read the Gemini settings file (~/.gemini/settings.json), so sign-in didn't start. Fix that file, then click again.",
+    ),
+    (
+        "로그인하지 못했어요. 브라우저에서 구글 계정 로그인을 끝까지 마쳤는지 보고 다시 눌러 주세요.",
+        "Couldn't sign in. Check that you finished the Google sign-in in your browser, then click again.",
+    ),
+    (
+        "이 컴퓨터에서는 설치 창을 띄울 수 없어요. git 내려받기 페이지에서 설치해 주세요.",
+        "This computer can't open the installer. Install git from the git download page.",
+    ),
+    (
+        "설치 창을 띄우지 못했어요. 다시 눌러 주세요.",
+        "Couldn't open the installer. Click again.",
+    ),
+    (
+        "이 컴퓨터에서는 설치 창을 띄울 수 없어요. Node.js 내려받기 페이지에서 설치해 주세요.",
+        "This computer can't open the installer. Install Node.js from the Node.js download page.",
+    ),
+    (
+        "Node.js {version} 설치 창을 띄웠어요. 설치 창에서 끝까지 진행한 뒤 '다시 확인'을 눌러 주세요.",
+        "Opened the Node.js {version} installer. Finish it, then click 'Check again'.",
+    ),
+    (
+        "GitHub 연결 프로그램(gh)을 먼저 설치해 주세요.",
+        "Install the GitHub connector (gh) first.",
+    ),
+    ("GitHub 에 로그인했어요.", "Signed in to GitHub."),
+    (
+        "GitHub 로그인을 마치지 못했어요. 다시 눌러 주세요.",
+        "Couldn't finish signing in to GitHub. Click again.",
+    ),
+    (
+        "코드를 쓸 수 있는 시간(15분)이 지났어요. 다시 눌러 주세요.",
+        "The code expired after 15 minutes. Click again.",
     ),
     (
         "Gemini CLI 에는 아직 도구를 연결하지 않아요.",

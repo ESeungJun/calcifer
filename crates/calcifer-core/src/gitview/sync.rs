@@ -168,7 +168,7 @@ pub fn net_error(stderr: &str) -> String {
     .iter()
     .any(|k| low.contains(k))
     {
-        return crate::tr!("GitHub 로그인이 필요하거나 이 저장소를 바꿀 권한이 없어요. GitHub 앱이나 터미널에서 로그인한 뒤 다시 해 주세요.").into();
+        return crate::tr!("GitHub 에 로그인하지 않았거나, 로그인한 계정에 이 저장소를 바꿀 권한이 없어요. 로그인 전이면 오른쪽 칸 '검토 요청'에서 로그인하고, 로그인했다면 쓰기 권한이 있는 계정인지 확인해 주세요.").into();
     }
     if ["non-fast-forward", "fetch first", "rejected"]
         .iter()

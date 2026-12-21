@@ -2,7 +2,6 @@
   // 오른쪽 패널 '저장 기록' 칸(이슈 111). git 을 모르는 사람도 읽게 쉬운 말로: 갈래, GitHub 과 같은지, 기록에 안 남긴 변경, 최근 기록.
   // 낱개는 '기록'(커밋)이라 부른다. '저장'이라 하면 파일이 디스크에 안 저장된 것처럼 읽힌다(2회차 리뷰).
   import { api, errText, type GitChange, type GitSummary } from "../app";
-  import { copyText } from "./clipboard";
   import Icon from "./Icon.svelte";
   import { ui } from "./store.svelte";
   import { isMac } from "./os";
@@ -157,11 +156,21 @@
     run(kind + name, () => api.gitBranch(id, kind, name));
   }
 
-  let copied = $state(false);
-  async function copy(text: string) {
-    if (!(await copyText(text))) return;
-    copied = true;
-    setTimeout(() => (copied = false), 1500);
+  // git 이 없을 때 맥의 개발 도구 설치 창을 앱이 띄운다(이슈 404)
+  let gitAsked = $state(false);
+  // 설치 창을 띄울 수 있는 운영체제인지는 엔진이 안다(못 물으면 화면의 짐작)
+  let gitCan = $state<boolean | null>(null);
+  $effect(() => {
+    if (summary?.state === "no_git" && gitCan === null)
+      api.prereqStatus().then((v) => (gitCan = !!v?.git_installable)).catch(() => (gitCan = isMac));
+  });
+  async function installGit() {
+    try {
+      await api.gitInstallStart();
+      gitAsked = true;
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
   }
 
   const KIND: Record<GitChange["kind"], string> = {
@@ -205,9 +214,16 @@
 {:else if summary.state === "no_git"}
   <div class="empty">
     <b>{t("기록을 읽는 프로그램(git)이 없어요")}</b>
-    {#if isMac}
-      <p>{t("터미널 앱을 열어 아래 명령을 붙여 넣으면 설치 창이 떠요.")}</p>
-      <div class="cmd"><code>xcode-select --install</code><button class="link" type="button" onclick={() => copy("xcode-select --install")}>{copied ? t("복사했어요") : t("복사")}</button></div>
+    {#if gitCan ?? isMac}
+      {#if gitAsked}
+        <p role="status">{t("설치 창을 띄웠어요. 창에서 '설치'를 누르고, 끝나면 '다시 확인'을 눌러 주세요. 창이 안 보이면 Dock 이나 다른 창 뒤를 봐 주세요.")}</p>
+      {:else}
+        <p>{t("'설치 창 띄우기'를 누르면 macOS 의 개발 도구 설치 창이 떠요(10분 넘게 걸릴 수 있어요).")}</p>
+      {/if}
+      <div class="acts">
+        <button class="btn" type="button" onclick={installGit}>{t("설치 창 띄우기")}</button>
+        {#if gitAsked}<button class="btn" type="button" onclick={onchange}>{t("다시 확인")}</button>{/if}
+      </div>
     {:else}
       <p>{t("git 을 설치하면 여기에 기록이 보여요. 설치 파일은 아래 주소에 있어요.")}</p>
       <button class="link" type="button" onclick={() => api.openUrl("https://git-scm.com/downloads").catch((e) => ui.say(errText(e), true))}>{t("git 내려받기")}<Icon name="external" size={12} /></button>
@@ -420,8 +436,7 @@
   .plus { color: var(--success-text); }
   .minus { color: var(--danger-text); }
   .empty p + p { margin-top: 4px; }
-  .cmd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
-  .cmd code { color: var(--text-1); overflow-wrap: anywhere; }
+  .empty .acts { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
   .muted { margin: 0; color: var(--text-3); }
   .acts { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px; }
   .hash { color: var(--text-3); font-size: var(--fs-tiny); }

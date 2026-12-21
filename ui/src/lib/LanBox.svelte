@@ -68,7 +68,7 @@
       <div class="acts">
         <button class="btn" type="button" onclick={() => copyText(url, t("링크를 복사했어요."))}>{t("링크 복사")}</button>
         <button class="btn" type="button" disabled={busy} onclick={stop}>{t("끄기")}</button>
-        <button class="btn primary" type="button" onclick={onclose}>{t("닫기")}</button>
+        <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
       </div>
     {:else if !pre}
       <p>{t("폴더를 살펴보는 중이에요.")}</p>

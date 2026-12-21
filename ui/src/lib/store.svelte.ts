@@ -33,6 +33,9 @@ type RunEvent = { id: string; kind: "live" | "messages" | "list" | "usage" };
 /** 대화가 속한 폴더: 딸린 대화(사본 폴더에서 일함)는 원래 폴더로 본다(이슈 327). 목록 묶음과 탭 줄이 같이 쓴다 */
 export const homeOf = (r: Row | undefined): string | undefined => (r ? (r.origin ?? r.folder) : undefined);
 
+/** 확인 창 형식(이슈 431): normal · safe(누르지 않았는데 뜬 창) · danger(되돌릴 수 없는 확인) */
+export type AskMode = "normal" | "safe" | "danger";
+
 class Ui {
   rows = $state<Row[]>([]);
   /** 첫 목록을 받았는지. 받기 전 빈 목록을 '처음 쓰는 사람'으로 보지 않게(이슈 172) */
@@ -117,7 +120,7 @@ class Ui {
   }
   /** 창 안 확인 상자(웹뷰 confirm 대신) */
   /** safe: 사용자가 누르지 않았는데 뜨는 창이라 기본 단추를 '아니오' 쪽에 둔다(이슈 390 코드 리뷰) */
-  asking = $state<{ text: string; yes: string; no: string; safe?: boolean; resolve: (v: boolean) => void } | null>(null);
+  asking = $state<{ text: string; yes: string; no: string; mode: AskMode; resolve: (v: boolean) => void } | null>(null);
   /** 오른쪽 패널 등에서 그 대화 입력창에 넣어 달라는 글(보내지는 않음, 이슈 154 'AI 에게 맡기기') */
   filling = $state<{ id: string; text: string } | null>(null);
 
@@ -515,10 +518,11 @@ class Ui {
     }
   }
 
-  ask(text: string, yes = t("확인"), no = t("취소"), safe = false): Promise<boolean> {
+  /** mode: "safe" 는 사용자가 누르지 않았는데 뜬 창(기본 포커스 '아니오'), "danger" 는 되돌릴 수 없는 확인(기본 포커스 '아니오', 빨간 확인 단추, 이슈 431) */
+  ask(text: string, yes = t("확인"), no = t("취소"), mode: AskMode = "normal"): Promise<boolean> {
     // 떠 있던 창을 덮을 때 앞 창은 '아니오'로 끝낸다: 기다리던 쪽이 영영 멈추지 않게(코드 리뷰, 원래 있던 것)
     this.asking?.resolve(false);
-    return new Promise((resolve) => (this.asking = { text, yes, no, safe, resolve }));
+    return new Promise((resolve) => (this.asking = { text, yes, no, mode, resolve }));
   }
 
   answer(v: boolean) {
@@ -566,7 +570,7 @@ class Ui {
     // 일하는 중이면 다시 켜면 멈추므로 묻지 않는다. 끝난 뒤 목록 아래 단추로 바꾼다
     if (this.rows.some((r) => r.live || r.status === "running" || r.status === "queued")) return;
     this.asked = v;
-    const go = await this.ask(t("새 버전 {v} 을 받아 두었어요. 지금 다시 켜서 바꿀까요?\n대화 기록은 그대로 남아요.", { v }), t("다시 켜기"), t("나중에"), true);
+    const go = await this.ask(t("새 버전 {v} 을 받아 두었어요. 지금 다시 켜서 바꿀까요?\n대화 기록은 그대로 남아요.", { v }), t("다시 켜기"), t("나중에"), "safe");
     if (go) await this.openUpdate();
   }
 

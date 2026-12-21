@@ -495,7 +495,7 @@
   .log { font-size: var(--fs-small); color: var(--text-2); }
   .head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 3px 4px; cursor: pointer; border: 0; border-radius: var(--r-sm); background: none; text-align: left; color: inherit; }
   .head:hover { background: var(--surface-hover); }
-  .head b { font-weight: 500; color: var(--text-2); flex: none; }
+  .head b { font-weight: 600; color: var(--text-1); flex: none; } /* 눌러 펼치는 줄이라는 것이 보이게 이름은 진하게 */
   .sum { color: var(--text-3); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .caret { color: var(--text-3); width: 10px; flex: none; display: inline-grid; place-items: center; }
   .items { border-left: 2px solid var(--border); margin: 4px 0 2px 8px; padding: 2px 0 4px 12px; display: flex; flex-direction: column; gap: 4px; }
@@ -519,6 +519,7 @@
   .card.plan.done .role { color: var(--text-2); }
   .card.error { border-color: var(--danger); }
   .card.error .role { color: var(--danger); }
+  .card.limit .role { color: var(--accent-text); }
   .raw { margin-top: 10px; font-size: var(--fs-small); color: var(--text-3); }
   .raw summary { cursor: pointer; }
   .when { margin: 0; font-weight: 500; word-break: keep-all; }
@@ -554,7 +555,7 @@
   .tag.mod { background: var(--surface-hover); color: var(--text-2); }
   .tag.del { background: var(--surface-hover); color: var(--danger); }
   .thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-  .note { font-size: var(--fs-small); color: var(--text-3); white-space: pre-line; padding: 2px 4px; }
+  .note { font-size: var(--fs-small); color: var(--text-2); white-space: pre-line; padding: 2px 4px; }
   .note.memory { color: var(--success); }
   .running { display: flex; align-items: center; gap: 8px; color: var(--accent-text); font-size: var(--fs-small); flex-wrap: wrap; }
   /* 첫 답 전이라 진행 줄이 열의 첫 줄이면 왼쪽 서비스 아이콘(위 여백 2 + 26px)과 가운데를 맞춘다(이슈 376) */

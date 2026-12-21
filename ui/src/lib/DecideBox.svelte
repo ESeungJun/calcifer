@@ -170,7 +170,8 @@
 
 <style>
   .decide { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--surface); word-break: keep-all; }
-  .head { display: flex; align-items: flex-start; gap: 8px; }
+  /* 답을 기다리는 표시는 머리 줄의 옅은 주황 띠로(주황 외곽선 대신, 이슈 431) */
+  .head { display: flex; align-items: flex-start; gap: 8px; margin: -12px -12px 0; padding: 9px 12px; background: var(--accent-soft); border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0; }
   .q { flex: 1; min-width: 0; font-weight: 600; color: var(--text-1); text-wrap: pretty; }
   .close { flex: none; width: 24px; height: 24px; margin: -2px -4px 0 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); font-size: 16px; line-height: 1; cursor: pointer; }
   .close:hover { background: var(--surface-hover); color: var(--text-1); }
@@ -182,7 +183,8 @@
     font: inherit; cursor: pointer;
   }
   /* 고른 줄은 먹색 테두리와 면으로만 표시하고 주황 외곽선은 두지 않는다(이슈 431 사용자) */
-  .opt.on:not(:disabled) { border-color: var(--text-1); background: var(--surface-hover); }
+  /* 고른 줄은 2px 먹색 테두리 한 겹: 포커스가 고른 줄을 따라다니므로 이것이 포커스 표시도 맡는다(이슈 431 디자인 리뷰) */
+  .opt.on:not(:disabled) { border-color: var(--text-1); box-shadow: 0 0 0 1px var(--text-1); background: var(--surface-hover); }
   .opt.write { cursor: default; }
   .row { display: flex; gap: 6px; min-width: 0; }
   .row input { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg); color: var(--text-1); font: inherit; }
@@ -190,7 +192,8 @@
   .send { flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: var(--r-sm); background: var(--action); color: var(--text-on-action); font: inherit; font-weight: 600; cursor: pointer; }
   .send:disabled { opacity: .5; cursor: default; }
   /* 포커스가 곧 고른 줄(.on)이라 테두리로 이미 보인다: 바깥 고리를 겹쳐 그리지 않는다 */
-  .opt:focus-visible { outline: none; }
+  .opt.on:focus-visible { outline: none; }
+  .opt:not(.on):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .opt:disabled { opacity: .5; cursor: default; }
   .opt.primary .l { color: var(--accent-text); }
   .n { grid-row: span 2; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-sm); background: var(--surface-selected); color: var(--text-2); font-size: var(--fs-small); }

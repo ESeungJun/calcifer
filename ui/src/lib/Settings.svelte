@@ -286,7 +286,7 @@
   }
 
   async function removeAccount(a: Account) {
-    if (!(await ui.ask(t("'{name}' 계정을 지울까요? 이 계정의 로그인도 함께 지워져요. 다시 쓰려면 새로 추가해 로그인해야 해요.", { name: a.name }), t("지우기"), t("취소")))) return;
+    if (!(await ui.ask(t("'{name}' 계정을 지울까요? 이 계정의 로그인도 함께 지워져요. 다시 쓰려면 새로 추가해 로그인해야 해요.", { name: a.name }), t("지우기"), t("취소"), "danger"))) return;
     try {
       const clean = await api.accountRemove(a.id);
       await ui.loadAccounts();
@@ -1055,7 +1055,7 @@
         <div class="sec">
           <div class="st"><h3>{t("기억한 취향")} <span class="count">{memory.items.length}</span></h3></div>
           {#if memory.items.length}
-            <button class="btn ghost" type="button" onclick={async () => { if (await ui.ask(t("기억한 취향을 모두 지울까요? 되돌릴 수 없어요."), t("모두 지우기"), t("취소"))) act(async () => { await api.memoryClear(); await loadMemory(); }); }}>{t("모두 지우기")}</button>
+            <button class="btn ghost" type="button" onclick={async () => { if (await ui.ask(t("기억한 취향을 모두 지울까요? 되돌릴 수 없어요."), t("모두 지우기"), t("취소"), "danger")) act(async () => { await api.memoryClear(); await loadMemory(); }); }}>{t("모두 지우기")}</button>
           {/if}
         </div>
         <div class="card">
@@ -1183,7 +1183,7 @@
               <Icon name="refresh" />{probing === l.name ? t("확인 중") : t("연결 확인")}
             </button>
             <Switch label={t("{name} 켜기", { name: l.name })} checked={l.enabled} onchange={(v) => act(async () => { await api.linkEnable(l.name, v); await loadLinks(); })} />
-            <button class="ib danger" type="button" aria-label={t("{name} 지우기", { name: l.name })} title={t("지우기")} onclick={async () => { if (await ui.ask(t("'{name}' 연결을 지울까요?", { name: l.name }), t("지우기"), t("취소"))) act(async () => { await api.linkRemove(l.name); await loadLinks(); }); }}><Icon name="trash" /></button>
+            <button class="ib danger" type="button" aria-label={t("{name} 지우기", { name: l.name })} title={t("지우기")} onclick={async () => { if (await ui.ask(t("'{name}' 연결을 지울까요?", { name: l.name }), t("지우기"), t("취소"), "danger")) act(async () => { await api.linkRemove(l.name); await loadLinks(); }); }}><Icon name="trash" /></button>
             </div>
           </div>
         {:else}
@@ -1257,7 +1257,7 @@
             <div class="acts">
             {#if !it.linked}
               <Switch label={t("{name} 켜기", { name: it.name })} checked={it.on} onchange={() => act(async () => { await api.extToggle(folder, it.path); await loadExt(); })} />
-              <button class="ib danger" type="button" aria-label={t("{name} 휴지통으로", { name: it.name })} title={t("휴지통으로")} onclick={async () => { if (await ui.ask(t("'{name}' 을 휴지통으로 옮길까요?", { name: it.name }), t("휴지통으로"), t("취소"))) act(async () => { await api.extTrash(folder, it.path); await loadExt(); }); }}><Icon name="trash" /></button>
+              <button class="ib danger" type="button" aria-label={t("{name} 휴지통으로", { name: it.name })} title={t("휴지통으로")} onclick={async () => { if (await ui.ask(t("'{name}' 을 휴지통으로 옮길까요?", { name: it.name }), t("휴지통으로"), t("취소"), "danger")) act(async () => { await api.extTrash(folder, it.path); await loadExt(); }); }}><Icon name="trash" /></button>
             {:else}
               <span class="pill plain">{t("다른 곳에서 연결해 둔 것이라 여기서 바꿀 수 없어요")}</span>
             {/if}
@@ -1321,7 +1321,7 @@
         <details class="peek"><summary>{t("보낼 글 보기")}</summary><pre>{report}</pre></details>
         <div class="acts">
           <button class="btn" type="button" onclick={() => copyText(report, t("알림 글을 복사했어요."))}>{t("글 복사")}</button>
-          <button class="btn primary" type="button" onclick={sendReport}>{t("GitHub 에 알리기")}</button>
+          <button class="btn" type="button" onclick={sendReport}>{t("GitHub 에 알리기")}</button>
         </div>
         <p class="sub">{t("GitHub 에 알리면 글을 복사한 뒤 새 이슈 페이지를 열어요. 붙여 넣고 올리면 누구나 볼 수 있으니 비밀값은 지워 주세요.")}</p>
       </div>
@@ -1447,7 +1447,8 @@
   .lcard .sub { font-size: var(--fs-tiny); color: var(--text-3); }
   .lcard .btn { align-self: flex-start; }
   .kg { margin: 6px 0 8px; padding-left: 1.4em; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-small); color: var(--text-2); text-wrap: pretty; word-break: keep-all; overflow-wrap: anywhere; }
-  .kgd summary { cursor: pointer; font-size: var(--fs-small); color: var(--accent-text); }
+  /* 직접 넣는 길은 보조: 카드에서 가장 진한 것이 '연결하기'가 되게 회색으로(이슈 431 사용자 관점 리뷰) */
+  .kgd summary { cursor: pointer; font-size: var(--fs-small); color: var(--text-2); }
   .kgbox { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); }
   .kgt { font-size: var(--fs-small); font-weight: 600; color: var(--text-1); }
   .card .txt p.kgbad { margin: 4px 0 0; font-size: var(--fs-small); color: var(--danger); text-wrap: pretty; }
@@ -1474,7 +1475,7 @@
   }
   .ib:hover { background: var(--surface-hover); color: var(--text-1); }
   .ib.danger:hover { color: var(--danger); }
-  .btn:focus-visible, .ib:focus-visible, .seg button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+  .ib:focus-visible, .seg button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
     outline: 2px solid var(--focus); outline-offset: 2px;
   }
   .keys { display: inline-flex; gap: 4px; }

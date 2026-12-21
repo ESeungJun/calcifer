@@ -267,7 +267,7 @@
       {#if summary.remote}
         <div class="row acts2">
           {#if !summary.upstream || summary.ahead}
-            <button class="btn primary" type="button" disabled={!!working} onclick={push}>
+            <button class="btn" type="button" disabled={!!working} onclick={push}>
               <Icon name="up" size={13} />{working === "push" ? t("올리는 중") : summary.upstream ? t("올리기 ({n}개)", { n: summary.ahead }) : t("GitHub 에 올리기")}
             </button>
           {/if}

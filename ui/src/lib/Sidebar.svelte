@@ -312,7 +312,7 @@
                     <button type="button" role="menuitem" onclick={() => { menu = null; ui.guiding = r.id; }}>{t("폴더 지침")}</button>
                     <button type="button" role="menuitem" onclick={() => reveal(r.id)}>{t("폴더 열기")}</button>
                     <hr />
-                    <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(t("'{name}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.", { name: r.title }), t("지우기"), t("취소"))) ui.remove(r.id); }}>{t("대화 지우기")}</button>
+                    <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(t("'{name}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.", { name: r.title }), t("지우기"), t("취소"), "danger")) ui.remove(r.id); }}>{t("대화 지우기")}</button>
                   {:else}
                     <button type="button" class="up" onclick={() => openSub("main")}>‹ {menuView === "share" ? t("공유") : t("내보내기")}</button>
                     {#each menuView === "share" ? shareWays(r.id) : exportWays(r.id) as w (w.name)}
@@ -498,13 +498,13 @@
   .row { position: relative; display: flex; align-items: center; border-radius: var(--r-md); color: var(--text-2); }
   .row:hover { background: var(--surface-hover); }
   /* 고른 대화: 목록 바탕 위로 띄운 면(이슈 431) */
-  .row.sel { background: var(--surface); color: var(--text-1); box-shadow: var(--shadow-card); }
+  /* 고른 줄은 회색 면(탭·설정 목록과 같은 방식). 흰 면+고리는 단추와 헷갈리고 다크에서 hover 보다 옅어 보였다(이슈 431 디자인 리뷰) */
+  .row.sel { background: var(--surface-selected); color: var(--text-1); }
   .row.sel .t { font-weight: 500; }
   .row.bold .t { color: var(--text-1); font-weight: 700; }
   /* 나무 구조(이슈 327): 폴더 아래 대화, 대화 아래 딸린 대화를 세로 선과 들여쓰기로 잇는다 */
   .tree { margin: 0 0 6px 11px; padding-left: 7px; border-left: 1px solid var(--border-strong); }
   .kids { margin-left: 16px; padding-left: 6px; border-left: 1px solid var(--border-strong); }
-  .row.kid { font-size: var(--fs-small); }
   .row.kid .open { padding-top: 4px; padding-bottom: 4px; }
   .tree .open { padding-left: 6px; } /* 들여쓴 만큼 글자 칸을 되찾는다 */
   /* 새 답 초록 점은 줄 끝 시간 앞에 붙는다(한 줄, 이슈 372). 마우스를 올리면 ⋯ 버튼과 함께 숨는다 */

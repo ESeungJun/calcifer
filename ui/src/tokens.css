@@ -16,7 +16,7 @@
   --border-strong:#D3D3CE;
   --text-1:#1C1C1B;
   --text-2:#45453F;
-  --text-3:#71716B;
+  --text-3:#6C6C66;
   --text-on-primary:#FFFFFF;
   --primary:#1C1C1B;
   --primary-hover:#2F2F2D;
@@ -25,6 +25,7 @@
   --action:#C94B1F;
   --action-hover:#B4441A;
   --text-on-action:#FFFFFF;
+  --text-on-danger:#FFFFFF;
   /* 단추·카드를 면에서 띄우는 그림자(이슈 431). 카드는 테두리 대신 1px 고리 그림자 */
   --shadow-btn:0 1px 2px rgba(28,28,27,.08), inset 0 -1px 0 rgba(28,28,27,.05);
   --shadow-action:0 1px 2px rgba(180,68,26,.35);
@@ -45,7 +46,8 @@
   --badge:#B4441A;
   --text-on-badge:#FFFFFF;
   --control:#8E8E88;
-  --focus:#F26B3A;
+  /* 키보드 포커스 고리: 주황 외곽선과 헷갈리지 않게 먹색(이슈 431) */
+  --focus:#45453F;
   --tabbar:#EFEFEC;
   /* AI 서비스 아바타(그 차례에 쓴 서비스) */
   --claude:#D97757;
@@ -62,7 +64,7 @@
   /* 글자 단계(이슈 431): 제목 24 · 화면 이름 17 · 묶음 제목 15 · 본문 14 · 이름·단추 13 · 보조 11.5 */
   --fs-title:24px;
   --fs-window:17px;
-  --fs-section:15px;
+  --fs-section:16px;
   --fs-body:14px;
   --fs-small:13px;
   --fs-tiny:11.5px;
@@ -89,7 +91,7 @@
   --border-strong:#4A4A46;
   --text-1:#EFEFEC;
   --text-2:#C8C8C2;
-  --text-3:#8C8C86;
+  --text-3:#92928C;
   --text-on-primary:#1C1C1B;
   --primary:#EFEFEC;
   --primary-hover:#FFFFFF;
@@ -97,10 +99,11 @@
   --action:#F26B3A;
   --action-hover:#F5895F;
   --text-on-action:#1C1C1B;
+  --text-on-danger:#1C1C1B;
   --shadow-btn:0 1px 2px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.04);
   --shadow-action:0 1px 2px rgba(0,0,0,.45);
-  --shadow-card:0 1px 3px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.07);
-  --shadow-raise:0 4px 16px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.08);
+  --shadow-card:0 1px 3px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.12);
+  --shadow-raise:0 4px 16px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.14);
   --shadow-pop:0 8px 24px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.3);
   --accent:#F26B3A;
   --accent-text:#F5895F;
@@ -114,7 +117,7 @@
   --badge:#F5895F;
   --text-on-badge:#1C1C1B;
   --control:#6E6E68;
-  --focus:#F5895F;
+  --focus:#C8C8C2;
   --tabbar:#141413;
   color-scheme: dark;
 }
@@ -138,7 +141,7 @@
     --border-strong:#4A4A46;
     --text-1:#EFEFEC;
     --text-2:#C8C8C2;
-    --text-3:#8C8C86;
+    --text-3:#92928C;
     --text-on-primary:#1C1C1B;
     --primary:#EFEFEC;
     --primary-hover:#FFFFFF;
@@ -146,10 +149,11 @@
     --action:#F26B3A;
     --action-hover:#F5895F;
     --text-on-action:#1C1C1B;
+    --text-on-danger:#1C1C1B;
     --shadow-btn:0 1px 2px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.04);
     --shadow-action:0 1px 2px rgba(0,0,0,.45);
-    --shadow-card:0 1px 3px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.07);
-    --shadow-raise:0 4px 16px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.08);
+    --shadow-card:0 1px 3px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.12);
+    --shadow-raise:0 4px 16px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.14);
     --shadow-pop:0 8px 24px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.3);
     --accent:#F26B3A;
     --accent-text:#F5895F;
@@ -163,7 +167,7 @@
   --badge:#F5895F;
   --text-on-badge:#1C1C1B;
     --control:#6E6E68;
-    --focus:#F5895F;
+    --focus:#C8C8C2;
     --tabbar:#141413;
     color-scheme: dark;
   }

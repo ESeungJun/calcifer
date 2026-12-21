@@ -17,7 +17,7 @@
 
 | 번호 | 규칙 | 출처 | 장치 | 시험 | 메모 |
 |---|---|---|---|---|---|
-| 19 | 단추 모양(색·테두리·그림자)은 `ui/src/base.css` 의 공용 `.btn`·`.btn.primary`·`.btn.ghost` 에서만 정하고, 화면 코드는 자리 값만 덮어쓴다 | 이슈 431(같은 규칙이 32곳에 복사돼 모양이 갈라짐) | `ui/src/buttons.test.ts` | `ui/src/buttons.test.ts` | 위험 단추의 빨간 글자(`.btn.danger` color)만 예외. 주 행동 색은 `--action` |
+| 19 | 단추 모양(색·테두리·그림자·굵기·투명도)은 `ui/src/base.css` 의 공용 `.btn`·`.btn.primary`·`.btn.ghost`·`.btn.primary.danger` 에서만 정하고, 화면 코드는 자리 값(padding·크기 등)만 덮어쓴다. 불꽃색(`--action`) 단추도 공용 `.btn.primary` 로만 만든다 | 이슈 431(같은 규칙이 32곳에 복사돼 모양이 갈라짐) | `ui/src/buttons.test.ts` | `ui/src/buttons.test.ts` | 위험 단추의 빨간 글자(`.btn.danger` color)만 예외. 주 행동 색은 `--action` |
 | 6 | 기록 파일(대화·화면 설정) 읽기·쓰기는 `store.rs` 한 곳에서만 | 설계서 S5 | 글 | | 1.x 의 `store.py` 규칙을 이었어요. 1.x 기록 호환은 `crates/calcifer-core/tests/legacy_records.rs` 가 지켜요 |
 | 5 | 파일을 쓰는 단계는 승인 뒤에만 돈다 | 설계서 S3 | `crates/calcifer-core/tests/fake_cli.rs` | `crates/calcifer-core/tests/fake_cli.rs` | approval_declined_keeps_files(가짜 CLI 로 거절하면 폴더가 그대로인지) |
 | 2 | 색은 디자인 토큰으로만 쓴다(하드코딩 금지) | 설계서 S4 | `scripts/harness/check-tokens.sh` | `scripts/harness/tests/check-tokens.test.sh` | 2.0 토큰 원본은 `ui/src/tokens.css`(svelte·css 도 검사). 토큰 원본·기준선은 `scripts/harness/tokens.allow`(기존 위반은 `check-tokens.sh --baseline` 으로 옮김). 화면이 없는 저장소는 이 줄, CI 단계, `check-tokens.sh`·`tokens.allow`·`tests/check-tokens.test.sh` 를 지운다 |

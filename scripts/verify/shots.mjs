@@ -15,6 +15,7 @@ const out = outAt >= 0 ? args[outAt + 1] : join(".work/shots", new Date().toISOS
 const sizeAt = args.indexOf("--size");
 const cssAt = args.indexOf("--css");
 const css = cssAt >= 0 ? args[cssAt + 1] : null;
+if (cssAt >= 0 && (!css || css.startsWith("--"))) throw new Error("--css 다음에 덧입힐 CSS 파일 경로를 적어 주세요");
 // --out·--size·--css 다음 칸(값)은 장면 이름으로 보지 않는다
 const valueAt = new Set([outAt, sizeAt, cssAt].filter((i) => i >= 0).map((i) => i + 1));
 const pick = args.find((a, i) => !a.startsWith("--") && !valueAt.has(i));

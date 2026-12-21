@@ -151,12 +151,12 @@
               <div class="acts">
               {#if i.state === "todo"}
                 <button class="lk" type="button" aria-label={t("'{text}' 완료", { text: i.text })} title={t("직접 한 일을 완료로 옮겨요 (AI 에게 맡기지 않아요)")} onclick={() => mark(i, "done")}>{t("완료")}</button>
-                <button class="btn primary only" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("AI 에게 맡기기")} disabled={sending} onclick={() => start(i)}><Icon name="play" size={13} /></button>
+                <button class="btn only" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("AI 에게 맡기기")} disabled={sending} onclick={() => start(i)}><Icon name="play" size={13} /></button>
               {:else if i.state === "doing"}
                 {#if begun?.item === i.id}
                   <p class="note" role="status">{#if !(begun.ran && !busy)}<StatusIcon status="running" />{/if}<span>{begun.ran && !busy ? t("답이 왔어요. 확인하고 완료를 눌러 주세요.") : t("AI 가 작업 중이에요.")}</span></p>
                 {/if}
-                <button class="btn" class:pri={begun?.item === i.id && begun.ran && !busy} type="button" aria-label={t("'{text}' 완료", { text: i.text })}
+                <button class="btn" class:primary={begun?.item === i.id && begun.ran && !busy} type="button" aria-label={t("'{text}' 완료", { text: i.text })}
                   title={t("표시만 바꿔요. AI 작업은 멈추지 않아요.")} onclick={() => mark(i, "done")}><Icon name="check" size={12} />{t("완료")}</button>
               {:else}
                 <span class="fin"><Icon name="check" size={12} />{t("완료")}</span>

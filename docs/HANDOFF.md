@@ -4,6 +4,13 @@
 - main 이 원격과 같고 열린 PR 은 없다(저녁 피드백 처리분은 아래 절). 오늘(2026-12-17) 머지: #314(#312 화면 시험 localStorage), #315(#311 도우미에 못 붙을 때 이유 답하기), #317. 닫음: #100·#311·#312·#189·#310. 오늘 머지에 #318·#319 추가.
 - 앱 조작 구조(#297): 조작 서버는 `Calcifer.app/Contents/Helpers/Calcifer Desktop.app` 이 돌리고, 손쉬운 사용·자동화 권한도 거기에만 붙는다. 본체 `src-tauri/Info.plist` 는 지웠다(다시 넣으면 시험 `main_app_never_asks_for_apple_events` 가 막음). 자세한 것은 설계서 「앱 조작 도우미 (이슈 297)」.
 
+## 2026-12-21: 화면 다듬기 전체 개편(이슈 431)
+- 글꼴은 `pretendard` 패키지(Pretendard Variable, OFL)를 `ui/src/main.ts` 에서 불러와 앱에 싣는다. 라이선스 원문 `ui/public/licenses/Pretendard-OFL-1.1.txt`, 고지 `THIRD_PARTY_NOTICES.md`.
+- 글자 단계·회색·`--action`(주 행동 불꽃색)·`--shadow-*`·`--focus`(먹색) 토큰은 `ui/src/tokens.css`, 단추 모양은 `ui/src/base.css` 의 공용 `.btn`·`.btn.primary`·`.btn.ghost`·`.btn.primary.danger` 한 곳. 화면 코드가 단추 색·테두리·그림자·굵기를 다시 적으면 `ui/src/buttons.test.ts`(RULES 19)가 막는다.
+- 확인 창 `ui.ask(text, yes, no, mode)`: `"safe"`(누르지 않았는데 뜬 창)·`"danger"`(되돌릴 수 없는 확인, 빨간 단추·'취소' 기본 포커스).
+- 사용자 결정: 방향 B(단추 그림자·눌림, 불꽃색 주 행동, 카드 그림자), AI 쪽 주황 외곽선 빼기, 한 카드에 주 행동 하나. 전후 비교 `~/Documents/검토요청/calcifer/2026-12-21_화면다듬기/전후비교_전체.html`(전체 장면은 같은 폴더 전체-전·전체-후).
+- 남은 것: 확인 상자 20곳의 `.veil`·`.box` 복사(공용 대화상자로 모을 후보), 간격 토큰 없음, 묻는 상자 안 선택지가 상자 3겹.
+
 ## 2026-12-21: ＋ 메뉴와 시작 화면 토글 줄 맞춤(이슈 432)
 - 왼쪽·탭 줄 ＋ 는 `NewMenu`(App 에 하나, `ui.newMenu`)를 연다. 장면 `pnpm shots 새대화-메뉴`·`시작-최근`. 전후 비교 `~/Documents/검토요청/calcifer/2026-12-21_새대화메뉴/전후비교.html`.
 

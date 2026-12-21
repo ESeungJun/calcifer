@@ -118,11 +118,11 @@
       onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && ui.answer(false)}>
       <p>{ui.asking.text}</p>
       <div class="acts">
-        <!-- 사용자가 누르지 않았는데 뜬 창(safe)은 Enter·Space 가 '아니오'로 가게 한다(이슈 390 코드 리뷰) -->
+        <!-- 사용자가 누르지 않았는데 뜬 창(safe)과 되돌릴 수 없는 확인(danger)은 Enter·Space 가 '아니오'로 가게 한다(이슈 390 코드 리뷰, 이슈 431) -->
         <!-- svelte-ignore a11y_autofocus -->
-        <button class="btn" type="button" autofocus={!!ui.asking.safe} onclick={() => ui.answer(false)}>{ui.asking.no}</button>
+        <button class="btn" type="button" autofocus={ui.asking.mode !== "normal"} onclick={() => ui.answer(false)}>{ui.asking.no}</button>
         <!-- svelte-ignore a11y_autofocus -->
-        <button class="btn primary" type="button" autofocus={!ui.asking.safe} onclick={() => ui.answer(true)}>{ui.asking.yes}</button>
+        <button class="btn primary" class:danger={ui.asking.mode === "danger"} type="button" autofocus={ui.asking.mode === "normal"} onclick={() => ui.answer(true)}>{ui.asking.yes}</button>
       </div>
     </div>
   </div>

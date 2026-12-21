@@ -31,6 +31,10 @@ button { font: inherit; color: inherit; }
 .btn.primary { background: var(--action); border-color: var(--action); color: var(--text-on-action); font-weight: 600; box-shadow: var(--shadow-action); }
 .btn.primary:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
 /* 누를 수 없는 주 단추는 흐린 주황 대신 회색 면(이슈 431) */
-.btn.primary:disabled { opacity: 1; background: var(--surface-hover); border-color: var(--border); color: var(--text-3); }
+.btn.primary:disabled { opacity: 1; background: var(--surface-hover); border-color: var(--border); color: var(--text-3); box-shadow: none; }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .btn { transition: none; } .btn:active:not(:disabled) { transform: none; } }
+/* 되돌릴 수 없는 확인(지우기 등)의 확인 단추는 주 행동 불꽃색과 갈리게 위험 색(이슈 431) */
+.btn.primary.danger { background: var(--danger); border-color: var(--danger); color: var(--text-on-danger); box-shadow: none; }
+.btn.primary.danger:hover:not(:disabled) { background: var(--danger-text); border-color: var(--danger-text); }
+.btn:focus-visible { outline-offset: 2px; }

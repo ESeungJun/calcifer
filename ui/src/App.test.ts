@@ -59,6 +59,20 @@ test("Rust 가 알려 준 버전을 왼쪽 아래에 보인다", async () => {
   expect(await screen.findByText("Calcifer 2.0.0")).toBeTruthy();
 });
 
+test("되돌릴 수 없는 확인(danger)은 기본 포커스가 '취소'이고 확인 단추는 위험 색이에요(이슈 431)", async () => {
+  mockIPC((cmd) => (cmd === "list" ? [] : undefined));
+  render(App);
+  await screen.findByText("어느 폴더에서 일할까요?");
+  const answer = ui.ask("'메뉴판' 대화를 지울까요?", "지우기", "취소", "danger");
+  const box = await screen.findByRole("alertdialog");
+  const cancel = within(box).getByRole("button", { name: "취소" });
+  const yes = within(box).getByRole("button", { name: "지우기" });
+  await waitFor(() => expect(document.activeElement, "Enter 한 번으로 지우지 않게").toBe(cancel));
+  expect(yes.classList.contains("danger")).toBe(true);
+  await fireEvent.click(cancel);
+  expect(await answer).toBe(false);
+});
+
 test("대화가 없으면 폴더를 고르는 시작 화면이 뜬다(명령이 실패해도)", async () => {
   mockIPC(() => {
     throw new Error("없음");
@@ -2037,7 +2051,7 @@ test("진행 상황 칸: 요약 줄, 제안을 눌러 넣기, 상태 옮기기, 
   ui.started.a.ran = true;
   expect(await screen.findByText(/답이 왔어요/)).toBeTruthy();
   const finish = screen.getByRole("button", { name: "'사진 찍기' 완료" });
-  expect(finish.classList.contains("pri")).toBe(true);
+  expect(finish.classList.contains("primary"), "공용 주 단추로 강조(이슈 431)").toBe(true);
   expect(finish.title).toContain("표시만 바꿔요");
   // 시작하지 않은 할 일을 손으로 끝내는 버튼은 AI 에게 맡기지 않는다고 알려 준다
   expect(screen.getByRole("button", { name: "'인쇄용 PDF' 완료" }).title).toContain("AI 에게 맡기지 않아요");
@@ -2725,7 +2739,7 @@ test("새 버전 미리 받아 두기(이슈 390 리뷰): '다시 켜기'는 보
   // 단추·정보 페이지도 같은 번호예요
   expect(ui.update?.version).toBe("2.3.0");
   // 뒤에서 뜬 창은 기본 단추가 '나중에' 쪽이에요
-  expect(ui.asking?.safe).toBe(true);
+  expect(ui.asking?.mode).toBe("safe");
   ui.answer(true);
   await asked;
   expect(calls.find(([c]) => c === "update_install")?.[1]).toEqual({ expected: "2.3.0" });

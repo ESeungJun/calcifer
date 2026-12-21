@@ -250,7 +250,7 @@
   /* 이슈 154: 만들기·신호등·합치기 */
   .note { margin: 4px 4px 10px; color: var(--text-3); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
   .btn { padding: 5px 10px; display: inline-flex; align-items: center; gap: 4px; }
-  .btn:disabled, .link:disabled { opacity: .55; cursor: default; }
+  .link:disabled { opacity: .55; cursor: default; }
   .newpr { margin: 0 4px 10px; max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .make { display: flex; flex-direction: column; gap: 6px; margin: 0 4px 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
   .make b { font-size: var(--fs-small); overflow-wrap: anywhere; }

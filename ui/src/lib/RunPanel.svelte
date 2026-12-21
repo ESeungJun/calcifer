@@ -132,7 +132,7 @@
   {#if prep && !running}
     <div class="prep" role="note">
       <p>{t("처음 한 번 준비가 필요해 보여요. 이 폴더에 필요한 것을 설치해요.")}</p>
-      <button class="primary" type="button" title={prep.command} onclick={() => run(prep.command)}>{t("준비하기")}</button>
+      <button class="btn primary" type="button" title={prep.command} onclick={() => run(prep.command)}>{t("준비하기")}</button>
       <code>{prep.command}</code>
     </div>
   {/if}
@@ -175,7 +175,7 @@
     <p class="hint">{t("적은 명령을 이 폴더에서 바로 돌려요. AI 를 거치지 않고, 파일을 바꾸는 명령이면 실제로 바뀌어요.")}</p>
     <input type="text" bind:value={typed} onkeydown={typedKey} placeholder={t("예: npm run build")} aria-label={t("돌릴 명령")} spellcheck="false" autocomplete="off" />
     <div class="row">
-      <button class="primary" type="button" disabled={!typed.trim() || running || busy} onclick={() => run(typed)}>{t("돌리기")}</button>
+      <button class="btn primary" type="button" disabled={!typed.trim() || running || busy} onclick={() => run(typed)}>{t("돌리기")}</button>
       <button class="link" type="button" disabled={!typed.trim()} onclick={keepTyped}>{t("버튼으로 두기")}</button>
     </div>
   </details>
@@ -216,8 +216,7 @@
   .empty, .hint { margin: 0 0 6px; color: var(--text-3); text-wrap: pretty; }
   .prep { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); }
   .prep p { margin: 0; flex: 1 1 100%; }
-  .primary { border: 0; border-radius: var(--r-sm); padding: 4px 10px; background: var(--primary); color: var(--text-on-primary); font: inherit; cursor: pointer; }
-  .primary:disabled { background: var(--primary-disabled); cursor: default; }
+  .btn { padding: 4px 10px; }
   .cmd summary { cursor: pointer; color: var(--text-2); }
   .cmd[open] summary { margin-bottom: 6px; }
   .cmd input {

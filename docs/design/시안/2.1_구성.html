@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Calcifer 2.1 화면 구성 시안 (이슈 431)</title>
+<!-- 코드 토큰·공용 단추를 그대로 읽는다. 이 시안이 바꾸자는 값만 아래 :root 에서 덮어쓴다 -->
+<link rel="stylesheet" href="../../../node_modules/pretendard/dist/web/variable/pretendardvariable.css">
+<link rel="stylesheet" href="../../../ui/src/tokens.css">
+<link rel="stylesheet" href="../../../ui/src/base.css">
+<style>
+  @media (prefers-color-scheme: dark) { :root { --action: var(--primary); --action-hover: var(--primary-hover); --text-on-action: var(--text-on-primary); --shadow-action: var(--shadow-btn); } }
+  /* 시안 결정(2026-12-21 사용자): 주 단추는 먹색 한 색, 주황은 '내 확인이 필요해요' 신호에만 */
+  :root, :root[data-theme="dark"] { --action: var(--primary); --action-hover: var(--primary-hover); --text-on-action: var(--text-on-primary); --shadow-action: var(--shadow-btn); }
+
+  body { margin: 0; background: var(--sidebar); color: var(--text-1); font-family: var(--font); font-size: var(--fs-body); line-height: 1.55; word-break: keep-all; }
+  .page { max-width: 1340px; margin: 0 auto; padding: 32px 24px 80px; }
+  .page > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 28px; }
+  .page h1 { font-size: var(--fs-title); margin: 0 0 6px; letter-spacing: -0.01em; }
+  .page .lede { margin: 0; color: var(--text-2); max-width: 70ch; }
+  .dir { margin: 48px 0 12px; }
+  .dir h2 { font-size: var(--fs-window); margin: 0 0 4px; }
+  .dir p { margin: 0; color: var(--text-2); max-width: 75ch; }
+  .state { margin: 20px 0 8px; font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
+  .frame-wrap { overflow-x: auto; padding-bottom: 8px; }
+
+  /* ── 앱 틀 1280×800 ── */
+  .app { width: 1280px; height: 800px; display: grid; grid-template-columns: 248px 1fr; background: var(--bg); border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-raise); font-size: var(--fs-body); }
+  .app.panel { grid-template-columns: 248px 1fr 360px; }
+  svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* 왼쪽 목록: 개수·사용 표시·버전은 두지 않고, 아래에는 설정 하나 */
+  .side { background: var(--sidebar); border-right: 1px solid var(--border); display: flex; flex-direction: column; font-size: var(--fs-small); }
+  .brand { display: flex; align-items: center; gap: 8px; padding: 16px 16px 12px; font-weight: 700; font-size: 15px; }
+  .brand .mark { width: 22px; height: 22px; border-radius: 6px; background: var(--primary); display: grid; place-items: center; }
+  .brand .mark i { width: 6px; height: 8px; border-radius: 3px 3px 2px 2px; background: var(--accent); display: block; }
+  .newbtn { margin: 0 12px 10px; justify-content: center; display: flex; gap: 6px; align-items: center; }
+  .sec { padding: 10px 16px 4px; font-size: var(--fs-tiny); font-weight: 600; color: var(--text-3); letter-spacing: .02em; }
+  .fold { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 16px; color: var(--text-2); font-weight: 500; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 1px 8px; padding: 6px 8px 6px 30px; border-radius: var(--r-md); color: var(--text-1); }
+  .row.sel { background: var(--surface-selected); font-weight: 500; }
+  .row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .when { color: var(--text-3); font-size: var(--fs-tiny); }
+  .side .foot { margin-top: auto; padding: 12px 16px; display: flex; align-items: center; gap: 8px; color: var(--text-2); border-top: 1px solid var(--border); }
+
+  /* 내 확인이 필요해요: 주황은 여기에만 */
+  .wait { width: 14px; height: 14px; flex: none; border-radius: 50%; background: var(--accent-soft); box-shadow: inset 0 0 0 1.4px var(--accent); display: grid; place-items: center; color: var(--accent-text); font-size: 9px; font-weight: 700; line-height: 1; }
+  .wait::before { content: "?"; }
+
+  /* 가운데 */
+  .main { display: flex; flex-direction: column; min-width: 0; }
+  .tabs { height: 44px; display: flex; align-items: center; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--tabbar); }
+  .tab { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: var(--r-md); font-size: var(--fs-small); color: var(--text-2); }
+  .tab.on { background: var(--bg); color: var(--text-1); font-weight: 500; box-shadow: var(--shadow-card); }
+  .tab .where { color: var(--text-3); font-weight: 400; }
+  .tabs .sp { flex: 1; }
+  .ib { width: 30px; height: 30px; display: grid; place-items: center; border-radius: var(--r-md); color: var(--text-2); }
+  .ib.on { background: var(--surface-selected); color: var(--text-1); }
+
+  .chat { flex: 1; overflow: hidden; padding: 28px 0 12px; }
+  .col { max-width: 680px; margin: 0 auto; padding: 0 28px; display: flex; flex-direction: column; gap: 18px; }
+  .mine { align-self: flex-end; max-width: 75%; background: var(--bubble); padding: 10px 14px; border-radius: 16px 16px 4px 16px; }
+  /* AI 답은 말풍선 유지(이슈 94 사용자 결정). 테두리·그림자 없이 면 색만 */
+  .ai { display: flex; gap: 10px; align-items: flex-start; }
+  .av { width: 26px; height: 26px; flex: none; border-radius: 50%; background: var(--claude-soft); display: grid; place-items: center; color: var(--claude); }
+  .ai .b { background: var(--ai-bubble); padding: 12px 16px; border-radius: 4px 16px 16px 16px; max-width: 88%; }
+  .ai .b p { margin: 0; }
+  .ai .b p + p, .ai .b p + ul { margin-top: 8px; }
+  .ai .b ul { margin: 0; padding-left: 18px; }
+  .log { display: flex; align-items: center; gap: 6px; font-size: var(--fs-small); color: var(--text-3); margin: 0 0 -10px 36px; }
+  .log b { color: var(--text-2); font-weight: 600; }
+  .pointer { margin-left: 36px; display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--text-2); }
+  .done-line { margin-left: 36px; display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); color: var(--text-2); }
+  .done-line svg { color: var(--success-text); }
+
+  /* 결정 자리(B안): 화면에서 유일한 '행동 상자' */
+  .dock { max-width: 680px; margin: 0 auto 10px; padding: 0 28px; width: 100%; box-sizing: border-box; }
+  .decide { background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-raise); padding: 14px 16px 12px; }
+  .decide h3 { margin: 0 0 2px; display: flex; align-items: center; gap: 8px; font-size: var(--fs-body); }
+  .decide .sum { margin: 0 0 10px 22px; color: var(--text-2); font-size: var(--fs-small); }
+
+  /* 결정 내용(A안 칸·B안 자리 공통) */
+  .chg { list-style: none; margin: 0; padding: 0; }
+  .chg li { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: var(--fs-small); }
+  .chg li .n { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+  .chg li .k { color: var(--text-3); font-size: var(--fs-tiny); white-space: nowrap; flex: none; }
+  .chg li.del .n { color: var(--danger-text); }
+  .chg li.del svg { color: var(--danger-text); }
+  .chg li svg { color: var(--text-3); }
+  .grp { margin-top: 12px; }
+  .grp-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--fs-tiny); font-weight: 600; color: var(--text-3); letter-spacing: .02em; margin-bottom: 2px; }
+  .allow { display: flex; align-items: center; gap: 6px; font-weight: 500; color: var(--text-1); font-size: var(--fs-small); letter-spacing: 0; }
+  .sw { width: 28px; height: 16px; border-radius: 9px; background: var(--border-strong); position: relative; flex: none; }
+  .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .sw.on { background: var(--primary); }
+  .sw.on::after { left: 14px; }
+  .acts { display: flex; align-items: center; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  .acts .note { color: var(--text-3); font-size: var(--fs-tiny); margin-left: auto; }
+  .linkish { background: none; border: 0; padding: 8px 4px; color: var(--text-2); font: inherit; font-size: var(--fs-small); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); }
+  kbd { font: inherit; font-size: 11px; color: var(--text-3); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+
+  /* 입력창: 안내 한 줄, 설정은 단추 하나, 고지는 첫 전송 때만 */
+  .composer-wrap { max-width: 680px; margin: 0 auto 18px; padding: 0 28px; width: 100%; box-sizing: border-box; }
+  .composer { background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-raise); padding: 12px 12px 10px 16px; }
+  .composer .ph { color: var(--text-3); padding: 2px 0 12px; }
+  .composer .bar { display: flex; align-items: center; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border-radius: 999px; background: var(--surface-hover); font-size: var(--fs-small); color: var(--text-2); }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--claude); }
+  .composer .bar .sp { flex: 1; }
+  .send { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: var(--text-on-primary); }
+  .send.off { background: var(--primary-disabled); }
+
+  /* 오른쪽 '이번 변경' 칸 */
+  .panel-r { border-left: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; min-width: 0; }
+  .ph-h { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid var(--border); background: var(--tabbar); }
+  .ph-h b { font-size: var(--fs-small); }
+  .ph-h .st { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-tiny); color: var(--text-2); }
+  .ph-h .sp { flex: 1; }
+  .ph-body { flex: 1; overflow: hidden; padding: 16px 18px; display: flex; flex-direction: column; }
+  .ph-body h4 { margin: 0 0 4px; font-size: var(--fs-section); }
+  .ph-body .lead { margin: 0 0 6px; color: var(--text-2); font-size: var(--fs-small); }
+  .ph-foot { border-top: 1px solid var(--border); padding: 10px 16px; display: flex; gap: 14px; font-size: var(--fs-small); color: var(--text-2); }
+  .ph-foot span { display: inline-flex; align-items: center; gap: 6px; }
+  .preview { margin-top: 14px; border-radius: var(--r-md); background: var(--surface-hover); padding: 12px; }
+  .preview .shot { height: 150px; border-radius: var(--r-sm); background: var(--surface); box-shadow: var(--shadow-card); padding: 14px 16px; font-size: 12px; color: var(--text-2); overflow: hidden; }
+  .preview .shot b { display: block; font-size: 15px; color: var(--text-1); margin-bottom: 8px; }
+  .preview .shot .pr { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed var(--border); }
+  .preview .cap { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; font-size: var(--fs-small); }
+
+  .legend { margin-top: 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 24px; color: var(--text-2); font-size: var(--fs-small); }
+  .legend b { color: var(--text-1); }
+  .top-acts { display: flex; gap: 8px; flex: none; }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div>
+      <h1>화면 구성 시안 2.1</h1>
+      <p class="lede">진단(사용성 23/40)에서 나온 다섯 가지를 구성으로 풀어요. 바뀐 내용과 결정을 한 자리에 모으고, 상자는 '내가 할 일'과 '결과'에만 써요. 늘 떠 있던 안내·범례·사용 표시는 걷어냈어요. 주 단추는 먹색이고, 주황은 '내 확인이 필요해요' 신호에만 남겼어요.</p>
+    </div>
+    <div class="top-acts"><button class="btn" type="button" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? '' : 'dark'">밝게·어둡게</button></div>
+  </header>
+
+  <div class="legend">
+    <div><b>바뀐 것 1.</b> 결정이 한 덩어리예요. 지울 파일·명령 허락이 그 목록 바로 옆 스위치에 붙고, 단추는 늘 '변경 시작'이에요.</div>
+    <div><b>바뀐 것 2.</b> 지울 파일·명령은 색 띠 상자 대신 목록이에요. 위험은 빨간 글자와 아이콘으로만 알려요.</div>
+    <div><b>바뀐 것 3.</b> 입력창 안내는 한 줄, 모델·생각·말투는 단추 하나. 개인정보 고지는 첫 전송 때 한 번만 보여 줘요.</div>
+    <div><b>바뀐 것 4.</b> 왼쪽 아래 사용 표시·버전과 하나뿐인 폴더의 개수는 뺐어요. 사용량은 설정에서 봐요.</div>
+  </div>
+
+  <!-- ───────────── A안 ───────────── -->
+  <section class="dir" id="a">
+    <h2>A안. 오른쪽은 늘 '이번 변경' 칸</h2>
+    <p>오른쪽 칸을 파일 트리 대신 '이번 변경'으로 바꿔요. 확인을 기다릴 때는 무엇이 바뀌는지와 결정을, 끝나면 바뀐 파일·미리보기·되돌리기를 보여 줘요. 대화는 말만 남아 가벼워지고, 위험한 결정은 언제나 같은 자리에서 해요. 폴더 전체 파일과 저장 기록은 칸 아래로 내려요.</p>
+  </section>
+
+  <div class="state">A-1. 변경 확인을 기다릴 때</div>
+  <div class="frame-wrap"><div class="app panel" id="a1">
+    <aside class="side">
+      <div class="brand"><span class="mark"><i></i></span>Calcifer</div>
+      <button class="btn newbtn" type="button"><svg class="i" data-i="plus"></svg>새 대화</button>
+      <div class="sec">프로젝트</div>
+      <div class="fold"><svg class="i" data-i="folder"></svg>메뉴 폴더</div>
+      <div class="row sel"><span class="wait"></span><span class="t">가격표 정리</span></div>
+      <div class="row"><svg class="i" data-i="chat"></svg><span class="t">메뉴 사진 바꾸기</span><span class="when">어제</span></div>
+      <div class="fold"><svg class="i" data-i="folder"></svg>가게 홈페이지</div>
+      <div class="row"><svg class="i" data-i="chat"></svg><span class="t">가게 소개 문구를 알려 줘</span><span class="when">6분 전</span></div>
+      <div class="foot"><svg class="i" data-i="gear"></svg>설정</div>
+    </aside>
+    <main class="main">
+      <div class="tabs">
+        <div class="tab on"><span class="wait"></span>가격표 정리 <span class="where">메뉴 폴더</span></div>
+        <span class="sp"></span>
+        <span class="ib on" title="이번 변경 칸"><svg class="i" data-i="panel"></svg></span>
+      </div>
+      <div class="chat"><div class="col">
+        <div class="mine">메뉴판에 가격을 넣어 줘. 예전 메뉴 파일은 이제 안 써.</div>
+        <div class="log"><svg class="i" data-i="down" style="transform:rotate(-90deg);width:12px;height:12px"></svg><b>작업 내역</b>읽은 파일 3개 (12초)</div>
+        <div class="ai"><span class="av"><svg class="i" data-i="chat" style="width:14px;height:14px"></svg></span><div class="b">
+          <p>메뉴판을 웹 페이지로 새로 만들고, 가격은 <code>menu.txt</code> 에서 가져올게요. 더 쓰지 않는 <code>옛 메뉴.txt</code> 는 지우는 게 좋아요.</p>
+          <p>만든 뒤에는 가격 형식이 맞는지 시험 명령 2개로 확인할게요.</p>
+        </div></div>
+        <div class="pointer"><span class="wait"></span>오른쪽 '이번 변경'에서 확인해 주세요</div>
+      </div></div>
+      <div class="composer-wrap"><div class="composer">
+        <div class="ph">다르게 해 달라고 적을 수도 있어요</div>
+        <div class="bar"><span class="ib"><svg class="i" data-i="plus"></svg></span><span class="chip"><span class="dot"></span>Claude Code<svg class="i" data-i="down" style="width:12px;height:12px"></svg></span><span class="sp"></span><span class="ib"><svg class="i" data-i="mic"></svg></span><span class="send off"><svg class="i" data-i="send"></svg></span></div>
+      </div></div>
+    </main>
+    <aside class="panel-r">
+      <div class="ph-h"><b>이번 변경</b><span class="sp"></span><span class="st"><span class="wait"></span>확인이 필요해요</span></div>
+      <div class="ph-body">
+        <h4>메뉴판을 웹 페이지로</h4>
+        <p class="lead">파일 2개를 만들거나 고치고, 1개를 지워요.</p>
+        <div class="grp">
+          <div class="grp-h">바뀌는 파일</div>
+          <ul class="chg">
+            <li><svg class="i" data-i="file"></svg><span class="n">index.html</span><span class="k">새 파일</span></li>
+            <li><svg class="i" data-i="file"></svg><span class="n">menu.txt</span><span class="k">고침</span></li>
+          </ul>
+        </div>
+        <div class="grp">
+          <div class="grp-h">지울 파일<span class="allow"><span class="sw"></span>지워도 돼요</span></div>
+          <ul class="chg"><li class="del"><svg class="i" data-i="trash"></svg><span class="n">옛 메뉴.txt</span><span class="k">남겨 둠</span></li></ul>
+        </div>
+        <div class="grp">
+          <div class="grp-h">실행할 명령<span class="allow"><span class="sw on"></span>실행해도 돼요</span></div>
+          <ul class="chg">
+            <li><svg class="i" data-i="terminal"></svg><span class="n">python3 -m json.tool menu.json</span></li>
+            <li><svg class="i" data-i="terminal"></svg><span class="n">node --test</span></li>
+          </ul>
+        </div>
+        <div class="acts">
+          <button class="btn primary" type="button">변경 시작<kbd style="border-color:transparent;color:inherit;opacity:.7">1</kbd></button>
+          <button class="btn" type="button">그대로 두기<kbd>2</kbd></button>
+          <button class="linkish" type="button">다르게 해 달라고 하기</button>
+        </div>
+        <p class="lead" style="margin-top:10px">바꾸기 전 사본을 남겨서, 끝난 뒤에도 되돌릴 수 있어요.</p>
+      </div>
+      <div class="ph-foot"><span><svg class="i" data-i="files"></svg>폴더 전체 보기</span><span><svg class="i" data-i="refresh"></svg>저장 기록</span></div>
+    </aside>
+  </div></div>
+
+  <div class="state">A-2. 변경이 끝났을 때</div>
+  <div class="frame-wrap"><div class="app panel" id="a2">
+    <aside class="side">
+      <div class="brand"><span class="mark"><i></i></span>Calcifer</div>
+      <button class="btn newbtn" type="button"><svg class="i" data-i="plus"></svg>새 대화</button>
+      <div class="sec">프로젝트</div>
+      <div class="fold"><svg class="i" data-i="folder"></svg>메뉴 폴더</div>
+      <div class="row sel"><svg class="i" data-i="chat"></svg><span class="t">가격표 정리</span><span class="when">방금</span></div>
+      <div class="row"><svg class="i" data-i="chat"></svg><span class="t">메뉴 사진 바꾸기</span><span class="when">어제</span></div>
+      <div class="fold"><svg class="i" data-i="folder"></svg>가게 홈페이지</div>
+      <div class="row"><svg class="i" data-i="chat"></svg><span class="t">가게 소개 문구를 알려 줘</span><span class="when">6분 전</span></div>
+      <div class="foot"><svg class="i" data-i="gear"></svg>설정</div>
+    </aside>
+    <main class="main">
+      <div class="tabs">
+        <div class="tab on">가격표 정리 <span class="where">메뉴 폴더</span></div>
+        <span class="sp"></span>
+        <span class="ib on"><svg class="i" data-i="panel"></svg></span>
+      </div>
+      <div class="chat"><div class="col">
+        <div class="mine">메뉴판에 가격을 넣어 줘. 예전 메뉴 파일은 이제 안 써.</div>
+        <div class="ai"><span class="av"><svg class="i" data-i="chat" style="width:14px;height:14px"></svg></span><div class="b">
+          <p>메뉴판을 웹 페이지로 새로 만들고, 가격은 <code>menu.txt</code> 에서 가져오게 했어요. 시험 명령 2개도 모두 통과했어요.</p>
+          <p>옛 메뉴 파일은 지우지 않고 남겨 뒀어요.</p>
+        </div></div>
+        <div class="done-line"><svg class="i" data-i="check"></svg>변경 끝. 바뀐 파일은 오른쪽에서 볼 수 있어요</div>
+      </div></div>
+      <div class="composer-wrap"><div class="composer">
+        <div class="ph">이어서 할 일을 적어 주세요</div>
+        <div class="bar"><span class="ib"><svg class="i" data-i="plus"></svg></span><span class="chip"><span class="dot"></span>Claude Code<svg class="i" data-i="down" style="width:12px;height:12px"></svg></span><span class="sp"></span><span class="ib"><svg class="i" data-i="mic"></svg></span><span class="send off"><svg class="i" data-i="send"></svg></span></div>
+      </div></div>
+    </main>
+    <aside class="panel-r">
+      <div class="ph-h"><b>이번 변경</b><span class="sp"></span><span class="st"><svg class="i" data-i="check" style="width:14px;height:14px"></svg>끝났어요</span></div>
+      <div class="ph-body">
+        <h4>메뉴판을 웹 페이지로</h4>
+        <p class="lead">파일 2개를 바꿨어요. 지울 파일 1개는 남겨 뒀어요.</p>
+        <ul class="chg">
+          <li><svg class="i" data-i="file"></svg><span class="n">index.html</span><span class="k">새 파일</span></li>
+          <li><svg class="i" data-i="file"></svg><span class="n">menu.txt</span><span class="k">고침</span></li>
+        </ul>
+        <div class="preview">
+          <div class="shot"><b>오늘의 메뉴</b><div class="pr"><span>아메리카노</span><span>4,000원</span></div><div class="pr"><span>카페라테</span><span>4,500원</span></div><div class="pr"><span>바닐라 라테</span><span>5,000원</span></div></div>
+          <div class="cap"><span>index.html 미리보기</span><button class="btn" type="button" style="padding:5px 10px"><svg class="i" data-i="external" style="width:13px;height:13px"></svg> 열기</button></div>
+        </div>
+        <div class="acts">
+          <button class="btn" type="button">바뀐 내용 보기</button>
+          <button class="btn" type="button">변경 되돌리기</button>
+          <button class="linkish" type="button">결과 공유</button>
+        </div>
+      </div>
+      <div class="ph-foot"><span><svg class="i" data-i="files"></svg>폴더 전체 보기</span><span><svg class="i" data-i="refresh"></svg>저장 기록</span></div>
+    </aside>
+  </div></div>
+
+  <!-- ───────────── B안 ───────────── -->
+  <section class="dir" id="b">
+    <h2>B안. 결정은 입력창 위 한 자리, 오른쪽은 결과가 있을 때만</h2>
+    <p>확인을 기다리는 동안에는 입력창 바로 위에 결정 자리가 떠요. 눈이 이미 가 있는 곳이라 오른쪽으로 시선을 옮길 일이 없어요. 오른쪽 칸은 평소에 닫혀 있어 대화가 넓고, 변경이 끝나면 '이번 변경' 결과로 열려요.</p>
+  </section>
+
+  <div class="state">B-1. 변경 확인을 기다릴 때 (오른쪽 칸 닫힘)</div>
+  <div class="frame-wrap"><div class="app" id="b1">
+    <aside class="side">
+      <div class="brand"><span class="mark"><i></i></span>Calcifer</div>
+      <button class="btn newbtn" type="button"><svg class="i" data-i="plus"></svg>새 대화</button>
+      <div class="sec">프로젝트</div>
+      <div class="fold"><svg class="i" data-i="folder"></svg>메뉴 폴더</div>
+      <div class="row sel"><span class="wait"></span><span class="t">가격표 정리</span></div>
+      <div class="row"><svg class="i" data-i="chat"></svg><span class="t">메뉴 사진 바꾸기</span><span class="when">어제</span></div>
+      <div class="fold"><svg class="i" data-i="folder"></svg>가게 홈페이지</div>
+      <div class="row"><svg class="i" data-i="chat"></svg><span class="t">가게 소개 문구를 알려 줘</span><span class="when">6분 전</span></div>
+      <div class="foot"><svg class="i" data-i="gear"></svg>설정</div>
+    </aside>
+    <main class="main">
+      <div class="tabs">
+        <div class="tab on"><span class="wait"></span>가격표 정리 <span class="where">메뉴 폴더</span></div>
+        <span class="sp"></span>
+        <span class="ib" title="이번 변경 칸 열기"><svg class="i" data-i="panel"></svg></span>
+      </div>
+      <div class="chat"><div class="col">
+        <div class="mine">메뉴판에 가격을 넣어 줘. 예전 메뉴 파일은 이제 안 써.</div>
+        <div class="log"><svg class="i" data-i="down" style="transform:rotate(-90deg);width:12px;height:12px"></svg><b>작업 내역</b>읽은 파일 3개 (12초)</div>
+        <div class="ai"><span class="av"><svg class="i" data-i="chat" style="width:14px;height:14px"></svg></span><div class="b">
+          <p>메뉴판을 웹 페이지로 새로 만들고, 가격은 <code>menu.txt</code> 에서 가져올게요. 더 쓰지 않는 <code>옛 메뉴.txt</code> 는 지우는 게 좋아요.</p>
+          <p>만든 뒤에는 가격 형식이 맞는지 시험 명령 2개로 확인할게요.</p>
+        </div></div>
+      </div></div>
+      <div class="dock"><div class="decide">
+        <h3><span class="wait"></span>이대로 바꿀까요?</h3>
+        <p class="sum">파일 2개를 만들거나 고치고, 1개를 지워요.</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 28px">
+          <div class="grp" style="margin-top:0">
+            <div class="grp-h">바뀌는 파일</div>
+            <ul class="chg">
+              <li><svg class="i" data-i="file"></svg><span class="n">index.html</span><span class="k">새 파일</span></li>
+              <li><svg class="i" data-i="file"></svg><span class="n">menu.txt</span><span class="k">고침</span></li>
+            </ul>
+          </div>
+          <div>
+            <div class="grp" style="margin-top:0">
+              <div class="grp-h">지울 파일<span class="allow"><span class="sw"></span>지워도 돼요</span></div>
+              <ul class="chg"><li class="del"><svg class="i" data-i="trash"></svg><span class="n">옛 메뉴.txt</span><span class="k">남겨 둠</span></li></ul>
+            </div>
+            <div class="grp" style="margin-top:6px">
+              <div class="grp-h">실행할 명령 2개<span class="allow"><span class="sw on"></span>실행해도 돼요</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="acts" style="margin-top:12px">
+          <button class="btn primary" type="button">변경 시작<kbd style="border-color:transparent;color:inherit;opacity:.7">1</kbd></button>
+          <button class="btn" type="button">그대로 두기<kbd>2</kbd></button>
+          <span class="note">다르게 하려면 아래에 적어 주세요</span>
+        </div>
+      </div></div>
+      <div class="composer-wrap"><div class="composer">
+        <div class="ph">다르게 해 달라고 적을 수도 있어요</div>
+        <div class="bar"><span class="ib"><svg class="i" data-i="plus"></svg></span><span class="chip"><span class="dot"></span>Claude Code<svg class="i" data-i="down" style="width:12px;height:12px"></svg></span><span class="sp"></span><span class="ib"><svg class="i" data-i="mic"></svg></span><span class="send off"><svg class="i" data-i="send"></svg></span></div>
+      </div></div>
+    </main>
+  </div></div>
+
+  <div class="state">B-2. 변경이 끝났을 때 (오른쪽 칸이 결과로 열림)</div>
+  <div class="frame-wrap"><div class="app panel" id="b2"></div></div>
+
+  <div class="legend" style="margin-top:36px">
+    <div><b>A안이 나은 점.</b> 결정과 결과가 늘 같은 자리라 익히기 쉬워요. 긴 계획도 칸 안에서 다 보여요. 대신 창이 좁으면(890px) 칸을 덮어 열어야 해요.</div>
+    <div><b>B안이 나은 점.</b> 눈이 가 있는 입력창 위에서 바로 정해요. 평소 대화가 넓어요. 대신 지울 파일·명령이 많으면 결정 자리가 길어져 대화를 가려요.</div>
+  </div>
+</div>
+
+<script>
+  // 아이콘(ui/src/lib/Icon.svelte 와 같은 선 모양)
+  const P = {
+    folder: "M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
+    chat: "M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z",
+    check: "M5 12.5l4.5 4.5L19 7.5",
+    trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
+    terminal: "M3 4h18v16H3zM7 9l3 3-3 3M13 15h4",
+    gear: "M10.2 5.2L10.6 2.9L13.4 2.9L13.8 5.2L15.5 5.9L17.5 4.6L19.4 6.5L18.1 8.5L18.8 10.2L21.1 10.6L21.1 13.4L18.8 13.8L18.1 15.5L19.4 17.5L17.5 19.4L15.5 18.1L13.8 18.8L13.4 21.1L10.6 21.1L10.2 18.8L8.5 18.1L6.5 19.4L4.6 17.5L5.9 15.5L5.2 13.8L2.9 13.4L2.9 10.6L5.2 10.2L5.9 8.5L4.6 6.5L6.5 4.6L8.5 5.9zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+    plus: "M12 5v14M5 12h14",
+    send: "M12 19V6M6.5 11.5 12 6l5.5 5.5",
+    panel: "M3 4h18v16H3zM15 4v16",
+    file: "M6.5 3H14l4.5 4.5V20a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v4.5h4.5",
+    files: "M8 3h7l5 5v10a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3v5h5M4 7v13a1 1 0 0 0 1 1h10",
+    refresh: "M20 11a8 8 0 0 0-14.9-3.5M4 4v4h4M4 13a8 8 0 0 0 14.9 3.5M20 20v-4h-4",
+    external: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+    mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6",
+    down: "M12 5v14M6 13l6 6 6-6",
+  };
+  // B-2 는 A-2 와 같은 결과 칸(B안은 끝났을 때만 칸이 열린다)
+  document.getElementById("b2").innerHTML = document.getElementById("a2").innerHTML;
+  for (const s of document.querySelectorAll("svg[data-i]")) {
+    s.setAttribute("viewBox", "0 0 24 24");
+    s.classList.add("i");
+    s.innerHTML = `<path d="${P[s.dataset.i] ?? ""}"/>`;
+  }
+  if (location.hash === "#dark") document.documentElement.dataset.theme = "dark";
+</script>
+</body>
+</html>

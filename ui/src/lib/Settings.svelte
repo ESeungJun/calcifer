@@ -291,6 +291,7 @@
     try {
       ui.update = await api.updateCheck();
       ui.say(ui.update ? t("새 버전 {version} 이 있어요.", { version: ui.update.version }) : t("지금 쓰는 버전이 가장 새 버전이에요."));
+      void ui.prepareUpdate();
     } catch (e) {
       ui.say(errText(e), true);
     } finally {
@@ -1231,7 +1232,7 @@
           <span class="ibox"><Icon name="about" size={18} /></span>
           <div class="txt">
             <div class="name">Calcifer {ui.version}{#if !ui.update}<span class="pill ok"><Icon name="check" size={12} />{t("최신")}</span>{/if}</div>
-            <div class="sub">{ui.update ? (ui.canInstall ? t("새 버전 {version} 이 나왔어요. 받아서 확인한 뒤 앱을 다시 켜요.", { version: ui.update.version }) : t("새 버전 {version} 이 나왔어요.", { version: ui.update.version })) : t("새 버전은 하루에 한 번 확인해요.")}</div>
+            <div class="sub">{ui.update ? ui.updateReady === ui.update.version ? t("새 버전 {version} 을 받아 두었어요. 누르면 바로 바꾸고 다시 켜요.", { version: ui.update.version }) : (ui.canInstall ? t("새 버전 {version} 이 나왔어요. 받아서 확인한 뒤 앱을 다시 켜요.", { version: ui.update.version }) : t("새 버전 {version} 이 나왔어요.", { version: ui.update.version })) : t("새 버전은 하루에 한 번 확인해요.")}</div>
           </div>
           {#if ui.update}
             <button class="btn primary" type="button" disabled={ui.installing !== null} onclick={() => ui.openUpdate()}>
@@ -1241,6 +1242,17 @@
             <button class="btn" type="button" disabled={checking} onclick={checkUpdate}><Icon name="refresh" />{checking ? t("확인 중") : t("지금 확인")}</button>
           {/if}
         </div>
+        {#if ui.canInstall}
+          <div class="r">
+            <span class="ibox"><Icon name="download" size={18} /></span>
+            <div class="txt">
+              <div class="name">{t("새 버전 미리 받아 두기")}</div>
+              <div class="sub">{t("새 버전이 나오면 뒤에서 받아 두고, 다시 켤지 물어봐요. 끄면 알림만 보여요.")}</div>
+            </div>
+            <Switch label={t("새 버전 미리 받아 두기")} checked={ui.prefs.auto_update ?? true}
+              onchange={(v) => { void ui.setPref("auto_update", v).then(() => { if (v) void ui.prepareUpdate(); }); }} />
+          </div>
+        {/if}
         <div class="r">
           <span class="ibox"><Icon name="folder" size={18} /></span>
           <div class="txt"><div class="name">{t("기록 폴더")}</div><div class="sub">{t("대화 기록·기억·연결 설정은 이 컴퓨터의 이 폴더에만 저장돼요.")}</div><code class="mono">{dataDir ?? ""}</code></div>

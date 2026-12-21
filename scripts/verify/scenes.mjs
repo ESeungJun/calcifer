@@ -1251,6 +1251,14 @@ export const scenes = [
       await page.waitForTimeout(300);
     },
   })),
+  // 새 버전 미리 받아 두기(이슈 390): 뒤에서 받아 둔 뒤 다시 켤지 한 번 묻는다
+  {
+    name: "업데이트-물음",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    list: base.list.map((r) => ({ ...r, status: r.status === "running" ? "idle" : r.status, live: null })),
+    mocks: { update_check: { version: "2.1.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v2.1.0" }, update_can_install: true, update_prepare: "2.1.0" },
+    act: (page) => page.getByText("다시 켜서 바꿀까요").waitFor(),
+  },
   // 대화 내용 검색(#120 P1-7): '가격' 은 첫 대화 제목에, 셋째 대화 답 안에 있다
   ...["light", "dark"].map((theme) => ({
     name: theme === "dark" ? "목록-검색-다크" : "목록-검색",

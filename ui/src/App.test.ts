@@ -2389,6 +2389,44 @@ test("같은 와이파이로 보여 주기: 켜기 전에 보일 파일과 뺀 �
   ui.lanLinks = {};
 });
 
+test("새 버전 미리 받아 두기(이슈 390): 뒤에서 받아 두고 한 번 묻고, 꺼 두거나 일하는 중이면 묻지 않아요", async () => {
+  const calls: string[] = [];
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "update_check") return { version: "2.1.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v2.1.0" };
+    if (cmd === "update_can_install") return true;
+    if (cmd === "update_prepare") return "2.1.0";
+    return null;
+  });
+  // 꺼 두면 받지 않아요
+  ui.prefs = { auto_update: false };
+  await ui.checkUpdates();
+  expect(calls).not.toContain("update_prepare");
+  expect(ui.updateReady).toBeNull();
+
+  // 일하는 대화가 있으면 받아 두되 묻지 않아요
+  ui.prefs = {};
+  ui.rows = [{ id: "a", folder: "/f", folder_name: "f", title: "t", status: "running" } as never];
+  await ui.checkUpdates();
+  expect(calls).toContain("update_prepare");
+  expect(ui.updateReady).toBe("2.1.0");
+  expect(ui.asking).toBeNull();
+
+  // 일이 끝나면 다음 확인 때 한 번 묻고, '나중에'면 설치하지 않아요
+  ui.rows = [];
+  const asked = ui.checkUpdates();
+  await waitFor(() => expect(ui.asking?.text).toContain("2.1.0"));
+  ui.answer(false);
+  await asked;
+  expect(calls).not.toContain("update_install");
+  // 같은 버전은 다시 묻지 않아요
+  await ui.checkUpdates();
+  expect(ui.asking).toBeNull();
+  ui.update = null;
+  ui.updateReady = null;
+  ui.canInstall = false;
+});
+
 test("새 버전 받기: 앱 안 업데이트를 쓸 수 있으면 받아 설치하고, 아니면 릴리스 페이지를 연다(이슈 251)", async () => {
   const calls: [string, unknown][] = [];
   let fail = true;

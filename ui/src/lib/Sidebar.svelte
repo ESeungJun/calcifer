@@ -397,7 +397,8 @@
     </div>
     {#if ui.update}
       <button class="update" type="button" disabled={ui.installing !== null} onclick={() => ui.openUpdate()}>{ui.installing === null
-        ? ui.canInstall ? t("새 버전 {v} 업데이트", { v: ui.update.version }) : t("새 버전 {v} 받기", { v: ui.update.version })
+        ? ui.updateReady === ui.update.version ? t("새 버전 {v} 으로 다시 켜기", { v: ui.update.version })
+        : ui.canInstall ? t("새 버전 {v} 업데이트", { v: ui.update.version }) : t("새 버전 {v} 받기", { v: ui.update.version })
         : ui.installing < 0 ? t("새 버전 받는 중") : t("새 버전 받는 중 {p}%", { p: ui.installing })}</button>
     {/if}
   </div>

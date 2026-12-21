@@ -192,7 +192,7 @@
 </div>
 
 <style>
-  .lh { margin: 0 28px 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-small); word-break: keep-all; }
+  .lh { margin: 0 var(--gutter, 28px) 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-small); word-break: keep-all; }
   .lh.slim { padding: 8px 12px; }
   .head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--text-1); }
   .head b { min-width: 0; overflow-wrap: anywhere; }

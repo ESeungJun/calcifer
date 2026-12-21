@@ -159,7 +159,7 @@
 </div>
 
 <style>
-  .opts-wrap { position: relative; margin: 0 28px 4px; }
+  .opts-wrap { position: relative; margin: 0 var(--gutter, 28px) 4px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .trigger {
     display: inline-flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; max-width: 100%;

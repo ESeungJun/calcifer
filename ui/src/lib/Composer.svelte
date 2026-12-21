@@ -430,11 +430,11 @@
   .mention button.on, .mention button:hover { background: var(--surface-hover); }
   .mention .note { display: block; color: var(--text-2); font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .notice {
-    margin: 0 28px 8px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--r-lg);
+    margin: 0 var(--gutter, 28px) 8px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--r-lg);
     background: var(--accent-soft); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: var(--fs-small);
   }
   .notice b { color: var(--accent-text); }
-  .composer { position: relative; margin: 0 28px 6px; border: 1px solid var(--border); border-radius: var(--r-xl); padding: 10px 10px 10px 14px; background: var(--surface); }
+  .composer { position: relative; margin: 0 var(--gutter, 28px) 6px; border: 1px solid var(--border); border-radius: var(--r-xl); padding: 10px 10px 10px 14px; background: var(--surface); }
   .composer:focus-within { border-color: var(--border-strong); }
   textarea {
     width: 100%; min-height: 40px; resize: none; border: 0; outline: none; background: transparent;

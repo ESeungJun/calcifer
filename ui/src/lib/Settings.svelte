@@ -1275,7 +1275,8 @@
 <style>
   .settings { flex: 1; display: flex; min-height: 0; overflow-y: auto; }
   /* align-self: 늘어나면(stretch) 높이가 창에 맞춰져 내용이 넘치고, 맨 아래 여백이 스크롤 끝에서 사라진다(이슈 303) */
-  .body { flex: 1; align-self: flex-start; padding: 36px 44px 56px; max-width: 820px; display: flex; flex-direction: column; gap: 12px; word-break: keep-all; }
+  /* 큰 화면에서 왼쪽에 붙지 않게 남은 칸 가운데에 둔다(이슈 389). 자동 여백은 flex: 1 과 함께 쓰면 늘어나지 않아 폭을 직접 준다 */
+  .body { box-sizing: border-box; width: 100%; margin-inline: auto; align-self: flex-start; padding: 36px 44px 56px; max-width: 820px; display: flex; flex-direction: column; gap: 12px; word-break: keep-all; }
   .top { margin-bottom: 14px; }
   .top h2 { margin: 0; font-size: var(--fs-title); font-weight: 700; }
   .top p { margin: 6px 0 0; color: var(--text-2); text-wrap: pretty; }

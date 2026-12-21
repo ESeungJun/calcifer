@@ -11,13 +11,19 @@ import { scenes, defaults, dataFor } from "./scenes.mjs";
 const args = process.argv.slice(2);
 const outAt = args.indexOf("--out");
 const out = outAt >= 0 ? args[outAt + 1] : join(".work/shots", new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-"));
-// --out 다음 칸(폴더)은 장면 이름으로 보지 않는다
-const pick = args.find((a, i) => !a.startsWith("--") && !(outAt >= 0 && i === outAt + 1));
-const sizes = [
-  [890, 600],
-  [1280, 800],
-  [1600, 1000],
-];
+const sizeAt = args.indexOf("--size");
+// --out·--size 다음 칸(값)은 장면 이름으로 보지 않는다
+const pick = args.find((a, i) => !a.startsWith("--") && !(outAt >= 0 && i === outAt + 1) && !(sizeAt >= 0 && i === sizeAt + 1));
+// --size 2200x1200: 그 크기 하나만 찍는다(큰 모니터 확인, 이슈 389)
+const one = sizeAt >= 0 ? /^(\d+)x(\d+)$/.exec(args[sizeAt + 1] ?? "") : null;
+if (sizeAt >= 0 && !one) throw new Error("--size 는 2200x1200 꼴로 적어 주세요");
+const sizes = one
+  ? [[Number(one[1]), Number(one[2])]]
+  : [
+      [890, 600],
+      [1280, 800],
+      [1600, 1000],
+    ];
 
 // 브라우저 안에서 돈다: Tauri 내부 객체를 흉내 내 invoke 를 자료로 답한다.
 function fakeTauri({ data, defaults }) {

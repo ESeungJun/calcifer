@@ -119,24 +119,49 @@
   const opened = (key: string) => (query.trim() ? !searchFolded[key] : !folded[key]);
   function toggle(key: string) {
     if (query.trim()) searchFolded[key] = !searchFolded[key];
-    else folded[key] = !folded[key];
+    else {
+      folded[key] = !folded[key];
+      saveFolds();
+    }
   }
+  // 접은 묶음·하위 폴더는 설정에 남겨 다시 켜도 그대로 둔다(이슈 383). 검색 중 접기는 남기지 않는다.
+  // 지금 목록에 없는 묶음·폴더의 키는 저장할 때 걸러 내 쌓이지 않게 한다(엔진도 개수·길이를 막는다)
+  const FOLDS_MAX = 300;
+  const KEY_BYTES = 4096; // 엔진 pref_ok 와 같은 한도. 한글 경로는 글자당 3바이트라 글자 수가 아니라 바이트로 잰다
+  const fits = (k: string) => new TextEncoder().encode(k).length <= KEY_BYTES;
+  function saveFolds() {
+    const keys = new Set(folderTree(ui.rows).flatMap((g) => [g.key, subsKey(g.key), ...g.subs.map((f) => folderKey(f.folder))]));
+    const list = Object.keys(folded).filter((k) => folded[k] && keys.has(k) && fits(k)).slice(0, FOLDS_MAX);
+    void ui.setPref("folded", list);
+  }
+  let foldsRead = false;
+  // 설정은 목록보다 먼저 읽힌다: 읽히는 즉시 적용해 목록이 펼쳐졌다 접히며 깜빡이지 않게 한다
+  $effect(() => {
+    if (foldsRead || (!ui.prefs.folded && !ui.loaded)) return;
+    foldsRead = true;
+    untrack(() => {
+      for (const k of ui.prefs.folded ?? []) folded[k] = true;
+      revealActive(); // 켤 때 연 대화가 접힌 묶음 안에 숨지 않게
+    });
+  });
   /** 하위 폴더 접기 키(묶음 머리 접기와 따로) */
   const subsKey = (key: string) => `${key}#subs`;
   /** 하위 폴더 하나 접기 키(이슈 379). 묶음 키와 겹치지 않게 앞에 붙인다 */
   const folderKey = (folder: string) => `sub#${folder}`;
   // 지금 연 대화가 접힌 묶음·하위 폴더 안에 있으면 펼친다(새 하위 폴더에서 연 대화가 숨지 않게)
   // 연 대화가 바뀔 때만 본다: 접기·목록 변화까지 지켜보면 그 대화가 든 묶음을 접을 수 없다
-  $effect(() => {
+  function revealActive() {
     const id = ui.active;
-    untrack(() => {
-      const g = groups.find((x) => x.rows.some((r) => r.id === id));
-      if (!g) return;
-      if (folded[g.key]) folded[g.key] = false;
-      const sub = g.subs.find((f) => f.rows.some((r) => r.id === id));
-      if (sub && folded[subsKey(g.key)]) folded[subsKey(g.key)] = false;
-      if (sub && folded[folderKey(sub.folder)]) folded[folderKey(sub.folder)] = false;
-    });
+    const g = groups.find((x) => x.rows.some((r) => r.id === id));
+    if (!g) return;
+    if (folded[g.key]) folded[g.key] = false;
+    const sub = g.subs.find((f) => f.rows.some((r) => r.id === id));
+    if (sub && folded[subsKey(g.key)]) folded[subsKey(g.key)] = false;
+    if (sub && folded[folderKey(sub.folder)]) folded[folderKey(sub.folder)] = false;
+  }
+  $effect(() => {
+    void ui.active;
+    untrack(revealActive);
   });
   /** 하위 폴더 칩: 가장 급한 상태와 그 상태인 하위 폴더 수(작업 중·확인 대기·고를 것이 있을 때만). 접어도 보인다 */
   const BUSY: string[] = ["waiting", "pick", "running", "queued"];
@@ -272,7 +297,7 @@
   <!-- 끌어서 목록 폭 조절(두 번 누르거나 Home 키면 처음 폭). 키보드로 움직이는 창 나누기(separator)는 WAI-ARIA 에서 초점을 받는 요소라 경고를 끈다 -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div class="grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label={t("목록 폭")} title={t("끌어서 목록 폭을 바꿔요. 두 번 누르면 처음 폭으로 돌아가요")}
-    aria-valuenow={sideW} aria-valuemin={SIDE.min} aria-valuemax={SIDE.max} class:on={dragW !== null}
+    aria-valuenow={sideW} aria-valuetext={t("{n}픽셀", { n: sideW })} aria-valuemin={SIDE.min} aria-valuemax={SIDE.max} class:on={dragW !== null}
     onpointerdown={gripDown} onpointermove={gripMove} onpointerup={gripUp} onpointercancel={gripUp} onkeydown={gripKey}
     ondblclick={() => void ui.setPref("sidebar_width", SIDE.base)}></div>
 {/if}

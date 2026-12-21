@@ -897,6 +897,8 @@ const PREF_KEYS: &[&str] = &[
     "files_open",
     // 왼쪽 목록 폭(이슈 372)
     "sidebar_width",
+    // 접어 둔 묶음·하위 폴더(이슈 383)
+    "folded",
     "usage_auto",
     "web",
     "confirm",
@@ -953,6 +955,12 @@ fn pref_ok(key: &str, value: &Value) -> bool {
         }),
         // 왼쪽 목록 폭(이슈 372): 화면이 쓰는 범위(220~420px) 안의 정수만
         "sidebar_width" => value.as_u64().is_some_and(|w| (220..=420).contains(&w)),
+        // 접어 둔 묶음·하위 폴더 키(이슈 383): 화면이 300개까지 보내고, 키는 폴더 경로라 길이(바이트)를 막는다
+        "folded" => value.as_array().is_some_and(|a| {
+            a.len() <= 300
+                && a.iter()
+                    .all(|v| v.as_str().is_some_and(|k| !k.is_empty() && k.len() <= 4096))
+        }),
         "close_mode" => value
             .as_str()
             .is_some_and(|v| matches!(v, "auto" | "tray" | "quit")),
@@ -1547,6 +1555,14 @@ mod tests {
         assert!(
             !pref_ok("sidebar_width", &json!(300.5)) && !pref_ok("sidebar_width", &json!("300"))
         );
+        // 접힌 묶음(이슈 383): 글자 키 300개까지, 빈 키·긴 키·글자 아닌 값은 받지 않는다
+        assert!(pref_ok(
+            "folded",
+            &json!(["/Users/me/웹", "sub#/Users/me/웹/블로그"])
+        ));
+        assert!(!pref_ok("folded", &json!(vec!["a"; 301])));
+        assert!(!pref_ok("folded", &json!(["x".repeat(4097)])));
+        assert!(!pref_ok("folded", &json!([""])) && !pref_ok("folded", &json!([1])));
         // 허락한 사이트(이슈 148): 맞춘 꼴만, 파일 주소·맞추지 않은 꼴은 받지 않는다
         assert!(pref_ok("browse_sites", &json!([])));
         assert!(!pref_ok("browse_sites", &json!(["file:///etc"])));

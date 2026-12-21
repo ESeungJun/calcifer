@@ -516,9 +516,9 @@ test("목록 줄 진행 정보: 한 줄에 제목·모델·시간(작업 중이�
   const run = await screen.findByRole("button", { name: "가격표" });
   expect(run.querySelector(".model")?.textContent).toBe("Opus 5.5");
   expect(run.querySelector(".time")?.textContent, "작업 중이면 시간 자리에 몇 단계째인지").toBe("2/4");
-  expect(run.getAttribute("title"), "툴팁: 제목·상태 글·모델 이름을 줄마다").toBe("가격표\n구현 중 (2/4단계)\nOpus 5.5");
+  expect(run.getAttribute("title"), "툴팁: 제목·상태 글·모델 이름을 줄마다").toBe("가격표\n만들기 중 (2/4단계)\nOpus 5.5");
   // 상태 글은 눈에는 숨기고 화면 읽기 프로그램이 제목 다음에 읽어요
-  expect(document.getElementById(run.getAttribute("aria-describedby")!)?.textContent).toBe("구현 중 (2/4단계)");
+  expect(document.getElementById(run.getAttribute("aria-describedby")!)?.textContent).toBe("만들기 중 (2/4단계)");
   const done = screen.getByRole("button", { name: "소개글" });
   expect(done.querySelector(".model"), "기본 모델이면 서비스 아이콘만").toBeNull();
   expect(done.querySelector(".svc svg")).toBeTruthy();

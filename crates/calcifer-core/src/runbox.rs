@@ -27,7 +27,7 @@ const LINE_CHARS: usize = 2000;
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Button {
-    /// 화면 이름(예: 개발 서버 켜기)
+    /// 화면 이름(예: 미리 띄워 보기(개발 서버))
     pub name: String,
     /// 돌릴 명령(예: npm run dev)
     pub command: String,
@@ -145,12 +145,13 @@ pub fn suggest(folder: &Path) -> Vec<Button> {
             prep: true,
         });
         for (key, name) in [
-            ("dev", crate::tr!("개발 서버 켜기")),
+            // 하는 일을 쉬운 말로 먼저, 개발 이름은 괄호(이슈 400)
+            ("dev", crate::tr!("미리 띄워 보기(개발 서버)")),
             ("start", crate::tr!("시작하기")),
-            ("build", crate::tr!("빌드하기")),
+            ("build", crate::tr!("완성본 만들기(빌드)")),
             ("test", crate::tr!("시험 돌리기")),
             ("lint", crate::tr!("검사하기")),
-            ("preview", crate::tr!("빌드 결과 보기")),
+            ("preview", crate::tr!("완성본 미리 보기")),
         ] {
             if scripts.contains(&key.to_string()) {
                 let command = if tool == "npm" && key != "start" && key != "test" {
@@ -410,8 +411,8 @@ mod tests {
             names,
             [
                 "준비하기(설치)",
-                "개발 서버 켜기",
-                "빌드하기",
+                "미리 띄워 보기(개발 서버)",
+                "완성본 만들기(빌드)",
                 "시험 돌리기"
             ]
         );

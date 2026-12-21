@@ -121,6 +121,7 @@ export default {
     "Start history to keep track of what changed and when, so you can go back if you don't like a change.",
   "시작 중": "Starting",
   "기록 시작": "Start history",
+  "(지금 기록을 쌓는 줄기)": "(the line your records go on)",
   "브랜치": "Branch",
   "지난 기록 하나를 꺼내 보는 중": "Looking at an earlier checkpoint",
   "아직 남긴 기록이 없어요.": "No checkpoints yet.",

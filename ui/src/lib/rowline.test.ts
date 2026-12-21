@@ -10,7 +10,7 @@ const base: Row = {
 describe("rowLine", () => {
   it("도는 대화는 시간 자리에 몇 단계째인지, 상태 글에 단계 이름(이슈 372)", () => {
     const r: Row = { ...base, status: "running", meta: "Claude Code, Opus 5.5, 균형", live: { stage: "구현", step: 2, steps: 4, started: 1000 } };
-    expect(rowLine(r, 1075)).toEqual({ state: "구현 중 (2/4단계)", model: "Opus 5.5", time: "2/4" });
+    expect(rowLine(r, 1075)).toEqual({ state: "만들기 중 (2/4단계)", model: "Opus 5.5", time: "2/4" });
     // 단계가 하나뿐이면 지난 시간
     expect(rowLine({ ...r, live: { stage: "구현", step: 1, steps: 1, started: 1000 } }, 1075)?.time).toBe("1분 15초");
   });

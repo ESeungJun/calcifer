@@ -37,7 +37,7 @@ test("실패한 단계 보고서는 오류 카드로 밖에 보인다", () => {
 
 test("접힌 줄 요약", () => {
   const s = summary([{ log: log("구현").log, report: null }, { log: log("보안 검토").log, report: null }]);
-  expect(s).toBe("구현 → 보안 검토 끝, 읽은 파일 2개 (20초)");
+  expect(s).toBe("만들기 → 안전 점검 끝, 읽은 파일 2개 (20초)");
 });
 
 test("접힌 줄 요약은 옛 기록의 '고치기'도 쓴 파일로 센다(이슈 357)", () => {
@@ -79,9 +79,10 @@ test("이 대화에서 쓴 양은 단계 기록을 합치고, 대화 상태 칸 
 
 test("엔진 단계 이름은 화면 언어로 보이고 모르는 이름은 그대로 둔다(이슈 246)", () => {
   setLang("en");
-  expect(stageName("보안 검토")).toBe("Security review");
-  expect(stageName("구현")).toBe("Build");
+  // 이슈 400: 화면에는 쉬운 말(안전 점검·만들기)로 보인다
+  expect(stageName("보안 검토")).toBe("Safety check");
+  expect(stageName("구현")).toBe("Create");
   expect(stageName("새 단계")).toBe("새 단계");
   setLang("ko");
-  expect(stageName("보안 검토")).toBe("보안 검토");
+  expect(stageName("보안 검토")).toBe("안전 점검");
 });

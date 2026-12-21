@@ -1358,6 +1358,24 @@ export const scenes = [
     mocks: { update_check: { version: "2.1.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v2.1.0" }, update_can_install: true, update_prepare: "2.1.0" },
     act: (page) => page.getByText("다시 켜서 바꿀까요").waitFor(),
   },
+  // 시작 화면(이슈 432): 최근 폴더가 있을 때. '기록 남기지 않기' 줄이 최근 폴더 목록과 같은 왼쪽 줄에 놓인다
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "시작-최근" : "시작-최근-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    act: async (page) => {
+      await page.keyboard.press("Meta+n");
+      await page.waitForTimeout(300);
+    },
+  })),
+  // + 메뉴(이슈 432): 왼쪽 '＋ 새 대화'를 누르면 무엇을 새로 만들지 고르는 메뉴가 열린다
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "새대화-메뉴" : "새대화-메뉴-다크",
+    prefs: { theme, tabs: [ids[0]] },
+    act: async (page) => {
+      await page.getByRole("button", { name: /새 대화$/ }).first().click();
+      await page.waitForTimeout(300);
+    },
+  })),
   // 대화 내용 검색(#120 P1-7): '가격' 은 첫 대화 제목에, 셋째 대화 답 안에 있다
   ...["light", "dark"].map((theme) => ({
     name: theme === "dark" ? "목록-검색-다크" : "목록-검색",

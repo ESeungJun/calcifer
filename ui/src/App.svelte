@@ -4,6 +4,7 @@
   import Settings from "./lib/Settings.svelte";
   import Sidebar from "./lib/Sidebar.svelte";
   import StartPane from "./lib/StartPane.svelte";
+  import NewMenu from "./lib/NewMenu.svelte";
   import Tabs from "./lib/Tabs.svelte";
   import { SETTINGS, START, ui } from "./lib/store.svelte";
   import { t } from "./i18n/index.svelte";
@@ -53,6 +54,8 @@
     </div>
   </main>
 </div>
+
+<NewMenu />
 
 {#if ui.guiding}
   {#await import("./lib/FolderBox.svelte") then m}

@@ -424,9 +424,9 @@
     {/each}
   </nav>
   <div class="side-bottom">
-    <UsageBar />
+    <!-- 버전은 설정 화면 왼쪽 아래에만, 사용량은 받은 값이 있을 때만(이슈 431 진단 P3: '사용 ◈ – ❄ –'를 읽을 수 없음) -->
+    <UsageBar quiet />
     <div class="ver">
-      <span data-testid="version">{ui.version ? `Calcifer ${ui.version}` : "Calcifer"}</span>
       <button class="btn ghost gear" type="button" onclick={() => ui.openSettings()}>
         <Icon name="gear" size={14} />
         {t("설정")}

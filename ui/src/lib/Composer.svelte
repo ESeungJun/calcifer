@@ -10,8 +10,10 @@
   import { t, tk } from "../i18n/index.svelte";
 
   let {
-    id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder, queued = 0,
+    id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder, queued = 0, first = true,
   }: {
+    /** 아직 아무것도 보내지 않은 새 대화인지: 개인정보 고지를 이때만 보인다(이슈 431) */
+    first?: boolean;
     /** 다른 폴더도 함께 쓰기(이슈 178). 작업 공간 대화에서는 없다 */
     onfolder?: () => void;
     /** 맡겨 둔 요청 수(이슈 259). 입력창이 비었을 때 ↑ 키로 마지막 것을 꺼내 고친다 */
@@ -363,8 +365,9 @@
   {/if}
   <textarea data-esc-stop bind:this={box} bind:value={text} oninput={changed} onkeydown={key} onclick={findMention} onblur={() => (mention = null)} rows="2"
     placeholder={busy
-      ? t("다음에 할 일을 적어 두세요. 지금 일이 끝나면 이어서 보내요.\nEnter 로 맡기고, 줄을 바꾸려면 Shift+Enter 를 눌러요.")
-      : t("하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.\nEnter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요.")}
+      ? t("다음에 할 일을 적어 두세요. 지금 일이 끝나면 이어서 보내요.")
+      : t("하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.")}
+    title={t("Enter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요.")}
     aria-label={t("요청 입력")}></textarea>
   <div class="row2">
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -414,7 +417,8 @@
   </div>
 </div>
 <ComposerOptions {service} {accounts} {account} {models} {model} {effort} {tone} />
-<div class="foot">{t("보낸 내용과 첨부 파일은 고른 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.")}</div>
+<!-- 고지는 새 대화에서만(이슈 431 진단 P3: 늘 떠 있는 보조 글 줄이기) -->
+{#if first}<div class="foot">{t("보낸 내용과 첨부 파일은 고른 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.")}</div>{/if}
 
 <style>
   .mention {

@@ -55,9 +55,12 @@ afterEach(() => {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-test("Rust 가 알려 준 버전을 왼쪽 아래에 보인다", async () => {
+test("Rust 가 알려 준 버전은 설정 화면 왼쪽 아래에 보이고, 대화 목록 아래에는 두지 않는다(이슈 431)", async () => {
   mockIPC((cmd) => (cmd === "app_info" ? { version: "2.0.0", data_dir: null } : undefined));
   render(App);
+  await waitFor(() => expect(ui.version).toBe("2.0.0"));
+  expect(screen.queryByText("Calcifer 2.0.0")).toBeNull();
+  ui.openSettings();
   expect(await screen.findByText("Calcifer 2.0.0")).toBeTruthy();
 });
 

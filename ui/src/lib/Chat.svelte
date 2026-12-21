@@ -570,7 +570,7 @@
       {#if pendingPlan && conv.live}
         <PlanDecide {id} plan={pendingPlan.plan} live={conv.live} folderName={conv.folder_name} service={pendingPlan.service} onwrite={() => composer?.focus()} />
       {/if}
-      <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
+      <Composer bind:this={composer} {id} {busy} first={!conv.messages.length} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
         onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace || conv.helper ? undefined : addFolder} />
     </div>
     {#if showFiles}

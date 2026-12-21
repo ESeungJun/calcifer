@@ -92,9 +92,9 @@
       {/if}
     {/each}
   </div>
-  <div class="legend">
+  <!-- 범례는 꼬리표 한 줄만 두고 풀이는 마우스를 올리면(이슈 431 진단: 늘 떠 있는 설명 줄이기) -->
+  <div class="legend" title={t("마지막 변경에서 생기거나 바뀐 파일이에요. 누르면 여기서 보여요.")}>
     <span class="tag new">{t("새 파일")}</span><span class="tag mod">{t("바뀐 파일")}</span>
-    <p>{t("마지막 변경에서 생기거나 바뀐 파일이에요. 누르면 여기서 보여요.")}</p>
   </div>
   {/if}
 </div>
@@ -121,5 +121,4 @@
   .tag.new { background: var(--success-soft); color: var(--success-text); }
   .tag.mod { background: var(--surface-hover); color: var(--text-2); }
   .legend { color: var(--text-3); line-height: 1.6; padding: 8px 4px 0; border-top: 1px solid var(--border); }
-  .legend p { margin: 4px 0 0; text-wrap: pretty; }
 </style>

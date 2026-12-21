@@ -18,6 +18,8 @@ export default {
   "기억": "Memory",
   "도구 연결": "Connected tools",
   "스킬·에이전트": "Skills & agents",
+  "웹·앱 쓰기": "Web & apps",
+  "밖에서 쓰기": "Away from the computer",
   "정보": "About",
   "대화로 돌아가기": "Back to chats",
 

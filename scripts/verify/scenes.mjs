@@ -422,8 +422,9 @@ export const scenes = [
     name: theme === "light" ? "설정-휴대폰확인" : "설정-휴대폰확인-다크",
     prefs: { theme, tabs: ["settings"], browse_sites: ["https://booking.example.com", "https://www.instagram.com"] },
     mocks: { approve_get: { url: "http://192.168.0.12:52411/a/0c9e7d55a1b84f7b9a2e6d3c1f0b8a47/" } },
+    // 설정 › 밖에서 쓰기(이슈 402)
     act: async (page) => {
-      await page.evaluate(() => document.querySelector("#browse")?.scrollIntoView({ block: "start" }));
+      await page.getByRole("button", { name: "밖에서 쓰기" }).click();
       await page.waitForTimeout(300);
     },
   })),
@@ -487,6 +488,9 @@ export const scenes = [
     // 고르기 목록(이슈 296): 막는 앱은 엔진이 뺀 뒤의 목록
     mocks: { desktop_supported: true, desktop_installed: [{ name: "메모", bundle: "com.apple.Notes" }, { name: "캘린더", bundle: "com.apple.iCal" }, { name: "미리 알림", bundle: "com.apple.reminders" }, { name: "카카오톡", bundle: "com.kakao.KakaoTalkMac" }, { name: "Slack", bundle: "com.tinyspeck.slackmacgap" }] },
     act: async (page) => {
+      // 설정 › 웹·앱 쓰기(이슈 402)
+      await page.getByRole("button", { name: "웹·앱 쓰기" }).click();
+      await page.waitForTimeout(200);
       await page.evaluate(() => (document.querySelector("#desktop") ?? document.querySelector("#browse"))?.scrollIntoView({ block: "start" }));
       const pick = page.getByRole("button", { name: "설치된 앱에서 고르기" });
       if (await pick.count()) await pick.click();
@@ -1252,6 +1256,8 @@ export const scenes = [
     name: "설정-웹검색",
     prefs: { theme: "light", tabs: ["settings"] },
     act: async (page) => {
+      await page.getByRole("button", { name: "웹·앱 쓰기" }).click();
+      await page.waitForTimeout(200);
       await page.evaluate(() => document.querySelector("#web-search, .card:last-of-type")?.scrollIntoView({ block: "center" }));
       await page.waitForTimeout(200);
     },

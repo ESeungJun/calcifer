@@ -450,8 +450,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Got it. I'll send the answer when it's done.",
     ),
     (
-        "Calcifer 설정 › 일반 › 메신저에서 일할 폴더를 먼저 골라 주세요.",
-        "First choose a working folder in Calcifer Settings › General › Messenger.",
+        "Calcifer 설정 › 밖에서 쓰기 › 메신저에서 일할 폴더를 먼저 골라 주세요.",
+        "First choose a working folder in Calcifer Settings › Away from the computer › Messenger.",
     ),
     (
         "대화를 만들지 못했어요: {e}",
@@ -572,8 +572,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "'{name}' can go beyond what you allow, like running commands or controlling other apps, so it can't be allowed.",
     ),
     (
-        "'{app}' 은 허용한 앱이 아니에요. Calcifer 설정 › 컴퓨터 앱 대신 조작에서 허용한 앱만 조작할 수 있어요.",
-        "'{app}' is not an allowed app. Only apps allowed in Calcifer Settings › Use apps for me can be controlled.",
+        "'{app}' 은 허용한 앱이 아니에요. Calcifer 설정 › 웹·앱 쓰기 › 컴퓨터 앱 대신 조작에서 허용한 앱만 조작할 수 있어요.",
+        "'{app}' is not an allowed app. Only apps allowed in Calcifer Settings › Web & apps › Use apps for me can be controlled.",
     ),
     (
         "'{app}' 이 켜져 있지 않아요. 앱을 먼저 열어 달라고 사용자에게 말해 주세요.",

@@ -637,7 +637,7 @@ test("예약은 탭을 바꿔도 남고, 그 대화에서 새로 보내면 지�
   }
 });
 
-test("설정 › 일반에서 웹 검색을 끄면 설정에 저장한다(이슈 127)", async () => {
+test("설정 › 웹·앱 쓰기에서 웹 검색을 끄면 설정에 저장한다(이슈 127)", async () => {
   const calls: { cmd: string; args: unknown }[] = [];
   mockIPC((cmd, args) => {
     calls.push({ cmd, args });
@@ -646,6 +646,7 @@ test("설정 › 일반에서 웹 검색을 끄면 설정에 저장한다(이슈
   render(App);
   await waitFor(() => expect(ui.active).toBe("start"));
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "웹·앱 쓰기" })); // 이슈 402 로 옮긴 자리
   const sw = await screen.findByRole("switch", { name: "질문에 답할 때 웹에서 찾아보기" });
   expect(sw.getAttribute("aria-checked"), "기본은 켬").toBe("true");
   await fireEvent.click(sw);
@@ -2091,16 +2092,44 @@ test("쓰던 도구의 대화 가져오기: 이 폴더에서 찾은 대화를 �
   ui.tabs = [];
 });
 
+test("일반 페이지 절 수: 일반은 꼭 보는 설정 6절이고, 웹·앱 쓰기·밖에서 쓰기·스킬 스위치는 제 페이지에 있다(이슈 402)", async () => {
+  mockIPC(() => undefined);
+  ui.settingsPage = "general";
+  let view = render(Settings);
+  const heads = () => [...document.querySelectorAll(".sec h3")].map((h) => h.textContent?.trim());
+  // '계정'은 서비스가 잡혔을 때만 보이는 절이라 최대 6절
+  await waitFor(() => expect(heads()).toEqual(expect.arrayContaining(["AI 서비스", "새 요청의 기본값", "확인 방식", "알림", "창을 닫을 때"])));
+  expect(heads().length).toBeLessThanOrEqual(6);
+  for (const gone of ["스킬·에이전트", "웹 검색", "웹사이트 대신 조작", "컴퓨터 앱 대신 조작", "휴대폰으로 확인하기", "메신저로 일 맡기기"]) expect(heads()).not.toContain(gone);
+  view.unmount();
+  ui.settingsPage = "control";
+  view = render(Settings);
+  await waitFor(() => expect(heads()).toEqual(["웹 검색", "웹사이트 대신 조작", "컴퓨터 앱 대신 조작"]));
+  view.unmount();
+  ui.settingsPage = "remote";
+  view = render(Settings);
+  await waitFor(() => expect(heads()).toEqual(["휴대폰으로 확인하기", "메신저로 일 맡기기"]));
+  view.unmount();
+  ui.settingsPage = "extensions";
+  view = render(Settings);
+  expect(await screen.findByRole("switch", { name: "스킬·에이전트 쓰기" })).toBeTruthy();
+  view.unmount();
+  ui.settingsPage = "general";
+});
 test("관리자 정책: 안내를 보여 주고, 잠긴 웹 검색 스위치와 연결 카드는 누를 수 없다(이슈 232)", async () => {
   mockIPC(() => undefined);
   ui.policy = { services: ["Claude Code"], web: false, extensions: null, connections: false, message: "회사 보안 정책이에요.", active: true, broken: false };
-  ui.settingsPage = "general";
-  const { unmount } = render(Settings);
+  ui.settingsPage = "control";
+  let view = render(Settings);
   expect(await screen.findByText("관리자 정책이 적용돼 있어요.")).toBeTruthy();
   expect(screen.getByText(/회사 보안 정책이에요/)).toBeTruthy();
   expect((screen.getByRole("switch", { name: "질문에 답할 때 웹에서 찾아보기" }) as HTMLButtonElement).disabled).toBe(true);
+  view.unmount();
+  ui.settingsPage = "extensions";
+  view = render(Settings);
+  expect(await screen.findByText("관리자 정책이 적용돼 있어요.")).toBeTruthy();
   expect((screen.getByRole("switch", { name: "스킬·에이전트 쓰기" }) as HTMLButtonElement).disabled).toBe(false);
-  unmount();
+  view.unmount();
   ui.settingsPage = "links";
   render(Settings);
   expect(await screen.findByText(/관리자 정책으로 도구 연결을 쓸 수 없어요/)).toBeTruthy();
@@ -2188,7 +2217,7 @@ test("대기열: 입력창이 비었을 때 ↑ 키로 마지막 요청을 꺼�
   await waitFor(() => expect(calls.find((c) => c.cmd === "queue_now")?.args).toEqual({ id: "a", index: 1 }));
 });
 
-test("설정 › 일반에서 허용한 사이트를 주소 꼴로 맞춰 저장하고 거둘 수 있다(이슈 148)", async () => {
+test("설정 › 웹·앱 쓰기에서 허용한 사이트를 주소 꼴로 맞춰 저장하고 거둘 수 있다(이슈 148)", async () => {
   const calls: { cmd: string; args: any }[] = [];
   mockIPC((cmd, args: any) => {
     calls.push({ cmd, args });
@@ -2197,6 +2226,7 @@ test("설정 › 일반에서 허용한 사이트를 주소 꼴로 맞춰 저장
   render(App);
   await waitFor(() => expect(ui.active).toBe("start"));
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "웹·앱 쓰기" })); // 이슈 402 로 옮긴 자리
   const box = (await screen.findByLabelText("허용할 사이트")) as HTMLInputElement;
   await fireEvent.input(box, { target: { value: "Shop.example.com/items?x=1" } });
   await fireEvent.click(screen.getByRole("button", { name: "허용" }));
@@ -2228,7 +2258,7 @@ test("AI 가 브라우저를 조작하는 동안 대화 위에 띠가 보이고 
   ui.tabs = [];
 });
 
-test("설정 › 일반에서 설치된 앱 목록에서 골라 번들 ID 로 허용하고 거둘 수 있다(이슈 256·296)", async () => {
+test("설정 › 웹·앱 쓰기에서 설치된 앱 목록에서 골라 번들 ID 로 허용하고 거둘 수 있다(이슈 256·296)", async () => {
   const calls: { cmd: string; args: any }[] = [];
   mockIPC((cmd, args: any) => {
     calls.push({ cmd, args });
@@ -2240,6 +2270,7 @@ test("설정 › 일반에서 설치된 앱 목록에서 골라 번들 ID 로 �
   render(App);
   await waitFor(() => expect(ui.active).toBe("start"));
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "웹·앱 쓰기" })); // 이슈 402 로 옮긴 자리
   expect(screen.queryByLabelText("허용할 앱"), "이름을 치는 칸은 없어요").toBeNull();
   await fireEvent.click(await screen.findByRole("button", { name: "설치된 앱에서 고르기" }));
   await screen.findByRole("button", { name: "메모 허용" });
@@ -2269,6 +2300,7 @@ test("설정에서 허용한 앱마다 창 읽기도 확인 받기를 켜고 끌
   render(App);
   await waitFor(() => expect(ui.active).toBe("start"));
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "웹·앱 쓰기" })); // 이슈 402 로 옮긴 자리
   const sw = await screen.findByRole("switch", { name: "Mail 창 읽기도 확인 받기" });
   expect(sw.getAttribute("aria-checked")).toBe("false");
   await fireEvent.click(sw);
@@ -2291,6 +2323,7 @@ test("예전 이름 목록은 설정을 열 때 번들 ID 로 옮기고, 못 옮
   render(App);
   await waitFor(() => expect(ui.active).toBe("start"));
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "웹·앱 쓰기" })); // 이슈 402 로 옮긴 자리
   await waitFor(() => expect(ui.toast?.text).toContain("다시 골라 주세요: 없는 앱"));
   expect(ui.prefs.desktop_apps).toEqual([{ name: "메모", bundle: "com.apple.Notes" }]);
   expect(await screen.findByRole("button", { name: "메모 허용 해제" })).toBeTruthy();
@@ -2302,6 +2335,7 @@ test("맥이 아니면 허용한 앱 칸 대신 '맥에서만' 안내가 보인�
   render(App);
   await waitFor(() => expect(ui.active).toBe("start"));
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "웹·앱 쓰기" })); // 이슈 402 로 옮긴 자리
   expect(await screen.findByText("지금은 맥에서만 쓸 수 있어요.")).toBeTruthy();
   expect(screen.queryByLabelText("허용할 앱")).toBeNull();
 });
@@ -2656,7 +2690,7 @@ test("클라우드로 넘기기: 준비가 남았으면 할 일 목록과 다시
   expect(await screen.findByText("지금 브랜치")).toBeTruthy();
 });
 
-test("설정 › 일반 '휴대폰으로 확인하기': 켜면 주소와 경고가 보이고 끌 수 있다(이슈 156)", async () => {
+test("설정 › 밖에서 쓰기 '휴대폰으로 확인하기': 켜면 주소와 경고가 보이고 끌 수 있다(이슈 156)", async () => {
   const calls: string[] = [];
   mockIPC((cmd) => {
     calls.push(cmd);
@@ -2668,6 +2702,7 @@ test("설정 › 일반 '휴대폰으로 확인하기': 켜면 주소와 경고�
   render(App);
   await waitFor(() => expect(ui.active).toBe("start"));
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "밖에서 쓰기" })); // 이슈 402 로 옮긴 자리
   const card = (await screen.findByText("자리를 비워도 휴대폰에서 변경 시작·그대로 두기")).closest(".card") as HTMLElement;
   expect(within(card).getByText(/지울 파일과 명령 실행은 컴퓨터에서만/)).toBeTruthy();
   await fireEvent.click(within(card).getByRole("button", { name: "켜기" }));
@@ -2678,7 +2713,7 @@ test("설정 › 일반 '휴대폰으로 확인하기': 켜면 주소와 경고�
   await waitFor(() => expect(within(card).getByRole("button", { name: "켜기" })).toBeTruthy());
 });
 
-test("설정 › 일반 '메신저로 일 맡기기': 토큰으로 연결하면 묶기 코드가 보이고, 묶인 뒤 폴더를 고르고 끊을 수 있다(이슈 247)", async () => {
+test("설정 › 밖에서 쓰기 '메신저로 일 맡기기': 토큰으로 연결하면 묶기 코드가 보이고, 묶인 뒤 폴더를 고르고 끊을 수 있다(이슈 247)", async () => {
   const calls: [string, unknown][] = [];
   let view = { connected: false, bot: "", folder: null as string | null, paired: false, code: null as string | null, code_left: 0, problem: null as string | null };
   mockIPC((cmd, args) => {
@@ -2701,6 +2736,7 @@ test("설정 › 일반 '메신저로 일 맡기기': 토큰으로 연결하면 
   render(App);
   await waitFor(() => expect(ui.active).toBe("start"));
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "밖에서 쓰기" })); // 이슈 402 로 옮긴 자리
   const card = (await screen.findByText("텔레그램 봇 연결")).closest(".card") as HTMLElement;
   const input = within(card).getByLabelText("텔레그램 봇 토큰") as HTMLInputElement;
   expect(input.type).toBe("password");

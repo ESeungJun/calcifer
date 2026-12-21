@@ -617,7 +617,7 @@ impl<B: Backend> Server<B> {
                 ));
             }
             return Err(crate::tr!(
-                "'{app}' 은 허용한 앱이 아니에요. Calcifer 설정 › 컴퓨터 앱 대신 조작에서 허용한 앱만 조작할 수 있어요.",
+                "'{app}' 은 허용한 앱이 아니에요. Calcifer 설정 › 웹·앱 쓰기 › 컴퓨터 앱 대신 조작에서 허용한 앱만 조작할 수 있어요.",
                 app = app.trim()
             ));
         };

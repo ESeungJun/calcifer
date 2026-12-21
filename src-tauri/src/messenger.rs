@@ -141,7 +141,8 @@ async fn act(app: &AppHandle, cfg: &Config, chat: i64, action: Action) {
 async fn begin(app: &AppHandle, cfg: &Config, chat: i64, text: String) -> Result<(), String> {
     let Some(folder) = cfg.folder.clone() else {
         return Err(
-            tr!("Calcifer 설정 › 일반 › 메신저에서 일할 폴더를 먼저 골라 주세요.").to_string(),
+            tr!("Calcifer 설정 › 밖에서 쓰기 › 메신저에서 일할 폴더를 먼저 골라 주세요.")
+                .to_string(),
         );
     };
     let core = app.state::<Core>().inner().clone();

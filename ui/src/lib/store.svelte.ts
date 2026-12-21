@@ -15,6 +15,9 @@ export const SETTINGS_PAGES = [
   ["memory", tk("기억")],
   ["links", tk("도구 연결")],
   ["extensions", tk("스킬·에이전트")],
+  // 일반에 몰린 강한 기능을 성격별로 나눔(이슈 402)
+  ["control", tk("웹·앱 쓰기")],
+  ["remote", tk("밖에서 쓰기")],
   ["about", tk("정보")],
 ] as const;
 

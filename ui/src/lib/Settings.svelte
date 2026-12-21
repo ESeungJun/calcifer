@@ -44,6 +44,8 @@
   });
   const LEAD: Record<string, string> = {
     general: tk("AI 서비스 연결 상태와 새 요청의 기본값을 정해요."),
+    control: tk("AI 가 웹에서 찾아보거나 웹사이트·컴퓨터 앱을 대신 쓸지 정해요. 조작은 허용한 곳만, 계획을 확인해 주신 뒤에만 해요."),
+    remote: tk("이 컴퓨터 앞에 없을 때 휴대폰이나 메신저로 일을 확인하고 맡겨요."),
     screen: tk("Calcifer 의 모양을 정해요."),
     usage: tk("서비스별 요금제 사용량이에요. AI 가 답할 때 함께 알려 주는 값이에요."),
     memory: tk("답의 말투·형식을 맞추려고 기억하는 취향이에요. 개인정보·비밀값은 기억하지 않고, 이 컴퓨터에만 저장돼요."),
@@ -145,10 +147,10 @@
     api.messengerGet().then((v) => { if (n === msgrSeq) msgr = v; }).catch(() => {});
   }
   $effect(() => {
-    if (ui.settingsPage === "general") msgrRefresh();
+    if (ui.settingsPage === "remote") msgrRefresh();
   });
   // 코드를 보내 묶이길 기다리는 동안만 3초마다 살핀다
-  const msgrWaiting = $derived(ui.settingsPage === "general" && !!msgr?.code);
+  const msgrWaiting = $derived(ui.settingsPage === "remote" && !!msgr?.code);
   $effect(() => {
     if (!msgrWaiting) return;
     const id = setInterval(msgrRefresh, 3000);
@@ -543,7 +545,7 @@
       <p>{LEAD[ui.settingsPage] ? t(LEAD[ui.settingsPage]) : ""}</p>
     </header>
 
-    {#if ui.policy && (ui.settingsPage === "general" || ui.settingsPage === "links")}
+    {#if ui.policy && ["general", "links", "control", "extensions"].includes(ui.settingsPage)}
       <div class="notice" role="note">
         <b>{t("관리자 정책이 적용돼 있어요.")}</b>
         {#if ui.policy.message}{ui.policy.message}{:else}{t("회사·학교 관리자가 일부 설정을 잠갔어요.")}{/if}
@@ -723,17 +725,6 @@
         </div>
       </div>
 
-      <div class="sec"><div class="st"><h3>{t("스킬·에이전트")}</h3></div></div>
-      <div class="card">
-        <div class="r">
-          <div class="txt">
-            <div class="name">{t("스킬·에이전트 쓰기")}</div>
-            <div class="sub">{t("컴퓨터와 이 폴더에 깔린 스킬·에이전트를 AI 가 골라 써요.")}</div>
-          </div>
-          <Switch label={t("스킬·에이전트 쓰기")} checked={ui.prefs.extensions ?? true} disabled={ui.policy?.extensions != null} onchange={(v) => ui.setPref("extensions", v)} />
-        </div>
-      </div>
-
       <div class="sec"><div class="st"><h3>{t("창을 닫을 때")}</h3><p>{t("오래 걸리는 일을 맡기고 창을 닫아도 멈추지 않게 해요.")}</p></div></div>
       <div class="card">
         <div class="r wrap">
@@ -764,6 +755,7 @@
         </div>
       </div>
 
+    {:else if ui.settingsPage === "control"}
       <div class="sec"><div class="st"><h3>{t("웹 검색")}</h3></div></div>
       <div class="card" id="web-search">
         <div class="r">
@@ -844,6 +836,7 @@
         {/if}
       </div>
 
+    {:else if ui.settingsPage === "remote"}
       <div class="sec"><div class="st"><h3>{t("휴대폰으로 확인하기")}</h3></div></div>
       <div class="card" id="phone-approve">
         <div class="r">
@@ -1161,8 +1154,19 @@
       </div>
 
     {:else if ui.settingsPage === "extensions"}
+      <!-- 일반에 있던 '스킬·에이전트 쓰기'를 이 페이지 맨 위로(이슈 402) -->
+      <div class="card">
+        <div class="r">
+          <div class="txt">
+            <div class="name">{t("스킬·에이전트 쓰기")}</div>
+            <div class="sub">{t("컴퓨터와 이 폴더에 깔린 스킬·에이전트를 AI 가 골라 써요.")}</div>
+          </div>
+          <Switch label={t("스킬·에이전트 쓰기")} checked={ui.prefs.extensions ?? true} disabled={ui.policy?.extensions != null} onchange={(v) => ui.setPref("extensions", v)} />
+        </div>
+      </div>
+
       {#if !(ui.prefs.extensions ?? true)}
-        <div class="notice">{t("지금은 꺼져 있어요. '일반'에서 '스킬·에이전트 쓰기'를 켜야 AI 가 써요.")}</div>
+        <div class="notice">{t("지금은 꺼져 있어요. 위 '스킬·에이전트 쓰기'를 켜야 AI 가 써요.")}</div>
       {/if}
       <div class="sec"><div class="st"><h3>{t("새로 만들기")}</h3><p>{t("자주 하는 일을 적으면 AI 가 스킬·에이전트·도구 연결 중 맞는 것을 추천하고, 계획을 확인받은 뒤 지금 보는 대화의 폴더에 만들어요.")}</p></div></div>
       <div class="card pad">

@@ -276,6 +276,47 @@ impl Connection {
     }
 
     /// 사람이 읽는 실행 방법 한 줄. 열쇠로 채운 칸은 가린다.
+    /// 붙여 넣거나 읽어 온 연결의 주소·인자에서 열쇠로 보이는 칸을 비밀로 표시한다(이슈 424).
+    /// 사용자가 '열쇠' 칸으로 채운 값만 표시하면 `?token=…`·`--api-key sk-…` 처럼 처음부터 든 열쇠가
+    /// 꾸러미·오류 글·명령줄에 그대로 나간다. 자리 표시(`<…>`, `YOUR_KEY`)는 아직 열쇠가 아니라 두지 않는다
+    pub fn classify(&mut self) {
+        if !self.url.is_empty() && url_holds_key(&self.url) {
+            self.add_secret("url".into());
+        }
+        let mut after_key_flag = false;
+        let mut marks = vec![];
+        for (i, a) in self.args.iter().enumerate() {
+            let flag = a.starts_with('-');
+            // `--api-key=…`·`API_KEY=…`(docker -e 등) 형식, 열쇠 이름 옵션 다음 값, 열쇠가 든 주소(mcp-remote 등), 열쇠 형식
+            let secret = match a.split_once('=') {
+                Some((name, v)) if flag || ENV_NAME.is_match(name) => {
+                    (KEYISH.is_match(name) && !is_placeholder(v) && !v.is_empty())
+                        || key_shape(v)
+                        || (v.contains("://") && url_holds_key(v))
+                }
+                _ => {
+                    (after_key_flag && !flag && !is_placeholder(a) && !a.contains('/'))
+                        || key_shape(a)
+                        || (a.contains("://") && url_holds_key(a))
+                        // mcp-remote `--header "Authorization: Bearer …"` 같은 머리 인자
+                        || a.split_once(':').is_some_and(|(n, v)| {
+                            !n.contains(char::is_whitespace)
+                                && KEYISH.is_match(n)
+                                && !v.trim().is_empty()
+                                && !is_placeholder(v)
+                        })
+                }
+            };
+            after_key_flag = flag && !a.contains('=') && KEYISH.is_match(a);
+            if secret {
+                marks.push(format!("arg:{i}"));
+            }
+        }
+        for m in marks {
+            self.add_secret(m);
+        }
+    }
+
     pub fn summary(&self) -> String {
         if !self.url.is_empty() {
             if !self.has_secret("url") {
@@ -501,10 +542,15 @@ impl Connection {
                 if let Some((_, v)) = a.split_once('=') {
                     out.push(v.to_string());
                 }
+                if let Some(at) = a.find("://") {
+                    let start = a[..at].rfind(['=', ' ']).map_or(0, |i| i + 1);
+                    out.extend(url_key_parts(&a[start..]));
+                }
             }
         }
         if self.has_secret("url") {
             out.push(self.url.clone());
+            out.extend(url_key_parts(&self.url)); // 오류 글에 열쇠 조각만 찍혀도 가린다(이슈 424)
         }
         out.retain(|v| v.trim().chars().count() >= 4);
         // 긴 값부터 바꿔야 짧은 값이 긴 값의 일부만 바꾸지 않는다
@@ -585,6 +631,44 @@ impl Connection {
         }
         v
     }
+}
+
+/// 글 하나가 열쇠 형식인지(이슈 424): 잘 알려진 토큰 형식이거나, 글자·숫자가 섞인 24자 이상 무작위 조각.
+/// 패키지 이름·경로(`/`·`@`·`.` 이 든 것)와 숫자 없는 낱말 묶음(`server-filesystem-tools`)은 뺀다
+fn key_shape(text: &str) -> bool {
+    static RANDOM: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]{24,}$").expect("무작위 조각 규칙")); // i18n-ok: 개발자용 패닉 글
+    let t = text.trim();
+    crate::share::SECRET_TEXT.is_match(t)
+        || token_like(t)
+        || (RANDOM.is_match(t)
+            && t.chars().any(|c| c.is_ascii_digit())
+            && t.chars().any(|c| c.is_ascii_alphabetic()))
+}
+
+/// 주소 속 열쇠 조각(비밀번호·열쇠 이름의 쿼리 값·열쇠 형식의 경로 조각·쿼리 값)
+fn url_key_parts(url: &str) -> Vec<String> {
+    let (_, netloc, rest) = split_url(url);
+    let mut out = vec![];
+    if let Some((user, _)) = netloc.rsplit_once('@')
+        && let Some((_, pass)) = user.split_once(':')
+    {
+        out.push(pass.to_string());
+    }
+    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    for kv in query.split('#').next().unwrap_or("").split('&') {
+        let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
+        if (KEYISH.is_match(k) && !v.is_empty() && !is_placeholder(v)) || key_shape(v) {
+            out.push(v.to_string());
+        }
+    }
+    out.extend(path.split('/').filter(|p| key_shape(p)).map(String::from));
+    out
+}
+
+/// 주소에 열쇠가 들었는지(이슈 424): 사용자 이름·비밀번호, 열쇠 이름의 쿼리 값, 열쇠 형식의 경로 조각·쿼리 값
+fn url_holds_key(url: &str) -> bool {
+    !url_key_parts(url).is_empty()
 }
 
 /// 팀 꾸러미로 나눌 연결 설정(이슈 143). 받는 사람이 '연결 추가'와 같은 길로 읽는 `mcpServers` 모양이다.
@@ -1028,6 +1112,9 @@ pub fn parse(text: &str, taken: &HashSet<String>) -> Result<Vec<Connection>, Str
             keys = conn.risky().join(", ")
         ));
     }
+    for c in &mut found {
+        c.classify();
+    }
     if found.is_empty() {
         return Err(crate::tr!(
             "연결 설정을 찾지 못했어요. 사이트의 설정 JSON 이나 `npx …`·`claude mcp add …` 명령, \
@@ -1070,6 +1157,7 @@ pub fn from_claude(home: Option<&Path>, folder: Option<&Path>) -> Vec<Connection
                 && conn.risky().is_empty()
             {
                 conn.source = "Claude Code".into();
+                conn.classify();
                 names.insert(conn.name.clone());
                 found.push(conn);
             }
@@ -1099,7 +1187,14 @@ impl Book {
     }
 
     /// 저장된 한 줄 → Connection. 칸 모양이 틀리면 그 칸은 버리고, 이름이 없으면 None.
+    /// 예전에 저장한 연결도 읽을 때 주소·인자 속 열쇠를 비밀로 표시한다(이슈 424)
     pub fn read_item(item: &Value) -> Option<Connection> {
+        let mut c = Self::read_raw(item)?;
+        c.classify();
+        Some(c)
+    }
+
+    fn read_raw(item: &Value) -> Option<Connection> {
         let item = item.as_object()?;
         let name = item.get("name")?.as_str()?.to_string();
         let text = |k: &str| item.get(k).and_then(Value::as_str).map(String::from);
@@ -1185,7 +1280,8 @@ impl Book {
     }
 
     /// 같은 이름이면 바꾸고(목록 끝으로), 없으면 더한다. 저장하지 못하면 거짓.
-    pub fn put(&mut self, conn: Connection) -> bool {
+    pub fn put(&mut self, mut conn: Connection) -> bool {
+        conn.classify();
         self.items.retain(|c| c.name != conn.name);
         self.items.push(conn);
         self.save()
@@ -1315,6 +1411,24 @@ pub fn for_claude(links: &[Connection], write: bool) -> (Vec<String>, Vec<(Strin
         count: 0,
     };
     for c in usable(links, write) {
+        // 인자·주소에 든 열쇠도 `${CALCIFER_KEY_n}` 로 바꾼다. Claude Code 가 args·url 안 변수를 펼친다(이슈 424)
+        let args: Vec<String> = c
+            .args
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                if c.has_secret(&format!("arg:{i}")) {
+                    format!("${{{}}}", keys.secret(a))
+                } else {
+                    a.clone()
+                }
+            })
+            .collect();
+        let url = if c.has_secret("url") {
+            format!("${{{}}}", keys.secret(&c.url))
+        } else {
+            c.url.clone()
+        };
         let mut hide = |pairs: &Pairs| -> Value {
             Value::Object(
                 pairs
@@ -1324,11 +1438,11 @@ pub fn for_claude(links: &[Connection], write: bool) -> (Vec<String>, Vec<(Strin
             )
         };
         let server = if c.url.is_empty() {
-            let (command, args) = launcher(&c.command, &c.args);
+            let (command, args) = launcher(&c.command, &args);
             json!({"command": command, "args": args, "env": hide(&c.env)})
         } else {
             let kind = if c.transport == "sse" { "sse" } else { "http" };
-            json!({"type": kind, "url": c.url, "headers": hide(&c.headers)})
+            json!({"type": kind, "url": url, "headers": hide(&c.headers)})
         };
         servers.insert(c.name.clone(), server);
         if write {
@@ -1382,6 +1496,17 @@ pub fn for_codex(links: &[Connection], write: bool) -> (Vec<String>, Vec<(String
         if c.transport == "sse" {
             continue; // Codex 는 옛 방식(SSE) 주소 연결을 켜지 못한다
         }
+        // Codex 는 설정 안 변수를 펼치지 않는다(url 은 글자 그대로). 주소에 든 열쇠는 명령줄 말고 넘길 길이 없어 넘기지 않는다(이슈 424)
+        if !c.url.is_empty() && c.has_secret("url") {
+            continue;
+        }
+        let secret_args: Vec<usize> = (0..c.args.len())
+            .filter(|i| c.has_secret(&format!("arg:{i}")))
+            .collect();
+        // 윈도는 셸로 감싸 환경 변수를 펼칠 안전한 길이 없어 넘기지 않는다
+        if c.url.is_empty() && !secret_args.is_empty() && cfg!(windows) {
+            continue;
+        }
         if c.env
             .iter()
             .any(|(k, v)| pair_get(&env, k).is_some_and(|old| old != v))
@@ -1394,13 +1519,29 @@ pub fn for_codex(links: &[Connection], write: bool) -> (Vec<String>, Vec<(String
         };
         let mut sets: Vec<(&str, Value)> = vec![];
         if c.url.is_empty() {
-            sets.push(("command", json!(c.command)));
-            sets.push(("args", json!(c.args)));
-            if !c.env.is_empty() {
-                for (k, v) in &c.env {
-                    pair_set(keys.env, k, v.clone());
+            for (k, v) in &c.env {
+                pair_set(keys.env, k, v.clone());
+            }
+            let mut names: Vec<String> = c.env.iter().map(|(k, _)| k.clone()).collect();
+            if secret_args.is_empty() {
+                sets.push(("command", json!(c.command)));
+                sets.push(("args", json!(c.args)));
+            } else {
+                // 인자에 든 열쇠는 `/bin/sh -c 'exec … "$CALCIFER_KEY_n"'` 로 감싸 환경 변수로만 넘긴다(이슈 424)
+                let mut words = vec![sh_quote(&c.command)];
+                for (i, a) in c.args.iter().enumerate() {
+                    if secret_args.contains(&i) {
+                        let name = keys.secret(a);
+                        words.push(format!("\"${name}\""));
+                        names.push(name);
+                    } else {
+                        words.push(sh_quote(a));
+                    }
                 }
-                let names: Vec<&String> = c.env.iter().map(|(k, _)| k).collect();
+                sets.push(("command", json!("/bin/sh")));
+                sets.push(("args", json!(["-c", format!("exec {}", words.join(" "))])));
+            }
+            if !names.is_empty() {
                 sets.push(("env_vars", json!(names)));
             }
         } else {
@@ -1438,6 +1579,11 @@ pub fn for_codex(links: &[Connection], write: bool) -> (Vec<String>, Vec<(String
         }
     }
     (args, env)
+}
+
+/// 셸 한 낱말로 감싼다(작은따옴표 안은 아무것도 펼쳐지지 않는다).
+fn sh_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
 }
 
 /// 켜진 내 컴퓨터 연결이 쓰는 실행 파일 이름(PATH 보강용).
@@ -1514,6 +1660,102 @@ mod tests {
         );
         let back = parse(&text, &none()).unwrap();
         assert_eq!(back.len(), 2, "받는 쪽 '연결 추가'가 그대로 읽는다");
+    }
+
+    /// 이슈 424: 주소 쿼리·인자에 처음부터 든 열쇠도 비밀로 표시하고, 자리 표시·패키지 이름은 그대로 둔다
+    #[test]
+    fn pasted_keys_in_url_and_args_are_secret() {
+        let key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789";
+        let c = one(&format!(
+            "npx -y @acme/mcp-server --port 3000 --api-key {key}"
+        ));
+        assert!(c.has_secret("arg:5"), "{:?} {:?}", c.args, c.secret);
+        assert!(
+            !c.has_secret("arg:1") && !c.has_secret("arg:3"),
+            "패키지·포트는 비밀이 아니에요"
+        );
+        let c = one("npx -y acme-mcp --token=a1b2c3d4e5");
+        assert!(c.has_secret("arg:2"), "열쇠 이름 옵션의 값");
+        let c = one("npx -y acme-mcp --token=<YOUR_TOKEN>");
+        assert!(c.secret.is_empty(), "자리 표시는 아직 열쇠가 아니에요");
+        let c = one("https://mcp.acme.com/sse?token=abc123&team=x");
+        assert!(c.has_secret("url"));
+        let c = one("https://mcp.acme.com/s/a8F3kQ9zL2mN7pR4tV6wX1yB/sse");
+        assert!(c.has_secret("url"), "경로 속 무작위 조각");
+        let c = one("https://mcp.acme.com/mcp");
+        assert!(c.secret.is_empty());
+        let c = one("npx -y mcp-remote https://mcp.acme.com/sse?api_key=q1w2e3r4");
+        assert!(
+            c.has_secret("arg:2"),
+            "인자로 넘기는 주소 속 열쇠 {:?}",
+            c.args
+        );
+        assert!(c.secret_values().contains(&"q1w2e3r4".to_string()));
+        let c = one(
+            r#"npx -y mcp-remote https://mcp.acme.com/sse --header "Authorization: Bearer zz11yy22""#,
+        );
+        assert!(c.has_secret("arg:4"), "머리 인자 {:?}", c.args);
+        let c =
+            one(r#"npx -y mcp-remote https://mcp.acme.com/sse --header "Authorization:${AUTH}""#);
+        assert!(!c.has_secret("arg:4"), "환경 변수 자리는 열쇠가 아니에요");
+        let c = one("docker run -i --rm -e GITHUB_TOKEN=abc123def ghcr.io/x/server");
+        assert!(
+            c.secret.iter().any(|s| s.starts_with("arg:")),
+            "이름=값 인자 {:?}",
+            c.args
+        );
+        // 예전에 저장한 연결도 읽을 때 표시해요
+        let raw = json!({"name": "old", "url": "https://x.example.com/mcp?api_key=zz99yy88"});
+        let old = Book::read_item(&raw).unwrap();
+        assert!(old.has_secret("url"));
+        assert!(
+            old.secret_values().contains(&"zz99yy88".to_string()),
+            "오류 글의 열쇠 조각도 가려요"
+        );
+    }
+
+    /// 이슈 424: 표시된 열쇠는 꾸러미에서 빠지고, Claude·Codex 에 명령줄 인자로 넘어가지 않아요
+    #[test]
+    fn pasted_keys_never_go_on_the_command_line() {
+        let key = "a8F3kQ9zL2mN7pR4tV6wX1yBzz"; // gitleaks:allow 시험용 가짜 값
+        let mut stdio = one(&format!("npx -y acme-mcp --api-key {key}"));
+        stdio.tools = vec![Tool::new("read", "", true)];
+        let mut http = one(&format!("https://mcp.acme.com/mcp?token={key}"));
+        http.name = "web".into();
+        http.tools = vec![Tool::new("read", "", true)];
+        let text = share_config(&[&stdio, &http]).to_string();
+        assert!(!text.contains(key), "꾸러미: {text}");
+        let both = [stdio.clone(), http.clone()];
+        let (args, env) = for_claude(&both, false);
+        assert!(
+            !args.iter().any(|a| a.contains(key)),
+            "Claude 인자: {args:?}"
+        );
+        assert!(env.iter().any(|(_, v)| v == key), "값은 환경 변수로");
+        let cfg: Value = serde_json::from_str(after(&args, "--mcp-config")).unwrap();
+        assert!(
+            cfg["mcpServers"]["web"]["url"]
+                .as_str()
+                .unwrap()
+                .starts_with("${CALCIFER_KEY_")
+        );
+        let (args, env) = for_codex(&both, false);
+        assert!(
+            !args.iter().any(|a| a.contains(key)),
+            "Codex 인자: {args:?}"
+        );
+        assert!(
+            !args.iter().any(|a| a.starts_with("mcp_servers.web.")),
+            "주소에 든 열쇠는 Codex 에 넘길 길이 없어 연결을 넘기지 않아요"
+        );
+        if cfg!(unix) {
+            assert!(
+                args.iter()
+                    .any(|a| a == "mcp_servers.acme.command=\"/bin/sh\""),
+                "{args:?}"
+            );
+            assert!(env.iter().any(|(_, v)| v == key));
+        }
     }
 
     /// 도구마다 그냥 쓰기·묻기·막기(이슈 146): 질문 단계·확인한 뒤 단계에 넘기는 도구가 바뀐다.

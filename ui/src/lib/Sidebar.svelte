@@ -58,6 +58,7 @@
   }
   let folded = $state<Record<string, boolean>>({});
   let menu = $state<string | null>(null);
+  let newBtn = $state<HTMLButtonElement>();
   /** ⋯ 메뉴 안에서 지금 보는 단계(이슈 403). 메뉴를 열 때마다 맨 위로 */
   let menuView = $state<"main" | "share" | "export">("main");
   function openSub(v: "main" | "share" | "export") {
@@ -352,7 +353,9 @@
   </div>
 {:else}
   <div class="brand"><img class="logo" src={logo} alt="" />Calcifer</div>
-  <button class="btn new" type="button" onclick={() => ui.newChat()}>＋ {t("새 대화")}</button>
+  <!-- ＋ 메뉴(이슈 432): 무엇을 새로 만들지 고르는 메뉴를 연다. 메뉴는 App 의 NewMenu 하나 -->
+  <button class="btn new" type="button" data-newmenu aria-haspopup="menu" aria-expanded={!!ui.newMenu && ui.newMenu.from === newBtn}
+    bind:this={newBtn} onclick={(e) => ui.toggleNewMenu(e.currentTarget, "left")}>＋ {t("새 대화")}</button>
   <input class="search" type="search" placeholder={t("대화 검색")} bind:value={query} aria-label={t("대화 검색")} />
   <div class="section">{t("프로젝트")}</div>
   <nav class="chats" aria-label={t("대화 목록")}>

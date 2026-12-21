@@ -29,7 +29,7 @@ import MergeBox from "./lib/MergeBox.svelte";
 import SplitCard from "./lib/SplitCard.svelte";
 import LanBox from "./lib/LanBox.svelte";
 import CloudBox from "./lib/CloudBox.svelte";
-import { ui } from "./lib/store.svelte";
+import { ui, START } from "./lib/store.svelte";
 import { lang, setLang } from "./i18n/index.svelte";
 import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
@@ -41,6 +41,8 @@ afterEach(() => {
   ui.active = null;
   ui.lastChat = null;
   ui.startFolder = null;
+  ui.startSecret = false;
+  ui.newMenu = null;
   ui.settingsPage = "general";
   ui.rows = [];
   ui.setup = {};
@@ -1367,6 +1369,81 @@ test("변경 되돌리기는 엔진이 알려 준 카드 자리에만 붙는다(
   expect(screen.queryByRole("button", { name: "변경 되돌리기" })).toBeNull();
   expect(screen.queryByRole("button", { name: "바뀐 내용 보기" })).toBeNull();
   expect(screen.getByRole("button", { name: "이 변경 전으로 되돌리기" })).toBeTruthy();
+});
+
+/** ＋ 메뉴(이슈 432) 시험용: 대화 하나와 서비스 셋. 고른 설정은 calls 에 남는다 */
+function newMenuApp() {
+  const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args: (args ?? {}) as Record<string, unknown> });
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "메뉴판", status: "idle" }];
+    if (cmd === "prefs") return { service: "Claude Code", tabs: ["a"] };
+    if (cmd === "services")
+      return [
+        { id: "Claude Code", name: "Claude Code", login: "", guide: "" },
+        { id: "Codex", name: "Codex", login: "", guide: "" },
+        { id: "Gemini CLI", name: "Gemini CLI", login: "", guide: "" },
+      ];
+    if (cmd === "conversation")
+      return { id: "a", folder: "/x/카페", folder_name: "카페", folder_ok: true, title: "메뉴판", draft: "", attaching: [], messages: [], live: null, can_revert: false, marks: [[], []] };
+    return undefined;
+  });
+  render(App);
+  return calls;
+}
+
+test("＋ 를 누르면 무엇을 새로 만들지 고르는 메뉴가 열리고, 서비스를 고르면 그 서비스로 시작 화면이 열린다(이슈 432)", async () => {
+  const calls = newMenuApp();
+  await waitFor(() => expect(ui.services.length === 3 && ui.loaded && ui.active === "a").toBe(true));
+  const plus = screen.getByRole("button", { name: /^＋ 새 대화$/ });
+  expect(plus.getAttribute("aria-haspopup")).toBe("menu");
+  await fireEvent.click(plus);
+  const menu = await screen.findByRole("menu", { name: "새로 만들기" });
+  expect(plus.getAttribute("aria-expanded")).toBe("true");
+  const items = within(menu).getAllByRole("menuitem").map((b) => b.textContent?.replace(/\s+/g, ""));
+  expect(items).toEqual(["ClaudeCode⌘N", "Codex", "GeminiCLI", "기록남기지않는대화저장하지않고기억에도쓰지않아요", "AI서비스설정…"]);
+  expect(ui.active).toBe("a"); // 아직 폴더 고르기로 가지 않는다
+  await fireEvent.click(within(menu).getByRole("menuitem", { name: "Codex" }));
+  await waitFor(() => expect(ui.active).toBe(START));
+  expect(screen.queryByRole("menu", { name: "새로 만들기" })).toBeNull();
+  expect(ui.prefs.service).toBe("Codex");
+  expect(calls.some((c) => c.cmd === "set_pref" && c.args.key === "service" && c.args.value === "Codex")).toBe(true);
+  expect(screen.getByRole("switch", { name: "기록 남기지 않기" }).getAttribute("aria-checked")).toBe("false");
+});
+
+test("＋ 메뉴는 키보드로 고르고 Esc 로 닫으면 단추로 포커스가 돌아간다(이슈 432)", async () => {
+  newMenuApp();
+  await waitFor(() => expect(ui.services.length === 3 && ui.loaded && ui.active === "a").toBe(true));
+  const plus = screen.getByRole("button", { name: /^＋ 새 대화$/ });
+  await fireEvent.click(plus);
+  const menu = await screen.findByRole("menu", { name: "새로 만들기" });
+  const items = within(menu).getAllByRole("menuitem");
+  await waitFor(() => expect(document.activeElement).toBe(items[0]));
+  await fireEvent.keyDown(menu, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(items[1]);
+  await fireEvent.keyDown(menu, { key: "ArrowUp" });
+  await fireEvent.keyDown(menu, { key: "ArrowUp" });
+  expect(document.activeElement).toBe(items[items.length - 1]);
+  await fireEvent.keyDown(menu, { key: "Escape" });
+  expect(screen.queryByRole("menu", { name: "새로 만들기" })).toBeNull();
+  expect(document.activeElement).toBe(plus);
+  expect(ui.active).toBe("a");
+  // 같은 단추를 다시 누르면 닫힌다
+  await fireEvent.click(plus);
+  await screen.findByRole("menu", { name: "새로 만들기" });
+  await fireEvent.click(plus);
+  expect(screen.queryByRole("menu", { name: "새로 만들기" })).toBeNull();
+});
+
+test("＋ 메뉴의 '기록 남기지 않는 대화'는 기록 남기지 않기를 켠 채로 시작 화면을 연다(이슈 432)", async () => {
+  newMenuApp();
+  await waitFor(() => expect(ui.services.length === 3 && ui.loaded && ui.active === "a").toBe(true));
+  await fireEvent.click(screen.getByRole("button", { name: /^＋ 새 대화$/ }));
+  await fireEvent.click(await screen.findByRole("menuitem", { name: /기록 남기지 않는 대화/ }));
+  await waitFor(() => expect(ui.active).toBe(START));
+  const sw = await screen.findByRole("switch", { name: "기록 남기지 않기" });
+  expect(sw.getAttribute("aria-checked")).toBe("true");
+  expect(ui.prefs.service).toBe("Claude Code");
 });
 
 test("기록 남기지 않기를 켜고 폴더를 고르면 기록 없는 대화를 만들고, 탭을 닫으면 지운다(이슈 136)", async () => {

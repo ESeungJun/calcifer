@@ -43,7 +43,10 @@ export default {
   "열린 대화": "Open chats",
   "{name} 탭 닫기": "Close {name} tab",
   "닫기 (⌘W)": "Close (⌘W)",
-  "새 대화 (⌘N)": "New chat (⌘N)",
+  "지금 기본 서비스": "Current default service",
+  "기록 남기지 않는 대화": "Off-the-record chat",
+  "저장하지 않고 기억에도 쓰지 않아요": "Not saved and not added to memory",
+  "AI 서비스 설정…": "AI service settings…",
   "오른쪽 패널 열기": "Open right panel",
 
   // 왼쪽 목록

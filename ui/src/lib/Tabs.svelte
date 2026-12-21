@@ -9,6 +9,7 @@
   import { SETTINGS, START, ui, homeOf } from "./store.svelte";
 
   let bar = $state<HTMLDivElement>();
+  let plusBtn = $state<HTMLButtonElement>();
   let width = $state(1280);
   // 오른쪽 패널을 접어 두었을 때 다시 여는 단추(대화 탭에서만, 패널이 보이는 너비일 때)
   // 좁은 창에서도 열 수 있다(대화 위에 덮어서, 2회차 리뷰)
@@ -82,7 +83,8 @@
       </button>
     </div>
   {/each}
-  <button class="plus" type="button" title={t("새 대화 (⌘N)")} aria-label={t("새 대화")} onclick={() => ui.newChat()}>
+  <button class="plus" type="button" title={t("새로 만들기")} aria-label={t("새 대화")} data-newmenu aria-haspopup="menu"
+    aria-expanded={!!ui.newMenu && ui.newMenu.from === plusBtn} bind:this={plusBtn} onclick={(e) => ui.toggleNewMenu(e.currentTarget, "right")}>
     <Icon name="plus" size={15} />
   </button>
   {#if canOpenPanel}

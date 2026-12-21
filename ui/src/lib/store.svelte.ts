@@ -6,6 +6,8 @@ import { api, errText, hasLimits, limitKey, multiAccount, setupKey, type Account
 
 export const SETTINGS = "settings";
 export const START = "start";
+/** ＋ 메뉴 폭(이슈 432). 화면 끝에서 넘치지 않게 자리를 잡을 때도 쓴다 */
+export const NEW_MENU_W = 248;
 
 /** 설정 메뉴(왼쪽 패널이 이 목록으로 바뀐다). 이름은 그릴 때 t 로 바꾼다 */
 export const SETTINGS_PAGES = [
@@ -57,6 +59,10 @@ class Ui {
   prsCache: Record<string, { at: number; prs: Prs }> = {};
   /** 시작 화면에서 고른 폴더로 대화를 만들 때 쓸 '새 대화' 탭 */
   startFolder = $state<string | null>(null);
+  /** 시작 화면의 '기록 남기지 않기'(이슈 136). ＋ 메뉴의 '기록 남기지 않는 대화'가 켠 채로 연다(이슈 432) */
+  startSecret = $state(false);
+  /** 열린 ＋ 메뉴의 자리와 연 단추(이슈 432). 닫히면 null */
+  newMenu = $state<{ top: number; left: number; from: HTMLElement } | null>(null);
   /** 설정 페이지에서 고른 칸 */
   settingsPage = $state("general");
   /** 새 버전(있으면) */
@@ -415,11 +421,28 @@ class Ui {
     this.select(id);
   }
 
-  openStart(folder: string | null = null) {
+  openStart(folder: string | null = null, opts: { secret?: boolean } = {}) {
     this.startFolder = folder;
+    // 받았을 때만 바꾼다: 처음 읽기를 마치며 시작 화면을 다시 열어도 사용자가 켠 값은 그대로(이슈 136 시험)
+    if (opts.secret !== undefined) this.startSecret = opts.secret;
     if (folder) this.tabFolder = folder;
     if (!this.tabs.includes(START)) this.tabs = [...this.tabs, START];
     this.select(START);
+  }
+
+  /** ＋ 메뉴를 연 단추 아래에 연다. 같은 단추로 다시 누르면 닫는다. 탭 줄 단추는 오른쪽 끝을 맞춘다 */
+  toggleNewMenu(from: HTMLElement, align: "left" | "right" = "left") {
+    if (this.newMenu?.from === from) return this.closeNewMenu(true);
+    const r = from.getBoundingClientRect();
+    const left = align === "left" ? r.left : r.right - NEW_MENU_W;
+    this.newMenu = { top: r.bottom + 4, left: Math.max(8, Math.min(left, window.innerWidth - NEW_MENU_W - 8)), from };
+  }
+
+  /** `back` 이면 연 단추로 포커스를 돌려준다(Esc·같은 단추) */
+  closeNewMenu(back: boolean) {
+    const from = this.newMenu?.from;
+    this.newMenu = null;
+    if (back) from?.focus();
   }
 
   openSettings(page?: string) {
@@ -467,6 +490,7 @@ class Ui {
   async startIn(folder: string, secret = false) {
     try {
       const id = await api.create(folder, secret);
+      this.startSecret = false; // 다음 새 대화는 다시 꺼진 채로(예전 시작 화면이 새로 그려질 때와 같다)
       await this.refresh();
       this.open(id);
       return id;

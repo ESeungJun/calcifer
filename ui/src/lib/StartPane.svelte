@@ -9,8 +9,9 @@
   let naming = $state(false);
   let name = $state("");
   let busy = $state(false);
-  // 기록을 남기지 않는 대화(이슈 136). 누르기 전에 무엇이 달라지는지 바로 아래에 보여 준다
-  let secret = $state(false);
+  // 기록을 남기지 않는 대화(이슈 136). 누르기 전에 무엇이 달라지는지 바로 아래에 보여 준다.
+  // ＋ 메뉴의 '기록 남기지 않는 대화'로 열면 켜진 채로 시작한다(이슈 432, ui.startSecret)
+  const secret = $derived(ui.startSecret);
 
   const trust = $derived(ui.prefs.confirm === "trust");
   const first = $derived(ui.loaded && !ui.rows.length);
@@ -69,7 +70,7 @@
     <button class="btn" type="button" disabled={busy} onclick={() => (naming = !naming)}>{t("새 폴더 만들기")}</button>
   </div>
   <div class="secret">
-    <Switch label={t("기록 남기지 않기")} checked={secret} onchange={(v) => (secret = v)} />
+    <Switch label={t("기록 남기지 않기")} checked={secret} onchange={(v) => (ui.startSecret = v)} />
     <div>
       <b>{t("기록 남기지 않기")}</b>
       <span>{secret ? t("이 대화는 저장하지 않고 기억에도 쓰지 않아요. 탭을 닫거나 앱을 끄면 사라져요.") : t("켜면 이 대화를 저장하지 않아요.")}</span>
@@ -109,7 +110,8 @@
   .name { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: 100%; }
   .name input { flex: 1 1 220px; font: inherit; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); }
   .hint { width: 100%; font-size: var(--fs-small); color: var(--text-3); }
-  .secret { display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; max-width: 420px; margin-top: 4px; word-break: keep-all; }
+  /* 이슈 432: 아래 '최근 폴더' 줄(.row 안쪽 10px)과 같은 왼쪽 줄에 놓는다 */
+  .secret { display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; padding: 0 10px; margin-top: 8px; word-break: keep-all; }
   .secret div { display: flex; flex-direction: column; gap: 2px; }
   .secret b { font-weight: 500; font-size: var(--fs-body); }
   .secret span { font-size: var(--fs-small); color: var(--text-2); text-wrap: pretty; }

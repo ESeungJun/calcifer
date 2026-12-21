@@ -699,8 +699,8 @@ pub struct Lock {
     _guard: fs::File,
 }
 
-/// 2.x 가 `.lock` 의 앱 이름 칸에 쓰는 표시
-const MARK: &str = "Calcifer-2";
+/// 2.x 가 `.lock` 의 앱 이름 칸에 쓰는 표시(잠금 시험 `tests/lock.rs` 도 쓴다)
+pub const MARK: &str = "Calcifer-2";
 
 #[derive(Debug)]
 pub enum LockError {
@@ -814,7 +814,8 @@ impl Drop for Lock {
     }
 }
 
-fn hostname() -> String {
+/// 이 기기 이름(`.lock` 의 세 번째 칸). 잠금 시험 `tests/lock.rs` 도 쓴다
+pub fn hostname() -> String {
     #[cfg(unix)]
     {
         let mut buf = [0u8; 256];
@@ -999,31 +1000,6 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
-    #[test]
-    fn lock_blocks_second_and_releases() {
-        let dir = temp("lock");
-        let db = dir.join("sessions.json");
-        // 살아 있는 다른 프로세스(부모 셸 같은 pid 1)가 잡은 잠금
-        fs::write(
-            format!("{}.lock", db.display()),
-            format!("1\nCalcifer\n{}\n", hostname()),
-        )
-        .unwrap();
-        assert!(matches!(Lock::acquire(&db), Err(LockError::Held(1))));
-        // 죽은 프로세스의 잠금은 오래된 것으로 보고 가져온다. 리눅스는 pid 가 400만까지 올라가
-        // 999999 가 살아 있을 수 있어(CI 에서 실패), 어느 OS 에서도 쓰이지 않는 최대값을 쓴다
-        fs::write(
-            format!("{}.lock", db.display()),
-            format!("{}\nCalcifer\n{}\n", i32::MAX, hostname()),
-        )
-        .unwrap();
-        let lock = Lock::acquire(&db).unwrap();
-        assert!(Path::new(&format!("{}.lock", db.display())).exists());
-        drop(lock);
-        assert!(!Path::new(&format!("{}.lock", db.display())).exists());
-        fs::remove_dir_all(dir).unwrap();
-    }
-
     /// 잠금을 못 쓰는 디스크의 오류만 예전 방식으로 넘긴다(다른 오류는 그대로 실패)
     #[test]
     fn lock_unsupported_errors() {
@@ -1037,32 +1013,6 @@ mod tests {
         assert!(!unsupported(&std::io::Error::from(
             std::io::ErrorKind::PermissionDenied
         )));
-    }
-
-    /// 이슈 277: 살아 있는 2.x 가 잡고 있으면 Held, 끝난 2.x 가 남긴 잠금은 다시 잡힌다
-    #[test]
-    fn live_owner_holds_and_dead_owner_is_taken() {
-        let dir = temp("oslock");
-        let db = dir.join("sessions.json");
-        let first = Lock::acquire(&db).unwrap();
-        // 같은 기기의 다른 2.x(여기서는 같은 프로세스의 다른 파일 열기)는 OS 잠금에 막힌다
-        assert!(matches!(
-            Lock::acquire(&db),
-            Err(LockError::Held(p)) if p == std::process::id()
-        ));
-        drop(first);
-        // 강제 종료처럼 .lock 만 남은 경우: 주인 번호가 살아 있어도(pid 1) 2.x 표시면 OS 잠금이 기준이다.
-        // Windows 에서 alive() 가 늘 true 라 영영 안 켜지던 길(코드 리뷰, 이슈 251)
-        fs::write(
-            format!("{}.lock", db.display()),
-            format!("1\n{MARK}\n{}\n", hostname()),
-        )
-        .unwrap();
-        let again = Lock::acquire(&db).unwrap();
-        let text = fs::read_to_string(format!("{}.lock", db.display())).unwrap();
-        assert!(text.starts_with(&format!("{}\n{MARK}\n", std::process::id())));
-        drop(again);
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

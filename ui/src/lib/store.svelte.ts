@@ -515,7 +515,12 @@ class Ui {
   async prepareUpdate() {
     if (!this.update || !this.canInstall || !this.prefsOk || this.prefs.auto_update === false || this.installing !== null) return;
     const v = await api.updatePrepare().catch(() => null);
-    if (!v) return;
+    if (!v || !this.update) return;
+    // 받는 동안 스위치를 껐으면 받은 것을 버린다(2회차 리뷰). 앞 검사로 좁혀진 타입을 기다린 뒤 다시 넓혀 읽는다
+    if ((this.prefs.auto_update as boolean | undefined) === false) {
+      void api.updateDiscard().catch(() => {});
+      return;
+    }
     // 엔진 확인(하루 한 번 저장)보다 받아 둔 것이 새것이면 그 버전을 보여 준다: 창·단추의 번호가 둘로 갈리지 않게(코드 리뷰)
     if (this.update.version !== v) this.update = { version: v, url: `${REPO_PAGE}/releases/latest` };
     this.updateReady = v;

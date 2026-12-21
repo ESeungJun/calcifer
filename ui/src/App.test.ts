@@ -2473,6 +2473,32 @@ test("새 버전 미리 받아 두기(이슈 390 리뷰): '다시 켜기'는 보
   ui.installing = null;
 });
 
+test("새 버전 미리 받아 두기(2회차 리뷰): 받는 동안 스위치를 끄면 받은 것을 버리고 묻지 않아요", async () => {
+  const calls: string[] = [];
+  let done: (v: string) => void = () => {};
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "update_prepare") return new Promise<string>((r) => (done = r));
+    return null;
+  });
+  ui.update = { version: "2.4.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v2.4.0" };
+  ui.canInstall = true;
+  ui.prefsOk = true;
+  ui.prefs = {};
+  const p = ui.prepareUpdate();
+  await waitFor(() => expect(calls).toContain("update_prepare"));
+  ui.prefs = { auto_update: false };
+  done("2.4.0");
+  await p;
+  expect(calls).toContain("update_discard");
+  expect(ui.updateReady).toBeNull();
+  expect(ui.asking).toBeNull();
+  ui.update = null;
+  ui.canInstall = false;
+  ui.prefsOk = false;
+  ui.prefs = {};
+});
+
 test("묻는 창을 다른 창이 덮으면 앞 창은 '아니오'로 끝나요(코드 리뷰)", async () => {
   const first = ui.ask("앞 물음");
   const second = ui.ask("뒤 물음");

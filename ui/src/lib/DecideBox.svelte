@@ -170,8 +170,7 @@
 
 <style>
   .decide { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--surface); word-break: keep-all; }
-  /* 답을 기다리는 표시는 머리 줄의 옅은 주황 띠로(주황 외곽선 대신, 이슈 431) */
-  .head { display: flex; align-items: flex-start; gap: 8px; margin: -12px -12px 0; padding: 9px 12px; background: var(--accent-soft); border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0; }
+  .head { display: flex; align-items: flex-start; gap: 8px; }
   .q { flex: 1; min-width: 0; font-weight: 600; color: var(--text-1); text-wrap: pretty; }
   .close { flex: none; width: 24px; height: 24px; margin: -2px -4px 0 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); font-size: 16px; line-height: 1; cursor: pointer; }
   .close:hover { background: var(--surface-hover); color: var(--text-1); }
@@ -195,7 +194,6 @@
   .opt.on:focus-visible { outline: none; }
   .opt:not(.on):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .opt:disabled { opacity: .5; cursor: default; }
-  .opt.primary .l { color: var(--accent-text); }
   .n { grid-row: span 2; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-sm); background: var(--surface-selected); color: var(--text-2); font-size: var(--fs-small); }
   .l { font-weight: 500; }
   .d { grid-column: 2; color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }

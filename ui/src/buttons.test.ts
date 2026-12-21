@@ -1,8 +1,8 @@
 // 단추 모양은 base.css 의 공용 .btn 한 곳에서만 정한다(이슈 431, RULES 19).
 // 화면 코드의 .btn 규칙에 색·테두리·그림자·글자·투명도를 다시 적으면 화면마다 모양이 갈라진다. 자리 값(padding·gap 등)만 덮어쓴다.
-import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { rules, short, styleOf, svelteFiles } from "./cssrules";
 
 // 모양 속성: 접두어로 본다(border-top·background-image·font-weight 도 포함). border-radius·font-size 는 자리 값으로 둔다
 const LOOK = /^(background|border(?!-radius)|box-shadow|color|opacity|outline|font(?!-size))/;
@@ -10,21 +10,6 @@ const LOOK = /^(background|border(?!-radius)|box-shadow|color|opacity|outline|fo
 const ALLOW = new Set([".btn.danger|color"]);
 // 공용 단추가 아닌데 주 행동 색을 일부러 쓰는 곳: 입력창·묻는 상자의 둥근 보내기 단추
 const ACTION_ALLOW = new Set(["lib/Composer.svelte:.send", "lib/DecideBox.svelte:.send"]);
-
-function svelteFiles(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
-    e.isDirectory() ? svelteFiles(join(dir, e.name)) : e.name.endsWith(".svelte") ? [join(dir, e.name)] : [],
-  );
-}
-
-/** CSS 규칙을 [선택자 하나, 선언 본문] 으로 푼다(@media 안 규칙 포함, 주석 제외) */
-function rules(css: string): [string, string][] {
-  const out: [string, string][] = [];
-  const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  for (const m of clean.matchAll(/([^{}]+)\{([^{}]*)\}/g))
-    for (const sel of m[1].split(",")) out.push([sel.trim().replace(/\s+/g, " "), m[2]]);
-  return out;
-}
 
 /** 선택자가 마지막으로 가리키는 요소(결합자 뒤 조각)에 .btn 클래스가 붙어 있으면 그 조각을 돌려준다 */
 function btnTarget(sel: string): string | null {
@@ -78,8 +63,6 @@ test("검사기가 화면 코드의 단추 모양 덮어쓰기를 찾는다", ()
 });
 
 const files = svelteFiles(join(__dirname));
-const styleOf = (f: string) => /<style[^>]*>([\s\S]*?)<\/style>/.exec(readFileSync(f, "utf8"))?.[1] ?? "";
-const short = (f: string) => f.split("/src/").pop() ?? f;
 
 test("화면 코드는 단추 색·테두리·그림자·글자를 다시 정하지 않는다", () => {
   expect(files.length).toBeGreaterThan(30); // 화면 파일을 실제로 읽었는지

@@ -509,17 +509,12 @@
   .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; font-size: var(--fs-small); }
   /* 카드(이슈 431): 테두리 대신 고리 그림자로 면에서 띄운다 */
   .card { border: 1px solid transparent; border-radius: var(--r-lg); padding: 12px 16px 14px; background: var(--surface); box-shadow: var(--shadow-card); }
-  /* 확인을 기다리는 계획: 본문은 보통 카드 바탕 그대로(표·코드 칸이 옅은 강조색 위에서 흐려졌다, 이슈 377).
-     기다린다는 표시는 머리 줄 띠에만 둔다. 주황 외곽선은 두지 않는다(이슈 431 사용자) */
-  .card.plan:not(.done) > .role {
-    margin: -12px -16px 10px; padding: 9px 16px; background: var(--accent-soft);
-    border-radius: var(--r-lg) var(--r-lg) 0 0;
-  }
-  .card.plan .role { color: var(--accent-text); }
+  /* 확인을 기다리는 계획도 보통 카드와 같은 무채색. 기다림은 제목 앞 상태 아이콘이 알린다.
+     색 띠·주황 외곽선·주황 제목은 두지 않는다(이슈 377 본문 흐려짐, 이슈 431 사용자: 억지로 색을 쓰지 말 것) */
+  .card.plan:not(.done) .role { color: var(--text-1); font-weight: 600; }
   .card.plan.done .role { color: var(--text-2); }
   .card.error { border-color: var(--danger); }
   .card.error .role { color: var(--danger); }
-  .card.limit .role { color: var(--accent-text); }
   .raw { margin-top: 10px; font-size: var(--fs-small); color: var(--text-3); }
   .raw summary { cursor: pointer; }
   .when { margin: 0; font-weight: 500; word-break: keep-all; }
@@ -535,9 +530,9 @@
   .dels ul { margin: 4px 0 0; padding-left: 18px; }
   .dels li { overflow-wrap: anywhere; min-width: 5em; font-size: var(--fs-small); }
   .dels summary { cursor: pointer; font-size: var(--fs-small); color: var(--text-2); margin-top: 4px; }
-  .runs { margin-top: 10px; border-left: 3px solid var(--accent); border-radius: var(--r-xs); padding: 6px 10px; background: var(--accent-soft); }
-  .runs.done { border-left-color: var(--border); background: var(--surface); }
-  .runs .rh { font-weight: 600; color: var(--accent-text); }
+  .runs { margin-top: 10px; border-radius: var(--r-sm); padding: 6px 10px; background: var(--surface-hover); }
+  .runs.done { background: var(--surface); }
+  .runs .rh { font-weight: 600; color: var(--text-1); }
   .runs.done .rh { color: var(--text-2); }
   .runs ul { margin: 4px 0 0; padding-left: 18px; }
   .runs li { margin: 4px 0; font-size: var(--fs-small); word-break: keep-all; }

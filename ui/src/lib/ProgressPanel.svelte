@@ -209,14 +209,13 @@
   .items { gap: 6px; }
   .items li { display: block; padding: 10px 12px 8px; background: var(--surface); border-radius: var(--r-lg); }
   .items li:hover { border-color: var(--border-strong); }
-  .items li.doing { border-color: transparent; background: var(--accent-soft); }
   .items .x { float: right; display: grid; place-items: center; margin: -5px -7px 0 4px; }
   .items .t { display: block; margin: 0; min-width: 0; line-height: 1.5; text-wrap: pretty; }
   .items li.done .t { color: var(--text-3); text-decoration: line-through; }
   .items .acts { clear: both; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
   /* 글이 두 줄로 꺾여도 도는 아이콘은 첫 줄 가운데에 둔다 */
   .items .note :global(.ico) { height: 18px; height: 1lh; }
-  .items .note { flex: 1 1 12em; display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--accent-text); font-size: var(--fs-small); text-wrap: pretty; }
+  .items .note { flex: 1 1 12em; display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
   .items .fin { margin-right: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--success-text); font-size: var(--fs-small); font-weight: 600; }
   .items .btn { display: inline-flex; align-items: center; gap: 5px; }
   .btn.only { padding: 5px 9px; }

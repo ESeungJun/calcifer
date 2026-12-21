@@ -40,6 +40,7 @@ pub mod routes;
 pub mod run;
 pub mod runbox;
 pub mod schedule;
+pub mod scope;
 pub mod search;
 pub mod share;
 pub mod skillshop;

@@ -82,15 +82,15 @@ impl Lan {
             .map_err(|_| crate::tr!("폴더를 찾지 못했어요.").to_string())?;
         // 홈·디스크 맨 위·그 위쪽이나 비밀 폴더(앱 데이터 포함)는 보여 주지 않는다(이슈 418 보안 리뷰).
         // 홈을 열면 앱 데이터의 연결 열쇠 파일까지 링크로 열렸다. 홈도 정규화해야 윈도(\\?\C:\…)에서 비교가 맞다
-        let home = std::env::home_dir().map(|h| h.canonicalize().unwrap_or(h));
+        let home = crate::scope::home();
         let secrets = crate::engine::secret_paths();
-        if inside_secret(&root, &secrets) {
+        if crate::scope::inside_secret(&root, &secrets) {
             return Err(crate::tr!(
                 "비밀값이 들어 있을 수 있는 폴더라 보여 줄 수 없어요. 보여 줄 파일을 다른 폴더에 넣어 그 폴더로 대화를 열어 주세요."
             )
             .into());
         }
-        if too_wide(&root, home.as_deref(), &secrets) {
+        if crate::scope::too_wide(&root, home.as_deref(), &secrets) {
             return Err(crate::tr!(
                 "홈 폴더나 디스크 맨 위는 보여 줄 수 없어요. 보여 줄 파일을 폴더 하나에 넣어 그 폴더로 대화를 열어 주세요."
             )
@@ -363,7 +363,7 @@ fn hidden(root: &Path, real: &Path, secrets: &[PathBuf]) -> bool {
     let Ok(rel) = real.strip_prefix(root) else {
         return true;
     };
-    if inside_secret(real, secrets) {
+    if crate::scope::inside_secret(real, secrets) {
         return true;
     }
     let parts: Vec<String> = rel
@@ -371,32 +371,6 @@ fn hidden(root: &Path, real: &Path, secrets: &[PathBuf]) -> bool {
         .map(|c| c.to_string_lossy().into_owned())
         .collect();
     parts.iter().any(|c| share::skipped(c)) || (!real.is_dir() && share::secret(&parts.join("/")))
-}
-
-/// 링크로 내주면 안 되는 넓은 폴더: 맨 위·홈·홈의 상위 폴더, 비밀 폴더를 안에 품은 폴더(`~/Library`·윈도 `AppData`,
-/// 목록에 없는 다른 앱 설정·쿠키가 함께 있다). 경로는 정규화한 값으로 준다
-fn too_wide(root: &Path, home: Option<&Path>, secrets: &[PathBuf]) -> bool {
-    let root = unaliased(root);
-    root.parent().is_none()
-        || home.is_some_and(|h| h.starts_with(&root))
-        || secrets.iter().any(|s| s.starts_with(&root))
-}
-
-/// 비밀 폴더(앱 데이터 포함) 안인지
-fn inside_secret(p: &Path, secrets: &[PathBuf]) -> bool {
-    let p = unaliased(p);
-    secrets.iter().any(|s| p.starts_with(s))
-}
-
-/// 맥의 데이터 볼륨 별칭(`/System/Volumes/Data/Users/…`)은 정규화해도 `/Users/…` 로 바뀌지 않는다.
-/// 별칭으로 연 폴더가 홈·비밀 폴더 검사를 비켜 가지 않게 떼어 내고 비교한다(이슈 418 보안 2회차)
-fn unaliased(p: &Path) -> PathBuf {
-    if cfg!(target_os = "macos")
-        && let Ok(rest) = p.strip_prefix("/System/Volumes/Data")
-    {
-        return Path::new("/").join(rest);
-    }
-    p.to_path_buf()
 }
 
 fn file(real: &Path, rel: &str) -> Reply {
@@ -507,6 +481,7 @@ pub fn addr(lan: &Lan) -> Option<SocketAddr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scope::{inside_secret, too_wide};
 
     fn tmp() -> PathBuf {
         let d =

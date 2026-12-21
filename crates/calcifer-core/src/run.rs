@@ -1002,6 +1002,8 @@ impl Calcifer {
                 )
                 .into());
             }
+            // 예전에 홈 폴더 같은 넓은 폴더로 만든 대화도 보내기 전에 막는다(이슈 423). 메신저·예약도 이 길을 지난다
+            crate::scope::check_send(&folder)?;
             let fstr = s.folder.clone();
             let number = 1 + st
                 .sessions
@@ -2190,6 +2192,8 @@ impl Calcifer {
         if !folder.is_dir() {
             return Err(tr!("폴더를 찾지 못했어요. 옮겼거나 이름을 바꿨다면 '새 대화'에서 폴더를 다시 골라 주세요.").into());
         }
+        // 홈·맨 위·비밀 폴더를 품은 폴더와 비밀 폴더 안은 대화 폴더로 쓰지 않는다(이슈 423)
+        crate::scope::check_new(folder)?;
         let mut s = Session::new(folder.display().to_string());
         s.set_secret(secret);
         let id = s.id.clone();
@@ -3113,6 +3117,25 @@ mod tests {
         // 없는 대화는 자리를 잡았다가 풀어 준다
         assert!(calcifer.submit(ask("없음"), None, None).is_err());
         assert!(!calcifer.is_running("없음"));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 이슈 423: 홈 폴더(와 그 위)·디스크 맨 위는 대화 폴더로 만들 수 없다. AI 읽기 도구가 비밀 폴더·앱 데이터까지 읽게 된다
+    #[test]
+    fn home_or_root_cannot_be_a_chat_folder() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        if let Some(home) = std::env::home_dir() {
+            assert!(calcifer.create(&home).is_err(), "홈");
+        }
+        assert!(calcifer.create(Path::new("/")).is_err(), "맨 위");
+        std::fs::create_dir_all(base.join("가게")).unwrap();
+        assert!(calcifer.create(&base.join("가게")).is_ok());
         std::fs::remove_dir_all(&base).ok();
     }
 

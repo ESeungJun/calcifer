@@ -142,6 +142,18 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("읽기만 할 수 있어요.", "This is read-only."),
     ("없는 링크예요.", "This link does not exist."),
     (
+        "홈 폴더나 디스크 맨 위는 보여 줄 수 없어요. 보여 줄 파일을 폴더 하나에 넣어 그 폴더로 대화를 열어 주세요.",
+        "You can't share your home folder or the top of a disk. Put the files in one folder and open a chat in that folder.",
+    ),
+    (
+        "비밀값이 들어 있을 수 있는 폴더라 보여 줄 수 없어요. 보여 줄 파일을 다른 폴더에 넣어 그 폴더로 대화를 열어 주세요.",
+        "This folder may hold secrets, so it can't be shared. Put the files in another folder and open a chat in that folder.",
+    ),
+    (
+        "SKILL.md 에 비밀값처럼 보이는 글이 있어서 꾸러미에 넣지 않았어요. 그 글을 지운 뒤 다시 만들어 주세요.",
+        "SKILL.md has text that looks like a secret, so it wasn't added to the pack. Remove that text and make the pack again.",
+    ),
+    (
         "꺼졌거나 없는 링크예요.",
         "This link is turned off or does not exist.",
     ),

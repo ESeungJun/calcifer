@@ -218,7 +218,9 @@ pub fn skipped(name: &str) -> bool {
 
 /// 비밀값이 들었을 법한 파일인지(이름으로만 본다).
 pub fn secret(rel: &str) -> bool {
-    let name = base_name(rel).to_lowercase();
+    // 맥은 한글 이름을 풀어 쓴 꼴(NFD)로 줄 수 있다. 모아 쓴 꼴(NFC)로 맞춰야 '비밀·비번·암호'가 걸린다(이슈 418)
+    use unicode_normalization::UnicodeNormalization;
+    let name = base_name(rel).nfc().collect::<String>().to_lowercase();
     if SECRET_NAMES.contains(&name.as_str()) || name.starts_with(".env") {
         return true;
     }
@@ -510,6 +512,15 @@ mod tests {
             .collect();
         out.sort();
         out
+    }
+
+    /// 풀어 쓴 한글 이름(NFD, 맥 파일 이름)도 비밀값 이름으로 본다(이슈 418)
+    #[test]
+    fn decomposed_korean_secret_name_is_caught() {
+        use unicode_normalization::UnicodeNormalization;
+        let nfd: String = "메모/비밀.txt".nfd().collect();
+        assert_ne!(nfd, "메모/비밀.txt");
+        assert!(secret(&nfd));
     }
 
     #[test]

@@ -68,7 +68,11 @@ impl Previews {
         // 빌드 결과 안 파일이면 빌드 폴더를 맨 위로 둔다: `/assets/…` 같은 절대 경로가 그 폴더에서 찾아진다(#180).
         // 빌드 폴더 위쪽에 숨김 이름(.private 등)이 있으면 원래 규칙대로 막는다(보안 리뷰)
         let build = build_root(&folder, &real)
-            .filter(|b| !too_wide(b, std::env::home_dir().as_deref()))
+            // 홈도 정규화해서 비교한다(윈도는 정규화하면 \\?\C:\… 꼴이라 그대로는 맞지 않는다, 이슈 418)
+            .filter(|b| {
+                let home = std::env::home_dir().map(|h| h.canonicalize().unwrap_or(h));
+                !too_wide(b, home.as_deref())
+            })
             .filter(|b| visible_rel(&folder, b).is_some());
         let spa = build.is_some();
         let root = build

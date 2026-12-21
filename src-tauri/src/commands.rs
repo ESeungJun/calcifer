@@ -1040,9 +1040,22 @@ pub fn set_pref(
     let lang = (key == "lang").then(|| value.as_str().unwrap_or("ko").to_string());
     let mut p = core.prefs.lock().unwrap();
     let awake = key == "keep_awake";
-    p.data.insert(key, value);
+    let quick = key == "quick_key";
+    let before = p.data.insert(key.clone(), value);
     let saved = p.save();
+    if !saved {
+        // 저장에 실패하면 엔진 메모리도 이전 값으로 돌린다(이슈 418). 화면은 이전 값을 보이는데
+        // 엔진만 새 값(예: 확인 방식 '믿고 맡기기')으로 움직이지 않게
+        match before {
+            Some(v) => p.data.insert(key, v),
+            None => p.data.remove(&key),
+        };
+    }
+    let was_quick = p.data.get("quick_key").and_then(|v| v.as_bool()) == Some(true);
     drop(p);
+    if quick && !saved {
+        let _ = crate::hotkey::apply(&app, was_quick);
+    }
     if awake {
         crate::keep::refresh(&app);
     }
@@ -1072,10 +1085,13 @@ fn roots(core: &Core, id: &str) -> Vec<PathBuf> {
     r
 }
 
+/// 파일 칸 목록. 큰 폴더(최대 2000개)를 훑으니 화면 스레드 밖에서 돈다(이슈 418)
 #[tauri::command]
-pub fn tree(core: State<Core>, id: String) -> Result<Vec<files::Node>, String> {
+pub async fn tree(core: State<'_, Core>, id: String) -> Result<Vec<files::Node>, String> {
     let f = folder_of(&core, &id)?;
-    Ok(files::tree(&f))
+    tauri::async_runtime::spawn_blocking(move || files::tree(&f))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// 저장 기록(git) 요약: 갈래·올림 상태·저장 안 한 변경·최근 기록(이슈 111). 읽기만 한다.

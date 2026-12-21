@@ -63,6 +63,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     // run.rs: 사본·확인·차례
     ("사본 보관 중", "Saving a backup"),
     ("확인 기다림", "Waiting for your OK"),
+    ("시작 중", "Starting"),
     ("폴더 차례 기다림", "Waiting for the folder"),
     (
         "변경 전 사본을 만들지 못해 이번 변경은 되돌릴 수 없어요. ({e})",

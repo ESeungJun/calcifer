@@ -16,10 +16,11 @@ impl Approver for Fake {
             plan: "index.html 을 새로 만들고, 메뉴.md 의 가격을 표로 바꿀게요.\n<b>굵게</b> 같은 태그는 글자로 보여야 해요.".into(),
             deletes: 1,
             runs: 2,
+            seq: 1,
         }]
     }
-    fn answer(&self, id: &str, yes: bool) -> bool {
-        println!("answer {id} {yes}");
+    fn answer(&self, id: &str, seq: u64, yes: bool) -> bool {
+        println!("answer {id} {seq} {yes}");
         true
     }
 }

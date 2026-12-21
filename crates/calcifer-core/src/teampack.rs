@@ -150,7 +150,8 @@ pub fn make(
     }
 }
 
-/// 스킬 폴더 안 파일(링크·숨김·큰 파일 제외, 상대 경로 '/' 로)
+/// 스킬 폴더 안 파일(링크·숨김·큰 파일·비밀값으로 보이는 파일 제외, 상대 경로 '/' 로).
+/// 비밀 파일(credentials.json·*.pem·열쇠가 적힌 글)은 꾸러미에 싣지 않는다(이슈 418 보안 리뷰)
 fn skill_files(dir: &Path) -> Result<Vec<String>, String> {
     let mut out = vec![];
     let mut stack = vec![PathBuf::new()];
@@ -169,12 +170,23 @@ fn skill_files(dir: &Path) -> Result<Vec<String>, String> {
             if meta.is_dir() {
                 stack.push(r);
             } else if meta.is_file() && meta.len() <= MAX_FILE {
-                out.push(
-                    r.components()
-                        .map(|c| c.as_os_str().to_string_lossy())
-                        .collect::<Vec<_>>()
-                        .join("/"),
-                );
+                let shown = r
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                if crate::share::secret(&shown) || crate::share::secret_text(&e.path(), meta.len())
+                {
+                    // 설명서(SKILL.md)를 빼면 받는 쪽이 꾸러미 전체를 읽지 못한다. 빼지 않고 멈춰 알린다(이슈 418 2회차)
+                    if shown == "SKILL.md" {
+                        return Err(crate::tr!(
+                            "SKILL.md 에 비밀값처럼 보이는 글이 있어서 꾸러미에 넣지 않았어요. 그 글을 지운 뒤 다시 만들어 주세요."
+                        )
+                        .to_string());
+                    }
+                    continue;
+                }
+                out.push(shown);
             }
         }
         if out.len() > MAX_SKILL_FILES {
@@ -320,6 +332,15 @@ pub fn add_skill(root: &Path, skill: &PackSkill) -> Result<bool, String> {
         return Ok(false);
     }
     fs::create_dir_all(root).map_err(|e| crate::tr!("스킬 폴더를 만들지 못했어요: {e}", e = e))?;
+    let written = write_skill(root, skill);
+    if written.is_err() {
+        // 반쯤 쓴 폴더를 남기지 않는다(이슈 418): 남으면 다시 받아도 '이미 있음'으로 건너뛴다
+        let _ = fs::remove_dir_all(root.join(&skill.name));
+    }
+    written.map(|()| true)
+}
+
+fn write_skill(root: &Path, skill: &PackSkill) -> Result<(), String> {
     for (rel, bytes) in &skill.data {
         let mut dirs: Vec<std::ffi::OsString> = vec![skill.name.clone().into()];
         let parts: Vec<&str> = rel.split('/').collect();
@@ -333,7 +354,7 @@ pub fn add_skill(root: &Path, skill: &PackSkill) -> Result<bool, String> {
             )
         })?;
     }
-    Ok(true)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -345,6 +366,35 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// 스킬 폴더 안 비밀 파일은 꾸러미에 싣지 않고, 쓰다 실패하면 반쯤 쓴 폴더를 남기지 않는다(이슈 418)
+    #[test]
+    fn skill_files_skip_secrets_and_failed_add_leaves_nothing() {
+        let d = dir("secret-skill");
+        let skill = d.join("메모");
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(skill.join("SKILL.md"), "본문").unwrap();
+        fs::write(skill.join("credentials.json"), "{}").unwrap();
+        fs::write(skill.join("server.pem"), "x").unwrap();
+        assert_eq!(skill_files(&skill).unwrap(), vec!["SKILL.md".to_string()]);
+        // 설명서 자체가 걸리면 조용히 빼지 않고 멈춘다(받는 쪽이 SKILL.md 없는 꾸러미를 읽지 못함)
+        fs::write(skill.join("SKILL.md"), "api_key = \"sk-abcdefghijklmnop\"").unwrap();
+        assert!(skill_files(&skill).unwrap_err().contains("SKILL.md"));
+        let root = d.join("skills");
+        let bad = PackSkill {
+            name: "깨짐".into(),
+            description: String::new(),
+            body: String::new(),
+            files: vec![],
+            data: vec![
+                ("SKILL.md".into(), b"ok".to_vec()),
+                ("../밖.md".into(), b"x".to_vec()),
+            ],
+        };
+        assert!(add_skill(&root, &bad).is_err());
+        assert!(!root.join("깨짐").exists(), "반쯤 쓴 폴더가 남지 않음");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

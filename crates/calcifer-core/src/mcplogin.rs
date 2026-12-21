@@ -80,7 +80,20 @@ pub fn steps(id: ServiceId, c: &Connection) -> Result<Vec<Vec<String>>, String> 
     })
 }
 
-/// 이미 등록돼 있다는 실패는 넘어간다(다시 로그인할 때)
+/// 등록 단계(`mcp add-json -s <범위> <이름> …`)를 되돌리는 명령
+fn remove_args(add: &[String]) -> Option<Vec<String>> {
+    match add {
+        [mcp, verb, s, scope, name, ..] if mcp == "mcp" && verb == "add-json" && s == "-s" => Some(
+            ["mcp", "remove", "-s", scope, name]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+/// 이미 등록돼 있다는 실패인지
 fn already(out: &str) -> bool {
     out.to_lowercase().contains("already exists")
 }
@@ -144,9 +157,18 @@ pub async fn login(id: ServiceId, c: &Connection, cwd: &Path, stop: &Notify) -> 
     let last = plan.len() - 1;
     for (i, args) in plan.iter().enumerate() {
         let limit = if i == last { LIMIT } else { ADD_LIMIT };
-        match run(&exe, args, cwd, limit, stop).await {
+        let mut ran = run(&exe, args, cwd, limit, stop).await;
+        // 같은 이름이 이미 등록돼 있으면 지우고 다시 등록한다(이슈 418). 그대로 넘어가면 주소를 바꾼 연결도
+        // 예전 주소로 로그인했다
+        if let (Ran::Failed(out), Some(remove)) = (&ran, remove_args(args))
+            && i < last
+            && already(out)
+        {
+            let _ = run(&exe, &remove, cwd, ADD_LIMIT, stop).await;
+            ran = run(&exe, args, cwd, limit, stop).await;
+        }
+        match ran {
             Ran::Ok => {}
-            Ran::Failed(out) if i < last && already(&out) => {}
             Ran::Failed(out) => {
                 let line = engine::last_line(&out);
                 return Err(if line.is_empty() || line.contains("https://") {
@@ -169,6 +191,24 @@ pub async fn login(id: ServiceId, c: &Connection, cwd: &Path, stop: &Notify) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 이미 있는 등록을 지우는 명령은 등록 단계에서만 만든다(이슈 418)
+    #[test]
+    fn remove_args_only_for_add_step() {
+        let add: Vec<String> = ["mcp", "add-json", "-s", "local", "notion", "{}"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(
+            remove_args(&add),
+            Some(
+                ["mcp", "remove", "-s", "local", "notion"]
+                    .map(String::from)
+                    .to_vec()
+            )
+        );
+        let login: Vec<String> = ["mcp", "login", "notion"].map(String::from).to_vec();
+        assert_eq!(remove_args(&login), None);
+    }
 
     fn conn(url: &str, headers: &[(&str, &str)]) -> Connection {
         Connection {

@@ -1085,17 +1085,10 @@ pub struct Book {
 }
 
 impl Book {
-    /// 기록 폴더 바탕(`paths::default_base`)에서 `connections.json` 경로.
-    pub fn path_in(base: &Path) -> PathBuf {
-        crate::paths::current(base).join("connections.json")
-    }
-
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let raw: Value = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or(Value::Null);
+        // 깨진 파일은 옆에 보관한다(이슈 418): 빈 목록으로 열린 뒤 다음 저장이 열쇠 든 연결을 덮어쓰지 않게
+        let raw: Value = crate::store::read_json_or_keep(&path).unwrap_or(Value::Null);
         let items = raw
             .as_array()
             .map(|list| list.iter().filter_map(Self::read_item).collect());

@@ -254,7 +254,7 @@ pub async fn start(
         parse_created(&text)
     };
     let got = tokio::time::timeout(START_TIMEOUT, read).await;
-    let _ = child.start_kill();
+    crate::engine::stop(&mut child).await;
     let _ = child.wait().await;
     match got {
         Ok(Some(id)) => Ok(Handoff {

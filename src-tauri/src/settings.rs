@@ -732,11 +732,14 @@ pub async fn share_zip(
 pub async fn update_check(
     app: AppHandle,
     core: State<'_, Core>,
+    force: Option<bool>,
 ) -> Result<Option<update::Update>, String> {
     let current = app.package_info().version.to_string();
     let now = chrono_now();
+    let force = force == Some(true);
     let saved = update::saved(core.prefs.lock().unwrap().data.get("update"), &current);
-    if !update::due(saved.checked, now) {
+    // '지금 확인' 단추(force)는 하루 한 번 기다리지 않고 바로 읽는다(이슈 418: 저장된 결과로 '가장 새 버전'이라 했다)
+    if !force && !update::due(saved.checked, now) {
         return Ok(saved.found);
     }
     let cur = current.clone();
@@ -744,6 +747,12 @@ pub async fn update_check(
         .await
         .map_err(|e| e.to_string())?;
     let found = match checked {
+        update::Checked::Unreached if force => {
+            return Err(calcifer_core::tr!(
+                "새 버전을 확인하지 못했어요. 인터넷 연결을 확인해 주세요."
+            )
+            .into());
+        }
         update::Checked::Unreached => return Ok(saved.found),
         update::Checked::UpToDate => None,
         update::Checked::Found(u) => Some(u),

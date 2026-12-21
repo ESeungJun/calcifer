@@ -110,14 +110,20 @@ pub struct Answer {
 struct Run {
     stop: Stop,
     confirm: Option<oneshot::Sender<Answer>>,
+    /// 지금 기다리는 확인의 번호(`TICKETS`). 휴대폰 답은 이 번호가 같을 때만 받는다(이슈 418)
+    ticket: u64,
     live: Live,
 }
+
+/// 확인 대기 번호. 앱이 켜진 동안 늘어나기만 해서, 같은 대화·같은 자리에 새 계획이 와도(고쳐 보내기) 번호가 다르다
+static TICKETS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 impl Run {
     fn new() -> Run {
         Run {
             stop: Stop::new(),
             confirm: None,
+            ticket: 0,
             live: Live::new(),
         }
     }
@@ -710,18 +716,19 @@ impl Calcifer {
 
     /// 변경 확인을 기다리는 대화들(휴대폰으로 확인하기, 이슈 156): 제목·폴더·마지막 계획 글
     pub fn asking(&self) -> Vec<crate::approve::Asking> {
-        let ids: Vec<String> = self
+        let ids: Vec<(String, u64)> = self
             .runs
             .lock()
             .unwrap()
             .iter()
             .filter(|(_, r)| r.confirm.is_some())
-            .map(|(id, _)| id.clone())
+            .map(|(id, r)| (id.clone(), r.ticket))
             .collect();
         let st = self.store.lock().unwrap();
         let mut out: Vec<crate::approve::Asking> = ids
             .iter()
-            .filter_map(|id| {
+            .filter_map(|(id, seq)| {
+                let seq = *seq;
                 let s = st.get(id)?;
                 let plan = s.messages.iter().rev().find(|m| m.title == PLAN)?;
                 let v = view::view(plan);
@@ -736,6 +743,7 @@ impl Calcifer {
                     plan: v.body.chars().take(crate::approve::PLAN_CHARS).collect(),
                     deletes: v.deletes.len(),
                     runs: v.runs.len(),
+                    seq,
                 })
             })
             .collect();
@@ -825,9 +833,16 @@ impl Calcifer {
 
     /// 중지. 확인을 기다리던 중이면 "그대로 두기".
     pub fn stop(&self, id: &str) {
-        if let Some(r) = self.runs.lock().unwrap().get_mut(id) {
-            r.stop.cancel();
-            if let Some(tx) = r.confirm.take() {
+        // 끝내기(윈도는 taskkill 을 기다림)는 잠금 밖에서 한다. 그동안 다른 대화의 진행 알림이 멈추지 않게(이슈 418)
+        let taken = self
+            .runs
+            .lock()
+            .unwrap()
+            .get_mut(id)
+            .map(|r| (r.stop.clone(), r.confirm.take()));
+        if let Some((stop, confirm)) = taken {
+            stop.cancel();
+            if let Some(tx) = confirm {
                 let _ = tx.send(Answer::default());
             }
         }
@@ -1413,6 +1428,7 @@ impl Calcifer {
             let (tx, rx) = oneshot::channel();
             if let Some(r) = self.runs.lock().unwrap().get_mut(&ask.id) {
                 r.confirm = Some(tx);
+                r.ticket = TICKETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
                 r.live.status = Status::Waiting;
                 r.live.stage = tr!("확인 기다림").into();
                 r.live.note = note;
@@ -1438,7 +1454,12 @@ impl Calcifer {
             return true;
         }
         // 진행 시간은 '변경 시작'을 누른 때부터 센다. 확인을 기다린 시간까지 세면 몇십 분으로 보인다(#108)
-        self.update_live(&ask.id, |l| l.started = now_secs());
+        // 승인 직후부터 '작업 중'으로 보인다(이슈 418). 폴더 잠금·사본 정리를 기다리는 동안 '확인 기다림'으로 남지 않게
+        self.update_live(&ask.id, |l| {
+            l.started = now_secs();
+            l.status = Status::Running;
+            l.stage = tr!("시작 중").into();
+        });
         // 확인 기다림이 끝났다: 목록을 다시 알려 앱이 잠자기 막기를 다시 잡게 한다(코드 리뷰 2회차 #155)
         self.emit(&ask.id, "list");
         // 폴더 잠금부터: 다른 대화가 같은 폴더를 바꾸는 중이면 기다린다.
@@ -1748,7 +1769,7 @@ impl Calcifer {
                 role.prompt(),
                 run_rule(allowed, ask.service)
             );
-            // 중지해도 보안 검토는 이미 바뀐 파일을 보도록 따로 돈다(1.x 와 같음)
+            // 앞 단계가 실패해도 보안 검토는 이미 바뀐 파일을 보도록 따로 돈다(1.x 와 같음). 중지면 돌지 않는다
             let mut thread = None;
             let result = if *role == Role::Check && stop.is_stopped() {
                 Err(engine::STOPPED.to_string())
@@ -2438,8 +2459,17 @@ impl Calcifer {
             .flat_map(|s| s.points())
             .map(|p| PathBuf::from(p.place))
             .collect();
+        let record = serde_json::to_string(&st.sessions).unwrap_or_default();
         drop(st);
         snapshot::prune(&self.snapshots(), &keep);
+        // 쓰지 않는 첨부 사본(이슈 418: 지우는 길이 없어 계속 쌓였다). 기록을 글로 못 만들면 지우지 않는다
+        if !record.is_empty() {
+            crate::attach::prune(
+                &self.base.join(crate::attach::FOLDER),
+                &record,
+                std::time::Duration::from_secs(24 * 3600),
+            );
+        }
     }
 }
 
@@ -2733,8 +2763,24 @@ impl crate::approve::Approver for Calcifer {
     fn asking(&self) -> Vec<crate::approve::Asking> {
         Calcifer::asking(self)
     }
-    fn answer(&self, id: &str, yes: bool) -> bool {
-        self.confirm(id, yes, false, false)
+    fn answer(&self, id: &str, seq: u64, yes: bool) -> bool {
+        // 번호 비교와 답 꺼내기를 한 잠금 안에서: 그사이 새 확인으로 바뀌면 답하지 않는다
+        let tx = self
+            .runs
+            .lock()
+            .unwrap()
+            .get_mut(id)
+            .filter(|r| r.ticket == seq)
+            .and_then(|r| r.confirm.take());
+        tx.map(|t| {
+            t.send(Answer {
+                yes,
+                delete: false,
+                run: false,
+            })
+            .is_ok()
+        })
+        .unwrap_or(false)
     }
 }
 
@@ -2842,6 +2888,61 @@ mod tests {
             "안쪽 폴더 변경도 낡은 사본으로 본다"
         );
         assert!(!calcifer.wrote_since(&a, calcifer.write_mark()));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 맡겨 둔 요청은 보내기 직전의 '읽기만'·확인 방식을 따른다(이슈 418). 좁히기만 한다
+    #[test]
+    fn queued_ask_follows_settings_changed_after_queueing() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let id = calcifer.create(&folder).unwrap();
+        let mut queued = ask(&id);
+        queued.readonly = false;
+        queued.trust = true;
+        let same = calcifer.narrow_queued(queued.clone());
+        assert!(
+            !same.readonly && !same.trust,
+            "확인 방식이 '믿고 맡기기'가 아니면 끈다"
+        );
+        calcifer
+            .prefs
+            .lock()
+            .unwrap()
+            .data
+            .insert("confirm".into(), serde_json::json!("trust"));
+        let kept = calcifer.narrow_queued(queued.clone());
+        assert!(!kept.readonly && kept.trust);
+        let mut guides = crate::folders::Guides::open(base.join(crate::folders::FILE));
+        let folder_key = calcifer
+            .store
+            .lock()
+            .unwrap()
+            .get(&id)
+            .unwrap()
+            .folder
+            .clone();
+        guides
+            .set(
+                &folder_key,
+                crate::folders::FolderGuide {
+                    readonly: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let locked = calcifer.narrow_queued(queued);
+        assert!(
+            locked.readonly && locked.locked,
+            "맡긴 뒤 '읽기만'으로 바꾸면 따른다"
+        );
         std::fs::remove_dir_all(&base).ok();
     }
 
@@ -3002,14 +3103,7 @@ mod tests {
         ));
         let id = calcifer.create(&folder).unwrap();
         calcifer.with_session(&id, |s| s.draft = "쓰던 글".into());
-        calcifer.runs.lock().unwrap().insert(
-            id.clone(),
-            Run {
-                stop: Stop::new(),
-                confirm: None,
-                live: Live::new(),
-            },
-        );
+        calcifer.runs.lock().unwrap().insert(id.clone(), Run::new());
         assert!(calcifer.submit(ask(&id), None, None).is_err());
         let st = calcifer.store.lock().unwrap();
         let s = st.get(&id).unwrap();
@@ -3019,6 +3113,41 @@ mod tests {
         // 없는 대화는 자리를 잡았다가 풀어 준다
         assert!(calcifer.submit(ask("없음"), None, None).is_err());
         assert!(!calcifer.is_running("없음"));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 휴대폰 답(이슈 418): 확인 번호가 지금 기다리는 확인과 같을 때만 넘긴다.
+    /// 고쳐 보내기로 같은 대화에 새 확인이 생기면 옛 번호 답은 받지 않는다
+    #[test]
+    fn phone_answer_needs_the_current_ticket() {
+        use crate::approve::Approver;
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let wait = |c: &Calcifer| {
+            let (tx, rx) = oneshot::channel();
+            let mut runs = c.runs.lock().unwrap();
+            let r = runs.entry("c1".into()).or_insert_with(Run::new);
+            r.confirm = Some(tx);
+            r.ticket = TICKETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            (r.ticket, rx)
+        };
+        let (old, _old_rx) = wait(&calcifer);
+        // 첫 확인이 끝나지 않은 채 같은 대화에 새 확인이 생긴 경우(고쳐 보내기)
+        let (new, mut rx) = wait(&calcifer);
+        assert_ne!(old, new);
+        assert!(
+            !calcifer.answer("c1", old, true),
+            "옛 번호 답은 받지 않는다"
+        );
+        assert!(rx.try_recv().is_err());
+        assert!(calcifer.answer("c1", new, true));
+        assert!(rx.try_recv().unwrap().yes);
+        assert!(!calcifer.answer("c1", new, true), "한 번만 받는다");
         std::fs::remove_dir_all(&base).ok();
     }
 
@@ -3035,14 +3164,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
         let id = calcifer.create(&folder).unwrap();
-        calcifer.runs.lock().unwrap().insert(
-            id.clone(),
-            Run {
-                stop: Stop::new(),
-                confirm: None,
-                live: Live::new(),
-            },
-        );
+        calcifer.runs.lock().unwrap().insert(id.clone(), Run::new());
         let err = rt
             .block_on(calcifer.folder_job(&folder.join("안"), true, || Ok(())))
             .unwrap_err();

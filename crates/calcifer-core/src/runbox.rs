@@ -43,10 +43,7 @@ pub struct Buttons {
 
 impl Buttons {
     pub fn open(path: PathBuf) -> Self {
-        let map = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
+        let map = crate::store::read_json_or_keep(&path).unwrap_or_default();
         Buttons {
             path,
             map: Mutex::new(map),

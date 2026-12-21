@@ -160,9 +160,7 @@ pub struct Book {
 impl Book {
     pub fn open(base: &Path) -> Book {
         let path = base.join(FILE);
-        let jobs = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Vec<serde_json::Value>>(&t).ok())
+        let jobs = crate::store::read_json_or_keep::<Vec<serde_json::Value>>(&path)
             .map(|list| {
                 list.into_iter()
                     .filter_map(|v| serde_json::from_value(v).ok())

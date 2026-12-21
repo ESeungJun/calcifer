@@ -1242,7 +1242,11 @@ async fn phone_approver_lists_waiting_and_answers() {
     assert_eq!(got[0].id, id);
     assert_eq!(got[0].folder, "가게");
     assert!(!got[0].plan.is_empty(), "계획 글이 함께 가요");
-    assert!(Approver::answer(calcifer.as_ref(), &id, false));
+    assert!(
+        !Approver::answer(calcifer.as_ref(), &id, got[0].seq + 1, false),
+        "다른 확인 번호 답은 받지 않아요"
+    );
+    assert!(Approver::answer(calcifer.as_ref(), &id, got[0].seq, false));
     assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
     untouched(folder);
     assert!(calcifer.asking().is_empty());

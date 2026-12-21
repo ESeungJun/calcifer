@@ -323,34 +323,44 @@ fn run_git_mode(exe: &Path, folder: &Path, args: &[&str], mode: Mode) -> Result<
             cmd.args(["-c", c]);
         }
     }
-    let mut out = cmd
-        .args([
-            "--no-pager",
-            "-c",
-            "core.fsmonitor=false",
-            "-c",
-            "core.quotepath=false",
-            // 서명 확인 프로그램을 부르지 않는다(보안 검토)
-            "-c",
-            "log.showSignature=false",
-            // 하위 저장소(submodule)로 내려가지 않는다. 그쪽 설정은 검사하지 않았기 때문(보안 검토)
-            "-c",
-            "diff.ignoreSubmodules=all",
-            "-c",
-            "status.submoduleSummary=false",
-        ])
-        .args(args)
-        .current_dir(folder)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_PAGER", "cat")
-        // 부분 복제 저장소에서 읽는 중에 원격으로 받아 오지 않게(git 2.44+, 보안 리뷰 2회차)
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    cmd.args([
+        "--no-pager",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.quotepath=false",
+        // 서명 확인 프로그램을 부르지 않는다(보안 검토)
+        "-c",
+        "log.showSignature=false",
+        // 하위 저장소(submodule)로 내려가지 않는다. 그쪽 설정은 검사하지 않았기 때문(보안 검토)
+        "-c",
+        "diff.ignoreSubmodules=all",
+        "-c",
+        "status.submoduleSummary=false",
+    ])
+    .args(args)
+    .current_dir(folder)
+    .env("GIT_TERMINAL_PROMPT", "0")
+    .env("GIT_OPTIONAL_LOCKS", "0")
+    .env("GIT_PAGER", "cat")
+    // 부분 복제 저장소에서 읽는 중에 원격으로 받아 오지 않게(git 2.44+, 보안 리뷰 2회차)
+    .env("GIT_NO_LAZY_FETCH", "1")
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    // 묶음으로 띄워 시간을 넘기면 git 이 띄운 원격 도우미(ssh·git-remote-https)까지 끝낸다.
+    // 출시본은 콘솔이 없는 앱이라 윈도에서 창이 번쩍이지 않게 한다(이슈 418)
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut out = cmd.spawn().map_err(|e| e.to_string())?;
     // 아주 큰 폴더에서 git 이 오래 걸려도 패널이 멈추지 않게 시간 제한을 둔다
     let read_all = |pipe: Option<Box<dyn std::io::Read + Send>>| {
         std::thread::spawn(move || {
@@ -375,6 +385,7 @@ fn run_git_mode(exe: &Path, folder: &Path, args: &[&str], mode: Mode) -> Result<
             Ok(Some(st)) => break st,
             Ok(None) if start.elapsed() < limit => std::thread::sleep(Duration::from_millis(15)),
             _ => {
+                crate::engine::kill_tree(child.id());
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err("timeout".into());
@@ -844,10 +855,11 @@ async fn gh_list(folder: &Path, args: &[&str]) -> Result<String, (PrState, Optio
     }
     let mut cmd = gh_cmd(&exe, folder);
     cmd.args(args);
-    let out = match tokio::time::timeout(Duration::from_secs(15), cmd.output()).await {
-        Err(_) => return Err((PrState::Timeout, None)),
-        Ok(Err(e)) => return Err((PrState::Error, Some(e.to_string()))),
-        Ok(Ok(o)) => o,
+    // 시간을 넘기면 gh 가 띄운 git·ssh 까지 끝낸다(이슈 418)
+    let out = match crate::engine::output_within(&mut cmd, Duration::from_secs(15)).await {
+        Ok(None) => return Err((PrState::Timeout, None)),
+        Err(e) => return Err((PrState::Error, Some(e.to_string()))),
+        Ok(Some(o)) => o,
     };
     if !out.status.success() {
         return Err(classify_gh_error(&String::from_utf8_lossy(&out.stderr)));
@@ -977,6 +989,10 @@ fn gh_cmd(exe: &Path, folder: &Path) -> tokio::process::Command {
         .env("GIT_NO_LAZY_FETCH", "1")
         .stdin(Stdio::null())
         .kill_on_drop(true);
+    #[cfg(unix)]
+    cmd.process_group(0);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW(이슈 418)
     for k in INHERITED_GIT_ENV {
         cmd.env_remove(k);
     }

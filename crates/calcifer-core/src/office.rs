@@ -257,6 +257,15 @@ fn plan(file: &str) -> Result<(Vec<OsString>, OsString), &'static str> {
     Ok((parts, name))
 }
 
+/// 폴더·파일 이름 조각 하나로 쓸 수 있는지: 비었거나 `.`·`..` 이거나 구분자·NUL 이 있으면 안 된다(이슈 418).
+/// 윈도는 `:`(대체 스트림)도 막는다. 맥·리눅스에서 `회의 10:30.md` 같은 이름은 그대로 쓴다.
+/// 부르는 쪽이 검사했더라도 여기서 한 번 더 막아, 조각이 폴더 위로 올라가지 못하게 한다
+fn plain_part(s: &OsStr) -> bool {
+    let t = s.to_string_lossy();
+    let bad_colon = cfg!(windows) && t.contains(':');
+    !t.is_empty() && t != "." && t != ".." && !t.contains(['/', '\\', '\0']) && !bad_colon
+}
+
 /// 만든 내용을 작업 폴더 안에 둔다. 폴더를 한 단계씩 링크를 따라가지 않고 열어(openat·O_NOFOLLOW) 그 안에서
 /// 임시 파일을 새로 만들어 쓰고 바꿔 넣는다. 경로 문자열로 다시 찾지 않으므로 검사 뒤에 누가 폴더를 링크로
 /// 바꿔 끼워도 밖에 쓰지 않는다. 없는 하위 폴더는 만들고, 같은 이름의 링크·폴더가 있으면 거절한다
@@ -271,6 +280,9 @@ pub(crate) fn put_file(
     use std::io::Write;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
+    if !dirs.iter().all(|d| plain_part(d)) || !plain_part(name) {
+        return Err(tr!("이 폴더 밖에는 만들 수 없어요"));
+    }
     let root = fs::canonicalize(folder).map_err(|_| tr!("작업 폴더를 찾지 못했어요"))?;
     let c =
         |s: &OsStr| CString::new(s.as_bytes()).map_err(|_| tr!("이름에 쓸 수 없는 글자가 있어요"));
@@ -352,7 +364,9 @@ pub(crate) fn put_file(
     Ok(at.join(name))
 }
 
-/// 링크를 따라가지 않는 열기가 없는 곳(Windows 는 파이썬을 쓰지 않아 실제로는 오지 않는다)
+/// 링크를 따라가지 않는 열기가 없는 곳(Windows). 문서 만들기는 오지 않지만 팀 꾸러미 스킬 넣기·스킬 받기·
+/// 작업 공간 넣기가 여기를 쓴다. 같은 폴더에 새 임시 파일(create_new)로 다 쓴 뒤 바꿔 끼워, 쓰다 끊겨도
+/// 반쯤 쓴 파일이 남지 않게 한다(이슈 418)
 #[cfg(not(unix))]
 pub(crate) fn put_file(
     folder: &Path,
@@ -360,6 +374,10 @@ pub(crate) fn put_file(
     name: &OsStr,
     bytes: &[u8],
 ) -> Result<PathBuf, &'static str> {
+    use std::io::Write;
+    if !dirs.iter().all(|d| plain_part(d)) || !plain_part(name) {
+        return Err(tr!("이 폴더 밖에는 만들 수 없어요"));
+    }
     let mut at = fs::canonicalize(folder).map_err(|_| tr!("작업 폴더를 찾지 못했어요"))?;
     for d in dirs {
         at.push(d);
@@ -369,11 +387,24 @@ pub(crate) fn put_file(
             Err(_) => fs::create_dir(&at).map_err(|_| tr!("폴더를 만들지 못했어요"))?,
         }
     }
+    let tmp = at.join(format!(
+        ".calcifer-new-{}-{}",
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    ));
     at.push(name);
     if fs::symlink_metadata(&at).is_ok_and(|m| !m.is_file()) {
         return Err(tr!("같은 이름의 링크나 폴더가 있어요"));
     }
-    fs::write(&at, bytes).map_err(|_| tr!("파일을 쓰지 못했어요"))?;
+    let wrote = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()));
+    if wrote.is_err() || fs::rename(&tmp, &at).is_err() {
+        let _ = fs::remove_file(&tmp);
+        return Err(tr!("파일을 쓰지 못했어요"));
+    }
     Ok(at)
 }
 

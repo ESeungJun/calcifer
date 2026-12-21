@@ -279,7 +279,7 @@ fn search_dirs(path_env: Option<&std::ffi::OsStr>, home: Option<&Path>) -> Vec<P
 }
 
 /// nvm 에 깔린 Node 버전 폴더들. 새 버전이 먼저(숫자로 비교해 v20 이 v9 보다 앞).
-fn nvm_dirs(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn nvm_dirs(root: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(root) else {
         return vec![];
     };

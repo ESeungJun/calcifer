@@ -240,12 +240,38 @@ impl Calcifer {
     }
 
     /// 자리를 잡아 둔 채 꺼낸 요청을 보낸다. 못 보내면(대화가 지워짐 등) 맨 앞에 되돌리고 멈춘다.
+    /// 맡겨 둔 요청을 보내기 직전에 폴더·확인 방식 설정을 다시 본다(이슈 418). 맡긴 뒤 '읽기만'으로 바꾸거나
+    /// '믿고 맡기기'를 끄면 그것을 따른다. 좁히기만 하고 넓히지는 않는다(맡길 때 본 것보다 더 허락하지 않게)
+    pub(super) fn narrow_queued(&self, mut ask: Ask) -> Ask {
+        let origin = self.store.lock().unwrap().get(&ask.id).map(|s| {
+            s.workspace()
+                .map(|w| w.1)
+                .unwrap_or_else(|| s.folder.clone())
+        });
+        let guides = crate::folders::Guides::open(self.base.join(crate::folders::FILE));
+        if origin.is_some_and(|f| guides.readonly_for(&f)) {
+            ask.readonly = true;
+            ask.locked = true;
+        }
+        let trust = self
+            .prefs
+            .lock()
+            .unwrap()
+            .data
+            .get("confirm")
+            .and_then(serde_json::Value::as_str)
+            == Some("trust");
+        ask.trust &= trust;
+        ask
+    }
+
     pub(super) fn start_queued(self: &Arc<Self>, id: &str, next: Queued) -> Result<(), String> {
         let Queued {
             ask,
             remember,
             after,
         } = next;
+        let ask = self.narrow_queued(ask);
         let back = ask.clone();
         let (r2, a2) = (remember.clone(), after.clone());
         match self.launch(ask, remember, after) {

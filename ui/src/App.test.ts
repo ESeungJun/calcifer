@@ -9,7 +9,7 @@ import ServiceSetup from "./lib/ServiceSetup.svelte";
 import UsageBar from "./lib/UsageBar.svelte";
 import GitReviews from "./lib/GitReviews.svelte";
 import GitHistory from "./lib/GitHistory.svelte";
-import RightPanel from "./lib/RightPanel.svelte";
+import RightPanel, { forgetPhones } from "./lib/RightPanel.svelte";
 import StatusPanel from "./lib/StatusPanel.svelte";
 import Settings from "./lib/Settings.svelte";
 import FilePanel from "./lib/FilePanel.svelte";
@@ -1051,6 +1051,66 @@ test("오른쪽 패널: 앱 이름이 Moru 이던 때 저장한 칸도 기억하
   localStorage.clear();
 });
 
+// 이슈 401: 오른쪽 칸은 그 폴더에 필요할 때만
+const plainFolder = (cmd: string) => {
+  if (cmd === "tree") return [];
+  if (cmd === "git_summary") return { state: "not_repo", branch: null, upstream: null, ahead: 0, behind: 0, changed: [], commits: [], web: null, branches: [], remote: null };
+  if (cmd === "run_panel") return { buttons: [], suggested: [], needs_prep: false, status: { command: "", running: false, code: null, lines: [] } };
+  if (cmd === "phone_list") return [];
+  return null;
+};
+const tabNames = () => screen.getAllByRole("tab").map((b) => b.getAttribute("aria-label"));
+
+test("빈 폴더 오른쪽 칸: 기록·GitHub·실행할 것·기기가 없으면 파일·진행·대화 상태 칸만 보이고 나머지는 '더 보기'에(이슈 401)", async () => {
+  localStorage.clear();
+  forgetPhones();
+  mockIPC(plainFolder);
+  render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
+  await waitFor(() => expect(tabNames()).toEqual(["파일", "진행 상황·할 일", "대화 상태(맥락·토큰)"]));
+  await fireEvent.click(await screen.findByRole("button", { name: "더 보기" }));
+  const items = screen.getAllByRole("menuitem").map((b) => b.textContent?.trim());
+  expect(items).toEqual([
+    "저장 기록(커밋)기록을 시작한 폴더에서는 늘 보여요",
+    "검토 요청(PR)GitHub 과 이은 폴더에서는 늘 보여요",
+    "실행 버튼·명령 창실행할 파일이 있는 폴더에서는 늘 보여요",
+    "폰 화면폰이나 에뮬레이터가 연결되면 늘 보여요",
+  ]);
+  // 숨은 칸도 열 수 있고, 연 칸은 이 대화에서 그대로 둔다
+  await fireEvent.click(screen.getByRole("menuitem", { name: /저장 기록\(커밋\)/ }));
+  const tab = screen.getByRole("tab", { name: "저장 기록(커밋)" });
+  expect(tab.getAttribute("aria-selected")).toBe("true");
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(localStorage.getItem("calcifer.panel")).toBe("history");
+  localStorage.clear();
+});
+
+test("조건 맞으면 칸이 생김: 기록·GitHub·실행할 것·기기가 있는 폴더는 일곱 칸이 다 보이고 '더 보기'는 없다(이슈 401)", async () => {
+  localStorage.clear();
+  forgetPhones();
+  mockIPC((cmd) => {
+    if (cmd === "git_summary") return { state: "ok", branch: "main", upstream: "origin/main", ahead: 0, behind: 0, changed: [], commits: [], web: "https://github.com/a/b", branches: [], remote: "origin" };
+    if (cmd === "run_panel") return { buttons: [], suggested: [{ name: "시험 돌리기", command: "npm test", prep: false }], needs_prep: false, status: { command: "", running: false, code: null, lines: [] } };
+    if (cmd === "phone_list") return [{ kind: "android", id: "emulator-5554", name: "Pixel 8" }];
+    return plainFolder(cmd);
+  });
+  render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
+  await waitFor(() => expect(tabNames()).toEqual(["파일", "진행 상황·할 일", "대화 상태(맥락·토큰)", "저장 기록(커밋)", "검토 요청(PR)", "실행 버튼·명령 창", "폰 화면"]));
+  expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
+  localStorage.clear();
+});
+
+test("열려 있던 칸이 이 폴더에 필요 없으면 파일 칸으로 돌아가고, 저장한 칸은 그대로 둔다(이슈 401)", async () => {
+  localStorage.clear();
+  forgetPhones();
+  localStorage.setItem("calcifer.panel", "history");
+  mockIPC(plainFolder);
+  render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
+  await waitFor(() => expect(screen.getByRole("tab", { name: "파일" }).getAttribute("aria-selected")).toBe("true"));
+  expect(screen.queryByRole("tab", { name: "저장 기록(커밋)" })).toBeNull();
+  expect(localStorage.getItem("calcifer.panel")).toBe("history");
+  localStorage.clear();
+});
+
 test("파일 보기: 파일을 누르면 패널 안에서 글·표·사진으로 보이고, 웹페이지는 미리보기 창으로 연다(이슈 204)", async () => {
   const calls: { cmd: string; args: any }[] = [];
   const node = (rel: string) => ({ name: rel, rel, dir: false, depth: 0 });
@@ -1515,7 +1575,8 @@ test("명령 창은 접혀 있고, 펼쳐 적은 명령을 Enter 로 돌리거�
   const calls: { cmd: string; args: any }[] = [];
   mockIPC((cmd, args: any) => {
     calls.push({ cmd, args });
-    if (cmd === "run_panel") return { buttons: [], suggested: [], needs_prep: false, status: { command: "", running: false, code: null, lines: [] } };
+    // 실행할 것이 있는 폴더(이슈 401: 없으면 실행 칸이 닫힌다)
+    if (cmd === "run_panel") return { buttons: [], suggested: [{ name: "시험 돌리기", command: "npm test", prep: false }], needs_prep: false, status: { command: "", running: false, code: null, lines: [] } };
     if (cmd === "run_save") return args.buttons;
     if (cmd === "run_start") return "/x/카페";
     return undefined;

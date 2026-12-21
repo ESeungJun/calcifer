@@ -19,6 +19,7 @@
   import Thumb from "./Thumb.svelte";
   import { ui } from "./store.svelte";
   import { chatStat, group } from "./turns";
+  import PlanDecide from "./PlanDecide.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
   let { id }: { id: string } = $props();
@@ -88,6 +89,13 @@
 
   const tick = $derived(ui.ticks[id] ?? 0);
   const turns = $derived(conv ? group(conv.messages) : []);
+  /** 확인을 기다리는 계획(이슈 431 시안 2.1 B안): 마지막 차례의 마지막 계획을 입력창 위에서 정한다 */
+  const pendingPlan = $derived.by(() => {
+    if (conv?.live?.status !== "waiting" || !turns.length) return null;
+    const tn = turns[turns.length - 1];
+    const i = tn.ai.shown.findLastIndex((v) => v.kind === "plan");
+    return i >= 0 ? { plan: tn.ai.shown[i], service: serviceOf(tn.mine?.meta, ui.prefs.service ?? "Claude Code") } : null;
+  });
   const stat = $derived(conv ? chatStat(conv) : null);
   // '변경 되돌리기'는 마지막 변경을 되돌리므로 그 변경의 요약 카드에만 붙인다(엔진이 자리를 알려 줌, #211 리뷰).
   // 자리를 주지 않는 예전 자료면 마지막 요약 카드. 앞 카드는 '이 변경 전으로 되돌리기'(이슈 210)
@@ -544,6 +552,9 @@
       {/if}
       {#if conv.helper}<LinkHelper name={conv.helper} {busy} service={composer?.picked()} onreport={report} />{/if}
       {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} onedit={(text, f) => composer?.restore(text, f)} />{/if}
+      {#if pendingPlan && conv.live}
+        <PlanDecide {id} plan={pendingPlan.plan} live={conv.live} folderName={conv.folder_name} service={pendingPlan.service} onwrite={() => composer?.focus()} />
+      {/if}
       <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
         onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace || conv.helper ? undefined : addFolder} />
     </div>

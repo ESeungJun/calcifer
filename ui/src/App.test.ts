@@ -4,6 +4,7 @@ import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import App from "./App.svelte";
 import { PATHS } from "./lib/Icon.svelte";
 import AiTurn from "./lib/AiTurn.svelte";
+import PlanDecide from "./lib/PlanDecide.svelte";
 import Composer from "./lib/Composer.svelte";
 import ServiceSetup from "./lib/ServiceSetup.svelte";
 import UsageBar from "./lib/UsageBar.svelte";
@@ -871,7 +872,7 @@ test("폴더 지침 창은 수정한 내용이 있으면 닫기 전에 묻고, �
   expect(screen.getByRole("dialog", { name: "폴더 지침" })).toBeTruthy();
 });
 
-test("변경 계획의 지울 파일은 따로 체크해야 지우기까지 허용한다(이슈 140)", async () => {
+test("변경 계획의 지울 파일은 '지우기까지 하고 시작'을 골라야 지운다. 확인은 입력창 위에서 한다(이슈 140·431)", async () => {
   const calls: { cmd: string; args: unknown }[] = [];
   const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현", "보안 검토"], started: 0 };
   const plan = { ...view("plan", "옛 메뉴판을 지우고 새로 만들게요", "<p>옛 메뉴판을 지우고 새로 만들게요</p>"), deletes: ["옛 메뉴.txt"], index: 1 };
@@ -886,15 +887,14 @@ test("변경 계획의 지울 파일은 따로 체크해야 지우기까지 허�
   });
   render(App);
   await fireEvent.click(await screen.findByRole("button", { name: "메뉴판" }));
-  expect(await screen.findByText("지울 파일 1개")).toBeTruthy();
-  const allow = screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }) as HTMLInputElement;
-  expect(allow.checked, "기본은 지우기 허용 안 함").toBe(false);
-  await fireEvent.click(allow);
-  await fireEvent.click(screen.getByRole("button", { name: "변경 시작" }));
+  const dock = await screen.findByRole("region", { name: "변경 계획 확인" });
+  expect(within(dock).getByText("옛 메뉴.txt")).toBeTruthy();
+  expect(screen.queryByRole("checkbox"), "허락 체크 상자는 없다(이슈 431 사용자: 토글이 애매)").toBeNull();
+  expect(within(dock).getAllByRole("button").filter((b) => b.classList.contains("opt")).map((b) => b.getAttribute("aria-label"))).toEqual(["지우기까지 하고 시작", "파일만 바꾸고 시작", "그대로 두기"]);
+  await fireEvent.click(within(dock).getByRole("button", { name: "지우기까지 하고 시작" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: true, run: false }));
 });
-
-test("변경 계획의 명령은 쉬운 설명과 함께 보이고, 따로 체크해야 실행까지 허용한다(이슈 150)", async () => {
+test("변경 계획의 명령은 쉬운 설명과 함께 보이고, '파일만 바꾸고 시작'은 명령을 허용하지 않는다(이슈 150·431)", async () => {
   const calls: { cmd: string; args: unknown }[] = [];
   mockIPC((cmd, args) => {
     calls.push({ cmd, args });
@@ -903,49 +903,43 @@ test("변경 계획의 명령은 쉬운 설명과 함께 보이고, 따로 체�
   const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
   const plan = { ...view("plan", "페이지를 만들게요", "<p>페이지를 만들게요</p>"), index: 1, runs: [{ cmd: "npm test", why: "잘 되는지 확인해요" }] };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  render(AiTurn, { id: "a", turn: { stages: [], shown: [plan] }, live, last: true, folderName: "카페", onrevert: () => {} } as any);
-  expect(screen.getByText("실행할 명령 1개")).toBeTruthy();
+  render(PlanDecide, { id: "a", plan, live, folderName: "카페" } as any);
+  expect(screen.getByText("npm test")).toBeTruthy();
   expect(screen.getByText("잘 되는지 확인해요")).toBeTruthy();
   expect(screen.getByText(/인터넷은 쓸 수 있어요/), "이슈 214: 설치·내려받기를 막지 않는다고 알린다").toBeTruthy();
-  const box = screen.getByRole("checkbox", { name: "이 명령을 실행해도 돼요" }) as HTMLInputElement;
-  expect(box.checked, "기본은 실행 허용 안 함").toBe(false);
-  expect(screen.getByRole("button", { name: "명령 없이 시작" })).toBeTruthy();
-  await fireEvent.click(box);
-  await fireEvent.click(screen.getByRole("button", { name: "변경 시작" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: false, run: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "파일만 바꾸고 시작" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: false, run: false }));
+  await fireEvent.click(screen.getByRole("button", { name: "명령까지 실행하고 시작" }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "confirm")[1]?.args).toEqual({ id: "a", yes: true, delete: false, run: true }));
 });
-
-test("지울 파일과 명령이 함께 있으면 버튼이 허용하지 않은 것을 알려 주고, 뺀 명령 수와 Codex 안내가 보인다(이슈 150)", async () => {
-  mockIPC((cmd) => (cmd === "confirm" ? true : undefined));
+test("지울 파일과 명령이 함께 있으면 '계획대로 시작'과 '파일만 바꾸고 시작'으로 나뉘고, 뺀 명령 수와 Codex 안내가 보인다(이슈 150·431)", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    return cmd === "confirm" ? true : undefined;
+  });
   const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
   const plan = { ...view("plan", "수정할게요", "<p>수정할게요</p>"), index: 1, deletes: ["옛.txt"], runs: [{ cmd: "node --test", why: "" }], runs_dropped: 2 };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  render(AiTurn, { id: "a", turn: { stages: [], shown: [plan] }, live, last: true, folderName: "카페", service: "codex", onrevert: () => {} } as any);
-  expect(screen.getByRole("button", { name: "지우기·명령 없이 시작" })).toBeTruthy();
-  expect(screen.getByText(/뺀 명령 2개/)).toBeTruthy();
+  render(PlanDecide, { id: "a", plan, live, folderName: "카페", service: "codex" } as any);
+  expect(screen.getAllByRole("button").filter((b) => b.classList.contains("opt")).map((b) => b.getAttribute("aria-label"))).toEqual(["계획대로 시작", "파일만 바꾸고 시작", "그대로 두기"]);
+  expect(screen.getByText(/명령 2개는 안전을 위해 실행하지 않아요/)).toBeTruthy();
   expect(screen.getByText(/설명이 없어요/)).toBeTruthy();
   expect(screen.getByText(/Codex 는 명령을 하나하나 막지 못해요/), "Codex 에는 막는다고 약속하지 않음").toBeTruthy();
   expect(screen.getByText(/설치는 Claude Code 에서만/), "이슈 214 보안 리뷰: Codex 는 인터넷을 열지 않음").toBeTruthy();
-  await fireEvent.click(screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }));
-  expect(screen.getByRole("button", { name: "명령 없이 시작" })).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "계획대로 시작" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: true, run: true }));
 });
-
-test("다시 보내기로 같은 자리에 새 계획이 오면 '지워도 돼요' 체크가 다시 꺼진다(이슈 140)", async () => {
-  const plan = (body: string, deletes: string[]) => ({ ...view("plan", body, `<p>${body}</p>`), index: 1, deletes });
-  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
+test("변경 전 사본이 없으면 지우기 선택지를 내지 않고, Gemini 면 명령 선택지를 내지 않는다(이슈 140·150·431)", async () => {
   mockIPC((cmd) => (cmd === "confirm" ? true : undefined));
-  const props = { id: "a", turn: { stages: [], shown: [plan("계획 A", ["a.txt"])] }, live, last: true, folderName: "카페", onrevert: () => {} };
+  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "변경 전 사본을 만들지 못했어요.", plan: ["구현"], started: 0 };
+  const plan = { ...view("plan", "계획", "<p>계획</p>"), index: 1, deletes: ["a.txt"], runs: [{ cmd: "npm test", why: "확인" }] };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { rerender } = render(AiTurn, props as any);
-  const box = screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }) as HTMLInputElement;
-  await fireEvent.click(box);
-  expect(box.checked).toBe(true);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  await rerender({ ...props, turn: { stages: [], shown: [plan("계획 B", ["중요.docx"])] } } as any);
-  await screen.findByText("계획 B");
-  expect((screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }) as HTMLInputElement).checked).toBe(false);
+  render(PlanDecide, { id: "a", plan, live, folderName: "카페", service: "gemini" } as any);
+  expect(screen.getAllByRole("button").filter((b) => b.classList.contains("opt")).map((b) => b.getAttribute("aria-label"))).toEqual(["변경 시작", "그대로 두기"]);
+  expect(screen.getByText(/이번에는 파일을 지우지 않아요/)).toBeTruthy();
+  expect(screen.getByText(/Gemini CLI 에서는 명령을 실행하지 않아요/)).toBeTruthy();
 });
-
 test("검토 결과 카드의 '모두 수정해 달라고 하기'는 수정할 것을 그대로 요청으로 보낸다(이슈 149)", async () => {
   const picked: string[] = [];
   const review = { ...view("review", "확인: 입력 검증", "<p>확인: 입력 검증</p>"), title: "보안 검토", fixes: ["비밀번호를 글자로 저장해요", "오류 문구에 경로가 보여요"] };
@@ -2572,12 +2566,12 @@ test("확인 상자: 계획 허용은 번호 선택지로 보이고 숫자·Esc 
   const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
   const plan = { ...view("plan", "메뉴판을 수정할게요", "<p>메뉴판을 수정할게요</p>"), index: 1 };
   let wrote = 0;
-  const props = { id: "a", turn: { stages: [], shown: [plan] }, live, last: true, folderName: "카페", onrevert: () => {}, onwrite: () => wrote++ };
+  const props = { id: "a", plan, live, folderName: "카페", onwrite: () => wrote++ };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  render(AiTurn, props as any);
+  render(PlanDecide, props as any);
   const box = screen.getByRole("group", { name: "확인해 주세요" });
   expect(within(box).getByText("이대로 바꿀까요?")).toBeTruthy();
-  expect(within(box).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["변경 시작", "그대로 두기", "다르게 해 달라고 하기"]);
+  expect(within(box).getAllByRole("button").filter((b) => b.classList.contains("opt")).map((b) => b.getAttribute("aria-label"))).toEqual(["변경 시작", "그대로 두기"]);
   expect(within(box).getByText(/숫자 키나 ↑↓·Enter 로 고를 수 있어요/)).toBeTruthy();
   // 2 = 그대로 두기
   await fireEvent.keyDown(document.body, { key: "2" });
@@ -2585,8 +2579,8 @@ test("확인 상자: 계획 허용은 번호 선택지로 보이고 숫자·Esc 
   // 선택지에서 Esc 도 그대로 두기
   await fireEvent.keyDown(within(box).getByRole("button", { name: "변경 시작" }), { key: "Escape" });
   await waitFor(() => expect(calls.filter((c) => c.cmd === "confirm")).toHaveLength(2));
-  // 3 = 그대로 둔 뒤 입력창으로
-  await fireEvent.keyDown(document.body, { key: "3" });
+  // '다르게 해 달라고 하기'는 선택지 아래 링크: 그대로 둔 뒤 입력창으로(이슈 431 시안 2.1)
+  await fireEvent.click(within(box).getByRole("button", { name: "다르게 해 달라고 하기" }));
   await waitFor(() => expect(wrote).toBe(1));
   // 입력칸에 글을 쓰는 중이면 숫자 키를 가로채지 않는다
   const input = document.createElement("textarea");
@@ -2600,18 +2594,18 @@ test("확인 상자: 보낸 뒤 빈 입력창에 있던 포커스를 첫 선택�
   mockIPC(() => true);
   const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
   const plan = { ...view("plan", "메뉴판을 수정할게요", "<p>메뉴판을 수정할게요</p>"), index: 1 };
-  const props = { id: "a", turn: { stages: [], shown: [plan] }, live, last: true, folderName: "카페", onrevert: () => {}, onwrite: () => {} };
+  const props = { id: "a", plan, live, folderName: "카페", onwrite: () => {} };
   const input = document.createElement("textarea");
   document.body.appendChild(input);
   input.focus();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const first = render(AiTurn, props as any);
+  const first = render(PlanDecide, props as any);
   await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("변경 시작"));
   first.unmount();
   input.value = "메뉴판도";
   input.focus();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  render(AiTurn, props as any);
+  render(PlanDecide, props as any);
   await new Promise((r) => setTimeout(r, 20));
   expect(document.activeElement).toBe(input);
   input.remove();

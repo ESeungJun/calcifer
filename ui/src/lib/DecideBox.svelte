@@ -3,7 +3,7 @@
   // 무엇을 정하는지 한 줄, 번호 붙은 선택지와 고르면 일어나는 일, 키 안내.
   // 키: 숫자는 입력칸에 글을 쓰는 중이 아니면 어디서나, ↑↓·Enter·Esc 는 상자 안에서.
   // 강조는 언제나 하나다(이슈 323): 마우스를 올려도 키보드로 옮겨도 같은 `sel` 을 옮긴다.
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { t } from "../i18n/index.svelte";
   /** write: 고르면 그 칸이 입력 칸으로 바뀌는 선택지('직접 쓰기', 이슈 323). 적은 글은 `onwrite` 로 간다 */
   export type Option = { label: string; desc?: string; primary?: boolean; write?: boolean };
@@ -18,6 +18,8 @@
     disabled = false,
     active = true,
     cancel = -1,
+    body,
+    footer,
   }: {
     title: string;
     options: Option[];
@@ -34,6 +36,10 @@
     active?: boolean;
     /** Esc 로 고를 선택지(없으면 -1) */
     cancel?: number;
+    /** 제목과 선택지 사이에 둘 내용(계획 확인의 지울 파일·명령 목록, 이슈 431) */
+    body?: Snippet;
+    /** 키 안내 줄 오른쪽에 둘 것(계획 확인의 '다르게 해 달라고 하기' 링크) */
+    footer?: Snippet;
   } = $props();
 
   let sel = $state(0);
@@ -140,6 +146,7 @@
       <button type="button" class="close" aria-label={t("고르지 않고 닫기")} title={t("고르지 않고 닫기 (Esc)")} onclick={() => onclose?.()}>×</button>
     {/if}
   </div>
+  {#if body}{@render body()}{/if}
   <div class="opts">
     {#each options as o, i}
       {#if o.write && writing}
@@ -163,39 +170,48 @@
       {/if}
     {/each}
   </div>
-  {#if active}
-    <div class="keys" aria-hidden="true">{cancel >= 0 ? t("숫자 키나 ↑↓·Enter 로 고를 수 있어요 · Esc 는 '{label}'", { label: options[cancel]?.label ?? "" }) : onclose ? t("숫자 키나 ↑↓·Enter 로 고를 수 있어요 · Esc 로 닫아요") : t("숫자 키나 ↑↓·Enter 로 고를 수 있어요")}</div>
+  {#if active || footer}
+    <div class="foot">
+    {#if active}<div class="keys" aria-hidden="true">{cancel >= 0 ? t("숫자 키나 ↑↓·Enter 로 고를 수 있어요 · Esc 는 '{label}'", { label: options[cancel]?.label ?? "" }) : onclose ? t("숫자 키나 ↑↓·Enter 로 고를 수 있어요 · Esc 로 닫아요") : t("숫자 키나 ↑↓·Enter 로 고를 수 있어요")}</div>{/if}
+    {#if footer}{@render footer()}{/if}
+    </div>
   {/if}
 </div>
 
 <style>
-  .decide { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--surface); word-break: keep-all; }
+  /* 선택지는 한 틀 안의 줄로(이슈 431 시안 2.1). 고른 줄은 면 색과 번호 칸 반전으로 */
+  .decide { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 12px; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-card); word-break: keep-all; }
   .head { display: flex; align-items: flex-start; gap: 8px; }
   .q { flex: 1; min-width: 0; font-weight: 600; color: var(--text-1); text-wrap: pretty; }
   .close { flex: none; width: 24px; height: 24px; margin: -2px -4px 0 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); font-size: 16px; line-height: 1; cursor: pointer; }
   .close:hover { background: var(--surface-hover); color: var(--text-1); }
   .close:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .opts { display: flex; flex-direction: column; gap: 4px; }
+  .opts { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+  /* 한 줄: 번호 · 이름 · 풀이(좁으면 풀이가 아래로) */
   .opt {
-    display: grid; grid-template-columns: 22px 1fr; column-gap: 8px; align-items: baseline; text-align: left;
-    padding: 7px 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); color: var(--text-1);
+    display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 0; text-align: left;
+    padding: 7px 12px; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: var(--surface); color: var(--text-1);
     font: inherit; cursor: pointer;
   }
-  /* 고른 줄은 먹색 테두리와 면으로만 표시하고 주황 외곽선은 두지 않는다(이슈 431 사용자) */
-  /* 고른 줄은 2px 먹색 테두리 한 겹: 포커스가 고른 줄을 따라다니므로 이것이 포커스 표시도 맡는다(이슈 431 디자인 리뷰) */
-  .opt.on:not(:disabled) { border-color: var(--text-1); box-shadow: 0 0 0 1px var(--text-1); background: var(--surface-hover); }
+  .opts > :first-child { border-top: 0; }
+  .opt.on:not(:disabled) { background: var(--surface-hover); }
   .opt.write { cursor: default; }
   .row { display: flex; gap: 6px; min-width: 0; }
   .row input { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg); color: var(--text-1); font: inherit; }
   .row input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .send { flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: var(--r-sm); background: var(--action); color: var(--text-on-action); font: inherit; font-weight: 600; cursor: pointer; }
   .send:disabled { opacity: .5; cursor: default; }
-  /* 포커스가 곧 고른 줄(.on)이라 테두리로 이미 보인다: 바깥 고리를 겹쳐 그리지 않는다 */
+  /* 틀 안 줄이라 포커스 고리는 안쪽에 그린다 */
+  .opt:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  /* 고른 줄은 면 색과 번호 칸이 이미 알린다: 처음 뜰 때 옮겨 둔 포커스로 굵은 고리를 겹치지 않는다 */
   .opt.on:focus-visible { outline: none; }
-  .opt:not(.on):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .opt:disabled { opacity: .5; cursor: default; }
-  .n { grid-row: span 2; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-sm); background: var(--surface-selected); color: var(--text-2); font-size: var(--fs-small); }
-  .l { font-weight: 500; }
-  .d { grid-column: 2; color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
-  .keys { color: var(--text-3); font-size: var(--fs-small); }
+  .n { flex: none; align-self: center; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text-2); font-size: var(--fs-tiny); font-weight: 600; }
+  /* 지금 고른 줄(처음엔 첫 줄)은 번호 칸을 먹색으로 */
+  .opt.on:not(:disabled) .n { background: var(--primary); color: var(--text-on-primary); box-shadow: none; }
+  .l { font-weight: 600; }
+  .d { flex: 1 1 14em; min-width: 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
+  .opt.write .row, .opt.write .d { flex: 1 1 100%; padding-left: 30px; }
+  .foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+  .keys { color: var(--text-3); font-size: var(--fs-tiny); }
 </style>

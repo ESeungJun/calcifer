@@ -9,7 +9,6 @@
   import { ui } from "./store.svelte";
   import { upcoming } from "./time";
   import { seconds, stageName, summary, tokens, type AiTurn } from "./turns";
-  import More from "./More.svelte";
   import DecideBox from "./DecideBox.svelte";
   import SplitCard from "./SplitCard.svelte";
   import { parseRoute, parseSplit, type Part } from "./split";
@@ -96,59 +95,14 @@
   const lastSummary = $derived(turn.shown.findLastIndex((v) => v.kind === "summary"));
   const waiting = $derived(!!live && live.status === "waiting");
 
-  let answering = $state<boolean | null>(null);
   /** 보기 상자를 고르지 않고 닫았는지(이슈 323) */
   let choicesClosed = $state(false);
-  /** 계획에 적힌 지울 파일까지 허락하는지(이슈 140). 기본은 허락하지 않음 */
-  let allowDelete = $state(false);
-  /** 계획에 적힌 명령을 돌려도 되는지(이슈 150). 기본은 허락하지 않음 */
-  let allowRun = $state(false);
-  /** 시작 단추 이름: 허락하지 않은 것(지우기·명령)을 단추에서도 알 수 있게(리뷰) */
-  function startLabel(v: View): string {
-    const noDelete = !!v.deletes?.length && !allowDelete;
-    const noRun = !!v.runs?.length && !allowRun;
-    if (noDelete && noRun) return t("지우기·명령 없이 시작");
-    if (noDelete) return t("지우지 않고 시작");
-    if (noRun) return t("명령 없이 시작");
-    return t("변경 시작");
-  }
-  /** 시작 선택지 설명: 체크한 허락을 한 줄로(이슈 260) */
-  function allowNote(v: View): string {
-    const d = v.deletes?.length && allowDelete ? v.deletes.length : 0;
-    const r = v.runs?.length && allowRun ? v.runs.length : 0;
-    if (d && r) return t("파일 {files} 지우기와 명령 {cmds} 실행까지 허용해요.", { files: t("{n}개", { n: d }), cmds: t("{n}개", { n: r }) });
-    if (d) return t("파일 {n}개 지우기까지 허용해요.", { n: d });
-    if (r) return t("명령 {n}개 실행까지 허용해요.", { n: r });
-    return t("계획대로 파일을 바꿔요.");
-  }
   /** 검토 결과 카드에서 펼친 보고서(이슈 149) */
   let openReview = $state<number | null>(null);
   /** 검토가 꼽은 고칠 것을 그대로 고쳐 달라는 요청 글 */
   function fixRequest(fixes: string[]): string {
     return t("검토에서 나온 것을 수정해 줘.\n{list}", { list: fixes.map((f) => `- ${f}`).join("\n") });
   }
-  // 계획이 바뀌면(다시 보내기로 같은 자리에 새 계획) 체크를 다시 끈다
-  const planKey = $derived.by(() => {
-    const p = lastPlan >= 0 ? turn.shown[lastPlan] : null;
-    return p ? `${p.index}\n${p.at}\n${p.body}\n${(p.deletes ?? []).join("\n")}\n${(p.runs ?? []).map((r) => r.cmd).join("\n")}` : "";
-  });
-  $effect(() => {
-    void planKey;
-    allowDelete = false;
-    allowRun = false;
-  });
-  async function answer(yes: boolean) {
-    if (answering !== null) return; // 두 번 눌러 두 번 보내지 않게
-    answering = yes;
-    try {
-      await api.confirm(id, yes, yes && allowDelete, yes && allowRun);
-    } catch (e) {
-      ui.say(errText(e), true);
-    } finally {
-      answering = null;
-    }
-  }
-
   function tag(kind: string) {
     return kind === "new" ? t("새 파일") : kind === "mod" ? t("바뀐 파일") : t("지운 파일");
   }
@@ -259,72 +213,16 @@
           {/if}
         {:else if v.kind === "plan"}
           {@const asking = waiting && last && i === lastPlan}
+          <!-- 계획은 AI 말로 보인다(이슈 431 시안 2.1). 정하는 자리는 입력창 위(PlanDecide)라 여기엔 결정·체크 상자가 없다 -->
           <div class="card plan" class:done={!asking}>
-            <div class="role"><StatusIcon status={asking ? "waiting" : "none"} />{asking ? t("변경 계획, 확인해 주세요") : t("변경 계획")}</div>
-            <div class="lead">{t("'{folder}' 폴더의 파일을 바꿀게요.", { folder: folderName })}</div>
+            <div class="role"><StatusIcon status={asking ? "waiting" : "none"} />{asking ? t("변경 계획, 아래에서 골라 주세요") : t("변경 계획")}</div>
             {#if v.html}<Markdown html={v.html} />{/if}
-            {#if asking && ui.prefs.confirm === "trust" && (v.deletes?.length || v.runs?.length)}
-              <div class="hint">{v.deletes?.length && v.runs?.length ? t("믿고 맡기기여도 지우기·명령은 꼭 여쭤봐요.") : v.deletes?.length ? t("믿고 맡기기여도 파일을 지울 때는 꼭 여쭤봐요.") : t("믿고 맡기기여도 명령을 실행할 때는 꼭 여쭤봐요.")}</div>
-            {/if}
-            {#if v.deletes?.length}
-              <!-- 지울 파일(이슈 140): 5개까지 보이고 나머지는 접는다. 체크 줄은 목록 밖에 둬서 늘 보이게 -->
-              <div class="dels" class:done={!asking}>
-                <div class="dh">{t("지울 파일 {n}개", { n: v.deletes.length })}</div>
-                <ul>{#each v.deletes.slice(0, 5) as d (d)}<li>{d}</li>{/each}</ul>
-                {#if v.deletes.length > 5}
-                  <details><summary>{t("나머지 {n}개 보기", { n: v.deletes.length - 5 })}</summary>
-                    <ul>{#each v.deletes.slice(5) as d (d)}<li>{d}</li>{/each}</ul>
-                  </details>
-                {/if}
-              </div>
-              {#if asking && live?.note}
-                <div class="hint">{t("변경 전 사본이 없어서 이번에는 파일을 지우지 않아요. 필요하면 끝난 뒤 직접 지워 주세요.")}</div>
-              {:else if asking}
-                <label class="allow"><input type="checkbox" bind:checked={allowDelete} /> {t("이 파일들을 지워도 돼요")}</label>
-                <div class="hint">{t("체크하면 바꾸기가 끝난 뒤 Calcifer 가 지워요(되돌리기로 살릴 수 있어요). 체크하지 않으면 남겨요.")}</div>
-              {/if}
-            {/if}
-            {#if v.runs?.length}
-              <!-- 실행할 명령(이슈 150): 무엇을 하는지 쉬운 말을 먼저, 실제 명령도 같은 크기로. 허락은 지우기와 따로 -->
-              <div class="runs" class:done={!asking}>
-                <div class="rh">{t("실행할 명령 {n}개", { n: v.runs.length })}</div>
-                <ul>
-                  {#each v.runs as r (r.cmd)}
-                    <li><span class="why">{r.why || t("무엇을 하는지 설명이 없어요. 모르면 체크하지 마세요.")}</span><code>{r.cmd}</code></li>
-                  {/each}
-                </ul>
-                {#if v.runs_dropped}<div class="hint">{t("안전을 위해 뺀 명령 {n}개는 실행하지 않아요(지우기·전역 설치·서버 띄우기·이어 붙인 명령 등).", { n: v.runs_dropped })}</div>{/if}
-              </div>
-              {#if asking && service === "gemini"}
-                <div class="hint">{t("Gemini CLI 에서는 명령을 실행하지 않아요. 파일만 바꿔요. 명령까지 돌리려면 Claude Code 나 Codex 를 골라 주세요.")}</div>
-              {:else if asking}
-                <label class="allow"><input type="checkbox" bind:checked={allowRun} /> {v.runs.length > 1 ? t("이 명령들을 실행해도 돼요") : t("이 명령을 실행해도 돼요")}</label>
-                <div class="hint">
-                  <!-- 결정하는 자리라 첫 문장만 보이고 나머지는 '자세히'(이슈 400). 인터넷·Codex 한계 같은 안전 안내는 첫 문장에 둔다(이슈 150 시험) -->
-                  {#if service === "codex"}
-                    <More text={t("Codex 는 명령을 하나하나 막지 못해요(체크하면 돌려도 된다고 AI 에게 전하기만 하고, 인터넷이 막혀 설치는 Claude Code 에서만 돼요). 이 폴더 밖 파일도 바꾸지 못해요. 체크하지 않으면 명령을 돌리지 말라고 전해요.")} />
-                  {:else}
-                    <More text={t("체크하면 AI 가 만든 것을 직접 돌려 보며 확인해요(이 폴더 밖 파일은 못 바꾸고, 인터넷은 쓸 수 있어요). 목록에 없는 명령은 막고, 명령을 돌리는 동안에는 연결한 도구를 쓰지 않아요. 체크하지 않으면 돌려 보지 않고 파일만 바꿔요.")} />
-                  {/if}
-                  {#if live?.note}{t("변경 전 사본이 없어서 명령이 바꾼 것도 되돌릴 수 없어요.")}{/if}
-                </div>
-              {/if}
-            {:else if v.runs_dropped}
-              <div class="hint">{t("계획에 있던 명령 {n}개는 안전을 위해 실행하지 않아요(지우기·전역 설치·서버 띄우기·이어 붙인 명령 등).", { n: v.runs_dropped })}</div>
-            {/if}
-            {#if asking && live}
-              <div class="hint">
-                {t("단계: {steps}. 단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요.", { steps: live.plan.map(stageName).join(" → ") })}
-                {live.note || t("바꾸기 전 사본을 보관해서 끝난 뒤 되돌릴 수 있어요.")}
-              </div>
-              <!-- 허락 상자(이슈 260): 무엇을 정하는지 한 줄, 번호 선택지, 숫자·↑↓·Enter·Esc -->
-              <DecideBox title={t("이대로 바꿀까요?")} cancel={1} disabled={answering !== null}
-                options={[
-                  { label: answering === true ? t("시작 중") : startLabel(v), primary: true, desc: allowNote(v) },
-                  { label: t("그대로 두기"), desc: t("아무 파일도 바꾸지 않아요.") },
-                  { label: t("다르게 해 달라고 하기"), desc: t("그대로 둔 뒤 입력창에서 바라는 점을 적어 주세요.") },
-                ]}
-                onpick={(k) => (k === 0 ? answer(true) : k === 1 ? answer(false) : answer(false).then(() => onwrite?.()))} />
+            {#if !asking && (v.deletes?.length || v.runs?.length)}
+              <!-- 지나간 계획: 지울 파일·명령을 기록으로만 남긴다(이슈 140·150) -->
+              <ul class="planned">
+                {#if v.deletes?.length}<li>{t("지울 파일 {n}개", { n: v.deletes.length })}: {v.deletes.slice(0, 5).join(", ")}{v.deletes.length > 5 ? " …" : ""}</li>{/if}
+                {#if v.runs?.length}<li>{t("실행할 명령 {n}개", { n: v.runs.length })}: <code>{v.runs.map((r) => r.cmd).join(" · ")}</code></li>{/if}
+              </ul>
             {/if}
           </div>
         {:else if v.kind === "review"}
@@ -442,12 +340,11 @@
         {/if}
       {/each}
 
-      {#if live && last}
+      <!-- 확인을 기다릴 때는 입력창 위 결정 자리(PlanDecide)가 알리므로 진행 줄을 두지 않는다(이슈 431 진단: 같은 대기 표시 5번) -->
+      {#if live && last && live.status !== "waiting"}
         <div class="running" role="status">
           {#if ui.prefs.buddy ?? true}<Buddy status={live.status} />{:else}<StatusIcon status={live.status} />{/if}
-          {#if live.status === "waiting"}
-            <span>{t("변경을 시작할지 확인해 주세요")}</span>
-          {:else if live.status === "queued"}
+          {#if live.status === "queued"}
             <span>{t("같은 폴더를 쓰는 다른 대화가 끝나면 시작해요")}</span>
           {:else}
             <span>{live.steps ? t("{step}/{steps} {stage} 중", { step: live.step, steps: live.steps, stage: stageName(live.stage) }) : t("{stage} 중", { stage: stageName(live.stage) })}</span>
@@ -518,28 +415,12 @@
   .raw { margin-top: 10px; font-size: var(--fs-small); color: var(--text-3); }
   .raw summary { cursor: pointer; }
   .when { margin: 0; font-weight: 500; word-break: keep-all; }
-  .lead { margin-bottom: 6px; }
   .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }
   .card.review .fixes { margin: 6px 0 0; padding-left: 20px; }
   .card.review .fixes li { margin: 2px 0; }
   .card.review > .link { margin-top: 8px; }
-  .dels { margin-top: 10px; border-left: 3px solid var(--danger); border-radius: var(--r-xs); padding: 6px 10px; background: var(--danger-soft); }
-  .dels.done { border-left-color: var(--border); background: var(--surface); }
-  .dels .dh { font-weight: 600; color: var(--danger-text); }
-  .dels.done .dh { color: var(--text-2); }
-  .dels ul { margin: 4px 0 0; padding-left: 18px; }
-  .dels li { overflow-wrap: anywhere; min-width: 5em; font-size: var(--fs-small); }
-  .dels summary { cursor: pointer; font-size: var(--fs-small); color: var(--text-2); margin-top: 4px; }
-  .runs { margin-top: 10px; border-radius: var(--r-sm); padding: 6px 10px; background: var(--surface-hover); }
-  .runs.done { background: var(--surface); }
-  .runs .rh { font-weight: 600; color: var(--text-1); }
-  .runs.done .rh { color: var(--text-2); }
-  .runs ul { margin: 4px 0 0; padding-left: 18px; }
-  .runs li { margin: 4px 0; font-size: var(--fs-small); word-break: keep-all; }
-  .runs .why { display: block; color: var(--text-1); }
-  .runs code { display: block; color: var(--text-1); font: var(--fs-small)/1.5 "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; min-width: 5em; }
-  .allow { display: flex; gap: 6px; align-items: center; margin-top: 8px; cursor: pointer; font-weight: 500; }
-  .allow input { accent-color: var(--accent); }
+  .planned { margin: 8px 0 0; padding-left: 18px; color: var(--text-2); font-size: var(--fs-small); }
+  .planned code { font: var(--fs-tiny)/1.5 "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
   .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
   .acts:empty { display: none; }
   .files { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }

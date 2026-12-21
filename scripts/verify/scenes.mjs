@@ -422,9 +422,9 @@ export const scenes = [
     name: theme === "light" ? "설정-휴대폰확인" : "설정-휴대폰확인-다크",
     prefs: { theme, tabs: ["settings"], browse_sites: ["https://booking.example.com", "https://www.instagram.com"] },
     mocks: { approve_get: { url: "http://192.168.0.12:52411/a/0c9e7d55a1b84f7b9a2e6d3c1f0b8a47/" } },
-    // 설정 › 밖에서 쓰기(이슈 402)
+    // 설정 › 모바일 연동(이슈 402)
     act: async (page) => {
-      await page.getByRole("button", { name: "밖에서 쓰기" }).click();
+      await page.getByRole("button", { name: "모바일 연동" }).click();
       await page.waitForTimeout(300);
     },
   })),

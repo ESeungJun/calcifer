@@ -2092,7 +2092,7 @@ test("쓰던 도구의 대화 가져오기: 이 폴더에서 찾은 대화를 �
   ui.tabs = [];
 });
 
-test("일반 페이지 절 수: 일반은 꼭 보는 설정 6절이고, 웹·앱 쓰기·밖에서 쓰기·스킬 스위치는 제 페이지에 있다(이슈 402)", async () => {
+test("일반 페이지 절 수: 일반은 꼭 보는 설정 6절이고, 웹·앱 쓰기·모바일 연동·스킬 스위치는 제 페이지에 있다(이슈 402)", async () => {
   mockIPC(() => undefined);
   ui.settingsPage = "general";
   let view = render(Settings);
@@ -2690,7 +2690,7 @@ test("클라우드로 넘기기: 준비가 남았으면 할 일 목록과 다시
   expect(await screen.findByText("지금 브랜치")).toBeTruthy();
 });
 
-test("설정 › 밖에서 쓰기 '휴대폰으로 확인하기': 켜면 주소와 경고가 보이고 끌 수 있다(이슈 156)", async () => {
+test("설정 › 모바일 연동 '휴대폰으로 확인하기': 켜면 주소와 경고가 보이고 끌 수 있다(이슈 156)", async () => {
   const calls: string[] = [];
   mockIPC((cmd) => {
     calls.push(cmd);
@@ -2702,7 +2702,7 @@ test("설정 › 밖에서 쓰기 '휴대폰으로 확인하기': 켜면 주소�
   render(App);
   await waitFor(() => expect(ui.active).toBe("start"));
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
-  await fireEvent.click(await screen.findByRole("button", { name: "밖에서 쓰기" })); // 이슈 402 로 옮긴 자리
+  await fireEvent.click(await screen.findByRole("button", { name: "모바일 연동" })); // 이슈 402 로 옮긴 자리
   const card = (await screen.findByText("자리를 비워도 휴대폰에서 변경 시작·그대로 두기")).closest(".card") as HTMLElement;
   expect(within(card).getByText(/지울 파일과 명령 실행은 컴퓨터에서만/)).toBeTruthy();
   await fireEvent.click(within(card).getByRole("button", { name: "켜기" }));
@@ -2713,7 +2713,7 @@ test("설정 › 밖에서 쓰기 '휴대폰으로 확인하기': 켜면 주소�
   await waitFor(() => expect(within(card).getByRole("button", { name: "켜기" })).toBeTruthy());
 });
 
-test("설정 › 밖에서 쓰기 '메신저로 일 맡기기': 토큰으로 연결하면 묶기 코드가 보이고, 묶인 뒤 폴더를 고르고 끊을 수 있다(이슈 247)", async () => {
+test("설정 › 모바일 연동 '메신저로 일 맡기기': 토큰으로 연결하면 묶기 코드가 보이고, 묶인 뒤 폴더를 고르고 끊을 수 있다(이슈 247)", async () => {
   const calls: [string, unknown][] = [];
   let view = { connected: false, bot: "", folder: null as string | null, paired: false, code: null as string | null, code_left: 0, problem: null as string | null };
   mockIPC((cmd, args) => {
@@ -2736,7 +2736,7 @@ test("설정 › 밖에서 쓰기 '메신저로 일 맡기기': 토큰으로 연
   render(App);
   await waitFor(() => expect(ui.active).toBe("start"));
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
-  await fireEvent.click(await screen.findByRole("button", { name: "밖에서 쓰기" })); // 이슈 402 로 옮긴 자리
+  await fireEvent.click(await screen.findByRole("button", { name: "모바일 연동" })); // 이슈 402 로 옮긴 자리
   const card = (await screen.findByText("텔레그램 봇 연결")).closest(".card") as HTMLElement;
   const input = within(card).getByLabelText("텔레그램 봇 토큰") as HTMLInputElement;
   expect(input.type).toBe("password");

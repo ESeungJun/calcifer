@@ -450,8 +450,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Got it. I'll send the answer when it's done.",
     ),
     (
-        "Calcifer 설정 › 밖에서 쓰기 › 메신저에서 일할 폴더를 먼저 골라 주세요.",
-        "First choose a working folder in Calcifer Settings › Away from the computer › Messenger.",
+        "Calcifer 설정 › 모바일 연동 › 메신저에서 일할 폴더를 먼저 골라 주세요.",
+        "First choose a working folder in Calcifer Settings › Mobile › Messenger.",
     ),
     (
         "대화를 만들지 못했어요: {e}",

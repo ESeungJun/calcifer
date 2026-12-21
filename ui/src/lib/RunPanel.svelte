@@ -201,7 +201,7 @@
   li { display: flex; align-items: center; gap: 4px; }
   code { font: var(--fs-tiny)/1.45 "SF Mono", Menlo, Consolas, monospace; color: var(--text-3); overflow-wrap: anywhere; word-break: break-all; }
   .nm { color: var(--text-1); }
-  .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; font: inherit; }
+  .link { border: 0; background: none; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font: inherit; }
   .link:disabled { color: var(--text-3); cursor: default; }
   .run {
     flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; text-align: left;
@@ -214,7 +214,7 @@
   .sug { justify-content: space-between; padding: 4px 2px; }
   .txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .empty, .hint { margin: 0 0 6px; color: var(--text-3); text-wrap: pretty; }
-  .prep { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); }
+  .prep { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: var(--r-md); background: var(--surface-hover); color: var(--text-1); }
   .prep p { margin: 0; flex: 1 1 100%; }
   .btn { padding: 4px 10px; }
   .cmd summary { cursor: pointer; color: var(--text-2); }

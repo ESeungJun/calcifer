@@ -54,12 +54,12 @@
   .st { display: flex; flex-direction: column; gap: 16px; word-break: keep-all; }
   h4 { margin: 0 0 8px; font-size: var(--fs-small); color: var(--text-2); }
   .meter { height: 8px; border-radius: var(--r-md); background: var(--surface-hover); overflow: hidden; }
-  .fill { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
-  .fill.warn { background: var(--accent-text); }
+  .fill { display: block; height: 100%; background: var(--text-3); border-radius: inherit; }
+  .fill.warn { background: var(--accent); }
   .fill.over { background: var(--danger); }
   .num { margin: 6px 0 4px; color: var(--text-1); font-variant-numeric: tabular-nums; }
   .hint { margin: 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
-  .note { margin: 8px 0 6px; padding: 8px 10px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); text-wrap: pretty; }
+  .note { margin: 8px 0 6px; padding: 8px 10px; border-radius: var(--r-md); background: var(--surface-hover); color: var(--text-2); text-wrap: pretty; }
   .note.over { background: var(--surface); border: 1px solid var(--danger); color: var(--text-1); }
   .use { margin: 0 0 8px; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
   .use div { display: flex; justify-content: space-between; gap: 8px; }

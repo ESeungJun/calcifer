@@ -1402,7 +1402,7 @@
   .bar i.warn { background: var(--accent); }
 
   .empty { color: var(--text-3); padding: 18px 0; font-size: var(--fs-small); text-wrap: pretty; }
-  .notice { padding: 12px 16px; border: 1px solid transparent; border-radius: var(--r-lg); background: var(--accent-soft); font-size: var(--fs-small); }
+  .notice { padding: 12px 16px; border: 1px solid transparent; border-radius: var(--r-lg); background: var(--surface-hover); font-size: var(--fs-small); }
 
   select {
     flex: none; font: inherit; font-size: var(--fs-small); color: var(--text-1); padding: 7px 10px; min-width: 180px;

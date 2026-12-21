@@ -506,7 +506,7 @@
   .stage b { color: var(--text-1); font-weight: 600; }
   .meta { color: var(--text-3); }
   .report { border-left: 2px solid var(--border); padding: 6px 0 6px 10px; color: var(--text-1); font-size: var(--fs-body); }
-  .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; font-size: var(--fs-small); }
+  .link { border: 0; background: none; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font-size: var(--fs-small); }
   /* 카드(이슈 431): 테두리 대신 고리 그림자로 면에서 띄운다 */
   .card { border: 1px solid transparent; border-radius: var(--r-lg); padding: 12px 16px 14px; background: var(--surface); box-shadow: var(--shadow-card); }
   /* 확인을 기다리는 계획도 보통 카드와 같은 무채색. 기다림은 제목 앞 상태 아이콘이 알린다.
@@ -546,13 +546,13 @@
   .f { display: flex; gap: 8px; align-items: center; min-width: 0; }
   .f.more { color: var(--text-3); font-size: var(--fs-small); }
   .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; }
-  .tag.new { background: var(--accent-soft); color: var(--accent-text); }
+  .tag.new { background: var(--success-soft); color: var(--success-text); }
   .tag.mod { background: var(--surface-hover); color: var(--text-2); }
   .tag.del { background: var(--surface-hover); color: var(--danger); }
   .thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .note { font-size: var(--fs-small); color: var(--text-2); white-space: pre-line; padding: 2px 4px; }
   .note.memory { color: var(--success); }
-  .running { display: flex; align-items: center; gap: 8px; color: var(--accent-text); font-size: var(--fs-small); flex-wrap: wrap; }
+  .running { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--fs-small); flex-wrap: wrap; }
   /* 첫 답 전이라 진행 줄이 열의 첫 줄이면 왼쪽 서비스 아이콘(위 여백 2 + 26px)과 가운데를 맞춘다(이슈 376) */
   .col > .running:first-child { min-height: 30px; }
   .steps { color: var(--text-3); }

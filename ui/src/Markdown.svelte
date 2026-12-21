@@ -43,6 +43,6 @@
     border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; min-width: 5em;
   }
   .md :global(th) { background: var(--surface-hover); font-weight: 600; }
-  .md :global(a) { color: var(--accent-text); text-decoration: underline; cursor: pointer; }
+  .md :global(a) { color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--text-3); cursor: pointer; }
   .md :global(hr) { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
 </style>

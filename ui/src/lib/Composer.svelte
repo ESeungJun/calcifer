@@ -431,9 +431,9 @@
   .mention .note { display: block; color: var(--text-2); font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .notice {
     margin: 0 var(--gutter, 28px) 8px; padding: 10px 14px; border: 1px solid transparent; border-radius: var(--r-lg);
-    background: var(--accent-soft); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: var(--fs-small);
+    background: var(--surface-hover); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: var(--fs-small);
   }
-  .notice b { color: var(--accent-text); }
+  .notice b { color: var(--text-1); }
   /* 입력창은 화면에서 가장 높이 떠 있는 면(이슈 431) */
   .composer { position: relative; margin: 0 var(--gutter, 28px) 6px; border: 1px solid transparent; border-radius: var(--r-xl); padding: 10px 10px 10px 14px; background: var(--surface); box-shadow: var(--shadow-raise); }
   .composer:focus-within { border-color: var(--border-strong); }
@@ -480,7 +480,7 @@
   .menu span { color: var(--text-2); }
   .mode {
     display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; margin-bottom: 6px;
-    padding: 6px 10px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small);
+    padding: 6px 10px; border-radius: var(--r-md); background: var(--surface-hover); color: var(--text-1); font-size: var(--fs-small);
     word-break: keep-all; text-wrap: pretty;
   }
   .mode span { flex: 1 1 16em; }

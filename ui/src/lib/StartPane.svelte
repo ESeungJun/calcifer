@@ -118,7 +118,7 @@
   .row span { font-size: var(--fs-tiny); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .steps { list-style: none; counter-reset: step; margin: 8px 0 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; }
   .steps li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr; column-gap: 10px; padding: 6px 4px; word-break: keep-all; }
-  .steps li::before { content: counter(step); grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); font-weight: 600; display: grid; place-items: center; }
+  .steps li::before { content: counter(step); grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; background: var(--surface-hover); color: var(--text-1); font-size: var(--fs-small); font-weight: 600; display: grid; place-items: center; }
   .steps b { font-weight: 600; }
   .steps span { color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
 </style>

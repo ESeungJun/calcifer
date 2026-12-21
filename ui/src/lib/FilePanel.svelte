@@ -113,12 +113,12 @@
   .caret { width: 10px; flex: none; display: inline-grid; place-items: center; color: var(--text-3); font-size: var(--fs-tiny); }
   /* 종류 아이콘(이슈 185): 모양으로 먼저 구분하고, 폴더·표·PDF 만 색으로 한 번 더 */
   .ic { display: inline-flex; flex: none; color: var(--text-3); }
-  .ic.dir { color: var(--accent-text); }
+  .ic.dir { color: var(--text-2); }
   .ic.k-sheet { color: var(--success-text); }
   .ic.k-pdf { color: var(--danger-text); }
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; margin-right: 4px; }
-  .tag.new { background: var(--accent-soft); color: var(--accent-text); }
+  .tag.new { background: var(--success-soft); color: var(--success-text); }
   .tag.mod { background: var(--surface-hover); color: var(--text-2); }
   .legend { color: var(--text-3); line-height: 1.6; padding: 8px 4px 0; border-top: 1px solid var(--border); }
   .legend p { margin: 4px 0 0; text-wrap: pretty; }

@@ -412,7 +412,8 @@
   .files li { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
   .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; background: var(--surface-hover); color: var(--text-2); }
-  .tag.added, .tag.untracked, .tag.local { background: var(--accent-soft); color: var(--accent-text); }
+  .tag.added, .tag.untracked { background: var(--success-soft); color: var(--success-text); }
+  .tag.local { background: var(--surface-hover); color: var(--text-2); }
   .tag.deleted { background: var(--danger-soft); color: var(--danger-text); }
   .sec { display: flex; justify-content: space-between; align-items: baseline; padding: 16px 4px 6px; }
   .sec b { color: var(--text-1); }
@@ -422,7 +423,7 @@
   .commit { width: 100%; display: flex; gap: 10px; padding: 8px 6px; border: 0; background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; border-radius: var(--r-md); position: relative; }
   .commit:hover, li.open .commit { background: var(--surface-hover); }
   .dot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--text-3); background: var(--bg); flex: none; margin-top: 3px; }
-  .dot.local { border-color: var(--accent); background: var(--accent-soft); }
+  .dot.local { border-color: var(--text-3); background: var(--surface-hover); }
   .body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
   .subj { color: var(--text-1); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   .meta { display: flex; justify-content: space-between; gap: 8px; color: var(--text-3); font-size: var(--fs-tiny); }
@@ -440,7 +441,7 @@
   .muted { margin: 0; color: var(--text-3); }
   .acts { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px; }
   .hash { color: var(--text-3); font-size: var(--fs-tiny); }
-  .link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--accent-text); cursor: pointer; font-size: var(--fs-tiny); padding: 2px 0; }
+  .link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font-size: var(--fs-tiny); padding: 2px 0; }
   .link:hover { text-decoration: underline; }
   /* 기록 쓰기(이슈 153) */
   .btn { padding: 5px 10px; flex: none; display: inline-flex; align-items: center; gap: 4px; }

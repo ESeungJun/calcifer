@@ -56,7 +56,7 @@
     background: var(--surface); font-size: var(--fs-small); display: flex; flex-direction: column; gap: 6px;
   }
   .qs.held { border-color: var(--danger); }
-  .lk { flex: none; background: none; border: 0; padding: 0 2px; color: var(--accent-text); font: inherit; cursor: pointer; }
+  .lk { flex: none; background: none; border: 0; padding: 0 2px; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); font: inherit; cursor: pointer; }
   .lk:disabled { color: var(--text-3); cursor: default; }
   .hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--text-2); word-break: keep-all; }
   .hd span { flex: 1; min-width: 12em; }

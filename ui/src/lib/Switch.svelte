@@ -15,7 +15,7 @@
     position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: 10px;
     background: var(--control); cursor: pointer; transition: background .15s;
   }
-  .sw.on { background: var(--accent); }
+  .sw.on { background: var(--primary); }
   .sw:disabled { opacity: .5; cursor: default; }
   .sw:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .knob {

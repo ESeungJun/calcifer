@@ -335,7 +335,7 @@
   .ib:disabled { cursor: default; }
   .lock { font-size: var(--fs-small); color: var(--text-2); background: var(--surface-hover); border: 0; border-radius: var(--r-xs); padding: 0 6px; white-space: nowrap; cursor: pointer; }
   .ib.dot { position: relative; }
-  .ib.dot::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .ib.dot::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--text-2); }
   .ib.spin :global(svg) { animation: rp-spin .8s linear infinite; }
   @keyframes rp-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .ib.spin :global(svg) { animation: none; } }

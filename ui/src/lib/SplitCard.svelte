@@ -128,7 +128,7 @@
   .gap { flex: 1; }
   .sub { margin: 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
   .acts { display: flex; justify-content: flex-end; }
-  .link { background: none; border: 0; padding: 0; color: var(--accent-text); font-size: var(--fs-small); cursor: pointer; }
+  .link { background: none; border: 0; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); font-size: var(--fs-small); cursor: pointer; }
   .link:disabled { color: var(--text-3); cursor: default; }
   .btn { padding: 7px 11px; }
 </style>

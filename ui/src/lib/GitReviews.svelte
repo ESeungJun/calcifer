@@ -236,7 +236,7 @@
   .pr.mine { background: var(--surface); border-color: var(--border); }
   .top { display: flex; align-items: center; gap: 6px; }
   .st { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; background: var(--surface-hover); color: var(--text-2); }
-  .st.open { background: var(--accent-soft); color: var(--accent-text); }
+  .st.open { background: var(--surface-hover); color: var(--text-1); }
   .st.merged { background: var(--success-soft); color: var(--success-text); }
   .num { color: var(--text-3); font-size: var(--fs-tiny); }
   .when { margin-left: auto; color: var(--text-3); font-size: var(--fs-tiny); flex: none; }
@@ -244,7 +244,7 @@
   .flow { display: flex; align-items: center; gap: 4px; color: var(--text-3); font-size: var(--fs-tiny); min-width: 0; }
   .flow :global(svg) { transform: rotate(90deg); flex: none; }
   .flow code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .here { color: var(--accent-text); font-size: var(--fs-tiny); }
+  .here { color: var(--text-2); font-size: var(--fs-tiny); }
   details summary { cursor: pointer; color: var(--text-3); font-size: var(--fs-tiny); }
   .raw { font-size: var(--fs-tiny); color: var(--text-3); margin-top: 4px; }
   /* 이슈 154: 만들기·신호등·합치기 */
@@ -261,7 +261,7 @@
   .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
   .light.pass { color: var(--success-text); } .light.pass .lamp { background: var(--success-text); }
   .light.fail { color: var(--danger-text); } .light.fail .lamp { background: var(--danger-text); }
-  .light.pending .lamp { background: var(--accent-text); }
+  .light.pending .lamp { background: var(--text-3); }
   .merge { margin-left: auto; }
-  .link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--accent-text); cursor: pointer; font-size: var(--fs-small); padding: 0; }
+  .link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font-size: var(--fs-small); padding: 0; }
 </style>

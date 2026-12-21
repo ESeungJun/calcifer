@@ -2,7 +2,8 @@
   // AI 프로그램 설치·로그인을 앱 안에서(이슈 124). 입력창 위 안내 띠와 설정 › 일반이 함께 쓴다.
   // 진행 상태는 엔진이 서비스마다 하나만 두고(ui.setup), 이 부품은 그것을 보이기만 한다. 탭을 옮겨 다시 생겨도 이어진다.
   import { tick } from "svelte";
-  import { api, codeOk, IDLE_SETUP, setupKey, type Readiness, type ServiceId } from "../app";
+  import { api, codeOk, IDLE_SETUP, setupKey, type Prereq, type Readiness, type ServiceId } from "../app";
+  import NodeSetup from "./NodeSetup.svelte";
   import { ui } from "./store.svelte";
   import { t } from "../i18n/index.svelte";
 
@@ -17,6 +18,13 @@
   const gemini = $derived(service === "Gemini CLI");
   let code = $state("");
   let sentCode = $state(false);
+  // Gemini CLI 는 Node.js 20 이상이 있어야 깔린다(이슈 404). 설치 전일 때만 본다
+  let node = $state<Prereq | null>(null);
+  const loadNode = () => api.prereqStatus().then((v) => (node = v ?? null)).catch(() => (node = null));
+  $effect(() => {
+    if (gemini && ready === "missing") void loadNode();
+  });
+  const needNode = $derived(gemini && ready === "missing" && !!node && node.node_major < 20);
   let now = $state(Date.now() / 1000);
   let mainBtn = $state<HTMLButtonElement>();
   let cancelBtn = $state<HTMLButtonElement>();
@@ -64,6 +72,7 @@
   const slow = $derived(st.phase !== "idle" && st.started > 0 && now - st.started > 120);
 
   async function recheck() {
+    if (gemini) void loadNode();
     onready(await api.readiness(service, account).catch(() => "unknown" as Readiness));
   }
 
@@ -107,6 +116,8 @@
   const canCancel = $derived(st.phase === "installing" && st.cancellable === true);
 </script>
 
+<!-- Node.js 설치 창을 마치고 앱으로 돌아오면 다시 본다 -->
+<svelte:window onfocus={() => needNode && loadNode()} />
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="setup" onkeydown={onKey}>
   {#if st.phase === "installing"}
@@ -134,25 +145,23 @@
       <p class:err={st.failed} role={st.failed ? "alert" : "status"}>{st.message}</p>
       {#if st.detail}<details><summary>{t("자세히")}</summary><code>{st.detail}</code></details>{/if}
     {:else if gemini && ready === "missing"}
-      <p>{t("Gemini CLI 는 터미널에서 설치해요. Node.js 20 이상을 깐 뒤 아래 명령을 실행하고 '다시 확인'을 눌러 주세요.")}</p>
-      <code class="cmd">npm install -g @google/gemini-cli</code>
+      <!-- Node.js 가 낮으면 아래 Node.js 줄이 먼저 할 일을 말한다 -->
+      {#if !needNode}<p>{t("'설치하기'를 누르면 Calcifer 가 공식 배포처에서 받아 설치해요(1~2분).")}</p>{/if}
     {:else if gemini && ready === "logged_out"}
-      <p>{t("터미널을 열어 아래 명령을 실행하면 로그인 방식을 물어요. 'Login with Google'을 고르면 브라우저에서 구글 로그인 창이 열려요. 끝나면 '다시 확인'을 눌러 주세요.")}</p>
-      <code class="cmd">gemini</code>
+      <p>{t("'로그인하기'를 누르면 브라우저에서 구글 로그인 창이 열려요.")}</p>
     {:else if ready === "missing"}
       <p>{t("'설치하기'를 누르면 Calcifer 가 공식 배포처에서 받아 설치해요(1~2분).")}</p>
     {:else if ready === "logged_out"}
       <p>{t("'로그인하기'를 누르면 브라우저에서 로그인 창이 열려요.")}</p>
     {/if}
-    {#if gemini && (ready === "missing" || ready === "logged_out")}
-      <!-- Gemini CLI 는 앱 안 설치·로그인이 없다(이슈 253): 안내로 보낸다. 키 넣기는 없앴다(이슈 324) -->
+    {#if needNode}
+      <NodeSetup need={20} status={node} onrecheck={loadNode} recheck={false} />
+    {/if}
+    {#if ready === "missing" || ready === "logged_out"}
       <div class="acts">
-        {#if info}<button class="link" type="button" onclick={() => api.openUrl(info.guide)}>{ready === "missing" ? t("설치 안내 보기") : t("로그인 안내 보기")}</button>{/if}
-        {#if showRecheck}<button class="link" type="button" onclick={recheck}>{t("다시 확인")}</button>{/if}
-      </div>
-    {:else if ready === "missing" || ready === "logged_out"}
-      <div class="acts">
-        {#if ready === "missing"}
+        {#if ready === "missing" && needNode}
+          <!-- Node.js 부터(위 줄). 설치하기는 그다음에 보인다 -->
+        {:else if ready === "missing"}
           <button class="btn primary" type="button" bind:this={mainBtn} onclick={install}>{failedHere ? t("다시 설치하기") : t("설치하기")}</button>
         {:else}
           <button class="btn primary" type="button" bind:this={mainBtn} onclick={login}>{failedHere ? t("다시 로그인하기") : t("로그인하기")}</button>
@@ -176,7 +185,6 @@
   .code { display: flex; gap: 6px; flex-wrap: wrap; }
   .code input { flex: 1 1 14em; min-width: 0; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); font: inherit; }
   details { color: var(--text-3); }
-  .cmd { align-self: flex-start; padding: 4px 8px; border-radius: var(--r-sm); background: var(--surface-hover); color: var(--text-1); font-size: var(--fs-small); overflow-wrap: anywhere; user-select: all; }
   details code { display: block; margin-top: 4px; font: var(--fs-tiny)/1.5 "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
   .btn { display: inline-flex; align-items: center; font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 6px 12px; cursor: pointer; white-space: nowrap; }
   .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }

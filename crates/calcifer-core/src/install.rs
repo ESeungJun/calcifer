@@ -2,6 +2,8 @@
 //! 사용자가 직접 깐 프로그램이 있으면 그것을 쓰고, 없을 때만 공식 배포처에서 받는다.
 //! - Claude Code: 공식 배포처의 확인값 목록(manifest.json)으로 받은 파일의 크기·SHA-256 을 맞춘 뒤, 그 파일의 `install` 단계로 설치한다.
 //! - Codex: 공식 설치 스크립트를 정해진 주소에서 받아 실행한다(스크립트가 받은 파일의 확인값을 맞춘다).
+//! - Gemini CLI: Node.js 20 이상이 있으면 공식 npm 꾸러미를 이 사용자 폴더(~/.npm-global)에 깐다(이슈 404, 관리자 권한 없이).
+//!   로그인은 CLI 가 묻는 '브라우저를 열까요'에 앱이 답하고, 로그인 파일이 생기면 끝낸다.
 //!
 //! 받는 곳·설치 방법: claude.ai/install.sh, github.com/openai/codex README (2026-12-15 확인)
 
@@ -31,7 +33,7 @@ const STALL: Duration = Duration::from_secs(60);
 /// http 는 시험의 가짜 배포처(이 기기 안)만
 const ALLOW_LOCAL: bool = cfg!(test);
 
-fn bad_file() -> &'static str {
+pub(crate) fn bad_file() -> &'static str {
     crate::tr!(
         "받은 파일이 공식 파일과 달라서 안전을 위해 설치하지 않았어요. 잠시 뒤 다시 눌러 주세요."
     )
@@ -107,7 +109,7 @@ pub fn claude_platform() -> Option<String> {
 }
 
 /// 버전은 숫자.숫자.숫자(뒤에 -영숫자 꼬리)만 받는다(보안 리뷰: `..` 같은 조각 막기).
-fn version_ok(v: &str) -> bool {
+pub(crate) fn version_ok(v: &str) -> bool {
     let (core, tail) = v.split_once('-').unwrap_or((v, ""));
     let parts: Vec<&str> = core.split('.').collect();
     parts.len() == 3
@@ -163,7 +165,7 @@ fn host_of(url: &str) -> &str {
 }
 
 /// 받기. https 만, 넘겨진 마지막 주소도 허용 호스트여야 하고, 한도를 넘으면 잘라 쓰지 않고 멈춘다.
-fn get(
+pub(crate) fn get(
     url: &str,
     hosts: &[&str],
     limit: u64,
@@ -217,7 +219,7 @@ fn get(
 }
 
 /// 받은 파일을 새 이름으로(이미 있으면 실패) 이 사용자만 읽게 저장한다. 같은 설치가 겹쳐도 서로 덮어쓰지 않는다.
-fn save_new(
+pub(crate) fn save_new(
     dir: &Path,
     stem: &str,
     ext: &str,
@@ -256,7 +258,25 @@ fn save_new(
 }
 
 /// 앱이 설치 도중에 꺼져 남은 이 서비스의 받은 파일을 치운다(다른 서비스 설치가 쓰는 파일은 두고 — 2회차 리뷰).
-fn sweep(dir: &Path, prefix: &str) {
+/// prefix 로 시작하고 age 보다 오래된 파일만 지운다(설치 창이 쓰는 중일 수 있는 파일은 둔다)
+pub(crate) fn sweep_older(dir: &Path, prefix: &str, age: Duration) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|d| d > age);
+        if old && e.file_name().to_string_lossy().starts_with(prefix) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+pub(crate) fn sweep(dir: &Path, prefix: &str) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
@@ -372,20 +392,56 @@ pub async fn install(
     if engine::executable(s.exe).is_some() {
         return Ok(crate::tr!("{name} 가 이미 설치돼 있어요.", name = s.name));
     }
-    if id == ServiceId::Gemini {
-        return Err(gemini_install_note().into());
-    }
     let dir = data.join("downloads");
-    sweep(
-        &dir,
-        match id {
-            ServiceId::Claude => "claude-",
-            ServiceId::Codex | ServiceId::Gemini => "codex-install-",
-        },
-    );
+    // Gemini CLI 는 받는 파일이 없다. 동시에 도는 Codex 설치 파일을 지우지 않게 건너뛴다
+    match id {
+        ServiceId::Claude => sweep(&dir, "claude-"),
+        ServiceId::Codex => sweep(&dir, "codex-install-"),
+        ServiceId::Gemini => {}
+    }
     let step = std::sync::Arc::new(step);
     match id {
-        ServiceId::Gemini => unreachable!("위에서 돌려보냄"), // i18n-ok: 패닉
+        ServiceId::Gemini => {
+            let (node, npm) = tokio::task::spawn_blocking(|| {
+                (
+                    crate::prereq::node_version(),
+                    crate::prereq::npm_for_best_node(),
+                )
+            })
+            .await
+            .unwrap_or((None, None));
+            if node.as_deref().map(crate::prereq::major).unwrap_or(0) < 20 {
+                return Err(gemini_needs_node().into());
+            }
+            let Some(npm) = npm else {
+                return Err(crate::tr!(
+                    "Node.js 와 함께 깔리는 npm 을 찾지 못했어요. Node.js 를 공식 배포처(nodejs.org)에서 다시 설치해 주세요."
+                )
+                .into());
+            };
+            let home = std::env::home_dir().ok_or_else(|| {
+                Fail::from(crate::tr!("설치를 시작하지 못했어요. 다시 눌러 주세요."))
+            })?;
+            let prefix = home.join(".npm-global");
+            step(installing());
+            let path = engine::path_with(&npm, &[]).to_string_lossy().into_owned();
+            let _ = std::fs::create_dir_all(&dir);
+            engine::run_setup(
+                &npm,
+                &[
+                    "install".as_ref(),
+                    "-g".as_ref(),
+                    "--prefix".as_ref(),
+                    prefix.as_os_str(),
+                    "@google/gemini-cli".as_ref(),
+                ],
+                &[("PATH", path.as_str())],
+                &dir,
+                LIMIT,
+            )
+            .await
+            .map_err(setup_fail)?;
+        }
         ServiceId::Claude => {
             let (d, c, st) = (dir.clone(), cancel.clone(), step.clone());
             let bin = tokio::task::spawn_blocking(move || fetch_claude(CLAUDE_DIST, &d, &c, &*st))
@@ -508,7 +564,7 @@ pub async fn logout(id: ServiceId, account: &Path) -> bool {
         Ok(Ok(st)) => st.success(),
         Ok(Err(_)) => false,
         Err(_) => {
-            let _ = child.kill().await;
+            engine::stop(&mut child).await;
             false
         }
     }
@@ -523,17 +579,10 @@ fn login_args(id: ServiceId) -> &'static [&'static str] {
     }
 }
 
-/// Gemini CLI 는 Node.js 꾸러미로만 배포된다(#253). 앱 안 설치 대신 공식 설치 명령을 안내한다
-pub fn gemini_install_note() -> &'static str {
+/// Gemini CLI 는 Node.js 꾸러미로만 배포된다(#253). Node.js 가 없거나 낮으면 그것부터(화면에 'Node.js 설치하기', #404)
+pub fn gemini_needs_node() -> &'static str {
     crate::tr!(
-        "Gemini CLI 는 터미널에서 설치해요. Node.js 20 이상을 깐 뒤 'npm install -g @google/gemini-cli' 를 실행하고 '다시 확인'을 눌러 주세요."
-    )
-}
-
-/// Gemini CLI 는 구글 로그인이 대화형 화면에서만 된다(#253). 터미널 로그인을 안내한다(키 넣기는 없앴다, #324)
-pub fn gemini_login_note() -> &'static str {
-    crate::tr!(
-        "Gemini CLI 는 앱 안에서 로그인하지 못해요. 터미널에서 'gemini' 를 한 번 실행해 구글 계정으로 로그인한 뒤 '다시 확인'을 눌러 주세요."
+        "Gemini CLI 를 설치하려면 Node.js 20 이상이 필요해요. 위 'Node.js 설치하기'를 먼저 눌러 주세요."
     )
 }
 
@@ -594,6 +643,150 @@ pub fn code_ok(code: &str) -> bool {
     !code.is_empty() && code.len() <= 2000 && !code.chars().any(char::is_control)
 }
 
+/// Gemini CLI 가 구글 로그인용으로 브라우저를 열지 묻는지. 다른 사이트(MCP 서버) 로그인 동의에는 답하지 않는다
+fn google_consent(out: &str) -> bool {
+    out.contains("[Y/n]")
+        && out.contains("Opening authentication page")
+        && !out.contains("MCP Server")
+}
+
+/// Gemini CLI 구글 로그인(#404). 상태 명령·로그인 명령이 없어서:
+/// 1) 로그인 방식을 아직 안 골랐으면 '구글 계정'으로 적어 두고(다른 방식을 골라 뒀으면 건드리지 않음),
+/// 2) 짧은 질문으로 CLI 를 띄워 '브라우저를 열까요?[Y/n]'에 Y 로 답한다(브라우저는 CLI 가 연다),
+/// 3) 로그인 파일(oauth_creds.json)이 생기면 묶음째 끈다. 빈 폴더에서 띄워 질문이 나가지 않게 한다
+async fn gemini_login(
+    exe: &Path,
+    mut ctl: mpsc::Receiver<LoginCtl>,
+    done: impl Fn(bool, bool, &str, Option<String>) -> bool,
+) -> bool {
+    let Some(home) = std::env::home_dir() else {
+        return done(
+            false,
+            false,
+            crate::tr!("로그인을 시작하지 못했어요. 다시 눌러 주세요."),
+            None,
+        );
+    };
+    if crate::gemini::choose_google(&home).is_err() {
+        return done(
+            false,
+            false,
+            crate::tr!(
+                "Gemini 설정 파일(~/.gemini/settings.json)을 읽지 못해 로그인을 시작하지 않았어요. 그 파일을 고친 뒤 다시 눌러 주세요."
+            ),
+            None,
+        );
+    }
+    let creds = home.join(".gemini/oauth_creds.json");
+    if creds.is_file() {
+        return done(
+            true,
+            false,
+            crate::tr!("로그인했어요. 이제 보내면 돼요."),
+            None,
+        );
+    }
+    // 빈 폴더에서 띄운다: 믿지 않는 폴더라 0.64 는 로그인 뒤 질문을 보내지 않고 멈추고,
+    // 혹시 보내도 폴더 구조가 비어 있다(#404 보안 리뷰). 자기를 다시 띄우지 않게 한다
+    let work = home.join(".gemini").join("calcifer-login");
+    let _ = std::fs::remove_dir_all(&work);
+    if std::fs::create_dir_all(&work).is_err() {
+        return done(
+            false,
+            false,
+            crate::tr!("로그인을 시작하지 못했어요. 다시 눌러 주세요."),
+            None,
+        );
+    }
+    let mut cmd = engine::command(exe);
+    cmd.args(["-p", ".", "--extensions", "none"])
+        .env("GEMINI_CLI_NO_RELAUNCH", "true")
+        .current_dir(&work)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let Ok(mut child) = cmd.spawn() else {
+        return done(
+            false,
+            false,
+            crate::tr!("로그인을 시작하지 못했어요. 다시 눌러 주세요."),
+            None,
+        );
+    };
+    let mut stdin = child.stdin.take();
+    let (tx, mut out) = mpsc::channel::<String>(64);
+    for r in [
+        child
+            .stdout
+            .take()
+            .map(|o| Box::new(o) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+        child
+            .stderr
+            .take()
+            .map(|o| Box::new(o) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let tx = tx.clone();
+        let mut r = r;
+        tokio::spawn(async move {
+            let mut buf = [0u8; 2048];
+            while let Ok(n) = r.read(&mut buf).await {
+                if n == 0
+                    || tx
+                        .send(String::from_utf8_lossy(&buf[..n]).into_owned())
+                        .await
+                        .is_err()
+                {
+                    break;
+                }
+            }
+        });
+    }
+    drop(tx);
+    let (mut tail, mut answered) = (String::new(), false);
+    let mut poll = tokio::time::interval(Duration::from_millis(200));
+    let deadline = tokio::time::sleep(LIMIT);
+    tokio::pin!(deadline);
+    loop {
+        tokio::select! {
+            Some(chunk) = out.recv() => {
+                tail.push_str(&chunk);
+                keep_tail(&mut tail, 4000);
+                if !answered && google_consent(&tail) {
+                    answered = true;
+                    if let Some(w) = stdin.as_mut() {
+                        let _ = w.write_all(b"Y\n").await;
+                        let _ = w.flush().await;
+                    }
+                }
+            }
+            _ = poll.tick() => {
+                if creds.is_file() {
+                    engine::stop(&mut child).await;
+                    return done(true, false, crate::tr!("로그인했어요. 이제 보내면 돼요."), None);
+                }
+            }
+            Some(LoginCtl::Cancel) = ctl.recv() => {
+                engine::stop(&mut child).await;
+                return done(false, true, crate::tr!("로그인을 취소했어요."), None);
+            }
+            _ = child.wait() => {
+                if creds.is_file() {
+                    return done(true, false, crate::tr!("로그인했어요. 이제 보내면 돼요."), None);
+                }
+                let detail = Some(engine::last_line(&tail)).filter(|d| !d.is_empty() && !d.contains("https://"));
+                return done(false, false, crate::tr!("로그인하지 못했어요. 브라우저에서 구글 계정 로그인을 끝까지 마쳤는지 보고 다시 눌러 주세요."), detail);
+            }
+            _ = &mut deadline => {
+                engine::stop(&mut child).await;
+                return done(false, false, crate::tr!("로그인이 너무 오래 걸려 멈췄어요. 다시 눌러 주세요."), None);
+            }
+        }
+    }
+}
+
 /// 로그인 명령을 돌린다. 출력에서 주소·코드 질문을 찾아 알리고, 화면이 보낸 코드를 넘긴다. 성공하면 true.
 /// `account` 는 더한 계정의 설정 폴더(#252). None 이면 기본 계정에 로그인한다
 pub async fn login(
@@ -616,7 +809,7 @@ pub async fn login(
         return done(false, false, crate::tr!("먼저 설치해 주세요."), None);
     };
     if id == ServiceId::Gemini {
-        return done(false, false, gemini_login_note(), None);
+        return gemini_login(&exe, ctl, done).await;
     }
     let Ok(mut child) =
         engine::spawn_piped(&exe, login_args(id), account.as_deref().map(|d| (id, d)))
@@ -703,7 +896,7 @@ pub async fn login(
                     on(LoginEvent::CodeSent);
                 }
                 LoginCtl::Cancel => {
-                    let _ = child.kill().await;
+                    engine::stop(&mut child).await;
                     return done(false, true, crate::tr!("로그인을 취소했어요."), None);
                 }
             },
@@ -718,7 +911,7 @@ pub async fn login(
             }
             // 4) 시간 초과
             _ = &mut deadline => {
-                let _ = child.kill().await;
+                engine::stop(&mut child).await;
                 return done(false, false, crate::tr!("로그인이 너무 오래 걸려 멈췄어요. 다시 눌러 주세요."), None);
             }
         }
@@ -726,7 +919,7 @@ pub async fn login(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -742,7 +935,7 @@ mod tests {
     use std::net::TcpListener;
 
     /// 이 기기 안에서만 도는 가짜 배포처. (경로, 상태, 머리, 본문) 목록을 순서 상관없이 내준다.
-    fn fake_dist(files: Vec<(String, &'static str, String, Vec<u8>)>) -> String {
+    pub(crate) fn fake_dist(files: Vec<(String, &'static str, String, Vec<u8>)>) -> String {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}/r", l.local_addr().unwrap());
         std::thread::spawn(move || {
@@ -887,6 +1080,20 @@ mod tests {
         for v in ["..", "1..", "1.2", "1.2.3/..", "1.2.3-a..b", "a.b.c"] {
             assert!(!version_ok(v), "{v}");
         }
+    }
+
+    #[test]
+    fn 구글_로그인_동의에만_y_로_답한다() {
+        assert!(google_consent(
+            "Opening authentication page in your browser. Do you want to continue? [Y/n]: "
+        ));
+        assert!(!google_consent(
+            "Authentication required for MCP Server: 'x'\nOpening authentication page in your browser. Do you want to continue? [Y/n]: "
+        ));
+        assert!(!google_consent("Do you want to continue? [Y/n]: "));
+        assert!(!google_consent(
+            "Opening authentication page in your browser."
+        ));
     }
 
     #[test]

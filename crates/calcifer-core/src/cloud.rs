@@ -279,7 +279,7 @@ fn fail_text(out: &str) -> String {
     if low.contains("github")
         && (low.contains("connect") || low.contains("install") || low.contains("web-setup"))
     {
-        return crate::tr!("클라우드가 GitHub 저장소에 들어가지 못했어요. 터미널에서 Claude Code 를 열어 /web-setup 으로 GitHub 를 이어 준 뒤 다시 해 주세요.").into();
+        return crate::tr!("클라우드가 GitHub 저장소에 들어가지 못했어요. claude.ai/code 에서 GitHub 를 연결하고 이 저장소를 허용한 뒤 다시 해 주세요.").into();
     }
     if low.contains("not available") || low.contains("plan") && low.contains("upgrade") {
         return crate::tr!(
@@ -484,7 +484,10 @@ mod tests {
         let err = rt
             .block_on(start(&exe, &d, "고쳐 줘", 7, "main"))
             .unwrap_err();
-        assert!(err.contains("/web-setup"), "{err}");
+        assert!(
+            err.contains("claude.ai/code") && !err.contains("터미널"),
+            "{err}"
+        );
         std::fs::remove_dir_all(&d).ok();
     }
 }

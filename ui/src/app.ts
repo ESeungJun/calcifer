@@ -49,6 +49,8 @@ export type Row = {
   label?: string | null;
   /** 저장 기록이 있는 폴더인지 */
   repo?: boolean;
+  /** Claude 데스크톱 앱 세션의 복사본(이슈 407) */
+  desktop?: boolean;
 };
 /** 작업 내역 한 줄. 하위 에이전트는 호출 번호(id)와 끝났는지(done)를 함께 든다(#132) */
 export type Activity = { kind: string; detail: string; id?: string; done?: boolean };
@@ -266,6 +268,8 @@ export type Prefs = {
   notify_done?: boolean;
   /** 새 버전을 뒤에서 받아 두고 다시 켤지 묻기(이슈 390). 없으면 켬 */
   auto_update?: boolean;
+  /** 데스크톱 앱 세션 보이기(이슈 407, 기본 켬) */
+  desktop_sessions?: boolean;
   /** 변경 확인이 필요하면 컴퓨터 알림(기본 켬, #122) */
   notify_ask?: boolean;
   /** 알림 제목에 대화 이름 보이기(기본 켬). 끄면 제목이 Calcifer */
@@ -513,6 +517,7 @@ export const api = {
   /** 쓰던 도구의 대화 가져오기(이슈 160) */
   importList: (id: string) => invoke<ImportFound[]>("import_list", { id }),
   importChat: (id: string, tool: ServiceId, key: string) => invoke<string>("import_chat", { id, tool, key }),
+  desktopSync: () => invoke<boolean>("desktop_sync"),
   /** 대화 하나에서 여러 폴더(이슈 178) */
   foldersGet: (id: string) => invoke<Linked[]>("folders_get", { id }),
   foldersAdd: (id: string, path: string) => invoke<Linked[]>("folders_add", { id, path }),

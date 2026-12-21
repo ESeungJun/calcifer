@@ -360,4 +360,6 @@ export default {
   "설치 창 띄우기": "Open installer",
   "클라우드가 GitHub 저장소에 들어가지 못했어요. claude.ai/code 에서 GitHub 를 연결하고 이 저장소를 허용한 뒤 다시 넘겨 주세요.": "The cloud couldn't access the GitHub repository. At claude.ai/code, connect GitHub and allow this repository, then hand off again.",
   "claude.ai 에서 GitHub 연결": "Connect GitHub at claude.ai",
+  "데스크톱 앱": "Desktop app",
+  "Claude 데스크톱 앱에서 쓰던 대화를 복사해 왔어요. 여기서 보내면 이 복사본으로 이어 가요.": "Copied from a chat in the Claude desktop app. Sending here continues in this copy.",
 } satisfies Dict;

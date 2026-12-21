@@ -737,6 +737,18 @@
         </div>
       </div>
 
+      <div class="sec"><div class="st"><h3>{t("다른 앱의 대화")}</h3></div></div>
+      <div class="card">
+        <div class="r">
+          <div class="txt">
+            <div class="name">{t("Claude 데스크톱 앱 대화 보이기")}</div>
+            <div class="sub"><More text={t("Claude 데스크톱 앱(Code)에서 쓰던 대화를 왼쪽 목록에 '데스크톱 앱' 표시와 함께 복사해 보여요. 여기서 보내면 복사본으로 이어 가고, 데스크톱 앱의 대화는 바꾸지 않아요. 끄면 아직 보내지 않은 복사본은 목록에서 빠져요.")} /></div>
+          </div>
+          <Switch label={t("Claude 데스크톱 앱 대화 보이기")} checked={ui.prefs.desktop_sessions ?? true}
+            onchange={(v) => void ui.setPref("desktop_sessions", v).then(() => ui.syncDesktop(true))} />
+        </div>
+      </div>
+
       <div class="sec"><div class="st"><h3>{t("창을 닫을 때")}</h3><p>{t("오래 걸리는 일을 맡기고 창을 닫아도 멈추지 않게 해요.")}</p></div></div>
       <div class="card">
         <div class="r wrap">

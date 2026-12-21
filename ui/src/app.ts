@@ -207,7 +207,7 @@ export type Pr = {
   head_oid: string;
 };
 /** 기능마다 미리 있어야 하는 프로그램(이슈 404). node 는 찾은 버전(v22.12.0) */
-export type Prereq = { node: string | null; node_major: number; chrome: boolean; node_installable: boolean; git_installable: boolean };
+export type Prereq = { node: string | null; node_major: number; chrome: boolean; node_installable: boolean; git_installable: boolean; gh_installable: boolean };
 /** GitHub 브라우저 로그인 진행(이슈 404) */
 export type GhEvent = { kind: "code"; code: string; url: string } | { kind: "done"; ok: boolean; cancelled: boolean; message: string };
 export type Prs = { state: "ok" | "no_gh" | "logged_out" | "no_remote" | "unsafe" | "timeout" | "error"; items: Pr[]; detail: string | null };
@@ -449,6 +449,9 @@ export const api = {
   gitInstallStart: () => invoke<void>("git_install_start"),
   nodeInstall: () => invoke<string>("node_install"),
   nodeInstallCancel: () => invoke<void>("node_install_cancel"),
+  ghInstall: () => invoke<string | null>("gh_install"),
+  ghInstallable: () => invoke<boolean>("gh_installable"),
+  ghInstallCancel: () => invoke<void>("gh_install_cancel"),
   ghLoginState: () => invoke<GhEvent | null>("gh_login_state"),
   ghLoginStart: () => invoke<GhEvent | null>("gh_login_start"),
   ghLoginCancel: () => invoke<void>("gh_login_cancel"),

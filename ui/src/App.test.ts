@@ -329,6 +329,47 @@ test("목록 줄에 진행·확인 대기·새 답·실패 아이콘이 상태�
   }
 });
 
+test("gh 가 없으면 '설치하기'로 받아 두고 끝나면 다시 불러온다. 실패하면 이유와 설치 안내를 보인다(이슈 414)", async () => {
+  let fail = true;
+  const calls: string[] = [];
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "gh_installable") return true;
+    if (cmd === "gh_install") {
+      if (fail) throw "받은 파일이 공식 파일과 달라요.";
+      return "GitHub 연결 프로그램(gh) 2.108.0 을 준비했어요. 이어서 GitHub 에 로그인해 주세요.";
+    }
+    return undefined;
+  });
+  const onchange = vi.fn();
+  const { unmount } = render(GitReviews, { props: { prs: { state: "no_gh", items: [], detail: null }, onchange } });
+  expect(screen.getByText("GitHub 연결 프로그램(gh)이 필요해요")).toBeTruthy();
+  expect(screen.queryByText(/터미널|brew/), "터미널 명령은 없어요").toBeNull();
+  await fireEvent.click(await screen.findByRole("button", { name: "설치하기" }));
+  expect(await screen.findByText("받은 파일이 공식 파일과 달라요.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /설치 안내 보기/ })).toBeTruthy();
+  expect(onchange).not.toHaveBeenCalled();
+  fail = false;
+  await fireEvent.click(screen.getByRole("button", { name: "설치하기" }));
+  await waitFor(() => expect(onchange).toHaveBeenCalledTimes(1));
+  expect(calls.filter((c) => c === "gh_install")).toHaveLength(2);
+  unmount();
+  // 취소는 실패로 보이지 않고 처음 화면으로
+  mockIPC((cmd) => (cmd === "gh_installable" ? true : cmd === "gh_install" ? null : undefined));
+  const cancelled = vi.fn();
+  const r2 = render(GitReviews, { props: { prs: { state: "no_gh", items: [], detail: null }, onchange: cancelled } });
+  await fireEvent.click(await screen.findByRole("button", { name: "설치하기" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "설치하기" })).toBeTruthy());
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(cancelled).not.toHaveBeenCalled();
+  r2.unmount();
+  // 받아 둘 수 없는 운영체제는 설치 안내 페이지만
+  mockIPC((cmd) => (cmd === "gh_installable" ? false : undefined));
+  render(GitReviews, { props: { prs: { state: "no_gh", items: [], detail: null } } });
+  expect(await screen.findByRole("button", { name: /설치 안내 보기/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "설치하기" })).toBeNull();
+});
+
 test("검토 요청 칸은 gh 가 없으면 이유를, 로그인 전이면 앱 안 'GitHub 로그인'으로 코드를 보여 주고 끝나면 다시 불러온다(이슈 111·404)", async () => {
   const { emit } = await import("@tauri-apps/api/event");
   const calls: { cmd: string; args: any }[] = [];

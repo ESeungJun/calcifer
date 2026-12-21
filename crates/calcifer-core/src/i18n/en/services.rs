@@ -489,6 +489,31 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     ("GitHub 에 로그인했어요.", "Signed in to GitHub."),
     (
+        "이 컴퓨터에서는 앱이 받아 둘 수 없어요. 설치 안내 페이지를 봐 주세요.",
+        "The app can't download it on this computer. Please see the install guide.",
+    ),
+    ("파일을 쓰지 못했어요: {e}", "Couldn't write the file: {e}"),
+    (
+        "GitHub 연결 프로그램(gh)이 이미 있어요. 이어서 GitHub 에 로그인해 주세요.",
+        "The GitHub connection program (gh) is already here. Next, sign in to GitHub.",
+    ),
+    (
+        "내 폴더를 찾지 못했어요.",
+        "Couldn't find your home folder.",
+    ),
+    (
+        "GitHub 연결 프로그램(gh) {version} 을 준비했어요. 이어서 GitHub 에 로그인해 주세요.",
+        "The GitHub connection program (gh) {version} is ready. Next, sign in to GitHub.",
+    ),
+    (
+        "'{path}' 에 이미 gh 파일이 있어요. 그 파일을 지우거나 고친 뒤 다시 눌러 주세요.",
+        "There's already a gh file at '{path}'. Remove or fix it, then click again.",
+    ),
+    (
+        "이미 gh 를 받고 있어요. 끝날 때까지 기다려 주세요.",
+        "gh is already downloading. Please wait until it finishes.",
+    ),
+    (
         "GitHub 로그인을 마치지 못했어요. 다시 눌러 주세요.",
         "Couldn't finish signing in to GitHub. Click again.",
     ),

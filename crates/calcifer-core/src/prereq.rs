@@ -3,9 +3,13 @@
 //!   맥은 설치 파일 서명(Node.js Foundation)까지 본 뒤 운영체제의 설치 창을 띄운다. 관리자 암호는 그 창이 묻는다.
 //! - git(맥): 시스템의 개발 도구 설치 창(`xcode-select --install`)을 띄운다.
 //! - GitHub 로그인: gh 의 브라우저 로그인(기기 코드)을 돌려 코드와 주소를 화면에 넘긴다. 코드는 화면에만 보인다.
+//! - gh 가 없으면(이슈 414): GitHub 공식 릴리스의 zip 을 받아 확인값(checksums.txt)을 맞추고, 맥은 실행 파일 서명이
+//!   GitHub(Developer ID, 팀 VEKTX9H2N7)인지 본 뒤 `~/.local/bin` 에 둔다. 관리자 암호가 필요 없다.
+//!   맥 설치 파일(.pkg)은 서명이 없어서(2026-12-21 v2.108.0 확인) zip 안의 서명된 실행 파일을 쓴다.
 //! - Chrome: 있는지만 본다(설치는 공식 내려받기 페이지로 보낸다).
 //!
-//! 받는 곳·방법: nodejs.org/dist/index.json·SHASUMS256.txt, cli.github.com/manual/gh_auth_login (2026-12-21 확인)
+//! 받는 곳·방법: nodejs.org/dist/index.json·SHASUMS256.txt, cli.github.com/manual/gh_auth_login,
+//! github.com/cli/cli/releases/latest(→ /releases/tag/v<버전>)·gh_<버전>_checksums.txt (2026-12-21 확인)
 
 use crate::engine;
 use crate::install;
@@ -23,6 +27,21 @@ const NODE_HOSTS: &[&str] = &["nodejs.org"];
 const NODE_SIGNER: &str = "Developer ID Installer: Node.js Foundation (";
 /// 받을 LTS 의 가장 낮은 큰 버전
 const MIN_LTS: u32 = 20;
+
+/// 최신 릴리스 페이지. 넘겨진 마지막 주소(/releases/tag/v2.108.0)에서 버전을 읽는다.
+/// api.github.com 은 로그인 없이 IP 당 한 시간 60번이라 회사·학교처럼 IP 를 나눠 쓰는 곳에서 막히기 쉽다(#414 리뷰)
+const GH_LATEST: &str = "https://github.com/cli/cli/releases/latest";
+const GH_DOWNLOAD: &str = "https://github.com/cli/cli/releases/download";
+/// 릴리스 파일은 github.com 에서 아래 저장소로 넘겨진다
+const GH_HOSTS: &[&str] = &[
+    "github.com",
+    "release-assets.githubusercontent.com",
+    "objects.githubusercontent.com",
+];
+/// 맥 gh 실행 파일이 맞춰야 하는 서명: 이름이 gh 이고, Apple 이 낸 Developer ID 인증서이고 GitHub 팀(VEKTX9H2N7)
+const GH_REQUIREMENT: &str = "identifier \"gh\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"VEKTX9H2N7\"";
+/// gh 실행 파일 크기 한도(지금 약 50MB)
+const GH_EXE_LIMIT: u64 = 200 << 20;
 
 /// `pkgutil --check-signature` 출력이 Apple 이 배포용으로 낸 Node.js Foundation 서명인지 줄 단위로 본다.
 /// 앱이 받은 파일에는 격리 속성이 없어 Gatekeeper 가 보지 않으므로 이것이 출처 확인이다(#404 보안 리뷰)
@@ -59,6 +78,8 @@ pub struct Status {
     pub node_installable: bool,
     /// git 이 없을 때 앱이 설치 창을 띄울 수 있는지(맥)
     pub git_installable: bool,
+    /// gh 가 없을 때 앱이 받아 둘 수 있는지(맥·윈도)
+    pub gh_installable: bool,
 }
 
 pub fn status() -> Status {
@@ -69,6 +90,7 @@ pub fn status() -> Status {
         chrome: chrome(),
         node_installable: node_file("v22.0.0").is_some(),
         git_installable: cfg!(target_os = "macos"),
+        gh_installable: gh_file("2.0.0").is_some(),
     }
 }
 
@@ -258,6 +280,193 @@ fn open_installer(path: &Path) -> Result<(), String> {
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
         let msiexec = PathBuf::from(root).join("System32").join("msiexec.exe");
         engine::launch(&msiexec, &["/i".as_ref(), path.as_os_str()]).map_err(|_| failed())
+    }
+}
+
+/// 최신 릴리스 주소(…/releases/tag/v2.108.0)에서 버전(2.108.0)을 읽는다. 숫자 세 마디 꼴이 아니면 None
+pub fn gh_version(tag_url: &str) -> Option<String> {
+    let (_, tag) = tag_url.split_once("/releases/tag/")?;
+    let ver = tag.split(['?', '#']).next()?.strip_prefix('v')?;
+    let parts: Vec<&str> = ver.split('.').collect();
+    (parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.len() <= 6 && p.bytes().all(|b| b.is_ascii_digit())))
+    .then(|| ver.to_string())
+}
+
+/// 이 컴퓨터에 맞는 gh zip 이름(gh_2.108.0_macOS_arm64.zip). 받아 둘 수 없는 운영체제면 None
+pub fn gh_file(version: &str) -> Option<String> {
+    let os = if cfg!(target_os = "macos") {
+        "macOS"
+    } else if cfg!(windows) {
+        "windows"
+    } else {
+        return None;
+    };
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        "x86_64" => "amd64",
+        "x86" if cfg!(windows) => "386",
+        _ => return None,
+    };
+    Some(format!("gh_{version}_{os}_{arch}.zip"))
+}
+
+/// gh 를 둘 곳: 내 폴더의 `.local/bin`(실행 파일 찾는 순서에 있다)
+pub fn gh_dir() -> Option<PathBuf> {
+    std::env::home_dir().map(|h| h.join(".local").join("bin"))
+}
+
+/// gh 를 받아 확인하고 내 폴더에 둔다. 오래 걸리니 블로킹 자리에서 부른다.
+/// 그사이 다른 곳(다른 칸·터미널)에서 gh 가 생겼으면 받지 않고 준비됐다고 알린다
+pub fn install_gh(cancel: &AtomicBool) -> Result<String, String> {
+    if engine::executable("gh").is_some() {
+        return Ok(crate::tr!(
+            "GitHub 연결 프로그램(gh)이 이미 있어요. 이어서 GitHub 에 로그인해 주세요."
+        )
+        .to_string());
+    }
+    let dir = gh_dir().ok_or_else(|| crate::tr!("내 폴더를 찾지 못했어요.").to_string())?;
+    install_gh_from(
+        GH_LATEST,
+        GH_DOWNLOAD,
+        GH_HOSTS,
+        &dir,
+        cancel,
+        &check_gh_signature,
+    )
+}
+
+fn install_gh_from(
+    latest: &str,
+    download: &str,
+    hosts: &[&str],
+    dir: &Path,
+    cancel: &AtomicBool,
+    check: &dyn Fn(&Path) -> Result<(), String>,
+) -> Result<String, String> {
+    let mut quiet = |_: u64, _: Option<u64>| {};
+    let name = if cfg!(windows) { "gh.exe" } else { "gh" };
+    let dest = dir.join(name);
+    if dest.symlink_metadata().is_ok() {
+        return Err(gh_taken(&dest));
+    }
+    let landed = install::landing(latest, hosts)?;
+    let version = gh_version(&landed).ok_or_else(|| {
+        crate::tr!("배포처에서 올바른 버전을 받지 못했어요. 잠시 뒤 다시 눌러 주세요.").to_string()
+    })?;
+    let file = gh_file(&version).ok_or_else(|| {
+        crate::tr!("이 컴퓨터에서는 앱이 받아 둘 수 없어요. 설치 안내 페이지를 봐 주세요.")
+            .to_string()
+    })?;
+    let sums = install::get(
+        &format!("{download}/v{version}/gh_{version}_checksums.txt"),
+        hosts,
+        1 << 20,
+        cancel,
+        &mut quiet,
+    )?;
+    let sum = sum_for(&String::from_utf8_lossy(&sums), &file)
+        .ok_or_else(|| install::bad_file().to_string())?;
+    let bytes = install::get(
+        &format!("{download}/v{version}/{file}"),
+        hosts,
+        200 << 20,
+        cancel,
+        &mut quiet,
+    )?;
+    if !install::checksum_ok(&bytes, &sum) {
+        return Err(install::bad_file().into());
+    }
+    let exe = gh_from_zip(&bytes, &file, name).ok_or_else(|| install::bad_file().to_string())?;
+    std::fs::create_dir_all(dir)
+        .map_err(|e| crate::tr!("내려받을 폴더를 만들지 못했어요: {e}", e))?;
+    // 같은 폴더에 새 이름으로 쓰고, 확인이 끝나면 제 이름에 하드 링크로 건다(반쯤 쓴 파일이 gh 로 잡히지 않고,
+    // 그사이 생긴 파일을 덮지 않게: hard_link 는 이미 있으면 실패한다). 앱이 쓰다 꺼져 남은 임시 파일은 다음에 치운다
+    install::sweep_older(dir, ".gh-new-", Duration::from_secs(3600));
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = dir.join(format!(".gh-new-{}-{nanos}", std::process::id()));
+    let written = write_exe(&tmp, &exe)
+        .map_err(|e| crate::tr!("파일을 쓰지 못했어요: {e}", e).to_string())
+        .and_then(|_| check(&tmp))
+        .and_then(|_| {
+            std::fs::hard_link(&tmp, &dest).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    gh_taken(&dest)
+                } else {
+                    crate::tr!("파일을 쓰지 못했어요: {e}", e).to_string()
+                }
+            })
+        });
+    let _ = std::fs::remove_file(&tmp);
+    written?;
+    Ok(crate::tr!(
+        "GitHub 연결 프로그램(gh) {version} 을 준비했어요. 이어서 GitHub 에 로그인해 주세요.",
+        version
+    ))
+}
+
+/// 둘 자리에 이미 무언가 있을 때(망가진 gh·링크). 덮지 않는다
+fn gh_taken(dest: &Path) -> String {
+    crate::tr!(
+        "'{path}' 에 이미 gh 파일이 있어요. 그 파일을 지우거나 고친 뒤 다시 눌러 주세요.",
+        path = dest.display()
+    )
+}
+
+/// zip 에서 `<zip 이름>/bin/gh` 하나만 꺼낸다. 없거나 한도를 넘으면 None
+fn gh_from_zip(bytes: &[u8], file: &str, name: &str) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let want = format!("{}/bin/{name}", file.strip_suffix(".zip")?);
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+    let entry = z.by_name(&want).ok()?;
+    if !entry.is_file() || entry.size() > GH_EXE_LIMIT {
+        return None;
+    }
+    let mut out = vec![];
+    entry.take(GH_EXE_LIMIT + 1).read_to_end(&mut out).ok()?;
+    (out.len() as u64 <= GH_EXE_LIMIT).then_some(out)
+}
+
+/// 새 파일로만 쓴다(있던 것을 따라가거나 덮지 않게). 유닉스는 실행 권한(755)
+fn write_exe(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o755);
+    }
+    let mut f = o.open(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
+}
+
+/// 맥은 실행 파일 서명이 GitHub 의 Developer ID 인지 `codesign` 으로 본다. 윈도는 확인값까지만(알려진 한계)
+fn check_gh_signature(path: &Path) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Ok(());
+    }
+    let req = format!("-R={GH_REQUIREMENT}");
+    let out = engine::quick_output(
+        Path::new("/usr/bin/codesign"),
+        &[
+            "--verify".as_ref(),
+            "--strict".as_ref(),
+            req.as_ref(),
+            path.as_os_str(),
+        ],
+    )
+    .ok_or_else(|| install::bad_file().to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(install::bad_file().into())
     }
 }
 
@@ -589,6 +798,192 @@ mod tests {
             device_code("one-time code: ab12-cd34 https://github.com/login/device"),
             None
         );
+    }
+
+    #[test]
+    fn gh_버전은_v_와_숫자_세_마디일_때만() {
+        assert_eq!(
+            gh_version("https://github.com/cli/cli/releases/tag/v2.108.0").as_deref(),
+            Some("2.108.0")
+        );
+        for bad in [
+            "https://github.com/cli/cli/releases/tag/2.108.0",
+            "https://github.com/cli/cli/releases/tag/v2.108",
+            "https://github.com/cli/cli/releases/tag/v2.108.0/../x",
+            "https://github.com/cli/cli/releases/tag/v2..0",
+            "https://github.com/cli/cli/releases/latest",
+        ] {
+            assert_eq!(gh_version(bad), None, "{bad}");
+        }
+    }
+
+    /// gh 가짜 배포처: 최신 정보·확인값·zip. 돌려주는 것: 주소, zip 이름
+    fn gh_dist(zip_sum_of: Option<&[u8]>, entry: Option<&str>) -> Option<(String, String)> {
+        use std::io::Write;
+        let file = gh_file("2.108.0")?;
+        let name = if cfg!(windows) { "gh.exe" } else { "gh" };
+        let mut buf = std::io::Cursor::new(vec![]);
+        {
+            let mut z = zip::ZipWriter::new(&mut buf);
+            let path = entry
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("{}/bin/{name}", file.trim_end_matches(".zip")));
+            z.start_file(path, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(b"gh-binary").unwrap();
+            z.start_file("LICENSE", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(b"MIT").unwrap();
+            z.finish().unwrap();
+        }
+        let bytes = buf.into_inner();
+        let sum: String = {
+            use sha2::{Digest, Sha256};
+            Sha256::digest(zip_sum_of.unwrap_or(&bytes))
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        };
+        let ok = |p: String, b: Vec<u8>| (p, "200 OK", String::new(), b);
+        let base = install::tests::fake_dist(vec![
+            ok(
+                "/releases/tag/v2.108.0".into(),
+                b"<html>release</html>".to_vec(),
+            ),
+            ok(
+                "/dl/v2.108.0/gh_2.108.0_checksums.txt".into(),
+                format!("{sum}  {file}\n0000  gh_2.108.0_linux_amd64.tar.gz\n").into_bytes(),
+            ),
+            ok(format!("/dl/v2.108.0/{file}"), bytes),
+        ]);
+        Some((base, file))
+    }
+
+    fn gh_home(tag: &str) -> PathBuf {
+        let d = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("prereq-test")
+            .join(format!("gh-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn gh_를_받아_확인하고_내_폴더에_둔다() {
+        let Some((base, _)) = gh_dist(None, None) else {
+            return; // 받아 둘 수 없는 운영체제
+        };
+        let dir = gh_home("ok").join(".local").join("bin");
+        let checked = std::sync::Mutex::new(None::<PathBuf>);
+        let r = install_gh_from(
+            &format!("{base}/releases/tag/v2.108.0"),
+            &format!("{base}/dl"),
+            &[],
+            &dir,
+            &AtomicBool::new(false),
+            &|p| {
+                *checked.lock().unwrap() = Some(p.to_path_buf());
+                Ok(())
+            },
+        );
+        assert!(r.unwrap().contains("2.108.0"));
+        let name = if cfg!(windows) { "gh.exe" } else { "gh" };
+        let dest = dir.join(name);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"gh-binary");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&dest).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o755);
+        }
+        // 서명은 제 이름으로 옮기기 전 임시 파일에서 봤고, 임시 파일은 남지 않음
+        let seen = checked.lock().unwrap().clone().unwrap();
+        assert_ne!(seen, dest);
+        assert!(!seen.exists());
+        // 이미 있으면 덮지 않는다
+        let again = install_gh_from(
+            &format!("{base}/releases/tag/v2.108.0"),
+            &format!("{base}/dl"),
+            &[],
+            &dir,
+            &AtomicBool::new(false),
+            &|_| Ok(()),
+        );
+        assert!(again.unwrap_err().contains("이미 gh 파일이 있어요"));
+        let _ = std::fs::remove_dir_all(gh_home("ok"));
+    }
+
+    #[test]
+    fn gh_확인값_zip_서명이_어긋나면_두지_않는다() {
+        let name = if cfg!(windows) { "gh.exe" } else { "gh" };
+        let run = |base: &str, dir: &Path, check: &dyn Fn(&Path) -> Result<(), String>| {
+            install_gh_from(
+                &format!("{base}/releases/tag/v2.108.0"),
+                &format!("{base}/dl"),
+                &[],
+                dir,
+                &AtomicBool::new(false),
+                check,
+            )
+        };
+        // 확인값이 다름
+        let Some((base, _)) = gh_dist(Some(b"other"), None) else {
+            return;
+        };
+        let dir = gh_home("bad").join("bin");
+        assert_eq!(
+            run(&base, &dir, &|_| Ok(())).unwrap_err(),
+            install::bad_file()
+        );
+        assert!(!dir.join(name).exists());
+        // zip 에 bin/gh 가 없음(다른 자리)
+        let (base, _) = gh_dist(None, Some("evil/bin/gh")).unwrap();
+        assert_eq!(
+            run(&base, &dir, &|_| Ok(())).unwrap_err(),
+            install::bad_file()
+        );
+        assert!(!dir.join(name).exists());
+        // 서명이 맞지 않음: 임시 파일까지 지운다
+        let (base, _) = gh_dist(None, None).unwrap();
+        let r = run(&base, &dir, &|_| Err(install::bad_file().into()));
+        assert_eq!(r.unwrap_err(), install::bad_file());
+        assert!(!dir.join(name).exists());
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+        assert!(left.is_empty(), "{left:?}");
+        let _ = std::fs::remove_dir_all(gh_home("bad"));
+    }
+
+    /// 맥: GitHub 서명이 아닌 실행 파일은 받지 않는다(Apple 시스템 파일·서명 없는 파일)
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn gh_서명은_github_developer_id_일_때만() {
+        assert!(check_gh_signature(Path::new("/bin/ls")).is_err());
+        let d = gh_home("sig");
+        std::fs::create_dir_all(&d).unwrap();
+        let plain = d.join("gh");
+        write_exe(&plain, b"#!/bin/sh\necho hi\n").unwrap();
+        assert!(check_gh_signature(&plain).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// 실제 배포처에서 받아 서명까지 본다(네트워크). 손으로만: CALCIFER_GH_REAL=폴더 cargo test -- --ignored gh_실제
+    #[test]
+    #[ignore]
+    fn gh_실제_배포처에서_받아_서명_확인() {
+        let Some(dir) = std::env::var_os("CALCIFER_GH_REAL") else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        let r = install_gh_from(
+            GH_LATEST,
+            GH_DOWNLOAD,
+            GH_HOSTS,
+            &dir,
+            &AtomicBool::new(false),
+            &check_gh_signature,
+        );
+        assert!(r.is_ok(), "{r:?}");
     }
 
     /// 가짜 배포처(이 기기 안)로 받기·확인값·설치 창 띄우기까지

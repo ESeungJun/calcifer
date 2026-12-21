@@ -1949,6 +1949,19 @@ test("문제 알리기: 적은 글·버전·운영체제·최근 오류를 붙�
   expect(copied).not.toContain("/Users/me");
   vi.unstubAllGlobals();
 });
+test("설정 › 정보의 GitHub 저장소 줄: 열기를 누르면 Calcifer 저장소를 열어요(2026-12-21 사용자 요청)", async () => {
+  const calls: { cmd: string; args: any }[] = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    return undefined;
+  });
+  ui.settingsPage = "about";
+  render(Settings);
+  expect(await screen.findByText("GitHub 저장소")).toBeTruthy();
+  const row = screen.getByText("GitHub 저장소").closest(".r") as HTMLElement;
+  await fireEvent.click(within(row).getByRole("button", { name: "열기" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "open_url")?.args).toEqual({ url: "https://github.com/ESeungJun/calcifer" }));
+});
 test("불씨 친구: 작업 중·기다림·확인 기다림을 말로도 알리고, 쉬는 때는 숨는다(이슈 160)", () => {
   const { rerender } = render(Buddy, { status: "running" });
   expect(screen.getByRole("img", { name: "열심히 작업 중이에요" })).toBeTruthy();

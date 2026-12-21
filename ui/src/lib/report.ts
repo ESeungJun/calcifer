@@ -3,7 +3,9 @@
 
 export type ReportInput = { what: string; version: string; os: string; arch: string; errors: { at: number; text: string }[] };
 
-export const ISSUE_PAGE = "https://github.com/ESeungJun/calcifer/issues/new";
+/** Calcifer 저장소(설정 › 정보의 GitHub 줄, 2026-12-21 사용자 요청) */
+export const REPO_PAGE = "https://github.com/ESeungJun/calcifer";
+export const ISSUE_PAGE = `${REPO_PAGE}/issues/new`;
 
 /** 홈 폴더 경로의 사용자 이름을 가린다: /Users/이름/… → ~/…, C:\Users\이름\… → ~\… , /home/이름/… → ~/… */
 export function maskHome(s: string): string {

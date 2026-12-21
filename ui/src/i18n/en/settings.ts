@@ -182,6 +182,8 @@ export default {
   "업데이트하고 다시 켜기": "Update and restart",
   "새 버전 {version} 을 받아 두었어요. 누르면 바로 바꾸고 다시 켜요.": "Version {version} is downloaded. Click to switch and restart.",
   "새 버전 미리 받아 두기": "Download new versions ahead",
+  "GitHub 저장소": "GitHub repository",
+  "새 소식·버전 기록·소스를 볼 수 있어요.": "News, version history and source code.",
   "새 버전이 나오면 뒤에서 받아 두고, 다시 켤지 물어봐요. 끄면 알림만 보여요.": "When a new version is out, it downloads in the background and asks before restarting. Off: just the notice.",
   "새 버전 받기": "Get the new version",
   "받는 중 {pct}%": "Downloading {pct}%",

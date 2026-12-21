@@ -18,7 +18,7 @@
   import { isMac } from "./os";
   import { ago } from "./time";
   import { copyText } from "./clipboard";
-  import { bugReport, ISSUE_PAGE } from "./report";
+  import { bugReport, ISSUE_PAGE, REPO_PAGE } from "./report";
   import { MAX_SITES, siteOrigin } from "./sites";
   import { MAX_APPS } from "./apps";
   import { leftShort, windowName } from "./UsageBar.svelte";
@@ -1253,6 +1253,17 @@
               onchange={(v) => { void ui.setPref("auto_update", v).then(() => { if (v) void ui.prepareUpdate(); }); }} />
           </div>
         {/if}
+        <div class="r">
+          <span class="ibox"><Icon name="external" size={18} /></span>
+          <div class="txt">
+            <div class="name">{t("GitHub 저장소")}</div>
+            <div class="sub">{t("새 소식·버전 기록·소스를 볼 수 있어요.")}</div>
+            <code class="mono">{REPO_PAGE.replace("https://", "")}</code>
+          </div>
+          <button class="btn" type="button" onclick={() => api.openUrl(REPO_PAGE).catch((e) => ui.say(errText(e), true))}>
+            <Icon name="external" />{t("열기")}
+          </button>
+        </div>
         <div class="r">
           <span class="ibox"><Icon name="folder" size={18} /></span>
           <div class="txt"><div class="name">{t("기록 폴더")}</div><div class="sub">{t("대화 기록·기억·연결 설정은 이 컴퓨터의 이 폴더에만 저장돼요.")}</div><code class="mono">{dataDir ?? ""}</code></div>

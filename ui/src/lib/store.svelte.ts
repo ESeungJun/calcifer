@@ -59,6 +59,10 @@ class Ui {
   update = $state<{ version: string; url: string } | null>(null);
   /** 앱 안 업데이트를 쓸 수 있는 판인지(이슈 251). 아니면 릴리스 페이지를 연다 */
   canInstall = $state(false);
+  /** 뒤에서 받아 서명까지 확인해 둔 새 버전(이슈 390). 누르면 받지 않고 바로 바꾼다 */
+  updateReady = $state<string | null>(null);
+  /** 이번 실행에서 다시 켤지 이미 물어본 버전. 같은 버전은 한 번만 묻는다 */
+  private asked: string | null = null;
   /** 받는 중이면 받은 비율(0~100, 전체 크기를 모르면 -1). 아니면 null */
   installing = $state<number | null>(null);
   /** 결과 공유 창을 띄운 대화(목록 ⋯ 메뉴, 변경 요약 카드에서 연다) */
@@ -207,8 +211,9 @@ class Ui {
       this.autoUsage();
     }, 30_000);
     setTimeout(() => this.autoUsage(), 5_000);
-    api.updateCheck().then((u) => (this.update = u ?? null)).catch(() => {});
-    api.updateCanInstall().then((v) => (this.canInstall = !!v)).catch(() => {});
+    void this.checkUpdates();
+    // 오래 켜 두어도 새 버전을 알게(엔진은 하루 한 번만 GitHub 을 읽는다)
+    setInterval(() => void this.checkUpdates(), 6 * 60 * 60 * 1000);
   }
 
   onEvent(e: RunEvent) {
@@ -485,6 +490,32 @@ class Ui {
     this.settingsBack = null;
     if (back) this.select(back);
     else this.openStart();
+  }
+
+  /** 새 버전 확인. 찾으면 미리 받아 둔다(이슈 390) */
+  async checkUpdates() {
+    this.canInstall = await api.updateCanInstall().then((v) => !!v).catch(() => false);
+    try {
+      this.update = (await api.updateCheck()) ?? null;
+    } catch {
+      return;
+    }
+    await this.prepareUpdate();
+  }
+
+  /** 설정 '새 버전 미리 받아 두기'가 켜져 있으면 뒤에서 받아 두고, 일하는 대화가 없을 때 다시 켤지 한 번 묻는다.
+   *  뒤에서 받다 실패하면 조용히 넘긴다: 목록·정보 페이지의 단추는 그대로 쓸 수 있다(설계서 '앱 안 업데이트') */
+  async prepareUpdate() {
+    if (!this.update || !this.canInstall || this.prefs.auto_update === false || this.installing !== null) return;
+    const v = await api.updatePrepare().catch(() => null);
+    if (!v) return;
+    this.updateReady = v;
+    if (this.asked === v || this.asking) return;
+    // 일하는 중이면 다시 켜면 멈추므로 묻지 않는다. 끝난 뒤 목록 아래 단추로 바꾼다
+    if (this.rows.some((r) => r.live || r.status === "running" || r.status === "queued")) return;
+    this.asked = v;
+    const go = await this.ask(t("새 버전 {v} 을 받아 두었어요. 지금 다시 켜서 바꿀까요?\n대화 기록은 그대로 남아요.", { v }), t("다시 켜기"), t("나중에"));
+    if (go) await this.openUpdate();
   }
 
   /** 새 버전 받기: 앱 안 업데이트를 쓸 수 있으면 받아 설치하고 다시 켠다(이슈 251), 아니면 릴리스 페이지를 연다 */

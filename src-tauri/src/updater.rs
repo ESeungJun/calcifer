@@ -8,17 +8,33 @@
 //! - 화면(JS)은 플러그인 명령을 직접 부르지 못한다(권한 목록에 넣지 않음). 이 파일의 명령만 쓴다.
 use crate::commands::Core;
 use serde::Serialize;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_updater::{Error, UpdaterExt};
+use tauri_plugin_updater::{Error, Update, Updater, UpdaterExt};
 
 /// 업데이트 서명 공개 키(`pnpm tauri signer generate` 의 .pub 내용). 비었으면 앱 안 업데이트를 끈다.
 const PUBKEY: &str = include_str!("../updater.pub");
 
 /// 받기·확인·설치에 한 번 실패하면 이번 실행 동안은 릴리스 페이지로 안내한다(같은 실패를 되풀이하지 않게)
 static FAILED: AtomicBool = AtomicBool::new(false);
+
+/// 뒤에서 받아 서명·버전까지 확인해 둔 새 버전(이슈 390). 디스크에 쓰지 않아 앱을 끄면 사라진다
+/// (받아 둔 파일을 디스크에서 바꿔치기할 길을 만들지 않는다). 설치할 때 플러그인이 서명을 한 번 더 확인한다.
+struct Ready {
+    update: Update,
+    bytes: Vec<u8>,
+    /// 이 `Update` 를 만든 updater 의 끝날 때 정리가 돌았는지(Windows 설치본 실행 실패 처리)
+    cleaned: Arc<AtomicBool>,
+}
+static READY: Mutex<Option<Ready>> = Mutex::new(None);
+/// 미리 받기가 겹치지 않게(켤 때 확인과 '지금 확인'이 함께 올 수 있다)
+static PREPARING: AtomicBool = AtomicBool::new(false);
+
+fn ready() -> std::sync::MutexGuard<'static, Option<Ready>> {
+    READY.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 pub fn pubkey() -> Option<&'static str> {
     let k = PUBKEY.trim();
@@ -98,20 +114,11 @@ fn step(got: u64, total: Option<u64>) -> u64 {
     }
 }
 
-/// 새 버전을 받아 서명을 확인하고 설치한 뒤 다시 켠다.
-/// 받는 동안 새 대화가 시작될 수 있어(예약·보내기), 설치 직전에 한 번 더 확인한다(코드 리뷰).
-#[tauri::command]
-pub async fn update_install(app: AppHandle) -> Result<(), String> {
-    pubkey().ok_or(calcifer_core::tr!(
-        "이 버전은 앱 안 업데이트를 쓰지 않아요. 릴리스 페이지에서 받아 주세요."
-    ))?;
-    let busy = app.state::<Core>().running();
-    if busy > 0 {
-        return Err(busy_note(busy));
-    }
-    // Windows 는 설치본을 띄운 뒤 플러그인이 곧바로 process::exit 해서 RunEvent::Exit 가 오지 않는다.
-    // 그 전에 보통 종료와 같은 정리를 돌려 기록 잠금이 남지 않게 한다(코드 리뷰: 다음 실행이 막힘)
-    // 플러그인 기본값(cleanup_before_exit: 트레이 아이콘·창 정리)을 덮어쓰므로 함께 부른다(2회차 리뷰)
+/// updater 를 만든다. 끝날 때 정리가 돌았는지를 함께 돌려준다.
+/// Windows 는 설치본을 띄운 뒤 플러그인이 곧바로 process::exit 해서 RunEvent::Exit 가 오지 않는다.
+/// 그 전에 보통 종료와 같은 정리를 돌려 기록 잠금이 남지 않게 한다(코드 리뷰: 다음 실행이 막힘)
+/// 플러그인 기본값(cleanup_before_exit: 트레이 아이콘·창 정리)을 덮어쓰므로 함께 부른다(2회차 리뷰)
+fn updater(app: &AppHandle) -> Result<(Updater, Arc<AtomicBool>), Error> {
     let h = app.clone();
     let cleaned = Arc::new(AtomicBool::new(false));
     let mark = cleaned.clone();
@@ -123,8 +130,64 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
             crate::shutdown(&h);
             h.cleanup_before_exit();
         })
-        .build()
-        .map_err(failed)?;
+        .build()?;
+    Ok((up, cleaned))
+}
+
+/// 새 버전을 뒤에서 받아 서명·버전을 확인해 둔다(이슈 390). 받아 둔 버전을 돌려주고, 새 버전이 없거나
+/// 앱 안 설치를 못 쓰면 None. 실패는 화면이 조용히 넘기고 FAILED 를 켜지 않는다(잠깐 끊긴 인터넷으로
+/// 단추가 릴리스 페이지 안내로 바뀌지 않게). 진행 알림은 보내지 않는다(받는 중 단추를 막지 않게).
+#[tauri::command]
+pub async fn update_prepare(app: AppHandle) -> Result<Option<String>, String> {
+    if pubkey().is_none() || FAILED.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
+    if PREPARING.swap(true, Ordering::SeqCst) {
+        return Ok(None);
+    }
+    let r = prepare(&app).await;
+    PREPARING.store(false, Ordering::SeqCst);
+    r.map_err(|e| plain(&e))
+}
+
+async fn prepare(app: &AppHandle) -> Result<Option<String>, Error> {
+    let (up, cleaned) = updater(app)?;
+    let Some(u) = up.check().await? else {
+        return Ok(None);
+    };
+    let version = u.version.clone();
+    if ready()
+        .as_ref()
+        .is_some_and(|r| r.update.version == version)
+    {
+        return Ok(Some(version));
+    }
+    // download 는 받은 파일의 서명·서명에 적힌 버전을 확인한 뒤에만 돌려준다
+    let bytes = u.download(|_, _| {}, || {}).await?;
+    *ready() = Some(Ready {
+        update: u,
+        bytes,
+        cleaned,
+    });
+    Ok(Some(version))
+}
+
+/// 새 버전을 받아 서명을 확인하고 설치한 뒤 다시 켠다.
+/// 받는 동안 새 대화가 시작될 수 있어(예약·보내기), 설치 직전에 한 번 더 확인한다(코드 리뷰).
+#[tauri::command]
+pub async fn update_install(app: AppHandle) -> Result<(), String> {
+    pubkey().ok_or(calcifer_core::tr!(
+        "이 버전은 앱 안 업데이트를 쓰지 않아요. 릴리스 페이지에서 받아 주세요."
+    ))?;
+    let busy = app.state::<Core>().running();
+    if busy > 0 {
+        return Err(busy_note(busy));
+    }
+    // 미리 받아 둔 것이 있으면 받기를 건너뛴다(이슈 390)
+    if let Some(r) = ready().take() {
+        return finish(&app, r.update, r.bytes, r.cleaned);
+    }
+    let (up, cleaned) = updater(&app).map_err(failed)?;
     let Some(u) = up.check().await.map_err(failed)? else {
         // 새 버전이 있다고 알렸는데 목록이 아니라고 하면 이번 실행에서는 릴리스 페이지로 넘긴다
         FAILED.store(true, Ordering::Relaxed);
@@ -149,8 +212,24 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
         )
         .await
         .map_err(failed)?;
+    finish(&app, u, bytes, cleaned)
+}
+
+/// 일하는 대화를 한 번 더 확인하고(받는 동안 예약·보내기로 시작됐을 수 있다, 코드 리뷰) 설치한 뒤 다시 켠다
+fn finish(
+    app: &AppHandle,
+    u: Update,
+    bytes: Vec<u8>,
+    cleaned: Arc<AtomicBool>,
+) -> Result<(), String> {
     let busy = app.state::<Core>().running();
     if busy > 0 {
+        // 받은 파일은 버리지 않고 다시 둔다: 일이 끝나면 받지 않고 바로 설치한다
+        *ready() = Some(Ready {
+            update: u,
+            bytes,
+            cleaned,
+        });
         return Err(busy_note(busy));
     }
     if let Err(e) = u.install(bytes) {

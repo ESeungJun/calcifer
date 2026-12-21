@@ -407,6 +407,7 @@ pub fn run() {
             settings::update_check,
             updater::update_can_install,
             updater::update_install,
+            updater::update_prepare,
             preview::page_preview,
             runs::run_panel,
             runs::run_save,

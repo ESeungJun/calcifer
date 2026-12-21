@@ -905,6 +905,8 @@ const PREF_KEYS: &[&str] = &[
     "close_mode",
     "keep_awake",
     "notify_done",
+    // 새 버전 미리 받아 두기(이슈 390)
+    "auto_update",
     "notify_ask",
     "notify_name",
     "tone",
@@ -930,7 +932,9 @@ fn pref_ok(key: &str, value: &Value) -> bool {
             .as_array()
             .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
         "extensions" | "files_open" | "usage_auto" | "web" | "keep_awake" | "notify_done"
-        | "notify_ask" | "notify_name" | "buddy" | "quick_key" => value.is_boolean(),
+        | "auto_update" | "notify_ask" | "notify_name" | "buddy" | "quick_key" => {
+            value.is_boolean()
+        }
         // 허락한 사이트(이슈 148): 사이트 주소로 읽히는 것만
         "browse_sites" => value.as_array().is_some_and(|a| {
             a.len() <= calcifer_core::browse::MAX_SITES

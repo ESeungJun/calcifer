@@ -260,6 +260,8 @@ export type Prefs = {
   desktop_apps?: (DesktopApp | string)[];
   /** 답이 끝나면 컴퓨터 알림(기본 켬, #122) */
   notify_done?: boolean;
+  /** 새 버전을 뒤에서 받아 두고 다시 켤지 묻기(이슈 390). 없으면 켬 */
+  auto_update?: boolean;
   /** 변경 확인이 필요하면 컴퓨터 알림(기본 켬, #122) */
   notify_ask?: boolean;
   /** 알림 제목에 대화 이름 보이기(기본 켬). 끄면 제목이 Calcifer */
@@ -593,6 +595,8 @@ export const api = {
   updateCanInstall: () => invoke<boolean>("update_can_install"),
   /** 받아 서명을 확인하고 설치한 뒤 다시 켠다(끝나면 돌아오지 않음). 받는 동안 update-progress 이벤트 */
   updateInstall: () => invoke<void>("update_install"),
+  /** 새 버전을 뒤에서 받아 서명을 확인해 둔다(이슈 390). 받아 둔 버전, 없으면 null. 진행 알림은 없다 */
+  updatePrepare: () => invoke<string | null>("update_prepare"),
 };
 
 /** 예전 이름(P0 시험·다른 곳에서 씀) */

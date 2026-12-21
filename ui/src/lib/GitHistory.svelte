@@ -229,7 +229,7 @@
     <div class="row">
       <span class="ic"><Icon name="branch" size={15} /></span>
       <div class="txt">
-        <span class="lbl">{t("브랜치")}</span>
+        <span class="lbl">{t("브랜치")} <span class="gloss">{t("(지금 기록을 쌓는 줄기)")}</span></span>
         {#if summary.branch}<code class="name">{summary.branch}</code>{:else}<span class="name">{t("지난 기록 하나를 꺼내 보는 중")}</span>{/if}
       </div>
     </div>
@@ -384,6 +384,7 @@
   .ic.ok { color: var(--success); }
   .txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .lbl { color: var(--text-3); font-size: var(--fs-tiny); }
+  .gloss { color: var(--text-3); font-weight: 400; }
   .name { color: var(--text-1); font-weight: 500; overflow-wrap: anywhere; }
   code.name { font-size: var(--fs-small); }
   .msg { flex: 1; color: var(--text-1); word-break: keep-all; }

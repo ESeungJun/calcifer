@@ -9,6 +9,7 @@
   import { ui } from "./store.svelte";
   import { upcoming } from "./time";
   import { seconds, stageName, summary, tokens, type AiTurn } from "./turns";
+  import More from "./More.svelte";
   import DecideBox from "./DecideBox.svelte";
   import SplitCard from "./SplitCard.svelte";
   import { parseRoute, parseSplit, type Part } from "./split";
@@ -299,10 +300,11 @@
               {:else if asking}
                 <label class="allow"><input type="checkbox" bind:checked={allowRun} /> {v.runs.length > 1 ? t("이 명령들을 실행해도 돼요") : t("이 명령을 실행해도 돼요")}</label>
                 <div class="hint">
+                  <!-- 결정하는 자리라 첫 문장만 보이고 나머지는 '자세히'(이슈 400). 인터넷·Codex 한계 같은 안전 안내는 첫 문장에 둔다(이슈 150 시험) -->
                   {#if service === "codex"}
-                    {t("Codex 는 명령을 하나하나 막지 못해요. 목록은 AI 에게 지시로 전하고, 이 폴더 밖 파일 바꾸기와 인터넷이 막혀요. 그래서 의존성 설치는 Claude Code 에서만 돼요. 체크하지 않으면 명령을 실행하지 말라고 전해요.")}
+                    <More text={t("Codex 는 명령을 하나하나 막지 못해요(체크하면 돌려도 된다고 AI 에게 전하기만 하고, 인터넷이 막혀 설치는 Claude Code 에서만 돼요). 이 폴더 밖 파일도 바꾸지 못해요. 체크하지 않으면 명령을 돌리지 말라고 전해요.")} />
                   {:else}
-                    {t("명령은 AI 가 이번에 만든 코드를 실행할 수 있어요. 그래도 이 폴더 밖 파일은 바꾸지 못해요. 의존성 설치처럼 인터넷은 쓸 수 있어요. 목록에 없는 명령은 막고, 명령을 실행하는 동안에는 연결한 도구를 쓰지 않아요. 체크하지 않으면 확인 명령 없이 파일만 바꿔요.")}
+                    <More text={t("체크하면 AI 가 만든 것을 직접 돌려 보며 확인해요(이 폴더 밖 파일은 못 바꾸고, 인터넷은 쓸 수 있어요). 목록에 없는 명령은 막고, 명령을 돌리는 동안에는 연결한 도구를 쓰지 않아요. 체크하지 않으면 돌려 보지 않고 파일만 바꿔요.")} />
                   {/if}
                   {#if live?.note}{t("변경 전 사본이 없어서 명령이 바꾼 것도 되돌릴 수 없어요.")}{/if}
                 </div>
@@ -312,7 +314,7 @@
             {/if}
             {#if asking && live}
               <div class="hint">
-                {t("단계: {steps}. 단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요.", { steps: live.plan.join(" → ") })}
+                {t("단계: {steps}. 단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요.", { steps: live.plan.map(stageName).join(" → ") })}
                 {live.note || t("바꾸기 전 사본을 보관해서 끝난 뒤 되돌릴 수 있어요.")}
               </div>
               <!-- 허락 상자(이슈 260): 무엇을 정하는지 한 줄, 번호 선택지, 숫자·↑↓·Enter·Esc -->

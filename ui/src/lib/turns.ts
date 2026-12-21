@@ -12,10 +12,19 @@ export type AiTurn = {
 export type Turn = { mine: View | null; ai: AiTurn };
 
 const STAGE_NAMES = ["설계", "구현", "유지보수", "보안 검토"]; // i18n-ok: 엔진이 보내는 단계 이름과 비교
-// 엔진 단계 이름(run.rs "요청 확인", engine.rs Role::name)을 화면에 보일 때 쓰는 번역. 엔진 값은 그대로 두고 그릴 때만 바꾼다
-const STAGE_LABELS: readonly string[] = [tk("요청 확인"), tk("답변"), tk("설계"), tk("구현"), tk("유지보수"), tk("보안 검토")];
+// 엔진 단계 이름(run.rs "요청 확인", engine.rs Role::name)을 화면에 보일 때 쓰는 말. 엔진 값은 그대로 두고 그릴 때만 바꾼다.
+// 비개발자에게 '구현·유지보수·보안 검토' 대신 하는 일을 쉬운 말로 보인다(이슈 400, 2026-12-21 컨셉 점검)
+const STAGE_LABELS: Readonly<Record<string, string>> = {
+  "요청 확인": tk("요청 확인"), // i18n-ok: 엔진 값 → 화면 말
+  답변: tk("답변"),
+  설계: tk("계획"), // i18n-ok: 엔진 값
+  구현: tk("만들기"), // i18n-ok: 엔진 값
+  유지보수: tk("다듬기"), // i18n-ok: 엔진 값
+  "보안 검토": tk("안전 점검"), // i18n-ok: 엔진 값
+};
 export function stageName(stage: string): string {
-  return STAGE_LABELS.includes(stage) ? t(stage) : stage;
+  const shown = STAGE_LABELS[stage];
+  return shown ? t(shown) : stage;
 }
 
 export function group(views: View[]): Turn[] {

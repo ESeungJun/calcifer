@@ -32,10 +32,11 @@ fn shown_title(title: &str) -> String {
         run::LIMIT => tr!("한도"),
         _ => match Role::from_name(title) {
             Some(Role::Chat) => tr!("답변"),
-            Some(Role::Design) => tr!("설계"),
-            Some(Role::Build) => tr!("구현"),
-            Some(Role::Care) => tr!("유지보수"),
-            Some(Role::Check) => tr!("보안 검토"),
+            // 화면과 같은 쉬운 단계 이름(이슈 400)
+            Some(Role::Design) => tr!("계획"),
+            Some(Role::Build) => tr!("만들기"),
+            Some(Role::Care) => tr!("다듬기"),
+            Some(Role::Check) => tr!("안전 점검"),
             None => return title.to_string(),
         },
     };

@@ -299,7 +299,7 @@ pub fn device_code(text: &str) -> Option<(String, String)> {
 
 /// gh 브라우저 로그인을 돌린다. 화면이 코드를 보여 주고 주소를 열면, 사용자가 브라우저에서 코드를 넣는다.
 /// cancel 로 무엇이든 오면 멈춘다. 성공하면 true
-pub async fn gh_login(mut cancel: mpsc::Receiver<()>, on: impl Fn(GhEvent) + Send) -> bool {
+pub async fn gh_login(cancel: mpsc::Receiver<()>, on: impl Fn(GhEvent) + Send) -> bool {
     let done = |ok: bool, cancelled: bool, message: &str| {
         on(GhEvent::Done {
             ok,
@@ -315,7 +315,24 @@ pub async fn gh_login(mut cancel: mpsc::Receiver<()>, on: impl Fn(GhEvent) + Sen
             crate::tr!("GitHub 연결 프로그램(gh)을 먼저 설치해 주세요."),
         );
     };
-    let mut cmd = engine::command(&exe);
+    gh_login_with(&exe, cancel, on).await
+}
+
+/// [`gh_login`] 의 본체. 시험은 가짜 gh 를 넘긴다
+async fn gh_login_with(
+    exe: &Path,
+    mut cancel: mpsc::Receiver<()>,
+    on: impl Fn(GhEvent) + Send,
+) -> bool {
+    let done = |ok: bool, cancelled: bool, message: &str| {
+        on(GhEvent::Done {
+            ok,
+            cancelled,
+            message: message.into(),
+        });
+        ok
+    };
+    let mut cmd = engine::command(exe);
     cmd.args([
         "auth",
         "login",
@@ -389,7 +406,7 @@ pub async fn gh_login(mut cancel: mpsc::Receiver<()>, on: impl Fn(GhEvent) + Sen
             st = child.wait() => {
                 return if st.is_ok_and(|s| s.success()) {
                     // 비대화 로그인은 'git 에도 쓸까요'를 건너뛴다. 올리기·받기가 같은 로그인을 쓰게 git 에 잇는다(사용자 리뷰)
-                    setup_git(&exe).await;
+                    setup_git(exe).await;
                     done(true, false, crate::tr!("GitHub 에 로그인했어요."))
                 } else {
                     done(false, false, crate::tr!("GitHub 로그인을 마치지 못했어요. 다시 눌러 주세요."))
@@ -406,6 +423,97 @@ pub async fn gh_login(mut cancel: mpsc::Receiver<()>, on: impl Fn(GhEvent) + Sen
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 가짜 gh: 받은 인자를 적고, auth login 이면 코드 안내를 내고 잠깐 뒤(또는 오래) 끝난다
+    #[cfg(unix)]
+    fn fake_gh(tag: &str, wait: &str) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("calcifer-gh-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("args.log");
+        let exe = dir.join("gh");
+        std::fs::write(
+            &exe,
+            format!(
+                "#!/bin/sh\necho \"$@\" >> '{}'\nif [ \"$2\" = login ]; then\n  echo '! First copy your one-time code: AB12-CD34' >&2\n  echo 'Open this URL to continue in your web browser: https://github.com/login/device' >&2\n  sleep {wait}\nfi\nexit 0\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (exe, log)
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn gh_로그인_코드를_알리고_끝나면_git_에도_잇는다() {
+        let (exe, log) = fake_gh("ok", "0.3");
+        let (_tx, rx) = mpsc::channel(1);
+        let evs = std::sync::Mutex::new(vec![]);
+        let ok = gh_login_with(&exe, rx, |e| evs.lock().unwrap().push(e)).await;
+        assert!(ok);
+        let evs = evs.into_inner().unwrap();
+        assert_eq!(
+            evs[0],
+            GhEvent::Code {
+                code: "AB12-CD34".into(),
+                url: GH_DEVICE_URL.into()
+            }
+        );
+        assert!(matches!(evs.last(), Some(GhEvent::Done { ok: true, .. })));
+        let args = std::fs::read_to_string(&log).unwrap();
+        assert!(
+            args.contains("auth login --hostname github.com --web"),
+            "{args}"
+        );
+        assert!(
+            args.contains("auth setup-git --hostname github.com"),
+            "{args}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn gh_로그인_취소하면_끝내고_취소로_알린다() {
+        let (exe, log) = fake_gh("cancel", "30");
+        let (tx, rx) = mpsc::channel(1);
+        let evs = std::sync::Mutex::new(vec![]);
+        let started = std::time::Instant::now();
+        let run = gh_login_with(&exe, rx, |e| evs.lock().unwrap().push(e));
+        // 코드가 화면에 나온 뒤에 취소한다(처음 띄우는 스크립트는 macOS 검사로 늦게 뜰 수 있음)
+        let cancel = async {
+            for _ in 0..200 {
+                if evs
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|e| matches!(e, GhEvent::Code { .. }))
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            let _ = tx.send(()).await;
+        };
+        let (ok, _) = tokio::join!(run, cancel);
+        assert!(!ok, "{:?}", evs.lock().unwrap());
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "sleep 30 을 기다리지 않음"
+        );
+        let evs = evs.into_inner().unwrap();
+        assert!(matches!(
+            evs.last(),
+            Some(GhEvent::Done {
+                cancelled: true,
+                ..
+            })
+        ));
+        assert!(matches!(evs[0], GhEvent::Code { .. }), "{evs:?}");
+        let args = std::fs::read_to_string(&log).unwrap();
+        assert!(!args.contains("setup-git"), "취소면 git 에 잇지 않음");
+    }
 
     #[test]
     fn 큰_버전_읽기() {

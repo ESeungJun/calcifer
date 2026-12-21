@@ -1250,7 +1250,11 @@
               <div class="sub">{t("새 버전이 나오면 뒤에서 받아 두고, 다시 켤지 물어봐요. 끄면 알림만 보여요.")}</div>
             </div>
             <Switch label={t("새 버전 미리 받아 두기")} checked={ui.prefs.auto_update ?? true}
-              onchange={(v) => { void ui.setPref("auto_update", v).then(() => { if (v) void ui.prepareUpdate(); }); }} />
+              onchange={(v) => {
+                // 끄면 받아 둔 것도 버린다: 나중에 옛 버전이 깔리지 않게(코드 리뷰)
+                if (!v) { ui.updateReady = null; void api.updateDiscard().catch(() => {}); }
+                void ui.setPref("auto_update", v).then(() => { if (v) void ui.prepareUpdate(); });
+              }} />
           </div>
         {/if}
         <div class="r">

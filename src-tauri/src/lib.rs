@@ -408,6 +408,8 @@ pub fn run() {
             updater::update_can_install,
             updater::update_install,
             updater::update_prepare,
+            updater::update_ready_version,
+            updater::update_discard,
             preview::page_preview,
             runs::run_panel,
             runs::run_save,

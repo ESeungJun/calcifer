@@ -2411,6 +2411,11 @@ test("새 버전 미리 받아 두기(이슈 390): 뒤에서 받아 두고 한 �
     if (cmd === "update_prepare") return "2.1.0";
     return null;
   });
+  // 설정을 못 읽었으면 끈 사람일 수 있어 받지 않아요(보안 리뷰)
+  ui.prefsOk = false;
+  await ui.checkUpdates();
+  expect(calls).not.toContain("update_prepare");
+  ui.prefsOk = true;
   // 꺼 두면 받지 않아요
   ui.prefs = { auto_update: false };
   await ui.checkUpdates();
@@ -2438,6 +2443,43 @@ test("새 버전 미리 받아 두기(이슈 390): 뒤에서 받아 두고 한 �
   ui.update = null;
   ui.updateReady = null;
   ui.canInstall = false;
+  ui.prefsOk = false;
+});
+
+test("새 버전 미리 받아 두기(이슈 390 리뷰): '다시 켜기'는 보여 준 버전으로 설치하고, 받아 둔 게 더 새것이면 그 번호를 보여요", async () => {
+  const calls: [string, unknown][] = [];
+  mockIPC((cmd, args) => {
+    calls.push([cmd, args]);
+    // 엔진 확인은 하루 한 번 저장한 2.2.0, 미리 받기는 그 사이 나온 2.3.0
+    if (cmd === "update_check") return { version: "2.2.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v2.2.0" };
+    if (cmd === "update_can_install") return true;
+    if (cmd === "update_prepare") return "2.3.0";
+    return null;
+  });
+  ui.prefsOk = true;
+  const asked = ui.checkUpdates();
+  await waitFor(() => expect(ui.asking?.text).toContain("2.3.0"));
+  // 단추·정보 페이지도 같은 번호예요
+  expect(ui.update?.version).toBe("2.3.0");
+  // 뒤에서 뜬 창은 기본 단추가 '나중에' 쪽이에요
+  expect(ui.asking?.safe).toBe(true);
+  ui.answer(true);
+  await asked;
+  expect(calls.find(([c]) => c === "update_install")?.[1]).toEqual({ expected: "2.3.0" });
+  ui.update = null;
+  ui.updateReady = null;
+  ui.canInstall = false;
+  ui.prefsOk = false;
+  ui.installing = null;
+});
+
+test("묻는 창을 다른 창이 덮으면 앞 창은 '아니오'로 끝나요(코드 리뷰)", async () => {
+  const first = ui.ask("앞 물음");
+  const second = ui.ask("뒤 물음");
+  expect(await first).toBe(false);
+  expect(ui.asking?.text).toBe("뒤 물음");
+  ui.answer(true);
+  expect(await second).toBe(true);
 });
 
 test("새 버전 받기: 앱 안 업데이트를 쓸 수 있으면 받아 설치하고, 아니면 릴리스 페이지를 연다(이슈 251)", async () => {

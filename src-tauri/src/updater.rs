@@ -36,6 +36,32 @@ fn ready() -> std::sync::MutexGuard<'static, Option<Ready>> {
     READY.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// 받아 둔 버전을 화면이 본 버전에 써도 되는지. 화면이 버전을 모르면(옛 화면) 그대로 쓴다.
+/// 다르면 받아 둔 것은 옛 버전이다: 버리고 새로 받는다(코드 리뷰: 1.3.0 단추로 1.2.0 이 깔림)
+fn fits(ready: &str, expected: Option<&str>) -> bool {
+    expected.is_none_or(|e| e == ready)
+}
+
+/// 받은 파일 자체가 잘못된 오류인지(서명·서명에 적힌 버전). 다시 받아도 같으므로 이번 실행에서는 멈춘다(보안 리뷰)
+fn bad_file(e: &Error) -> bool {
+    matches!(
+        e,
+        Error::Minisign(_)
+            | Error::Base64(_)
+            | Error::SignatureUtf8(_)
+            | Error::SignedVersionMismatch { .. }
+            | Error::MissingSignedVersion
+    )
+}
+
+/// 미리 받기를 끝낼 때(오류·패닉 포함) '받는 중'을 푼다(코드 리뷰)
+struct Preparing;
+impl Drop for Preparing {
+    fn drop(&mut self) {
+        PREPARING.store(false, Ordering::SeqCst);
+    }
+}
+
 pub fn pubkey() -> Option<&'static str> {
     let k = PUBKEY.trim();
     (!k.is_empty()).then_some(k)
@@ -145,9 +171,23 @@ pub async fn update_prepare(app: AppHandle) -> Result<Option<String>, String> {
     if PREPARING.swap(true, Ordering::SeqCst) {
         return Ok(None);
     }
-    let r = prepare(&app).await;
-    PREPARING.store(false, Ordering::SeqCst);
-    r.map_err(|e| plain(&e))
+    let _done = Preparing;
+    // 네트워크 오류는 조용히 넘기고, 잘못된 파일이면 이번 실행 동안 다시 받지 않는다(보안 리뷰)
+    prepare(&app)
+        .await
+        .map_err(|e| if bad_file(&e) { failed(e) } else { plain(&e) })
+}
+
+/// 받아 둔 버전(받지 않음). 설치를 거절당한 뒤 화면이 단추 글을 맞출 때 쓴다(코드 리뷰)
+#[tauri::command]
+pub fn update_ready_version() -> Option<String> {
+    ready().as_ref().map(|r| r.update.version.clone())
+}
+
+/// 받아 둔 새 버전을 버린다('새 버전 미리 받아 두기'를 끌 때, 코드 리뷰)
+#[tauri::command]
+pub fn update_discard() {
+    *ready() = None;
 }
 
 async fn prepare(app: &AppHandle) -> Result<Option<String>, Error> {
@@ -174,8 +214,9 @@ async fn prepare(app: &AppHandle) -> Result<Option<String>, Error> {
 
 /// 새 버전을 받아 서명을 확인하고 설치한 뒤 다시 켠다.
 /// 받는 동안 새 대화가 시작될 수 있어(예약·보내기), 설치 직전에 한 번 더 확인한다(코드 리뷰).
+/// `expected`: 화면이 보여 준 새 버전. 받아 둔 것과 다르면 받아 둔 것을 버리고 새로 받는다.
 #[tauri::command]
-pub async fn update_install(app: AppHandle) -> Result<(), String> {
+pub async fn update_install(app: AppHandle, expected: Option<String>) -> Result<(), String> {
     pubkey().ok_or(calcifer_core::tr!(
         "이 버전은 앱 안 업데이트를 쓰지 않아요. 릴리스 페이지에서 받아 주세요."
     ))?;
@@ -183,8 +224,16 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
     if busy > 0 {
         return Err(busy_note(busy));
     }
-    // 미리 받아 둔 것이 있으면 받기를 건너뛴다(이슈 390)
-    if let Some(r) = ready().take() {
+    // 뒤에서 받는 중이면 끝나기를 기다려 이어서 쓴다: 같은 파일을 두 번 받지 않게(코드 리뷰)
+    let start = std::time::Instant::now();
+    while PREPARING.load(Ordering::SeqCst) && start.elapsed() < LIMIT {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    // 미리 받아 둔 것이 화면의 버전과 같으면 받기를 건너뛴다(이슈 390)
+    let kept = ready().take();
+    if let Some(r) = kept
+        && fits(&r.update.version, expected.as_deref())
+    {
         return finish(&app, r.update, r.bytes, r.cleaned);
     }
     let (up, cleaned) = updater(&app).map_err(failed)?;
@@ -254,6 +303,21 @@ fn finish(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 받아 둔 버전은 화면이 본 버전과 같을 때만 쓴다(이슈 390 코드 리뷰)
+    #[test]
+    fn ready_must_match_shown_version() {
+        assert!(fits("1.3.0", Some("1.3.0")));
+        assert!(!fits("1.2.0", Some("1.3.0")));
+        assert!(fits("1.2.0", None));
+    }
+
+    /// 잘못된 파일 오류만 이번 실행을 멈추고, 네트워크 오류는 넘긴다(보안 리뷰)
+    #[test]
+    fn only_bad_files_stop_preparing() {
+        assert!(bad_file(&Error::MissingSignedVersion));
+        assert!(!bad_file(&Error::ReleaseNotFound));
+    }
 
     const TEST_PUB: &str = include_str!("../tests-data/updater/test.pub");
     const FIXTURE: &[u8] = include_bytes!("../tests-data/updater/fixture.bin");

@@ -594,9 +594,14 @@ export const api = {
   /** 앱 안 업데이트(이슈 251): 서명 공개 키가 있는 판에서만 true */
   updateCanInstall: () => invoke<boolean>("update_can_install"),
   /** 받아 서명을 확인하고 설치한 뒤 다시 켠다(끝나면 돌아오지 않음). 받는 동안 update-progress 이벤트 */
-  updateInstall: () => invoke<void>("update_install"),
+  /** expected: 화면이 보여 준 새 버전. 받아 둔 것과 다르면 엔진이 버리고 새로 받는다(이슈 390 코드 리뷰) */
+  updateInstall: (expected?: string) => invoke<void>("update_install", { expected: expected ?? null }),
   /** 새 버전을 뒤에서 받아 서명을 확인해 둔다(이슈 390). 받아 둔 버전, 없으면 null. 진행 알림은 없다 */
   updatePrepare: () => invoke<string | null>("update_prepare"),
+  /** 받아 둔 버전(받지 않음) */
+  updateReadyVersion: () => invoke<string | null>("update_ready_version"),
+  /** 받아 둔 새 버전 버리기('새 버전 미리 받아 두기'를 끌 때) */
+  updateDiscard: () => invoke<void>("update_discard"),
 };
 
 /** 예전 이름(P0 시험·다른 곳에서 씀) */

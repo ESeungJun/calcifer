@@ -561,7 +561,7 @@
   .body { flex: 1; display: flex; min-height: 0; position: relative; }
   /* 큰 화면에서 대화·입력창이 한쪽에 쏠리지 않게 가운데 기둥(최대 880px)에 둔다(이슈 389).
      --gutter 는 좌우 여백: 좁으면 28px, 넓으면 남는 폭의 반. 아래 칸과 입력창·알림 줄이 함께 쓴다 */
-  .center { flex: 1; display: flex; flex-direction: column; min-width: 0; --gutter: max(28px, calc((100% - 880px) / 2)); }
+  .center { flex: 1; display: flex; flex-direction: column; min-width: 0; --wide: calc((100% - 880px) / 2); --gutter: max(28px, var(--wide)); }
   .locked { margin: 0 var(--gutter, 28px) 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: var(--fs-small); color: var(--text-2); }
   .locked .link { background: none; border: 0; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: inherit; }
   .warn { margin: 12px var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--r-md); color: var(--danger); font-size: var(--fs-small); }
@@ -607,14 +607,14 @@
   .long { margin: 0 var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-md); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; font-size: var(--fs-small); color: var(--text-2); word-break: keep-all; text-wrap: pretty; }
   .long.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
   .long span { flex: 1 1 16em; }
-  .space { margin: 10px 16px 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .space { margin: 10px max(16px, var(--wide, 0px)) 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .space span { flex: 1; min-width: 14em; }
-  .linked { margin: 10px 16px 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: var(--fs-small); word-break: keep-all; }
+  .linked { margin: 10px max(16px, var(--wide, 0px)) 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: var(--fs-small); word-break: keep-all; }
   .linked .lab { color: var(--text-3); }
   .linked .chip { display: inline-flex; gap: 4px; align-items: center; padding: 2px 4px 2px 9px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); overflow-wrap: anywhere; }
   .linked .chip button { background: none; border: 0; padding: 0 4px; color: var(--text-3); cursor: pointer; font-size: var(--fs-small); }
   .linked .link { background: none; border: 0; padding: 0; color: var(--accent-text); font-size: var(--fs-small); cursor: pointer; }
-  .secret { margin: 10px max(16px, var(--gutter, 16px)) 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
+  .secret { margin: 10px max(16px, var(--wide, 0px)) 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
   .mine.flash .b { outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color .3s; }
   .examples { display: flex; flex-direction: column; gap: 6px; width: min(520px, 100%); margin: 8px auto 0; }
   .ex { display: flex; gap: 10px; align-items: baseline; text-align: left; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); font: inherit; cursor: pointer; word-break: keep-all; }

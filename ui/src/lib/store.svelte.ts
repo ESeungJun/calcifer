@@ -1,6 +1,7 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
 import { listen } from "@tauri-apps/api/event";
 import { isLang, setLang, systemLang, t, tk } from "../i18n/index.svelte";
+import { REPO_PAGE } from "./report";
 import { api, errText, hasLimits, limitKey, multiAccount, setupKey, type Account, type Limits, type Policy, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
 
 export const SETTINGS = "settings";
@@ -61,6 +62,8 @@ class Ui {
   canInstall = $state(false);
   /** 뒤에서 받아 서명까지 확인해 둔 새 버전(이슈 390). 누르면 받지 않고 바로 바꾼다 */
   updateReady = $state<string | null>(null);
+  /** 설정을 읽었는지. 못 읽었으면 끈 사람일 수 있어 미리 받지 않는다(보안 리뷰) */
+  prefsOk = false;
   /** 이번 실행에서 다시 켤지 이미 물어본 버전. 같은 버전은 한 번만 묻는다 */
   private asked: string | null = null;
   /** 받는 중이면 받은 비율(0~100, 전체 크기를 모르면 -1). 아니면 null */
@@ -104,7 +107,8 @@ class Ui {
     else this.panelNarrow = open;
   }
   /** 창 안 확인 상자(웹뷰 confirm 대신) */
-  asking = $state<{ text: string; yes: string; no: string; resolve: (v: boolean) => void } | null>(null);
+  /** safe: 사용자가 누르지 않았는데 뜨는 창이라 기본 단추를 '아니오' 쪽에 둔다(이슈 390 코드 리뷰) */
+  asking = $state<{ text: string; yes: string; no: string; safe?: boolean; resolve: (v: boolean) => void } | null>(null);
   /** 오른쪽 패널 등에서 그 대화 입력창에 넣어 달라는 글(보내지는 않음, 이슈 154 'AI 에게 맡기기') */
   filling = $state<{ id: string; text: string } | null>(null);
 
@@ -154,6 +158,7 @@ class Ui {
       this.prefs = {};
       prefsRead = false;
     }
+    this.prefsOk = prefsRead;
     this.applyTheme();
     if (isLang(this.prefs.lang)) setLang(this.prefs.lang);
     // 설정을 못 읽었으면 고른 계정을 정리하지 않는다(저장된 설정을 빈 값으로 덮지 않게)
@@ -472,8 +477,10 @@ class Ui {
     }
   }
 
-  ask(text: string, yes = t("확인"), no = t("취소")): Promise<boolean> {
-    return new Promise((resolve) => (this.asking = { text, yes, no, resolve }));
+  ask(text: string, yes = t("확인"), no = t("취소"), safe = false): Promise<boolean> {
+    // 떠 있던 창을 덮을 때 앞 창은 '아니오'로 끝낸다: 기다리던 쪽이 영영 멈추지 않게(코드 리뷰, 원래 있던 것)
+    this.asking?.resolve(false);
+    return new Promise((resolve) => (this.asking = { text, yes, no, safe, resolve }));
   }
 
   answer(v: boolean) {
@@ -506,15 +513,17 @@ class Ui {
   /** 설정 '새 버전 미리 받아 두기'가 켜져 있으면 뒤에서 받아 두고, 일하는 대화가 없을 때 다시 켤지 한 번 묻는다.
    *  뒤에서 받다 실패하면 조용히 넘긴다: 목록·정보 페이지의 단추는 그대로 쓸 수 있다(설계서 '앱 안 업데이트') */
   async prepareUpdate() {
-    if (!this.update || !this.canInstall || this.prefs.auto_update === false || this.installing !== null) return;
+    if (!this.update || !this.canInstall || !this.prefsOk || this.prefs.auto_update === false || this.installing !== null) return;
     const v = await api.updatePrepare().catch(() => null);
     if (!v) return;
+    // 엔진 확인(하루 한 번 저장)보다 받아 둔 것이 새것이면 그 버전을 보여 준다: 창·단추의 번호가 둘로 갈리지 않게(코드 리뷰)
+    if (this.update.version !== v) this.update = { version: v, url: `${REPO_PAGE}/releases/latest` };
     this.updateReady = v;
     if (this.asked === v || this.asking) return;
     // 일하는 중이면 다시 켜면 멈추므로 묻지 않는다. 끝난 뒤 목록 아래 단추로 바꾼다
     if (this.rows.some((r) => r.live || r.status === "running" || r.status === "queued")) return;
     this.asked = v;
-    const go = await this.ask(t("새 버전 {v} 을 받아 두었어요. 지금 다시 켜서 바꿀까요?\n대화 기록은 그대로 남아요.", { v }), t("다시 켜기"), t("나중에"));
+    const go = await this.ask(t("새 버전 {v} 을 받아 두었어요. 지금 다시 켜서 바꿀까요?\n대화 기록은 그대로 남아요.", { v }), t("다시 켜기"), t("나중에"), true);
     if (go) await this.openUpdate();
   }
 
@@ -528,11 +537,13 @@ class Ui {
     if (this.installing !== null) return;
     this.installing = 0;
     try {
-      await api.updateInstall();
+      await api.updateInstall(this.update.version);
     } catch (e) {
       this.say(errText(e), true);
       // 받기·확인에 실패했으면 단추를 '새 버전 받기'(릴리스 페이지)로 되돌린다. 일하는 중이라 거절한 것은 그대로
       this.canInstall = await api.updateCanInstall().catch(() => false);
+      // 일하는 중이라 거절됐으면 엔진은 받은 파일을 남긴다: 단추를 '다시 켜기'로 맞춘다(코드 리뷰)
+      this.updateReady = this.canInstall ? await api.updateReadyVersion().catch(() => null) : null;
     } finally {
       this.installing = null;
     }

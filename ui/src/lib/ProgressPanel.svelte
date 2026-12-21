@@ -151,7 +151,7 @@
               <div class="acts">
               {#if i.state === "todo"}
                 <button class="lk" type="button" aria-label={t("'{text}' 완료", { text: i.text })} title={t("직접 한 일을 완료로 옮겨요 (AI 에게 맡기지 않아요)")} onclick={() => mark(i, "done")}>{t("완료")}</button>
-                <button class="btn pri only" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("AI 에게 맡기기")} disabled={sending} onclick={() => start(i)}><Icon name="play" size={13} /></button>
+                <button class="btn primary only" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("AI 에게 맡기기")} disabled={sending} onclick={() => start(i)}><Icon name="play" size={13} /></button>
               {:else if i.state === "doing"}
                 {#if begun?.item === i.id}
                   <p class="note" role="status">{#if !(begun.ran && !busy)}<StatusIcon status="running" />{/if}<span>{begun.ran && !busy ? t("답이 왔어요. 확인하고 완료를 눌러 주세요.") : t("AI 가 작업 중이에요.")}</span></p>
@@ -219,16 +219,12 @@
   .items .note { flex: 1 1 12em; display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--accent-text); font-size: var(--fs-small); text-wrap: pretty; }
   .items .fin { margin-right: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--success-text); font-size: var(--fs-small); font-weight: 600; }
   .items .btn { display: inline-flex; align-items: center; gap: 5px; }
-  .btn.pri { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
   .btn.only { padding: 5px 9px; }
-  .btn.pri:hover { background: var(--primary-hover); }
   .lk { border: 0; background: none; padding: 4px 2px; font: inherit; font-size: var(--fs-small); color: var(--text-2); cursor: pointer; border-radius: var(--r-sm); }
   .lk:hover { color: var(--text-1); text-decoration: underline; }
   .add { display: flex; gap: 6px; }
   .add input { flex: 1; min-width: 0; font: inherit; color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 8px; }
-  .btn { flex: none; font: inherit; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 4px 9px; cursor: pointer; }
-  .btn:hover { background: var(--surface-hover); }
-  .btn:disabled { opacity: .5; cursor: default; }
+  .btn { flex: none; padding: 4px 9px; }
   .btn.wide { width: 100%; padding: 6px 9px; }
   .x { flex: none; width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); border-radius: var(--r-sm); cursor: pointer; font-size: var(--fs-body); }
   .x:hover { background: var(--surface-hover); color: var(--text-1); }

@@ -76,6 +76,5 @@
   .item b { font-weight: 500; overflow-wrap: anywhere; }
   .item small { color: var(--text-3); font-size: var(--fs-tiny); }
   .acts { display: flex; justify-content: flex-end; }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 7px 11px; cursor: pointer; flex: none; }
-  .btn:disabled { opacity: .5; cursor: default; }
+  .btn { padding: 7px 11px; flex: none; }
 </style>

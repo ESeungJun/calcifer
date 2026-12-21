@@ -65,7 +65,6 @@
   .use div { display: flex; justify-content: space-between; gap: 8px; }
   .use dt { color: var(--text-2); }
   .use dd { margin: 0; color: var(--text-1); font-variant-numeric: tabular-nums; }
-  .btn { font: inherit; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 9px; cursor: pointer; }
-  .btn:hover { background: var(--surface-hover); }
+  .btn { padding: 6px 9px; }
   .btn.wide { width: 100%; }
 </style>

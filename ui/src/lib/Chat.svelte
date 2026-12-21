@@ -600,9 +600,7 @@
   .ehint { margin: 0; font-size: var(--fs-tiny); color: var(--text-3); text-align: right; word-break: keep-all; }
   /* 첨부 안내는 썸네일 아래 상태 글과 떨어뜨리고(간격 sm), 할 일을 알리니 한 단계 진하게 */
   .rhint { margin-top: 4px; color: var(--text-2); }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 12px; cursor: pointer; }
-  .btn:hover { background: var(--surface-hover); }
-  .btn:disabled { opacity: .5; cursor: default; }
+  .btn { padding: 6px 12px; }
   .gone { margin: auto; color: var(--text-2); }
   .long { margin: 0 var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-md); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; font-size: var(--fs-small); color: var(--text-2); word-break: keep-all; text-wrap: pretty; }
   .long.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }

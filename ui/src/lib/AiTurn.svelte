@@ -482,7 +482,7 @@
   .avatar { flex: none; margin-top: 2px; }
   .col { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
   .b {
-    background: var(--ai-bubble); border: 1px solid var(--border);
+    background: var(--ai-bubble); border: 1px solid transparent; box-shadow: var(--shadow-card);
     border-radius: var(--r-xs) var(--r-xl) var(--r-xl) var(--r-xl); padding: 12px 16px;
   }
   .recalled { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: var(--fs-small); color: var(--text-3); word-break: keep-all; }
@@ -491,12 +491,14 @@
   .reopen:hover { color: var(--text-1); }
   .reopen:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .role { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
-  .log { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg); font-size: var(--fs-small); color: var(--text-2); }
-  .head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 12px; cursor: pointer; border: 0; background: none; text-align: left; color: inherit; }
-  .head b { font-weight: 600; color: var(--text-1); flex: none; }
+  /* 작업 내역(이슈 431): 상자 없이 조용한 한 줄. 펼치면 왼쪽 선 아래로 */
+  .log { font-size: var(--fs-small); color: var(--text-2); }
+  .head { width: 100%; display: flex; align-items: center; gap: 8px; padding: 3px 4px; cursor: pointer; border: 0; border-radius: var(--r-sm); background: none; text-align: left; color: inherit; }
+  .head:hover { background: var(--surface-hover); }
+  .head b { font-weight: 500; color: var(--text-2); flex: none; }
   .sum { color: var(--text-3); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .caret { color: var(--text-3); width: 10px; flex: none; display: inline-grid; place-items: center; }
-  .items { border-top: 1px solid var(--border); padding: 6px 12px 10px; display: flex; flex-direction: column; gap: 4px; }
+  .items { border-left: 2px solid var(--border); margin: 4px 0 2px 8px; padding: 2px 0 4px 12px; display: flex; flex-direction: column; gap: 4px; }
   .it { display: flex; gap: 8px; align-items: baseline; }
   .it .k { flex: none; width: 64px; color: var(--text-3); }
   .it code, .steps code, .f code { font: var(--fs-tiny)/1.4 "SF Mono", Menlo, Consolas, monospace; color: var(--text-2); overflow-wrap: anywhere; }
@@ -505,20 +507,18 @@
   .meta { color: var(--text-3); }
   .report { border-left: 2px solid var(--border); padding: 6px 0 6px 10px; color: var(--text-1); font-size: var(--fs-body); }
   .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; font-size: var(--fs-small); }
-  .card { border: 1px solid var(--border); border-radius: var(--r-lg); padding: 12px 16px 14px; background: var(--surface); }
+  /* 카드(이슈 431): 테두리 대신 고리 그림자로 면에서 띄운다 */
+  .card { border: 1px solid transparent; border-radius: var(--r-lg); padding: 12px 16px 14px; background: var(--surface); box-shadow: var(--shadow-card); }
   /* 확인을 기다리는 계획: 본문은 보통 카드 바탕 그대로(표·코드 칸이 옅은 강조색 위에서 흐려졌다, 이슈 377).
-     기다린다는 표시는 강조 테두리와 머리 줄 띠에만 둔다 */
-  .card.plan { border-color: var(--accent); }
+     기다린다는 표시는 머리 줄 띠에만 둔다. 주황 외곽선은 두지 않는다(이슈 431 사용자) */
   .card.plan:not(.done) > .role {
     margin: -12px -16px 10px; padding: 9px 16px; background: var(--accent-soft);
-    border-bottom: 1px solid var(--accent); border-radius: var(--r-lg) var(--r-lg) 0 0;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
   }
-  .card.plan.done { border-color: var(--border); background: var(--surface); }
   .card.plan .role { color: var(--accent-text); }
   .card.plan.done .role { color: var(--text-2); }
   .card.error { border-color: var(--danger); }
   .card.error .role { color: var(--danger); }
-  .card.limit { border-color: var(--accent); }
   .raw { margin-top: 10px; font-size: var(--fs-small); color: var(--text-3); }
   .raw summary { cursor: pointer; }
   .when { margin: 0; font-weight: 500; word-break: keep-all; }
@@ -546,13 +546,6 @@
   .allow input { accent-color: var(--accent); }
   .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
   .acts:empty { display: none; }
-  .btn {
-    font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface);
-    border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; cursor: pointer;
-  }
-  .btn:hover { background: var(--surface-hover); }
-  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
-  .btn.primary:hover { background: var(--primary-hover); }
   .files { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
   .f { display: flex; gap: 8px; align-items: center; min-width: 0; }
   .f.more { color: var(--text-3); font-size: var(--fs-small); }
@@ -561,7 +554,7 @@
   .tag.mod { background: var(--surface-hover); color: var(--text-2); }
   .tag.del { background: var(--surface-hover); color: var(--danger); }
   .thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-  .note { font-size: var(--fs-small); color: var(--text-2); white-space: pre-line; padding: 2px 4px; }
+  .note { font-size: var(--fs-small); color: var(--text-3); white-space: pre-line; padding: 2px 4px; }
   .note.memory { color: var(--success); }
   .running { display: flex; align-items: center; gap: 8px; color: var(--accent-text); font-size: var(--fs-small); flex-wrap: wrap; }
   /* 첫 답 전이라 진행 줄이 열의 첫 줄이면 왼쪽 서비스 아이콘(위 여백 2 + 26px)과 가운데를 맞춘다(이슈 376) */

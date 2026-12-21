@@ -91,5 +91,5 @@
   img { width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
   select { width: 100%; font: inherit; color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 5px 8px; }
   .acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .btn { align-self: flex-start; font: inherit; font-weight: 500; color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 5px 10px; cursor: pointer; }
+  .btn { align-self: flex-start; font: inherit; padding: 5px 10px; }
 </style>

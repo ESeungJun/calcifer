@@ -149,8 +149,4 @@
   .said pre { margin: 2px 0 0; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: var(--fs-small); line-height: 1.55; color: var(--text-2); }
   .acts { display: flex; gap: 8px; flex-wrap: wrap; }
   .acts.end { justify-content: flex-end; }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; cursor: pointer; }
-  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
-  .btn.ghost { background: none; }
-  .btn:disabled { opacity: .5; cursor: default; }
 </style>

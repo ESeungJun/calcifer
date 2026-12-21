@@ -2,6 +2,7 @@
 // Calcifer 화면 코드를 맥 앱 창과 같은 엔진(WebKit)으로 화면 밖에서 그리고, Tauri 명령은 scenes.mjs 의 자료로 답한다.
 // 웹 지원을 더하는 것이 아니라 확인용 그리기만 한다. OS 창(알림·저장 창)과 엔진 동작은 여기서 보지 않는다.
 //   pnpm shots [장면 이름 일부] [--out 폴더]   기본 폴더: .work/shots/<날짜-시각>
+//   --css 파일: 그 CSS 를 화면 위에 덧입혀 찍는다(디자인 시안 비교, 이슈 431)
 import { createServer } from "vite";
 import { webkit } from "playwright";
 import { mkdirSync } from "node:fs";
@@ -12,8 +13,11 @@ const args = process.argv.slice(2);
 const outAt = args.indexOf("--out");
 const out = outAt >= 0 ? args[outAt + 1] : join(".work/shots", new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-"));
 const sizeAt = args.indexOf("--size");
-// --out·--size 다음 칸(값)은 장면 이름으로 보지 않는다
-const pick = args.find((a, i) => !a.startsWith("--") && !(outAt >= 0 && i === outAt + 1) && !(sizeAt >= 0 && i === sizeAt + 1));
+const cssAt = args.indexOf("--css");
+const css = cssAt >= 0 ? args[cssAt + 1] : null;
+// --out·--size·--css 다음 칸(값)은 장면 이름으로 보지 않는다
+const valueAt = new Set([outAt, sizeAt, cssAt].filter((i) => i >= 0).map((i) => i + 1));
+const pick = args.find((a, i) => !a.startsWith("--") && !valueAt.has(i));
 // --size 2200x1200: 그 크기 하나만 찍는다(큰 모니터 확인, 이슈 389)
 const one = sizeAt >= 0 ? /^(\d+)x(\d+)$/.exec(args[sizeAt + 1] ?? "") : null;
 if (sizeAt >= 0 && !one) throw new Error("--size 는 2200x1200 꼴로 적어 주세요");
@@ -209,6 +213,7 @@ try {
       await page.addInitScript(fakeTauri, { data: dataFor(scene), defaults: { ...defaults, ...(scene.mocks ?? {}) } });
       await page.goto(url);
       await page.waitForFunction(() => document.querySelector("main, .app, #app > *"));
+      if (css) await page.addStyleTag({ path: css });
       await page.waitForTimeout(400);
       if (scene.act) await scene.act(page);
       if (align) {

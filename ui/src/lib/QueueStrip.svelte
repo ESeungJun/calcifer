@@ -68,6 +68,5 @@
   .fs { flex: none; color: var(--text-3); }
   .x { flex: none; border: 0; background: none; color: var(--text-3); cursor: pointer; width: 24px; height: 24px; border-radius: var(--r-sm); }
   .x:hover { background: var(--surface-hover); color: var(--text-1); }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 10px; cursor: pointer; flex: none; }
-  .btn:disabled { opacity: .5; cursor: default; }
+  .btn { padding: 6px 10px; flex: none; }
 </style>

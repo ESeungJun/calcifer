@@ -322,7 +322,8 @@
     display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 0; border-radius: var(--r-sm);
     background: none; color: var(--text-1); font: inherit; font-size: var(--fs-small); text-align: left; cursor: pointer; word-break: keep-all;
   }
-  .menu button :global(svg) { flex: none; margin-top: 2px; color: var(--text-3); }
+  /* 아이콘(15px)은 첫 줄 가운데에: 줄 높이에서 아이콘 높이를 뺀 절반(글자 단계가 바뀌어도 맞음, 이슈 431) */
+  .menu button :global(svg) { flex: none; margin-top: calc((1lh - 15px) / 2); color: var(--text-3); }
   .menu button:hover, .menu button:focus-visible { background: var(--surface-hover); }
   .mt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .mt span { color: var(--text-2); }

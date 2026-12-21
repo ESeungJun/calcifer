@@ -16,3 +16,19 @@ button { font: inherit; color: inherit; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-thumb { background-color: var(--border-strong); border: 3px solid transparent; border-radius: 999px; background-clip: content-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--text-3); }
+
+/* 공용 단추(이슈 431). 화면 코드는 class="btn"(보조)·"btn primary"(주 행동)·"btn ghost"(조용한 단추)만 붙이고,
+   크기가 다를 때만 padding 등 자리만 덮어쓴다. 색·테두리·그림자는 여기 한 곳에서 정한다 */
+.btn {
+  font-weight: 500; font-size: var(--fs-small); color: var(--text-1);
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-md);
+  padding: 8px 12px; cursor: pointer; box-shadow: var(--shadow-btn);
+  transition: background-color .12s, box-shadow .12s, transform .06s;
+}
+.btn:hover:not(:disabled) { background: var(--surface-hover); }
+.btn:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
+.btn:disabled { opacity: .5; cursor: default; box-shadow: none; }
+.btn.primary { background: var(--action); border-color: var(--action); color: var(--text-on-action); font-weight: 600; box-shadow: var(--shadow-action); }
+.btn.primary:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } .btn:active:not(:disabled) { transform: none; } }

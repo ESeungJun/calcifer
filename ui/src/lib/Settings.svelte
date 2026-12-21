@@ -1467,15 +1467,7 @@
   .seg button + button { border-left: 1px solid var(--border); }
   .seg button.on { background: var(--primary); color: var(--text-on-primary); }
 
-  .btn {
-    flex: none; display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: var(--fs-small); color: var(--text-1);
-    background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 7px 12px; cursor: pointer; white-space: nowrap;
-  }
-  .btn:hover { background: var(--surface-hover); }
-  .btn.ghost { border-color: transparent; color: var(--text-2); }
-  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
-  .btn.primary:hover { background: var(--primary-hover); }
-  .btn:disabled { opacity: .5; cursor: default; }
+  .btn { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; white-space: nowrap; }
   .ib {
     flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: var(--r-md);
     background: none; color: var(--text-3); cursor: pointer;

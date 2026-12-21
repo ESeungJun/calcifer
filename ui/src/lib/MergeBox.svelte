@@ -115,8 +115,6 @@
   .acts { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; }
   .gap { flex: 1; }
   .ask { flex: 1; min-width: 12em; color: var(--text-2); font-size: var(--fs-small); }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 7px 11px; cursor: pointer; flex: none; }
-  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
+  .btn { padding: 7px 11px; flex: none; }
   .btn.danger { color: var(--danger); }
-  .btn:disabled { opacity: .5; cursor: default; }
 </style>

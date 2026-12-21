@@ -15,12 +15,21 @@
   --border:#E2E2DE;
   --border-strong:#D3D3CE;
   --text-1:#1C1C1B;
-  --text-2:#575752;
-  --text-3:#6A6A64;
+  --text-2:#45453F;
+  --text-3:#71716B;
   --text-on-primary:#FFFFFF;
   --primary:#1C1C1B;
   --primary-hover:#2F2F2D;
   --primary-disabled:#D3D3CE;
+  /* 주 행동 단추(폴더 고르기·보내기 등, 이슈 431): 불꽃색. 흰 글자가 AA(4.5:1)를 넘는 짙기 */
+  --action:#C94B1F;
+  --action-hover:#B4441A;
+  --text-on-action:#FFFFFF;
+  /* 단추·카드를 면에서 띄우는 그림자(이슈 431). 카드는 테두리 대신 1px 고리 그림자 */
+  --shadow-btn:0 1px 2px rgba(28,28,27,.08), inset 0 -1px 0 rgba(28,28,27,.05);
+  --shadow-action:0 1px 2px rgba(180,68,26,.35);
+  --shadow-card:0 1px 3px rgba(28,28,27,.07), 0 0 0 1px rgba(28,28,27,.07);
+  --shadow-raise:0 4px 16px rgba(28,28,27,.08), 0 0 0 1px rgba(28,28,27,.07);
   --accent:#F26B3A;
   --accent-text:#B4441A;
   --accent-soft:#FDF1EC;
@@ -48,13 +57,15 @@
   --r-md:8px;
   --r-lg:12px;
   --r-xl:16px;
-  --fs-title:22px;
-  --fs-window:16px;
-  --fs-section:14px;
-  --fs-body:13px;
-  --fs-small:12px;
-  --fs-tiny:11px;
-  --font:"Pretendard","Apple SD Gothic Neo","SF Pro Text","Segoe UI","Malgun Gothic",sans-serif;
+  /* 글자 단계(이슈 431): 제목 24 · 화면 이름 17 · 묶음 제목 15 · 본문 14 · 이름·단추 13 · 보조 11.5 */
+  --fs-title:24px;
+  --fs-window:17px;
+  --fs-section:15px;
+  --fs-body:14px;
+  --fs-small:13px;
+  --fs-tiny:11.5px;
+  /* 앱에 넣은 Pretendard(main.ts 가 불러옴, OFL) 를 먼저 쓴다 */
+  --font:"Pretendard Variable","Pretendard",-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Segoe UI","Malgun Gothic",sans-serif;
   color-scheme: light;
 }
 
@@ -75,12 +86,19 @@
   --border:#3A3A37;
   --border-strong:#4A4A46;
   --text-1:#EFEFEC;
-  --text-2:#B4B4AE;
-  --text-3:#96968F;
+  --text-2:#C8C8C2;
+  --text-3:#8C8C86;
   --text-on-primary:#1C1C1B;
   --primary:#EFEFEC;
   --primary-hover:#FFFFFF;
   --primary-disabled:#4A4A46;
+  --action:#F26B3A;
+  --action-hover:#F5895F;
+  --text-on-action:#1C1C1B;
+  --shadow-btn:0 1px 2px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.04);
+  --shadow-action:0 1px 2px rgba(0,0,0,.45);
+  --shadow-card:0 1px 3px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.07);
+  --shadow-raise:0 4px 16px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.08);
   --accent:#F26B3A;
   --accent-text:#F5895F;
   --accent-soft:#3A2419;
@@ -116,12 +134,19 @@
     --border:#3A3A37;
     --border-strong:#4A4A46;
     --text-1:#EFEFEC;
-    --text-2:#B4B4AE;
-    --text-3:#96968F;
+    --text-2:#C8C8C2;
+    --text-3:#8C8C86;
     --text-on-primary:#1C1C1B;
     --primary:#EFEFEC;
     --primary-hover:#FFFFFF;
     --primary-disabled:#4A4A46;
+    --action:#F26B3A;
+    --action-hover:#F5895F;
+    --text-on-action:#1C1C1B;
+    --shadow-btn:0 1px 2px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.04);
+    --shadow-action:0 1px 2px rgba(0,0,0,.45);
+    --shadow-card:0 1px 3px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.07);
+    --shadow-raise:0 4px 16px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.08);
     --accent:#F26B3A;
     --accent-text:#F5895F;
     --accent-soft:#3A2419;

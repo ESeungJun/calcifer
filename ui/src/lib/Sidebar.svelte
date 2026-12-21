@@ -446,23 +446,19 @@
   .side {
     position: relative; width: 236px; flex: none; container: side / inline-size; display: flex; flex-direction: column; min-height: 0;
     padding: 16px 12px 12px; background: var(--sidebar); border-right: 1px solid var(--border);
+    font-size: var(--fs-small); /* 목록 글자는 이름 단계(13), 본문(14)보다 한 단계 아래(이슈 431) */
   }
   .grip { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; z-index: 5; cursor: col-resize; touch-action: none; }
   .grip:hover, .grip.on, .grip:focus-visible { background: var(--border-strong); }
   .brand { display: flex; align-items: center; gap: 8px; padding: 0 6px 12px; font-weight: 700; font-size: var(--fs-window); }
   .logo { width: 24px; height: 24px; }
-  .btn {
-    padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--r-md);
-    background: var(--surface); font-weight: 500; font-size: var(--fs-small); cursor: pointer; text-align: center;
-  }
-  .btn:hover { background: var(--surface-hover); }
-  .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); text-align: left; }
-  .btn.ghost:hover { background: var(--surface-hover); }
+  .btn { padding: 9px 12px; text-align: center; }
+  .btn.ghost { text-align: left; }
   .search {
     margin: 8px 0 14px; border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 10px;
     background: var(--surface); color: var(--text-1); font: inherit;
   }
-  .section { font-size: var(--fs-small); color: var(--text-3); padding: 0 6px 6px; }
+  .section { font-size: var(--fs-tiny); font-weight: 600; color: var(--text-3); padding: 0 6px 6px; letter-spacing: .02em; }
   .chats { flex: 1; overflow-y: auto; min-height: 0; margin: 0 -4px; padding: 0 4px 12px; }
   .empty { color: var(--text-3); font-size: var(--fs-small); padding: 4px 6px; margin: 0; text-wrap: pretty; word-break: keep-all; }
   .group { display: flex; align-items: center; }
@@ -501,7 +497,9 @@
   .tree.inner { margin: 0 0 4px 4px; }
   .row { position: relative; display: flex; align-items: center; border-radius: var(--r-md); color: var(--text-2); }
   .row:hover { background: var(--surface-hover); }
-  .row.sel { background: var(--surface-selected); color: var(--text-1); }
+  /* 고른 대화: 목록 바탕 위로 띄운 면(이슈 431) */
+  .row.sel { background: var(--surface); color: var(--text-1); box-shadow: var(--shadow-card); }
+  .row.sel .t { font-weight: 500; }
   .row.bold .t { color: var(--text-1); font-weight: 700; }
   /* 나무 구조(이슈 327): 폴더 아래 대화, 대화 아래 딸린 대화를 세로 선과 들여쓰기로 잇는다 */
   .tree { margin: 0 0 6px 11px; padding-left: 7px; border-left: 1px solid var(--border-strong); }

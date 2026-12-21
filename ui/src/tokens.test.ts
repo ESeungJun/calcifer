@@ -44,6 +44,10 @@ test("배지·상태 꼬리표 글자 대비가 AA 를 넘는다", () => {
     ["--success-text", "--bg"],
     ["--danger-text", "--bg"],
     ["--text-2", "--bg"],
+    // 주 행동 단추 글자와 보조 글자(이슈 431): 목록 바탕 위 보조 글자까지 AA
+    ["--text-on-action", "--action"],
+    ["--text-3", "--bg"],
+    ["--text-3", "--sidebar"],
   ];
   for (const theme of [block(":root {"), block(':root[data-theme="dark"]')]) {
     for (const [fg, bg] of pairs) {

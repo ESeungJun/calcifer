@@ -434,7 +434,8 @@
     background: var(--accent-soft); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: var(--fs-small);
   }
   .notice b { color: var(--accent-text); }
-  .composer { position: relative; margin: 0 var(--gutter, 28px) 6px; border: 1px solid var(--border); border-radius: var(--r-xl); padding: 10px 10px 10px 14px; background: var(--surface); }
+  /* 입력창은 화면에서 가장 높이 떠 있는 면(이슈 431) */
+  .composer { position: relative; margin: 0 var(--gutter, 28px) 6px; border: 1px solid transparent; border-radius: var(--r-xl); padding: 10px 10px 10px 14px; background: var(--surface); box-shadow: var(--shadow-raise); }
   .composer:focus-within { border-color: var(--border-strong); }
   textarea {
     width: 100%; min-height: 40px; resize: none; border: 0; outline: none; background: transparent;
@@ -484,12 +485,13 @@
   }
   .mode span { flex: 1 1 16em; }
   .send {
-    margin-left: auto; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--primary);
-    color: var(--text-on-primary); display: grid; place-items: center; font-weight: 700; cursor: pointer;
+    margin-left: auto; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--action);
+    color: var(--text-on-action); display: grid; place-items: center; font-weight: 700; cursor: pointer;
   }
   .send:disabled { background: var(--primary-disabled); cursor: default; }
   /* 일하는 중 맡겨 두기(이슈 208): 보내기는 테두리만, 중지는 그 옆에 */
   .send.later { background: var(--surface); color: var(--text-1); border: 1px solid var(--border-strong); }
+  .send.stop { background: var(--primary); color: var(--text-on-primary); }
   .send.stop.paired { margin-left: 6px; }
   .send :global(.i) { stroke-width: 2.2; }
   .foot { text-align: center; color: var(--text-3); font-size: var(--fs-tiny); padding: 0 12px 10px; text-wrap: balance; }

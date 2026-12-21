@@ -207,11 +207,8 @@
   .sub.bad { color: var(--danger); }
   .note.empty { display: none; }
   .note:focus { outline: none; }
-  .btn { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 12px; cursor: pointer; white-space: nowrap; }
-  .btn:hover { background: var(--surface-hover); }
-  .btn:disabled { opacity: .5; cursor: default; }
-  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); min-width: 8em; justify-content: center; }
-  .btn.primary:hover { background: var(--primary-hover); }
+  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; white-space: nowrap; }
+  .btn.primary { min-width: 8em; justify-content: center; }
   .btn.primary:disabled { opacity: 1; background: var(--primary-disabled); border-color: var(--primary-disabled); }
   .pill { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-tiny); font-weight: 600; line-height: 1; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); background: var(--bg); white-space: nowrap; }
   /* 작은 글자는 대비가 맞는 글자·바탕 짝 토큰을 쓴다 */

@@ -443,11 +443,7 @@
   .link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--accent-text); cursor: pointer; font-size: var(--fs-tiny); padding: 2px 0; }
   .link:hover { text-decoration: underline; }
   /* 기록 쓰기(이슈 153) */
-  .btn { border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-1); border-radius: var(--r-md); padding: 5px 10px; cursor: pointer; font: inherit; font-size: var(--fs-small); flex: none; display: inline-flex; align-items: center; gap: 4px; }
-  .btn:hover:not(:disabled) { background: var(--surface-hover); }
-  .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--text-on-primary); }
-  .btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
-  .btn:disabled { opacity: .55; cursor: default; }
+  .btn { padding: 5px 10px; flex: none; display: inline-flex; align-items: center; gap: 4px; }
   .start { margin-top: 10px; }
   /* 올리기·받기(이슈 154) */
   .acts2 { flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid var(--border); }

@@ -142,6 +142,4 @@
   .ask { width: min(440px, 90vw); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px 20px; }
   .ask p { margin: 0 0 14px; text-wrap: pretty; white-space: pre-line; word-break: keep-all; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; cursor: pointer; }
-  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
 </style>

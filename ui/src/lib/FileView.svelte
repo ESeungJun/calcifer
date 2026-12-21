@@ -127,6 +127,5 @@
   table { border-collapse: collapse; font-size: var(--fs-small); min-width: 100%; }
   th, td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; color: var(--text-1); }
   th { position: sticky; top: 0; background: var(--surface); font-weight: 600; }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; cursor: pointer; }
   .pic { max-width: 100%; height: auto; border-radius: var(--r-md); }
 </style>

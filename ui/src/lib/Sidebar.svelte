@@ -58,6 +58,34 @@
   }
   let folded = $state<Record<string, boolean>>({});
   let menu = $state<string | null>(null);
+  /** ⋯ 메뉴 안에서 지금 보는 단계(이슈 403). 메뉴를 열 때마다 맨 위로 */
+  let menuView = $state<"main" | "share" | "export">("main");
+  function openSub(v: "main" | "share" | "export") {
+    menuView = v;
+    // 들어간 단계의 첫 항목에 초점을 둬서 키보드로도 이어 고른다
+    queueMicrotask(() => document.querySelector<HTMLElement>(".row.menuon .menu button")?.focus());
+  }
+  type Way = { key: string; name: string; sub: string; go: () => void };
+  /** 공유 갈래: 누구에게·어떻게(이슈 403). 이름 순서는 가벼운 것에서 무거운 것으로 */
+  function shareWays(id: string): Way[] {
+    const close = () => (menu = null);
+    return [
+      { key: "link", name: t("링크 복사"), sub: t("메모·문서에 붙여 두면 이 컴퓨터에서 눌러 바로 열어요"),
+        go: () => { close(); void copyText(`calcifer://chat/${id}`, t("대화 링크를 복사했어요. 메모에 붙여 두면 눌러서 바로 열 수 있어요.")); } },
+      { key: "zip", name: t("결과 공유"), sub: t("만든 파일을 골라 zip 하나로 묶어 보내요"), go: () => { close(); ui.share(id); } },
+      { key: "lan", name: t("같은 와이파이로 보여 주기"), sub: t("같은 와이파이의 휴대폰·컴퓨터에서 이 폴더를 링크로 열어요"), go: () => { close(); ui.lanning = id; } },
+      { key: "team", name: t("함께 쓰기"), sub: t("함께 쓰는 폴더(iCloud·Dropbox 등)에서 동료와 대화·결과를 같이 봐요"), go: () => { close(); ui.teaming = id; } },
+      { key: "pack", name: t("팀 꾸러미"), sub: t("이 폴더의 지침·스킬·연결을 동료에게 줄 꾸러미로 만들어요"), go: () => { close(); ui.packing = { id }; } },
+      { key: "cloud", name: t("클라우드로 넘기기"), sub: t("이 폴더의 일을 Claude Code 클라우드로 넘겨 맥을 덮어도 계속해요"), go: () => { close(); ui.clouding = id; } },
+    ];
+  }
+  function exportWays(id: string): Way[] {
+    return [
+      { key: "pdf", name: t("PDF"), sub: t("인쇄하거나 그대로 보내기 좋은 문서"), go: () => exportChat(id, "pdf") },
+      { key: "html", name: t("웹페이지"), sub: t("브라우저로 여는 파일 하나"), go: () => exportChat(id, "html") },
+      { key: "md", name: t("마크다운"), sub: t("메모 앱·노션에 붙여 넣기 좋은 글"), go: () => exportChat(id, "md") },
+    ];
+  }
   let editing = $state<string | null>(null);
   let editText = $state("");
   // 줄 끝 지난 시간(#118). 도는 대화가 있으면 1초, 없으면 30초마다 다시 센다
@@ -266,26 +294,31 @@
                   {/if}
                 {/if}
               </button>
-              <button class="more" type="button" aria-label={t("{name} 메뉴", { name: r.title })} onclick={(e) => { e.stopPropagation(); menu = menu === r.id ? null : r.id; }}>⋯</button>
+              <button class="more" type="button" aria-label={t("{name} 메뉴", { name: r.title })} onclick={(e) => { e.stopPropagation(); menuView = "main"; menu = menu === r.id ? null : r.id; }}>⋯</button>
               {#if menu === r.id}
-                <div class="menu" role="menu">
-                  <button type="button" role="menuitem" onclick={() => startRename(r)}>{t("이름 바꾸기")}</button>
-                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.share(r.id); }}>{t("결과 공유")}</button>
-                  <button type="button" role="menuitem" title={t("같은 와이파이의 휴대폰·컴퓨터에서 이 폴더를 링크로 열어요")}
-                    onclick={() => { menu = null; ui.lanning = r.id; }}>{t("같은 와이파이로 보여 주기")}</button>
-                  <button type="button" role="menuitem" title={t("이 폴더의 일을 Claude Code 클라우드로 넘겨 맥을 덮어도 계속해요")}
-                    onclick={() => { menu = null; ui.clouding = r.id; }}>{t("클라우드로 넘기기")}</button>
-                  <button type="button" role="menuitem" title={t("메모·문서에 붙여 두면 눌러서 이 대화를 바로 열 수 있어요")}
-                    onclick={() => { menu = null; void copyText(`calcifer://chat/${r.id}`, t("대화 링크를 복사했어요. 메모에 붙여 두면 눌러서 바로 열 수 있어요.")); }}>{t("링크 복사")}</button>
-                  <button type="button" role="menuitem" onclick={() => exportChat(r.id, "pdf")}>{t("PDF 로 내보내기")}</button>
-                  <button type="button" role="menuitem" onclick={() => exportChat(r.id, "html")}>{t("웹페이지로 내보내기")}</button>
-                  <button type="button" role="menuitem" onclick={() => exportChat(r.id, "md")}>{t("마크다운으로 내보내기")}</button>
-                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.guiding = r.id; }}>{t("폴더 지침")}</button>
-                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.packing = { id: r.id }; }}>{t("팀 꾸러미")}</button>
-                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.teaming = r.id; }}>{t("함께 쓰기")}</button>
-                  <button type="button" role="menuitem" onclick={() => { menu = null; ui.scheduling = { id: r.id }; }}>{t("정해진 시간마다 돌리기")}</button>
-                  <button type="button" role="menuitem" onclick={() => reveal(r.id)}>{t("폴더 열기")}</button>
-                  <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(t("'{name}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.", { name: r.title }), t("지우기"), t("취소"))) ui.remove(r.id); }}>{t("대화 지우기")}</button>
+                <!-- 묶음(이슈 403): 대화 / 보내기 / 폴더 / 지우기. 공유·내보내기는 같은 자리에서 한 단계 들어가 설명과 함께 고른다 -->
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions, a11y_interactive_supports_focus -->
+                <div class="menu" class:wide={menuView !== "main"} role="menu" aria-label={menuView === "share" ? t("공유") : menuView === "export" ? t("내보내기") : t("{name} 메뉴", { name: r.title })}
+                  onclick={(e) => e.stopPropagation()}>
+                  {#if menuView === "main"}
+                    <button type="button" role="menuitem" onclick={() => startRename(r)}>{t("이름 바꾸기")}</button>
+                    <button type="button" role="menuitem" onclick={() => { menu = null; ui.scheduling = { id: r.id }; }}>{t("정해진 시간마다 돌리기")}</button>
+                    <hr />
+                    <button type="button" role="menuitem" aria-haspopup="menu" onclick={() => openSub("share")}>{t("공유…")}</button>
+                    <button type="button" role="menuitem" aria-haspopup="menu" onclick={() => openSub("export")}>{t("내보내기…")}</button>
+                    <hr />
+                    <button type="button" role="menuitem" onclick={() => { menu = null; ui.guiding = r.id; }}>{t("폴더 지침")}</button>
+                    <button type="button" role="menuitem" onclick={() => reveal(r.id)}>{t("폴더 열기")}</button>
+                    <hr />
+                    <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(t("'{name}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.", { name: r.title }), t("지우기"), t("취소"))) ui.remove(r.id); }}>{t("대화 지우기")}</button>
+                  {:else}
+                    <button type="button" class="up" onclick={() => openSub("main")}>‹ {menuView === "share" ? t("공유") : t("내보내기")}</button>
+                    {#each menuView === "share" ? shareWays(r.id) : exportWays(r.id) as w (w.name)}
+                      <button type="button" role="menuitem" class="way" aria-label={w.name} aria-describedby="way-{r.id}-{w.key}" onclick={w.go}>
+                        <b>{w.name}</b><span id="way-{r.id}-{w.key}">{w.sub}</span>
+                      </button>
+                    {/each}
+                  {/if}
                 </div>
               {/if}
             {/if}
@@ -511,6 +544,11 @@
   .menu button { border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: var(--r-sm); cursor: pointer; }
   .menu button:hover { background: var(--surface-hover); }
   .menu .danger { color: var(--danger); }
+  .menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 6px; }
+  .menu.wide { width: 264px; max-width: calc(100% - 4px); }
+  .menu .up { color: var(--text-2); font-size: var(--fs-small); }
+  .menu .way { display: flex; flex-direction: column; gap: 2px; word-break: keep-all; }
+  .menu .way span { color: var(--text-2); font-size: var(--fs-small); }
   .edit { flex: 1; margin: 3px 4px; padding: 4px 6px; font: inherit; border: 1px solid var(--focus); border-radius: var(--r-sm); background: var(--surface); color: var(--text-1); }
   .back {
     display: flex; align-items: center; gap: 6px; padding: 7px 8px; margin-bottom: 10px; border: 0; background: none;

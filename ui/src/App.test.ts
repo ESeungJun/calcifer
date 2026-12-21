@@ -259,6 +259,7 @@ test("왼쪽 목록 ⋯ 메뉴의 '결과 공유'가 대화 목록을 보는 중
   });
   render(App);
   await fireEvent.click(await screen.findByRole("button", { name: "메뉴판 메뉴" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: "공유…" })); // 이슈 403: 공유는 한 단계 안에
   await fireEvent.click(screen.getByRole("menuitem", { name: "결과 공유" }));
   expect(await screen.findByRole("dialog", { name: "결과 공유" })).toBeTruthy();
 });
@@ -1681,13 +1682,15 @@ test("대화 ⋯ 메뉴에서 PDF·웹페이지·마크다운으로 내보내고
   });
   render(App);
   await fireEvent.click(await screen.findByRole("button", { name: "가격 정리 메뉴" }));
-  const items = screen.getAllByRole("menuitem").map((m) => m.textContent);
-  expect(items).toEqual(expect.arrayContaining(["PDF 로 내보내기", "웹페이지로 내보내기", "마크다운으로 내보내기"]));
-  await fireEvent.click(screen.getByRole("menuitem", { name: "웹페이지로 내보내기" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: "내보내기…" })); // 이슈 403: 형식은 한 단계 안에
+  const items = screen.getAllByRole("menuitem").map((m) => m.getAttribute("aria-label"));
+  expect(items).toEqual(["PDF", "웹페이지", "마크다운"]);
+  await fireEvent.click(screen.getByRole("menuitem", { name: "웹페이지" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "export")?.args).toEqual({ id: "a", format: "html" }));
   await waitFor(() => expect(ui.toast?.text).toBe("내보냈어요: /저장/가격 정리.html"));
   await fireEvent.click(await screen.findByRole("button", { name: "가격 정리 메뉴" }));
-  await fireEvent.click(screen.getByRole("menuitem", { name: "PDF 로 내보내기" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: "내보내기…" })); // 이슈 403: 형식은 한 단계 안에
+  await fireEvent.click(screen.getByRole("menuitem", { name: "PDF" }));
   await waitFor(() => expect(calls.filter((c) => c.cmd === "export").map((c) => c.args.format)).toEqual(["html", "pdf"]));
 });
 
@@ -2035,6 +2038,31 @@ test("불씨 친구: 작업 중·기다림·확인 기다림을 말로도 알리
   expect(screen.queryByRole("img")).toBeNull();
 });
 
+test("대화 메뉴 묶음: 맨 위는 9개 이하를 구분선으로 묶고, '공유…'는 갈래마다 설명과 함께 고르고 같은 기능을 연다(이슈 403)", async () => {
+  mockIPC((cmd) => (cmd === "list" ? [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "가격 정리", status: "idle", meta: "", updated: 0, live: null }] : undefined));
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "가격 정리 메뉴" }));
+  const top = screen.getAllByRole("menuitem").map((m) => m.textContent?.trim());
+  expect(top).toEqual(["이름 바꾸기", "정해진 시간마다 돌리기", "공유…", "내보내기…", "폴더 지침", "폴더 열기", "대화 지우기"]);
+  expect(top.length).toBeLessThanOrEqual(9);
+  expect(screen.getByRole("menu").querySelectorAll("hr").length).toBe(3);
+  await fireEvent.click(screen.getByRole("menuitem", { name: "공유…" }));
+  // 메뉴는 닫히지 않고 공유 갈래로 바뀐다
+  const ways = screen.getAllByRole("menuitem");
+  expect(ways.map((m) => m.getAttribute("aria-label"))).toEqual(["링크 복사", "결과 공유", "같은 와이파이로 보여 주기", "함께 쓰기", "팀 꾸러미", "클라우드로 넘기기"]);
+  for (const w of ways) expect(document.getElementById(w.getAttribute("aria-describedby")!)?.textContent?.length).toBeGreaterThan(5);
+  expect(screen.getByRole("menuitem", { name: "같은 와이파이로 보여 주기" }).getAttribute("aria-describedby")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("menuitem", { name: "같은 와이파이로 보여 주기" }));
+  expect(ui.lanning).toBe("a");
+  expect(screen.queryByRole("menu")).toBeNull();
+  ui.lanning = null;
+  // 다시 열면 맨 위 단계부터, '‹ 공유'로 돌아갈 수 있다
+  await fireEvent.click(screen.getByRole("button", { name: "가격 정리 메뉴" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: "공유…" }));
+  await fireEvent.click(screen.getByRole("button", { name: "‹ 공유" }));
+  expect(screen.getByRole("menuitem", { name: "내보내기…" })).toBeTruthy();
+});
+
 test("calcifer:// 링크: 대화 ⋯ '링크 복사'로 링크를 담고, 링크로 켜졌으면 그 대화를 연다(이슈 160)", async () => {
   const copied: string[] = [];
   Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t: string) => void copied.push(t) }, configurable: true });
@@ -2050,6 +2078,7 @@ test("calcifer:// 링크: 대화 ⋯ '링크 복사'로 링크를 담고, 링크
   render(App);
   await waitFor(() => expect(ui.active).toBe("b-2"));
   await fireEvent.click(await screen.findByRole("button", { name: "가격 정리 메뉴" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: "공유…" })); // 이슈 403: 공유는 한 단계 안에
   await fireEvent.click(screen.getByRole("menuitem", { name: "링크 복사" }));
   await waitFor(() => expect(copied).toEqual(["calcifer://chat/a"]));
 });

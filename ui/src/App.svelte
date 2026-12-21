@@ -7,19 +7,26 @@
   import Tabs from "./lib/Tabs.svelte";
   import { SETTINGS, START, ui } from "./lib/store.svelte";
   import { t } from "./i18n/index.svelte";
+  import { OVERLAY } from "./lib/escstop";
 
   ui.init();
 
   function keys(e: KeyboardEvent) {
     const mod = e.metaKey || e.ctrlKey;
-    if (!mod) return;
-    if (e.key === "n") {
+    if (!mod || e.shiftKey || e.altKey) return;
+    // 확인 상자·창 상자가 떠 있으면 그 아래 화면을 바꾸지 않는다(이슈 418: 창을 연 채 ⌘W 로 아래 탭이 닫혔다)
+    if (document.querySelector(OVERLAY)) return;
+    // 글자(key)로 보고, 한글 입력처럼 영문 글자가 아닐 때만 글쇠 자리(code)로 대신한다.
+    // 자리를 먼저 보면 AZERTY 의 ⌘Z 가 ⌘W 로 잡혀 탭이 닫힌다(이슈 418 2회차)
+    const latin = /^[a-z,]$/i.test(e.key);
+    const key = latin ? e.key.toLowerCase() : e.code === "KeyN" ? "n" : e.code === "KeyW" ? "w" : e.code === "Comma" ? "," : "";
+    if (key === "n") {
       e.preventDefault();
       ui.newChat();
-    } else if (e.key === ",") {
+    } else if (key === ",") {
       e.preventDefault();
       ui.openSettings();
-    } else if (e.key === "w" && ui.active) {
+    } else if (key === "w" && ui.active) {
       e.preventDefault();
       ui.close(ui.active);
     }

@@ -179,6 +179,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "This setting is locked by your administrator's policy.",
     ),
     ("설정을 저장하지 못했어요.", "Couldn't save the setting."),
+    (
+        "새 버전을 확인하지 못했어요. 인터넷 연결을 확인해 주세요.",
+        "Couldn't check for a new version. Check your internet connection.",
+    ),
     ("알 수 없는 브랜치 일이에요.", "Unknown branch action."),
     ("알 수 없는 일이에요.", "Unknown action."),
     ("열지 못했어요: {e}", "Couldn't open it: {e}"),

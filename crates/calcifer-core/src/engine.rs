@@ -360,12 +360,8 @@ fn search_dirs() -> Vec<PathBuf> {
         if cfg!(windows) {
             dirs.push(home.join(".npm-global"));
         }
-        if let Ok(rd) = std::fs::read_dir(home.join(".nvm/versions/node")) {
-            let mut vers: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("bin")).collect();
-            vers.sort();
-            vers.reverse();
-            dirs.extend(vers);
-        }
+        // 새 버전이 먼저. 글자순이면 v9 가 v22 보다 앞에 온다(이슈 418)
+        dirs.extend(crate::mcpprobe::nvm_dirs(&home.join(".nvm/versions/node")));
     }
     dirs.push("/opt/homebrew/bin".into());
     dirs.push("/usr/local/bin".into());
@@ -604,6 +600,43 @@ pub async fn stop(child: &mut tokio::process::Child) {
     let _ = child.kill().await;
 }
 
+/// 띄우고 끝날 때까지 출력을 모은다. `limit` 을 넘기면 하위 프로세스까지 끝내고 None(이슈 418).
+/// 출력은 따로 읽고 핸들을 쥔 채 기다리므로, 시간을 넘겼을 때 우두머리가 아직 살아 있는 동안 묶음을 끝낸다
+/// (윈도 `taskkill /T` 는 이미 끝난 pid 의 트리를 찾지 못하고, 그 pid 가 다시 쓰였으면 남의 트리를 끝낸다).
+/// `cmd` 는 process_group(유닉스)으로 띄워야 묶음째 끝난다. 표준 출력·오류는 여기서 piped 로 둔다
+pub async fn output_within(
+    cmd: &mut Command,
+    limit: Duration,
+) -> std::io::Result<Option<std::process::Output>> {
+    use tokio::io::AsyncReadExt;
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn()?;
+    let read = |p: Option<Box<dyn tokio::io::AsyncRead + Unpin + Send>>| {
+        tokio::spawn(async move {
+            let mut buf = Vec::new();
+            if let Some(mut p) = p {
+                let _ = p.read_to_end(&mut buf).await;
+            }
+            buf
+        })
+    };
+    let out = read(child.stdout.take().map(|p| Box::new(p) as _));
+    let err = read(child.stderr.take().map(|p| Box::new(p) as _));
+    match tokio::time::timeout(limit, child.wait()).await {
+        Ok(status) => Ok(Some(std::process::Output {
+            status: status?,
+            stdout: out.await.unwrap_or_default(),
+            stderr: err.await.unwrap_or_default(),
+        })),
+        Err(_) => {
+            stop(&mut child).await;
+            out.abort();
+            err.abort();
+            Ok(None)
+        }
+    }
+}
+
 /// 설치 단계를 돌린다(이슈 124, 권한 인자 없음). 묻는 단계가 없게 표준 입력은 닫는다.
 pub async fn run_setup(
     program: &Path,
@@ -617,25 +650,23 @@ pub async fn run_setup(
         .envs(envs.iter().copied())
         .current_dir(cwd)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(unix)]
     cmd.process_group(0); // 터미널에서 띄운 Calcifer 여도 설치 스크립트가 그 터미널로 묻지 않게(코드 리뷰)
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
-    let child = cmd.spawn().map_err(|e| SetupFail::Start(e.to_string()))?;
-    match tokio::time::timeout(limit, child.wait_with_output()).await {
-        Ok(Ok(out)) if out.status.success() => Ok(()),
-        Ok(Ok(out)) => Err(SetupFail::Exit(last_line(&String::from_utf8_lossy(
+    // 시간을 넘기면 설치 스크립트가 띄운 하위 프로세스(npm 의 node, curl)까지 끝낸다(이슈 418)
+    match output_within(&mut cmd, limit).await {
+        Ok(Some(out)) if out.status.success() => Ok(()),
+        Ok(Some(out)) => Err(SetupFail::Exit(last_line(&String::from_utf8_lossy(
             if out.stderr.is_empty() {
                 &out.stdout
             } else {
                 &out.stderr
             },
         )))),
-        Ok(Err(e)) => Err(SetupFail::Start(e.to_string())),
-        Err(_) => Err(SetupFail::Timeout),
+        Err(e) => Err(SetupFail::Start(e.to_string())),
+        Ok(None) => Err(SetupFail::Timeout),
     }
 }
 
@@ -655,6 +686,8 @@ pub async fn run_python(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW(이슈 418)
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(input).await.map_err(|e| e.to_string())?;
@@ -1012,6 +1045,11 @@ pub fn spawn_user_command(folder: &Path, command: &str) -> std::io::Result<std::
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: 출력은 실행 칸이 보여 준다(이슈 418)
+    }
     cmd.spawn()
 }
 
@@ -1029,10 +1067,12 @@ pub fn kill_tree(pid: u32) {
     }
     #[cfg(windows)]
     {
+        use std::os::windows::process::CommandExt;
         let _ = std::process::Command::new("taskkill")
             .args(["/T", "/F", "/PID", &pid.to_string()])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW(이슈 418)
             .status();
     }
 }

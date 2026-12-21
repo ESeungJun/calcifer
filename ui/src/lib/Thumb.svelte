@@ -1,6 +1,7 @@
 <script lang="ts">
   // 대화 안 사진 미리보기. Rust 가 그 대화 폴더·첨부 보관 폴더 안의 사진만 data: 주소로 준다.
   import { api, type FileRef } from "../app";
+  import { openOutside } from "./openfile";
   import { t } from "../i18n/index.svelte";
 
   // describedby: 썸네일 아래 상태 글(읽음 등)의 id. 화면 읽기 프로그램이 파일 이름과 함께 읽게 한다(이슈 139)
@@ -15,7 +16,7 @@
 
   function open() {
     if (file.image && src) big = true;
-    else api.openFile(id, file.path).catch(() => {});
+    else void openOutside(id, file.path, file.name);
   }
 </script>
 

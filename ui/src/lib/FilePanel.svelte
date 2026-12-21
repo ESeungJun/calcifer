@@ -1,13 +1,13 @@
 <script lang="ts">
   import Caret from "./Caret.svelte";
   // 오른쪽 파일 패널: 폴더 구조와 마지막 변경의 '새 파일'·'바뀐 파일' 표시(#99). 파일을 누르면 패널 안에서 보인다(#204).
-  import { api, errText, type Node } from "../app";
+  import { api, type Node } from "../app";
   import { tick as settled } from "svelte";
   import FileView from "./FileView.svelte";
-  import { ui } from "./store.svelte";
   import Icon from "./Icon.svelte";
   import { fileKind, KIND_ICON } from "./filekind";
   import { findNodes } from "./findfile";
+  import { openOutside } from "./openfile";
   import { t } from "../i18n/index.svelte";
 
   let { id, marks, tick }: { id: string; marks: [string[], string[]]; tick: number } = $props();
@@ -20,9 +20,22 @@
   let query = $state("");
   const shown = $derived(findNodes(nodes, query));
 
+  // 진행 알림(도구를 쓸 때마다)마다 폴더를 다시 훑지 않게 1.5초에 한 번으로 묶는다(이슈 418).
+  // 묶는 동안 온 알림은 마지막에 한 번 읽는다. 늦게 온 응답이 새 목록을 덮지 않게 차례 번호를 본다
+  const TREE_GAP = 1500;
+  let treeAt = 0;
+  let treeSeq = 0;
+  function loadTree() {
+    treeAt = Date.now();
+    const seq = ++treeSeq;
+    api.tree(id).then((n) => { if (seq === treeSeq) nodes = n; }).catch(() => { if (seq === treeSeq) nodes = []; });
+  }
   $effect(() => {
     void tick;
-    api.tree(id).then((n) => (nodes = n)).catch(() => (nodes = []));
+    const wait = TREE_GAP - (Date.now() - treeAt);
+    if (wait <= 0) return void loadTree();
+    const t = setTimeout(loadTree, wait);
+    return () => clearTimeout(t);
   });
 
   const added = $derived(new Set(marks[0]));
@@ -48,17 +61,8 @@
   }
 
   /** 앱에서 열기(바깥 앱) */
-  async function open(n: Node) {
-    try {
-      await api.openFile(id, n.rel);
-    } catch (e) {
-      if (errText(e) === "runnable") {
-        // 실행되는 파일은 열기 전에 묻는다(1.x RUNNABLE)
-        if (await ui.ask(t("'{name}' 는 실행되는 파일이에요. 열면 이 컴퓨터에서 실행돼요. 열까요?", { name: n.name }), t("열기"), t("취소"))) {
-          api.openFile(id, n.rel, true).catch((err) => ui.say(errText(err), true));
-        }
-      } else ui.say(errText(e), true);
-    }
+  function open(n: Node) {
+    void openOutside(id, n.rel, n.name);
   }
 </script>
 

@@ -76,10 +76,7 @@ pub struct View {
 
 impl Config {
     pub fn open(base: &Path) -> Config {
-        std::fs::read_to_string(base.join(FILE))
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default()
+        crate::store::read_json_or_keep(&base.join(FILE)).unwrap_or_default()
     }
 
     pub fn save(&self, base: &Path) -> Result<(), String> {

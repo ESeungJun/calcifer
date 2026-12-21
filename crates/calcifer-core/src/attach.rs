@@ -198,27 +198,41 @@ pub fn dirs(paths: &[String]) -> Vec<String> {
     out
 }
 
-/// 어느 대화도 쓰지 않는 첨부 폴더를 지운다. `keep_paths` 는 모든 대화의 첨부 경로.
-/// 보관함 안의 링크는 따라가지도 지우지도 않는다.
-pub fn prune(base: &Path, keep_paths: &[String]) {
+/// 어느 대화도 쓰지 않는 첨부 폴더를 지운다(앱을 켤 때, 이슈 418). `record` 는 기록 전체 글(sessions.json 모양)이다.
+/// 메시지·다른 판(versions)·보내지 않은 붙여넣기(attaching) 어디에든 폴더 이름이 보이면 남긴다.
+/// 다른 Calcifer(1.x)가 막 만든 자리를 지우지 않게 `min_age` 보다 새 폴더도 남긴다.
+/// 보관함 안의 링크는 따라가지도 지우지도 않는다. 지운 폴더 수를 돌려준다.
+pub fn prune(base: &Path, record: &str, min_age: std::time::Duration) -> usize {
     let Ok(entries) = fs::read_dir(base) else {
-        return;
+        return 0;
     };
-    let used: HashSet<String> = keep_paths
-        .iter()
-        .filter_map(|p| {
-            Path::new(p)
-                .parent()?
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-        })
+    // 기록을 한 번만 훑어 16진 조각을 모은다(폴더마다 기록 전체를 훑으면 오래 쓴 기록에서 앱 켜기가 늦어진다, 이슈 418 2회차).
+    // 폴더 이름은 uuid 32자 16진이다. 그 꼴이 아닌 폴더는 직접 만든 것일 수 있어 건드리지 않는다
+    let seen: std::collections::HashSet<&str> = record
+        .split(|c: char| !c.is_ascii_hexdigit())
+        .filter(|t| t.len() == 32)
         .collect();
+    let mut gone = 0;
     for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(meta) = entry.metadata() else { continue };
+        let old = meta
+            .modified()
+            .ok()
+            .and_then(|m| m.elapsed().ok())
+            .is_some_and(|age| age >= min_age);
         let real_dir = entry.file_type().is_ok_and(|t| t.is_dir());
-        if real_dir && !used.contains(entry.file_name().to_string_lossy().as_ref()) {
-            let _ = fs::remove_dir_all(entry.path());
+        if real_dir
+            && old
+            && name.len() == 32
+            && name.bytes().all(|b| b.is_ascii_hexdigit())
+            && !seen.contains(name.as_str())
+            && fs::remove_dir_all(entry.path()).is_ok()
+        {
+            gone += 1;
         }
     }
+    gone
 }
 
 #[cfg(test)]
@@ -397,16 +411,24 @@ mod tests {
         // 어느 대화도 쓰지 않는 첨부 폴더만 지워요.
         let t = setup("prune");
         let used = keep(&[t.make("a.png", b"x")], &t.base).unwrap();
-        holding(&t.base).unwrap(); // 보내지 않은 붙여넣기
-        prune(&t.base, &used);
-        let left: Vec<String> = fs::read_dir(&t.base)
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(left, [name_of(Path::new(&used[0]).parent().unwrap())]);
-        assert!(Path::new(&used[0]).exists());
-        prune(&t.root.join("없는 보관함"), &used); // 보관함이 없어도 그냥 넘어가요
+        let pasted = holding(&t.base).unwrap(); // 보내지 않은 붙여넣기(기록의 attaching 에 있음)
+        let stray = holding(&t.base).unwrap(); // 어디에도 없는 자리
+        let record = serde_json::json!([{"messages": [["나", "봐", used]], "attaching": [pasted.join("b.png")]}]).to_string();
+        assert_eq!(
+            prune(&t.base, &record, std::time::Duration::from_secs(3600)),
+            0,
+            "막 만든 자리는 남긴다"
+        );
+        assert_eq!(prune(&t.base, &record, std::time::Duration::ZERO), 1);
+        assert!(Path::new(&used[0]).exists() && pasted.exists() && !stray.exists());
+        assert_eq!(
+            prune(
+                &t.root.join("없는 보관함"),
+                &record,
+                std::time::Duration::ZERO
+            ),
+            0
+        ); // 보관함이 없어도 그냥 넘어가요
     }
 
     #[test]

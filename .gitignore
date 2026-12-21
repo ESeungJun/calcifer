@@ -21,3 +21,6 @@ src-tauri/gen/
 *.p8
 *.key
 *.pem
+
+# doc-diagrams 가 그림과 함께 만드는 확인용 html(커밋하지 않음, 이슈 418)
+docs/images/*.html

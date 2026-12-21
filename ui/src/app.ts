@@ -610,7 +610,8 @@ export const api = {
   messengerCode: () => invoke<MessengerView>("messenger_code"),
   messengerFolder: (folder: string) => invoke<MessengerView>("messenger_folder", { folder }),
   messengerDisconnect: () => invoke<void>("messenger_disconnect"),
-  updateCheck: () => invoke<Update | null>("update_check"),
+  /** 새 버전 확인. force 면 하루 한 번 기다리지 않고 바로 읽는다('지금 확인' 단추) */
+  updateCheck: (force = false) => invoke<Update | null>("update_check", { force }),
   /** 앱 안 업데이트(이슈 251): 서명 공개 키가 있는 판에서만 true */
   updateCanInstall: () => invoke<boolean>("update_can_install"),
   /** 받아 서명을 확인하고 설치한 뒤 다시 켠다(끝나면 돌아오지 않음). 받는 동안 update-progress 이벤트 */
@@ -623,11 +624,6 @@ export const api = {
   /** 받아 둔 새 버전 버리기('새 버전 미리 받아 두기'를 끌 때) */
   updateDiscard: () => invoke<void>("update_discard"),
 };
-
-/** 예전 이름(P0 시험·다른 곳에서 씀) */
-export function appInfo(): Promise<AppInfo> {
-  return api.appInfo();
-}
 
 /** 오류를 화면에 보일 글로 */
 export function errText(e: unknown): string {

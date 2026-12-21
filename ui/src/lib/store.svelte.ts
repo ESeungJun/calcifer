@@ -622,7 +622,8 @@ class Ui {
   }
 
   /** 최근 오류 알림 10개(문제 알리기 글에 붙임, 이슈 160). 이 컴퓨터 메모리에만 */
-  errors: { at: number; text: string }[] = [];
+  /** 최근 오류(문제 알리기 글에 담음). $state 라 문제 알리기 페이지를 연 뒤 생긴 오류도 담긴다(이슈 418) */
+  errors = $state<{ at: number; text: string }[]>([]);
 
   say(text: string, error = false) {
     this.toast = { text, error };

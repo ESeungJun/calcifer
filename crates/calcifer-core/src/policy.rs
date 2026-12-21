@@ -50,12 +50,15 @@ pub struct Policy {
 impl Policy {
     /// 이 자리의 파일을 읽는다
     pub fn load_from(path: &Path) -> Policy {
-        let Ok(meta) = std::fs::metadata(path) else {
-            return Policy::default();
+        // 파일이 없을 때만 정책 없음. 권한 오류처럼 있는지 모르면 읽지 못한 것으로 보고 잠근다(이슈 418: 열려 버렸다)
+        let meta = match std::fs::metadata(path) {
+            Ok(m) => Some(m),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Policy::default(),
+            Err(_) => None,
         };
-        let raw = (meta.is_file() && meta.len() <= MAX_FILE)
-            .then(|| std::fs::read_to_string(path).ok())
-            .flatten()
+        let raw = meta
+            .filter(|m| m.is_file() && m.len() <= MAX_FILE)
+            .and_then(|_| std::fs::read_to_string(path).ok())
             .and_then(|t| serde_json::from_str::<Raw>(&t).ok());
         let Some(raw) = raw else {
             return Policy {
@@ -143,6 +146,22 @@ mod tests {
         let p = d.join(name);
         std::fs::write(&p, text).unwrap();
         p
+    }
+
+    /// 있는지 확인하지 못하면(권한 오류) 정책 없음이 아니라 잠금(이슈 418)
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_policy_dir_locks_instead_of_opening() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("calcifer-policy-perm-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("policy.json"), "{}").unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let p = Policy::load_from(&dir.join("policy.json"));
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        // 권한 오류면 잠금(broken). root 로 돌면 막히지 않아 그냥 읽히지만, 어느 쪽이든 '정책 없음'은 아니다
+        assert!(p.active, "권한 오류를 '정책 없음'으로 보지 않는다");
     }
 
     #[test]

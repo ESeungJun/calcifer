@@ -301,7 +301,7 @@
   async function checkUpdate() {
     checking = true;
     try {
-      ui.update = await api.updateCheck();
+      ui.update = await api.updateCheck(true);
       ui.say(ui.update ? t("새 버전 {version} 이 있어요.", { version: ui.update.version }) : t("지금 쓰는 버전이 가장 새 버전이에요."));
       void ui.prepareUpdate();
     } catch (e) {

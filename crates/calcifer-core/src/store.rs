@@ -561,32 +561,57 @@ pub(crate) fn keep_broken(path: &Path) -> Option<String> {
     Some(target.file_name()?.to_string_lossy().to_string())
 }
 
+/// 설정 파일 하나를 읽는다(이슈 418). 없으면 None. 내용이 깨졌으면 옆에 `<이름>.broken-<시각>` 으로 보관하고 None:
+/// 빈 값으로 열린 뒤 다음 저장이 깨진 파일(그 안의 연결·예약)을 덮어써 되살릴 길이 없어지지 않게.
+/// 읽기 자체가 실패하면(권한·잠깐의 공유 위반) 파일은 그대로 두고 None.
+pub(crate) fn read_json_or_keep<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let text = fs::read_to_string(path).ok()?;
+    match serde_json::from_str(&text) {
+        Ok(v) => Some(v),
+        Err(_) => {
+            keep_broken(path);
+            None
+        }
+    }
+}
+
 /// 임시 파일에 쓴 뒤 바꿔 끼운다. `private` 면 권한 600.
 pub fn write_atomic(path: &Path, text: &str, private: bool) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let temp = path.with_extension("tmp");
-    {
-        let mut opts = fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        if private {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut f = opts.open(&temp)?;
-        f.write_all(text.as_bytes())?;
-        f.sync_all()?;
-    }
+    // 임시 이름은 쓸 때마다 다르게(이슈 418): 같은 파일을 두 곳에서 동시에 써도 임시 파일을 서로 덮지 않게
+    let temp = path.with_extension(format!(
+        "tmp-{}-{}",
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    ));
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create_new(true);
     #[cfg(unix)]
     if private {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&temp, fs::Permissions::from_mode(0o600))?;
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
     }
-    #[cfg(not(unix))]
-    let _ = private;
-    fs::rename(&temp, path)
+    let f = opts.open(&temp)?;
+    let done = (|| {
+        let mut f = f;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        drop(f); // 바꿔 끼우기 전에 핸들을 놓는다
+        #[cfg(unix)]
+        if private {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&temp, fs::Permissions::from_mode(0o600))?;
+        }
+        #[cfg(not(unix))]
+        let _ = private;
+        fs::rename(&temp, path)
+    })();
+    if done.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    done
 }
 
 /// sessions.json. 목록 맨 앞이 가장 최근 대화.
@@ -674,11 +699,7 @@ pub struct Prefs {
 impl Prefs {
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let data = fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .and_then(|v| v.as_object().cloned())
-            .unwrap_or_default();
+        let data = read_json_or_keep::<Map<String, Value>>(&path).unwrap_or_default();
         Prefs { path, data }
     }
     pub fn save(&self) -> bool {
@@ -876,6 +897,29 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// 깨진 설정 파일은 옆에 보관하고 빈 값으로 연다(이슈 418). 다음 저장이 원래 내용을 덮어쓰지 않게
+    #[test]
+    fn broken_settings_file_is_kept_aside() {
+        let dir = temp("broken-json");
+        let path = dir.join("connections.json");
+        assert!(read_json_or_keep::<Value>(&path).is_none(), "없으면 None");
+        fs::write(&path, "[1, 2").unwrap();
+        assert!(read_json_or_keep::<Value>(&path).is_none());
+        assert!(!path.exists(), "깨진 파일은 옆으로 옮겼다");
+        let kept: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            kept.iter()
+                .any(|n| n.starts_with("connections.broken-") && n.ends_with(".json"))
+        );
+        fs::write(&path, "[1, 2]").unwrap();
+        assert_eq!(read_json_or_keep::<Vec<i32>>(&path), Some(vec![1, 2]));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// 변경 사본 여러 개(이슈 210): 마지막은 옛 `snapshot` 칸에 두어 옛 버전도 읽고, 표시를 바꿔도 요약 자리는 남아요

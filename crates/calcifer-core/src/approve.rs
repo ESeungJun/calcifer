@@ -29,13 +29,16 @@ pub struct Asking {
     pub plan: String,
     pub deletes: usize,
     pub runs: usize,
+    /// 어느 확인인지(확인을 기다리기 시작할 때마다 새로 매기는 번호). 답은 이 번호가 지금 기다리는 확인과 같을 때만 받는다
+    /// (이슈 418: 휴대폰이 옛 계획을 보이는 동안 같은 대화가 새 계획으로 바뀌면, 보지 않은 계획을 승인할 수 있었다)
+    pub seq: u64,
 }
 
 /// 확인을 기다리는 것을 알려 주고 답을 받는 쪽(Calcifer)
 pub trait Approver: Send + Sync {
     fn asking(&self) -> Vec<Asking>;
-    /// 답. 지우기·명령은 허락하지 않는다
-    fn answer(&self, id: &str, yes: bool) -> bool;
+    /// 답. `seq` 가 지금 기다리는 확인의 번호와 같을 때만 넘긴다. 지우기·명령은 허락하지 않는다
+    fn answer(&self, id: &str, seq: u64, yes: bool) -> bool;
 }
 
 #[derive(Default)]
@@ -102,14 +105,17 @@ async fn serve(
     approver: Arc<dyn Approver>,
     stop: Arc<Notify>,
 ) {
+    // 한 번에 받는 연결 수 한도(이슈 418, 같은 와이파이 서버와 같음)
+    let gate = Arc::new(tokio::sync::Semaphore::new(crate::lan::MAX_CONN));
     loop {
         tokio::select! {
             _ = stop.notified() => break,
             got = listener.accept() => {
-                if let Ok((sock, _)) = got {
+                if let (Ok((sock, _)), Ok(permit)) = (got, Arc::clone(&gate).try_acquire_owned()) {
                     let (t, a) = (token.clone(), Arc::clone(&approver));
                     tokio::spawn(async move {
                         let _ = tokio::time::timeout(Duration::from_secs(30), handle(sock, t, a)).await;
+                        drop(permit);
                     });
                 }
             }
@@ -144,6 +150,7 @@ fn json(v: &impl Serialize) -> Reply {
 #[derive(Deserialize)]
 struct AnswerIn {
     id: String,
+    seq: u64,
     yes: bool,
 }
 
@@ -170,11 +177,8 @@ pub fn respond(
             let Ok(a) = serde_json::from_slice::<AnswerIn>(body) else {
                 return text(400, crate::tr!("답을 읽지 못했어요."));
             };
-            // 지금 확인을 기다리는 대화에만 답한다
-            if !approver.asking().iter().any(|x| x.id == a.id) {
-                return json(&serde_json::json!({ "ok": false }));
-            }
-            json(&serde_json::json!({ "ok": approver.answer(&a.id, a.yes) }))
+            // 지금 확인을 기다리는 대화의, 화면에 보인 그 계획에만 답한다(번호 비교는 answer 가 잠금 안에서)
+            json(&serde_json::json!({ "ok": approver.answer(&a.id, a.seq, a.yes) }))
         }
         ("GET", "") => text(404, crate::tr!("없는 주소예요.")),
         ("GET", _) => text(404, crate::tr!("없는 주소예요.")),
@@ -311,18 +315,18 @@ button:disabled{opacity:.5}
 </main><script>
 const list=document.getElementById("list");let seen="";
 function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
-async function answer(id,yes,card){for(const b of card.querySelectorAll("button"))b.disabled=true;
- try{const r=await fetch("answer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,yes})});const j=await r.json();
+async function answer(id,seq,yes,card){for(const b of card.querySelectorAll("button"))b.disabled=true;
+ try{const r=await fetch("answer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,seq,yes})});const j=await r.json();
  card.replaceChildren(el("p","f",j.ok?(yes?"@@4@@":"@@5@@"):"@@6@@"))}catch(e){card.append(el("p","f","@@7@@"));for(const b of card.querySelectorAll("button"))b.disabled=false}}
 async function load(){try{const r=await fetch("list",{cache:"no-store"});const items=await r.json();
- const key=items.map(i=>i.id).join(",");if(key===seen)return;
+ const key=items.map(i=>i.id+":"+i.seq).join(",");if(key===seen)return;
  if(items.length>seen.split(",").filter(Boolean).length&&navigator.vibrate)navigator.vibrate(200);seen=key;
  document.title=items.length?`(${items.length}) @@0@@`:"@@0@@";list.replaceChildren();
  if(!items.length){list.append(el("p","empty","@@8@@"));return}
  for(const i of items){const c=el("div","card");c.append(el("div","t",i.title),el("div","f",`@@9@@`),el("div","plan",i.plan));
   if(i.deletes||i.runs)c.append(el("div","f",[i.deletes?`@@10@@`:"",i.runs?`@@11@@`:""].filter(Boolean).join(", ")+"@@12@@"));
   const a=el("div","acts");const go=el("button","go","@@13@@");const no=el("button","","@@14@@");
-  go.onclick=()=>answer(i.id,true,c);no.onclick=()=>answer(i.id,false,c);a.append(go,no);c.append(a);list.append(c)}}
+  go.onclick=()=>answer(i.id,i.seq,true,c);no.onclick=()=>answer(i.id,i.seq,false,c);a.append(go,no);c.append(a);list.append(c)}}
  catch(e){list.replaceChildren(el("p","empty","@@15@@"));seen=""}}
 load();setInterval(load,3000);
 </script></body></html>"#;
@@ -356,7 +360,10 @@ mod tests {
         fn asking(&self) -> Vec<Asking> {
             self.waiting.clone()
         }
-        fn answer(&self, id: &str, yes: bool) -> bool {
+        fn answer(&self, id: &str, seq: u64, yes: bool) -> bool {
+            if !self.waiting.iter().any(|x| x.id == id && x.seq == seq) {
+                return false;
+            }
             self.answered.lock().unwrap().push((id.into(), yes));
             true
         }
@@ -371,6 +378,7 @@ mod tests {
                 plan: "<b>메뉴판</b>을 고칠게요".into(),
                 deletes: 1,
                 runs: 0,
+                seq: 4,
             }],
             answered: M::new(vec![]),
         }
@@ -406,18 +414,29 @@ mod tests {
             &f,
             "POST",
             "/a/abc123/answer",
-            br#"{"id":"nope","yes":true}"#,
+            br#"{"id":"nope","seq":4,"yes":true}"#,
         );
         assert!(
             String::from_utf8_lossy(&other.body).contains("false"),
             "기다리지 않는 대화에는 답하지 않음"
+        );
+        let stale = respond(
+            t,
+            &f,
+            "POST",
+            "/a/abc123/answer",
+            br#"{"id":"c1","seq":2,"yes":true}"#,
+        );
+        assert!(
+            String::from_utf8_lossy(&stale.body).contains("false"),
+            "화면에 보인 계획이 지금 기다리는 계획과 다르면 답하지 않음(이슈 418)"
         );
         let ok = respond(
             t,
             &f,
             "POST",
             "/a/abc123/answer",
-            br#"{"id":"c1","yes":false}"#,
+            br#"{"id":"c1","seq":4,"yes":false}"#,
         );
         assert!(String::from_utf8_lossy(&ok.body).contains("true"));
         assert_eq!(*f.answered.lock().unwrap(), vec![("c1".to_string(), false)]);
@@ -453,7 +472,7 @@ mod tests {
             .1
             .to_string();
         let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-        let body = r#"{"id":"c1","yes":true}"#;
+        let body = r#"{"id":"c1","seq":4,"yes":true}"#;
         s.write_all(format!("POST {path}answer HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
         let mut out = String::new();
         s.read_to_string(&mut out).await.unwrap();

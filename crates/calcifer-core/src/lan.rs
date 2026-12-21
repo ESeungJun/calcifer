@@ -40,6 +40,8 @@ struct State {
 #[derive(Clone, Default)]
 pub struct Lan {
     state: Arc<Mutex<State>>,
+    /// 듣기 시작을 한 번에 하나만(이슈 418: 동시에 켜면 리스너가 둘 떠 하나가 끄기 신호를 받지 못했다)
+    opening: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// 켜 둔 링크 하나
@@ -78,6 +80,27 @@ impl Lan {
         let root = root
             .canonicalize()
             .map_err(|_| crate::tr!("폴더를 찾지 못했어요.").to_string())?;
+        // 홈·디스크 맨 위·그 위쪽이나 비밀 폴더(앱 데이터 포함)는 보여 주지 않는다(이슈 418 보안 리뷰).
+        // 홈을 열면 앱 데이터의 연결 열쇠 파일까지 링크로 열렸다. 홈도 정규화해야 윈도(\\?\C:\…)에서 비교가 맞다
+        let home = std::env::home_dir().map(|h| h.canonicalize().unwrap_or(h));
+        let secrets = crate::engine::secret_paths();
+        if inside_secret(&root, &secrets) {
+            return Err(crate::tr!(
+                "비밀값이 들어 있을 수 있는 폴더라 보여 줄 수 없어요. 보여 줄 파일을 다른 폴더에 넣어 그 폴더로 대화를 열어 주세요."
+            )
+            .into());
+        }
+        if too_wide(&root, home.as_deref(), &secrets) {
+            return Err(crate::tr!(
+                "홈 폴더나 디스크 맨 위는 보여 줄 수 없어요. 보여 줄 파일을 폴더 하나에 넣어 그 폴더로 대화를 열어 주세요."
+            )
+            .into());
+        }
+        if let Some(l) = self.get(chat) {
+            return Ok(l);
+        }
+        let _opening = self.opening.lock().await;
+        // 같은 대화의 켜기가 동시에 두 번 와도 링크는 하나만
         if let Some(l) = self.get(chat) {
             return Ok(l);
         }
@@ -120,15 +143,21 @@ impl Lan {
     }
 }
 
+/// 같은 와이파이 서버가 한 번에 받는 연결 수(이슈 418: 빈 연결 수백 개로 파일 핸들을 다 쓰지 못하게)
+pub(crate) const MAX_CONN: usize = 32;
+
 async fn serve(listener: TcpListener, state: Arc<Mutex<State>>, stop: Arc<Notify>) {
+    let gate = Arc::new(tokio::sync::Semaphore::new(MAX_CONN));
     loop {
         tokio::select! {
             _ = stop.notified() => break,
             got = listener.accept() => {
-                if let Ok((sock, _)) = got {
+                // 한도가 차면 받은 연결을 바로 닫는다
+                if let (Ok((sock, _)), Ok(permit)) = (got, Arc::clone(&gate).try_acquire_owned()) {
                     let st = Arc::clone(&state);
                     tokio::spawn(async move {
                         let _ = tokio::time::timeout(Duration::from_secs(30), handle(sock, st)).await;
+                        drop(permit);
                     });
                 }
             }
@@ -290,14 +319,15 @@ pub fn respond(roots: &HashMap<String, PathBuf>, target: &str) -> Reply {
     let segs: Vec<&str> = rel.split('/').filter(|s| !s.is_empty()).collect();
     if segs
         .iter()
-        .any(|s| *s == ".." || share::skipped(s) || s.contains(['\\', '\0']))
+        .any(|s| *s == ".." || share::skipped(s) || s.contains(['\\', ':', '\0']))
     {
         return Reply::text(404, crate::tr!("보여 주지 않는 파일이에요."));
     }
     let Ok(real) = root.join(segs.join("/")).canonicalize() else {
         return Reply::text(404, crate::tr!("없는 파일이에요."));
     };
-    if !real.starts_with(root) {
+    let secrets = crate::engine::secret_paths();
+    if hidden(root, &real, &secrets) {
         return Reply::text(404, crate::tr!("보여 주지 않는 파일이에요."));
     }
     if real.is_dir() {
@@ -307,8 +337,12 @@ pub fn respond(roots: &HashMap<String, PathBuf>, target: &str) -> Reply {
                 ..Reply::text(301, "")
             };
         }
-        let index = real.join("index.html");
-        if index.is_file() {
+        if let Ok(index) = real.join("index.html").canonicalize()
+            && index.is_file()
+        {
+            if hidden(root, &index, &secrets) {
+                return Reply::text(404, crate::tr!("보여 주지 않는 파일이에요."));
+            }
             return file(&index, "index.html");
         }
         return listing(&real, &segs);
@@ -321,6 +355,48 @@ pub fn respond(roots: &HashMap<String, PathBuf>, target: &str) -> Reply {
         );
     }
     file(&real, &shown)
+}
+
+/// 바로 가기를 푼 실제 경로로 다시 본다(이슈 418). 요청 주소만 보면 `pub -> .git` 같은 링크로
+/// 숨김·비밀 파일이 나간다. 폴더 밖이거나, 실제 경로의 조각 중 숨김·제외가 있거나, 실제 이름이 비밀값 꼴이면 숨긴다.
+fn hidden(root: &Path, real: &Path, secrets: &[PathBuf]) -> bool {
+    let Ok(rel) = real.strip_prefix(root) else {
+        return true;
+    };
+    if inside_secret(real, secrets) {
+        return true;
+    }
+    let parts: Vec<String> = rel
+        .iter()
+        .map(|c| c.to_string_lossy().into_owned())
+        .collect();
+    parts.iter().any(|c| share::skipped(c)) || (!real.is_dir() && share::secret(&parts.join("/")))
+}
+
+/// 링크로 내주면 안 되는 넓은 폴더: 맨 위·홈·홈의 상위 폴더, 비밀 폴더를 안에 품은 폴더(`~/Library`·윈도 `AppData`,
+/// 목록에 없는 다른 앱 설정·쿠키가 함께 있다). 경로는 정규화한 값으로 준다
+fn too_wide(root: &Path, home: Option<&Path>, secrets: &[PathBuf]) -> bool {
+    let root = unaliased(root);
+    root.parent().is_none()
+        || home.is_some_and(|h| h.starts_with(&root))
+        || secrets.iter().any(|s| s.starts_with(&root))
+}
+
+/// 비밀 폴더(앱 데이터 포함) 안인지
+fn inside_secret(p: &Path, secrets: &[PathBuf]) -> bool {
+    let p = unaliased(p);
+    secrets.iter().any(|s| p.starts_with(s))
+}
+
+/// 맥의 데이터 볼륨 별칭(`/System/Volumes/Data/Users/…`)은 정규화해도 `/Users/…` 로 바뀌지 않는다.
+/// 별칭으로 연 폴더가 홈·비밀 폴더 검사를 비켜 가지 않게 떼어 내고 비교한다(이슈 418 보안 2회차)
+fn unaliased(p: &Path) -> PathBuf {
+    if cfg!(target_os = "macos")
+        && let Ok(rest) = p.strip_prefix("/System/Volumes/Data")
+    {
+        return Path::new("/").join(rest);
+    }
+    p.to_path_buf()
 }
 
 fn file(real: &Path, rel: &str) -> Reply {
@@ -484,10 +560,65 @@ mod tests {
         {
             std::os::unix::fs::symlink("/etc", root.join("밖")).unwrap();
             assert_eq!(respond(&roots, "/s/t0k/%EB%B0%96/hosts").status, 404);
+            // 폴더 안 바로 가기로 숨김·비밀 파일을 가리켜도 막는다(이슈 418)
+            std::os::unix::fs::symlink(".git", root.join("pub")).unwrap();
+            std::os::unix::fs::symlink(".env", root.join("cfg.txt")).unwrap();
+            std::fs::create_dir_all(root.join("웹")).unwrap();
+            std::os::unix::fs::symlink("../.env", root.join("웹/index.html")).unwrap();
+            assert_eq!(respond(&roots, "/s/t0k/pub/config").status, 404);
+            assert_eq!(respond(&roots, "/s/t0k/cfg.txt").status, 404);
+            let web = respond(&roots, "/s/t0k/%EC%9B%B9/");
+            assert!(web.status == 404 && !web.body.starts_with(b"KEY"));
         }
         let p = preview(&root);
         assert!(p.secret.iter().any(|s| s == ".env") && p.shown >= 2 && !p.app);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn wide_or_secret_folders_are_not_shared() {
+        let home = Path::new("/Users/me");
+        let secrets = [PathBuf::from(
+            "/Users/me/Library/Application Support/Calcifer",
+        )];
+        assert!(too_wide(Path::new("/"), Some(home), &secrets), "맨 위");
+        assert!(too_wide(home, Some(home), &secrets), "홈");
+        assert!(
+            too_wide(Path::new("/Users"), Some(home), &secrets),
+            "홈의 상위 폴더"
+        );
+        assert!(
+            too_wide(&home.join("Library"), Some(home), &secrets),
+            "비밀 폴더를 품은 폴더"
+        );
+        assert!(
+            inside_secret(&secrets[0].join("snapshots"), &secrets),
+            "앱 데이터 안"
+        );
+        assert!(!too_wide(&home.join("작업/웹"), Some(home), &secrets));
+        assert!(!inside_secret(&home.join("작업/웹"), &secrets));
+        if cfg!(target_os = "macos") {
+            assert!(
+                too_wide(
+                    Path::new("/System/Volumes/Data/Users/me"),
+                    Some(home),
+                    &secrets
+                ),
+                "데이터 볼륨 별칭"
+            );
+            assert!(inside_secret(
+                &Path::new("/System/Volumes/Data").join(secrets[0].strip_prefix("/").unwrap()),
+                &secrets
+            ));
+        }
+        // 실제 폴더를 정규화한 홈으로(윈도는 \\?\ 꼴이 된다): 정규화한 홈과 그 안의 폴더 비교가 맞아야 한다
+        let real = tmp();
+        let real_home = real.canonicalize().unwrap();
+        std::fs::create_dir_all(real.join("웹")).unwrap();
+        let sub = real.join("웹").canonicalize().unwrap();
+        assert!(too_wide(&real_home, Some(&real_home), &[]));
+        assert!(!too_wide(&sub, Some(&real_home), &[]));
+        let _ = std::fs::remove_dir_all(&real);
     }
 
     #[tokio::test]

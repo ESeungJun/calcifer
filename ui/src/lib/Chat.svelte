@@ -104,6 +104,21 @@
   );
   const busy = $derived(!!conv?.live);
   const showFiles = $derived(ui.panelShown(width));
+  /** 이 대화의 마지막 변경 요약('이번 변경' 칸, 이슈 431) */
+  const lastChange = $derived(conv?.messages.findLast((m) => m.kind === "summary") ?? null);
+  // 보고 있는 동안 새 변경이 끝나면 오른쪽 '이번 변경' 칸을 연다(시안 2.1 B안). 처음 열 때 있던 요약으로는 열지 않는다
+  let seenChange: { id: string; at: number | null } | null = null;
+  $effect(() => {
+    if (!conv) return;
+    const at = lastChange?.index ?? null;
+    const before = seenChange;
+    seenChange = { id, at };
+    if (!before || before.id !== id) return; // 대화를 처음 연 때
+    if (at !== null && at !== before.at) {
+      ui.setPanel(width, true);
+      ui.panelWant = { id, view: "changes" };
+    }
+  });
 
   // 미리보기 창에서 고른 곳을 이 대화 입력칸에 넣는다(이슈 141)
   $effect(() => {
@@ -559,7 +574,9 @@
         onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace || conv.helper ? undefined : addFolder} />
     </div>
     {#if showFiles}
-      <RightPanel {id} marks={conv.marks} {tick} {stat} onsummary={busy || choosing ? undefined : summarize} overlay={width < 1100} onclose={() => ui.setPanel(width, false)} />
+      <RightPanel {id} marks={conv.marks} {tick} {stat} last={lastChange} waiting={!!pendingPlan}
+        canRevert={!!conv.can_revert && !busy && (revertAt === null || lastChange?.index === revertAt)}
+        onchanges={() => (viewingChanges = true)} onrevert={() => (reverting = true)} onsummary={busy || choosing ? undefined : summarize} overlay={width < 1100} onclose={() => ui.setPanel(width, false)} />
     {/if}
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}

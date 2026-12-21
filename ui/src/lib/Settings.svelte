@@ -979,7 +979,7 @@
         <div class="r">
           <span class="ibox"><Icon name="panel" size={18} /></span>
           <div class="txt"><div class="name">{t("파일 패널 열어 두기")}</div><div class="sub">{t("대화 오른쪽에 폴더의 파일과 바뀐 파일을 보여요. 창이 좁으면 저절로 접혀요.")}</div></div>
-          <Switch label={t("파일 패널 열어 두기")} checked={ui.prefs.files_open ?? true} onchange={(v) => ui.setPref("files_open", v)} />
+          <Switch label={t("파일 패널 열어 두기")} checked={ui.prefs.files_open ?? false} onchange={(v) => ui.setPref("files_open", v)} />
         </div>
       </div>
 

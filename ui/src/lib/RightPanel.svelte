@@ -21,12 +21,16 @@
   import type { ChatStat } from "./turns";
   import RunPanel from "./RunPanel.svelte";
   import PhonePanel from "./PhonePanel.svelte";
+  import ChangePanel from "./ChangePanel.svelte";
+  import type { View as Msg } from "../app";
   import Icon, { type IconName } from "./Icon.svelte";
   import { ui } from "./store.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
-  let { id, marks, tick, stat = null, onsummary, onclose, overlay = false }: {
+  let { id, marks, tick, stat = null, onsummary, onclose, overlay = false, last = null, waiting = false, canRevert = false, onchanges, onrevert }: {
     id: string; marks: [string[], string[]]; tick: number;
+    /** '이번 변경' 칸(이슈 431): 마지막 변경 요약, 확인 대기 여부, 되돌리기 */
+    last?: Msg | null; waiting?: boolean; canRevert?: boolean; onchanges?: () => void; onrevert?: () => void;
     /** 대화 상태 칸에 보일 값(이슈 300). 대화 화면이 읽은 것 */
     stat?: ChatStat | null;
     /** '요약하고 이어가기'(이슈 131). 일하는 중이면 없음 */
@@ -49,11 +53,11 @@
       .catch(() => (guided = locked = false));
   });
 
-  type View = "files" | "progress" | "status" | "history" | "reviews" | "run" | "phone";
+  type View = "changes" | "files" | "progress" | "status" | "history" | "reviews" | "run" | "phone";
   // 앱 이름이 Moru 이던 때 저장한 키도 읽는다(#183)
   const KEY = "calcifer.panel";
   const saved = localStorage.getItem(KEY) ?? localStorage.getItem("moru.panel");
-  let view = $state<View>(saved === "progress" || saved === "status" || saved === "history" || saved === "reviews" || saved === "run" || saved === "phone" ? saved : "files");
+  let view = $state<View>(saved === "files" || saved === "progress" || saved === "status" || saved === "history" || saved === "reviews" || saved === "run" || saved === "phone" ? saved : "changes");
   let summary = $state<GitSummary | null>(null);
   let prs = $state<Prs | null>(null);
   let tablist: HTMLElement | undefined = $state();
@@ -64,6 +68,7 @@
   let loading = $state(false);
 
   const VIEWS: { id: View; icon: IconName; name: string }[] = [
+    { id: "changes", icon: "check", name: tk("이번 변경") },
     { id: "files", icon: "files", name: tk("파일") },
     { id: "progress", icon: "tasks", name: tk("진행 상황·할 일") },
     { id: "status", icon: "usage", name: tk("대화 상태(맥락·토큰)") },
@@ -72,7 +77,7 @@
     { id: "run", icon: "terminal", name: tk("실행 버튼·명령 창") },
     { id: "phone", icon: "phone", name: tk("폰 화면") },
   ];
-  const TITLE: Record<View, string> = { files: "", progress: tk("진행 상황"), status: tk("대화 상태"), history: tk("저장 기록"), reviews: tk("검토 요청"), run: tk("실행"), phone: tk("폰 화면") };
+  const TITLE: Record<View, string> = { changes: tk("이번 변경"), files: "", progress: tk("진행 상황"), status: tk("대화 상태"), history: tk("저장 기록"), reviews: tk("검토 요청"), run: tk("실행"), phone: tk("폰 화면") };
   /** 숨은 칸을 '더 보기'에서 고를 때 보이는 풀이: 언제 늘 보이게 되는지(이슈 401) */
   const WHEN: Partial<Record<View, string>> = {
     history: tk("기록을 시작한 폴더에서는 늘 보여요"),
@@ -118,6 +123,15 @@
         phones = v.length > 0;
       })
       .catch(() => {});
+  });
+
+  // 변경이 끝나면 대화 화면이 '이번 변경'을 열어 달라고 한다(이슈 431)
+  $effect(() => {
+    const w = ui.panelWant;
+    if (w && w.id === id) {
+      ui.panelWant = null;
+      pick(w.view);
+    }
   });
 
   function pick(v: View) {
@@ -269,12 +283,14 @@
         <button class="ib" type="button" title={t("GitHub 에서 보기")} aria-label={t("GitHub 에서 보기")} onclick={() => api.openUrl(summary!.web!).catch((e) => ui.say(errText(e), true))}><Icon name="external" size={15} /></button>
       {/if}
       <!-- 대화 상태 칸은 대화 화면이 늘 새 값을 넘겨 다시 불러올 것이 없다(이슈 300) -->
-      {#if view !== "status"}<button class="ib" class:spin={loading} type="button" title={t("다시 불러오기")} aria-label={loading ? t("불러오는 중") : t("다시 불러오기")} disabled={loading} onclick={reload}><Icon name="refresh" size={15} /></button>{/if}
+      {#if view !== "status" && view !== "changes"}<button class="ib" class:spin={loading} type="button" title={t("다시 불러오기")} aria-label={loading ? t("불러오는 중") : t("다시 불러오기")} disabled={loading} onclick={reload}><Icon name="refresh" size={15} /></button>{/if}
     </div>
   </div>
 
   <div class="content" role="tabpanel" id="rp-panel" aria-labelledby="rp-tab-{view}">
-    {#if view === "files"}
+    {#if view === "changes"}
+      <ChangePanel {id} {last} {waiting} {canRevert} {onchanges} {onrevert} />
+    {:else if view === "files"}
       <FilePanel {id} {marks} tick={tick + fileTick} />
     {:else if view === "history"}
       <GitHistory {id} {summary} error={summaryError} onchange={() => { fileTick++; loadSummary(); }} />

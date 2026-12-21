@@ -252,7 +252,7 @@
             {/if}
           </div>
         {:else if v.kind === "summary"}
-          <div class="card">
+          <div class="card summary">
             <div class="role"><StatusIcon status="unread" />{t("변경 요약")}</div>
             <div>{v.head}</div>
             {#if v.changes.length}
@@ -379,7 +379,7 @@
   .avatar { flex: none; margin-top: 2px; }
   .col { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
   .b {
-    background: var(--ai-bubble); border: 1px solid transparent; box-shadow: var(--shadow-card);
+    background: var(--ai-bubble); border: 1px solid transparent;
     border-radius: var(--r-xs) var(--r-xl) var(--r-xl) var(--r-xl); padding: 12px 16px;
   }
   .recalled { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: var(--fs-small); color: var(--text-3); word-break: keep-all; }
@@ -405,7 +405,9 @@
   .report { border-left: 2px solid var(--border); padding: 6px 0 6px 10px; color: var(--text-1); font-size: var(--fs-body); }
   .link { border: 0; background: none; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font-size: var(--fs-small); }
   /* 카드(이슈 431): 테두리 대신 고리 그림자로 면에서 띄운다 */
-  .card { border: 1px solid transparent; border-radius: var(--r-lg); padding: 12px 16px 14px; background: var(--surface); box-shadow: var(--shadow-card); }
+  /* 상자는 결과(변경 요약)에만(이슈 431 진단 P2): 계획·검토·오류·한도는 AI 말풍선과 같은 면으로 읽힌다 */
+  .card { border: 1px solid transparent; border-radius: var(--r-xs) var(--r-xl) var(--r-xl) var(--r-xl); padding: 12px 16px 14px; background: var(--ai-bubble); }
+  .card.summary { border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-card); }
   /* 확인을 기다리는 계획도 보통 카드와 같은 무채색. 기다림은 제목 앞 상태 아이콘이 알린다.
      색 띠·주황 외곽선·주황 제목은 두지 않는다(이슈 377 본문 흐려짐, 이슈 431 사용자: 억지로 색을 쓰지 말 것) */
   .card.plan:not(.done) .role { color: var(--text-1); font-weight: 600; }

@@ -5,6 +5,7 @@ import App from "./App.svelte";
 import { PATHS } from "./lib/Icon.svelte";
 import AiTurn from "./lib/AiTurn.svelte";
 import PlanDecide from "./lib/PlanDecide.svelte";
+import ChangePanel from "./lib/ChangePanel.svelte";
 import Composer from "./lib/Composer.svelte";
 import ServiceSetup from "./lib/ServiceSetup.svelte";
 import UsageBar from "./lib/UsageBar.svelte";
@@ -1135,12 +1136,12 @@ const plainFolder = (cmd: string) => {
 };
 const tabNames = () => screen.getAllByRole("tab").map((b) => b.getAttribute("aria-label"));
 
-test("빈 폴더 오른쪽 칸: 기록·GitHub·실행할 것·기기가 없으면 파일·진행·대화 상태 칸만 보이고 나머지는 '더 보기'에(이슈 401)", async () => {
+test("빈 폴더 오른쪽 칸: 기록·GitHub·실행할 것·기기가 없으면 이번 변경·파일·진행·대화 상태 칸만 보이고 나머지는 '더 보기'에(이슈 401)", async () => {
   localStorage.clear();
   forgetPhones();
   mockIPC(plainFolder);
   render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
-  await waitFor(() => expect(tabNames()).toEqual(["파일", "진행 상황·할 일", "대화 상태(맥락·토큰)"]));
+  await waitFor(() => expect(tabNames()).toEqual(["이번 변경", "파일", "진행 상황·할 일", "대화 상태(맥락·토큰)"]));
   await fireEvent.click(await screen.findByRole("button", { name: "더 보기" }));
   const items = screen.getAllByRole("menuitem").map((b) => b.textContent?.trim());
   expect(items).toEqual([
@@ -1158,7 +1159,7 @@ test("빈 폴더 오른쪽 칸: 기록·GitHub·실행할 것·기기가 없으�
   localStorage.clear();
 });
 
-test("조건 맞으면 칸이 생김: 기록·GitHub·실행할 것·기기가 있는 폴더는 일곱 칸이 다 보이고 '더 보기'는 없다(이슈 401)", async () => {
+test("조건 맞으면 칸이 생김: 기록·GitHub·실행할 것·기기가 있는 폴더는 여덟 칸이 다 보이고 '더 보기'는 없다(이슈 401)", async () => {
   localStorage.clear();
   forgetPhones();
   mockIPC((cmd) => {
@@ -1168,7 +1169,7 @@ test("조건 맞으면 칸이 생김: 기록·GitHub·실행할 것·기기가 �
     return plainFolder(cmd);
   });
   render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
-  await waitFor(() => expect(tabNames()).toEqual(["파일", "진행 상황·할 일", "대화 상태(맥락·토큰)", "저장 기록(커밋)", "검토 요청(PR)", "실행 버튼·명령 창", "폰 화면"]));
+  await waitFor(() => expect(tabNames()).toEqual(["이번 변경", "파일", "진행 상황·할 일", "대화 상태(맥락·토큰)", "저장 기록(커밋)", "검토 요청(PR)", "실행 버튼·명령 창", "폰 화면"]));
   expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
   localStorage.clear();
 });
@@ -3553,4 +3554,21 @@ test("Claude 데스크톱 앱 대화는 '데스크톱 앱' 표시로 보이고, 
   await fireEvent.click(screen.getByRole("button", { name: "대화로 돌아가기" }));
   expect(await screen.findByRole("button", { name: "가격표" })).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole("button", { name: "메뉴판 정리" })).toBeNull());
+});
+
+test("오른쪽 '이번 변경' 칸: 마지막 변경의 바뀐 파일·미리보기·되돌리기를 보이고, 없으면 빈 안내(이슈 431)", async () => {
+  mockIPC(() => undefined);
+  let reverted = 0;
+  const last = { ...view("summary", "", null), head: "메뉴판을 웹 페이지로 만들었어요.", changes: [{ tag: "new", path: "index.html" }, { tag: "mod", path: "menu.txt" }], files: [{ path: "index.html", name: "index.html", image: false, page: true }], more: "" };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const r = render(ChangePanel, { id: "a", last, canRevert: true, onchanges: () => {}, onrevert: () => reverted++ } as any);
+  expect(screen.getByText("메뉴판을 웹 페이지로 만들었어요.")).toBeTruthy();
+  expect(screen.getByText("index.html")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "index.html 미리보기" })).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "변경 되돌리기" }));
+  expect(reverted).toBe(1);
+  r.unmount();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(ChangePanel, { id: "a", last: null } as any);
+  expect(screen.getByText(/아직 바꾼 파일이 없어요/)).toBeTruthy();
 });

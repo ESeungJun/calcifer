@@ -104,6 +104,8 @@ class Ui {
   guiding = $state<string | null>(null);
   /** 좁은 창(1100px 미만)에서 덮어 연 오른쪽 패널. 넓은 창의 열림은 prefs.files_open 에 남긴다 */
   panelNarrow = $state(false);
+  /** 오른쪽 패널에 열어 달라는 칸(이슈 431: 변경이 끝나면 '이번 변경'으로). 패널이 받아 열고 비운다 */
+  panelWant = $state<{ id: string; view: "changes" } | null>(null);
 
   share(id: string) {
     this.sharing = id;
@@ -111,7 +113,8 @@ class Ui {
 
   /** 오른쪽 패널이 보이는지(창 너비에 따라 다른 값을 본다) */
   panelShown(width: number): boolean {
-    return width >= 1100 ? (this.prefs.files_open ?? true) : this.panelNarrow;
+    // 평소에는 닫아 두고 변경이 끝나면 '이번 변경'으로 연다(이슈 431 시안 2.1). 직접 열어 둔 사람은 그 값을 따른다
+    return width >= 1100 ? (this.prefs.files_open ?? false) : this.panelNarrow;
   }
 
   setPanel(width: number, open: boolean) {

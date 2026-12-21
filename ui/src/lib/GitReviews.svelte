@@ -4,6 +4,7 @@
   // 이슈 154: 지금 갈래로 요청 만들기, 열린 요청의 검사 신호등·합치기, 검사가 실패하면 AI 에게 고쳐 달라고 하기
   import { api, errText, type Checks, type GitSummary, type Pr, type Prs } from "../app";
   import GhLogin from "./GhLogin.svelte";
+  import GhSetup from "./GhSetup.svelte";
   import Icon from "./Icon.svelte";
   import { ui } from "./store.svelte";
   import { ago, isoSec } from "./time";
@@ -130,7 +131,7 @@
   <div class="empty">
     <b>{t("GitHub 연결 프로그램(gh)이 필요해요")}</b>
     <p>{t("검토 요청을 보려면 gh 를 설치하고 GitHub 에 로그인해 주세요.")}</p>
-    <button class="link" type="button" onclick={() => go("https://cli.github.com/")}>{t("설치 안내 보기")}<Icon name="external" size={12} /></button>
+    <GhSetup ondone={onchange} />
   </div>
 {:else if prs.state === "logged_out"}
   <div class="empty">

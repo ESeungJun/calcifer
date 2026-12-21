@@ -205,6 +205,7 @@ pub fn run() {
             app.manage(setup::Setups::default());
             app.manage(prereq::GhLogin::default());
             app.manage(prereq::NodeInstall::default());
+            app.manage(prereq::GhInstall::default());
             app.manage(calcifer_core::lan::Lan::default());
             app.manage(calcifer_core::approve::Approve::default());
             app.manage(teampack::Opened::default());
@@ -309,6 +310,9 @@ pub fn run() {
             prereq::git_install_start,
             prereq::node_install,
             prereq::node_install_cancel,
+            prereq::gh_install,
+            prereq::gh_installable,
+            prereq::gh_install_cancel,
             prereq::gh_login_state,
             prereq::gh_login_start,
             prereq::gh_login_cancel,

@@ -2,6 +2,7 @@
   // 진행 상황 칸(이슈 112): 폴더마다 할 일(할 일·진행 중·완료), 마지막 답의 '추천 할 일' 제안,
   // 쉬운 말 요약 한 줄, GitHub 열린 이슈(누를 때만 읽음). 제안은 눌러야 목록에 들어간다.
   import { untrack } from "svelte";
+  import GhSetup from "./GhSetup.svelte";
   import Icon from "./Icon.svelte";
   import StatusIcon from "./StatusIcon.svelte";
   import { api, errText, type Issues, type ProgressItem, type ProgressState, type ProgressView } from "../app";
@@ -185,6 +186,7 @@
       {/if}
     {:else}
       <p class="hint">{ISSUE_STATE[issues.state] ? t(ISSUE_STATE[issues.state]) : issues.detail ? t("이슈를 읽지 못했어요. ({detail})", { detail: issues.detail }) : t("이슈를 읽지 못했어요.")}</p>
+      {#if issues.state === "no_gh"}<GhSetup ondone={loadIssues} />{/if}
       <button class="btn" type="button" onclick={loadIssues}>{t("다시 읽기")}</button>
     {/if}
   </section>

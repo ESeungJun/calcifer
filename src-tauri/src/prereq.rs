@@ -16,6 +16,10 @@ pub struct GhLogin(Mutex<Option<(mpsc::Sender<()>, Option<GhEvent>)>>);
 #[derive(Default)]
 pub struct NodeInstall(Mutex<Option<Arc<AtomicBool>>>);
 
+/// 도는 gh 받기(하나만)의 취소 깃발(이슈 414)
+#[derive(Default)]
+pub struct GhInstall(Mutex<Option<Arc<AtomicBool>>>);
+
 /// 작업이 어떻게 끝나든(패닉 포함) 자기 자리를 비운다
 struct Release<F: FnMut()>(F);
 impl<F: FnMut()> Drop for Release<F> {
@@ -34,6 +38,7 @@ pub async fn prereq_status() -> Status {
             chrome: false,
             node_installable: false,
             git_installable: false,
+            gh_installable: false,
         })
 }
 
@@ -72,6 +77,53 @@ pub async fn node_install(
     tauri::async_runtime::spawn_blocking(move || prereq::install_node(&base, &cancel))
         .await
         .map_err(|_| busy_text())?
+}
+
+/// 이 컴퓨터에서 앱이 gh 를 받아 둘 수 있는지(맥·윈도). 가벼운 물음이라 따로 둔다
+#[tauri::command]
+pub fn gh_installable() -> bool {
+    prereq::gh_file("2.0.0").is_some()
+}
+
+/// gh 를 받아 확인하고 내 폴더에 둔다(이슈 414). 끝난 글을 돌려주고, 취소했으면 None. 이미 받고 있으면 시작하지 않는다
+#[tauri::command]
+pub async fn gh_install(
+    app: AppHandle,
+    st: State<'_, GhInstall>,
+) -> Result<Option<String>, String> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut g = st.0.lock().map_err(|_| busy_text())?;
+        if g.is_some() {
+            return Err(
+                calcifer_core::tr!("이미 gh 를 받고 있어요. 끝날 때까지 기다려 주세요.").into(),
+            );
+        }
+        *g = Some(cancel.clone());
+    }
+    let mine = cancel.clone();
+    let _release = Release(move || {
+        if let Ok(mut g) = app.state::<GhInstall>().0.lock()
+            && g.as_ref().is_some_and(|c| Arc::ptr_eq(c, &mine))
+        {
+            *g = None;
+        }
+    });
+    let flag = cancel.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || prereq::install_gh(&cancel))
+        .await
+        .map_err(|_| busy_text())?;
+    match r {
+        Err(_) if flag.load(Ordering::Relaxed) => Ok(None),
+        other => other.map(Some),
+    }
+}
+
+#[tauri::command]
+pub fn gh_install_cancel(st: State<'_, GhInstall>) {
+    if let Some(c) = st.0.lock().ok().and_then(|g| g.clone()) {
+        c.store(true, Ordering::Relaxed);
+    }
 }
 
 fn busy_text() -> String {

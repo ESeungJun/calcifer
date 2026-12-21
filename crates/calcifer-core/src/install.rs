@@ -218,6 +218,27 @@ pub(crate) fn get(
     Ok(out)
 }
 
+/// 주소를 열어 넘겨진(리다이렉트) 마지막 주소만 돌려준다. 본문은 읽지 않는다.
+/// https 만, 마지막 주소도 허용 호스트여야 한다(최신 릴리스 페이지에서 버전을 읽을 때, #414)
+pub(crate) fn landing(url: &str, hosts: &[&str]) -> Result<String, String> {
+    let local = ALLOW_LOCAL && url.starts_with("http://127.0.0.1:");
+    if !(url.starts_with("https://") || local) {
+        return Err(crate::tr!("공식 배포처 주소가 아니에요.").into());
+    }
+    let agent = ureq::AgentBuilder::new()
+        .https_only(!local)
+        .redirects(5)
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(STALL)
+        .build();
+    let resp = agent.get(url).call().map_err(|_| net().to_string())?;
+    let at = resp.get_url().to_string();
+    if !(local || hosts.contains(&host_of(&at))) {
+        return Err(crate::tr!("공식 배포처가 아닌 곳으로 넘겨져서 받지 않았어요.").into());
+    }
+    Ok(at)
+}
+
 /// 받은 파일을 새 이름으로(이미 있으면 실패) 이 사용자만 읽게 저장한다. 같은 설치가 겹쳐도 서로 덮어쓰지 않는다.
 pub(crate) fn save_new(
     dir: &Path,

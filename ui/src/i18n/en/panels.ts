@@ -215,6 +215,10 @@ export default {
   "GitHub 연결 프로그램(gh)이 필요해요": "You need the GitHub connection program (gh)",
   "검토 요청을 보려면 gh 를 설치하고 GitHub 에 로그인해 주세요.": "To see review requests, install gh and sign in to GitHub.",
   "설치 안내 보기": "See install guide",
+  // gh 받아 두기(GhSetup, 이슈 414)
+  "GitHub 공식 배포처에서 받고 있어요(1분 안팎).": "Downloading from GitHub's official release page (about a minute).",
+  "'설치하기'를 누르면 GitHub 공식 배포처에서 받아 내 폴더에 둬요. 관리자 암호는 필요 없어요.": "Click 'Install' to download it from GitHub's official release page into your home folder. No admin password needed.",
+  "설치 안내 페이지를 따라 gh 를 설치해 주세요.": "Please install gh by following the install guide.",
   "GitHub 에 로그인해 주세요": "Sign in to GitHub",
   "GitHub 저장소와 이어져 있지 않아요": "Not connected to a GitHub repository",
   "이 폴더를 GitHub 에 올리면 여기에서 검토 요청을 볼 수 있어요.":

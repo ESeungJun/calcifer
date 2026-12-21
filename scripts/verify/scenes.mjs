@@ -555,6 +555,16 @@ export const scenes = [
       await page.waitForTimeout(300);
     },
   },
+  // gh 가 없을 때 앱 안에서 받아 두기(이슈 414)
+  {
+    name: "검토요청-gh없음",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: { git_summary: { ...gitBase, web: "https://github.com/me/cafe" }, git_prs: { state: "no_gh", items: [], detail: null }, gh_installable: true },
+    act: async (page) => {
+      await openTab(page, "reviews");
+      await page.waitForTimeout(300);
+    },
+  },
   {
     name: "검토요청-로그인코드",
     prefs: { theme: "light", tabs: [ids[0]] },

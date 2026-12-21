@@ -487,6 +487,13 @@ pub(crate) fn path_with(exe: &Path, extra: &[PathBuf]) -> std::ffi::OsString {
     if let Some(p) = std::env::var_os("PATH") {
         dirs.extend(std::env::split_paths(&p));
     }
+    // 앱이 gh 를 받아 두는 곳(#414). Finder 로 연 앱의 PATH 에는 없어서 AI 대화의 셸이 gh 를 못 찾는다. 맨 뒤라 다른 것을 가리지 않는다
+    if let Some(local) = std::env::home_dir().map(|h| h.join(".local").join("bin"))
+        && local.is_dir()
+        && !dirs.contains(&local)
+    {
+        dirs.push(local);
+    }
     std::env::join_paths(dirs).unwrap_or_default()
 }
 

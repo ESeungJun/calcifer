@@ -179,7 +179,11 @@ fn open_for_times(path: &Path) -> io::Result<fs::File> {
 }
 
 /// 옮긴다(1.x `shutil.move`). 다른 디스크라 이름 바꾸기가 안 되면 링크는 링크째, 폴더는 통째로 복사한 뒤 지운다.
+/// 받는 자리에 이미 무엇이 있으면 덮지 않고 오류로 둔다(그사이 다른 앱이 만든 파일일 수 있다).
 fn move_any(src: &Path, dst: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(dst).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
     match fs::rename(src, dst) {
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
             // 어느 쪽이 실패해도 원본만 온전히 남긴다. 덜 지운 폴더는 복사본에서 채운다
@@ -214,8 +218,11 @@ fn fill_back(src: &Path, dst: &Path) -> io::Result<()> {
     let Ok(meta) = fs::symlink_metadata(src) else {
         return Ok(());
     };
-    if fs::symlink_metadata(dst).is_err() {
+    let Ok(there) = fs::symlink_metadata(dst) else {
         return copy_tree(src, dst);
+    };
+    if meta.file_type() != there.file_type() {
+        return Err(io::ErrorKind::AlreadyExists.into()); // 링크로 바뀐 폴더를 따라가지 않는다
     }
     if meta.is_dir() {
         for entry in fs::read_dir(src)? {
@@ -563,9 +570,17 @@ impl Snapshot {
         let root = self.folder.canonicalize()?;
         let stash = |path: &Path, steps: &mut Vec<Step>| -> io::Result<()> {
             let rel = path.strip_prefix(&self.folder).map_err(io::Error::other)?;
-            let target = undone.join(rel);
+            let mut target = undone.join(rel);
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
+            }
+            // 안의 파일을 먼저 옮겨 같은 이름의 폴더가 이미 있으면 옆 이름을 쓴다
+            let mut n = 2;
+            while fs::symlink_metadata(&target).is_ok() {
+                let mut name = path.file_name().unwrap_or_default().to_os_string();
+                name.push(format!("-{n}"));
+                target.set_file_name(name);
+                n += 1;
             }
             move_any(path, &target)?;
             steps.push(Step::Moved {
@@ -1332,6 +1347,35 @@ mod tests {
         assert_eq!(picture(&left), ["a.txt = 원본", "in/", "in/b.txt = 복사본"]);
     }
 
+    /// 파일이 있던 자리에 생긴 폴더 안에 사본에서 빼는 폴더가 있어도 되돌려요(이슈 420).
+    #[test]
+    fn folder_in_the_way_with_skipped_dir() {
+        let (_tmp, folder, base) = setup("in-the-way");
+        let snap = take(&folder, &base, &never).unwrap();
+        fs::remove_file(folder.join("old.txt")).unwrap();
+        write(&folder.join("old.txt").join("x.md"), "새 것");
+        write(
+            &folder.join("old.txt").join("node_modules").join("m.js"),
+            "m",
+        );
+        snap.restore(None).unwrap();
+        assert_eq!(read(&folder.join("old.txt")), "지울 것");
+        assert_eq!(find_named(&snap.place.join("undone"), "m.js").len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fill_back_does_not_follow_links() {
+        let tmp = Temp::new("fill-link");
+        let (copy, left, out) = (tmp.0.join("copy"), tmp.0.join("left"), tmp.0.join("밖"));
+        write(&copy.join("in").join("b.txt"), "복사본");
+        fs::create_dir_all(&left).unwrap();
+        fs::create_dir_all(&out).unwrap();
+        std::os::unix::fs::symlink(&out, left.join("in")).unwrap();
+        fill_back(&copy, &left).unwrap_err();
+        assert!(!out.join("b.txt").exists());
+    }
+
     /// 제자리로 못 돌려놓은 것이 있으면 거짓을 돌려주고, 나머지는 끝까지 풀어요(이슈 420).
     #[test]
     fn roll_back_goes_on_after_a_miss() {
@@ -1347,6 +1391,13 @@ mod tests {
             moved(&b, &tmp.0.join("없음"))
         ]));
         assert_eq!(read(&a), "옮긴 것");
+        // 제자리에 그사이 다른 파일이 생겼으면 덮지 않고 옮긴 곳에 남긴다
+        write(&b, "그사이 생긴 것");
+        assert!(!roll_back(vec![moved(&b, &a)]));
+        assert_eq!(
+            (read(&a), read(&b)),
+            ("옮긴 것".into(), "그사이 생긴 것".into())
+        );
         // 옮긴 곳에 파일이 남아 있으면 지우지 않는다
         let undone = tmp.0.join("undone");
         fs::create_dir_all(undone.join("빈 폴더")).unwrap();

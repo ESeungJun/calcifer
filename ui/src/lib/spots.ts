@@ -391,9 +391,10 @@ type Row = {
   more: boolean;
 };
 
-/** 글을 감싸기만 하는 태그. 여기 맞지 않는 태그(script·onclick 등)가 남으면 알린다 */
-const PLAIN = / ?(?:class|id|lang|type|width|height)="[^"{}<>]*"/.source;
-const LINKED = / ?(?:href|src|alt|title|placeholder|value)="[^"{}<>]*"/.source;
+/** 글을 감싸기만 하는 태그. 여기 맞지 않는 태그(script·onclick 등)가 남으면 알린다.
+ *  속성 앞 빈칸은 꼭 있어야 한다: `links()` 도 빈칸 뒤의 속성만 읽어서, 붙여 쓴 `class="b"href="…"` 는 주소를 못 보여 준다 */
+const PLAIN = / (?:class|id|lang|type|width|height)="[^"{}<>]*"/.source;
+const LINKED = / (?:href|src|alt|title|placeholder|value)="[^"{}<>]*"/.source;
 const WRAP = new RegExp(`</?(?!(?:script|style|iframe|object|embed|link|meta|base|form)\\b)[a-z][a-z0-9-]*(?:${PLAIN})* ?/?>`, "gi");
 const LINK_WRAP = new RegExp(`<(?:a|img|source|video|audio|input|textarea|button)(?:${PLAIN}|${LINKED})* ?/?>`, "gi");
 

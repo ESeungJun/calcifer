@@ -27,10 +27,10 @@
   import { ui } from "./store.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
-  let { id, marks, tick, stat = null, onsummary, onclose, overlay = false, last = null, waiting = false, canRevert = false, onchanges, onrevert }: {
+  let { id, marks, tick, stat = null, onsummary, onclose, overlay = false, last = null, undone = "", waiting = false, canRevert = false, onchanges, onrevert }: {
     id: string; marks: [string[], string[]]; tick: number;
     /** '이번 변경' 칸(이슈 431): 마지막 변경 요약, 확인 대기 여부, 되돌리기 */
-    last?: Msg | null; waiting?: boolean; canRevert?: boolean; onchanges?: () => void; onrevert?: () => void;
+    last?: Msg | null; undone?: string; waiting?: boolean; canRevert?: boolean; onchanges?: () => void; onrevert?: () => void;
     /** 대화 상태 칸에 보일 값(이슈 300). 대화 화면이 읽은 것 */
     stat?: ChatStat | null;
     /** '요약하고 이어가기'(이슈 131). 일하는 중이면 없음 */
@@ -68,7 +68,7 @@
   let loading = $state(false);
 
   const VIEWS: { id: View; icon: IconName; name: string }[] = [
-    { id: "changes", icon: "check", name: tk("이번 변경") },
+    { id: "changes", icon: "diff", name: tk("이번 변경") },
     { id: "files", icon: "files", name: tk("파일") },
     { id: "progress", icon: "tasks", name: tk("진행 상황·할 일") },
     { id: "status", icon: "usage", name: tk("대화 상태(맥락·토큰)") },
@@ -130,7 +130,7 @@
     const w = ui.panelWant;
     if (w && w.id === id) {
       ui.panelWant = null;
-      pick(w.view);
+      view = w.view; // 저절로 연 것이라 즐겨 보던 칸(KEY)은 바꾸지 않는다
     }
   });
 
@@ -289,7 +289,7 @@
 
   <div class="content" role="tabpanel" id="rp-panel" aria-labelledby="rp-tab-{view}">
     {#if view === "changes"}
-      <ChangePanel {id} {last} {waiting} {canRevert} {onchanges} {onrevert} />
+      <ChangePanel {id} {last} {undone} {waiting} {canRevert} {onchanges} {onrevert} />
     {:else if view === "files"}
       <FilePanel {id} {marks} tick={tick + fileTick} />
     {:else if view === "history"}

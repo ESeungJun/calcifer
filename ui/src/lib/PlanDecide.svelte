@@ -21,11 +21,14 @@
   const dels = $derived(live.note ? [] : (plan.deletes ?? []));
   /** Gemini CLI 는 명령을 돌리지 않는다(이슈 150) */
   const runs = $derived(service === "gemini" ? [] : (plan.runs ?? []));
-  let answering = $state<boolean | null>(null);
+  /** 보낸 선택지 자리(다르게 해 달라고 하기는 -1). 고른 줄만 '시작 중'으로 바꾼다 */
+  let answering = $state<number | null>(null);
+  /** 지울 파일은 허락하기 전에 이름을 모두 볼 수 있어야 한다 */
+  let allDels = $state(false);
 
-  async function answer(yes: boolean, del: boolean, run: boolean) {
+  async function answer(at: number, yes: boolean, del: boolean, run: boolean) {
     if (answering !== null) return; // 두 번 눌러 두 번 보내지 않게
-    answering = yes;
+    answering = at;
     try {
       await api.confirm(id, yes, yes && del, yes && run);
     } catch (e) {
@@ -35,14 +38,13 @@
     }
   }
 
-  type Pick = { opt: Option; go: () => unknown };
+  type Pick = { opt: Option; go: (at: number) => unknown };
   const picks = $derived.by((): Pick[] => {
     const d = dels.length > 0;
     const r = runs.length > 0;
-    const busy = answering === true ? t("시작 중") : null;
-    const keep: Pick = { opt: { label: t("그대로 두기"), desc: t("아무 파일도 바꾸지 않아요.") }, go: () => answer(false, false, false) };
+    const keep: Pick = { opt: { label: t("그대로 두기"), desc: t("아무 파일도 바꾸지 않아요.") }, go: (at) => answer(at, false, false, false) };
     if (!d && !r) {
-      return [{ opt: { label: busy ?? t("변경 시작"), desc: t("계획대로 파일을 바꿔요."), primary: true }, go: () => answer(true, false, false) }, keep];
+      return [{ opt: { label: t("변경 시작"), desc: live.note ? t("계획대로 파일을 바꿔요.") : t("계획대로 파일을 바꿔요. 끝난 뒤 되돌릴 수 있어요."), primary: true }, go: (at) => answer(at, true, false, false) }, keep];
     }
     const all = d && r ? t("계획대로 시작") : d ? t("지우기까지 하고 시작") : t("명령까지 실행하고 시작");
     const allDesc = d && r
@@ -50,35 +52,38 @@
       : d ? t("파일 {n}개를 지워요. 되돌리기로 살릴 수 있어요.", { n: dels.length }) : t("명령 {n}개를 실행해요.", { n: runs.length });
     const onlyDesc = d && r ? t("지우기·명령은 건너뛰어요.") : d ? t("지우지 않고 남겨 둬요.") : t("명령은 건너뛰어요.");
     return [
-      { opt: { label: busy ?? all, desc: allDesc, primary: true }, go: () => answer(true, d, r) },
-      { opt: { label: t("파일만 바꾸고 시작"), desc: onlyDesc }, go: () => answer(true, false, false) },
+      { opt: { label: all, desc: allDesc, primary: true }, go: (at) => answer(at, true, d, r) },
+      { opt: { label: t("파일만 바꾸고 시작"), desc: onlyDesc }, go: (at) => answer(at, true, false, false) },
       keep,
     ];
   });
-  const keepAt = $derived(picks.findIndex((p) => p.opt.label === t("그대로 두기")));
+  /** 그대로 두기는 늘 마지막 */
+  const keepAt = $derived(picks.length - 1);
+  const opts = $derived(picks.map((p, k) => (k === answering && k !== keepAt ? { ...p.opt, label: t("시작 중") } : p.opt)));
+  const hinted = $derived(runs.length > 0 || !!plan.runs?.length || !!plan.runs_dropped || !!live.note || live.plan.length > 1 || (ui.prefs.confirm === "trust" && dels.length > 0));
 </script>
 
 <section class="dock" aria-label={t("변경 계획 확인")}>
   <DecideBox title={t("이대로 바꿀까요?")} cancel={keepAt} disabled={answering !== null}
-    options={picks.map((p) => p.opt)} onpick={(k) => picks[k]?.go()}>
+    options={opts} onpick={(k) => picks[k]?.go(k)}>
     {#snippet footer()}
-      <button class="other" type="button" disabled={answering !== null} onclick={() => answer(false, false, false).then(() => onwrite?.())}>{t("다르게 해 달라고 하기")}</button>
+      <button class="other" type="button" disabled={answering !== null} onclick={() => answer(-1, false, false, false).then(() => onwrite?.())}>{t("다르게 해 달라고 하기")}</button>
     {/snippet}
     {#snippet body()}
       <div class="body">
-        <p class="sum"><StatusIcon status="waiting" />{t("위 계획대로 '{folder}' 폴더의 파일을 바꿔요.", { folder: folderName })}</p>
+        <p class="sum"><StatusIcon status="waiting" />{t("'{folder}' 안의 파일을 바꿔요.", { folder: folderName })}</p>
         {#if dels.length || runs.length}
           <ul class="plan">
-            {#each dels.slice(0, 5) as d (d)}
+            {#each allDels ? dels : dels.slice(0, 5) as d (d)}
               <li class="del"><Icon name="trash" size={14} /><span class="n">{d}</span><span class="k">{t("지울 파일")}</span></li>
             {/each}
-            {#if dels.length > 5}<li class="more">{t("지울 파일 {n}개 더", { n: dels.length - 5 })}</li>{/if}
+            {#if dels.length > 5 && !allDels}<li class="more"><button class="other" type="button" onclick={() => (allDels = true)}>{t("지울 파일 {n}개 더 보기", { n: dels.length - 5 })}</button></li>{/if}
             {#each runs as r (r.cmd)}
               <li class="run"><Icon name="terminal" size={14} /><span class="n"><span class="why">{r.why || t("무엇을 하는지 설명이 없어요. 모르면 '파일만 바꾸고 시작'을 골라 주세요.")}</span><code>{r.cmd}</code></span></li>
             {/each}
           </ul>
         {/if}
-        <div class="hint">
+        {#if hinted}<div class="hint">
           {#if runs.length}
             {#if service === "codex"}
               <More text={t("Codex 는 명령을 하나하나 막지 못해요(실행해도 된다고 AI 에게 전하기만 하고, 인터넷이 막혀 설치는 Claude Code 에서만 돼요). 이 폴더 밖 파일도 바꾸지 못해요.")} />
@@ -92,7 +97,7 @@
           {#if ui.prefs.confirm === "trust" && (dels.length || runs.length)}<p>{dels.length && runs.length ? t("믿고 맡기기여도 지우기·명령은 꼭 여쭤봐요.") : dels.length ? t("믿고 맡기기여도 파일을 지울 때는 꼭 여쭤봐요.") : t("믿고 맡기기여도 명령을 실행할 때는 꼭 여쭤봐요.")}</p>{/if}
           {#if live.note}<p>{live.note}</p>{/if}
           {#if live.plan.length > 1}<p>{t("단계: {steps}. 단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요.", { steps: live.plan.map(stageName).join(" → ") })}</p>{/if}
-        </div>
+        </div>{/if}
       </div>
     {/snippet}
   </DecideBox>
@@ -101,21 +106,28 @@
 <style>
   .dock { margin: 0 var(--gutter, 28px) 10px; }
   .dock :global(.decide) { box-shadow: var(--shadow-raise); }
-  .body { display: flex; flex-direction: column; gap: 8px; margin-top: -4px; }
+  .body { display: flex; flex-direction: column; gap: 8px; max-height: 34vh; overflow: auto; }
   .sum { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); font-size: var(--fs-small); }
-  .plan { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 168px; overflow: auto; }
+  .plan { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .plan li { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-small); color: var(--text-1); min-width: 0; }
   .plan li :global(svg) { flex: none; margin-top: 2px; color: var(--text-3); }
   .plan .n { flex: 1; min-width: 5em; overflow-wrap: anywhere; }
   .plan .k { flex: none; color: var(--text-3); font-size: var(--fs-tiny); white-space: nowrap; }
-  .plan li.del .n, .plan li.del :global(svg), .plan li.del .k { color: var(--danger-text); }
+  .plan li.del .n, .plan li.del :global(svg) { color: var(--danger-text); }
   .plan li.more { padding-left: 22px; color: var(--text-3); }
   .plan .why { display: block; }
-  .plan code { display: block; font: var(--fs-tiny)/1.5 "SF Mono", Menlo, Consolas, monospace; color: var(--text-2); overflow-wrap: anywhere; }
+  .plan code { display: block; font: var(--fs-small)/1.5 "SF Mono", Menlo, Consolas, monospace; color: var(--text-1); overflow-wrap: anywhere; }
   .hint { color: var(--text-3); font-size: var(--fs-tiny); text-wrap: pretty; }
   .hint p { margin: 2px 0 0; }
-  .hint:empty { display: none; }
-  .other { border: 0; background: none; padding: 0; color: var(--text-2); font: inherit; font-size: var(--fs-small); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; }
-  .other:hover { color: var(--text-1); }
+  .other { border: 0; background: none; padding: 4px 0; color: var(--text-2); font: inherit; font-size: var(--fs-small); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; }
+  .other:hover:not(:disabled) { color: var(--text-1); }
+  .other:disabled { opacity: .5; cursor: default; }
   .other:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* 낮은 창: 위의 계획 글이 보이도록 결정 자리를 줄인다(디자인 리뷰) */
+  @media (max-height: 680px) {
+    .sum { display: none; }
+    .body { max-height: 24vh; }
+    .dock :global(.decide) { gap: 6px; padding: 10px 14px 8px; }
+    .dock :global(.opt) { padding-block: 4px; }
+  }
 </style>

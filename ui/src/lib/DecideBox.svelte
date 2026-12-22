@@ -147,7 +147,7 @@
     {/if}
   </div>
   {#if body}{@render body()}{/if}
-  <div class="opts">
+  <div class="opts" class:rec={options.some((o) => o.primary)}>
     {#each options as o, i}
       {#if o.write && writing}
         <div class="opt on write">
@@ -204,11 +204,14 @@
   /* 틀 안 줄이라 포커스 고리는 안쪽에 그린다 */
   .opt:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   /* 고른 줄은 면 색과 번호 칸이 이미 알린다: 처음 뜰 때 옮겨 둔 포커스로 굵은 고리를 겹치지 않는다 */
-  .opt.on:focus-visible { outline: none; }
+  /* 고른 줄의 키보드 포커스는 왼쪽 막대로(굵은 고리는 틀과 겹친다) */
+  .opt.on:focus-visible { outline: none; box-shadow: inset 3px 0 0 var(--focus); }
   .opt:disabled { opacity: .5; cursor: default; }
+  .opt.on:disabled { opacity: 1; }
   .n { flex: none; align-self: center; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text-2); font-size: var(--fs-tiny); font-weight: 600; }
   /* 지금 고른 줄(처음엔 첫 줄)은 번호 칸을 먹색으로 */
-  .opt.on:not(:disabled) .n { background: var(--primary); color: var(--text-on-primary); box-shadow: none; }
+  /* 추천이 있으면 번호 칸 채움은 추천 줄에만 고정, 없으면 고른 줄을 따라간다 */
+  .opts:not(.rec) .opt.on:not(:disabled) .n, .opt.primary .n { background: var(--primary); color: var(--text-on-primary); box-shadow: none; }
   .l { font-weight: 600; }
   .d { flex: 1 1 14em; min-width: 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
   .opt.write .row, .opt.write .d { flex: 1 1 100%; padding-left: 30px; }

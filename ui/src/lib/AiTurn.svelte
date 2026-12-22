@@ -215,7 +215,7 @@
           {@const asking = waiting && last && i === lastPlan}
           <!-- 계획은 AI 말로 보인다(이슈 431 시안 2.1). 정하는 자리는 입력창 위(PlanDecide)라 여기엔 결정·체크 상자가 없다 -->
           <div class="card plan" class:done={!asking}>
-            <div class="role"><StatusIcon status={asking ? "waiting" : "none"} />{asking ? t("변경 계획, 아래에서 골라 주세요") : t("변경 계획")}</div>
+            <div class="role">{asking ? t("변경 계획, 아래에서 골라 주세요") : t("변경 계획")}</div>
             {#if v.html}<Markdown html={v.html} />{/if}
             {#if !asking && (v.deletes?.length || v.runs?.length)}
               <!-- 지나간 계획: 지울 파일·명령을 기록으로만 남긴다(이슈 140·150) -->
@@ -429,7 +429,7 @@
   .f { display: flex; gap: 8px; align-items: center; min-width: 0; }
   .f.more { color: var(--text-3); font-size: var(--fs-small); }
   .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; }
-  .tag.new { background: var(--success-soft); color: var(--success-text); }
+  .tag.new { background: var(--surface-selected); color: var(--text-1); }
   .tag.mod { background: var(--surface-hover); color: var(--text-2); }
   .tag.del { background: var(--surface-hover); color: var(--danger); }
   .thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }

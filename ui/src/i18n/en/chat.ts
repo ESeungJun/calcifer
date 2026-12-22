@@ -2,11 +2,13 @@ import type { Dict } from "../index.svelte";
 
 // 대화 화면(말풍선·입력창·계획·검토·대기열·나눠 맡기기) 영어 사전
 export default {
+  "'{folder}' 안의 파일을 바꿔요.": "Files in '{folder}' will change.",
+  "지울 파일 {n}개 더 보기": "Show {n} more files to delete",
+  "계획대로 파일을 바꿔요. 끝난 뒤 되돌릴 수 있어요.": "Changes the files as planned. You can undo it afterwards.",
+  "계획을 바꾸려면 위의 '다르게 해 달라고 하기'를 눌러 주세요.": "To change the plan, choose 'Ask for something different' above.",
   "변경 계획, 아래에서 골라 주세요": "Change plan: choose below",
   "변경 계획 확인": "Confirm change plan",
-  "위 계획대로 '{folder}' 폴더의 파일을 바꿔요.": "Changes files in the '{folder}' folder as planned above.",
   "지울 파일": "to delete",
-  "지울 파일 {n}개 더": ["{n} more file to delete", "{n} more files to delete"],
   "무엇을 하는지 설명이 없어요. 모르면 '파일만 바꾸고 시작'을 골라 주세요.": "No explanation of what this does. If unsure, choose 'Change files only'.",
   "Codex 는 명령을 하나하나 막지 못해요(실행해도 된다고 AI 에게 전하기만 하고, 인터넷이 막혀 설치는 Claude Code 에서만 돼요). 이 폴더 밖 파일도 바꾸지 못해요.": "Codex can't block commands one by one (it only tells the AI it may run them, and with no internet, installs only work in Claude Code). It can't change files outside this folder either.",
   "명령까지 실행하면 AI 가 만든 것을 직접 돌려 보며 확인해요(이 폴더 밖 파일은 못 바꾸고, 인터넷은 쓸 수 있어요). 목록에 없는 명령은 막고, 명령을 돌리는 동안에는 연결한 도구를 쓰지 않아요.": "With commands, the AI runs what it made to check it (it can't change files outside this folder, but can use the internet). Commands not on the list are blocked, and connected tools aren't used while commands run.",

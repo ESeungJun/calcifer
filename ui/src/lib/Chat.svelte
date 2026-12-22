@@ -103,9 +103,11 @@
     conv?.last_card !== undefined ? conv.last_card : (conv?.messages.findLast((m) => m.kind === "summary")?.index ?? null),
   );
   const busy = $derived(!!conv?.live);
-  const showFiles = $derived(ui.panelShown(width));
+  const showFiles = $derived(ui.panelShown(width, id));
   /** 이 대화의 마지막 변경 요약('이번 변경' 칸, 이슈 431) */
   const lastChange = $derived(conv?.messages.findLast((m) => m.kind === "summary") ?? null);
+  /** 그 변경 뒤에 되돌렸으면 그 결과 글 */
+  const undone = $derived(lastChange ? (conv?.messages.findLast((m) => m.kind === "revert" && m.index > lastChange.index)?.body ?? "") : "");
   // 보고 있는 동안 새 변경이 끝나면 오른쪽 '이번 변경' 칸을 연다(시안 2.1 B안). 처음 열 때 있던 요약으로는 열지 않는다
   let seenChange: { id: string; at: number | null } | null = null;
   $effect(() => {
@@ -115,8 +117,7 @@
     seenChange = { id, at };
     if (!before || before.id !== id) return; // 대화를 처음 연 때
     if (at !== null && at !== before.at) {
-      ui.setPanel(width, true);
-      ui.panelWant = { id, view: "changes" };
+      ui.openChanges(width, id);
     }
   });
 
@@ -570,12 +571,12 @@
       {#if pendingPlan && conv.live}
         <PlanDecide {id} plan={pendingPlan.plan} live={conv.live} folderName={conv.folder_name} service={pendingPlan.service} onwrite={() => composer?.focus()} />
       {/if}
-      <Composer bind:this={composer} {id} {busy} first={!conv.messages.length} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
+      <Composer bind:this={composer} {id} {busy} first={!conv.messages.length} waiting={!!pendingPlan} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
         onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace || conv.helper ? undefined : addFolder} />
     </div>
     {#if showFiles}
-      <RightPanel {id} marks={conv.marks} {tick} {stat} last={lastChange} waiting={!!pendingPlan}
-        canRevert={!!conv.can_revert && !busy && (revertAt === null || lastChange?.index === revertAt)}
+      <RightPanel {id} marks={conv.marks} {tick} {stat} last={lastChange} {undone} waiting={!!pendingPlan}
+        canRevert={!!conv.can_revert && !busy && !!lastChange && lastChange.index === revertAt}
         onchanges={() => (viewingChanges = true)} onrevert={() => (reverting = true)} onsummary={busy || choosing ? undefined : summarize} overlay={width < 1100} onclose={() => ui.setPanel(width, false)} />
     {/if}
   </div>
@@ -620,7 +621,6 @@
   .read.bad { color: var(--danger-text); }
   .macts { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
   .macts.small { gap: 12px; min-height: 20px; }
-  .link { border: 0; background: none; padding: 0; color: var(--text-3); cursor: pointer; font-size: var(--fs-small); }
   .link:hover { color: var(--text-1); text-decoration-color: currentColor; }
   .ver { display: inline-flex; align-items: center; gap: 2px; color: var(--text-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
   .arrow { border: 0; background: none; color: var(--text-2); cursor: pointer; font-size: var(--fs-section); padding: 0 6px; line-height: 1; }

@@ -21,7 +21,7 @@
   --primary:#1C1C1B;
   --primary-hover:#2F2F2D;
   --primary-disabled:#D3D3CE;
-  /* 주 행동 단추(폴더 고르기·보내기 등, 이슈 431): 불꽃색. 흰 글자가 AA(4.5:1)를 넘는 짙기 */
+  /* 주 행동 단추(폴더 고르기·보내기 등, 이슈 431): 먹색(2.1). 글자가 AA(4.5:1)를 넘는 짙기 */
   --action:#1C1C1B;
   --action-hover:#2F2F2D;
   --text-on-action:#FFFFFF;

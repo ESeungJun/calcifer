@@ -3575,3 +3575,51 @@ test("오른쪽 '이번 변경' 칸: 마지막 변경의 바뀐 파일·미리�
   render(ChangePanel, { id: "a", last: null } as any);
   expect(screen.getByText(/아직 바꾼 파일이 없어요/)).toBeTruthy();
 });
+
+const waitingLive = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
+
+test("변경 계획 확인: 지울 파일이 5개를 넘어도 이름을 모두 펼쳐 볼 수 있다(이슈 431 리뷰)", async () => {
+  mockIPC(() => undefined);
+  const plan = { ...view("plan", "", null), deletes: ["1.txt", "2.txt", "3.txt", "4.txt", "5.txt", "6.txt", "7.txt"] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(PlanDecide, { id: "a", plan, live: waitingLive, folderName: "메뉴 폴더" } as any);
+  expect(screen.queryByText("7.txt")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "지울 파일 2개 더 보기" }));
+  expect(screen.getByText("7.txt")).toBeTruthy();
+});
+
+test("변경 계획 확인: '시작 중'은 고른 줄에만 뜬다(이슈 431 리뷰)", async () => {
+  mockIPC((cmd) => (cmd === "confirm" ? new Promise(() => {}) : undefined));
+  const plan = { ...view("plan", "", null), deletes: ["1.txt"] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(PlanDecide, { id: "a", plan, live: waitingLive, folderName: "카페" } as any);
+  await fireEvent.click(screen.getByRole("button", { name: "파일만 바꾸고 시작" }));
+  const names = screen.getAllByRole("button").filter((b) => b.classList.contains("opt")).map((b) => b.getAttribute("aria-label"));
+  expect(names).toEqual(["지우기까지 하고 시작", "시작 중", "그대로 두기"]);
+});
+
+test("'이번 변경' 칸: 되돌릴 수 없으면 되돌리기·바뀐 내용이 없고, 되돌린 뒤엔 미리보기를 내놓지 않는다(이슈 431 리뷰)", () => {
+  mockIPC(() => undefined);
+  const last = { ...view("summary", "", null), head: "바꿨어요.", files: [{ path: "index.html", name: "index.html", image: false, page: true }] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(ChangePanel, { id: "a", last, undone: "변경 전으로 되돌렸어요.", canRevert: false, onchanges: () => {}, onrevert: () => {} } as any);
+  expect(screen.getByText("변경 전으로 되돌렸어요.")).toBeTruthy();
+  for (const name of ["index.html 미리보기", "결과 공유", "바뀐 내용 보기", "변경 되돌리기"]) expect(screen.queryByRole("button", { name })).toBeNull();
+});
+
+test("패널 저절로 열기: 설정은 그대로, 좁은 창에서는 안 열고, 닫은 대화는 다시 안 연다(이슈 431 리뷰)", () => {
+  mockIPC(() => undefined);
+  const before = ui.prefs.files_open;
+  ui.prefs.files_open = undefined;
+  ui.openChanges(900, "auto-1");
+  expect(ui.panelShown(900, "auto-1")).toBe(false);
+  ui.openChanges(1300, "auto-1");
+  expect(ui.panelShown(1300, "auto-1")).toBe(true);
+  expect(ui.panelShown(1300, "other")).toBe(false);
+  expect(ui.prefs.files_open).toBeUndefined();
+  ui.setPanel(1300, false);
+  ui.openChanges(1300, "auto-1");
+  expect(ui.panelShown(1300, "auto-1")).toBe(false);
+  ui.panelWant = null;
+  ui.prefs.files_open = before;
+});

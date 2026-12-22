@@ -107,19 +107,41 @@ class Ui {
   /** 오른쪽 패널에 열어 달라는 칸(이슈 431: 변경이 끝나면 '이번 변경'으로). 패널이 받아 열고 비운다 */
   panelWant = $state<{ id: string; view: "changes" } | null>(null);
 
+  /** 변경이 끝나 저절로 연 대화(이슈 431). 설정(files_open)에는 남기지 않는다 */
+  panelAuto = $state<string | null>(null);
+  /** 저절로 열린 패널을 직접 닫은 대화: 다시 저절로 열지 않는다 */
+  private panelClosed = new Set<string>();
+
+  /** 새 변경이 끝났을 때 '이번 변경' 칸을 연다. 좁은 창에서는 결과 글을 덮으므로 새로 열지 않는다 */
+  openChanges(width: number, id: string) {
+    if (!this.panelShown(width, id)) {
+      if (width < 1100 || this.panelClosed.has(id)) return;
+      this.panelAuto = id;
+    }
+    this.panelWant = { id, view: "changes" };
+  }
+
   share(id: string) {
     this.sharing = id;
   }
 
   /** 오른쪽 패널이 보이는지(창 너비에 따라 다른 값을 본다) */
-  panelShown(width: number): boolean {
+  panelShown(width: number, id: string | null = this.active): boolean {
     // 평소에는 닫아 두고 변경이 끝나면 '이번 변경'으로 연다(이슈 431 시안 2.1). 직접 열어 둔 사람은 그 값을 따른다
-    return width >= 1100 ? (this.prefs.files_open ?? false) : this.panelNarrow;
+    return width >= 1100 ? (this.prefs.files_open ?? false) || (!!id && this.panelAuto === id) : this.panelNarrow;
   }
 
   setPanel(width: number, open: boolean) {
-    if (width >= 1100) this.setPref("files_open", open);
-    else this.panelNarrow = open;
+    if (width < 1100) {
+      this.panelNarrow = open;
+      return;
+    }
+    if (!open && this.panelAuto) {
+      this.panelClosed.add(this.panelAuto);
+      this.panelAuto = null;
+      if (!this.prefs.files_open) return;
+    }
+    this.setPref("files_open", open);
   }
   /** 창 안 확인 상자(웹뷰 confirm 대신) */
   /** safe: 사용자가 누르지 않았는데 뜨는 창이라 기본 단추를 '아니오' 쪽에 둔다(이슈 390 코드 리뷰) */

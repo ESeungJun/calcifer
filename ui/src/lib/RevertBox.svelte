@@ -90,7 +90,7 @@
   .diff { padding: 2px 0 8px 24px; }
   .f code { font: var(--fs-small)/1.4 "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
   .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; }
-  .tag.new { background: var(--success-soft); color: var(--success-text); }
+  .tag.new { background: var(--surface-selected); color: var(--text-1); }
   .tag.mod { background: var(--surface-hover); color: var(--text-2); }
   .tag.del { background: var(--surface-hover); color: var(--danger); }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }

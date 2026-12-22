@@ -257,7 +257,6 @@ export default {
   "지금 브랜치의 요청": "Request from current branch",
   "검사 결과를 못 읽음": "Couldn't read checks",
   "검사 확인 중": "Checking test results",
-  "AI 에게 수정해 달라고 하기": "Ask the AI to fix it",
   "합치는 중": "Merging",
   "열림": "Open",
   "합쳐짐": "Merged",

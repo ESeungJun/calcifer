@@ -16,7 +16,7 @@
 - 변경 확인·보기에서 채운 번호는 고른 줄 하나에만 쓴다(`DecideBox`). 키 안내는 선택지에 마우스를 올리면 나오고, 단계 안내는 첫 줄의 '자세히'에 있다(`PlanDecide`).
 - 할 일은 이름 앞 동그라미로 완료·되돌리기, ×는 지우기만(`ProgressPanel`). 변경 요약은 주 단추 하나, 공유는 맨 뒤(`AiTurn`).
 - 오른쪽 패널은 고른 칸에 짧은 이름을 보인다. 292px 안에 들어가야 하므로 이름은 두세 글자로 둔다(`RightPanel` `SHORT`).
-- 설정 화면은 사용자가 지금 모양을 골라 바꾸지 않았다. 바뀐 내용을 쉬운 말로 보여 주는 것은 #443.
+- 설정 화면은 사용자가 지금 모양을 골라 바꾸지 않았다. 바뀐 내용을 쉬운 말로 보여 주는 것은 #443 에서 끝냈다(A안: 바뀐 곳만 한 줄씩, `ui/src/lib/spots.ts`).
 
 ## 2026-12-21: 화면 다듬기 전체 개편(이슈 431)
 - 글꼴은 `pretendard` 패키지(Pretendard Variable, OFL)를 `ui/src/main.ts` 에서 불러와 앱에 싣는다. 라이선스 원문 `ui/public/licenses/Pretendard-OFL-1.1.txt`, 고지 `THIRD_PARTY_NOTICES.md`.

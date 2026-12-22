@@ -4,6 +4,7 @@
   import { api, errText, type Changes } from "../app";
   import { ui } from "./store.svelte";
   import DiffView from "./DiffView.svelte";
+  import { modal } from "./modal";
 
   let { id, onclose }: { id: string; onclose: () => void } = $props();
   let changes = $state<Changes | null>(null);
@@ -47,9 +48,8 @@
   }
 </script>
 
-<div class="veil" role="presentation" onclick={() => !busy && onclose()}>
-  <div class="box" role="dialog" aria-modal="true" aria-label={t("변경 되돌리기")} tabindex="-1"
-    onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && !busy && onclose()}>
+<div class="veil" role="presentation" onclick={(e) => e.target === e.currentTarget && !busy && onclose()}>
+  <div class="box" role="dialog" aria-modal="true" aria-label={t("변경 되돌리기")} tabindex="-1" use:modal={() => !busy && onclose()}>
     <h2>{t("변경 되돌리기")}</h2>
     {#if !changes}
       <p>{t("바뀐 파일을 살펴보는 중이에요.")}</p>
@@ -61,7 +61,7 @@
         {#each all as p (p)}
           {@const [k, label] = tag(p)}
           <div class="row">
-            <label class="f"><input type="checkbox" bind:checked={picked[p]} /><span class="tag {k}">{t(label)}</span><code>{p}</code></label>
+            <label class="f"><input type="checkbox" bind:checked={picked[p]} /><span class="tag {k}">{t(label)}</span><span class="name">{p}</span></label>
             <button class="see" type="button" aria-expanded={!!seeing[p]} aria-label={seeing[p] ? t("{path} 바뀐 내용 접기", { path: p }) : t("{path} 바뀐 내용 보기", { path: p })} onclick={() => (seeing[p] = !seeing[p])}>{seeing[p] ? t("접기") : t("바뀐 내용")}</button>
           </div>
           {#if seeing[p]}<div class="diff"><DiffView {id} path={p} /></div>{/if}
@@ -80,6 +80,7 @@
 <style>
   .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
   .box { width: min(640px, 92vw); max-height: 80vh; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; }
+  .box:focus { outline: none; }
   h2 { margin: 0; font-size: var(--fs-section); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .list { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
@@ -88,7 +89,7 @@
   .see { flex: none; border: 0; background: none; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); font-size: var(--fs-small); cursor: pointer; padding: 2px 4px; border-radius: var(--r-sm); }
   .see:hover { background: var(--surface-hover); }
   .diff { padding: 2px 0 8px 24px; }
-  .f code { font: var(--fs-small)/1.4 "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
+  .name { font-weight: 600; overflow-wrap: anywhere; }
   .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; }
   .tag.new { background: var(--surface-selected); color: var(--text-1); }
   .tag.mod { background: var(--surface-hover); color: var(--text-2); }

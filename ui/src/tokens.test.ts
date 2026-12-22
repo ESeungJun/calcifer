@@ -37,6 +37,8 @@ test("배지·상태 꼬리표 글자 대비가 AA 를 넘는다", () => {
     ["--success-text", "--success-soft"],
     ["--danger-text", "--danger-soft"],
     ["--accent-text", "--accent-soft"],
+    ["--text-2", "--danger-soft"], // 줄 단위 비교의 줄 번호. text-3 은 어두운 초록 바탕에서 4.30 이라 못 미친다
+    ["--text-2", "--success-soft"],
     // 말풍선 글자(이슈 94): 내 요청·AI 답 모두 본문 글자 AA
     ["--text-1", "--bubble"],
     ["--text-1", "--ai-bubble"],

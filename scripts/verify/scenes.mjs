@@ -724,6 +724,53 @@ export const scenes = [
       }
     },
   })),
+  // 바뀐 내용이 여러 갈래일 때(이슈 443): 통째로 새로 쓴 문장·모양만 바뀐 파일·지운 파일 / 많이 바뀐 파일 / 줄 단위로 보기
+  ...["여러파일", "여러파일-다크", "많음", "줄단위", "영어", "되돌리기창"].map((kind) => ({
+    name: `바뀐곳-${kind}`,
+    prefs: { theme: kind.endsWith("다크") ? "dark" : "light", tabs: [ids[0]], ...(kind === "영어" ? { lang: "en" } : {}) },
+    conversations: (() => {
+      const c = thread(
+        view("answer", "답변", "", { html: "<p>소개 페이지를 다듬었어요.</p>" }),
+        view("summary", "변경 요약", "", { head: "바뀐 파일 3개", changes: [{ tag: "mod", path: "index.html" }], files: [{ path: "index.html", name: "index.html", image: false, page: true, read: false, unreadable: false }] }),
+      );
+      c[ids[0]].can_revert = true;
+      return c;
+    })(),
+    mocks: {
+      revert_preview: kind === "많음" ? { added: [], modified: ["메뉴.md"], removed: [] } : { added: [], modified: ["index.html", "style.css"], removed: ["옛 안내문.txt"] },
+      change_diff: { $by: "path", map: {
+        "index.html": { kind: "text", cut: false, same: false, office: false, hunks: [[
+          { op: "same", old: 11, new: 11, text: "  <h1>동네 카페</h1>" },
+          { op: "del", old: 12, new: null, text: "  <p>커피와 디저트를 파는 동네 카페입니다.</p>" },
+          { op: "add", old: null, new: 12, text: '  <p class="lead">아침 8시부터 직접 구운 빵과 커피를 내는 곳이에요. 주차는 가게 뒤편에 두 대까지 할 수 있고, 자리가 없으면 건너편 공영 주차장을 이용해 주세요.</p>' },
+          { op: "same", old: 13, new: 13, text: "" },
+          { op: "del", old: 14, new: null, text: "  <li>아메리카노 <b>3,800원</b></li>" },
+          { op: "add", old: null, new: 14, text: "  <li>아메리카노 <b>4,000원</b></li>" },
+          { op: "add", old: null, new: 15, text: '  <script src="map.js"></script>' },
+        ]] },
+        "style.css": { kind: "text", cut: false, same: false, office: false, hunks: [[
+          { op: "del", old: 3, new: null, text: "  color: gray;" },
+          { op: "add", old: null, new: 3, text: "  color: black;" },
+        ]] },
+        "옛 안내문.txt": { kind: "text", cut: false, same: false, office: false, hunks: [[
+          { op: "del", old: 1, new: null, text: "3월부터 가격이 오릅니다." },
+          { op: "del", old: 2, new: null, text: "자세한 내용은 매장에 문의해 주세요." },
+        ]] },
+        "메뉴.md": { kind: "text", cut: false, same: false, office: false, hunks: [[
+          ...Array.from({ length: 14 }, (_, i) => ({ op: "del", old: i + 1, new: null, text: `- 계절 음료 ${i + 1}번 4,${300 + i}원` })),
+          ...Array.from({ length: 14 }, (_, i) => ({ op: "add", old: null, new: i + 1, text: `- 계절 음료 ${i + 1}번 4,${500 + i}원` })),
+        ]] },
+      } },
+    },
+    act: async (page) => {
+      if (kind === "되돌리기창") {
+        await page.getByRole("button", { name: "변경 되돌리기" }).first().click();
+        await page.getByRole("button", { name: "index.html 바뀐 내용 보기" }).click();
+      } else await page.getByRole("button", { name: kind === "영어" ? "See what changed" : "바뀐 내용 보기" }).first().click();
+      if (kind === "줄단위") await page.getByRole("button", { name: "줄 단위로 보기" }).first().click();
+      await page.waitForTimeout(250);
+    },
+  })),
   // 파일 목록 아이콘(이슈 185)
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "파일목록" : "파일목록-다크",

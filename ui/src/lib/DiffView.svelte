@@ -2,6 +2,7 @@
   // 파일 하나의 바뀐 내용. 글은 바뀐 곳만 '3,800원 → 4,000원'처럼 보이고(이슈 443), 원하면 줄 단위 비교(이슈 206)로 바꿔 본다.
   // 사진은 전후를 나란히.
   // 자료는 Rust snapshot::compare 가 마지막 변경의 사본과 지금 파일로 만든다.
+  import { tick } from "svelte";
   import { api, errText, type FileDiff } from "../app";
   import { t, tk } from "../i18n/index.svelte";
   import { findSpots, sortOf } from "./spots";
@@ -27,27 +28,35 @@
       .catch((e) => at === path && (error = errText(e)));
   });
 
-  const SHOW = 8;
+  const SHOW = 6;
+  let list: HTMLElement | undefined = $state();
   const found = $derived(diff?.kind === "text" && !diff.same ? findSpots(path, diff.hunks) : null);
   // 두 곳만 더 있으면 접지 않는다
   const seen = $derived(!found ? [] : whole || found.spots.length <= SHOW + 2 ? found.spots : found.spots.slice(0, SHOW));
   const sort = $derived(sortOf(path));
 
+  // 누른 버튼이 사라지니 새로 나온 첫 줄로 초점을 옮긴다(안 옮기면 Esc·Tab 이 창 밖으로 샌다)
+  async function showAll() {
+    whole = true;
+    await tick();
+    (list?.children[SHOW] as HTMLElement | undefined)?.focus();
+  }
+
   $effect(() => {
     if (diff) oncount?.(found?.spots.length && diff.kind === "text" && !diff.cut ? found.spots.length : null);
   });
 
-  const KIND = { mod: tk("수정"), add: tk("추가"), del: tk("삭제") } as const;
+  const KIND = { mod: tk("수정##상태"), add: tk("추가##상태"), del: tk("삭제##상태") } as const;
   const QUIET = {
     style: tk("색·크기·배치를 정하는 파일이라 글로 보여 드릴 내용이 없어요."),
-    code: tk("모양이나 동작을 정하는 코드가 바뀌었어요."),
-    text: tk("글머리표·빈칸·링크 주소처럼 눈에 잘 띄지 않는 곳이 바뀌었어요."),
+    code: tk("글로 풀어 보여 드리기 어려운 곳이 바뀌었어요."),
+    text: tk("글머리표·번호·빈칸처럼 눈에 잘 띄지 않는 곳이 바뀌었어요."),
   } as const;
   const ALSO = {
-    code: tk("이 밖에 모양이나 동작을 정하는 코드도 바뀌었어요."),
-    text: tk("이 밖에 글머리표·빈칸·링크 주소처럼 눈에 잘 띄지 않는 곳도 바뀌었어요."),
+    code: tk("이 밖에 글로 풀어 보여 드리기 어려운 곳도 바뀌었어요."),
+    text: tk("이 밖에 글머리표·번호·빈칸처럼 눈에 잘 띄지 않는 곳도 바뀌었어요."),
   } as const;
-  const prose = $derived(sort === "text" || sort === "table");
+  const prose = $derived((sort === "text" || sort === "table") && !found?.unread);
   const quiet = $derived(sort === "style" ? QUIET.style : prose ? QUIET.text : QUIET.code);
   const sign = { same: " ", del: "−", add: "+" } as const;
   const said = { same: "", del: tk("지운 줄"), add: tk("추가한 줄") } as const;
@@ -60,13 +69,15 @@
     <p class="msg">{t("비교 중…")}</p>
   {:else if diff.kind === "text"}
     {#if diff.office}<p class="msg">{t("문서에서 글만 뽑아 비교했어요. 모양 바뀜은 보이지 않아요.")}</p>{/if}
-    {#if diff.same}
+    {#if diff.same && diff.cut}
+      <p class="msg">{t("앞부분에서는 바뀐 글을 찾지 못했어요. 뒤쪽은 파일을 열어 확인해 주세요.")}</p>
+    {:else if diff.same}
       <p class="msg">{t("글은 그대로예요. 저장 시각만 바뀌었을 수 있어요.")}</p>
     {:else if found && !byLine}
       {#if seen.length}
-        <ul class="spots">
+        <ul class="spots" bind:this={list}>
           {#each seen as s}
-            <li class={s.kind}>
+            <li class={s.kind} tabindex="-1">
               <span class="k">{t(KIND[s.kind])}</span>
               {#if "text" in s}
                 <span class="v">{#if s.kind === "del"}<del>{s.text}</del>{:else}<ins>{s.text}</ins>{/if}</span>
@@ -81,7 +92,7 @@
             </li>
           {/each}
         </ul>
-        {#if found.quiet && !diff.cut && seen.length === found.spots.length}<p class="msg">{t(prose ? ALSO.text : ALSO.code)}</p>{/if}
+        {#if found.quiet || found.unread}<p class="msg">{t(prose ? ALSO.text : ALSO.code)}</p>{/if}
       {:else}
         <p class="msg">{t(quiet)}</p>
       {/if}
@@ -100,12 +111,12 @@
         </div>
       {/each}
     {/if}
-    {#if diff.cut}<p class="msg cut">{t("바뀐 곳이 많거나 파일이 길어 앞부분만 보여 줘요.")}</p>{/if}
+    {#if diff.cut && !diff.same}<p class="msg cut">{t("바뀐 곳이 많거나 파일이 길어 앞부분만 보여 줘요.")}</p>{/if}
     {#if found}
       <p class="more">
-        {#if !byLine && seen.length < found.spots.length}<button type="button" onclick={() => (whole = true)}>{t("나머지 {n}곳 보기", { n: found.spots.length - seen.length })}</button>{/if}
+        {#if !byLine && seen.length < found.spots.length}<button type="button" onclick={showAll}>{t("나머지 {n}곳 보기", { n: found.spots.length - seen.length })}</button>{/if}
         {#if !byLine && onpreview && !found.spots.length}<button type="button" onclick={onpreview}>{t("미리보기")}</button>{/if}
-        <button type="button" onclick={() => (byLine = !byLine)}>{byLine ? t("바뀐 곳만 보기") : t("줄 단위로 보기")}</button>
+        <button type="button" aria-label={byLine ? t("{path} 바뀐 곳만 보기", { path }) : t("{path} 줄 단위로 보기", { path })} onclick={() => (byLine = !byLine)}>{byLine ? t("바뀐 곳만 보기") : t("줄 단위로 보기")}</button>
       </p>
     {/if}
   {:else if diff.kind === "image"}
@@ -154,6 +165,7 @@
   .ln.add { background: var(--success-soft); }
   .no { color: var(--text-3); text-align: right; padding-right: 8px; user-select: none; }
   .sg { color: var(--text-2); user-select: none; }
+  .ln.del .no, .ln.add .no { color: var(--text-2); }
   .ln.del .sg { color: var(--danger-text); }
   .ln.add .sg { color: var(--success-text); }
   .tx { white-space: pre; padding-right: 10px; }

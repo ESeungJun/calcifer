@@ -3,6 +3,7 @@
 // - 값이 들어가는 자리는 {이름} 으로 쓰고 t("파일 {n}개", { n }) 처럼 넘긴다. 문장을 + 로 잇지 않는다(어순이 언어마다 달라서).
 // - 모듈에 미리 적어 두는 목록(메뉴 이름 등)은 tk("…") 로 표시만 하고, 그릴 때 t(값) 으로 바꾼다.
 //   언어를 바꾸면 다시 켜지 않아도 바뀌어야 해서, 불러올 때 한 번 바꿔 두면 안 된다.
+// - 우리말은 같은데 영어가 갈리는 말은 뒤에 ##쓰임 을 붙인다: t("수정##상태"). 한국어 화면에는 ## 앞만 보인다.
 // - 사전에 없는 문장은 한국어 그대로 보인다. 빠진 번역은 scripts/harness/check-i18n.sh 가 막는다.
 import en from "./en";
 
@@ -71,6 +72,7 @@ export function t(text: string, vars?: Record<string, string | number>): string 
     if (typeof e === "string") out = e;
     else if (e) out = vars?.n === 1 ? e[0] : e[1];
   }
+  if (out === text) out = out.replace(/##[^#]+$/, "");
   return vars ? fill(out, vars) : out;
 }
 

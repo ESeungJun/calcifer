@@ -3,6 +3,7 @@
   // 바뀐 내용 보기(이슈 206, 443): 마지막 변경에서 바뀐 파일과 파일마다 바뀐 곳. 읽기만 한다.
   import { api, errText, type Changes } from "../app";
   import DiffView from "./DiffView.svelte";
+  import { modal } from "./modal";
   import { ui } from "./store.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
@@ -14,7 +15,6 @@
   let changes = $state<Changes | null>(null);
   let open = $state<Record<string, boolean>>({});
   let counts = $state<Record<string, number | null>>({});
-  let box: HTMLElement | undefined = $state();
 
   $effect(() => {
     api.revertPreview(id)
@@ -29,10 +29,6 @@
         ui.say(errText(e), true);
         onclose();
       });
-  });
-
-  $effect(() => {
-    box?.focus();
   });
 
   const all = $derived(changes ? [...changes.modified, ...changes.added, ...changes.removed] : []);
@@ -53,9 +49,8 @@
   }
 </script>
 
-<div class="veil" role="presentation" onclick={onclose}>
-  <div class="box" role="dialog" aria-modal="true" aria-label={t("바뀐 내용")} tabindex="-1" bind:this={box}
-    onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && onclose()}>
+<div class="veil" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+  <div class="box" role="dialog" aria-modal="true" aria-label={t("바뀐 내용")} tabindex="-1" use:modal={onclose}>
     <h2>{t("바뀐 내용")}</h2>
     {#if !changes}
       <p>{t("바뀐 파일을 살펴보는 중이에요.")}</p>
@@ -91,6 +86,7 @@
   .list { overflow-y: auto; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
   .f { display: flex; flex-direction: column; gap: 6px; }
   .hd { display: flex; gap: 8px; align-items: center; border: 0; background: none; padding: 4px 2px; text-align: left; cursor: pointer; color: var(--text-1); border-radius: var(--r-sm); }
+  .hd:focus-visible { outline-offset: -2px; }
   .hd:hover { background: var(--surface-hover); }
   .caret { width: 10px; flex: none; display: inline-grid; place-items: center; color: var(--text-3); font-size: var(--fs-tiny); }
   .name { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }

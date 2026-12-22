@@ -1,5 +1,5 @@
 // 바뀐 곳 찾기(이슈 443): 엔진이 준 줄 비교를 '아메리카노 3,800원 → 4,000원'처럼 읽을 수 있는 말로 바꾼다.
-// 화면을 모르는 순수 함수다. 글로 보여 줄 수 없는 바뀜(색·태그·코드)은 버리지 않고 `quiet` 로 세어 알린다.
+// 화면을 모르는 순수 함수다. 글로 보여 줄 수 없는 바뀜(색·태그·코드)은 버리지 않고 세어 알린다.
 import type { DiffLine } from "../app";
 
 export type Piece = { op: "same" | "del" | "add"; text: string };
@@ -16,12 +16,14 @@ const SORTS: [FileSort, RegExp][] = [
   ["style", /\.(css|scss|sass|less)$/i],
   ["code", /\.(m?[jt]sx?|cjs|svelte|vue|astro|py|rb|php|java|kts?|swift|go|rs|c|h|cc|cpp|cs|sh|bat|cmd|ps1|sql|lua|dart|svg)$/i],
   ["data", /\.(json|ya?ml|toml|ini|xml)$/i],
-  ["table", /\.(csv|tsv)$/i],
+  ["table", /\.(csv|tsv|xlsx?|ods)$/i],
 ];
 export const sortOf = (path: string): FileSort => SORTS.find(([, re]) => re.test(path))?.[0] ?? "text";
 
-/** 이보다 긴 줄(압축한 코드 등)은 글로 풀지 않는다 */
-const LINE_MAX = 5000;
+/** 이보다 긴 줄(한 줄로 압축한 파일 등)은 글로 풀지 않고 풀지 못했다고 알린다 */
+const LINE_MAX = 20_000;
+/** 표의 칸 사이 */
+const BAR = " | ";
 /** 비슷하다고 보고 짝짓는 값. 낮으면 남남인 줄이 한 짝이 된다 */
 const ALIKE = 0.35;
 /** 짝짓기·낱말 맞추기 계산 한도 */
@@ -56,11 +58,15 @@ function cells(line: string, sep: string): string {
       cell = "";
     } else cell += c;
   }
-  return [...out, cell].join(" ");
+  const all = [...out, cell].map(squeeze);
+  return all.some(Boolean) ? all.join(BAR) : "";
 }
 
 /** 코드 줄에서 사람이 읽는 글: 한글처럼 ASCII 가 아닌 글자가 든 따옴표 글과 태그 사이 글. 있으면 옆의 숫자 값도 */
 function literals(line: string): string {
+  // `price: 3800,` 처럼 이름과 값만 있는 줄은 값이 곧 내용이다
+  const pair = line.match(/^\s*["']?([\p{L}\p{N}_ -]+?)["']?\s*:\s*(?:"([^"]*)"|'([^']*)'|(-?\d[\d.,]*\d|-?\d))\s*[,;]?\s*$/u);
+  if (pair) return `${pair[1]}: ${pair[2] ?? pair[3] ?? pair[4]}`;
   if (/^\s*(\/\/|\/\*|\*|#|--|<!--)/.test(line)) return "";
   const found: string[] = [];
   let words = false;
@@ -75,20 +81,32 @@ function literals(line: string): string {
   return words ? found.join(" ").replace(/<[^>]*>/g, " ") : "";
 }
 
+const attrs = (tag: string) => [...tag.matchAll(/([\w:.-]+)\s*=\s*"([^"]*)"/g)].map((m) => `${m[1]}: ${m[2]}`);
+
+/** 링크 주소·전화번호·사진처럼 글은 아니지만 바뀌면 알아야 하는 것 */
+function links(line: string, sort: FileSort): string {
+  const found: string[] = [];
+  if (sort === "text") for (const m of line.matchAll(/\]\(([^)\s]+)/g)) found.push(m[1]);
+  if (sort === "page" || sort === "code")
+    for (const tag of line.matchAll(/<(?:a|img|source|video|audio|iframe|input|textarea|button)\b[^>]*/gi))
+      for (const m of tag[0].matchAll(/\s(?:href|src|alt|title|placeholder|value)\s*=\s*"([^"{}]+)"/gi)) found.push(entities(m[1]).replace(/^(tel|mailto):/i, ""));
+  return squeeze(found.join(" "));
+}
+
 /** 줄 하나에서 화면이나 문서로 읽히는 글. 없으면 "" */
 export function shown(line: string, sort: FileSort): string {
   if (line.length > LINE_MAX || !line.trim()) return "";
   if (sort === "style") return "";
   if (sort === "code") return squeeze(literals(line));
-  if (sort === "table") return squeeze(cells(line, line.includes("\t") ? "\t" : ","));
+  if (sort === "table") return cells(line, line.includes("\t") ? "\t" : ",");
   if (sort === "data") {
-    const s = squeeze(entities(line.replace(/<[^>]*>/g, " ")).replace(/["{}[\]]/g, " ").replace(/,\s*$/, ""));
+    const s = squeeze(entities(line.replace(/<[^>]*>/g, (tag) => ` ${attrs(tag).join(", ")} `)).replace(/["{}[\]]/g, " ").replace(/,\s*$/, ""));
     return /[\p{L}\p{N}]/u.test(s) ? s.replace(/\s+([:,])/g, "$1") : "";
   }
   if (sort === "page") {
     // 태그로 시작하지 않는 줄은 <script>·<style> 안이거나 태그의 이어진 줄일 수 있다. `&amp;` 의 ; 은 코드가 아니다
     const inner = !/^\s*</.test(line);
-    if (inner && (/[{};]\s*$|=>|^\s*(\/\/|\/\*|\*|@)|\b(const|let|var|function|return)\s/.test(entities(line)) || /^\s*[\w:@-]+="[^"]*"\s*\/?>?\s*$/.test(line)))
+    if (inner && (/[{};]\s*$|=>|^\s*(\/\/|\/\*|@)|\b(const|let|var|function|return)\s/.test(entities(line)) || /^\s*[\w:@-]+="[^"]*"\s*\/?>?\s*$/.test(line)))
       return squeeze(literals(line));
     return squeeze(
       entities(
@@ -102,9 +120,10 @@ export function shown(line: string, sort: FileSort): string {
   }
   let s = line.trim();
   if (/^[|:\s*_=-]+$/.test(s)) return ""; // 표 구분선·가로선
-  s = s.replace(/^(?:(?:#{1,6}|[-*+•]|\d+[.)])\s+|>\s?)+/, "");
-  if (/^\|.*\|$/.test(s)) s = s.slice(1, -1).replace(/\|/g, " ");
+  // 번호는 맨 앞 하나만. '12. 24. 휴무' 는 목록 번호가 아니라 날짜다
+  s = s.replace(/^(?:>\s?)+/, "").replace(/^(?:#{1,6}|[-*+•]|\d+[.)](?!\s*\d))\s+/, "");
   s = s.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "");
+  if (/^\|.*\|$/.test(s)) return s.slice(1, -1).split("|").map(squeeze).join(BAR);
   return squeeze(s);
 }
 
@@ -149,8 +168,8 @@ const words = (s: string) => s.match(/\s+|\d+(?:[.,:]\d+)*\p{L}*|\p{L}[\p{L}\p{M
 
 /** 두 글의 낱말 비교. 바뀐 자리 사이가 빈칸·문장 부호뿐이면 한 자리로 합친다. 너무 길면 null */
 function wordDiff(before: string, after: string): Piece[] | null {
-  let a = words(before);
-  let b = words(after);
+  let a: string[] = words(before);
+  let b: string[] = words(after);
   // 앞뒤로 같은 낱말은 견줄 것이 없다. 긴 문단에서 표가 커지지 않게 먼저 걷는다
   let head = 0;
   while (head < a.length && head < b.length && a[head] === b[head]) head++;
@@ -192,12 +211,12 @@ function wordDiff(before: string, after: string): Piece[] | null {
 const cap = (s: string) => (s.length > TEXT_MAX ? `${s.slice(0, TEXT_MAX)}…` : s);
 
 /** 바뀐 자리에서 먼 글은 줄인다. 낱말 가운데에서 자르지 않는다 */
-function trimSame(pieces: Piece[]): Piece[] {
+function trimSame(pieces: Piece[], row = false): Piece[] {
   const head = (s: string) => s.slice(0, 28).replace(/\S*$/, "") || s.slice(0, 28);
   const tail = (s: string) => s.slice(-28).replace(/^\S*/, "") || s.slice(-28);
   return pieces.map((p, i) => {
     if (p.op !== "same") return { ...p, text: cap(p.text) };
-    const first = i === 0;
+    const first = i === 0 && !row; // 표는 첫 칸이 무엇인지 알려 주니 앞을 남긴다
     const last = i === pieces.length - 1;
     if (p.text.length <= (first || last ? 36 : 64)) return p;
     return { op: "same", text: first ? `…${tail(p.text)}` : last ? `${head(p.text)}…` : `${head(p.text)}…${tail(p.text)}` };
@@ -213,41 +232,102 @@ function apart(before: string, after: string): Spot {
   return { kind: "mod", before: cut(before), after: cut(after) };
 }
 
-function change(before: string, after: string): Spot {
-  const pieces = wordDiff(before, after);
-  const same = pieces?.filter((p) => p.op === "same").reduce((n, p) => n + p.text.trim().length, 0) ?? 0;
-  const places = pieces?.filter((p, i) => p.op !== "same" && (i === 0 || pieces[i - 1].op === "same")).length ?? 0;
-  const oneWay = !!pieces && (!pieces.some((p) => p.op === "del") || !pieces.some((p) => p.op === "add"));
-  const long = Math.max(before.length, after.length) > TEXT_MAX;
-  const short = before.length <= SHORT && after.length <= SHORT;
-  if (pieces && (places <= 2 || long) && (short || (oneWay && same > 0) || same >= 0.3 * Math.max(before.length, after.length))) return { kind: "mod", pieces: trimSame(pieces) };
-  if (short) return { kind: "mod", pieces: [{ op: "del", text: before }, { op: "add", text: after }] };
-  return apart(before, after);
+/** 표의 한 줄: 같은 자리의 칸끼리 견준다. 칸이 끼어들어 줄줄이 밀렸으면 null */
+function cellDiff(before: string, after: string): Piece[] | null {
+  const [a, b] = [before.split(BAR), after.split(BAR)];
+  const n = Math.max(a.length, b.length);
+  if (n < 2) return null;
+  const changed = Array.from({ length: n }, (_, i) => (a[i] ?? "") !== (b[i] ?? ""));
+  if (a.length !== b.length && changed.filter(Boolean).length > 2) return null;
+  const out: Piece[] = [];
+  const put = (op: Piece["op"], text: string) => {
+    const last = out[out.length - 1];
+    if (last?.op === op && op === "same") last.text += text;
+    else if (text) out.push({ op, text });
+  };
+  changed.forEach((c, i) => {
+    if (i) put("same", BAR);
+    const long = c && Math.max(a[i]?.length ?? 0, b[i]?.length ?? 0) > SHORT ? mix(a[i] ?? "", b[i] ?? "") : null;
+    if (!c) put("same", a[i] ?? "");
+    else if (long) for (const p of long) put(p.op, p.text);
+    else {
+      put("del", a[i] ?? "");
+      put("add", b[i] ?? "");
+    }
+  });
+  return out;
 }
 
-/** 파일 하나의 바뀐 곳. `quiet` 는 글로 보여 줄 수 없어 뺀 곳의 수(색·태그·코드·글머리표) */
-export function findSpots(path: string, hunks: DiffLine[][]): { spots: Spot[]; quiet: number } {
+/** 한 글 안에 바뀐 말만 표시한 것. 거의 새로 쓴 글이면 null */
+function mix(before: string, after: string): Piece[] | null {
+  const pieces = wordDiff(before, after);
+  const most = Math.max(before.length, after.length);
+  const same = (pieces ?? []).reduce((n, p) => n + (p.op === "same" ? p.text.trim().length : 0), 0) / most;
+  const places = (pieces ?? []).filter((p, i, all) => p.op !== "same" && (i === 0 || all[i - 1].op === "same")).length;
+  const oneWay = !!pieces && same > 0 && !(pieces.some((p) => p.op === "del") && pieces.some((p) => p.op === "add"));
+  const short = most <= SHORT;
+  if (pieces && (same >= 0.4 || oneWay || (same >= 0.3 && (places <= 2 || most > TEXT_MAX)) || (short && places <= 2))) return pieces;
+  return short ? [{ op: "del", text: before }, { op: "add", text: after }] : null;
+}
+
+function change(before: string, after: string): Spot {
+  const row = cellDiff(before, after);
+  const pieces = row ?? mix(before, after);
+  return pieces ? { kind: "mod", pieces: trimSame(pieces, !!row) } : apart(before, after);
+}
+
+type Row = { said: string; link: string; rest: string };
+
+/** 걷어 낸 것 중 글자·숫자(태그 속성, 번호 등). 보여 준 글 말고도 바뀐 것이 있는지 본다 */
+function leftover(line: string, told: string): string {
+  const have = new Map<string, number>();
+  for (const w of words(told)) have.set(w, (have.get(w) ?? 0) + 1);
+  return words(line)
+    .filter((w) => {
+      if (!/[\p{L}\p{N}]/u.test(w)) return false;
+      const n = have.get(w) ?? 0;
+      if (n) have.set(w, n - 1);
+      return !n;
+    })
+    .sort()
+    .join(" ");
+}
+
+function read(line: string, sort: FileSort): Row {
+  const said = shown(line, sort);
+  const link = line.length > LINE_MAX ? "" : links(line, sort);
+  // 글이 없는 줄(사진만 있는 줄)은 링크·사진이 곧 보여 줄 글이다
+  return { said: said || link, link: said ? link : "", rest: leftover(entities(line), `${said} ${link}`) };
+}
+
+/** 파일 하나의 바뀐 곳. 글로 보여 줄 수 없는 바뀜은 버리지 않고 센다:
+ *  `quiet` 는 태그·코드·글머리표처럼 글이 아닌 것, `unread` 는 너무 길어 풀지 못한 줄 */
+export function findSpots(path: string, hunks: DiffLine[][]): { spots: Spot[]; quiet: number; unread: number } {
   const sort = sortOf(path);
   const spots: Spot[] = [];
   let quiet = 0;
+  let unread = 0;
 
   function run(dels: string[], adds: string[]) {
-    const read = (lines: string[]) => lines.filter((l) => l.trim()).map((l) => shown(l, sort));
-    const [d, a] = [read(dels), read(adds)];
-    const [D, A] = [d.filter(Boolean), a.filter(Boolean)];
+    unread += [...dels, ...adds].filter((l) => l.length > LINE_MAX).length;
+    const rows = (lines: string[]) => lines.filter((l) => l.trim() && l.length <= LINE_MAX).map((l) => read(l, sort));
+    const [d, a] = [rows(dels), rows(adds)];
+    const [D, A] = [d.filter((r) => r.said), a.filter((r) => r.said)];
     quiet += Math.max(d.length - D.length, a.length - A.length);
+    const pair = (x: Row, y: Row) => {
+      if (x.said !== y.said) spots.push(change(x.said, y.said));
+      if (x.link !== y.link) spots.push(x.link && y.link ? change(x.link, y.link) : { kind: x.link ? "del" : "add", text: cap(x.link || y.link) });
+      if (x.rest !== y.rest || (x.said === y.said && x.link === y.link)) quiet++;
+    };
     let [i, j] = [0, 0];
-    for (const [x, y] of [...match(D, A), [D.length, A.length]]) {
+    for (const [x, y] of [...match(D.map((r) => r.said), A.map((r) => r.said)), [D.length, A.length]]) {
       const [gone, came] = [D.slice(i, x), A.slice(j, y)];
-      if (gone.length === 1 && came.length === 1) spots.push(change(gone[0], came[0]));
+      if (gone.length === 1 && came.length === 1) pair(gone[0], came[0]);
       else {
-        for (const text of gone) spots.push({ kind: "del", text: cap(text) });
-        for (const text of came) spots.push({ kind: "add", text: cap(text) });
+        for (const r of gone) spots.push({ kind: "del", text: cap(r.said) });
+        for (const r of came) spots.push({ kind: "add", text: cap(r.said) });
       }
-      if (x < D.length && y < A.length) {
-        if (D[x] === A[y]) quiet++;
-        else spots.push(change(D[x], A[y]));
-      }
+      if (x < D.length && y < A.length) pair(D[x], A[y]);
       [i, j] = [x + 1, y + 1];
     }
   }
@@ -265,5 +345,5 @@ export function findSpots(path: string, hunks: DiffLine[][]): { spots: Spot[]; q
     }
     run(dels, adds);
   }
-  return { spots, quiet };
+  return { spots, quiet, unread };
 }

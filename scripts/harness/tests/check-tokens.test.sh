@@ -206,5 +206,11 @@ out=$(cd "$work" && perl -e 'setpgrp(0, 0); my $p = fork; if (!$p) { exec @ARGV[
 t1=$(date +%s)
 check "정의 10만 개 한 줄도 몇 초 안에 끝나고 줄째 검사" '[ $((t1 - t0)) -lt 10 ] && printf "%s" "$out" | grep -q "src/long.css:1:.*#123456"'
 
+# #178: 주석·정의를 걷어 내는 awk 가 실패하면 "색 없음"으로 통과시키지 않고 검사기가 실패한다
+reset; put src/a.tsx 'const s = { color: "#1a2b3c" };\n'; put src/b.css '.a { color: var(--x); }\n'
+mkdir -p "$work/.fakebin"; printf '#!/bin/sh\nexit 2\n' > "$work/.fakebin/awk"; chmod +x "$work/.fakebin/awk"
+out=$(cd "$work" && PATH="$work/.fakebin:$PATH" bash "$ct" 2>&1); rc=$?
+check "awk 가 실패하면 검사기도 실패하고 파일을 알려 줌" '[ "$rc" != 0 ] && printf "%s" "$out" | grep -q "읽지 못했어요"'
+
 echo "check-tokens 시험: 통과 $pass, 실패 $fail"
 [ "$fail" = 0 ]

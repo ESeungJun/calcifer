@@ -1,5 +1,5 @@
 # code-harness 템플릿 기록(keel #122). install.sh 가 써요. 손으로 고치지 마세요. 줄: <템플릿 git 해시> <경로>
-b52fd3e1f26a2feaa5f2d85dd02af6428b0353bc .github/pull_request_template.md
+385bedee9439b1bc077838e439291be55bb26a84 .github/pull_request_template.md
 612b0b6ffdd96f8046e21a0ae1726088a7936eed docs/리뷰기준.md
 ab808e42bd02e5cf0d6dbfecc027f8f43aa8dcef scripts/harness/check-ci.sh
 7bbb9812e6fb1222b8cbbb79bc9c57999a7c477b scripts/harness/check-drift.sh
@@ -12,5 +12,5 @@ f457b59d96e5cc10ef89082c4c502b92ce159ebf scripts/harness/check-rules.sh
 e646f747439b13f1bdaf60f97057ad2c2ac2bd06 scripts/harness/tests/check-drift.test.sh
 cd2041dd87ab69bd01a4601916aa5344b83095fa scripts/harness/tests/check-map.test.sh
 58ce9df26cf9d19ab536acc08034ac152502c06b scripts/harness/tests/check-rules.test.sh
-b8c0a141df686ba0b98c18e91f2b9f86725d6dcc scripts/harness/tests/check-tokens.test.sh
+f1ee7c98d7db2de3817e7e0f356e5a99d8e30423 scripts/harness/tests/check-tokens.test.sh
 c90adf514996df458a5e0f36d257f58af3e21ee6 scripts/harness/tests/deps.test.sh

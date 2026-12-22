@@ -402,9 +402,14 @@ export type MessengerView = {
   problem: string | null;
 };
 
+/** 초안 저장은 창 스레드 밖에서 돌아 순서가 바뀔 수 있다. 앞 저장이 끝난 뒤 다음을 보낸다(이슈 421) */
+let drafts: Promise<void> = Promise.resolve();
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   list: () => invoke<Row[]>("list"),
+  /** 진행 알림마다 읽는 가벼운 값: 그 대화의 목록 줄과 진행 상태(이슈 421) */
+  liveNow: (id: string) => invoke<{ row: Row | null; live: Live | null }>("live_now", { id }),
   // 컴퓨터 앱 대신 조작(이슈 256)
   desktopInstalled: () => invoke<DesktopApp[]>("desktop_installed"),
   desktopMigrate: () => invoke<[DesktopApp[], string[]]>("desktop_migrate"),
@@ -418,9 +423,10 @@ export const api = {
   dictate: () => invoke<void>("dictate"),
   rename: (id: string, title: string) => invoke<void>("rename", { id, title }),
   remove: (id: string) => invoke<void>("remove", { id }),
-  saveDraft: (id: string, draft: string) => invoke<void>("save_draft", { id, draft }),
+  saveDraft: (id: string, draft: string) => (drafts = drafts.then(() => invoke<void>("save_draft", { id, draft })).catch(() => {})),
   /** "now" 바로 보냄, "queued" 지금 일이 끝나면 보냄(이슈 208) */
-  send: (input: SendInput) => invoke<"now" | "queued">("send", { input }),
+  // 보내면 엔진이 초안을 비우므로 앞선 저장이 뒤늦게 되살리지 않게 기다린다
+  send: (input: SendInput) => drafts.then(() => invoke<"now" | "queued">("send", { input })),
   queueRemove: (id: string, index: number) => invoke<void>("queue_remove", { id, index }),
   queueResume: (id: string) => invoke<void>("queue_resume", { id }),
   /** 맡겨 둔 요청 꺼내 고치기·바로 보내기(이슈 259) */

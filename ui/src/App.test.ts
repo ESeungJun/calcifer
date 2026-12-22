@@ -33,7 +33,7 @@ import LanBox from "./lib/LanBox.svelte";
 import CloudBox from "./lib/CloudBox.svelte";
 import { ui, START } from "./lib/store.svelte";
 import { lang, setLang } from "./i18n/index.svelte";
-import { IDLE_SETUP, type GitSummary, type SetupState } from "./app";
+import { api, IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
 afterEach(() => {
   cleanup();
@@ -3690,4 +3690,85 @@ test("변경 계획 확인: 1번 위에서 마우스가 움직여도 포커스�
   expect(focused()).toBe("파일만 바꾸고 시작");
   // 되돌리지 못할 수 있는 명령이 지울 파일보다 위에 온다
   expect([...r.container.querySelectorAll(".plan li")].map((l) => l.className.split(" ")[0])).toEqual(["run", "del"]);
+});
+
+test("진행 알림(live)에서는 대화 전체와 목록을 다시 읽지 않고 진행 상태만 바꿔요(이슈 421)", async () => {
+  const calls: string[] = [];
+  const row = { id: "a", folder: "/x/카페", folder_name: "카페", title: "소개글", status: "running", live: { stage: "요청 확인", step: 0, steps: 0, started: 1 } };
+  const live = { status: "running", stage: "요청 확인", step: 0, steps: 0, activities: [], note: "", plan: [], started: 1 };
+  const now = { row: { ...row, title: "소개글", live: { ...row.live, stage: "구현", step: 1, steps: 2 } }, live: { ...live, stage: "구현", step: 1, steps: 2 } as typeof live | null };
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "list") return [row];
+    if (cmd === "conversation") return { ...chat("a", "소개글", [view("mine", "소개글 써 줘")]), live: now.live ? live : null };
+    if (cmd === "live_now") return now;
+    return undefined;
+  });
+  const count = (cmd: string) => calls.filter((c) => c === cmd).length;
+  render(App);
+  await waitFor(() => expect(ui.rows).toHaveLength(1));
+  ui.open("a");
+  await screen.findByText("소개글 써 줘");
+  await waitFor(() => expect(count("conversation")).toBeGreaterThan(0));
+  const [chats, lists] = [count("conversation"), count("list")];
+  for (let i = 0; i < 5; i++) ui.onEvent({ id: "a", kind: "live" });
+  await waitFor(() => expect(ui.row("a")?.live?.stage).toBe("구현"));
+  await waitFor(() => expect(ui.lives.a?.live?.stage).toBe("구현"));
+  expect(count("live_now"), "몰려온 알림은 도는 것 하나와 마지막 하나로 묶어요").toBeLessThanOrEqual(2);
+  expect([count("conversation"), count("list")]).toEqual([chats, lists]);
+  // 내용이 바뀐 때는 대화를, 일이 끝난 때도 대화를 다시 읽어요
+  ui.onEvent({ id: "a", kind: "messages" });
+  await waitFor(() => expect(count("conversation")).toBe(chats + 1));
+  now.live = null;
+  ui.onEvent({ id: "a", kind: "live" });
+  await waitFor(() => expect(count("conversation")).toBe(chats + 2));
+});
+
+test("늦게 온 목록·대화 응답이 새 값을 덮지 않아요(이슈 421)", async () => {
+  const waiting: Record<string, ((v: unknown) => void)[]> = { list: [], conversation: [] };
+  const row = (title: string) => ({ id: "a", folder: "/x/카페", folder_name: "카페", title, status: "idle" });
+  let hold = false;
+  mockIPC((cmd) => {
+    if (hold && waiting[cmd]) return new Promise((r) => waiting[cmd].push(r));
+    if (cmd === "list") return [row("처음")];
+    if (cmd === "conversation") return chat("a", "처음", [view("mine", "처음 요청")]);
+    return undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.rows).toHaveLength(1));
+  ui.open("a");
+  await screen.findByText("처음 요청");
+  await tick();
+  hold = true;
+  for (let i = 0; i < 2; i++) {
+    ui.onEvent({ id: "a", kind: "list" });
+    ui.onEvent({ id: "a", kind: "messages" });
+    await tick();
+  }
+  await waitFor(() => expect([waiting.list.length, waiting.conversation.length]).toEqual([2, 2]));
+  waiting.list[1]([row("새 이름")]);
+  waiting.conversation[1](chat("a", "새 이름", [view("mine", "새 요청")]));
+  await screen.findByText("새 요청");
+  waiting.list[0]([row("옛 이름")]);
+  waiting.conversation[0](chat("a", "옛 이름", [view("mine", "옛 요청")]));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(ui.row("a")?.title).toBe("새 이름");
+  expect(screen.queryByText("옛 요청")).toBeNull();
+});
+
+test("초안 저장은 차례로 하고, 보내기는 앞선 저장을 기다려요(이슈 421)", async () => {
+  const seen: string[] = [];
+  const done: (() => void)[] = [];
+  mockIPC((cmd, args) => {
+    seen.push(cmd === "save_draft" ? `초안 ${(args as { draft: string }).draft}` : cmd);
+    return cmd === "save_draft" ? new Promise<void>((r) => done.push(r)) : undefined;
+  });
+  void api.saveDraft("a", "가");
+  void api.saveDraft("a", "가나");
+  void api.send({} as Parameters<typeof api.send>[0]);
+  await waitFor(() => expect(seen).toEqual(["초안 가"]));
+  done[0]();
+  await waitFor(() => expect(seen).toEqual(["초안 가", "초안 가나"]));
+  done[1]();
+  await waitFor(() => expect(seen).toEqual(["초안 가", "초안 가나", "send"]));
 });

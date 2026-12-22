@@ -105,10 +105,38 @@ fn folder_name(f: &str) -> String {
         .unwrap_or_else(|| f.to_string())
 }
 
+/// 기록 잠금·디스크를 기다리는 일을 화면 스레드 밖에서 한다(이슈 421). 동기 명령은 화면 스레드에서 돌아
+/// 그동안 스크롤·입력이 멈춘다.
+async fn off_main<T: Send + 'static>(
+    core: &State<'_, Core>,
+    f: impl FnOnce(Core) -> T + Send + 'static,
+) -> Result<T, String> {
+    let c = core.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || f(c))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// 왼쪽 목록(최근 대화가 앞).
 #[tauri::command]
-pub fn list(core: State<Core>) -> Vec<Row> {
-    rows(&core)
+pub async fn list(core: State<'_, Core>) -> Result<Vec<Row>, String> {
+    off_main(&core, |c| rows(&c)).await
+}
+
+/// 진행 알림마다 읽는 가벼운 값(이슈 421): 그 대화의 목록 줄과 진행 상태. 지운 대화면 줄이 없다
+#[derive(Serialize)]
+pub struct LiveNow {
+    row: Option<Row>,
+    live: Option<Live>,
+}
+
+#[tauri::command]
+pub async fn live_now(core: State<'_, Core>, id: String) -> Result<LiveNow, String> {
+    off_main(&core, move |c| LiveNow {
+        row: rows_of(&c, Some(&id)).pop(),
+        live: c.live(&id),
+    })
+    .await
 }
 
 /// 폴더에 저장 기록(.git)이 있는지. 목록은 진행 알림마다 다시 읽으므로 30초 동안 기억해 두고,
@@ -137,7 +165,12 @@ fn is_repo(folder: &str) -> bool {
 
 /// list 명령 본문. 화면 밖 캡처용 장면 만들기(scene.rs)도 같은 함수를 쓴다.
 pub(crate) fn rows(core: &Calcifer) -> Vec<Row> {
-    let mut rows = rows_locked(core);
+    rows_of(core, None)
+}
+
+/// 목록 줄. `only` 를 주면 그 대화 하나만
+fn rows_of(core: &Calcifer, only: Option<&str>) -> Vec<Row> {
+    let mut rows = rows_locked(core, only);
     for r in &mut rows {
         r.repo = is_repo(r.origin.as_deref().unwrap_or(&r.folder));
     }
@@ -152,11 +185,12 @@ fn desktop_mark(
     )
 }
 
-fn rows_locked(core: &Calcifer) -> Vec<Row> {
+fn rows_locked(core: &Calcifer, only: Option<&str>) -> Vec<Row> {
     let st = core.store.lock().unwrap();
     let ids: std::collections::HashSet<&str> = st.sessions.iter().map(|s| s.id.as_str()).collect();
     st.sessions
         .iter()
+        .filter(|s| only.is_none_or(|id| s.id == id))
         .map(|s| (s, s.workspace()))
         .map(|(s, space)| Row {
             parent: s
@@ -228,8 +262,8 @@ pub struct SpaceView {
 }
 
 #[tauri::command]
-pub fn conversation(core: State<Core>, id: String) -> Result<Conversation, String> {
-    chat(&core, &id)
+pub async fn conversation(core: State<'_, Core>, id: String) -> Result<Conversation, String> {
+    off_main(&core, move |c| chat(&c, &id)).await?
 }
 
 /// conversation 명령 본문(scene.rs 도 씀).
@@ -394,31 +428,36 @@ pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String
 }
 
 #[tauri::command]
-pub fn remove(app: AppHandle, core: State<Core>, id: String) -> Result<(), String> {
+pub async fn remove(app: AppHandle, core: State<'_, Core>, id: String) -> Result<(), String> {
+    off_main(&core, move |c| remove_chat(&app, &c, &id)).await?
+}
+
+fn remove_chat(app: &AppHandle, core: &Core, id: &str) -> Result<(), String> {
     // 작업 공간 대화면 대화를 지운 뒤(지우기가 거절되면 그대로 두고) 사본도 지운다(이슈 144)
-    let space = crate::workspaces::lookup(&core, &id);
+    let space = crate::workspaces::lookup(core, id);
     // 함께 쓰는 폴더면 지운 대화가 다른 사람에게 남지 않게 목록을 다시 쓴다(이슈 248)
     let folder = core
         .store
         .lock()
         .unwrap()
-        .get(&id)
+        .get(id)
         .map(|s| std::path::PathBuf::from(&s.folder));
-    core.remove(&id)?;
+    core.remove(id)?;
     if let Some(f) = folder {
-        crate::team::republish(&core, f);
+        crate::team::republish(core, f);
     }
     if let Some(w) = space {
         let _ = w.discard();
     }
-    crate::preview::forget(&app, &id);
-    crate::schedules::forget(&core.base, &id);
+    crate::preview::forget(app, id);
+    crate::schedules::forget(&core.base, id);
     Ok(())
 }
 
+/// 순서는 화면이 지킨다(앞 저장이 끝난 뒤 다음을 부른다, app.ts `saveDraft`)
 #[tauri::command]
-pub fn save_draft(core: State<Core>, id: String, draft: String) {
-    core.save_draft(&id, &draft);
+pub async fn save_draft(core: State<'_, Core>, id: String, draft: String) -> Result<(), String> {
+    off_main(&core, move |c| c.save_draft(&id, &draft)).await
 }
 
 #[derive(Deserialize)]
@@ -717,9 +756,15 @@ pub fn switch_version(core: State<Core>, id: String, index: usize, k: usize) -> 
 
 /// 대화 내용 검색(#120 P1-7). 대화마다 처음 맞은 자리와 미리보기.
 #[tauri::command]
-pub fn search(core: State<Core>, query: String) -> Vec<calcifer_core::search::Hit> {
-    let st = core.store.lock().unwrap();
-    calcifer_core::search::search(&st.sessions, &query)
+pub async fn search(
+    core: State<'_, Core>,
+    query: String,
+) -> Result<Vec<calcifer_core::search::Hit>, String> {
+    off_main(&core, move |c| {
+        let st = c.store.lock().unwrap();
+        calcifer_core::search::search(&st.sessions, &query)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -739,11 +784,11 @@ pub fn confirm(
 }
 
 #[tauri::command]
-pub fn revert_preview(
-    core: State<Core>,
+pub async fn revert_preview(
+    core: State<'_, Core>,
     id: String,
 ) -> Result<calcifer_core::snapshot::Changes, String> {
-    core.revert_preview(&id)
+    off_main(&core, move |c| c.revert_preview(&id)).await?
 }
 
 /// 마지막 변경에서 파일 하나의 전후 비교(이슈 206). 큰 파일 비교가 창을 멈추지 않게 따로 돈다.

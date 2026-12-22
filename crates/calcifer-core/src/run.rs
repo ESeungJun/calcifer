@@ -3239,6 +3239,38 @@ mod tests {
         std::fs::remove_dir_all(&base).ok();
     }
 
+    /// 대화 화면의 단추·표시를 바꾸는 일은 "live" 가 아니라 "messages" 로 알린다. 화면은 "live" 에서 대화를 다시 읽지 않는다(이슈 421)
+    #[test]
+    fn changes_to_the_chat_are_told_as_messages() {
+        struct Kinds(Arc<Mutex<Vec<(String, &'static str)>>>);
+        impl Sink for Kinds {
+            fn send(&self, e: Event) {
+                self.0.lock().unwrap().push((e.id, e.kind));
+            }
+        }
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let seen = Arc::new(Mutex::new(vec![]));
+        let sink = Box::new(Kinds(Arc::clone(&seen)));
+        let calcifer = Calcifer::new(base.clone(), sink, rt.handle().clone());
+        let id = calcifer.create(&folder).unwrap();
+        calcifer.with_session(&id, |s| s.set_snapshot(Some(("사본".into(), false))));
+        seen.lock().unwrap().clear();
+        rt.block_on(calcifer.folder_job(&folder, true, || Ok(())))
+            .unwrap();
+        assert!(seen.lock().unwrap().contains(&(id.clone(), "messages")));
+        seen.lock().unwrap().clear();
+        assert!(calcifer.edit_extra(&id, |_| ()));
+        assert!(seen.lock().unwrap().contains(&(id.clone(), "messages")));
+        std::fs::remove_dir_all(&base).ok();
+    }
+
     #[test]
     fn plan_like_1x() {
         assert_eq!(plan(0), vec![Role::Chat]);

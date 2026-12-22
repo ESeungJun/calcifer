@@ -318,10 +318,10 @@ pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
 }
 
 #[tauri::command]
-pub fn set_open(core: State<Core>, id: Option<String>) {
+pub async fn set_open(core: State<'_, Core>, id: Option<String>) -> Result<(), String> {
     // 누를 수 있었다면 창이 앞에 있다(창 이벤트를 놓쳤어도 여기서 맞춘다)
     core.set_watching(true);
-    core.set_open(id);
+    off_main(&core, move |c| c.set_open(id)).await
 }
 
 #[tauri::command]
@@ -372,8 +372,15 @@ pub fn make_folder(name: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn create(core: State<Core>, folder: String, secret: Option<bool>) -> Result<String, String> {
-    core.create_with(Path::new(&folder), secret.unwrap_or(false))
+pub async fn create(
+    core: State<'_, Core>,
+    folder: String,
+    secret: Option<bool>,
+) -> Result<String, String> {
+    off_main(&core, move |c| {
+        c.create_with(Path::new(&folder), secret.unwrap_or(false))
+    })
+    .await?
 }
 
 /// 말로 입력하기(이슈 134): 맥의 받아쓰기(편집 메뉴 '받아쓰기 시작')를 켠다. 글은 OS 가 지금 입력창에 바로 넣는다.
@@ -423,8 +430,8 @@ fn dictation_off() -> &'static str {
 }
 
 #[tauri::command]
-pub fn rename(core: State<Core>, id: String, title: String) -> Result<(), String> {
-    core.rename(&id, &title)
+pub async fn rename(core: State<'_, Core>, id: String, title: String) -> Result<(), String> {
+    off_main(&core, move |c| c.rename(&id, &title)).await?
 }
 
 #[tauri::command]
@@ -454,7 +461,7 @@ fn remove_chat(app: &AppHandle, core: &Core, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// 순서는 화면이 지킨다(앞 저장이 끝난 뒤 다음을 부른다, app.ts `saveDraft`)
+/// `set_open`·`save_draft`·`set_attaching` 의 순서는 화면이 지킨다(앞 것이 끝난 뒤 다음을 부른다, app.ts `inOrder`)
 #[tauri::command]
 pub async fn save_draft(core: State<'_, Core>, id: String, draft: String) -> Result<(), String> {
     off_main(&core, move |c| c.save_draft(&id, &draft)).await
@@ -750,8 +757,13 @@ pub fn queue_resume(core: State<Core>, id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn switch_version(core: State<Core>, id: String, index: usize, k: usize) -> Result<(), String> {
-    core.switch_version(&id, index, k)
+pub async fn switch_version(
+    core: State<'_, Core>,
+    id: String,
+    index: usize,
+    k: usize,
+) -> Result<(), String> {
+    off_main(&core, move |c| c.switch_version(&id, index, k)).await?
 }
 
 /// 대화 내용 검색(#120 P1-7). 대화마다 처음 맞은 자리와 미리보기.
@@ -1482,12 +1494,19 @@ pub async fn pick_files(app: AppHandle) -> Vec<String> {
 }
 
 #[tauri::command]
-pub fn set_attaching(core: State<Core>, id: String, files: Vec<String>) {
-    let mut st = core.store.lock().unwrap();
-    if let Some(s) = st.get_mut(&id) {
-        s.set_attaching(&files);
-    }
-    let _ = st.save();
+pub async fn set_attaching(
+    core: State<'_, Core>,
+    id: String,
+    files: Vec<String>,
+) -> Result<(), String> {
+    off_main(&core, move |c| {
+        let mut st = c.store.lock().unwrap();
+        if let Some(s) = st.get_mut(&id) {
+            s.set_attaching(&files);
+        }
+        let _ = st.save();
+    })
+    .await
 }
 
 /// 고를 수 있는 앱: 설치된 앱 중 허락할 수 있는 것(이슈 296). 앱 폴더를 읽어 시간이 걸릴 수 있어 따로 돈다

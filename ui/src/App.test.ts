@@ -3772,3 +3772,55 @@ test("초안 저장은 차례로 하고, 보내기는 앞선 저장을 기다려
   done[1]();
   await waitFor(() => expect(seen).toEqual(["초안 가", "초안 가나", "send"]));
 });
+
+test("늦게 온 목록이 그 뒤에 읽은 진행 줄을 덮지 않아요(이슈 421)", async () => {
+  const row = (stage: string) => ({ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개글", status: "running", live: { stage, step: 0, steps: 0, started: 1 } });
+  let late: ((v: unknown) => void) | null = null;
+  let hold = false;
+  mockIPC((cmd) => {
+    if (cmd === "list") return hold ? new Promise((r) => (late = r)) : [row("설계")];
+    if (cmd === "live_now") return { row: row("구현"), live: null };
+    return undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.rows).toHaveLength(1));
+  hold = true;
+  ui.onEvent({ id: "a", kind: "list" });
+  await waitFor(() => expect(late).toBeTruthy());
+  ui.onEvent({ id: "a", kind: "live" });
+  await waitFor(() => expect(ui.row("a")?.live?.stage).toBe("구현"));
+  late!([row("설계")]);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(ui.row("a")?.live?.stage).toBe("구현");
+});
+
+test("저장을 기다리는 초안은 대화를 다시 읽기 전에 저장해요(이슈 421 리뷰)", async () => {
+  const seen: string[] = [];
+  mockIPC((cmd, args) => void seen.push(cmd === "save_draft" ? `초안 ${(args as { draft: string }).draft}` : cmd));
+  api.draftSoon("a", "가");
+  api.draftSoon("a", "가나");
+  await api.conversation("a");
+  expect(seen).toEqual(["초안 가나", "conversation"]);
+  api.draftSoon("a", "버릴 글");
+  api.dropDraft("a");
+  await api.conversation("a");
+  expect(seen.slice(2)).toEqual(["conversation"]);
+});
+
+test("사본을 지우느라 오래 걸려도 기록에서 빠진 대화는 바로 닫아요(이슈 421 리뷰)", async () => {
+  let gone = false;
+  mockIPC((cmd) => {
+    if (cmd === "list") return gone ? [] : [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개글", status: "idle" }];
+    if (cmd === "conversation") return chat("a", "소개글", []);
+    if (cmd === "remove") return new Promise(() => {});
+    return undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.rows).toHaveLength(1));
+  ui.open("a");
+  await waitFor(() => expect(ui.tabs).toContain("a"));
+  void ui.remove("a");
+  gone = true;
+  ui.onEvent({ id: "a", kind: "list" });
+  await waitFor(() => expect(ui.tabs).not.toContain("a"));
+});

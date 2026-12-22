@@ -31,7 +31,6 @@
   let models = $state<Choice[]>([{ label: tk("기본 모델"), value: null }]);
   let ready = $state<Readiness | null>(null);
   let box: HTMLTextAreaElement | undefined = $state();
-  let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastId = "";
   // '@' 로 폴더 파일 고르기(이슈 135). 파일 목록은 '@' 를 처음 칠 때 한 번 읽는다
   // '/' 로 스킬 부르기(이슈 147): 맨 앞에 '/' 를 치면 켜 둔 스킬 목록. 같은 고르기 창을 쓴다
@@ -162,10 +161,7 @@
   function changed() {
     grow();
     findMention();
-    clearTimeout(saveTimer);
-    const at = id;
-    const v = text;
-    saveTimer = setTimeout(() => api.saveDraft(at, v).catch(() => {}), 500);
+    api.draftSoon(id, text);
   }
 
   /** 지금 고른 AI. current() 와 달리 알림을 띄우지 않아 그리는 중에도 읽을 수 있다 */
@@ -175,7 +171,7 @@
 
   /** 입력창과 저장된 초안을 비운다(도우미 대화에 적힌 토큰이 초안으로 남지 않게, 이슈 348) */
   export function wipe() {
-    clearTimeout(saveTimer);
+    api.dropDraft(id);
     text = "";
     queueMicrotask(grow);
     api.saveDraft(id, "").catch(() => {});
@@ -239,7 +235,7 @@
     }
     const label = models.find((m) => m.value === model)?.label ?? "기본 모델"; // i18n-ok: 엔진에 저장하는 모델 이름(대화 기록에 남음)
     // 0.5초 뒤 초안 저장이 보낸 뒤에 돌면 보낸 글이 초안으로 되살아난다(사용자 리뷰)
-    clearTimeout(saveTimer);
+    api.dropDraft(id);
     const ok = await onsend(body, files, { service, model, label, effort, research });
     if (ok) {
       text = "";

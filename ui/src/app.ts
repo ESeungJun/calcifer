@@ -402,8 +402,19 @@ export type MessengerView = {
   problem: string | null;
 };
 
-/** 초안 저장은 창 스레드 밖에서 돌아 순서가 바뀔 수 있다. 앞 저장이 끝난 뒤 다음을 보낸다(이슈 421) */
-let drafts: Promise<void> = Promise.resolve();
+/** 창 스레드 밖에서 도는 저장은 순서가 바뀔 수 있다. 순서가 뜻을 갖는 것(연 대화·초안·첨부)은 앞 것이 끝난 뒤 보낸다(이슈 421) */
+let writes: Promise<void> = Promise.resolve();
+const inOrder = (cmd: string, args: Record<string, unknown>) => (writes = writes.then(() => invoke<void>(cmd, args)).catch(() => {}));
+
+/** 입력을 잠시 멈추면 저장할 초안(한 번에 한 대화) */
+let soon: { id: string; draft: string; timer: ReturnType<typeof setTimeout> } | null = null;
+function flushDraft() {
+  if (!soon) return;
+  const { id, draft, timer } = soon;
+  clearTimeout(timer);
+  soon = null;
+  void inOrder("save_draft", { id, draft });
+}
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
@@ -414,8 +425,12 @@ export const api = {
   desktopInstalled: () => invoke<DesktopApp[]>("desktop_installed"),
   desktopMigrate: () => invoke<[DesktopApp[], string[]]>("desktop_migrate"),
   desktopSupported: () => invoke<boolean>("desktop_supported"),
-  conversation: (id: string) => invoke<Conversation>("conversation", { id }),
-  setOpen: (id: string | null) => invoke<void>("set_open", { id }),
+  // 저장을 기다리는 초안이 있으면 먼저 저장한다. 대화를 빨리 오가도 방금 쓴 글이 보이게
+  conversation: (id: string) => {
+    flushDraft();
+    return writes.then(() => invoke<Conversation>("conversation", { id }));
+  },
+  setOpen: (id: string | null) => inOrder("set_open", { id }),
   pickFolder: () => invoke<string | null>("pick_folder"),
   makeFolder: (name: string) => invoke<string>("make_folder", { name }),
   create: (folder: string, secret = false) => invoke<string>("create", { folder, secret }),
@@ -423,10 +438,22 @@ export const api = {
   dictate: () => invoke<void>("dictate"),
   rename: (id: string, title: string) => invoke<void>("rename", { id, title }),
   remove: (id: string) => invoke<void>("remove", { id }),
-  saveDraft: (id: string, draft: string) => (drafts = drafts.then(() => invoke<void>("save_draft", { id, draft })).catch(() => {})),
+  saveDraft: (id: string, draft: string) => inOrder("save_draft", { id, draft }),
+  /** 입력을 0.5초 멈추면 저장한다 */
+  draftSoon: (id: string, draft: string) => {
+    if (soon?.id === id) clearTimeout(soon.timer);
+    else flushDraft();
+    soon = { id, draft, timer: setTimeout(flushDraft, 500) };
+  },
+  /** 저장을 기다리는 초안을 버린다(보냈거나 비웠을 때) */
+  dropDraft: (id: string) => {
+    if (soon?.id !== id) return;
+    clearTimeout(soon.timer);
+    soon = null;
+  },
   /** "now" 바로 보냄, "queued" 지금 일이 끝나면 보냄(이슈 208) */
   // 보내면 엔진이 초안을 비우므로 앞선 저장이 뒤늦게 되살리지 않게 기다린다
-  send: (input: SendInput) => drafts.then(() => invoke<"now" | "queued">("send", { input })),
+  send: (input: SendInput) => writes.then(() => invoke<"now" | "queued">("send", { input })),
   queueRemove: (id: string, index: number) => invoke<void>("queue_remove", { id, index }),
   queueResume: (id: string) => invoke<void>("queue_resume", { id }),
   /** 맡겨 둔 요청 꺼내 고치기·바로 보내기(이슈 259) */
@@ -543,7 +570,7 @@ export const api = {
   splitList: (id: string) => invoke<Record<string, SplitJob[]>>("split_list", { id }),
   scheduleRemove: (id: string, chat: string) => invoke<ScheduleJob[]>("schedule_remove", { id, chat }),
   pickFiles: () => invoke<string[]>("pick_files"),
-  setAttaching: (id: string, files: string[]) => invoke<void>("set_attaching", { id, files }),
+  setAttaching: (id: string, files: string[]) => inOrder("set_attaching", { id, files }),
   memory: () => invoke<MemoryView>("memory_get"),
   memoryAdd: (text: string) => invoke<void>("memory_add", { text }),
   memoryEdit: (index: number, text: string) => invoke<void>("memory_edit", { index, text }),

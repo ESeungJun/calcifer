@@ -162,7 +162,8 @@
       if (want !== id || at < shownAt) return; // 나중에 시작한 읽기가 이미 들어왔다
       shownAt = at;
       const l = ui.lives[want];
-      if (l && l.at > at) c.live = l.live;
+      // 끝났다는 값은 덧씌우지 않는다: 이 읽기에는 마지막 변경 요약이 없을 수 있다. 아래 effect 가 다시 읽는다
+      if (l?.live && l.at > at) c.live = l.live;
       // 새 답: 글이 늘었거나 답이 나오는 중(판 바꾸기·되돌리기로 높이만 달라진 것은 세지 않는다)
       show(c.messages.length > (conv?.messages.length ?? 0) || !!c.live, () => {
         conv = c;

@@ -57,6 +57,8 @@ class Ui {
   private seq = 0;
   private listAt = 0;
   private rowAt = new Map<string, number>();
+  /** 지우는 중인 대화 */
+  private removing = new Set<string>();
   /** 진행 상태를 읽는 중인 대화. 값이 참이면 그사이 알림이 또 와서 끝난 뒤 한 번 더 읽는다 */
   private reading = new Map<string, boolean>();
   /** 대화마다 마지막으로 읽은 진행 상태와 그 차례 */
@@ -414,6 +416,8 @@ class Ui {
       // 이 읽기를 시작한 뒤에 따로 읽은 줄은 그대로 둔다
       this.rows = rows.map((r) => ((this.rowAt.get(r.id) ?? 0) > at ? (this.row(r.id) ?? r) : r));
       this.rows.forEach((r) => this.markRan(r));
+      // 작업 공간 사본을 지우느라 오래 걸려도, 기록에서 빠진 대화는 바로 닫는다
+      for (const id of this.removing) if (!this.row(id)) this.dropTab(id);
       // 막 만든 대화는 목록에 늦게 들어온다. 들어오면 탭 줄의 폴더를 그 대화의 폴더로 맞춘다(이슈 322)
       const now = this.active ? this.row(this.active) : undefined;
       if (now) this.tabFolder = homeOf(now) ?? null;
@@ -585,12 +589,15 @@ class Ui {
 
   async remove(id: string) {
     this.cancelResume(id);
+    this.removing.add(id);
     try {
       await api.remove(id);
       this.dropTab(id);
       await this.refresh();
     } catch (e) {
       this.say(errText(e), true);
+    } finally {
+      this.removing.delete(id);
     }
   }
 

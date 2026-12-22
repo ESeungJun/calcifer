@@ -46,8 +46,8 @@ th{color:var(--text-3);font-weight:500}
 .btn.hover{background:var(--surface-hover)}
 .btn.primary.hover{background:var(--action-hover);border-color:var(--action-hover)}
 .btn.press{transform:translateY(1px);box-shadow:none}
-.btn.focus{outline:2px solid var(--focus);outline-offset:1px}
-.btn.danger{color:var(--danger)}
+.btn.focus{outline:2px solid var(--focus);outline-offset:2px}
+.btn.primary.danger.hover{background:var(--danger-text);border-color:var(--danger-text)}
 .shadow{width:150px;height:64px;border-radius:var(--r-lg);background:var(--surface);display:grid;place-items:center;font-size:12px;color:var(--text-2)}
 .input{width:240px;border:1px solid var(--border);border-radius:var(--r-md);padding:8px 10px;background:var(--surface);color:var(--text-1);font:inherit}
 .input.focus{border-color:var(--focus)}
@@ -158,10 +158,10 @@ iframe{width:100%;height:900px;border:1px solid var(--border);border-radius:var(
   <p>상태별 모양이에요. 화면 코드는 이 모양을 컴포넌트로 만들어 써요(<code>DESIGN_SYSTEM.md</code> 2.0 표).</p>
 
   <h3>버튼</h3>
-  <div class="row-c"><span class="lbl">기본</span><button class="btn">결과 공유</button><button class="btn hover">눌러 볼 때</button><button class="btn press">누르는 중</button><button class="btn focus">키보드 선택</button><button class="btn" disabled>쓸 수 없음</button></div>
-  <div class="row-c"><span class="lbl">조용한</span><button class="btn ghost">취소</button></div>
-  <div class="row-c"><span class="lbl">주요</span><button class="btn primary">변경 시작</button><button class="btn primary hover">눌러 볼 때</button><button class="btn primary" disabled>쓸 수 없음</button></div>
-  <div class="row-c"><span class="lbl">위험</span><button class="btn danger">모두 지우기</button></div>
+  <div class="row-c"><span class="lbl">기본</span><button class="btn">결과 공유</button><button class="btn hover">마우스 올림</button><button class="btn press">누르는 중</button><button class="btn focus">키보드 선택</button><button class="btn" disabled>쓸 수 없음</button></div>
+  <div class="row-c"><span class="lbl">조용한</span><button class="btn ghost">취소</button><button class="btn ghost hover">마우스 올림</button><button class="btn ghost press">누르는 중</button><button class="btn ghost focus">키보드 선택</button><button class="btn ghost" disabled>쓸 수 없음</button></div>
+  <div class="row-c"><span class="lbl">주요</span><button class="btn primary">변경 시작</button><button class="btn primary hover">마우스 올림</button><button class="btn primary press">누르는 중</button><button class="btn primary focus">키보드 선택</button><button class="btn primary" disabled>쓸 수 없음</button></div>
+  <div class="row-c"><span class="lbl">위험</span><button class="btn primary danger">모두 지우기</button><button class="btn primary danger hover">마우스 올림</button><button class="btn primary danger press">누르는 중</button><button class="btn primary danger focus">키보드 선택</button><button class="btn primary danger" disabled>쓸 수 없음</button></div>
 
   <h3>그림자(이슈 431)</h3>
   <div class="row-c"><span class="lbl">면 띄우기</span><div class="shadow" style="box-shadow:var(--shadow-card)">카드 --shadow-card</div><div class="shadow" style="box-shadow:var(--shadow-raise)">입력창 --shadow-raise</div><div class="shadow" style="box-shadow:var(--shadow-pop)">메뉴 --shadow-pop</div></div>

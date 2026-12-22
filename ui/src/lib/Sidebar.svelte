@@ -535,6 +535,8 @@
   .time.live { color: var(--primary); }
   /* ⋯ 버튼은 줄 끝 시간 자리에 겹친다. 마우스를 올리거나 버튼에 키보드 초점이 오면 시간·점을 숨기고 버튼을 보인다.
      고른 줄도 시간(작업 중이면 '2/4')은 그대로 보인다 */
+  /* 고른 줄 바탕에서는 흐린 글자(text-3)가 대비 4.5:1 에 못 미쳐 한 단계 진하게(이슈 431) */
+  .row.sel :is(.time, .model, .more-hits, .more) { color: var(--text-2); }
   .more { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 24px; height: 22px; border: 0; background: none; color: var(--text-3); cursor: pointer; opacity: 0; border-radius: var(--r-sm); }
   .row:hover .more, .more:focus-visible, .row.menuon .more { opacity: 1; }
   :is(.row:hover, .row.menuon, .row:has(.more:focus-visible)) .open:not(.hitrow) :is(.time, .dot) { visibility: hidden; }

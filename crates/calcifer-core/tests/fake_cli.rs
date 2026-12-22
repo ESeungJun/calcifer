@@ -55,6 +55,8 @@ if [ "$write" = yes ]; then
   text="바꿨어요"
   # 그림 안내 시험(이슈 249): 쓰는 단계가 받은 지시를 남긴다
   case "$prompt" in *그림시험*) printf '%s' "$prompt" > "받은지시.txt" ;; esac
+  # 바깥 도구 시험(이슈 452): 쓰는 단계가 받은 인자와 지시를 남긴다
+  case "$prompt" in *도구인자*) printf '%s\n' "$@" > "인자.txt"; printf '%s' "$prompt" > "받은지시.txt" ;; esac
   # 명령 시험(이슈 150): 받은 인자를 남기고, 허락 밖 명령 하나가 막혔다고 알린다
   case "$prompt" in *명령시험*)
     printf '%s\n' "$@" > "인자.txt"
@@ -70,6 +72,9 @@ else
       # 우두머리는 계속 일하는 중(앱을 끝낼 때 SIGTERM 에 바로 끝남)
       sleep 5
       text='답이에요' ;;
+    # 바깥 도구 시험(이슈 452): 계획에 연결한 도구로 할 일을 적는 경우와 적지 않는 경우
+    *알리는도구인자*) [ -f "질문지시.txt" ] || printf '%s' "$prompt" > "질문지시.txt"; text='CALCIFER_EDIT\n안내문을 고치고 알릴게요\nCALCIFER_TOOLS\n- 공지 채널에 글 보내기\nCALCIFER_RUN\n- `npm test` — 확인' ;;
+    *말없는도구인자*) text='CALCIFER_EDIT\n안내문을 고칠게요' ;;
     # 정리해: 옛 이름(Moru) 표식도 끝까지 읽히는지 본다(#183)
     *정리해*) text='MORU_EDIT\n옛 파일을 지울게요\nMORU_DELETE\n- 옛.txt' ;;
     *명령시험*) text='CALCIFER_EDIT\n페이지를 만들어요\nCALCIFER_RUN\n- `npm test` — 잘 되는지 확인해요' ;;
@@ -253,7 +258,7 @@ async fn approval_declined_keeps_files() {
         "변경 계획 확인을 기다려야 해요"
     );
     untouched(folder);
-    assert!(calcifer.confirm(&id, false, false, false));
+    assert!(calcifer.confirm(&id, false, false, false, false));
     assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
     untouched(folder);
     let msgs = calcifer
@@ -294,7 +299,7 @@ async fn answer_finished_while_away_stays_unread_until_opened() {
             .is_some_and(|l| l.status == Status::Waiting))
         .await
     );
-    assert!(calcifer.confirm(&id, false, false, false));
+    assert!(calcifer.confirm(&id, false, false, false, false));
     let status = || {
         let st = calcifer.store.lock().unwrap();
         st.get(&id).unwrap().status().map(str::to_string)
@@ -373,7 +378,7 @@ async fn approval_accepted_writes_files() {
     let asked = calcifer.live(&id).unwrap().started;
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let before = lists.load(std::sync::atomic::Ordering::SeqCst);
-    assert!(calcifer.confirm(&id, true, false, false));
+    assert!(calcifer.confirm(&id, true, false, false, false));
     assert!(
         until(Duration::from_secs(10), || calcifer.live(&id).is_some_and(
             |l| l.status == Status::Running && l.started > asked
@@ -412,7 +417,7 @@ async fn image_guide_reaches_plan_and_write_stages() {
             .is_some_and(|l| l.status == Status::Waiting))
         .await
     );
-    assert!(calcifer.confirm(&id, true, false, false));
+    assert!(calcifer.confirm(&id, true, false, false, false));
     assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
     // 계획(승인 전)은 만들 그림을 적게만 하고 그리지 않는다. 쓰는 단계에서 SVG 로 그리게 한다
     let plan = std::fs::read_to_string(folder.join("계획지시.txt")).unwrap_or_default();
@@ -609,7 +614,7 @@ async fn tidy(name: &str, allow: bool) -> (PathBuf, PathBuf, Vec<String>) {
             .is_some_and(|l| l.status == Status::Waiting))
         .await
     );
-    assert!(calcifer.confirm(&id, true, allow, false));
+    assert!(calcifer.confirm(&id, true, allow, false, false));
     assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
     let notes = calcifer
         .store
@@ -719,7 +724,7 @@ async fn trust_mode_skips_the_question_unless_deleting() {
         .await,
         "지울 파일이 있으면 물어요"
     );
-    assert!(calcifer.confirm(&id, false, false, false));
+    assert!(calcifer.confirm(&id, false, false, false, false));
     assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
 
     // 이슈 150: 돌릴 명령이 있어도 믿고 맡기기는 묻는다(명령 실행 동의는 따로)
@@ -733,8 +738,87 @@ async fn trust_mode_skips_the_question_unless_deleting() {
         .await,
         "명령이 있으면 물어요"
     );
-    assert!(calcifer.confirm(&id, false, false, false));
+    assert!(calcifer.confirm(&id, false, false, false, false));
     assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 이슈 452: '확인한 뒤에만' 도구는 계획에 적고 그것까지 허락받은 때(꼼꼼히면 계획을 확인받은 때)만 쓰는 단계에 간다.
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_uses_asking_tools_only_when_the_user_allowed_them() {
+    let (calcifer, root, dirs) = setup("claude-tools", &["가게"]);
+    let dir = &dirs[0];
+    // (요청, 믿고 맡기기, 카드의 답 — None 이면 묻지 않아야 한다, 쓰기 연결을 받아야 하는지)
+    for (text, trust, tools, write) in [
+        ("말없는도구인자", true, None, false),
+        ("알리는도구인자", true, Some(true), true),
+        ("알리는도구인자", true, Some(false), false),
+        ("말없는도구인자", false, Some(true), true),
+        // 휴대폰의 '시작'과 카드의 '파일만 바꾸고 시작'(목록이 없는 계획)
+        ("말없는도구인자", false, Some(false), false),
+        ("알리는도구인자", false, Some(false), false),
+    ] {
+        let case = format!("{text} trust={trust} tools={tools:?}");
+        for f in ["인자.txt", "받은지시.txt", "질문지시.txt"] {
+            std::fs::remove_file(dir.join(f)).ok();
+        }
+        let id = calcifer.create(dir).unwrap();
+        let mut a = ask(&id, text);
+        a.trust = trust;
+        a.read_links.args = vec!["읽기연결".into()];
+        a.write_links.args = vec!["쓰기연결".into()];
+        a.write_links.asks = vec!["메신저: send_message".into()];
+        calcifer.submit(a, None, None).unwrap();
+        if let Some(tools) = tools {
+            assert!(
+                until(Duration::from_secs(20), || calcifer
+                    .live(&id)
+                    .is_some_and(|l| l.status == Status::Waiting))
+                .await,
+                "{case}: 물어야 해요"
+            );
+            // 명령까지 허락해도 도구로 할 일이 있으면 명령은 열지 않는다(명령을 열면 연결이 통째로 빠진다)
+            assert!(calcifer.confirm(&id, true, false, true, tools));
+        }
+        assert!(
+            until(Duration::from_secs(60), || !calcifer.is_running(&id)).await,
+            "{case}: 묻지 않고 끝나야 해요"
+        );
+        let got = std::fs::read_to_string(dir.join("인자.txt")).expect("쓰는 단계가 돌았어요");
+        assert_eq!(got.contains("쓰기연결"), write, "{case}: {got}");
+        assert_eq!(got.contains("읽기연결"), !write, "{case}: {got}");
+        assert!(!got.contains("npm test"), "{case}: {got}");
+        if text.starts_with("알리는") {
+            let asked = std::fs::read_to_string(dir.join("질문지시.txt")).unwrap();
+            assert!(asked.contains("메신저: send_message") && asked.contains("CALCIFER_TOOLS"));
+            let told = std::fs::read_to_string(dir.join("받은지시.txt")).unwrap();
+            assert!(told.contains("공지 채널에 글 보내기"), "{case}");
+            assert_eq!(told.contains("허락하지 않았어요"), !write, "{case}");
+            let notes: String = calcifer
+                .store
+                .lock()
+                .unwrap()
+                .get(&id)
+                .unwrap()
+                .messages
+                .iter()
+                .map(|m| m.body.clone() + "\n")
+                .collect();
+            assert_eq!(
+                notes.contains("할 일 1개를 해도 된다고 했어요"),
+                write,
+                "{case}"
+            );
+            assert_eq!(notes.contains("할 일 1개는 하지 않아요"), !write, "{case}");
+        } else {
+            let told = std::fs::read_to_string(dir.join("받은지시.txt")).unwrap();
+            assert_eq!(
+                told.contains("이번 변경에서 쓸 수 없어요"),
+                !write,
+                "{case}"
+            );
+        }
+    }
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -760,7 +844,7 @@ async fn codex_gets_write_links_only_after_the_question() {
                     .is_some_and(|l| l.status == Status::Waiting))
                 .await
             );
-            assert!(calcifer.confirm(&id, true, false, false));
+            assert!(calcifer.confirm(&id, true, false, false, true));
         }
         assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
         let got = std::fs::read_to_string(&file).expect("쓰는 단계가 돌았어요");
@@ -838,7 +922,7 @@ async fn commands_need_their_own_approval() {
                 .is_some_and(|l| l.status == Status::Waiting))
             .await
         );
-        assert!(calcifer.confirm(&id, true, false, allow));
+        assert!(calcifer.confirm(&id, true, false, allow, false));
         assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
         let notes: Vec<String> = calcifer
             .store
@@ -970,7 +1054,7 @@ async fn queued_request_runs_with_narrowed_links() {
             .is_some_and(|l| l.status == Status::Waiting))
         .await
     );
-    assert!(calcifer.confirm(&b, true, false, false));
+    assert!(calcifer.confirm(&b, true, false, false, false));
     assert!(until(Duration::from_secs(60), || !calcifer.is_running(&b)).await);
     assert!(dirs[1].join("바뀜.txt").exists());
     assert!(!installed.load(std::sync::atomic::Ordering::SeqCst));
@@ -1241,7 +1325,7 @@ async fn resend_unlinks_last_change_card() {
     // 앞 맥락에 '고쳐'가 있어 가짜가 계획을 내므로 확인 카드에서 '그대로 두기'
     assert!(
         until(Duration::from_secs(30), || calcifer
-            .confirm(&a, false, false, false))
+            .confirm(&a, false, false, false, false))
         .await
     );
     assert!(until(Duration::from_secs(30), || !calcifer.is_running(&a)).await);
@@ -1440,7 +1524,7 @@ async fn gemini_writes_only_after_approval() {
         "변경 계획 확인을 기다려야 해요"
     );
     untouched(folder);
-    assert!(calcifer.confirm(&id, true, false, false));
+    assert!(calcifer.confirm(&id, true, false, false, false));
     assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
     assert!(folder.join("바뀜.txt").exists(), "승인하면 바뀌어야 해요");
     let policy = std::fs::read_to_string(folder.join("gemini-정책-auto_edit.txt")).unwrap();
@@ -1574,7 +1658,7 @@ async fn team_change_waits_while_another_member_changes() {
             .is_some_and(|l| l.status == Status::Waiting))
         .await
     );
-    assert!(calcifer.confirm(&id, true, false, false));
+    assert!(calcifer.confirm(&id, true, false, false, false));
     assert!(
         until(Duration::from_secs(10), || calcifer.live(&id).is_some_and(
             |l| l.status == Status::Queued && l.stage.contains("준호 님이 이 폴더를 바꾸는 중")

@@ -96,6 +96,18 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "You allowed running {n} command.\u{1f}You allowed running {n} commands.",
     ),
     (
+        "연결한 도구와 함께 쓸 수 없어 명령 {n}개는 실행하지 않아요.",
+        "Commands can't run together with connected tools, so {n} command(s) won't run.",
+    ),
+    (
+        "연결한 도구로 할 일 {n}개를 해도 된다고 했어요. 결과는 아래 작업 내역에서 볼 수 있어요.",
+        "You allowed {n} thing(s) with connected tools. See the work log below for the result.",
+    ),
+    (
+        "연결한 도구로 할 일 {n}개는 하지 않아요. 필요하면 다시 요청해 주세요.",
+        "{n} thing(s) with connected tools won't be done. Ask again if you need them.",
+    ),
+    (
         "명령 {n}개는 실행하지 않기로 했어요.",
         "You chose not to run {n} command.\u{1f}You chose not to run {n} commands.",
     ),

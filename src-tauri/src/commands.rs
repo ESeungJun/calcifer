@@ -794,8 +794,10 @@ pub fn confirm(
     yes: bool,
     delete: Option<bool>,
     run: Option<bool>,
+    tools: Option<bool>,
 ) -> bool {
-    core.confirm(&id, yes, delete.unwrap_or(false), run.unwrap_or(false))
+    let on = |v: Option<bool>| v.unwrap_or(false);
+    core.confirm(&id, yes, on(delete), on(run), on(tools))
 }
 
 #[tauri::command]

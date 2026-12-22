@@ -898,7 +898,7 @@ test("변경 계획의 지울 파일은 '지우기까지 하고 시작'을 골�
   expect(screen.queryByRole("checkbox"), "허락 체크 상자는 없다(이슈 431 사용자: 토글이 애매)").toBeNull();
   expect(within(dock).getAllByRole("button").filter((b) => b.classList.contains("opt")).map((b) => b.getAttribute("aria-label"))).toEqual(["지우기까지 하고 시작", "파일만 바꾸고 시작", "그대로 두기"]);
   await fireEvent.click(within(dock).getByRole("button", { name: "지우기까지 하고 시작" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: true, run: false }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: true, run: false, tools: false }));
 });
 test("변경 계획의 명령은 쉬운 설명과 함께 보이고, '파일만 바꾸고 시작'은 명령을 허용하지 않는다(이슈 150·431)", async () => {
   const calls: { cmd: string; args: unknown }[] = [];
@@ -914,9 +914,9 @@ test("변경 계획의 명령은 쉬운 설명과 함께 보이고, '파일만 �
   expect(screen.getByText("잘 되는지 확인해요")).toBeTruthy();
   expect(screen.getByText(/인터넷은 쓸 수 있어요/), "이슈 214: 설치·내려받기를 막지 않는다고 알린다").toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "파일만 바꾸고 시작" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: false, run: false }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: false, run: false, tools: false }));
   await fireEvent.click(screen.getByRole("button", { name: "명령까지 실행하고 시작" }));
-  await waitFor(() => expect(calls.filter((c) => c.cmd === "confirm")[1]?.args).toEqual({ id: "a", yes: true, delete: false, run: true }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "confirm")[1]?.args).toEqual({ id: "a", yes: true, delete: false, run: true, tools: false }));
 });
 test("지울 파일과 명령이 함께 있으면 '계획대로 시작'과 '파일만 바꾸고 시작'으로 나뉘고, 뺀 명령 수와 Codex 안내가 보인다(이슈 150·431)", async () => {
   const calls: { cmd: string; args: unknown }[] = [];
@@ -934,7 +934,7 @@ test("지울 파일과 명령이 함께 있으면 '계획대로 시작'과 '파�
   expect(screen.getByText(/Codex 는 명령을 하나하나 막지 못해요/), "Codex 에는 막는다고 약속하지 않음").toBeTruthy();
   expect(screen.getByText(/설치는 Claude Code 에서만/), "이슈 214 보안 리뷰: Codex 는 인터넷을 열지 않음").toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "계획대로 시작" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: true, run: true }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: true, run: true, tools: false }));
 });
 test("변경 전 사본이 없으면 지우기 선택지를 내지 않고, Gemini 면 명령 선택지를 내지 않는다(이슈 140·150·431)", async () => {
   mockIPC((cmd) => (cmd === "confirm" ? true : undefined));
@@ -945,6 +945,37 @@ test("변경 전 사본이 없으면 지우기 선택지를 내지 않고, Gemin
   expect(screen.getAllByRole("button").filter((b) => b.classList.contains("opt")).map((b) => b.getAttribute("aria-label"))).toEqual(["변경 시작", "그대로 두기"]);
   expect(screen.getByText(/이번에는 파일을 지우지 않아요/)).toBeTruthy();
   expect(screen.getByText(/Gemini CLI 에서는 명령을 실행하지 않아요/)).toBeTruthy();
+});
+test("계획 카드: 연결한 도구로 할 일을 모두 보이고, 그것까지 고른 때만 허락을 보낸다(이슈 452)", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  mockIPC((cmd, args) => { calls.push({ cmd, args }); return cmd === "confirm" ? true : undefined; });
+  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
+  const plan = { ...view("plan", "알릴게요", "<p>알릴게요</p>"), index: 1, outs: Array.from({ length: 7 }, (_, k) => `채널 ${k + 1}에 글 보내기`), runs: [{ cmd: "npm test", why: "확인" }] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(PlanDecide, { id: "a", plan, live, folderName: "카페" } as any);
+  expect(screen.getAllByText(/^채널 \d에 글 보내기$/)).toHaveLength(7);
+  // 연결한 도구와 명령은 한 번에 쓸 수 없다: 명령은 목록에 없고 건너뛴다고 알린다
+  expect(screen.queryByText("npm test")).toBeNull();
+  expect(screen.getByText(/이번에는 실행하지 않아요: 확인/)).toBeTruthy();
+  // 메시지만 보내는 계획일 수 있어 파일을 바꾼다고 단정하지 않는다
+  expect(screen.queryByText(/안의 파일을 바꿔요/)).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: /파일만 바꾸고 시작/ }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: false, run: false, tools: false }));
+  await fireEvent.click(screen.getByRole("button", { name: /연결한 도구까지 쓰고 시작/ }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "confirm")[1]?.args).toEqual({ id: "a", yes: true, delete: false, run: false, tools: true }));
+});
+test("계획 카드: 꼼꼼히에서 연결한 도구가 열리면 알리고, '파일만 바꾸고 시작'은 도구를 열지 않는다(이슈 452)", async () => {
+  const sent: unknown[] = [];
+  mockIPC((cmd, args) => { if (cmd === "confirm") { sent.push((args as { tools: boolean }).tools); return true; } return undefined; });
+  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], tools: true, started: 0 };
+  const plan = { ...view("plan", "고칠게요", "<p>고칠게요</p>"), index: 1, deletes: ["옛.txt"] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(PlanDecide, { id: "a", plan, live, folderName: "카페" } as any);
+  expect(screen.getByText("이 변경에서는 연결한 도구도 쓸 수 있어요.")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: /파일만 바꾸고 시작/ }));
+  await waitFor(() => expect(sent).toEqual([false]));
+  await fireEvent.click(screen.getByRole("button", { name: /지우기까지 하고 시작/ }));
+  await waitFor(() => expect(sent).toEqual([false, true]));
 });
 test("검토 결과 카드의 '모두 수정해 달라고 하기'는 수정할 것을 그대로 요청으로 보낸다(이슈 149)", async () => {
   const picked: string[] = [];
@@ -2911,7 +2942,7 @@ test("설정 › 모바일 연동 '휴대폰으로 확인하기': 켜면 주소�
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
   await fireEvent.click(await screen.findByRole("button", { name: "모바일 연동" })); // 이슈 402 로 옮긴 자리
   const card = (await screen.findByText("자리를 비워도 휴대폰에서 변경 시작·그대로 두기")).closest(".card") as HTMLElement;
-  expect(within(card).getByText(/지울 파일과 명령 실행은 컴퓨터에서만/)).toBeTruthy();
+  expect(within(card).getByText(/지울 파일, 명령 실행, 연결한 도구로 할 일은 컴퓨터에서만/)).toBeTruthy();
   await fireEvent.click(within(card).getByRole("button", { name: "켜기" }));
   expect(await within(card).findByText("http://192.168.0.5:52000/a/key/")).toBeTruthy();
   expect(within(card).getByText(/이 주소를 아는 사람도 누를 수 있어요/)).toBeTruthy();
@@ -3679,7 +3710,7 @@ test("변경 계획 확인: '다르게 해 달라고 하기'에 포커스가 있
   const link = screen.getByRole("button", { name: "다르게 해 달라고 하기" });
   link.focus();
   await fireEvent.keyDown(link, { key: "Escape" });
-  expect(sent).toEqual([{ id: "a", yes: false, delete: false, run: false }]);
+  expect(sent).toEqual([{ id: "a", yes: false, delete: false, run: false, tools: false }]);
 });
 
 test("변경 계획 확인: 1번 위에서 마우스가 움직여도 포커스는 '파일만 바꾸고 시작'에 남는다(이슈 431 보안 리뷰)", async () => {

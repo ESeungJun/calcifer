@@ -90,6 +90,10 @@ export type View = {
   deletes?: string[];
   /** 변경 계획이 돌리겠다고 한 명령과 쉬운 설명(이슈 150) */
   runs?: { cmd: string; why: string }[];
+  /** 변경 계획이 연결한 도구로 하겠다고 한 일(이슈 452) */
+  outs?: string[];
+  /** 목록이 길어 카드에 싣지 못해 하지 않는 일 수 */
+  outs_left?: number;
   /** 안전을 위해 카드에서 뺀 명령 수 */
   runs_dropped?: number;
   /** 보안 검토가 꼽은 고칠 것(이슈 149) */
@@ -107,6 +111,8 @@ export type Live = {
   activities: Activity[];
   note: string;
   plan: string[];
+  /** 시작을 고르면 '확인한 뒤에만' 연결 도구도 열리는지(꼼꼼히, 이슈 452) */
+  tools?: boolean;
   started: number;
 };
 export type Conversation = {
@@ -463,7 +469,7 @@ export const api = {
   switchVersion: (id: string, index: number, k: number) => invoke<void>("switch_version", { id, index, k }),
   search: (query: string) => invoke<Hit[]>("search", { query }),
   /** delete: 계획에 적힌 지울 파일까지 허락하는지(이슈 140) */
-  confirm: (id: string, yes: boolean, del = false, run = false) => invoke<boolean>("confirm", { id, yes, delete: del, run }),
+  confirm: (id: string, yes: boolean, del = false, run = false, tools = false) => invoke<boolean>("confirm", { id, yes, delete: del, run, tools }),
   revertPreview: (id: string) => invoke<Changes>("revert_preview", { id }),
   revert: (id: string, only: string[] | null) => invoke<string>("revert", { id, only }),
   changeDiff: (id: string, path: string) => invoke<FileDiff>("change_diff", { id, path }),

@@ -59,6 +59,10 @@ pub struct View {
     pub runs: Vec<RunCmd>,
     /// 안전을 위해 카드에서 뺀 명령 수(이어 붙인 명령·지우기·설치·서버 띄우기 등)
     pub runs_dropped: usize,
+    /// 변경 계획이 연결한 도구로 하겠다고 한 일(계획 끝 `CALCIFER_TOOLS` 목록, 이슈 452)
+    pub outs: Vec<String>,
+    /// 목록이 길어 카드에 싣지 못해 하지 않는 일 수
+    pub outs_left: usize,
     /// 보안 검토가 꼽은 고칠 것(보고서 끝 `CALCIFER_FIX` 목록, 이슈 149). 화면이 검토 결과 카드로 보인다
     pub fixes: Vec<String>,
     /// 목록이 길어 카드에 못 실은 고칠 것 수(보고서에서 본다)
@@ -86,10 +90,9 @@ pub const CHOICE_MARK: &str = "CALCIFER_CHOICES";
 const MAX_CHOICES: usize = 6;
 const CHOICE_CHARS: usize = 80;
 
-/// 글 끝 표식 줄과 그 뒤 목록 줄을 찾는다(코드 블록 밖의 마지막 표식).
-/// 돌려주는 값: (표식 줄 번호, 목록 마지막 줄 번호, 목록 글). 목록 사이 빈 줄은 넘긴다.
-fn marked_list(lines: &[&str], mark: &str) -> Option<(usize, usize, Vec<String>)> {
-    // 코드 블록 안 줄은 표식으로 보지 않는다(파일·검색 결과를 인용만 해도 표식으로 읽지 않게, memory.rs 와 같은 규칙)
+/// 줄마다 코드 블록 안인지. 코드 블록 안 줄은 표식으로 보지 않는다
+/// (파일·검색 결과를 인용만 해도 표식으로 읽지 않게, memory.rs 와 같은 규칙)
+fn fenced_lines(lines: &[&str]) -> Vec<bool> {
     let mut fenced = vec![false; lines.len()];
     let mut open = false;
     for (i, l) in lines.iter().enumerate() {
@@ -101,6 +104,28 @@ fn marked_list(lines: &[&str], mark: &str) -> Option<(usize, usize, Vec<String>)
             fenced[i] = open;
         }
     }
+    fenced
+}
+
+/// 목록 줄이면 글머리(`- ` `* ` `1. `)를 뗀 글
+fn list_item(l: &str) -> Option<String> {
+    let l = l.trim();
+    let t = l
+        .strip_prefix("- ")
+        .or_else(|| l.strip_prefix("* "))
+        .or_else(|| {
+            let i = l.find(['.', ')'])?;
+            (i > 0 && l[..i].chars().all(|c| c.is_ascii_digit()))
+                .then(|| l[i + 1..].strip_prefix(' '))
+                .flatten()
+        })?;
+    Some(t.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+/// 글 끝 표식 줄과 그 뒤 목록 줄을 찾는다(코드 블록 밖의 마지막 표식).
+/// 돌려주는 값: (표식 줄 번호, 목록 마지막 줄 번호, 목록 글). 목록 사이 빈 줄은 넘긴다.
+fn marked_list(lines: &[&str], mark: &str) -> Option<(usize, usize, Vec<String>)> {
+    let fenced = fenced_lines(lines);
     let old = legacy(mark);
     let is_mark = |l: &str| {
         let t = l
@@ -112,25 +137,14 @@ fn marked_list(lines: &[&str], mark: &str) -> Option<(usize, usize, Vec<String>)
     let at = (0..lines.len())
         .rev()
         .find(|&i| !fenced[i] && is_mark(lines[i]))?;
-    let item = |l: &str| -> Option<String> {
-        let l = l.trim();
-        let t = l
-            .strip_prefix("- ")
-            .or_else(|| l.strip_prefix("* "))
-            .or_else(|| {
-                let i = l.find(['.', ')'])?;
-                (i > 0 && l[..i].chars().all(|c| c.is_ascii_digit()))
-                    .then(|| l[i + 1..].strip_prefix(' '))
-                    .flatten()
-            })?;
-        Some(t.trim().to_string()).filter(|t| !t.is_empty())
-    };
     let mut picked = vec![];
     let mut last = at;
     let mut i = at + 1;
     while i < lines.len() && !fenced[i] {
         if !lines[i].trim().is_empty() {
-            let Some(t) = item(lines[i]) else { break };
+            let Some(t) = list_item(lines[i]) else {
+                break;
+            };
             picked.push(t);
             last = i;
         }
@@ -425,6 +439,89 @@ pub fn take_runs(body: &str) -> (String, Vec<RunCmd>, usize) {
     (rest.join("\n").trim_end().to_string(), runs, dropped)
 }
 
+/// 변경 계획 끝 '연결한 도구로 할 일' 목록의 표식(engine::tools_guide 가 쓰게 한다, 이슈 452)
+pub const TOOLS_MARK: &str = "CALCIFER_TOOLS";
+const MAX_OUTS: usize = 20;
+const OUT_CHARS: usize = 200;
+
+/// 변경 계획에서 연결한 도구로 할 일을 떼어 낸다. 표식이 없으면 그대로.
+/// 돌려주는 값: (남은 본문, 카드에 실을 일, 넘쳐서 하지 않는 일 수).
+/// 지우기·명령과 달리 허락이 단계 전체에 걸려, 못 읽은 줄이 있으면 카드에 없는 일까지 허락하게 된다. 그래서 `marked_list` 보다
+/// 넓게 읽는다: 표식이 여럿이면 모두 모으고, 글머리 없는 줄은 앞 일에 붙이고, 표식만 있고 읽을 것이 없으면 그렇다고 적어 꼭 묻게 한다
+pub fn take_outs(body: &str) -> (String, Vec<String>, usize) {
+    let lines: Vec<&str> = body.lines().collect();
+    let fenced = fenced_lines(&lines);
+    let is_mark = |l: &str| {
+        let t = l
+            .trim_start_matches(['#', '>', ' ', '*', '_', '`'])
+            .strip_prefix(TOOLS_MARK);
+        t.is_some_and(|rest| {
+            let rest = rest.trim_start_matches(['*', '_', '`', ' ']);
+            rest.is_empty() || rest.starts_with([':', '('])
+        })
+    };
+    let mut rest: Vec<&str> = vec![];
+    let mut all: Vec<String> = vec![];
+    let mut found = false;
+    let mut i = 0;
+    while i < lines.len() {
+        if fenced[i] || !is_mark(lines[i]) {
+            rest.push(lines[i]);
+            i += 1;
+            continue;
+        }
+        found = true;
+        i += 1;
+        let mut gap = false;
+        let mut first = true;
+        while i < lines.len() && !fenced[i] && !is_mark(lines[i]) {
+            let l = lines[i].trim();
+            if l.is_empty() {
+                gap = true;
+            } else if l.starts_with("CALCIFER_") {
+                break;
+            } else if let Some(t) = list_item(l).or_else(|| {
+                l.strip_prefix(['•', '+', '–', '·'])
+                    .map(|t| t.trim().to_string())
+            }) {
+                all.push(t);
+                (gap, first) = (false, false);
+            } else if gap {
+                break; // 빈 줄 뒤의 글은 목록이 끝난 뒤의 말이다. 본문에 남아 계획에 보인다
+            } else {
+                match all.last_mut().filter(|_| !first) {
+                    Some(prev) => {
+                        prev.push(' ');
+                        prev.push_str(l);
+                    }
+                    None => all.push(l.to_string()),
+                }
+                first = false;
+            }
+            i += 1;
+        }
+    }
+    if !found {
+        return (body.to_string(), vec![], 0);
+    }
+    if all.is_empty() {
+        all.push(crate::tr!("무엇을 할지 목록을 읽지 못했어요").to_string());
+    }
+    let left = all.len().saturating_sub(MAX_OUTS);
+    let outs = all
+        .iter()
+        .take(MAX_OUTS)
+        .map(|t| {
+            if t.chars().count() > OUT_CHARS {
+                t.chars().take(OUT_CHARS).chain(['…']).collect()
+            } else {
+                t.clone()
+            }
+        })
+        .collect();
+    (rest.join("\n").trim_end().to_string(), outs, left)
+}
+
 /// 보안 검토 보고서 끝 '고칠 것' 목록의 표식(engine Role::Check 가 쓰게 한다, 이슈 149)
 pub const FIX_MARK: &str = "CALCIFER_FIX";
 const MAX_FIXES: usize = 5;
@@ -589,6 +686,8 @@ fn base(kind: &'static str, m: &Message) -> View {
         fixes: vec![],
         fixes_left: 0,
         runs_dropped: 0,
+        outs: vec![],
+        outs_left: 0,
         recalled: vec![],
     }
 }
@@ -625,11 +724,14 @@ pub fn view(m: &Message) -> View {
             let mut v = base("plan", m);
             let (body, deletes) = take_deletes(&m.body);
             let (body, runs, dropped) = take_runs(&body);
+            let (body, outs, left) = take_outs(&body);
             v.html = Some(markdown::render(&body));
             v.body = body;
             v.deletes = deletes;
             v.runs = runs;
             v.runs_dropped = dropped;
+            v.outs = outs;
+            v.outs_left = left;
             v
         }
         run::LOG => {
@@ -755,6 +857,45 @@ mod tests {
                 ("b2".to_string(), "가격표".to_string())
             ]
         );
+    }
+
+    /// 이슈 452: 지울 파일·명령·연결한 도구 목록이 함께 와도 각각 떼어 내고, 넘친 것은 몇 개인지 남긴다
+    #[test]
+    fn plan_lists_what_connected_tools_will_do() {
+        let v = view(&Message::new(
+            run::PLAN,
+            "알릴게요\nCALCIFER_TOOLS\n- 채널에 글 보내기\nCALCIFER_DELETE\n- a.txt\nCALCIFER_RUN\n- `npm test` — 확인",
+        ));
+        assert_eq!(v.outs, ["채널에 글 보내기"]);
+        assert_eq!(
+            (v.deletes.len(), v.runs.len(), v.body.as_str()),
+            (1, 1, "알릴게요")
+        );
+        let many = format!("알릴게요\nCALCIFER_TOOLS\n{}", "- 글 보내기\n".repeat(23));
+        let (_, outs, left) = take_outs(&many);
+        assert_eq!((outs.len(), left), (20, 3));
+        assert_eq!(take_outs("그냥 계획"), ("그냥 계획".into(), vec![], 0));
+    }
+
+    /// 이슈 452 보안 검토: 허락이 단계 전체에 걸리므로, 형식이 조금 달라도 카드에서 빠지는 일이 없어야 한다
+    #[test]
+    fn connected_tool_list_never_hides_an_item() {
+        let outs = |b: &str| take_outs(b).1;
+        assert_eq!(
+            outs("CALCIFER_TOOLS\n- 채널에 글 보내기\n  내용: 새 가격\n- 노션 페이지 지우기"),
+            ["채널에 글 보내기 내용: 새 가격", "노션 페이지 지우기"]
+        );
+        assert_eq!(
+            outs("CALCIFER_TOOLS (Slack)\n- 글 보내기\n\n**CALCIFER_TOOLS**:\n• 페이지 지우기"),
+            ["글 보내기", "페이지 지우기"]
+        );
+        assert_eq!(outs("CALCIFER_TOOLS").len(), 1, "못 읽었으면 묻게 해요");
+        let (rest, picked, _) = take_outs("할게요\nCALCIFER_TOOLS\n- 글 보내기\n\n이대로 할까요?");
+        assert_eq!(picked, ["글 보내기"]);
+        assert!(rest.contains("이대로 할까요?"));
+        assert!(outs("```\nCALCIFER_TOOLS\n- 인용\n```").is_empty());
+        let long = outs(&format!("CALCIFER_TOOLS\n- {}", "가".repeat(300)));
+        assert!(long[0].ends_with('…'));
     }
 
     #[test]

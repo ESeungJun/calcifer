@@ -160,7 +160,7 @@ async fn claude_changes_files_after_confirm_and_reverts() {
         !folder.join("인사.txt").exists(),
         "확인 전에는 파일을 바꾸지 않아요"
     );
-    assert!(calcifer.confirm(&id, true, false, false));
+    assert!(calcifer.confirm(&id, true, false, false, false));
     for _ in 0..1200 {
         if !calcifer.is_running(&id) {
             break;

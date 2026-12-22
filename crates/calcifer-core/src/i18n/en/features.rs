@@ -21,8 +21,8 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("확인해 주세요", "Please review"),
     ("불러오는 중이에요.", "Loading..."),
     (
-        "지울 파일과 명령 실행은 여기서 허용하지 않아요. 필요하면 컴퓨터에서 골라 주세요. 같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요.",
-        "Deleting files and running commands cannot be approved here. If needed, choose on your computer. Anyone on the same Wi-Fi who knows this address can also tap these buttons.",
+        "지울 파일, 명령 실행, 연결한 도구로 할 일은 여기서 허용하지 않아요. 필요하면 컴퓨터에서 골라 주세요. 같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요.",
+        "Deleting files, running commands and using connected tools cannot be approved here. If needed, choose on your computer. Anyone on the same Wi-Fi who knows this address can also tap these buttons.",
     ),
     (
         "시작했어요. 컴퓨터에서 진행을 볼 수 있어요.",
@@ -47,6 +47,15 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     ("지울 파일 ${i.deletes}개", "${i.deletes} file(s) to delete"),
     ("실행할 명령 ${i.runs}개", "${i.runs} command(s) to run"),
+    (
+        "연결한 도구로 할 일 ${i.outs.length}개",
+        "${i.outs.length} thing(s) to do with connected tools",
+    ),
+    (
+        "무엇을 할지 목록을 읽지 못했어요",
+        "Could not read the list of what will be done",
+    ),
+    ("1. 파일만 바꾸고 시작", "1. Change files only"),
     (
         "는 하지 않고 시작해요.",
         " will be skipped. The change starts without them.",

@@ -139,6 +139,11 @@ impl Grants {
                 ServiceId::Gemini => (vec![], vec![]),
             };
             LinkSet {
+                asks: if write && !args.is_empty() {
+                    usable.iter().filter_map(Connection::asks).collect()
+                } else {
+                    vec![]
+                },
                 args,
                 env,
                 paths: if usable.is_empty() {

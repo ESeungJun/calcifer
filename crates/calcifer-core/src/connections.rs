@@ -260,6 +260,9 @@ pub(crate) fn host_of(url: &str) -> String {
     host.to_lowercase()
 }
 
+/// 안내에 이름을 적을 도구 수(연결마다). 도구가 수십 개인 연결이 지시를 길게 만들지 않게(이슈 452)
+const MAX_ASK_NAMES: usize = 40;
+
 impl Connection {
     pub fn kind(&self) -> &'static str {
         if self.url.is_empty() { "stdio" } else { "http" }
@@ -469,6 +472,22 @@ impl Connection {
             .filter(|t| self.mode(t) == "auto" && tool_name_ok(&t.name))
             .map(|t| t.name.clone())
             .collect()
+    }
+
+    /// 확인한 뒤에만 쓰는 도구를 AI 에게 알릴 "연결: 도구, 도구" 줄(이슈 452). 없으면 None.
+    /// 도구 목록을 아직 읽지 않은 연결은 이름만 알린다(그 연결도 확인한 뒤 단계에만 붙는다)
+    pub fn asks(&self) -> Option<String> {
+        if self.tools.is_empty() {
+            return Some(self.name.clone());
+        }
+        let names: Vec<&str> = self
+            .tools
+            .iter()
+            .filter(|t| self.mode(t) == "ask" && tool_name_ok(&t.name))
+            .map(|t| t.name.as_str())
+            .take(MAX_ASK_NAMES)
+            .collect();
+        (!names.is_empty()).then(|| format!("{}: {}", self.name, names.join(", ")))
     }
 
     /// 확인한 뒤 단계에 쓸 도구. 막은 도구가 없으면 None(연결의 모든 도구), 있으면 막지 않은 것만.
@@ -1423,11 +1442,25 @@ pub fn for_claude(links: &[Connection], write: bool) -> (Vec<String>, Vec<(Strin
     let mut servers = Map::new();
     let mut env: Pairs = vec![];
     let mut allowed: Vec<String> = vec![];
+    // 허락하지 않은 도구는 거절 목록으로도 넘긴다(이슈 452). 사용자의 Claude Code 설정에 `mcp__이름__*` 허락이 있으면
+    // 허용 목록에 없어도 실행되고(2.1.355 에서 확인), 거절은 허락보다 먼저다. 거절한 도구는 AI 에게 보이지도 않는다
+    let mut denied: Vec<String> = vec![];
     let mut keys = Keyer {
         env: &mut env,
         count: 0,
     };
     for c in usable(links, write) {
+        denied.extend(
+            c.tools
+                .iter()
+                .filter(|t| tool_name_ok(&t.name))
+                .filter(|t| match c.mode(t) {
+                    "auto" => false,
+                    "ask" => !write,
+                    _ => true,
+                })
+                .map(|t| format!("mcp__{}__{}", c.name, t.name)),
+        );
         // 인자·주소에 든 열쇠도 `${CALCIFER_KEY_n}` 로 바꾼다. Claude Code 가 args·url 안 변수를 펼친다(이슈 424)
         let args: Vec<String> = c
             .args
@@ -1485,6 +1518,10 @@ pub fn for_claude(links: &[Connection], write: bool) -> (Vec<String>, Vec<(Strin
     if !allowed.is_empty() {
         args.push("--allowedTools".into());
         args.push(allowed.join(","));
+    }
+    if !denied.is_empty() {
+        args.push("--disallowedTools".into());
+        args.push(denied.join(","));
     }
     (args, env)
 }
@@ -2242,6 +2279,59 @@ mod tests {
         c.policy.insert("send".into(), "block".into());
         let write = args(&c, true).join(" ");
         assert!(!write.contains("send") && write.contains(r#"enabled_tools=["find"]"#));
+    }
+
+    /// 이슈 452: 사용자의 Claude Code 허락 규칙이 '확인한 뒤에만'·'막기'를 열지 못하게 단계마다 거절 목록을 넘긴다
+    #[test]
+    fn claude_denies_tools_the_stage_may_not_use() {
+        let mut c = Connection {
+            name: "api".into(),
+            url: "https://api.example/mcp".into(),
+            tools: vec![
+                Tool::new("find", "", true),
+                Tool::new("send", "", false),
+                Tool::new("wipe", "", false),
+            ],
+            ..Connection::default()
+        };
+        c.policy.insert("wipe".into(), "block".into());
+        let denied = |c: &Connection, write| {
+            let args = for_claude(std::slice::from_ref(c), write).0;
+            args.iter()
+                .position(|a| a == "--disallowedTools")
+                .map(|i| args[i + 1].clone())
+        };
+        assert_eq!(
+            denied(&c, false).as_deref(),
+            Some("mcp__api__send,mcp__api__wipe")
+        );
+        assert_eq!(denied(&c, true).as_deref(), Some("mcp__api__wipe"));
+        c.policy.insert("send".into(), "auto".into());
+        c.policy.insert("wipe".into(), "auto".into());
+        assert_eq!(denied(&c, false), None);
+    }
+
+    /// 이슈 452: AI 에게 알릴 이름은 '확인한 뒤에만' 도구뿐이다. 그냥 쓰거나 막은 도구는 빠진다
+    #[test]
+    fn asks_names_only_tools_that_need_the_user() {
+        let mut c = Connection {
+            name: "메신저".into(),
+            tools: vec![
+                Tool::new("find", "", true),
+                Tool::new("send", "", false),
+                Tool::new("remove", "", false),
+            ],
+            ..Connection::default()
+        };
+        c.policy.insert("remove".into(), "block".into());
+        assert_eq!(c.asks().as_deref(), Some("메신저: send"));
+        c.policy.insert("find".into(), "ask".into());
+        assert_eq!(c.asks().as_deref(), Some("메신저: find, send"));
+        c.policy.insert("find".into(), "auto".into());
+        c.policy.insert("send".into(), "auto".into());
+        assert_eq!(c.asks(), None);
+        c.tools.clear();
+        assert_eq!(c.asks().as_deref(), Some("메신저"));
     }
 
     #[test]

@@ -168,10 +168,12 @@ mod tests {
             1
         );
         let (args, _) = connections::for_claude(&[c], false);
-        let allowed = args.join(" ");
+        let after = |name: &str| args[args.iter().position(|a| a == name).unwrap() + 1].clone();
+        let allowed = after("--allowedTools");
         assert!(
             allowed.contains("mcp__browser__browser_snapshot")
                 && !allowed.contains("mcp__browser__browser_click")
         );
+        assert!(after("--disallowedTools").contains("mcp__browser__browser_click"));
     }
 }

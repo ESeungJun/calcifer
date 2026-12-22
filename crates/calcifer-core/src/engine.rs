@@ -1484,6 +1484,13 @@ pub fn image_guide(service: ServiceId, plan: bool) -> &'static str {
 
 /// 변경 계획에 돌릴 명령을 따로 적게 하는 안내(이슈 150). 화면이 쉬운 설명과 함께 따로 확인받고, 허락한 명령만 만들기 단계에서 열린다
 pub const RUN_GUIDE: &str = "만든 것이 잘 되는지 확인할 명령(시험·형식 확인 등)이 있으면, CALCIFER_EDIT 계획 맨 끝에 CALCIFER_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 받는 명령은 확인용 꼴뿐이에요: npm·pnpm·yarn·bun 의 test 와 run 스크립트, node --test 나 node 파일, python3 파일이나 python3 -m pytest·unittest·json.tool, pytest·mypy·flake8·tsc·ruff check, cargo test·check·build·clippy, go test·vet·build, git status·diff·log·show, ./스크립트, ls·cat·head·tail·wc·diff. 명령은 꼭 백틱으로 감싸고, 하나씩 따로 쓰고 &&·;·|·>·*·따옴표로 잇지 말고, 이 폴더 밖 경로(~ · / · ..)를 쓰지 마세요. 파일 지우기·옮기기는 명령 대신 CALCIFER_DELETE 목록에 적으세요. 의존성 설치는 npm·pnpm·yarn·bun 의 install·ci·add 로 받아요(전역 설치 -g 는 빼고, 인터넷이 열린 Claude Code 에서만 돼요). 서버 띄우기·코드를 바로 실행하는 옵션(-c·-e)은 받지 않아요. 웹앱(package.json 이 있는 폴더)을 만들거나 고쳤으면 의존성 설치와 빌드 명령(`npm install`·`npm run build` 등)도 적어 주세요. 사용자는 빌드한 화면(dist·build·out)을 미리보기로 봐요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있어요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
+/// 확인받은 뒤에만 쓸 수 있는 연결 도구를 계획에 적게 하는 안내(이슈 452). `asks` 는 "연결: 도구, 도구" 줄
+pub fn tools_guide(asks: &[String]) -> String {
+    format!(
+        "사용자가 확인해 준 뒤에만 쓸 수 있는 연결 도구가 있어요(지금 답하는 단계에서는 부를 수 없어요): {}. 요청을 하려면 이 도구가 필요할 때는, 파일을 바꾸지 않더라도 CALCIFER_EDIT 계획으로 답하고 계획 맨 끝에 CALCIFER_TOOLS 한 줄과 그 아래 '- 어디에 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 적지 않으면 그 도구를 쓰지 못할 수 있어요. 이 목록을 적을 때는 CALCIFER_RUN 을 적지 마세요(연결 도구와 명령은 한 번에 쓸 수 없어요). 필요 없으면 이 표식을 쓰지 마세요.",
+        asks.join(" / ")
+    )
+}
 /// 질문 단계에서 사용자가 고를 것을 물을 때 쓰는 보기 목록 안내(#120 P1-3). 화면이 단추로 보인다
 pub const CHOICE_GUIDE: &str = "사용자에게 둘 이상 중 하나를 고르게 물을 때만, 답 맨 끝에 CALCIFER_CHOICES 한 줄과 그 아래 '- 보기' 줄을 2~6개 적으세요. 보기는 사용자가 그대로 보낼 짧은 말(40자 안쪽)로 쓰고, 그 밖에는 이 표식을 쓰지 마세요.";
 

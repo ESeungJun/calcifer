@@ -41,6 +41,8 @@ struct AppInfo {
     /// 문제 알리기 글에 붙인다(이슈 160)
     os: &'static str,
     arch: &'static str,
+    /// 예기치 않게 꺼진 최근 기록(이슈 459)
+    crashes: Vec<calcifer_core::crash::Crash>,
 }
 
 /// 기록 잠금. 앱이 끝날 때(RunEvent::Exit) 일을 멈춘 뒤 놓는다. 앱은 끝날 때 관리 상태를
@@ -63,10 +65,15 @@ pub(crate) fn shutdown(app: &tauri::AppHandle) {
 /// 버전은 앱 묶음과 같은 값(tauri.conf.json → package.json 한 곳)을 쓴다.
 #[tauri::command]
 fn app_info(app: tauri::AppHandle) -> AppInfo {
+    let data =
+        calcifer_core::paths::default_base().map(|base| calcifer_core::paths::current(&base));
     AppInfo {
         version: app.package_info().version.to_string(),
-        data_dir: calcifer_core::paths::default_base()
-            .map(|base| calcifer_core::paths::current(&base).display().to_string()),
+        crashes: data
+            .as_deref()
+            .map(|d| calcifer_core::crash::recent(d, 5))
+            .unwrap_or_default(),
+        data_dir: data.map(|d| d.display().to_string()),
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
     }
@@ -168,6 +175,7 @@ pub fn run() {
             calcifer_core::paths::migrate(&base);
             let data = calcifer_core::paths::current(&base);
             std::fs::create_dir_all(&data)?;
+            calcifer_core::crash::install(data.clone(), app.package_info().version.to_string());
             // 엔진 글 언어도 화면 설정을 따른다(이슈 246). 잠금 안내·기억 열기 안내보다 먼저 정한다.
             // Prefs::open 안이 아니라 여기서 정해 시험끼리 전역 값을 다투지 않게
             let lang = calcifer_core::store::Prefs::open(data.join("ui.json")).data.get("lang").and_then(|v| v.as_str()).unwrap_or("ko").to_string();

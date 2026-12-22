@@ -14,3 +14,12 @@ it("알림 글에 버전·운영체제·최근 오류를 붙이고 경로의 사
   expect(text).not.toContain("/Users/me");
   expect(bugReport({ what: "", version: "1", os: "windows", arch: "x86_64", errors: [] })).toContain("## 최근 오류 알림\n- 없음");
 });
+
+it("예기치 않게 꺼진 기록이 있으면 글 끝에 붙인다(이슈 459)", () => {
+  const r = { what: "꺼졌어요", version: "2.1.0", os: "macos", arch: "aarch64", errors: [] };
+  const at = new Date(2026, 11, 22, 9, 5).getTime();
+  const text = bugReport({ ...r, crashes: [{ at, version: "2.0.0", place: "src/run.rs:120", what: "" }] });
+  expect(text).toContain("## 예기치 않게 꺼진 기록\n- 12/22 09:05 Calcifer 2.0.0 src/run.rs:120\n");
+  expect(bugReport({ ...r, crashes: [] })).toBe(bugReport(r));
+  expect(bugReport(r)).not.toContain("꺼진 기록");
+});

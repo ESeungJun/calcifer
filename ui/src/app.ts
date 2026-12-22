@@ -2,7 +2,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "./i18n/index.svelte";
 
-export type AppInfo = { version: string; data_dir: string | null; os: string; arch: string };
+export type Crash = { at: number; version: string; place: string; what: string };
+export type AppInfo = { version: string; data_dir: string | null; os: string; arch: string; crashes?: Crash[] };
 export type Status = "idle" | "running" | "waiting" | "queued" | "unread" | "failed";
 export type ServiceId = "Claude Code" | "Codex" | "Gemini CLI";
 /** 서비스 종류(아이콘·사용량 칸 키). 기록의 서비스 이름에서도 고른다 */

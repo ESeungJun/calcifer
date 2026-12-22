@@ -195,7 +195,7 @@
   let info = $state<AppInfo | null>(null);
   /** 문제 알리기(이슈 160) */
   let what = $state("");
-  const report = $derived(bugReport({ what, version: ui.version, os: info?.os ?? "", arch: info?.arch ?? "", errors: ui.errors }));
+  const report = $derived(bugReport({ what, version: ui.version, os: info?.os ?? "", arch: info?.arch ?? "", errors: ui.errors, crashes: info?.crashes }));
   async function sendReport() {
     if (await copyText(report, t("알림 글을 복사했어요. GitHub 페이지에 붙여 넣어 주세요."))) api.openUrl(ISSUE_PAGE).catch((e) => ui.say(errText(e), true));
   }
@@ -1317,7 +1317,7 @@
           <div class="txt"><div class="name">{t("기록 폴더")}</div><div class="sub">{t("대화 기록·기억·연결 설정은 이 컴퓨터의 이 폴더에만 저장돼요.")}</div><code class="mono">{dataDir ?? ""}</code></div>
         </div>
       </div>
-      <div class="sec"><div class="st"><h3>{t("문제 알리기")}</h3><p><More text={t("무슨 일이 있었는지 적으면 앱 버전·운영체제·최근 오류 알림을 붙인 글을 만들어요. 보내기 전에 글을 다 볼 수 있고, 경로의 사용자 이름은 가려요.")} /></p></div></div>
+      <div class="sec"><div class="st"><h3>{t("문제 알리기")}</h3><p><More text={t("무슨 일이 있었는지 적으면 앱 버전·운영체제·최근 오류 알림·꺼진 기록을 붙인 글을 만들어요. 보내기 전에 글을 다 볼 수 있고, 경로의 사용자 이름은 가려요.")} /></p></div></div>
       <div class="card report">
         <textarea bind:value={what} rows="3" placeholder={t("예: 보내기를 눌렀는데 답이 오지 않아요")} aria-label={t("무슨 일이 있었나요")}></textarea>
         <details class="peek"><summary>{t("보낼 글 보기")}</summary><pre>{report}</pre></details>

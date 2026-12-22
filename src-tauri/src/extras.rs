@@ -107,6 +107,10 @@ pub fn prepare(
     let m = Arc::clone(memory);
     let remember: Remember = Arc::new(move |notes: &[String]| {
         let mut b = m.lock().unwrap();
+        // 일하는 사이 기억을 껐으면 저장하지 않는다(이슈 449)
+        if !b.on {
+            return vec![];
+        }
         notes
             .iter()
             .filter_map(|n| b.add_in(n, By::Ai, None, scope.as_deref()))

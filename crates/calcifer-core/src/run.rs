@@ -182,6 +182,8 @@ pub struct Ask {
     pub readonly: bool,
     /// 기억한 취향(답변 단계에만 붙는다)
     pub taste: String,
+    /// 답 말투(이슈 133)와 조사 안내(이슈 128). 기억과 따로 두어 기억을 꺼도 남는다(이슈 449)
+    pub tone: String,
     /// 이 폴더 지침(folders::prompt, 이슈 137). 모든 단계 요청 맨 앞에 붙는다
     pub folder_note: String,
     /// 폴더 설정에서 '읽기만'으로 둔 폴더(이슈 140). readonly 와 함께 켜지고, 바꾸자는 답에 까닭을 알린다
@@ -290,6 +292,8 @@ pub struct Calcifer {
     watching: std::sync::atomic::AtomicBool,
     sink: Box<dyn Sink>,
     pub take_notes: TakeNotes,
+    /// 기억(memory.json). 맡겨 둔 요청을 꺼낼 때 다시 본다(이슈 449). 앱이 켤 때 넣는다
+    pub memory: Option<Arc<Mutex<crate::memory::Book>>>,
     /// 실행을 띄울 런타임. 부르는 쪽 스레드의 맥락에 기대지 않게 들고 있다(Tauri 의 동기 명령은 런타임 밖에서 돈다, 코드 리뷰)
     rt: tokio::runtime::Handle,
     /// 폴더를 바꾼 기록(번호, 폴더). 확인 전에 뜬 사본이 그사이 다른 대화의 변경으로 낡았는지 본다(코드 리뷰)
@@ -574,6 +578,7 @@ impl Calcifer {
             watching: std::sync::atomic::AtomicBool::new(true),
             sink,
             take_notes: |a| (a.to_string(), vec![]),
+            memory: None,
             rt,
             writes: Mutex::new((0, vec![])),
         }
@@ -1307,10 +1312,11 @@ impl Calcifer {
             )
         };
         let prompt = format!(
-            "{}\n{}{delete_guide}{memory}\n{}{ctx}{guide}",
+            "{}\n{}{delete_guide}{memory}\n{}{}{ctx}{guide}",
             Role::Chat.prompt(),
             engine::CHOICE_GUIDE,
-            ask.taste
+            ask.taste,
+            ask.tone
         );
         let answer = match self
             .stage(ask, Role::Chat, folder, prompt, "요청 확인") // i18n-ok: 단계 이름(화면이 비교)
@@ -2856,6 +2862,7 @@ mod tests {
             guide: String::new(),
             readonly: true,
             taste: String::new(),
+            tone: String::new(),
             folder_note: String::new(),
             locked: false,
             trust: false,
@@ -3035,6 +3042,52 @@ mod tests {
         queued.grants = Default::default();
         let none = calcifer.narrow_queued(queued);
         assert!(none.read_links.args.is_empty() && none.write_links.args.is_empty());
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 맡긴 뒤 기억을 끄거나 지우면 그 요청에도 붙지 않는다. 말투·조사 안내는 남는다(이슈 449)
+    #[test]
+    fn queued_ask_follows_memory_changed_after_queueing() {
+        use crate::memory::{Book, By};
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let mut book = Book::open(base.join(crate::memory::FILE));
+        for text in ["제목은 짧게 써요", "가격은 원 단위로 적어요"] {
+            assert!(book.add(text, By::Me, None).is_some());
+        }
+        let book = Arc::new(Mutex::new(book));
+        calcifer.memory = Some(Arc::clone(&book));
+        let id = calcifer.create(&folder).unwrap();
+        let mut queued = ask(&id);
+        (queued.remember, queued.recall) = (true, true);
+        queued.taste = book.lock().unwrap().prompt_for(None, false);
+        queued.tone = "쉬운 말로".into();
+        let same = calcifer.narrow_queued(queued.clone());
+        assert!(same.remember && same.recall && same.taste == queued.taste);
+
+        let at = book.lock().unwrap().find("제목은 짧게 써요").unwrap();
+        book.lock().unwrap().remove(at);
+        let less = calcifer.narrow_queued(queued.clone());
+        assert!(!less.taste.contains("짧게") && less.taste.contains("원 단위"));
+
+        // 밖에서 온 요청처럼 기억 없이 맡긴 것에는 나중에도 붙지 않는다
+        let mut outside = queued.clone();
+        (outside.remember, outside.recall) = (false, false);
+        outside.taste = String::new();
+        let outside = calcifer.narrow_queued(outside);
+        assert!(!outside.remember && !outside.recall && outside.taste.is_empty());
+
+        book.lock().unwrap().turn(false);
+        let off = calcifer.narrow_queued(queued);
+        assert!(!off.remember && !off.recall && off.taste.is_empty());
+        assert_eq!(off.tone, "쉬운 말로");
         std::fs::remove_dir_all(&base).ok();
     }
 

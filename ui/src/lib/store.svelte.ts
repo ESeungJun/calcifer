@@ -3,7 +3,7 @@ import { SvelteSet } from "svelte/reactivity";
 import { listen } from "@tauri-apps/api/event";
 import { isLang, setLang, systemLang, t, tk } from "../i18n/index.svelte";
 import { REPO_PAGE } from "./report";
-import { api, errText, hasLimits, limitKey, multiAccount, setupKey, type Account, type Limits, type Policy, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
+import { api, errText, hasLimits, limitKey, multiAccount, setupKey, type Account, type Limits, type Live, type Policy, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
 
 export const SETTINGS = "settings";
 export const START = "start";
@@ -53,7 +53,17 @@ class Ui {
   // i18n-ok: 엔진에 그대로 넘기는 값(화면에 보일 때 t 로 감쌈)
   efforts = $state<string[]>(["자동", "빠르게", "균형", "깊게"]);
   toast = $state<{ text: string; error: boolean } | null>(null);
-  /** 대화마다 바뀐 횟수. Chat 이 보고 다시 읽는다 */
+  /** 읽기를 시작한 차례. 늦게 온 응답이 나중에 시작한 읽기의 값을 덮지 않게 견준다(이슈 421) */
+  private seq = 0;
+  private listAt = 0;
+  private rowAt = new Map<string, number>();
+  /** 지우는 중인 대화 */
+  private removing = new Set<string>();
+  /** 진행 상태를 읽는 중인 대화. 값이 참이면 그사이 알림이 또 와서 끝난 뒤 한 번 더 읽는다 */
+  private reading = new Map<string, boolean>();
+  /** 대화마다 마지막으로 읽은 진행 상태와 그 차례 */
+  lives = $state<Record<string, { at: number; live: Live | null }>>({});
+  /** 대화마다 온 알림 수(진행 중 활동 포함). 가벼운 읽기(파일 칸)에 쓴다 */
   ticks = $state<Record<string, number>>({});
   /** 검색에서 눌러 연 대화의 그 자리(대화 화면이 그 요청으로 스크롤하고 지운다, #120 P1-7) */
   focus = $state<{ id: string; index: number } | null>(null);
@@ -271,7 +281,8 @@ class Ui {
 
   onEvent(e: RunEvent) {
     if (e.kind === "usage") return void this.loadLimits();
-    if (e.kind === "list" || e.kind === "live") this.refresh();
+    if (e.kind === "list") this.refresh();
+    if (e.kind === "live") this.readLive(e.id);
     if (e.kind !== "list") this.ticks[e.id] = (this.ticks[e.id] ?? 0) + 1;
     if (e.kind === "messages") this.msgTicks[e.id] = (this.msgTicks[e.id] ?? 0) + 1;
   }
@@ -358,11 +369,55 @@ class Ui {
     }
   }
 
+  /** 읽기를 시작할 때 받는 차례 번호 */
+  stamp() {
+    return ++this.seq;
+  }
+
+  /** 진행 알림: 그 대화의 진행 상태와 목록 줄만 읽는다. 몰려오면 도는 것 하나와 마지막 하나로 묶는다(이슈 421) */
+  private async readLive(id: string) {
+    if (this.reading.has(id)) return void this.reading.set(id, true);
+    this.reading.set(id, false);
+    const at = this.stamp();
+    try {
+      const now = await api.liveNow(id);
+      if (now) {
+        this.lives[id] = { at, live: now.live };
+        if (now.row && at > this.listAt) this.putRow(now.row, at);
+      }
+    } catch {
+      // 못 읽으면 다음 알림에서 다시 읽는다
+    } finally {
+      const again = this.reading.get(id);
+      this.reading.delete(id);
+      if (again) void this.readLive(id);
+    }
+  }
+
+  private putRow(row: Row, at: number) {
+    const i = this.rows.findIndex((r) => r.id === row.id);
+    if (i < 0) return void this.refresh();
+    this.rows[i] = row;
+    this.rowAt.set(row.id, at);
+    this.markRan(row);
+  }
+
+  private markRan(r: Row) {
+    if (r.live && this.started[r.id] && !this.started[r.id].ran) this.started[r.id].ran = true;
+  }
+
   /** 목록을 다시 받는다. 받았으면 true */
   async refresh(): Promise<boolean> {
+    const at = this.stamp();
     try {
-      this.rows = (await api.list()) ?? [];
-      for (const r of this.rows) if (r.live && this.started[r.id] && !this.started[r.id].ran) this.started[r.id].ran = true;
+      const rows = (await api.list()) ?? [];
+      if (at < this.listAt) return true; // 나중에 시작한 읽기가 이미 들어왔다
+      this.listAt = at;
+      // 이 읽기를 시작한 뒤에 따로 읽은 줄은 그대로 둔다
+      this.rows = rows.map((r) => ((this.rowAt.get(r.id) ?? 0) > at ? (this.row(r.id) ?? r) : r));
+      this.rows.forEach((r) => this.markRan(r));
+      // 작업 공간 사본을 지우느라 오래 걸려도, 기록에서 빠진 대화는 바로 닫는다
+      for (const id of this.removing) if (!this.row(id)) this.dropTab(id);
       // 막 만든 대화는 목록에 늦게 들어온다. 들어오면 탭 줄의 폴더를 그 대화의 폴더로 맞춘다(이슈 322)
       const now = this.active ? this.row(this.active) : undefined;
       if (now) this.tabFolder = homeOf(now) ?? null;
@@ -534,12 +589,15 @@ class Ui {
 
   async remove(id: string) {
     this.cancelResume(id);
+    this.removing.add(id);
     try {
       await api.remove(id);
       this.dropTab(id);
       await this.refresh();
     } catch (e) {
       this.say(errText(e), true);
+    } finally {
+      this.removing.delete(id);
     }
   }
 

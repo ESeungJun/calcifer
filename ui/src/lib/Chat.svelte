@@ -152,27 +152,53 @@
     });
   });
 
+  /** 보이는 대화를 읽기 시작한 차례(ui.stamp) */
+  let shownAt = 0;
   async function load() {
+    const want = id;
+    const at = ui.stamp();
     try {
-      const c = await api.conversation(id);
-      stick = !thread || chasing || gap() < 80;
-      const before = thread?.scrollHeight ?? 0;
+      const c = await api.conversation(want);
+      if (want !== id || at < shownAt) return; // 나중에 시작한 읽기가 이미 들어왔다
+      shownAt = at;
+      const l = ui.lives[want];
+      // 끝났다는 값은 덧씌우지 않는다: 이 읽기에는 마지막 변경 요약이 없을 수 있다. 아래 effect 가 다시 읽는다
+      if (l?.live && l.at > at) c.live = l.live;
       // 새 답: 글이 늘었거나 답이 나오는 중(판 바꾸기·되돌리기로 높이만 달라진 것은 세지 않는다)
-      const more = c.messages.length > (conv?.messages.length ?? 0) || !!c.live;
-      conv = c;
-      missing = false;
-      if (stick && ui.focus?.id !== id) queueMicrotask(() => { if (thread) thread.scrollTop = thread.scrollHeight; away = false; fresh = false; });
-      // 올려 보는 중에 아래가 길어졌으면 새 답이 온 것
-      else if (!stick) queueMicrotask(() => { if (more && thread && thread.scrollHeight > before + 8) fresh = true; mark(); });
+      show(c.messages.length > (conv?.messages.length ?? 0) || !!c.live, () => {
+        conv = c;
+        missing = false;
+      });
     } catch {
-      missing = true;
+      if (want === id && at >= shownAt) missing = true;
     }
   }
 
+  /** 화면을 바꾸면서 맨 아래에 있었으면 계속 붙인다. more: 새 답이 온 것인지 */
+  function show(more: boolean, change: () => void) {
+    stick = !thread || chasing || gap() < 80;
+    const before = thread?.scrollHeight ?? 0;
+    change();
+    if (stick && ui.focus?.id !== id) queueMicrotask(() => { if (thread) thread.scrollTop = thread.scrollHeight; away = false; fresh = false; });
+    // 올려 보는 중에 아래가 길어졌으면 새 답이 온 것
+    else if (!stick) queueMicrotask(() => { if (more && thread && thread.scrollHeight > before + 8) fresh = true; mark(); });
+  }
+
+  // 대화 전체는 내용이 바뀐 때만 읽는다(이슈 421)
   $effect(() => {
-    void tick;
+    void ui.msgTicks[id];
     void id;
-    load();
+    untrack(load);
+  });
+  // 진행 알림은 진행 상태만 바꾼다. 일이 끝났으면 마지막 답과 함께 바뀌게 대화를 읽는다
+  $effect(() => {
+    const l = ui.lives[id];
+    if (!l) return;
+    untrack(() => {
+      if (!conv || conv.id !== id || l.at < shownAt) return;
+      if (l.live) show(true, () => (conv!.live = l.live));
+      else if (conv.live) load();
+    });
   });
 
   // 끌어다 놓은 파일은 지금 보는 대화의 첨부로(F16)

@@ -129,7 +129,7 @@ impl Run {
     }
 }
 
-/// 화면으로 보내는 알림. kind: "live"(진행 상태), "messages"(대화 내용), "list"(목록), "usage"(요금제 한도 새 값),
+/// 화면으로 보내는 알림. kind: "live"(진행 상태만. 화면은 대화 전체를 다시 읽지 않는다, 이슈 421), "messages"(대화 내용·단추), "list"(목록), "usage"(요금제 한도 새 값),
 /// "changed"(이번 요청이 폴더 파일을 바꿈. 앱이 그 대화의 미리보기 창을 새로 고친다, 이슈 141).
 #[derive(Clone, Debug, Serialize)]
 pub struct Event {
@@ -1575,7 +1575,7 @@ impl Calcifer {
         let _ = tokio::task::spawn_blocking(move || discard_all(gone)).await;
         // 사본을 잃은 다른 대화 화면이 단추를 내리게 알린다(#211 리뷰)
         for other in told {
-            self.emit(&other, "live");
+            self.emit(&other, "messages");
         }
         // 지워도 되는 파일: 계획 끝 목록 중 사용자가 따로 허락한 것만(이슈 140, 목록은 위에서 뗌)
         // 고른 결과를 기록에 남긴다(나중에 대화를 다시 봐도 지웠는지 남겼는지 알게)
@@ -2039,7 +2039,7 @@ impl Calcifer {
                 if let Some(Some(gone)) = stale {
                     let _ = tokio::task::spawn_blocking(move || discard_all(gone)).await;
                     // 대화 화면이 다시 읽어 '되돌리기' 단추를 내린다
-                    self.emit(&id, "live");
+                    self.emit(&id, "messages");
                 }
             }
         }
@@ -2288,7 +2288,7 @@ impl Calcifer {
     ) -> bool {
         let done = self.with_session(id, |s| f(&mut s.extra)).is_some();
         if done {
-            self.emit(id, "live");
+            self.emit(id, "messages");
         }
         done
     }
@@ -3236,6 +3236,38 @@ mod tests {
                 .is_ok(),
             "잠금이 풀려 있다"
         );
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 대화 화면의 단추·표시를 바꾸는 일은 "live" 가 아니라 "messages" 로 알린다. 화면은 "live" 에서 대화를 다시 읽지 않는다(이슈 421)
+    #[test]
+    fn changes_to_the_chat_are_told_as_messages() {
+        struct Kinds(Arc<Mutex<Vec<(String, &'static str)>>>);
+        impl Sink for Kinds {
+            fn send(&self, e: Event) {
+                self.0.lock().unwrap().push((e.id, e.kind));
+            }
+        }
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let seen = Arc::new(Mutex::new(vec![]));
+        let sink = Box::new(Kinds(Arc::clone(&seen)));
+        let calcifer = Calcifer::new(base.clone(), sink, rt.handle().clone());
+        let id = calcifer.create(&folder).unwrap();
+        calcifer.with_session(&id, |s| s.set_snapshot(Some(("사본".into(), false))));
+        seen.lock().unwrap().clear();
+        rt.block_on(calcifer.folder_job(&folder, true, || Ok(())))
+            .unwrap();
+        assert!(seen.lock().unwrap().contains(&(id.clone(), "messages")));
+        seen.lock().unwrap().clear();
+        assert!(calcifer.edit_extra(&id, |_| ()));
+        assert!(seen.lock().unwrap().contains(&(id.clone(), "messages")));
         std::fs::remove_dir_all(&base).ok();
     }
 

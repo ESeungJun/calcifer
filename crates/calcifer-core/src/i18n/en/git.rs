@@ -346,6 +346,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "폴더 밖 경로라 건너뛰어요: {rel}",
         "Skipped because the path is outside the folder: {rel}",
     ),
+    (
+        "{e}. 일부 파일은 제자리에 돌려놓지 못해 여기에 남겨 뒀어요: {place}",
+        "{e}. Some files could not be put back and were left here: {place}",
+    ),
     ("파일이 {n}개예요", "{n} file\u{1f}{n} files"),
     ("폴더가 {n}MB예요", "The folder is {n} MB"),
     ("폴더 밖 경로예요.", "The path is outside the folder."),

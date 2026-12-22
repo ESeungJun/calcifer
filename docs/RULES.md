@@ -17,6 +17,8 @@
 
 | 번호 | 규칙 | 출처 | 장치 | 시험 | 메모 |
 |---|---|---|---|---|---|
+| 20 | 강조색(`--accent`·`--accent-soft`)은 상태·뜻이 있는 작은 표시(꼬리표·점·스위치·진행 막대·고른 칸)에만 바탕으로 쓰고, 제목 띠·카드 바탕을 꾸미는 데 깔지 않는다 | 이슈 431(사용자 2026-12-21 "억지로 색상 쓰지마") | `ui/src/colors.test.ts` | `ui/src/colors.test.ts` | 시험을 넣을 때 있던 자리는 BASELINE(전체 점검 때 줄일 대상). 새 자리는 무채색으로 되는지 먼저 본다 |
+| 19 | 단추 모양(색·테두리·그림자·굵기·투명도)은 `ui/src/base.css` 의 공용 `.btn`·`.btn.primary`·`.btn.ghost`·`.btn.primary.danger` 에서만 정하고, 화면 코드는 자리 값(padding·크기 등)만 덮어쓴다. 불꽃색(`--action`) 단추도 공용 `.btn.primary` 로만 만든다 | 이슈 431(같은 규칙이 32곳에 복사돼 모양이 갈라짐) | `ui/src/buttons.test.ts` | `ui/src/buttons.test.ts` | 위험 단추의 빨간 글자(`.btn.danger` color)만 예외. 주 행동 색은 `--action` |
 | 6 | 기록 파일(대화·화면 설정) 읽기·쓰기는 `store.rs` 한 곳에서만 | 설계서 S5 | 글 | | 1.x 의 `store.py` 규칙을 이었어요. 1.x 기록 호환은 `crates/calcifer-core/tests/legacy_records.rs` 가 지켜요 |
 | 5 | 파일을 쓰는 단계는 승인 뒤에만 돈다 | 설계서 S3 | `crates/calcifer-core/tests/fake_cli.rs` | `crates/calcifer-core/tests/fake_cli.rs` | approval_declined_keeps_files(가짜 CLI 로 거절하면 폴더가 그대로인지) |
 | 2 | 색은 디자인 토큰으로만 쓴다(하드코딩 금지) | 설계서 S4 | `scripts/harness/check-tokens.sh` | `scripts/harness/tests/check-tokens.test.sh` | 2.0 토큰 원본은 `ui/src/tokens.css`(svelte·css 도 검사). 토큰 원본·기준선은 `scripts/harness/tokens.allow`(기존 위반은 `check-tokens.sh --baseline` 으로 옮김). 화면이 없는 저장소는 이 줄, CI 단계, `check-tokens.sh`·`tokens.allow`·`tests/check-tokens.test.sh` 를 지운다 |
@@ -38,6 +40,8 @@
 
 | 날짜 | 실수 | 어디서 발견 | 횟수 | 표 번호 |
 |---|---|---|---|---|
+| 2026-12-21 | 주황 외곽선을 빼 달라는 요청에 외곽선만 지우고 같은 주황을 제목 띠·카드 바탕·선택지 글자로 다시 깔았음(뜻 없는 장식 색) | 사용자(PR #437 검토, 스크린샷) | 2 | 20 |
+| 2026-12-21 | 화면 UX/UI 전반 개편 요청을 겉모양 손질로 좁게 읽고, 디자인 절차(design-system)·디자인 점검 스킬 없이 토큰·CSS 부터 고침. 구성 진단·시안 확인 단계가 빠짐 | 사용자("디자인 체크용 스킬은 왜 안 썼어") | 1 | |
 | 2026-12-15 | 화면 시험 이름·설명에 `#211`·`#214` 처럼 이슈 번호를 써서 check-tokens 가 3자리 hex 색으로 잡음 | check-tokens(PR #211, #214 작업 중) | 2 | 보류: check-tokens 가 이미 커밋 전에 막고, `#214` 는 진짜 색과 구별할 수 없음. 시험 글에는 `이슈 214` 로 쓴다 |
 | 2026-12-13 | 화면 시험이 보낸 요청의 작업 스레드가 끝나기 전에 창을 닫아 '작업 중' 확인 창이 떠 CI 단위 시험이 10분 넘게 멈춤(빠른 맥에서는 통과). 로그인 확인 결과에도 기대고 있었음 | PR #54 CI(mac), PR #66 CI(mac, #67 되돌리기 시험) | 2 | 보류: 1.x 화면 시험과 함께 지움(8번, #108). 2.0 화면 시험은 vitest 라 창을 띄우지 않음 |
 | 2026-12-14 | 2.0 시험 앱 창을 창 주인 이름(Moru)으로 찾다가 사용자가 켜 둔 1.x Moru 창(대화 내용 포함)을 캡처함. 바로 지움 | 캡처 확인(#102) | 1 | |

@@ -3,7 +3,7 @@
 //! - 기본 계정은 지금처럼 환경 변수 없이 띄운다. 더한 계정만 앱 데이터 `accounts/<id>/` 를 설정 폴더로 쓴다
 //!   (Claude Code `CLAUDE_CONFIG_DIR`, Codex `CODEX_HOME`). 두 도구 모두 로그인 정보를 설정 폴더별로 나눠 둔다.
 //! - 앱 데이터 폴더는 Claude Code 명령 단계가 읽지 못하는 곳이라 계정 폴더의 로그인 파일도 못 읽는다(`engine::secret_dirs`).
-//!   Codex 는 폴더 밖 읽기를 막지 못해 기본 `~/.codex` 와 같은 수준이다(명령 단계 인터넷은 닫혀 있다).
+//!   Codex 는 맥에서 권한 프로필로 비밀 폴더·앱 데이터 읽기를 막는다(#433). 다른 OS 는 기본 `~/.codex` 와 같은 수준이다(명령 단계 인터넷은 닫혀 있다).
 //! - 목록은 `accounts.json` 한 곳에서만 읽고 쓴다. 읽고-고치고-쓰는 동안은 `lock()` 을 쥔다.
 
 use crate::engine::ServiceId;

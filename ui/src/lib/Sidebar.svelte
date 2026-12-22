@@ -312,7 +312,7 @@
                     <button type="button" role="menuitem" onclick={() => { menu = null; ui.guiding = r.id; }}>{t("폴더 지침")}</button>
                     <button type="button" role="menuitem" onclick={() => reveal(r.id)}>{t("폴더 열기")}</button>
                     <hr />
-                    <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(t("'{name}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.", { name: r.title }), t("지우기"), t("취소"))) ui.remove(r.id); }}>{t("대화 지우기")}</button>
+                    <button type="button" role="menuitem" class="danger" onclick={async () => { menu = null; if (await ui.ask(t("'{name}' 대화를 지울까요? 이 대화의 기록과 변경 되돌리기 사본도 함께 지워지고, 되돌릴 수 없어요.", { name: r.title }), t("지우기"), t("취소"), "danger")) ui.remove(r.id); }}>{t("대화 지우기")}</button>
                   {:else}
                     <button type="button" class="up" onclick={() => openSub("main")}>‹ {menuView === "share" ? t("공유") : t("내보내기")}</button>
                     {#each menuView === "share" ? shareWays(r.id) : exportWays(r.id) as w (w.name)}
@@ -424,9 +424,9 @@
     {/each}
   </nav>
   <div class="side-bottom">
-    <UsageBar />
+    <!-- 버전은 설정 화면 왼쪽 아래에만, 사용량은 받은 값이 있을 때만(이슈 431 진단 P3: '사용 ◈ – ❄ –'를 읽을 수 없음) -->
+    <UsageBar quiet />
     <div class="ver">
-      <span data-testid="version">{ui.version ? `Calcifer ${ui.version}` : "Calcifer"}</span>
       <button class="btn ghost gear" type="button" onclick={() => ui.openSettings()}>
         <Icon name="gear" size={14} />
         {t("설정")}
@@ -446,23 +446,21 @@
   .side {
     position: relative; width: 236px; flex: none; container: side / inline-size; display: flex; flex-direction: column; min-height: 0;
     padding: 16px 12px 12px; background: var(--sidebar); border-right: 1px solid var(--border);
+    font-size: var(--fs-small); /* 목록 글자는 이름 단계(13), 본문(14)보다 한 단계 아래(이슈 431) */
   }
   .grip { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; z-index: 5; cursor: col-resize; touch-action: none; }
   .grip:hover, .grip.on, .grip:focus-visible { background: var(--border-strong); }
   .brand { display: flex; align-items: center; gap: 8px; padding: 0 6px 12px; font-weight: 700; font-size: var(--fs-window); }
   .logo { width: 24px; height: 24px; }
-  .btn {
-    padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--r-md);
-    background: var(--surface); font-weight: 500; font-size: var(--fs-small); cursor: pointer; text-align: center;
-  }
-  .btn:hover { background: var(--surface-hover); }
-  .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); text-align: left; }
-  .btn.ghost:hover { background: var(--surface-hover); }
+  .btn { padding: 9px 12px; text-align: center; }
+  .btn.ghost { text-align: left; }
   .search {
-    margin: 8px 0 14px; border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 10px;
-    background: var(--surface); color: var(--text-1); font: inherit;
+    margin: 8px 0 14px; border: 1px solid transparent; border-radius: var(--r-md); padding: 8px 10px;
+    background: var(--surface-hover); color: var(--text-1); font: inherit;
   }
-  .section { font-size: var(--fs-small); color: var(--text-3); padding: 0 6px 6px; }
+  /* 테두리가 없어 안내 글이 칸을 알아보는 단서다 */
+  .search::placeholder { color: var(--text-3); opacity: 1; }
+  .section { font-size: var(--fs-tiny); font-weight: 600; color: var(--text-3); padding: 0 6px 6px; letter-spacing: .02em; }
   .chats { flex: 1; overflow-y: auto; min-height: 0; margin: 0 -4px; padding: 0 4px 12px; }
   .empty { color: var(--text-3); font-size: var(--fs-small); padding: 4px 6px; margin: 0; text-wrap: pretty; word-break: keep-all; }
   .group { display: flex; align-items: center; }
@@ -501,12 +499,14 @@
   .tree.inner { margin: 0 0 4px 4px; }
   .row { position: relative; display: flex; align-items: center; border-radius: var(--r-md); color: var(--text-2); }
   .row:hover { background: var(--surface-hover); }
+  /* 고른 대화: 목록 바탕 위로 띄운 면(이슈 431) */
+  /* 고른 줄은 회색 면(탭·설정 목록과 같은 방식). 흰 면+고리는 단추와 헷갈리고 다크에서 hover 보다 옅어 보였다(이슈 431 디자인 리뷰) */
   .row.sel { background: var(--surface-selected); color: var(--text-1); }
+  .row.sel .t { font-weight: 500; }
   .row.bold .t { color: var(--text-1); font-weight: 700; }
   /* 나무 구조(이슈 327): 폴더 아래 대화, 대화 아래 딸린 대화를 세로 선과 들여쓰기로 잇는다 */
   .tree { margin: 0 0 6px 11px; padding-left: 7px; border-left: 1px solid var(--border-strong); }
   .kids { margin-left: 16px; padding-left: 6px; border-left: 1px solid var(--border-strong); }
-  .row.kid { font-size: var(--fs-small); }
   .row.kid .open { padding-top: 4px; padding-bottom: 4px; }
   .tree .open { padding-left: 6px; } /* 들여쓴 만큼 글자 칸을 되찾는다 */
   /* 새 답 초록 점은 줄 끝 시간 앞에 붙는다(한 줄, 이슈 372). 마우스를 올리면 ⋯ 버튼과 함께 숨는다 */
@@ -537,6 +537,8 @@
   .time.live { color: var(--primary); }
   /* ⋯ 버튼은 줄 끝 시간 자리에 겹친다. 마우스를 올리거나 버튼에 키보드 초점이 오면 시간·점을 숨기고 버튼을 보인다.
      고른 줄도 시간(작업 중이면 '2/4')은 그대로 보인다 */
+  /* 고른 줄 바탕에서는 흐린 글자(text-3)가 대비 4.5:1 에 못 미쳐 한 단계 진하게(이슈 431) */
+  .row.sel :is(.time, .model, .more-hits, .more) { color: var(--text-2); }
   .more { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 24px; height: 22px; border: 0; background: none; color: var(--text-3); cursor: pointer; opacity: 0; border-radius: var(--r-sm); }
   .row:hover .more, .more:focus-visible, .row.menuon .more { opacity: 1; }
   :is(.row:hover, .row.menuon, .row:has(.more:focus-visible)) .open:not(.hitrow) :is(.time, .dot) { visibility: hidden; }
@@ -544,7 +546,7 @@
   .menu {
     position: absolute; right: 0; top: 100%; z-index: 10; display: flex; flex-direction: column; min-width: 140px;
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 4px;
-    border-color: var(--border-strong);
+    border-color: var(--border-strong); box-shadow: var(--shadow-pop);
   }
   .menu button { border: 0; background: none; text-align: left; padding: 7px 10px; border-radius: var(--r-sm); cursor: pointer; }
   .menu button:hover { background: var(--surface-hover); }
@@ -575,7 +577,7 @@
   .ver { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 0; color: var(--text-3); font-size: var(--fs-small); }
   .gear { display: flex; align-items: center; gap: 6px; padding: 6px 8px; }
   .update {
-    margin-top: 6px; padding: 7px 10px; border: 1px solid var(--accent); border-radius: var(--r-md);
+    margin-top: 6px; padding: 7px 10px; border: 1px solid transparent; border-radius: var(--r-md);
     background: var(--accent-soft); color: var(--accent-text); font-weight: 600; font-size: var(--fs-small); cursor: pointer;
   }
 </style>

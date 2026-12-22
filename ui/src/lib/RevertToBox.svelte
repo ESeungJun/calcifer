@@ -68,14 +68,11 @@
 
 <style>
   .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .box { width: min(560px, 92vw); max-height: 80vh; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px 20px; }
+  .box { width: min(560px, 92vw); max-height: 80vh; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; }
   h2 { margin: 0; font-size: var(--fs-section); }
   h3 { margin: 6px 0 2px; font-size: var(--fs-small); font-weight: 600; color: var(--text-1); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; word-break: keep-all; }
   .list { overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
   .list code { font: var(--fs-small)/1.5 "SF Mono", Menlo, monospace; color: var(--text-2); overflow-wrap: anywhere; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; cursor: pointer; }
-  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
-  .btn:disabled { opacity: .5; cursor: default; }
 </style>

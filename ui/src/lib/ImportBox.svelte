@@ -66,7 +66,7 @@
 
 <style>
   .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .box { width: min(600px, 92vw); max-height: 82vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px 20px; word-break: keep-all; }
+  .box { width: min(600px, 92vw); max-height: 82vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; word-break: keep-all; }
   h2 { margin: 0; font-size: var(--fs-section); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .sub { font-size: var(--fs-small); color: var(--text-3); }
@@ -76,6 +76,5 @@
   .item b { font-weight: 500; overflow-wrap: anywhere; }
   .item small { color: var(--text-3); font-size: var(--fs-tiny); }
   .acts { display: flex; justify-content: flex-end; }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 7px 11px; cursor: pointer; flex: none; }
-  .btn:disabled { opacity: .5; cursor: default; }
+  .btn { padding: 7px 11px; flex: none; }
 </style>

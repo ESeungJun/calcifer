@@ -12,6 +12,7 @@ use crate::store::{Message, Prefs, Session, Store};
 use crate::tr;
 use crate::view;
 
+pub mod grants;
 mod queue;
 pub use queue::{QUEUE_MAX, QueueView, QueuedItem, Sent, Taken};
 use serde::Serialize;
@@ -129,7 +130,7 @@ impl Run {
     }
 }
 
-/// 화면으로 보내는 알림. kind: "live"(진행 상태), "messages"(대화 내용), "list"(목록), "usage"(요금제 한도 새 값),
+/// 화면으로 보내는 알림. kind: "live"(진행 상태만. 화면은 대화 전체를 다시 읽지 않는다, 이슈 421), "messages"(대화 내용·단추), "list"(목록), "usage"(요금제 한도 새 값),
 /// "changed"(이번 요청이 폴더 파일을 바꿈. 앱이 그 대화의 미리보기 창을 새로 고친다, 이슈 141).
 #[derive(Clone, Debug, Serialize)]
 pub struct Event {
@@ -191,6 +192,8 @@ pub struct Ask {
     pub remember: bool,
     /// 같은 폴더의 지난 대화를 찾아 참고로 넘길지(이슈 138, 기억이 켜져 있을 때)
     pub recall: bool,
+    /// 이 요청을 보낼 때 허락돼 있던 연결·사이트·앱(이슈 422). 맡겨 둔 요청을 꺼낼 때 지금 허락과 견준다
+    pub grants: grants::Grants,
     pub read_links: LinkSet,
     pub write_links: LinkSet,
     pub extensions: bool,
@@ -1575,7 +1578,7 @@ impl Calcifer {
         let _ = tokio::task::spawn_blocking(move || discard_all(gone)).await;
         // 사본을 잃은 다른 대화 화면이 단추를 내리게 알린다(#211 리뷰)
         for other in told {
-            self.emit(&other, "live");
+            self.emit(&other, "messages");
         }
         // 지워도 되는 파일: 계획 끝 목록 중 사용자가 따로 허락한 것만(이슈 140, 목록은 위에서 뗌)
         // 고른 결과를 기록에 남긴다(나중에 대화를 다시 봐도 지웠는지 남겼는지 알게)
@@ -2039,7 +2042,7 @@ impl Calcifer {
                 if let Some(Some(gone)) = stale {
                     let _ = tokio::task::spawn_blocking(move || discard_all(gone)).await;
                     // 대화 화면이 다시 읽어 '되돌리기' 단추를 내린다
-                    self.emit(&id, "live");
+                    self.emit(&id, "messages");
                 }
             }
         }
@@ -2288,7 +2291,7 @@ impl Calcifer {
     ) -> bool {
         let done = self.with_session(id, |s| f(&mut s.extra)).is_some();
         if done {
-            self.emit(id, "live");
+            self.emit(id, "messages");
         }
         done
     }
@@ -2640,7 +2643,7 @@ pub fn run_rule(commands: &[String], service: ServiceId) -> String {
     let list: Vec<String> = commands.iter().map(|c| format!("`{c}`")).collect();
     let (others, net) = match service {
         ServiceId::Claude => ("다른 명령은 막혀요", "인터넷은 쓸 수 있어요"),
-        // Codex 는 폴더 밖 읽기를 막지 못해 인터넷을 열지 않는다(#214 보안 리뷰)
+        // Codex 는 비밀 폴더가 아닌 폴더 밖 파일은 읽을 수 있어 인터넷을 열지 않는다(#214 보안 리뷰)
         ServiceId::Codex | ServiceId::Gemini => (
             "다른 명령은 실행하지 마세요",
             "인터넷은 쓸 수 없어 설치는 안 돼요",
@@ -2858,6 +2861,7 @@ mod tests {
             trust: false,
             remember: false,
             recall: false,
+            grants: Default::default(),
             read_links: Default::default(),
             write_links: Default::default(),
             extensions: false,
@@ -2947,6 +2951,90 @@ mod tests {
             locked.readonly && locked.locked,
             "맡긴 뒤 '읽기만'으로 바꾸면 따른다"
         );
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 맡겨 둔 요청의 연결·사이트·스킬·웹도 보내기 직전 설정으로 좁힌다. 새로 켠 것은 붙지 않는다(이슈 422)
+    #[test]
+    fn queued_ask_drops_links_turned_off_after_queueing() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let id = calcifer.create(&folder).unwrap();
+        let link = |name: &str, on: bool| {
+            serde_json::json!({
+                "name": name, "url": format!("https://{name}.example.com/mcp"), "enabled": on,
+                "tools": [{"name": "find", "description": "", "read_only": true}],
+                "policy": {"find": "auto"},
+            })
+        };
+        let set = |links: serde_json::Value, sites: &[&str], on: bool| {
+            std::fs::write(base.join("connections.json"), links.to_string()).unwrap();
+            let mut p = calcifer.prefs.lock().unwrap();
+            p.data
+                .insert("browse_sites".into(), serde_json::json!(sites));
+            p.data.insert("web".into(), on.into());
+            p.data.insert("extensions".into(), on.into());
+        };
+        let text = |a: &Ask| {
+            [&a.read_links, &a.write_links]
+                .map(|l| format!("{:?} {:?}", l.args, l.env))
+                .join(" ")
+        };
+        let mut queued = ask(&id);
+        (queued.web, queued.extensions) = (true, true);
+        set(
+            serde_json::json!([link("keep", true), link("off", true), link("later", false)]),
+            &["naver.com", "daum.net"],
+            true,
+        );
+        queued.grants = grants::Grants::now(&base, &calcifer.prefs.lock().unwrap().data);
+        (queued.read_links, queued.write_links) = queued.grants.links(queued.service, &base);
+        let before = text(&queued);
+        assert!(before.contains("keep") && before.contains("off.example"));
+        assert!(before.contains("naver.com") && !before.contains("later"));
+
+        set(
+            serde_json::json!([link("keep", true), link("off", false), link("later", true)]),
+            &["daum.net", "google.com"],
+            false,
+        );
+        let sent = calcifer.narrow_queued(queued.clone());
+        let after = text(&sent);
+        assert!(
+            after.contains("keep") && after.contains("daum.net"),
+            "{after}"
+        );
+        for gone in ["off.example", "later", "naver.com", "google.com"] {
+            assert!(!after.contains(gone), "{gone}: {after}");
+        }
+        assert!(!sent.web && !sent.extensions);
+
+        // 못 보내 대기열로 되돌아간 뒤 다시 켜도 넓어지지 않는다
+        set(serde_json::json!([link("off", true)]), &["naver.com"], true);
+        let again = calcifer.narrow_queued(sent);
+        assert!(!text(&again).contains("example.com") && !text(&again).contains("naver"));
+        assert!(!again.web && !again.extensions);
+
+        // 조사 요청은 '웹 검색'을 꺼 두어도 웹을 쓴다(보낼 때와 같은 규칙)
+        set(serde_json::json!([]), &[], false);
+        queued.text = format!("{}빵 값", crate::engine::RESEARCH_PREFIX);
+        assert!(calcifer.narrow_queued(queued.clone()).web);
+        // 밖에서 온 요청처럼 허락 없이 맡긴 것은 끝까지 아무 연결도 없다
+        set(
+            serde_json::json!([link("keep", true)]),
+            &["naver.com"],
+            true,
+        );
+        queued.grants = Default::default();
+        let none = calcifer.narrow_queued(queued);
+        assert!(none.read_links.args.is_empty() && none.write_links.args.is_empty());
         std::fs::remove_dir_all(&base).ok();
     }
 
@@ -3236,6 +3324,38 @@ mod tests {
                 .is_ok(),
             "잠금이 풀려 있다"
         );
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 대화 화면의 단추·표시를 바꾸는 일은 "live" 가 아니라 "messages" 로 알린다. 화면은 "live" 에서 대화를 다시 읽지 않는다(이슈 421)
+    #[test]
+    fn changes_to_the_chat_are_told_as_messages() {
+        struct Kinds(Arc<Mutex<Vec<(String, &'static str)>>>);
+        impl Sink for Kinds {
+            fn send(&self, e: Event) {
+                self.0.lock().unwrap().push((e.id, e.kind));
+            }
+        }
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let seen = Arc::new(Mutex::new(vec![]));
+        let sink = Box::new(Kinds(Arc::clone(&seen)));
+        let calcifer = Calcifer::new(base.clone(), sink, rt.handle().clone());
+        let id = calcifer.create(&folder).unwrap();
+        calcifer.with_session(&id, |s| s.set_snapshot(Some(("사본".into(), false))));
+        seen.lock().unwrap().clear();
+        rt.block_on(calcifer.folder_job(&folder, true, || Ok(())))
+            .unwrap();
+        assert!(seen.lock().unwrap().contains(&(id.clone(), "messages")));
+        seen.lock().unwrap().clear();
+        assert!(calcifer.edit_extra(&id, |_| ()));
+        assert!(seen.lock().unwrap().contains(&(id.clone(), "messages")));
         std::fs::remove_dir_all(&base).ok();
     }
 

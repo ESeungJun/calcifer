@@ -81,18 +81,17 @@
   .newmenu {
     position: fixed; z-index: 30; display: flex; flex-direction: column; padding: 4px;
     background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-md);
-    max-width: calc(100vw - 16px); word-break: keep-all;
+    max-width: calc(100vw - 16px); word-break: keep-all; box-shadow: var(--shadow-pop);
   }
   .head { font-size: var(--fs-tiny); color: var(--text-3); padding: 6px 10px 4px; }
   .item {
     display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border: 0; background: none;
-    border-radius: var(--r-sm); text-align: left; cursor: pointer; color: var(--text-1); font: inherit; font-size: var(--fs-body);
+    border-radius: var(--r-sm); text-align: left; cursor: pointer; color: var(--text-1); font: inherit; font-size: var(--fs-small);
   }
   .item:hover, .item:focus-visible { background: var(--surface-hover); outline: none; }
-  .item.two { align-items: flex-start; }
   .lead { flex: none; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-2); }
   .name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .name small { font-size: var(--fs-small); color: var(--text-3); }
+  .name small { font-size: var(--fs-tiny); color: var(--text-3); }
   .kbd { flex: none; font-size: var(--fs-tiny); color: var(--text-3); }
   hr { border: 0; border-top: 1px solid var(--border); margin: 4px 6px; }
 </style>

@@ -63,12 +63,10 @@
   p { margin: 0; color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
   .err { color: var(--danger-text); }
   .live { display: flex; align-items: center; gap: 8px; }
-  .spin { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+  .spin { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--text-2); animation: spin .9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
-  .btn { display: inline-flex; align-items: center; font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 6px 12px; cursor: pointer; white-space: nowrap; }
-  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
-  .btn:disabled { opacity: .5; cursor: default; }
-  .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
+  .btn { display: inline-flex; align-items: center; padding: 6px 12px; white-space: nowrap; }
+  .link { border: 0; background: none; padding: 0; color: var(--text-1); text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
 </style>

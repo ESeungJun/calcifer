@@ -1,8 +1,9 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
+import { SvelteSet } from "svelte/reactivity";
 import { listen } from "@tauri-apps/api/event";
 import { isLang, setLang, systemLang, t, tk } from "../i18n/index.svelte";
 import { REPO_PAGE } from "./report";
-import { api, errText, hasLimits, limitKey, multiAccount, setupKey, type Account, type Limits, type Policy, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
+import { api, errText, hasLimits, limitKey, multiAccount, setupKey, type Account, type Limits, type Live, type Policy, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
 
 export const SETTINGS = "settings";
 export const START = "start";
@@ -33,6 +34,9 @@ type RunEvent = { id: string; kind: "live" | "messages" | "list" | "usage" };
 /** 대화가 속한 폴더: 딸린 대화(사본 폴더에서 일함)는 원래 폴더로 본다(이슈 327). 목록 묶음과 탭 줄이 같이 쓴다 */
 export const homeOf = (r: Row | undefined): string | undefined => (r ? (r.origin ?? r.folder) : undefined);
 
+/** 확인 창 형식(이슈 431): normal · safe(누르지 않았는데 뜬 창) · danger(되돌릴 수 없는 확인) */
+export type AskMode = "normal" | "safe" | "danger";
+
 class Ui {
   rows = $state<Row[]>([]);
   /** 첫 목록을 받았는지. 받기 전 빈 목록을 '처음 쓰는 사람'으로 보지 않게(이슈 172) */
@@ -49,7 +53,17 @@ class Ui {
   // i18n-ok: 엔진에 그대로 넘기는 값(화면에 보일 때 t 로 감쌈)
   efforts = $state<string[]>(["자동", "빠르게", "균형", "깊게"]);
   toast = $state<{ text: string; error: boolean } | null>(null);
-  /** 대화마다 바뀐 횟수. Chat 이 보고 다시 읽는다 */
+  /** 읽기를 시작한 차례. 늦게 온 응답이 나중에 시작한 읽기의 값을 덮지 않게 견준다(이슈 421) */
+  private seq = 0;
+  private listAt = 0;
+  private rowAt = new Map<string, number>();
+  /** 지우는 중인 대화 */
+  private removing = new Set<string>();
+  /** 진행 상태를 읽는 중인 대화. 값이 참이면 그사이 알림이 또 와서 끝난 뒤 한 번 더 읽는다 */
+  private reading = new Map<string, boolean>();
+  /** 대화마다 마지막으로 읽은 진행 상태와 그 차례 */
+  lives = $state<Record<string, { at: number; live: Live | null }>>({});
+  /** 대화마다 온 알림 수(진행 중 활동 포함). 가벼운 읽기(파일 칸)에 쓴다 */
   ticks = $state<Record<string, number>>({});
   /** 검색에서 눌러 연 대화의 그 자리(대화 화면이 그 요청으로 스크롤하고 지운다, #120 P1-7) */
   focus = $state<{ id: string; index: number } | null>(null);
@@ -101,23 +115,47 @@ class Ui {
   guiding = $state<string | null>(null);
   /** 좁은 창(1100px 미만)에서 덮어 연 오른쪽 패널. 넓은 창의 열림은 prefs.files_open 에 남긴다 */
   panelNarrow = $state(false);
+  /** 오른쪽 패널에 열어 달라는 칸(이슈 431: 변경이 끝나면 '이번 변경'으로). 패널이 받아 열고 비운다 */
+  panelWant = $state<{ id: string; view: "changes" } | null>(null);
+
+  /** 변경이 끝나 저절로 연 대화(이슈 431). 설정(files_open)에는 남기지 않는다 */
+  panelAuto = new SvelteSet<string>();
+  /** 저절로 열린 패널을 직접 닫은 대화: 다시 저절로 열지 않는다 */
+  private panelClosed = new Set<string>();
+
+  /** 새 변경이 끝났을 때 '이번 변경' 칸을 연다. 좁은 창에서는 결과 글을 덮으므로 새로 열지 않는다 */
+  openChanges(width: number, id: string) {
+    if (!this.panelShown(width, id)) {
+      if (width < 1100 || this.panelClosed.has(id)) return;
+      this.panelAuto.add(id);
+    }
+    this.panelWant = { id, view: "changes" };
+  }
 
   share(id: string) {
     this.sharing = id;
   }
 
   /** 오른쪽 패널이 보이는지(창 너비에 따라 다른 값을 본다) */
-  panelShown(width: number): boolean {
-    return width >= 1100 ? (this.prefs.files_open ?? true) : this.panelNarrow;
+  panelShown(width: number, id: string | null = this.active): boolean {
+    // 평소에는 닫아 두고 변경이 끝나면 '이번 변경'으로 연다(이슈 431 시안 2.1). 직접 열어 둔 사람은 그 값을 따른다
+    return width >= 1100 ? (this.prefs.files_open ?? false) || (!!id && this.panelAuto.has(id)) : this.panelNarrow;
   }
 
-  setPanel(width: number, open: boolean) {
-    if (width >= 1100) this.setPref("files_open", open);
-    else this.panelNarrow = open;
+  setPanel(width: number, open: boolean, id: string | null = this.active) {
+    if (width < 1100) {
+      this.panelNarrow = open;
+      return;
+    }
+    if (!open && id && this.panelAuto.delete(id)) {
+      this.panelClosed.add(id);
+      if (!this.prefs.files_open) return;
+    }
+    this.setPref("files_open", open);
   }
   /** 창 안 확인 상자(웹뷰 confirm 대신) */
   /** safe: 사용자가 누르지 않았는데 뜨는 창이라 기본 단추를 '아니오' 쪽에 둔다(이슈 390 코드 리뷰) */
-  asking = $state<{ text: string; yes: string; no: string; safe?: boolean; resolve: (v: boolean) => void } | null>(null);
+  asking = $state<{ text: string; yes: string; no: string; mode: AskMode; resolve: (v: boolean) => void } | null>(null);
   /** 오른쪽 패널 등에서 그 대화 입력창에 넣어 달라는 글(보내지는 않음, 이슈 154 'AI 에게 맡기기') */
   filling = $state<{ id: string; text: string } | null>(null);
 
@@ -243,7 +281,8 @@ class Ui {
 
   onEvent(e: RunEvent) {
     if (e.kind === "usage") return void this.loadLimits();
-    if (e.kind === "list" || e.kind === "live") this.refresh();
+    if (e.kind === "list") this.refresh();
+    if (e.kind === "live") this.readLive(e.id);
     if (e.kind !== "list") this.ticks[e.id] = (this.ticks[e.id] ?? 0) + 1;
     if (e.kind === "messages") this.msgTicks[e.id] = (this.msgTicks[e.id] ?? 0) + 1;
   }
@@ -330,11 +369,55 @@ class Ui {
     }
   }
 
+  /** 읽기를 시작할 때 받는 차례 번호 */
+  stamp() {
+    return ++this.seq;
+  }
+
+  /** 진행 알림: 그 대화의 진행 상태와 목록 줄만 읽는다. 몰려오면 도는 것 하나와 마지막 하나로 묶는다(이슈 421) */
+  private async readLive(id: string) {
+    if (this.reading.has(id)) return void this.reading.set(id, true);
+    this.reading.set(id, false);
+    const at = this.stamp();
+    try {
+      const now = await api.liveNow(id);
+      if (now) {
+        this.lives[id] = { at, live: now.live };
+        if (now.row && at > this.listAt) this.putRow(now.row, at);
+      }
+    } catch {
+      // 못 읽으면 다음 알림에서 다시 읽는다
+    } finally {
+      const again = this.reading.get(id);
+      this.reading.delete(id);
+      if (again) void this.readLive(id);
+    }
+  }
+
+  private putRow(row: Row, at: number) {
+    const i = this.rows.findIndex((r) => r.id === row.id);
+    if (i < 0) return void this.refresh();
+    this.rows[i] = row;
+    this.rowAt.set(row.id, at);
+    this.markRan(row);
+  }
+
+  private markRan(r: Row) {
+    if (r.live && this.started[r.id] && !this.started[r.id].ran) this.started[r.id].ran = true;
+  }
+
   /** 목록을 다시 받는다. 받았으면 true */
   async refresh(): Promise<boolean> {
+    const at = this.stamp();
     try {
-      this.rows = (await api.list()) ?? [];
-      for (const r of this.rows) if (r.live && this.started[r.id] && !this.started[r.id].ran) this.started[r.id].ran = true;
+      const rows = (await api.list()) ?? [];
+      if (at < this.listAt) return true; // 나중에 시작한 읽기가 이미 들어왔다
+      this.listAt = at;
+      // 이 읽기를 시작한 뒤에 따로 읽은 줄은 그대로 둔다
+      this.rows = rows.map((r) => ((this.rowAt.get(r.id) ?? 0) > at ? (this.row(r.id) ?? r) : r));
+      this.rows.forEach((r) => this.markRan(r));
+      // 작업 공간 사본을 지우느라 오래 걸려도, 기록에서 빠진 대화는 바로 닫는다
+      for (const id of this.removing) if (!this.row(id)) this.dropTab(id);
       // 막 만든 대화는 목록에 늦게 들어온다. 들어오면 탭 줄의 폴더를 그 대화의 폴더로 맞춘다(이슈 322)
       const now = this.active ? this.row(this.active) : undefined;
       if (now) this.tabFolder = homeOf(now) ?? null;
@@ -506,19 +589,23 @@ class Ui {
 
   async remove(id: string) {
     this.cancelResume(id);
+    this.removing.add(id);
     try {
       await api.remove(id);
       this.dropTab(id);
       await this.refresh();
     } catch (e) {
       this.say(errText(e), true);
+    } finally {
+      this.removing.delete(id);
     }
   }
 
-  ask(text: string, yes = t("확인"), no = t("취소"), safe = false): Promise<boolean> {
+  /** mode: "safe" 는 사용자가 누르지 않았는데 뜬 창(기본 포커스 '아니오'), "danger" 는 되돌릴 수 없는 확인(기본 포커스 '아니오', 빨간 확인 단추, 이슈 431) */
+  ask(text: string, yes = t("확인"), no = t("취소"), mode: AskMode = "normal"): Promise<boolean> {
     // 떠 있던 창을 덮을 때 앞 창은 '아니오'로 끝낸다: 기다리던 쪽이 영영 멈추지 않게(코드 리뷰, 원래 있던 것)
     this.asking?.resolve(false);
-    return new Promise((resolve) => (this.asking = { text, yes, no, safe, resolve }));
+    return new Promise((resolve) => (this.asking = { text, yes, no, mode, resolve }));
   }
 
   answer(v: boolean) {
@@ -566,7 +653,7 @@ class Ui {
     // 일하는 중이면 다시 켜면 멈추므로 묻지 않는다. 끝난 뒤 목록 아래 단추로 바꾼다
     if (this.rows.some((r) => r.live || r.status === "running" || r.status === "queued")) return;
     this.asked = v;
-    const go = await this.ask(t("새 버전 {v} 을 받아 두었어요. 지금 다시 켜서 바꿀까요?\n대화 기록은 그대로 남아요.", { v }), t("다시 켜기"), t("나중에"), true);
+    const go = await this.ask(t("새 버전 {v} 을 받아 두었어요. 지금 다시 켜서 바꿀까요?\n대화 기록은 그대로 남아요.", { v }), t("다시 켜기"), t("나중에"), "safe");
     if (go) await this.openUpdate();
   }
 

@@ -4,7 +4,7 @@
 use super::Snapshot;
 use serde::Serialize;
 use similar::{ChangeTag, TextDiff};
-use std::io::{self, Read};
+use std::io;
 use std::path::{Component, Path};
 use std::time::Duration;
 
@@ -100,7 +100,7 @@ impl Snapshot {
             if office {
                 return crate::office::extract(p).map(|t| (t, false));
             }
-            read_text(p)
+            crate::files::read_text(p, READ_MAX)
         };
         let (Some((old, cut_old)), Some((new, cut_new))) =
             (read(&before_path, had), read(&after_path, has))
@@ -126,22 +126,6 @@ fn ext(rel: &str) -> String {
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default()
-}
-
-/// 앞부분을 글로 읽는다. 0 바이트가 있으면(그림·압축 등) None. 끝에서 잘린 글자는 버린다.
-fn read_text(path: &Path) -> Option<(String, bool)> {
-    let size = std::fs::metadata(path).ok()?.len();
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(READ_MAX)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.contains(&0) {
-        return None;
-    }
-    let text: String = bytes.utf8_chunks().map(|c| c.valid()).collect();
-    Some((text, size > READ_MAX))
 }
 
 /// 줄 비교를 묶음으로. (묶음들, 줄 한도로 잘랐는지)
@@ -198,6 +182,24 @@ mod tests {
         fs::write(folder.join("api_key.txt"), "sk-old").unwrap();
         let snap = super::super::take(&folder, &base.join("snaps"), &|| false).unwrap();
         (base, snap)
+    }
+
+    /// CP949 로 저장한 CSV 도 바뀐 줄이 한글로 보여요(이슈 425).
+    #[test]
+    fn compare_reads_cp949() {
+        let base = std::env::temp_dir().join(format!("calcifer-cp949-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.csv"), b"\xb6\xf3\xb6\xbc,1\r\n").unwrap();
+        let snap = super::super::take(&folder, &base.join("snaps"), &|| false).unwrap();
+        std::fs::write(folder.join("a.csv"), b"\xb6\xf3\xb6\xbc,20\r\n").unwrap();
+        let FileDiff::Text { hunks, .. } = snap.compare("a.csv").unwrap() else {
+            panic!()
+        };
+        let lines: Vec<&str> = hunks.iter().flatten().map(|l| l.text.as_str()).collect();
+        assert_eq!(lines, ["라떼,1", "라떼,20"]);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

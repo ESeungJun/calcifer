@@ -19,6 +19,7 @@
   import Thumb from "./Thumb.svelte";
   import { ui } from "./store.svelte";
   import { chatStat, group } from "./turns";
+  import PlanDecide from "./PlanDecide.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
   let { id }: { id: string } = $props();
@@ -88,6 +89,13 @@
 
   const tick = $derived(ui.ticks[id] ?? 0);
   const turns = $derived(conv ? group(conv.messages) : []);
+  /** 확인을 기다리는 계획(이슈 431 시안 2.1 B안): 마지막 차례의 마지막 계획을 입력창 위에서 정한다 */
+  const pendingPlan = $derived.by(() => {
+    if (conv?.live?.status !== "waiting" || !turns.length) return null;
+    const tn = turns[turns.length - 1];
+    const i = tn.ai.shown.findLastIndex((v) => v.kind === "plan");
+    return i >= 0 ? { plan: tn.ai.shown[i], service: serviceOf(tn.mine?.meta, ui.prefs.service ?? "Claude Code") } : null;
+  });
   const stat = $derived(conv ? chatStat(conv) : null);
   // '변경 되돌리기'는 마지막 변경을 되돌리므로 그 변경의 요약 카드에만 붙인다(엔진이 자리를 알려 줌, #211 리뷰).
   // 자리를 주지 않는 예전 자료면 마지막 요약 카드. 앞 카드는 '이 변경 전으로 되돌리기'(이슈 210)
@@ -95,7 +103,26 @@
     conv?.last_card !== undefined ? conv.last_card : (conv?.messages.findLast((m) => m.kind === "summary")?.index ?? null),
   );
   const busy = $derived(!!conv?.live);
-  const showFiles = $derived(ui.panelShown(width));
+  const showFiles = $derived(ui.panelShown(width, id));
+  /** 이 대화의 마지막 변경 요약('이번 변경' 칸, 이슈 431) */
+  const lastChange = $derived(conv?.messages.findLast((m) => m.kind === "summary") ?? null);
+  /** 그 변경 뒤에 되돌렸으면 그 결과 글 */
+  const undone = $derived(lastChange ? (conv?.messages.findLast((m) => m.kind === "revert" && m.index > lastChange.index)?.body ?? "") : "");
+  /** 일부 파일만 되돌렸으면 사본이 남아 엔진이 그 요약을 계속 가리킨다 */
+  const undonePart = $derived(!!undone && conv?.last_card === lastChange?.index);
+  // 보고 있는 동안 새 변경이 끝나면 오른쪽 '이번 변경' 칸을 연다(시안 2.1 B안). 처음 열 때 있던 요약으로는 열지 않는다.
+  // 다시 보내기·판 바꾸기로도 마지막 요약의 자리가 바뀌므로, 일하던 중이었고 자리가 늘었을 때만 새 변경으로 본다
+  let seenChange: { id: string; at: number | null; busy: boolean } | null = null;
+  $effect(() => {
+    if (!conv) return;
+    const at = lastChange?.index ?? null;
+    const before = seenChange;
+    seenChange = { id, at, busy };
+    if (!before || before.id !== id) return; // 대화를 처음 연 때
+    if (before.busy && at !== null && at > (before.at ?? -1)) {
+      ui.openChanges(width, id);
+    }
+  });
 
   // 미리보기 창에서 고른 곳을 이 대화 입력칸에 넣는다(이슈 141)
   $effect(() => {
@@ -125,27 +152,53 @@
     });
   });
 
+  /** 보이는 대화를 읽기 시작한 차례(ui.stamp) */
+  let shownAt = 0;
   async function load() {
+    const want = id;
+    const at = ui.stamp();
     try {
-      const c = await api.conversation(id);
-      stick = !thread || chasing || gap() < 80;
-      const before = thread?.scrollHeight ?? 0;
+      const c = await api.conversation(want);
+      if (want !== id || at < shownAt) return; // 나중에 시작한 읽기가 이미 들어왔다
+      shownAt = at;
+      const l = ui.lives[want];
+      // 끝났다는 값은 덧씌우지 않는다: 이 읽기에는 마지막 변경 요약이 없을 수 있다. 아래 effect 가 다시 읽는다
+      if (l?.live && l.at > at) c.live = l.live;
       // 새 답: 글이 늘었거나 답이 나오는 중(판 바꾸기·되돌리기로 높이만 달라진 것은 세지 않는다)
-      const more = c.messages.length > (conv?.messages.length ?? 0) || !!c.live;
-      conv = c;
-      missing = false;
-      if (stick && ui.focus?.id !== id) queueMicrotask(() => { if (thread) thread.scrollTop = thread.scrollHeight; away = false; fresh = false; });
-      // 올려 보는 중에 아래가 길어졌으면 새 답이 온 것
-      else if (!stick) queueMicrotask(() => { if (more && thread && thread.scrollHeight > before + 8) fresh = true; mark(); });
+      show(c.messages.length > (conv?.messages.length ?? 0) || !!c.live, () => {
+        conv = c;
+        missing = false;
+      });
     } catch {
-      missing = true;
+      if (want === id && at >= shownAt) missing = true;
     }
   }
 
+  /** 화면을 바꾸면서 맨 아래에 있었으면 계속 붙인다. more: 새 답이 온 것인지 */
+  function show(more: boolean, change: () => void) {
+    stick = !thread || chasing || gap() < 80;
+    const before = thread?.scrollHeight ?? 0;
+    change();
+    if (stick && ui.focus?.id !== id) queueMicrotask(() => { if (thread) thread.scrollTop = thread.scrollHeight; away = false; fresh = false; });
+    // 올려 보는 중에 아래가 길어졌으면 새 답이 온 것
+    else if (!stick) queueMicrotask(() => { if (more && thread && thread.scrollHeight > before + 8) fresh = true; mark(); });
+  }
+
+  // 대화 전체는 내용이 바뀐 때만 읽는다(이슈 421)
   $effect(() => {
-    void tick;
+    void ui.msgTicks[id];
     void id;
-    load();
+    untrack(load);
+  });
+  // 진행 알림은 진행 상태만 바꾼다. 일이 끝났으면 마지막 답과 함께 바뀌게 대화를 읽는다
+  $effect(() => {
+    const l = ui.lives[id];
+    if (!l) return;
+    untrack(() => {
+      if (!conv || conv.id !== id || l.at < shownAt) return;
+      if (l.live) show(true, () => (conv!.live = l.live));
+      else if (conv.live) load();
+    });
   });
 
   // 끌어다 놓은 파일은 지금 보는 대화의 첨부로(F16)
@@ -461,7 +514,7 @@
             <p>{ui.prefs.confirm === "trust"
               ? t("질문엔 바로 답하고, 파일도 바로 바꿔요. '변경 되돌리기'로 돌릴 수 있어요.")
               : t("질문엔 바로 답하고, 파일을 바꿀 땐 계획을 먼저 보여 드려요.")}</p>
-            <p class="exhint" id="ex-hint">{t("예시를 누르면 입력창에 들어가요. 수정해서 보내도, 그대로 보내도 돼요.")}</p>
+            <p id="ex-hint" hidden>{t("예시를 누르면 입력창에 들어가요. 수정해서 보내도, 그대로 보내도 돼요.")}</p>
             <div class="examples" role="group" aria-label={t("예시 요청")}>
               {#each EXAMPLES as ex}
                 <button class="ex" type="button" aria-describedby="ex-hint" onclick={() => composer?.fill(t(ex.text))}><b>{t(ex.kind)}</b><span>{t(ex.text).trim()}</span></button>
@@ -509,12 +562,11 @@
             </div>
           {/if}
           <AiTurn {id} turn={tn.ai} live={i === turns.length - 1 ? conv.live : null} last={i === turns.length - 1}
-            canRevert={conv.can_revert && !busy} {revertAt} folderName={conv.folder_name} onrevert={() => (reverting = true)} onchanges={() => (viewingChanges = true)}
+            canRevert={conv.can_revert && !busy} {revertAt} onrevert={() => (reverting = true)} onchanges={() => (viewingChanges = true)}
             earlier={busy ? [] : (conv.earlier ?? [])} onrevertto={(msg: number) => (revertingTo = msg)}
             onresend={tn.mine && !busy ? () => tn.mine && resend(tn.mine.index, tn.mine.body, tn.mine.files.map((f) => f.path)) : undefined}
             onlater={tn.mine ? (at: number) => tn.mine && ui.resumeAt(id, at, { index: tn.mine.index, text: tn.mine.body, files: tn.mine.files.map((f) => f.path), body: tn.mine.body }) : undefined}
             onpick={busy || choosing ? undefined : choose}
-            onwrite={() => composer?.focus()}
             onsplit={busy || conv.workspace ? undefined : split}
             onroute={busy || conv.workspace ? undefined : route}
             space={!!conv.workspace}
@@ -544,11 +596,18 @@
       {/if}
       {#if conv.helper}<LinkHelper name={conv.helper} {busy} service={composer?.picked()} onreport={report} />{/if}
       {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} onedit={(text, f) => composer?.restore(text, f)} />{/if}
-      <Composer bind:this={composer} {id} {busy} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
+      {#if pendingPlan && conv.live}
+        {#key pendingPlan.plan.index}
+          <PlanDecide {id} plan={pendingPlan.plan} live={conv.live} folderName={conv.folder_name} service={pendingPlan.service} onwrite={() => composer?.focus()} />
+        {/key}
+      {/if}
+      <Composer bind:this={composer} {id} {busy} first={!conv.messages.length} waiting={!!pendingPlan} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
         onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace || conv.helper ? undefined : addFolder} />
     </div>
     {#if showFiles}
-      <RightPanel {id} marks={conv.marks} {tick} {stat} onsummary={busy || choosing ? undefined : summarize} overlay={width < 1100} onclose={() => ui.setPanel(width, false)} />
+      <RightPanel {id} marks={conv.marks} {tick} {stat} last={lastChange} {undone} {undonePart} waiting={!!pendingPlan}
+        canRevert={!!conv.can_revert && !busy && !!lastChange && lastChange.index === revertAt}
+        onchanges={() => (viewingChanges = true)} onrevert={() => (reverting = true)} onsummary={busy || choosing ? undefined : summarize} overlay={width < 1100} onclose={() => ui.setPanel(width, false, id)} />
     {/if}
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}
@@ -563,9 +622,9 @@
      --gutter 는 좌우 여백: 좁으면 28px, 넓으면 남는 폭의 반. 아래 칸과 입력창·알림 줄이 함께 쓴다 */
   .center { flex: 1; display: flex; flex-direction: column; min-width: 0; --wide: calc((100% - 880px) / 2); --gutter: max(28px, var(--wide)); }
   .locked { margin: 0 var(--gutter, 28px) 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: var(--fs-small); color: var(--text-2); }
-  .locked .link { background: none; border: 0; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: inherit; }
+  .locked .link { background: none; border: 0; padding: 0; color: var(--text-1); text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; text-decoration: underline; font-size: inherit; }
   .warn { margin: 12px var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--r-md); color: var(--danger); font-size: var(--fs-small); }
-  .link { border: 0; background: none; padding: 0; color: var(--accent-text); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
+  .link { border: 0; background: none; padding: 0; color: var(--text-1); text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
   /* 대화창은 스크롤 막대를 보이지 않는다(이슈 303). 위치는 '최신 메시지로' 단추가 알려 준다 */
   .thread { position: relative; flex: 1; overflow-y: auto; padding: 20px var(--gutter, 28px) 16px; display: flex; flex-direction: column; gap: 16px; min-height: 0; scrollbar-width: none; }
   .thread::-webkit-scrollbar { display: none; }
@@ -592,34 +651,30 @@
   .read.bad { color: var(--danger-text); }
   .macts { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
   .macts.small { gap: 12px; min-height: 20px; }
-  .link { border: 0; background: none; padding: 0; color: var(--text-3); cursor: pointer; font-size: var(--fs-small); }
-  .link:hover { color: var(--accent-text); }
+  .link:hover { color: var(--text-1); text-decoration-color: currentColor; }
   .ver { display: inline-flex; align-items: center; gap: 2px; color: var(--text-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
   .arrow { border: 0; background: none; color: var(--text-2); cursor: pointer; font-size: var(--fs-section); padding: 0 6px; line-height: 1; }
   .arrow:disabled { color: var(--text-3); cursor: default; }
   .ehint { margin: 0; font-size: var(--fs-tiny); color: var(--text-3); text-align: right; word-break: keep-all; }
   /* 첨부 안내는 썸네일 아래 상태 글과 떨어뜨리고(간격 sm), 할 일을 알리니 한 단계 진하게 */
   .rhint { margin-top: 4px; color: var(--text-2); }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 12px; cursor: pointer; }
-  .btn:hover { background: var(--surface-hover); }
-  .btn:disabled { opacity: .5; cursor: default; }
+  .btn { padding: 6px 12px; }
   .gone { margin: auto; color: var(--text-2); }
   .long { margin: 0 var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-md); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; font-size: var(--fs-small); color: var(--text-2); word-break: keep-all; text-wrap: pretty; }
-  .long.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+  .long.over { border-color: transparent; background: var(--accent-soft); color: var(--accent-text); }
   .long span { flex: 1 1 16em; }
-  .space { margin: 10px max(16px, var(--wide, 0px)) 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .space { margin: 10px max(16px, var(--wide, 0px)) 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--surface-hover); color: var(--text-1); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .space span { flex: 1; min-width: 14em; }
   .linked { margin: 10px max(16px, var(--wide, 0px)) 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: var(--fs-small); word-break: keep-all; }
   .linked .lab { color: var(--text-3); }
   .linked .chip { display: inline-flex; gap: 4px; align-items: center; padding: 2px 4px 2px 9px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); overflow-wrap: anywhere; }
   .linked .chip button { background: none; border: 0; padding: 0 4px; color: var(--text-3); cursor: pointer; font-size: var(--fs-small); }
-  .linked .link { background: none; border: 0; padding: 0; color: var(--accent-text); font-size: var(--fs-small); cursor: pointer; }
-  .secret { margin: 10px max(16px, var(--wide, 0px)) 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
-  .mine.flash .b { outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color .3s; }
-  .examples { display: flex; flex-direction: column; gap: 6px; width: min(520px, 100%); margin: 8px auto 0; }
-  .ex { display: flex; gap: 10px; align-items: baseline; text-align: left; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); font: inherit; cursor: pointer; word-break: keep-all; }
+  .linked .link { background: none; border: 0; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); font-size: var(--fs-small); cursor: pointer; }
+  .secret { margin: 10px max(16px, var(--wide, 0px)) 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--surface-hover); color: var(--text-2); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
+  .mine.flash .b { outline: 2px solid var(--focus); outline-offset: 2px; transition: outline-color .3s; }
+  .examples { display: flex; flex-direction: column; width: min(520px, 100%); margin: 8px auto 0; }
+  .ex { display: flex; gap: 10px; align-items: baseline; text-align: left; padding: 11px 15px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-1); font: inherit; cursor: pointer; word-break: keep-all; }
   .ex:hover { background: var(--surface-hover); }
-  .ex b { flex: none; min-width: 3.5em; font-size: var(--fs-small); font-weight: 600; color: var(--accent-text); }
+  .ex b { flex: none; min-width: 3.5em; font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
   .ex span { text-wrap: pretty; }
-  .hello .exhint { margin-top: 16px; font-size: var(--fs-small); color: var(--text-3); }
 </style>

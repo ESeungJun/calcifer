@@ -21,12 +21,16 @@
   import type { ChatStat } from "./turns";
   import RunPanel from "./RunPanel.svelte";
   import PhonePanel from "./PhonePanel.svelte";
+  import ChangePanel from "./ChangePanel.svelte";
+  import type { View as Msg } from "../app";
   import Icon, { type IconName } from "./Icon.svelte";
   import { ui } from "./store.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
-  let { id, marks, tick, stat = null, onsummary, onclose, overlay = false }: {
+  let { id, marks, tick, stat = null, onsummary, onclose, overlay = false, last = null, undone = "", undonePart = false, waiting = false, canRevert = false, onchanges, onrevert }: {
     id: string; marks: [string[], string[]]; tick: number;
+    /** '이번 변경' 칸(이슈 431): 마지막 변경 요약, 확인 대기 여부, 되돌리기 */
+    last?: Msg | null; undone?: string; undonePart?: boolean; waiting?: boolean; canRevert?: boolean; onchanges?: () => void; onrevert?: () => void;
     /** 대화 상태 칸에 보일 값(이슈 300). 대화 화면이 읽은 것 */
     stat?: ChatStat | null;
     /** '요약하고 이어가기'(이슈 131). 일하는 중이면 없음 */
@@ -49,11 +53,11 @@
       .catch(() => (guided = locked = false));
   });
 
-  type View = "files" | "progress" | "status" | "history" | "reviews" | "run" | "phone";
+  type View = "changes" | "files" | "progress" | "status" | "history" | "reviews" | "run" | "phone";
   // 앱 이름이 Moru 이던 때 저장한 키도 읽는다(#183)
   const KEY = "calcifer.panel";
   const saved = localStorage.getItem(KEY) ?? localStorage.getItem("moru.panel");
-  let view = $state<View>(saved === "progress" || saved === "status" || saved === "history" || saved === "reviews" || saved === "run" || saved === "phone" ? saved : "files");
+  let view = $state<View>(saved === "files" || saved === "progress" || saved === "status" || saved === "history" || saved === "reviews" || saved === "run" || saved === "phone" ? saved : "changes");
   let summary = $state<GitSummary | null>(null);
   let prs = $state<Prs | null>(null);
   let tablist: HTMLElement | undefined = $state();
@@ -64,6 +68,7 @@
   let loading = $state(false);
 
   const VIEWS: { id: View; icon: IconName; name: string }[] = [
+    { id: "changes", icon: "diff", name: tk("이번 변경") },
     { id: "files", icon: "files", name: tk("파일") },
     { id: "progress", icon: "tasks", name: tk("진행 상황·할 일") },
     { id: "status", icon: "usage", name: tk("대화 상태(맥락·토큰)") },
@@ -72,7 +77,9 @@
     { id: "run", icon: "terminal", name: tk("실행 버튼·명령 창") },
     { id: "phone", icon: "phone", name: tk("폰 화면") },
   ];
-  const TITLE: Record<View, string> = { files: "", progress: tk("진행 상황"), status: tk("대화 상태"), history: tk("저장 기록"), reviews: tk("검토 요청"), run: tk("실행"), phone: tk("폰 화면") };
+  /** 고른 칸 단추에 함께 보이는 짧은 이름(이슈 442). 292px 한 줄에 들어가게 짧게 두고, 일곱 칸부터는 자리가 없어 아이콘만 보인다(아래 제목이 이름을 알려 준다) */
+  const SHORT: Record<View, string> = { changes: tk("변경"), files: tk("파일"), progress: tk("할 일"), status: tk("상태"), history: tk("기록"), reviews: tk("검토"), run: tk("실행"), phone: tk("폰") };
+  const TITLE: Record<View, string> = { changes: tk("이번 변경"), files: "", progress: tk("진행 상황"), status: tk("대화 상태"), history: tk("저장 기록"), reviews: tk("검토 요청"), run: tk("실행"), phone: tk("폰 화면") };
   /** 숨은 칸을 '더 보기'에서 고를 때 보이는 풀이: 언제 늘 보이게 되는지(이슈 401) */
   const WHEN: Partial<Record<View, string>> = {
     history: tk("기록을 시작한 폴더에서는 늘 보여요"),
@@ -118,6 +125,15 @@
         phones = v.length > 0;
       })
       .catch(() => {});
+  });
+
+  // 변경이 끝나면 대화 화면이 '이번 변경'을 열어 달라고 한다(이슈 431)
+  $effect(() => {
+    const w = ui.panelWant;
+    if (w && w.id === id) {
+      ui.panelWant = null;
+      view = w.view; // 저절로 연 것이라 즐겨 보던 칸(KEY)은 바꾸지 않는다
+    }
   });
 
   function pick(v: View) {
@@ -232,7 +248,8 @@
         <button class="vb" class:on={view === v.id} type="button" role="tab" id="rp-tab-{v.id}" aria-controls="rp-panel" aria-selected={view === v.id}
           tabindex={view === v.id ? 0 : -1} title={label} aria-label={label} onclick={() => pick(v.id)}>
           <Icon name={v.icon} size={17} />
-          {#if n}<span class="badge">{n > 99 ? "99+" : n}</span>{/if}
+          {#if view === v.id && shown.length < 7}<span class="vn">{t(SHORT[v.id])}</span>{/if}
+          {#if n}<span class="badge">{n > 9 ? "9+" : n}</span>{/if}
         </button>
       {/each}
     </div>
@@ -240,7 +257,7 @@
     {#if hidden.length}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <span class="more" bind:this={moreBox} onkeydown={moreKey} onfocusout={(e) => { if (!moreBox?.contains(e.relatedTarget as Node | null)) more = false; }}>
-        <button class="mb" type="button" aria-haspopup="menu" aria-expanded={more} onclick={() => (more = !more)}>{t("더 보기")}</button>
+        <button class="mb" type="button" aria-haspopup="menu" aria-expanded={more} aria-label={t("더 보기")} title={t("더 보기")} onclick={() => (more = !more)}>{#if shown.length > 4}<Icon name="dots" size={15} />{:else}{t("더 보기")}{/if}</button>
         {#if more}
           <div class="menu" role="menu" aria-label={t("숨은 칸")}>
             {#each hidden as v (v.id)}
@@ -269,12 +286,14 @@
         <button class="ib" type="button" title={t("GitHub 에서 보기")} aria-label={t("GitHub 에서 보기")} onclick={() => api.openUrl(summary!.web!).catch((e) => ui.say(errText(e), true))}><Icon name="external" size={15} /></button>
       {/if}
       <!-- 대화 상태 칸은 대화 화면이 늘 새 값을 넘겨 다시 불러올 것이 없다(이슈 300) -->
-      {#if view !== "status"}<button class="ib" class:spin={loading} type="button" title={t("다시 불러오기")} aria-label={loading ? t("불러오는 중") : t("다시 불러오기")} disabled={loading} onclick={reload}><Icon name="refresh" size={15} /></button>{/if}
+      {#if view !== "status" && view !== "changes"}<button class="ib" class:spin={loading} type="button" title={t("다시 불러오기")} aria-label={loading ? t("불러오는 중") : t("다시 불러오기")} disabled={loading} onclick={reload}><Icon name="refresh" size={15} /></button>{/if}
     </div>
   </div>
 
   <div class="content" role="tabpanel" id="rp-panel" aria-labelledby="rp-tab-{view}">
-    {#if view === "files"}
+    {#if view === "changes"}
+      <ChangePanel {id} {last} {undone} {undonePart} {waiting} {canRevert} {onchanges} {onrevert} />
+    {:else if view === "files"}
       <FilePanel {id} {marks} tick={tick + fileTick} />
     {:else if view === "history"}
       <GitHistory {id} {summary} error={summaryError} onchange={() => { fileTick++; loadSummary(); }} />
@@ -295,13 +314,18 @@
 <style>
   .rp { width: 292px; flex: none; border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; font-size: var(--fs-small); background: var(--bg); }
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-  .views { display: flex; gap: 2px; outline: none; }
+  .views { flex: 1; min-width: 0; display: flex; gap: 1px; outline: none; }
   .vb {
-    position: relative; width: 32px; height: 30px; display: grid; place-items: center; border: 0; background: none;
+    position: relative; flex: none; width: 32px; height: 30px; display: flex; align-items: center; justify-content: center; border: 0; background: none;
     color: var(--text-3); border-radius: var(--r-md); cursor: pointer;
   }
   .vb:hover { background: var(--surface-hover); color: var(--text-1); }
+  .views .vb { flex: 0 100 32px; min-width: 24px; }
   .vb.on { background: var(--surface-selected); color: var(--text-1); }
+  /* 고른 칸은 이름까지. 숫자는 이름을 가리지 않게 옆에 놓는다 */
+  .views .vb.on:has(.vn) { flex: 0 1 auto; width: auto; gap: 4px; padding: 0 6px; }
+  .vn { min-width: 0; overflow: hidden; font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
+  .vb.on:has(.vn) .badge { flex: none; position: static; }
   .vb:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .badge {
     position: absolute; top: 2px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: var(--r-md);
@@ -309,20 +333,21 @@
   }
   .more { position: relative; margin-left: auto; }
   .mb {
-    height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: none;
+    display: flex; align-items: center; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: none;
     color: var(--text-2); font: inherit; font-size: var(--fs-tiny); white-space: nowrap; cursor: pointer;
   }
   .mb:hover, .mb[aria-expanded="true"] { background: var(--surface-hover); color: var(--text-1); }
   .mb:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .menu {
     position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; width: 268px; padding: 4px;
-    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column;
+    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column; box-shadow: var(--shadow-pop);
   }
   .menu button {
     display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 0; border-radius: var(--r-sm);
     background: none; color: var(--text-1); font: inherit; font-size: var(--fs-small); text-align: left; cursor: pointer; word-break: keep-all;
   }
-  .menu button :global(svg) { flex: none; margin-top: 2px; color: var(--text-3); }
+  /* 아이콘(15px)은 첫 줄 가운데에: 줄 높이에서 아이콘 높이를 뺀 절반(글자 단계가 바뀌어도 맞음, 이슈 431) */
+  .menu button :global(svg) { flex: none; margin-top: calc((1lh - 15px) / 2); color: var(--text-3); }
   .menu button:hover, .menu button:focus-visible { background: var(--surface-hover); }
   .mt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .mt span { color: var(--text-2); }
@@ -334,7 +359,7 @@
   .ib:disabled { cursor: default; }
   .lock { font-size: var(--fs-small); color: var(--text-2); background: var(--surface-hover); border: 0; border-radius: var(--r-xs); padding: 0 6px; white-space: nowrap; cursor: pointer; }
   .ib.dot { position: relative; }
-  .ib.dot::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .ib.dot::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--text-2); }
   .ib.spin :global(svg) { animation: rp-spin .8s linear infinite; }
   @keyframes rp-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .ib.spin :global(svg) { animation: none; } }

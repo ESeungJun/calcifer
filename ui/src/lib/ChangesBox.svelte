@@ -62,14 +62,14 @@
     {/if}
     <div class="acts">
       {#if all.length}<button class="btn" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>{/if}
-      <button class="btn primary" type="button" onclick={onclose}>{t("닫기")}</button>
+      <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
     </div>
   </div>
 </div>
 
 <style>
   .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .box { width: min(760px, 94vw); max-height: 86vh; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px 20px; }
+  .box { width: min(760px, 94vw); max-height: 86vh; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; }
   .box:focus { outline: none; }
   h2 { margin: 0; font-size: var(--fs-section); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; word-break: keep-all; }
@@ -81,10 +81,8 @@
   .hd code { font: var(--fs-small)/1.4 "SF Mono", Menlo, monospace; overflow-wrap: anywhere; min-width: 5em; }
   .body { padding: 0 0 6px 18px; }
   .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; }
-  .tag.new { background: var(--accent-soft); color: var(--accent-text); }
+  .tag.new { background: var(--surface-selected); color: var(--text-1); }
   .tag.mod { background: var(--surface-hover); color: var(--text-2); }
   .tag.del { background: var(--surface-hover); color: var(--danger); }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; cursor: pointer; }
-  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
 </style>

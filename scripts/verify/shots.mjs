@@ -2,6 +2,7 @@
 // Calcifer 화면 코드를 맥 앱 창과 같은 엔진(WebKit)으로 화면 밖에서 그리고, Tauri 명령은 scenes.mjs 의 자료로 답한다.
 // 웹 지원을 더하는 것이 아니라 확인용 그리기만 한다. OS 창(알림·저장 창)과 엔진 동작은 여기서 보지 않는다.
 //   pnpm shots [장면 이름 일부] [--out 폴더]   기본 폴더: .work/shots/<날짜-시각>
+//   --css 파일: 그 CSS 를 화면 위에 덧입혀 찍는다(디자인 시안 비교, 이슈 431)
 import { createServer } from "vite";
 import { webkit } from "playwright";
 import { mkdirSync } from "node:fs";
@@ -12,8 +13,12 @@ const args = process.argv.slice(2);
 const outAt = args.indexOf("--out");
 const out = outAt >= 0 ? args[outAt + 1] : join(".work/shots", new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-"));
 const sizeAt = args.indexOf("--size");
-// --out·--size 다음 칸(값)은 장면 이름으로 보지 않는다
-const pick = args.find((a, i) => !a.startsWith("--") && !(outAt >= 0 && i === outAt + 1) && !(sizeAt >= 0 && i === sizeAt + 1));
+const cssAt = args.indexOf("--css");
+const css = cssAt >= 0 ? args[cssAt + 1] : null;
+if (cssAt >= 0 && (!css || css.startsWith("--"))) throw new Error("--css 다음에 덧입힐 CSS 파일 경로를 적어 주세요");
+// --out·--size·--css 다음 칸(값)은 장면 이름으로 보지 않는다
+const valueAt = new Set([outAt, sizeAt, cssAt].filter((i) => i >= 0).map((i) => i + 1));
+const pick = args.find((a, i) => !a.startsWith("--") && !valueAt.has(i));
 // --size 2200x1200: 그 크기 하나만 찍는다(큰 모니터 확인, 이슈 389)
 const one = sizeAt >= 0 ? /^(\d+)x(\d+)$/.exec(args[sizeAt + 1] ?? "") : null;
 if (sizeAt >= 0 && !one) throw new Error("--size 는 2200x1200 꼴로 적어 주세요");
@@ -116,6 +121,12 @@ function measureAlign() {
       if (Math.abs(d) > 0.5) res.push({ where: path(box), icon: path(ic).split(" > ").pop(), diff: d });
     }
   }
+  // 오른쪽 패널 단추 줄(이슈 442): 옆 단추를 1px 넘게 덮으면 다른 단추가 눌린다
+  const bar = [...document.querySelectorAll(".rp .bar .vb, .rp .bar .mb")];
+  bar.forEach((b, i) => {
+    const over = i ? Math.round(bar[i - 1].getBoundingClientRect().right - b.getBoundingClientRect().left) : 0;
+    if (over > 1) res.push({ where: path(b), icon: "(옆 단추와 겹침)", diff: over });
+  });
   // 옆 칸의 첫 줄과 가운데를 맞춰야 하는 큰 아이콘(24px 넘음, 위 검사가 건너뜀, 이슈 376): [아이콘, 그 옆 첫 줄]
   // 아이콘 칸(.avatar)은 열 높이로 늘어나므로 그 안의 아이콘 자체(.ic)를 잰다
   for (const [box, iconSel, lineSel] of [[".ai", ".avatar .ic", ".ai > .col > .running:first-child"]]) {
@@ -194,8 +205,11 @@ const url = server.resolvedUrls.local[0];
 const browser = await webkit.launch();
 mkdirSync(out, { recursive: true });
 let count = 0;
+const broken = [];
 try {
-  for (const scene of scenes.filter((s) => !pick || s.name.includes(pick))) {
+  const queue = scenes.filter((s) => !pick || s.name.includes(pick));
+  // --align 은 수치만 재니 여러 장면을 함께 돌리고, 깨진 장면은 모아서 끝에 알린다
+  const run = async (scene) => {
     for (const [w, h] of align ? [sizes[0]] : sizes) {
       // 처음 켠 장면은 컴퓨터 언어를 따르므로 한국어로 고정한다(영어 장면은 prefs.lang 으로, 이슈 246)
       const page = await browser.newPage({
@@ -209,7 +223,9 @@ try {
       await page.addInitScript(fakeTauri, { data: dataFor(scene), defaults: { ...defaults, ...(scene.mocks ?? {}) } });
       await page.goto(url);
       await page.waitForFunction(() => document.querySelector("main, .app, #app > *"));
+      if (css) await page.addStyleTag({ path: css });
       await page.waitForTimeout(400);
+      if (align) page.setDefaultTimeout(8000);
       if (scene.act) await scene.act(page);
       if (align) {
         for (const m of await page.evaluate(measureAlign)) {
@@ -228,7 +244,18 @@ try {
       count++;
       await page.close();
     }
-  }
+  };
+  const worker = async () => {
+    for (let scene = queue.shift(); scene; scene = queue.shift()) {
+      try {
+        await run(scene);
+      } catch (e) {
+        if (!align) throw e;
+        broken.push(`${scene.name}: ${e.message.split("\n").slice(0, 4).join(" ")}`);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: align ? 4 : 1 }, worker));
 } finally {
   await browser.close();
   await server.close();
@@ -237,3 +264,7 @@ if (align) {
   for (const m of [...found.values()].sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff))) console.log(`${m.diff > 0 ? "+" : ""}${m.diff}px  ${m.where}  [${m.icon}]  (${m.scene})`);
   console.log(`장면 ${count}개를 쟀어요. 아이콘과 글자 가운데가 0.5px 넘게 어긋난 곳: ${found.size}`);
 } else console.log(`장면 ${count}장을 찍었어요: ${out}`);
+if (broken.length) {
+  console.log(`깨진 장면 ${broken.length}개:\n${broken.join("\n")}`);
+  process.exitCode = 1;
+}

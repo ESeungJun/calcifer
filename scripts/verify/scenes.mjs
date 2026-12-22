@@ -53,6 +53,8 @@ export const defaults = {
   // 로그인한 사람(이슈 324): 이름을 알려 주는 서비스만. 메일은 지어낸 값
   whoami: { $by: "service", map: { "Claude Code": { name: "cafe@example.com", plan: "max" } }, else: null },
   keys_retired: false,
+  // 스킬 가게 목록(설정 > 스킬): 없으면 null 이 와서 화면이 깨졌다(이슈 431 에서 찾음)
+  shop_list: [],
   models: [{ label: "기본 모델", value: null }],
   efforts: ["자동", "보통", "깊게"],
   usage_get: { today: 0, week: 0, week_cost: 0, limits: [] },
@@ -104,7 +106,7 @@ function rowStates(list) {
   );
 }
 
-// 변경 계획 확인(이슈 140): 지울 파일을 따로 체크받는 카드
+// 변경 계획 확인(이슈 140): 지울 파일 목록과 번호 선택지
 const waitingLive = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현", "보안 검토"], started: Math.floor(Date.now() / 1000) - 40 };
 function planThread() {
   const t = thread(view("plan", "변경 계획", "옛 메뉴판 파일을 지우고, 새 메뉴판 menu.html 을 만들게요.", {
@@ -131,7 +133,7 @@ function longPlanThread() {
   return t;
 }
 
-// 명령 실행 허용(이슈 150): AI 가 돌릴 명령을 쉬운 설명과 함께 따로 체크받는 카드
+// 명령 실행 허용(이슈 150): AI 가 돌릴 명령을 쉬운 설명과 함께 보이는 번호 선택지
 function runThread() {
   const t = thread(view("plan", "변경 계획", "가게 소개 페이지를 만들고, 다 만든 뒤 링크가 깨지지 않았는지 확인할게요.", {
     html: "<p>메뉴 자료를 정리하고, 다 만든 뒤 형식과 가격 계산이 맞는지 확인할게요.</p>",
@@ -175,7 +177,7 @@ const TAB_NAMES = { history: "저장 기록(커밋)", reviews: "검토 요청(PR
 const openTab = async (page, id) => {
   await page.waitForTimeout(150);
   const tab = page.locator(`#rp-tab-${id}`);
-  const opener = page.getByRole("button", { name: "오른쪽 패널 열기" });
+  const opener = page.getByRole("button", { name: /^(오른쪽 패널 열기|Open right panel)$/ });
   if (!(await tab.isVisible()) && (await opener.isVisible())) {
     await opener.click();
     await page.waitForTimeout(150);
@@ -469,6 +471,8 @@ export const scenes = [
     prefs: { theme, tabs: ["settings"] },
     mocks: { approve_get: null, messenger_get: view ?? { connected: false, bot: "", folder: null, paired: false, code: null, code_left: 0, problem: null } },
     act: async (page) => {
+      await page.getByRole("button", { name: "모바일 연동" }).click();
+      await page.waitForTimeout(150);
       await page.evaluate(() => document.querySelector("#messenger")?.scrollIntoView({ block: "end" }));
       await page.waitForTimeout(300);
     },
@@ -539,7 +543,7 @@ export const scenes = [
     mocks: { git_summary: { ...gitBase, state: "not_repo", branch: null, changed: [], commits: [], branches: [] } },
     act: async (page) => {
       await page.waitForTimeout(200);
-      const opener = page.getByRole("button", { name: "오른쪽 패널 열기" });
+      const opener = page.getByRole("button", { name: /^(오른쪽 패널 열기|Open right panel)$/ });
       if (await opener.isVisible()) await opener.click();
       await page.getByRole("button", { name: "더 보기" }).click();
       await page.waitForTimeout(150);
@@ -721,7 +725,7 @@ export const scenes = [
       prefs: { theme, tabs: [ids[0]] },
       mocks: { tree: kindTree, file_peek: peek },
       act: async (page) => {
-        if (!(await page.locator("#rp-tab-files").isVisible())) await page.getByRole("button", { name: "오른쪽 패널 열기" }).click();
+        await openTab(page, "files");
         await page.getByRole("button", { name: new RegExp(file.replace(".", "\\.")) }).first().click();
         await page.waitForTimeout(200);
       },
@@ -843,7 +847,7 @@ export const scenes = [
       },
       act: async (page) => {
         await openTab(page, "progress");
-        await page.getByRole("button", { name: "'가게 사진 크기 줄이기' 시작" }).click();
+        await page.getByRole("button", { name: /'가게 사진 크기 줄이기' AI 에게 맡기기|Let the AI do it: '가게 사진/ }).click();
         await page.waitForTimeout(300);
       },
     };
@@ -1391,8 +1395,22 @@ export const scenes = [
   })),
 ];
 
+// 오른쪽 패널의 여덟 칸이 모두 뜬 때(이슈 442): 단추가 서로 겹치지 않아야 한다
+{
+  const { act: _, ...many } = scenes.find((s) => s.name === "검토요청-신호등");
+  scenes.push({
+    ...many,
+    name: "패널-여덟칸",
+    mocks: { ...many.mocks, phone_list: [{ kind: "android", id: "e", name: "P" }], run_panel: { buttons: [{ name: "a", cmd: "b" }], suggested: [], needs_prep: false, status: { running: false } } },
+    act: async (page) => {
+      await openTab(page, "reviews");
+      await page.waitForTimeout(300);
+    },
+  });
+}
+
 // 영어 화면(이슈 246): 몇 장면을 English 로 한 번 더 찍는다. 대화 내용·파일 이름은 자료라 한국어 그대로다
-for (const name of ["설정-화면", "설정-일반", "시작-처음", "대화-표답", "목록-상태"]) {
+for (const name of ["설정-화면", "설정-일반", "시작-처음", "대화-표답", "목록-상태", "패널-할일", "패널-여덟칸"]) {
   const base = scenes.find((s) => s.name === name);
   if (base) scenes.push({ ...base, name: `${name}-영어`, prefs: { ...base.prefs, lang: "en" } });
 }

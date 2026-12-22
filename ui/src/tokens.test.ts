@@ -44,6 +44,14 @@ test("배지·상태 꼬리표 글자 대비가 AA 를 넘는다", () => {
     ["--success-text", "--bg"],
     ["--danger-text", "--bg"],
     ["--text-2", "--bg"],
+    // 주 행동 단추 글자와 보조 글자(이슈 431): 목록 바탕 위 보조 글자까지 AA
+    ["--text-on-action", "--action"],
+    ["--text-on-danger", "--danger"],
+    ["--text-3", "--bg"],
+    ["--text-3", "--sidebar"],
+    ["--text-1", "--surface-selected"],
+    ["--text-2", "--surface-selected"], // 고른 줄의 시각·모델 글. text-3 은 이 바탕에서 AA 에 못 미친다
+    ["--text-3", "--surface-hover"], // 목록 줄 hover 바탕 위 시각·모델 글(이슈 431 코드 리뷰)
   ];
   for (const theme of [block(":root {"), block(':root[data-theme="dark"]')]) {
     for (const [fg, bg] of pairs) {

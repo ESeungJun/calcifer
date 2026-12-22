@@ -267,7 +267,7 @@
       {#if summary.remote}
         <div class="row acts2">
           {#if !summary.upstream || summary.ahead}
-            <button class="btn primary" type="button" disabled={!!working} onclick={push}>
+            <button class="btn" type="button" disabled={!!working} onclick={push}>
               <Icon name="up" size={13} />{working === "push" ? t("올리는 중") : summary.upstream ? t("올리기 ({n}개)", { n: summary.ahead }) : t("GitHub 에 올리기")}
             </button>
           {/if}
@@ -390,7 +390,7 @@
   .empty { color: var(--text-3); margin: 8px 4px; word-break: keep-all; }
   .empty b { color: var(--text-1); display: block; margin-bottom: 4px; }
   .empty p { margin: 0; text-wrap: pretty; line-height: 1.55; }
-  .card { border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); padding: 4px; display: flex; flex-direction: column; }
+  .card { border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); background: var(--surface); padding: 4px; display: flex; flex-direction: column; }
   .row { display: flex; align-items: center; gap: 10px; padding: 8px; min-width: 0; }
   .row + .row { border-top: 1px solid var(--border); }
   .btnrow { border: 0; border-top: 1px solid var(--border); background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; border-radius: 0 0 var(--r-md) var(--r-md); }
@@ -412,7 +412,8 @@
   .files li { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
   .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; background: var(--surface-hover); color: var(--text-2); }
-  .tag.added, .tag.untracked, .tag.local { background: var(--accent-soft); color: var(--accent-text); }
+  .tag.added, .tag.untracked { background: var(--success-soft); color: var(--success-text); }
+  .tag.local { background: var(--surface-hover); color: var(--text-2); }
   .tag.deleted { background: var(--danger-soft); color: var(--danger-text); }
   .sec { display: flex; justify-content: space-between; align-items: baseline; padding: 16px 4px 6px; }
   .sec b { color: var(--text-1); }
@@ -422,7 +423,7 @@
   .commit { width: 100%; display: flex; gap: 10px; padding: 8px 6px; border: 0; background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; border-radius: var(--r-md); position: relative; }
   .commit:hover, li.open .commit { background: var(--surface-hover); }
   .dot { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--text-3); background: var(--bg); flex: none; margin-top: 3px; }
-  .dot.local { border-color: var(--accent); background: var(--accent-soft); }
+  .dot.local { border-color: var(--text-3); background: var(--surface-hover); }
   .body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
   .subj { color: var(--text-1); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   .meta { display: flex; justify-content: space-between; gap: 8px; color: var(--text-3); font-size: var(--fs-tiny); }
@@ -440,14 +441,10 @@
   .muted { margin: 0; color: var(--text-3); }
   .acts { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px; }
   .hash { color: var(--text-3); font-size: var(--fs-tiny); }
-  .link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--accent-text); cursor: pointer; font-size: var(--fs-tiny); padding: 2px 0; }
+  .link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font-size: var(--fs-tiny); padding: 2px 0; }
   .link:hover { text-decoration: underline; }
   /* 기록 쓰기(이슈 153) */
-  .btn { border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-1); border-radius: var(--r-md); padding: 5px 10px; cursor: pointer; font: inherit; font-size: var(--fs-small); flex: none; display: inline-flex; align-items: center; gap: 4px; }
-  .btn:hover:not(:disabled) { background: var(--surface-hover); }
-  .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--text-on-primary); }
-  .btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
-  .btn:disabled { opacity: .55; cursor: default; }
+  .btn { padding: 5px 10px; flex: none; display: inline-flex; align-items: center; gap: 4px; }
   .start { margin-top: 10px; }
   /* 올리기·받기(이슈 154) */
   .acts2 { flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid var(--border); }

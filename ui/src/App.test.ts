@@ -1145,6 +1145,8 @@ test("빈 폴더 오른쪽 칸: 기록·GitHub·실행할 것·기기가 없으�
   mockIPC(plainFolder);
   render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
   await waitFor(() => expect(tabNames()).toEqual(["이번 변경", "파일", "진행 상황·할 일", "대화 상태(맥락·토큰)"]));
+  // 고른 칸만 이름이 글자로 보인다(이슈 442)
+  expect([...document.querySelectorAll(".vb .vn")].map((x) => x.textContent)).toEqual([({ "이번 변경": "변경", 파일: "파일", "진행 상황·할 일": "할 일" } as Record<string, string>)[document.querySelector('.vb[aria-selected="true"]')!.getAttribute("aria-label")!]]);
   await fireEvent.click(await screen.findByRole("button", { name: "더 보기" }));
   const items = screen.getAllByRole("menuitem").map((b) => b.textContent?.trim());
   expect(items).toEqual([
@@ -1296,8 +1298,28 @@ test("바뀐 내용: 되돌릴 수 있는 마지막 요약에만 '바뀐 내용 
   cleanup();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   render(AiTurn, props(true) as any);
+  // 주 단추는 먼저 할 일 하나, 공유는 맨 뒤(이슈 442)
+  const acts = screen.getByRole("button", { name: "바뀐 내용 보기" }).closest(".acts")!;
+  expect(acts.querySelectorAll(".btn.primary").length).toBe(1);
+  expect([...acts.querySelectorAll("button")].at(-1)!.textContent).toBe("결과 공유");
   await fireEvent.click(screen.getByRole("button", { name: "바뀐 내용 보기" }));
   expect(opened).toBe(1);
+  cleanup();
+  // 미리보기가 여럿이면 첫 미리보기만 주 단추(이슈 442)
+  const pages = ["a.html", "b.html"].map((n) => ({ path: n, name: n, image: false, page: true, read: false, unreadable: false }));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(AiTurn, { ...props(true), turn: { stages: [], shown: [{ ...summary, files: pages }] } } as any);
+  expect([...document.querySelectorAll(".acts .btn.primary")].map((b) => b.textContent)).toEqual(["a.html 미리보기"]);
+});
+
+test("변경 계획 확인: 단계가 둘 이상이면 첫 줄의 '자세히'에서 단계와 사용량 안내를 볼 수 있다(이슈 442)", async () => {
+  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현", "검토"], started: 0 };
+  const plan = { ...view("plan", "메뉴판을 수정할게요", "<p>메뉴판을 수정할게요</p>"), index: 1 };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(PlanDecide, { id: "a", plan, live, folderName: "카페" } as any);
+  expect(screen.queryByText(/단계마다 AI 가 따로/)).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "자세히" }));
+  expect(screen.getByText(/단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요/)).toBeTruthy();
 });
 
 test("대기열: 작업 중에 Enter 를 누르면 다음 요청으로 맡기고, 중지 버튼은 그대로 있다(이슈 208)", async () => {
@@ -2027,7 +2049,7 @@ test("진행 상황 칸: 요약 줄, 제안을 눌러 넣기, 상태 옮기기, 
   await waitFor(() => expect(calls.find((c) => c.cmd === "progress_add")?.args).toEqual({ id: "a", text: "인쇄용 PDF" }));
   await waitFor(() => expect(sum.textContent).toContain("할 일 3개 중 1개 완료"));
   // 시작(이슈 328·338): 그 일을 이 대화에 보내 달라고 넘기고, 보낸 뒤에야 '하는 중'으로 옮긴다
-  const startBtn = screen.getByRole("button", { name: "'사진 찍기' 시작" });
+  const startBtn = screen.getByRole("button", { name: "'사진 찍기' AI 에게 맡기기" });
   await fireEvent.click(startBtn);
   await fireEvent.click(startBtn); // 연달아 눌러도 한 번만 넘긴다
   await waitFor(() => expect(ui.starting).toMatchObject({ id: "a", item: "2", text: "사진 찍기" }));
@@ -2037,7 +2059,7 @@ test("진행 상황 칸: 요약 줄, 제안을 눌러 넣기, 상태 옮기기, 
   await tick();
   await tick();
   expect(calls.some((c) => c.cmd === "progress_move")).toBe(false);
-  await fireEvent.click(screen.getByRole("button", { name: "'사진 찍기' 시작" }));
+  await fireEvent.click(screen.getByRole("button", { name: "'사진 찍기' AI 에게 맡기기" }));
   await waitFor(() => expect(ui.starting).toBeTruthy());
   ui.starting!.done(true);
   ui.starting = null;
@@ -2049,14 +2071,17 @@ test("진행 상황 칸: 요약 줄, 제안을 눌러 넣기, 상태 옮기기, 
   ui.started.a.ran = true;
   expect(await screen.findByText(/답이 왔어요/)).toBeTruthy();
   const finish = screen.getByRole("button", { name: "'사진 찍기' 완료" });
-  expect(finish.classList.contains("primary"), "공용 주 단추로 강조(이슈 431)").toBe(true);
-  expect(finish.title).toContain("표시만 바꿔요");
+  expect(finish.classList.contains("ready"), "답이 오면 동그라미를 진하게(이슈 442)").toBe(true);
+  expect(finish.title).toContain("완료로 표시만 해요");
   // 시작하지 않은 할 일을 손으로 끝내는 버튼은 AI 에게 맡기지 않는다고 알려 준다
   expect(screen.getByRole("button", { name: "'인쇄용 PDF' 완료" }).title).toContain("AI 에게 맡기지 않아요");
   await fireEvent.click(finish);
   await waitFor(() => expect(calls.filter((c) => c.cmd === "progress_move").at(-1)?.args).toEqual({ id: "a", item: "2", state: "done" }));
   await waitFor(() => expect(ui.started.a).toBeUndefined());
   expect(screen.queryByText(/답이 왔어요/)).toBeNull();
+  // 끝낸 할 일의 동그라미를 다시 누르면 할 일로 돌아온다(이슈 442)
+  await fireEvent.click(screen.getByRole("button", { name: "'사진 찍기' 다시 하기" }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "progress_move").at(-1)?.args).toEqual({ id: "a", item: "2", state: "todo" }));
   await fireEvent.click(screen.getByRole("button", { name: "다음 할 일 추천받기" }));
   expect(ui.picked?.id).toBe("a");
   expect(ui.picked?.text).toContain("## 다음에 할 일");
@@ -2576,7 +2601,7 @@ test("확인 상자: 계획 허용은 번호 선택지로 보이고 숫자·Esc 
   const box = screen.getByRole("group", { name: "확인해 주세요" });
   expect(within(box).getByText("이대로 바꿀까요?")).toBeTruthy();
   expect(within(box).getAllByRole("button").filter((b) => b.classList.contains("opt")).map((b) => b.getAttribute("aria-label"))).toEqual(["변경 시작", "그대로 두기"]);
-  expect(within(box).getByText(/숫자 키나 ↑↓·Enter 로 고를 수 있어요/)).toBeTruthy();
+  expect(within(box).getByTitle(/숫자 키나 ↑↓·Enter 로 고를 수 있어요/)).toBeTruthy();
   // 2 = 그대로 두기
   await fireEvent.keyDown(document.body, { key: "2" });
   await waitFor(() => expect(calls.filter((c) => c.cmd === "confirm").map((c) => c.args.yes)).toEqual([false]));

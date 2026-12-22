@@ -77,6 +77,8 @@
     { id: "run", icon: "terminal", name: tk("실행 버튼·명령 창") },
     { id: "phone", icon: "phone", name: tk("폰 화면") },
   ];
+  /** 고른 칸 단추에 함께 보이는 짧은 이름(이슈 442). 292px 한 줄에 들어가게 짧게 두고, 일곱 칸부터는 자리가 없어 아이콘만 보인다(아래 제목이 이름을 알려 준다) */
+  const SHORT: Record<View, string> = { changes: tk("변경"), files: tk("파일"), progress: tk("할 일"), status: tk("상태"), history: tk("기록"), reviews: tk("검토"), run: tk("실행"), phone: tk("폰") };
   const TITLE: Record<View, string> = { changes: tk("이번 변경"), files: "", progress: tk("진행 상황"), status: tk("대화 상태"), history: tk("저장 기록"), reviews: tk("검토 요청"), run: tk("실행"), phone: tk("폰 화면") };
   /** 숨은 칸을 '더 보기'에서 고를 때 보이는 풀이: 언제 늘 보이게 되는지(이슈 401) */
   const WHEN: Partial<Record<View, string>> = {
@@ -246,7 +248,8 @@
         <button class="vb" class:on={view === v.id} type="button" role="tab" id="rp-tab-{v.id}" aria-controls="rp-panel" aria-selected={view === v.id}
           tabindex={view === v.id ? 0 : -1} title={label} aria-label={label} onclick={() => pick(v.id)}>
           <Icon name={v.icon} size={17} />
-          {#if n}<span class="badge">{n > 99 ? "99+" : n}</span>{/if}
+          {#if view === v.id && shown.length < 7}<span class="vn">{t(SHORT[v.id])}</span>{/if}
+          {#if n}<span class="badge">{n > 9 ? "9+" : n}</span>{/if}
         </button>
       {/each}
     </div>
@@ -254,7 +257,7 @@
     {#if hidden.length}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <span class="more" bind:this={moreBox} onkeydown={moreKey} onfocusout={(e) => { if (!moreBox?.contains(e.relatedTarget as Node | null)) more = false; }}>
-        <button class="mb" type="button" aria-haspopup="menu" aria-expanded={more} onclick={() => (more = !more)}>{t("더 보기")}</button>
+        <button class="mb" type="button" aria-haspopup="menu" aria-expanded={more} aria-label={t("더 보기")} title={t("더 보기")} onclick={() => (more = !more)}>{#if shown.length > 4}<Icon name="dots" size={15} />{:else}{t("더 보기")}{/if}</button>
         {#if more}
           <div class="menu" role="menu" aria-label={t("숨은 칸")}>
             {#each hidden as v (v.id)}
@@ -311,13 +314,18 @@
 <style>
   .rp { width: 292px; flex: none; border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; font-size: var(--fs-small); background: var(--bg); }
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-  .views { display: flex; gap: 2px; outline: none; }
+  .views { flex: 1; min-width: 0; display: flex; gap: 1px; outline: none; }
   .vb {
-    position: relative; width: 32px; height: 30px; display: grid; place-items: center; border: 0; background: none;
+    position: relative; flex: none; width: 32px; height: 30px; display: flex; align-items: center; justify-content: center; border: 0; background: none;
     color: var(--text-3); border-radius: var(--r-md); cursor: pointer;
   }
   .vb:hover { background: var(--surface-hover); color: var(--text-1); }
+  .views .vb { flex: 0 100 32px; min-width: 24px; }
   .vb.on { background: var(--surface-selected); color: var(--text-1); }
+  /* 고른 칸은 이름까지. 숫자는 이름을 가리지 않게 옆에 놓는다 */
+  .views .vb.on:has(.vn) { flex: 0 1 auto; width: auto; gap: 4px; padding: 0 6px; }
+  .vn { min-width: 0; overflow: hidden; font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
+  .vb.on:has(.vn) .badge { flex: none; position: static; }
   .vb:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .badge {
     position: absolute; top: 2px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: var(--r-md);
@@ -325,7 +333,7 @@
   }
   .more { position: relative; margin-left: auto; }
   .mb {
-    height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: none;
+    display: flex; align-items: center; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: none;
     color: var(--text-2); font: inherit; font-size: var(--fs-tiny); white-space: nowrap; cursor: pointer;
   }
   .mb:hover, .mb[aria-expanded="true"] { background: var(--surface-hover); color: var(--text-1); }

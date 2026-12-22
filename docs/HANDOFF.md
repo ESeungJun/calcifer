@@ -4,6 +4,12 @@
 - main 이 원격과 같고 열린 PR 은 없다(저녁 피드백 처리분은 아래 절). 오늘(2026-12-17) 머지: #314(#312 화면 시험 localStorage), #315(#311 도우미에 못 붙을 때 이유 답하기), #317. 닫음: #100·#311·#312·#189·#310. 오늘 머지에 #318·#319 추가.
 - 앱 조작 구조(#297): 조작 서버는 `Calcifer.app/Contents/Helpers/Calcifer Desktop.app` 이 돌리고, 손쉬운 사용·자동화 권한도 거기에만 붙는다. 본체 `src-tauri/Info.plist` 는 지웠다(다시 넣으면 시험 `main_app_never_asks_for_apple_events` 가 막음). 자세한 것은 설계서 「앱 조작 도우미 (이슈 297)」.
 
+## 2026-12-22: 상자 줄이기와 할 일 완료 표시(이슈 442)
+- 변경 확인·보기에서 채운 번호는 고른 줄 하나에만 쓴다(`DecideBox`). 키 안내는 선택지에 마우스를 올리면 나오고, 단계 안내는 첫 줄의 '자세히'에 있다(`PlanDecide`).
+- 할 일은 이름 앞 동그라미로 완료·되돌리기, ×는 지우기만(`ProgressPanel`). 변경 요약은 주 단추 하나, 공유는 맨 뒤(`AiTurn`).
+- 오른쪽 패널은 고른 칸에 짧은 이름을 보인다. 292px 안에 들어가야 하므로 이름은 두세 글자로 둔다(`RightPanel` `SHORT`).
+- 설정 화면은 사용자가 지금 모양을 골라 바꾸지 않았다. 바뀐 내용을 쉬운 말로 보여 주는 것은 #443.
+
 ## 2026-12-21: 화면 다듬기 전체 개편(이슈 431)
 - 글꼴은 `pretendard` 패키지(Pretendard Variable, OFL)를 `ui/src/main.ts` 에서 불러와 앱에 싣는다. 라이선스 원문 `ui/public/licenses/Pretendard-OFL-1.1.txt`, 고지 `THIRD_PARTY_NOTICES.md`.
 - 글자 단계·회색·`--action`(주 행동, 2.1 에서 먹색으로 바꿈)·`--shadow-*`·`--focus`(먹색) 토큰은 `ui/src/tokens.css`, 단추 모양은 `ui/src/base.css` 의 공용 `.btn`·`.btn.primary`·`.btn.ghost`·`.btn.primary.danger` 한 곳. 화면 코드가 단추 색·테두리·그림자·굵기를 다시 적으면 `ui/src/buttons.test.ts`(RULES 19)가 막는다.

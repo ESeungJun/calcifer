@@ -250,6 +250,7 @@
             {/if}
           </div>
         {:else if v.kind === "summary"}
+          {@const pages = v.files.filter((f) => f.page)}
           <div class="card summary">
             <div class="role"><StatusIcon status="unread" />{t("변경 요약")}</div>
             <div>{v.head}</div>
@@ -267,17 +268,18 @@
               </div>
             {/if}
             <div class="acts">
-              {#each v.files.filter((f) => f.page) as f}
-                <button class="btn" type="button" onclick={() => openPage(f.path)}>{t("{name} 미리보기", { name: f.name })}</button>
+              <!-- 먼저 할 일 하나만 주 단추(미리보기, 없으면 바뀐 내용 보기). 나머지는 조용하게, 공유는 맨 뒤(이슈 442) -->
+              {#each pages as f, k}
+                <button class="btn" class:primary={k === 0 && i === lastSummary} type="button" onclick={() => openPage(f.path)}>{t("{name} 미리보기", { name: f.name })}</button>
               {/each}
-              {#if i === lastSummary}
-                <button class="btn" type="button" onclick={() => ui.share(id)}>{t("결과 공유")}</button>
-              {/if}
               {#if canRevert && (revertAt === undefined ? i === lastSummary : v.index === revertAt)}
-                {#if onchanges}<button class="btn" type="button" onclick={onchanges}>{t("바뀐 내용 보기")}</button>{/if}
-                <button class="btn" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>
+                {#if onchanges}<button class="btn {pages.length ? "ghost" : "primary"}" type="button" onclick={onchanges}>{t("바뀐 내용 보기")}</button>{/if}
+                <button class="btn ghost" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>
               {:else if onrevertto && earlier.includes(v.index)}
-                <button class="btn" type="button" onclick={() => onrevertto(v.index)}>{t("이 변경 전으로 되돌리기")}</button>
+                <button class="btn ghost" type="button" onclick={() => onrevertto(v.index)}>{t("이 변경 전으로 되돌리기")}</button>
+              {/if}
+              {#if i === lastSummary}
+                <button class="btn ghost" type="button" onclick={() => ui.share(id)}>{t("결과 공유")}</button>
               {/if}
             </div>
           </div>
@@ -410,7 +412,6 @@
      색 띠·주황 외곽선·주황 제목은 두지 않는다(이슈 377 본문 흐려짐, 이슈 431 사용자: 억지로 색을 쓰지 말 것) */
   .card.plan:not(.done) .role { color: var(--text-1); font-weight: 600; }
   .card.plan.done .role { color: var(--text-2); }
-  .card.error { border-color: var(--danger); }
   .card.error .role { color: var(--danger); }
   .raw { margin-top: 10px; font-size: var(--fs-small); color: var(--text-3); }
   .raw summary { cursor: pointer; }
@@ -426,10 +427,9 @@
   .files { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
   .f { display: flex; gap: 8px; align-items: center; min-width: 0; }
   .f.more { color: var(--text-3); font-size: var(--fs-small); }
-  .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; }
-  .tag.new { background: var(--surface-selected); color: var(--text-1); }
-  .tag.mod { background: var(--surface-hover); color: var(--text-2); }
-  .tag.del { background: var(--surface-hover); color: var(--danger); }
+  .tag { flex: none; min-width: 4.2em; font-size: var(--fs-tiny); font-weight: 500; color: var(--text-2); }
+  .tag.new { color: var(--text-1); }
+  .tag.del { color: var(--danger); }
   .thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .note { font-size: var(--fs-small); color: var(--text-2); white-space: pre-line; padding: 2px 4px; }
   .note.memory { color: var(--success); }

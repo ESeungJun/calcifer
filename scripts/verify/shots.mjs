@@ -121,6 +121,12 @@ function measureAlign() {
       if (Math.abs(d) > 0.5) res.push({ where: path(box), icon: path(ic).split(" > ").pop(), diff: d });
     }
   }
+  // 오른쪽 패널 단추 줄(이슈 442): 옆 단추를 1px 넘게 덮으면 다른 단추가 눌린다
+  const bar = [...document.querySelectorAll(".rp .bar .vb, .rp .bar .mb")];
+  bar.forEach((b, i) => {
+    const over = i ? Math.round(bar[i - 1].getBoundingClientRect().right - b.getBoundingClientRect().left) : 0;
+    if (over > 1) res.push({ where: path(b), icon: "(옆 단추와 겹침)", diff: over });
+  });
   // 옆 칸의 첫 줄과 가운데를 맞춰야 하는 큰 아이콘(24px 넘음, 위 검사가 건너뜀, 이슈 376): [아이콘, 그 옆 첫 줄]
   // 아이콘 칸(.avatar)은 열 높이로 늘어나므로 그 안의 아이콘 자체(.ic)를 잰다
   for (const [box, iconSel, lineSel] of [[".ai", ".avatar .ic", ".ai > .col > .running:first-child"]]) {

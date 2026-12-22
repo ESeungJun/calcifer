@@ -1,12 +1,12 @@
 <script lang="ts">
   // 확인 상자(이슈 260): AI 가 허락을 구하거나 고르라고 할 때 쓰는 공통 모양.
-  // 무엇을 정하는지 한 줄, 번호 붙은 선택지와 고르면 일어나는 일, 키 안내.
+  // 무엇을 정하는지 한 줄, 번호 붙은 선택지와 고르면 일어나는 일. 키 안내는 선택지에 마우스를 올리면 나온다(이슈 442).
   // 키: 숫자는 입력칸에 글을 쓰는 중이 아니면 어디서나, ↑↓·Enter·Esc 는 상자 안에서.
   // 강조는 언제나 하나다(이슈 323): 마우스를 올려도 키보드로 옮겨도 같은 `sel` 을 옮긴다.
   import { tick, type Snippet } from "svelte";
   import { t } from "../i18n/index.svelte";
   /** write: 고르면 그 칸이 입력 칸으로 바뀌는 선택지('직접 쓰기', 이슈 323). 적은 글은 `onwrite` 로 간다 */
-  export type Option = { label: string; desc?: string; primary?: boolean; write?: boolean };
+  export type Option = { label: string; desc?: string; write?: boolean };
 
   let {
     title,
@@ -37,11 +37,11 @@
     active?: boolean;
     /** Esc 로 고를 선택지(없으면 -1) */
     cancel?: number;
-    /** 처음 포커스를 둘 선택지. 추천(1번)이 되돌리기 어려운 일까지 허락하면 안전한 쪽에 둔다(이슈 431) */
+    /** 처음 포커스를 둘 선택지. 1번이 되돌리기 어려운 일까지 허락하면 안전한 쪽에 둔다(이슈 431) */
     start?: number;
     /** 제목과 선택지 사이에 둘 내용(계획 확인의 지울 파일·명령 목록, 이슈 431) */
     body?: Snippet;
-    /** 키 안내 줄 오른쪽에 둘 것(계획 확인의 '다르게 해 달라고 하기' 링크) */
+    /** 선택지 아래 오른쪽에 둘 것(계획 확인의 '다르게 해 달라고 하기' 링크) */
     footer?: Snippet;
   } = $props();
 
@@ -49,6 +49,11 @@
   let sel = $state(start);
   let box: HTMLElement | undefined = $state();
   const uid = Math.random().toString(36).slice(2, 8);
+
+  const keys = $derived(!active ? undefined
+    : cancel >= 0 ? t("숫자 키나 ↑↓·Enter 로 고를 수 있어요 · Esc 는 '{label}'", { label: options[cancel]?.label ?? "" })
+    : onclose ? t("숫자 키나 ↑↓·Enter 로 고를 수 있어요 · Esc 로 닫아요")
+    : t("숫자 키나 ↑↓·Enter 로 고를 수 있어요"));
 
   let writing = $state(false);
   let text = $state("");
@@ -160,7 +165,7 @@
     {/if}
   </div>
   {#if body}{@render body()}{/if}
-  <div class="opts" class:rec={options.some((o) => o.primary)}>
+  <div class="opts" title={keys}>
     {#each options as o, i}
       {#if o.write && writing}
         <div class="opt on write">
@@ -173,7 +178,7 @@
           <span class="d">{t("Enter 로 보내고, Esc 로 보기로 돌아가요")}</span>
         </div>
       {:else}
-        <button type="button" class="opt" class:on={sel === i} class:primary={o.primary} {disabled} aria-label={o.label}
+        <button type="button" class="opt" class:on={sel === i} {disabled} aria-label={o.label}
           aria-describedby={o.desc ? `d-${uid}-${i}` : undefined}
           onfocus={() => (sel = i)} onmousemove={(e) => hover(i, e)} onkeydown={onBoxKey} onclick={() => pick(i)}>
           <span class="n" aria-hidden="true">{i + 1}</span>
@@ -183,12 +188,7 @@
       {/if}
     {/each}
   </div>
-  {#if active || footer}
-    <div class="foot">
-    {#if active}<div class="keys" aria-hidden="true">{cancel >= 0 ? t("숫자 키나 ↑↓·Enter 로 고를 수 있어요 · Esc 는 '{label}'", { label: options[cancel]?.label ?? "" }) : onclose ? t("숫자 키나 ↑↓·Enter 로 고를 수 있어요 · Esc 로 닫아요") : t("숫자 키나 ↑↓·Enter 로 고를 수 있어요")}</div>{/if}
-    {#if footer}{@render footer()}{/if}
-    </div>
-  {/if}
+  {#if footer}<div class="foot">{@render footer()}</div>{/if}
 </div>
 
 <style>
@@ -220,12 +220,11 @@
   .opt.on:focus-visible { outline: none; box-shadow: inset 3px 0 0 var(--focus); }
   .opt:disabled { opacity: .5; cursor: default; }
   .opt.on:disabled { opacity: 1; }
-  .n { flex: none; align-self: center; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text-2); font-size: var(--fs-tiny); font-weight: 600; }
-  /* 추천이 있으면 번호 칸 채움은 추천 줄에만 고정, 없으면 고른 줄을 따라간다 */
-  .opts:not(.rec) .opt.on:not(:disabled) .n, .opt.primary .n { background: var(--primary); color: var(--text-on-primary); box-shadow: none; }
+  .n { flex: none; align-self: center; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; color: var(--text-3); font-size: var(--fs-tiny); font-weight: 600; }
+  /* 채운 번호는 고른 줄 하나뿐: Enter 를 누르면 실행되는 줄이다(이슈 442) */
+  .opt.on .n { background: var(--primary); color: var(--text-on-primary); }
   .l { font-weight: 600; }
   .d { flex: 1 1 14em; min-width: 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
   .opt.write .row, .opt.write .d { flex: 1 1 100%; padding-left: 30px; }
-  .foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
-  .keys { color: var(--text-3); font-size: var(--fs-tiny); }
+  .foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; }
 </style>

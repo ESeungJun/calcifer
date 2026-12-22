@@ -144,25 +144,24 @@
         </h4>
         <ul class="items">
           {#each list as i (i.id)}
-            <li class:done={i.state === "done"} class:doing={i.state === "doing"}>
+            {@const ready = begun?.item === i.id && begun.ran && !busy}
+            <li class:done={i.state === "done"}>
+              <!-- 완료는 이름 바로 앞 동그라미 하나로: 무엇을 끝내는지 보이게(이슈 442 사용자 지적) -->
+              {#if i.state === "done"}
+                <button class="chk on" type="button" aria-label={t("'{text}' 다시 하기", { text: i.text })} title={t("완료했어요. 누르면 다시 할 일로 옮겨요.")} onclick={() => mark(i, "todo")}><span><Icon name="check" size={12} /></span></button>
+              {:else}
+                <button class="chk" class:ready type="button" aria-label={t("'{text}' 완료", { text: i.text })}
+                  title={i.state === "doing" ? t("완료로 표시만 해요. AI 작업은 멈추지 않아요.") : t("직접 한 일을 완료로 옮겨요 (AI 에게 맡기지 않아요)")}
+                  onclick={() => mark(i, "done")}><span><Icon name="check" size={12} /></span></button>
+              {/if}
               <!-- 지우기(×)는 카드 오른쪽 위 모서리에만 있다: 글은 그 옆을 돌아 흐르고 아래 줄부터는 카드 폭을 다 쓴다(이슈 303) -->
               <button class="x" type="button" aria-label={t("'{text}' 지우기", { text: i.text })} title={t("지우기")} onclick={() => remove(i)}><Icon name="close" size={13} /></button>
               <p class="t">{i.text}</p>
-              <div class="acts">
               {#if i.state === "todo"}
-                <button class="lk" type="button" aria-label={t("'{text}' 완료", { text: i.text })} title={t("직접 한 일을 완료로 옮겨요 (AI 에게 맡기지 않아요)")} onclick={() => mark(i, "done")}>{t("완료")}</button>
-                <button class="btn only" type="button" aria-label={t("'{text}' 시작", { text: i.text })} title={t("AI 에게 맡기기")} disabled={sending} onclick={() => start(i)}><Icon name="play" size={13} /></button>
-              {:else if i.state === "doing"}
-                {#if begun?.item === i.id}
-                  <p class="note" role="status">{#if !(begun.ran && !busy)}<StatusIcon status="running" />{/if}<span>{begun.ran && !busy ? t("답이 왔어요. 확인하고 완료를 눌러 주세요.") : t("AI 가 작업 중이에요.")}</span></p>
-                {/if}
-                <button class="btn" class:primary={begun?.item === i.id && begun.ran && !busy} type="button" aria-label={t("'{text}' 완료", { text: i.text })}
-                  title={t("표시만 바꿔요. AI 작업은 멈추지 않아요.")} onclick={() => mark(i, "done")}><Icon name="check" size={12} />{t("완료")}</button>
-              {:else}
-                <span class="fin"><Icon name="check" size={12} />{t("완료")}</span>
-                <button class="lk" type="button" aria-label={t("'{text}' 다시 하기", { text: i.text })} onclick={() => mark(i, "todo")}>{t("다시 하기")}</button>
+                <button class="lk" type="button" aria-label={t("'{text}' AI 에게 맡기기", { text: i.text })} title={t("누르면 이 대화에 바로 보내요")} disabled={sending} onclick={() => start(i)}>{t("AI 에게 맡기기")}</button>
+              {:else if i.state === "doing" && begun?.item === i.id}
+                <p class="note" role="status">{#if !ready}<StatusIcon status="running" />{/if}<span>{ready ? t("답이 왔어요. 확인하고 앞의 동그라미를 눌러 완료해 주세요.") : t("AI 가 작업 중이에요.")}</span></p>
               {/if}
-              </div>
             </li>
           {/each}
         </ul>
@@ -194,10 +193,10 @@
 
 <style>
   .pg { display: flex; flex-direction: column; gap: 14px; word-break: keep-all; }
-  .sum { list-style: none; margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; color: var(--text-1); }
+  .sum { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; color: var(--text-1); }
   .sum li + li { color: var(--text-2); }
   h4 { margin: 0 0 6px; font-size: var(--fs-small); color: var(--text-2); display: flex; align-items: center; gap: 6px; }
-  h4 small { color: var(--text-3); font-weight: 400; }
+  h4 small { color: var(--text-3); font-size: var(--fs-tiny); font-weight: 400; }
   h4 .link { margin-left: auto; }
   .hint { margin: 0 0 6px; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
   .err { margin: 0; color: var(--danger); }
@@ -205,22 +204,27 @@
   .sug, .items, .issues { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
   .sug li, .items li { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); }
   .sug span, .items .t { flex: 1; min-width: 5em; overflow-wrap: anywhere; color: var(--text-1); }
-  /* 할 일 카드: 위는 글(오른쪽 위 모서리에 ×), 아래는 상태 글과 단추 줄 */
+  /* 할 일 카드: 왼쪽 동그라미(완료), 이름, 오른쪽 위 ×(지우기). 아래 줄은 맡기기나 상태 글 */
   .items { gap: 6px; }
-  .items li { display: block; padding: 10px 12px 8px; background: var(--surface); border-radius: var(--r-lg); }
+  .items li { position: relative; display: block; padding: 10px 12px 10px 38px; background: var(--surface); border-radius: var(--r-lg); }
   .items li:hover { border-color: var(--border-strong); }
-  .items .x { float: right; display: grid; place-items: center; margin: -5px -7px 0 4px; }
+  .items .x { float: right; display: grid; place-items: center; margin: calc((1.5em - 24px) / 2) -7px 0 4px; font-size: inherit; }
   .items .t { display: block; margin: 0; min-width: 0; line-height: 1.5; text-wrap: pretty; }
   .items li.done .t { color: var(--text-3); text-decoration: line-through; }
-  .items .acts { clear: both; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; }
+  /* 누르는 칸은 24px, 보이는 동그라미는 18px. 이름 첫 줄 가운데에 맞춘다 */
+  .chk { position: absolute; left: 8px; top: calc(10px + (1.5em - 24px) / 2); width: 24px; height: 24px; padding: 3px; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+  .chk span { display: grid; place-items: center; box-sizing: border-box; width: 18px; height: 18px; border: 1.5px solid var(--control); border-radius: 50%; color: transparent; }
+  /* 답이 오면 테두리만 진하게: 체크까지 보이면 이미 끝난 일로 읽힌다 */
+  .chk:hover span, .chk.ready span { border-color: var(--text-1); }
+  .chk:hover span { color: var(--text-1); }
+  .chk.on span { border-color: transparent; background: var(--success); color: var(--text-on-primary); }
+  .chk:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+  .items .note { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0 0; color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
   /* 글이 두 줄로 꺾여도 도는 아이콘은 첫 줄 가운데에 둔다 */
   .items .note :global(.ico) { height: 18px; height: 1lh; }
-  .items .note { flex: 1 1 12em; display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
-  .items .fin { margin-right: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--success-text); font-size: var(--fs-small); font-weight: 600; }
-  .items .btn { display: inline-flex; align-items: center; gap: 5px; }
-  .btn.only { padding: 5px 9px; }
-  .lk { border: 0; background: none; padding: 4px 2px; font: inherit; font-size: var(--fs-small); color: var(--text-2); cursor: pointer; border-radius: var(--r-sm); }
-  .lk:hover { color: var(--text-1); text-decoration: underline; }
+  .lk { margin-top: 2px; border: 0; background: none; padding: 3px 0; font: inherit; font-size: var(--fs-small); color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; border-radius: var(--r-sm); }
+  .lk:hover:not(:disabled) { color: var(--text-1); }
+  .lk:disabled { opacity: .5; cursor: default; }
   .add { display: flex; gap: 6px; }
   .add input { flex: 1; min-width: 0; font: inherit; color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 8px; }
   .btn { flex: none; padding: 4px 9px; }

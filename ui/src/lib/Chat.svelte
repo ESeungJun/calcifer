@@ -488,7 +488,7 @@
             <p>{ui.prefs.confirm === "trust"
               ? t("질문엔 바로 답하고, 파일도 바로 바꿔요. '변경 되돌리기'로 돌릴 수 있어요.")
               : t("질문엔 바로 답하고, 파일을 바꿀 땐 계획을 먼저 보여 드려요.")}</p>
-            <p class="exhint" id="ex-hint">{t("예시를 누르면 입력창에 들어가요. 수정해서 보내도, 그대로 보내도 돼요.")}</p>
+            <p id="ex-hint" hidden>{t("예시를 누르면 입력창에 들어가요. 수정해서 보내도, 그대로 보내도 돼요.")}</p>
             <div class="examples" role="group" aria-label={t("예시 요청")}>
               {#each EXAMPLES as ex}
                 <button class="ex" type="button" aria-describedby="ex-hint" onclick={() => composer?.fill(t(ex.text))}><b>{t(ex.kind)}</b><span>{t(ex.text).trim()}</span></button>
@@ -646,10 +646,9 @@
   .linked .link { background: none; border: 0; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); font-size: var(--fs-small); cursor: pointer; }
   .secret { margin: 10px max(16px, var(--wide, 0px)) 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--surface-hover); color: var(--text-2); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
   .mine.flash .b { outline: 2px solid var(--focus); outline-offset: 2px; transition: outline-color .3s; }
-  .examples { display: flex; flex-direction: column; gap: 6px; width: min(520px, 100%); margin: 8px auto 0; }
-  .ex { display: flex; gap: 10px; align-items: baseline; text-align: left; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); font: inherit; cursor: pointer; word-break: keep-all; }
+  .examples { display: flex; flex-direction: column; width: min(520px, 100%); margin: 8px auto 0; }
+  .ex { display: flex; gap: 10px; align-items: baseline; text-align: left; padding: 11px 15px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-1); font: inherit; cursor: pointer; word-break: keep-all; }
   .ex:hover { background: var(--surface-hover); }
   .ex b { flex: none; min-width: 3.5em; font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
   .ex span { text-wrap: pretty; }
-  .hello .exhint { margin-top: 16px; font-size: var(--fs-small); color: var(--text-3); }
 </style>

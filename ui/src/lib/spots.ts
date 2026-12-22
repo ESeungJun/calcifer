@@ -35,10 +35,20 @@ const TEXT_MAX = 400;
 
 const squeeze = (s: string) => s.replace(/\s+/g, " ").trim();
 
+const NAMED = new Map([["lt", "<"], ["gt", ">"], ["quot", '"'], ["apos", "'"], ["nbsp", " "], ["amp", "&"]]);
+
+/** 보이지 않는 글자와 글 방향을 바꾸는 글자를 `[U+202E]` 처럼 드러낸다. 그대로 두면 전과 지금이 뒤집히거나 똑같아 보인다.
+ *  (대상은 엔진 team.rs `invisible` 과 같고, 이모지를 잇는 U+200D 는 그대로 둔다) */
+export function visible(s: string): string {
+  const emojiBefore = (at: number) => /[\p{Extended_Pictographic}\uFE0F\u{1F3FB}-\u{1F3FF}]/u.test([...s.slice(Math.max(0, at - 2), at)].pop() ?? "");
+  return s.replace(/[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, (c, at: number) =>
+    c === "\u200D" && emojiBefore(at) ? c : `[U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}]`,
+  );
+}
+
 function entities(s: string): string {
-  const named: Record<string, string> = { lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", amp: "&" };
   return s.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]+));/gi, (all, dec, hex, name) => {
-    if (name) return named[name.toLowerCase()] ?? all;
+    if (name) return NAMED.get(name.toLowerCase()) ?? all;
     const code = dec ? Number(dec) : parseInt(hex, 16);
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
   });
@@ -144,7 +154,8 @@ function grams(s: string): Map<string, number> {
 function alike(a: string, b: string, ga: Map<string, number>, gb: Map<string, number>): number {
   if (a === b) return 1;
   let both = 0;
-  for (const [g, n] of ga) both += Math.min(n, gb.get(g) ?? 0);
+  const [few, many] = ga.size <= gb.size ? [ga, gb] : [gb, ga]; // 아주 긴 줄과 짧은 줄 여럿을 견줄 때 느려지지 않게
+  for (const [g, n] of few) both += Math.min(n, many.get(g) ?? 0);
   const all = a.length + b.length - 2;
   return all > 0 ? (2 * both) / all : 0;
 }
@@ -175,8 +186,7 @@ const KEYS: ((s: string) => string)[] = [
 ];
 
 /** 이름이 서로 다른 항목은 이름만 바뀐 것이 아니면 짝이 아니다(라떼를 지우고 모카를 더한 것을 '라떼 → 모카'라고 하지 않는다) */
-function sameThing(a: string, b: string): boolean {
-  const [x, y] = [nameOf(a), nameOf(b)];
+function sameThing(a: string, b: string, x = nameOf(a), y = nameOf(b)): boolean {
   return !x || !y || x === y || a.replace(x, "") === b.replace(y, "");
 }
 
@@ -217,7 +227,9 @@ function match(dels: string[], adds: string[]): Map<number, number> {
     const ga = A.map((j) => grams(adds[j]));
     const best = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
     // 어중간한 짝 둘이 맞는 짝 하나를 이기지 않게 넘은 만큼만 센다
-    const score = D.map((i, x) => A.map((j, y) => (sameThing(dels[i], adds[j]) ? alike(dels[i], adds[j], gd[x], ga[y]) - ALIKE : -1)));
+    const nd = D.map((i) => nameOf(dels[i]));
+    const na = A.map((j) => nameOf(adds[j]));
+    const score = D.map((i, x) => A.map((j, y) => (sameThing(dels[i], adds[j], nd[x], na[y]) ? alike(dels[i], adds[j], gd[x], ga[y]) - ALIKE : -1)));
     for (let x = n - 1; x >= 0; x--)
       for (let y = m - 1; y >= 0; y--) best[x][y] = Math.max(best[x + 1][y], best[x][y + 1], score[x][y] >= 0 ? score[x][y] + best[x + 1][y + 1] : 0);
     for (let x = 0, y = 0; x < n && y < m; ) {
@@ -371,7 +383,27 @@ function change(before: string, after: string): Spot {
   return pieces ? { kind: "mod", pieces: trimSame(pieces, !!row) } : apart(before, after);
 }
 
-type Row = { said: string; link: string; rest: string };
+type Row = {
+  said: string;
+  link: string;
+  rest: string;
+  /** 새로 넣거나 지운 줄일 때, 보여 준 글 말고 알려야 할 것(스크립트·누를 때 하는 일·코드)이 있는지 */
+  more: boolean;
+};
+
+/** 글을 감싸기만 하는 태그. 여기 맞지 않는 태그(script·onclick 등)가 남으면 알린다 */
+const PLAIN = / ?(?:class|id|lang|type|width|height)="[^"{}<>]*"/.source;
+const LINKED = / ?(?:href|src|alt|title|placeholder|value)="[^"{}<>]*"/.source;
+const WRAP = new RegExp(`</?(?!(?:script|style|iframe|object|embed|link|meta|base|form)\\b)[a-z][a-z0-9-]*(?:${PLAIN})* ?/?>`, "gi");
+const LINK_WRAP = new RegExp(`<(?:a|img|source|video|audio|input|textarea|button)(?:${PLAIN}|${LINKED})* ?/?>`, "gi");
+
+function hides(line: string, told: string, rest: string, sort: FileSort): boolean {
+  if (sort === "table") return false;
+  if (sort === "text") return /\p{L}/u.test(rest); // 목록 번호는 세지 않는다
+  if (sort !== "page") return rest !== "";
+  const left = squeeze(line).replace(LINK_WRAP, " ").replace(WRAP, " ");
+  return /[<>]/.test(left) || leftover(visible(entities(left)), told, true) !== "";
+}
 
 /** 걷어 낸 것(태그 속성, 번호, 계산 기호 등). 보여 준 글 말고도 바뀐 것이 있는지 본다.
  *  코드는 기호와 순서도 뜻이 있어 그대로 두고, 나머지는 글자·숫자만 본다 */
@@ -388,10 +420,12 @@ function leftover(line: string, told: string, code: boolean): string {
 }
 
 function read(line: string, sort: FileSort): Row {
-  const said = shown(line, sort);
-  const link = links(squeeze(line), sort);
+  const said = visible(shown(line, sort));
+  const link = visible(links(squeeze(line), sort));
+  const told = `${said} ${link}`;
+  const rest = leftover(visible(entities(line)), told, sort === "code" || (sort === "page" && !/^\s*</.test(line)));
   // 글이 없는 줄(사진만 있는 줄)은 링크·사진이 곧 보여 줄 글이다
-  return { said: said || link, link: said ? link : "", rest: leftover(entities(line), `${said} ${link}`, sort === "code" || (sort === "page" && !/^\s*</.test(line))) };
+  return { said: said || link, link: said ? link : "", rest, more: hides(line, told, rest, sort) };
 }
 
 /** 파일 하나의 바뀐 곳. 글로 보여 줄 수 없는 바뀜은 버리지 않고 센다:
@@ -415,8 +449,9 @@ export function findSpots(path: string, hunks: DiffLine[][], cut = false): { spo
       if (x.rest !== y.rest || (x.said === y.said && x.link === y.link)) quiet++;
     };
     const alone = (kind: "add" | "del", r: Row) => {
-      if (torn) unread++;
-      else for (const text of [r.said, r.link]) if (text) spots.push({ kind, text: cap(text) });
+      if (torn) return void unread++;
+      for (const text of [r.said, r.link]) if (text) spots.push({ kind, text: cap(text) });
+      if (r.more) quiet++;
     };
     const pairs = match(D.map((r) => r.said), A.map((r) => r.said));
     const paired = new Set(pairs.values());

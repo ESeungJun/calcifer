@@ -5,7 +5,7 @@
   import { tick } from "svelte";
   import { api, errText, type FileDiff } from "../app";
   import { t, tk } from "../i18n/index.svelte";
-  import { findSpots, sortOf } from "./spots";
+  import { findSpots, sortOf, visible } from "./spots";
 
   let { id, path, oncount, onpreview }: {
     id: string; path: string;
@@ -56,7 +56,8 @@
     code: tk("이 밖에 글로 풀어 보여 드리기 어려운 곳도 바뀌었어요."),
     text: tk("이 밖에 글머리표·번호·빈칸처럼 눈에 잘 띄지 않는 곳도 바뀌었어요."),
   } as const;
-  const prose = $derived((sort === "text" || sort === "table") && !found?.unread);
+  const written = $derived(sort === "text" || sort === "table");
+  const prose = $derived(written && !found?.unread);
   const quiet = $derived(sort === "style" ? QUIET.style : prose ? QUIET.text : QUIET.code);
   const sign = { same: " ", del: "−", add: "+" } as const;
   const said = { same: "", del: tk("지운 줄"), add: tk("추가한 줄") } as const;
@@ -105,7 +106,7 @@
               <span class="no" role="cell">{l.old ?? ""}</span>
               <span class="no" role="cell">{l.new ?? ""}</span>
               <span class="sg" role="cell" aria-label={said[l.op] ? t(said[l.op]) : ""}>{sign[l.op]}</span>
-              <span class="tx" role="cell">{l.text}</span>
+              <span class="tx" role="cell">{visible(l.text)}</span>
             </div>
           {/each}
         </div>
@@ -115,7 +116,7 @@
     {#if found}
       <p class="more">
         {#if !byLine && seen.length < found.spots.length}<button type="button" onclick={showAll}>{t("나머지 {n}곳 보기", { n: found.spots.length - seen.length })}</button>{/if}
-        {#if !byLine && onpreview && !found.spots.length}<button type="button" onclick={onpreview}>{t("미리보기")}</button>{/if}
+        {#if !byLine && onpreview && !written && !found.spots.length}<button type="button" onclick={onpreview}>{t("미리보기")}</button>{/if}
         <button type="button" aria-label={byLine ? t("{path} 바뀐 곳만 보기", { path }) : t("{path} 줄 단위로 보기", { path })} onclick={() => (byLine = !byLine)}>{byLine ? t("바뀐 곳만 보기") : t("줄 단위로 보기")}</button>
       </p>
     {/if}
@@ -147,6 +148,7 @@
   .two { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; align-items: baseline; }
   .w { font-size: var(--fs-small); color: var(--text-3); }
   .was, .spots del { color: var(--text-3); }
+  .spots del, .spots ins, .was { unicode-bidi: isolate; }
   .spots del { text-decoration-thickness: 1px; }
   .spots ins { text-decoration: none; font-weight: 600; }
   .ar { width: 16px; height: 10px; margin: 0 7px; fill: none; stroke: var(--text-3); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }

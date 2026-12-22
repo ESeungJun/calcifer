@@ -110,9 +110,9 @@
   .sum { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); font-size: var(--fs-small); }
   .plan { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .plan li { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-small); color: var(--text-1); min-width: 0; }
-  .plan li :global(svg) { flex: none; margin-top: 2px; color: var(--text-3); }
+  .plan li :global(svg) { flex: none; margin-top: 3px; color: var(--text-3); }
   .plan .n { flex: 1; min-width: 5em; overflow-wrap: anywhere; }
-  .plan .k { flex: none; color: var(--text-3); font-size: var(--fs-tiny); white-space: nowrap; }
+  .plan .k { flex: none; align-self: center; color: var(--text-3); font-size: var(--fs-tiny); white-space: nowrap; }
   .plan li.del .n, .plan li.del :global(svg) { color: var(--danger-text); }
   .plan li.more { padding-left: 22px; color: var(--text-3); }
   .plan .why { display: block; }

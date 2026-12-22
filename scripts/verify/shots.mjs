@@ -199,8 +199,11 @@ const url = server.resolvedUrls.local[0];
 const browser = await webkit.launch();
 mkdirSync(out, { recursive: true });
 let count = 0;
+const broken = [];
 try {
-  for (const scene of scenes.filter((s) => !pick || s.name.includes(pick))) {
+  const queue = scenes.filter((s) => !pick || s.name.includes(pick));
+  // --align 은 수치만 재니 여러 장면을 함께 돌리고, 깨진 장면은 모아서 끝에 알린다
+  const run = async (scene) => {
     for (const [w, h] of align ? [sizes[0]] : sizes) {
       // 처음 켠 장면은 컴퓨터 언어를 따르므로 한국어로 고정한다(영어 장면은 prefs.lang 으로, 이슈 246)
       const page = await browser.newPage({
@@ -216,6 +219,7 @@ try {
       await page.waitForFunction(() => document.querySelector("main, .app, #app > *"));
       if (css) await page.addStyleTag({ path: css });
       await page.waitForTimeout(400);
+      if (align) page.setDefaultTimeout(8000);
       if (scene.act) await scene.act(page);
       if (align) {
         for (const m of await page.evaluate(measureAlign)) {
@@ -234,7 +238,18 @@ try {
       count++;
       await page.close();
     }
-  }
+  };
+  const worker = async () => {
+    for (let scene = queue.shift(); scene; scene = queue.shift()) {
+      try {
+        await run(scene);
+      } catch (e) {
+        if (!align) throw e;
+        broken.push(`${scene.name}: ${e.message.split("\n").slice(0, 4).join(" ")}`);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: align ? 4 : 1 }, worker));
 } finally {
   await browser.close();
   await server.close();
@@ -243,3 +258,7 @@ if (align) {
   for (const m of [...found.values()].sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff))) console.log(`${m.diff > 0 ? "+" : ""}${m.diff}px  ${m.where}  [${m.icon}]  (${m.scene})`);
   console.log(`장면 ${count}개를 쟀어요. 아이콘과 글자 가운데가 0.5px 넘게 어긋난 곳: ${found.size}`);
 } else console.log(`장면 ${count}장을 찍었어요: ${out}`);
+if (broken.length) {
+  console.log(`깨진 장면 ${broken.length}개:\n${broken.join("\n")}`);
+  process.exitCode = 1;
+}

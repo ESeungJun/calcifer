@@ -108,6 +108,9 @@ else
   list() { find . \( -name node_modules -o -name dist -o -name build -o -name .git \) -prune -o -type f -print0; }
 fi
 
+# 걷어 낸 글을 txt 에 받아 종료 코드를 본다. 프로세스 치환에 바로 넘기면 awk 실패가 "색 없음"으로 통과한다(#178)
+read_clean() { txt=$(uncomment "$1") || { echo "[check-tokens] $1 를 읽지 못했어요(주석 걷기 실패). Fix: 이 기기의 awk 로 'bash scripts/harness/check-tokens.sh' 를 다시 돌려 오류를 보세요."; exit 1; }; }
+
 hits=0; files=0; found=""
 while IFS= read -r -d '' f; do
   f="${f#./}"
@@ -118,16 +121,18 @@ while IFS= read -r -d '' f; do
   if allowed "$f"; then      # [[ == ]] 의 * 는 / 도 넘는다(src/*.css 는 하위 폴더까지)
     [ "$baseline" = 1 ] && continue
     [ -n "${caps[$hit]}" ] || continue
+    read_clean "$f"
     while IFS= read -r m; do   # 상한이 있는 줄: 세기만 하고, 넘으면 끝에서 위치와 함께 알린다
       cnts[$hit]=$((cnts[$hit]+1)); locs[$hit]="${locs[$hit]}[check-tokens] $f:${m%%:*}: ${m#*:}"$'\n'
-    done < <(uncomment "$f" | grep -nEo "$pat" 2>/dev/null)
+    done < <(printf '%s\n' "$txt" | grep -nEo "$pat" 2>/dev/null)
     continue
   fi
+  read_clean "$f"
   files=$((files+1)); n=0
   while IFS= read -r m; do
     [ "$baseline" = 1 ] || echo "[check-tokens] $f:${m%%:*}: ${m#*:}"
     n=$((n+1))
-  done < <(uncomment "$f" | grep -nEo "$pat" 2>/dev/null)
+  done < <(printf '%s\n' "$txt" | grep -nEo "$pat" 2>/dev/null)
   [ "$n" -gt 0 ] && { hits=$((hits+n)); found="$found$n"$'\t'"$f"$'\n'; }
 done < <(list)
 

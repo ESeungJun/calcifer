@@ -117,6 +117,25 @@ function planThread() {
   return t;
 }
 
+// 연결한 도구로 바깥에 하는 일이 든 계획(이슈 452). `both` 면 지울 파일·명령까지 함께
+function toolThread(both, many) {
+  if (many) {
+    // 파일은 바꾸지 않고 메시지만 여러 곳에 보내는 계획
+    const t = thread(view("plan", "변경 계획", "바뀐 가격을 채널마다 알릴게요.", {
+      html: "<p>바뀐 가격을 채널마다 알릴게요. 파일은 바꾸지 않아요.</p>",
+      outs: ["가게-공지", "주방", "배달", "본점", "2호점", "3호점", "손님-안내"].map((c) => `Slack 의 '${c}' 채널에 바뀐 가격을 알리는 글 보내기`),
+    }));
+    t[ids[0]].live = waitingLive;
+    return t;
+  }
+  const t = thread(view("plan", "변경 계획", "주문 안내문을 새 가격으로 고치고, 고친 내용을 팀 채널에 알릴게요.", {
+    html: "<p>주문 안내문을 새 가격으로 고치고, 고친 내용을 팀 채널에 알릴게요.</p>",
+    outs: ["Slack 의 '가게-공지' 채널에 바뀐 가격을 알리는 글 보내기", "Notion 의 '메뉴 관리' 페이지에 새 가격 적기"],
+    ...(both ? { deletes: ["옛 안내문.txt"], runs: [{ cmd: "npm test", why: "안내문 링크가 깨지지 않았는지 확인해요" }] } : {}),
+  }));
+  t[ids[0]].live = waitingLive;
+  return t;
+}
 // 긴 변경 계획(이슈 377): 제목·번호 목록·코드 조각·표가 든 계획 카드가 읽히는지
 function longPlanThread() {
   const html = "<p>이름 정리 계획이에요. 대상 파일 6개가 지금 폴더에 모두 있는 것을 확인했어요.</p>"
@@ -739,6 +758,24 @@ export const scenes = [
     list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
     conversations: runThread(),
   })),
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "계획-연결도구" : "계획-연결도구-다크",
+    prefs: { theme, tabs: [ids[0]], confirm: "trust" },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
+    conversations: toolThread(false),
+  })),
+  {
+    name: "계획-연결도구-모두",
+    prefs: { theme: "light", tabs: [ids[0]], confirm: "trust" },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
+    conversations: toolThread(true),
+  },
+  {
+    name: "계획-연결도구-메시지만",
+    prefs: { theme: "light", tabs: [ids[0]], confirm: "trust" },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
+    conversations: toolThread(false, true),
+  },
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "계획-긴글" : "계획-긴글-다크",
     prefs: { theme, tabs: [ids[0]] },

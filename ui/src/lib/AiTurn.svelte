@@ -215,9 +215,10 @@
           <div class="card plan" class:done={!asking}>
             <div class="role">{asking ? t("변경 계획, 아래에서 골라 주세요") : t("변경 계획")}</div>
             {#if v.html}<Markdown html={v.html} />{/if}
-            {#if !asking && (v.deletes?.length || v.runs?.length)}
+            {#if !asking && (v.outs?.length || v.deletes?.length || v.runs?.length)}
               <!-- 지나간 계획: 지울 파일·명령을 기록으로만 남긴다(이슈 140·150) -->
               <ul class="planned">
+                {#if v.outs?.length}<li>{t("연결한 도구로 할 일 {n}개", { n: v.outs.length })}<ul>{#each v.outs as o, k (k)}<li>{o}</li>{/each}</ul></li>{/if}
                 {#if v.deletes?.length}<li>{t("지울 파일 {n}개", { n: v.deletes.length })}: {v.deletes.slice(0, 5).join(", ")}{v.deletes.length > 5 ? " …" : ""}</li>{/if}
                 {#if v.runs?.length}<li>{t("실행할 명령 {n}개", { n: v.runs.length })}: <code>{v.runs.map((r) => r.cmd).join(" · ")}</code></li>{/if}
               </ul>
@@ -421,6 +422,7 @@
   .card.review .fixes li { margin: 2px 0; }
   .card.review > .link { margin-top: 8px; }
   .planned { margin: 8px 0 0; padding-left: 18px; color: var(--text-2); font-size: var(--fs-small); }
+  .planned ul { margin: 0; padding-left: 16px; }
   .planned code { font: var(--fs-tiny)/1.5 "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
   .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
   .acts:empty { display: none; }

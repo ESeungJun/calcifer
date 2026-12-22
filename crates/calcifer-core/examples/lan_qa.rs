@@ -16,6 +16,7 @@ impl Approver for Fake {
             plan: "index.html 을 새로 만들고, 메뉴.md 의 가격을 표로 바꿀게요.\n<b>굵게</b> 같은 태그는 글자로 보여야 해요.".into(),
             deletes: 1,
             runs: 2,
+            outs: vec!["공지 채널에 새 가격 알리는 글 보내기".into()],
             seq: 1,
         }]
     }

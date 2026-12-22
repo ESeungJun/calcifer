@@ -19,18 +19,23 @@
 
   /** 변경 전 사본이 없으면(live.note) 지우지 않는다(이슈 140) */
   const dels = $derived(live.note ? [] : (plan.deletes ?? []));
-  /** Gemini CLI 는 명령을 돌리지 않는다(이슈 150) */
-  const runs = $derived(service === "gemini" ? [] : (plan.runs ?? []));
+  /** 연결한 도구로 바깥에 하는 일(이슈 452) */
+  const outs = $derived(plan.outs ?? []);
+  /** Gemini CLI 는 명령을 돌리지 않는다(이슈 150). 연결한 도구와 명령은 한 번에 쓸 수 없어 도구가 있으면 명령을 건너뛴다(엔진과 같은 규칙) */
+  const runs = $derived(service === "gemini" || outs.length ? [] : (plan.runs ?? []));
+  const skipped = $derived(outs.length ? (plan.runs ?? []) : []);
+  /** 시작을 고르면 연결한 도구까지 여는지. 카드에 보인 때만 연다: 할 일 목록이 있거나, 꼼꼼히라서 아래에 알린 때(이슈 452) */
+  const tools = $derived(outs.length > 0 || !!live.tools);
   /** 보낸 선택지 자리(다르게 해 달라고 하기는 -1). 고른 줄만 '시작 중'으로 바꾼다 */
   let answering = $state<number | null>(null);
   /** 지울 파일은 허락하기 전에 이름을 모두 볼 수 있어야 한다 */
   let allDels = $state(false);
 
-  async function answer(at: number, yes: boolean, del: boolean, run: boolean) {
+  async function answer(at: number, yes: boolean, del: boolean, run: boolean, tools = false) {
     if (answering !== null) return; // 두 번 눌러 두 번 보내지 않게
     answering = at;
     try {
-      await api.confirm(id, yes, yes && del, yes && run);
+      await api.confirm(id, yes, yes && del, yes && run, yes && tools);
     } catch (e) {
       ui.say(errText(e), true);
     } finally {
@@ -42,17 +47,33 @@
   const picks = $derived.by((): Pick[] => {
     const d = dels.length > 0;
     const r = runs.length > 0;
-    const keep: Pick = { opt: { label: t("그대로 두기"), desc: t("아무 파일도 바꾸지 않아요.") }, go: (at) => answer(at, false, false, false) };
-    if (!d && !r) {
-      return [{ opt: { label: t("변경 시작"), desc: live.note ? t("계획대로 파일을 바꿔요.") : t("계획대로 파일을 바꿔요. 끝난 뒤 되돌릴 수 있어요.") }, go: (at) => answer(at, true, false, false) }, keep];
+    const o = outs.length > 0;
+    const keep: Pick = { opt: { label: t("그대로 두기"), desc: o ? t("아무것도 하지 않아요.") : t("아무 파일도 바꾸지 않아요.") }, go: (at) => answer(at, false, false, false) };
+    if (!d && !r && !o) {
+      return [{ opt: { label: t("변경 시작"), desc: live.note ? t("계획대로 파일을 바꿔요.") : t("계획대로 파일을 바꿔요. 끝난 뒤 되돌릴 수 있어요.") }, go: (at) => answer(at, true, false, false, tools) }, keep];
     }
-    const all = d && r ? t("계획대로 시작") : d ? t("지우기까지 하고 시작") : t("명령까지 실행하고 시작");
-    const allDesc = d && r
-      ? t("파일 {files} 지우기와 명령 {cmds} 실행까지 해요.", { files: t("{n}개", { n: dels.length }), cmds: t("{n}개", { n: runs.length }) })
-      : d ? t("파일 {n}개를 지워요. 되돌리기로 살릴 수 있어요.", { n: dels.length }) : t("명령 {n}개를 실행해요.", { n: runs.length });
-    const onlyDesc = d && r ? t("지우기·명령은 건너뛰어요.") : d ? t("지우지 않고 남겨 둬요.") : t("명령은 건너뛰어요.");
+    const all = d && o ? t("지우기와 연결한 도구까지 하고 시작") : d && r ? t("계획대로 시작") : o ? t("연결한 도구까지 쓰고 시작") : d ? t("지우기까지 하고 시작") : t("명령까지 실행하고 시작");
+    const files = t("{n}개", { n: dels.length });
+    const allDesc = d && o
+      ? t("파일 {files}를 지우고 연결한 도구로 할 일 {outs}도 해요. 도구로 한 일은 되돌릴 수 없어요.", { files, outs: t("{n}개", { n: outs.length }) })
+      : d && r
+        ? t("파일 {files} 지우기와 명령 {cmds} 실행까지 해요.", { files, cmds: t("{n}개", { n: runs.length }) })
+        : o
+          ? t("위에 적힌 {n}개도 해요. 도구로 한 일은 되돌릴 수 없어요.", { n: outs.length })
+          : d
+            ? t("파일 {n}개를 지워요. 되돌리기로 살릴 수 있어요.", { n: dels.length })
+            : t("명령 {n}개를 실행해요.", { n: runs.length });
+    const onlyDesc = d && o
+      ? t("지우기와 연결한 도구로 할 일은 건너뛰어요.")
+      : d && r
+        ? t("지우기·명령은 건너뛰어요.")
+        : o
+          ? t("연결한 도구로 할 일은 건너뛰어요.")
+          : d
+            ? t("지우지 않고 남겨 둬요.")
+            : t("명령은 건너뛰어요.");
     return [
-      { opt: { label: all, desc: allDesc }, go: (at) => answer(at, true, d, r) },
+      { opt: { label: all, desc: allDesc }, go: (at) => answer(at, true, d, r, tools) },
       { opt: { label: t("파일만 바꾸고 시작"), desc: onlyDesc }, go: (at) => answer(at, true, false, false) },
       keep,
     ];
@@ -60,13 +81,15 @@
   /** 그대로 두기는 늘 마지막 */
   const keepAt = $derived(picks.length - 1);
   const opts = $derived(picks.map((p, k) => (k === answering && k !== keepAt ? { ...p.opt, label: t("시작 중") } : p.opt)));
-  const hinted = $derived(!!plan.runs?.length || !!plan.runs_dropped || !!live.note || (ui.prefs.confirm === "trust" && dels.length > 0));
+  const hinted = $derived(tools || !!plan.runs?.length || !!plan.runs_dropped || !!live.note || (ui.prefs.confirm === "trust" && dels.length > 0));
+  /** 메시지만 보내는 계획일 수도 있어, 연결한 도구로 할 일이 있으면 파일을 바꾼다고 단정하지 않는다(이슈 452) */
+  const where = $derived(outs.length ? t("파일은 '{folder}' 안에서만 바꿔요.", { folder: folderName }) : t("'{folder}' 안의 파일을 바꿔요.", { folder: folderName }));
   /** 단계 풀이는 첫 줄의 '자세히'에 둔다(이슈 442) */
   const steps = $derived(t("단계: {steps}. 단계마다 AI 가 따로 일해서 시간과 사용량이 더 들어요.", { steps: live.plan.map(stageName).join(" → ") }));
 </script>
 
 <section class="dock" aria-label={t("변경 계획 확인")}>
-  <DecideBox title={t("이대로 바꿀까요?")} cancel={keepAt} start={dels.length || runs.length ? 1 : 0} disabled={answering !== null}
+  <DecideBox title={outs.length ? t("이대로 진행할까요?") : t("이대로 바꿀까요?")} cancel={keepAt} start={dels.length || runs.length || outs.length ? 1 : 0} disabled={answering !== null}
     options={opts} onpick={(k) => picks[k]?.go(k)}>
     {#snippet footer()}
       <button class="other" type="button" disabled={answering !== null} onclick={() => answer(-1, false, false, false).then(() => onwrite?.())}>{t("다르게 해 달라고 하기")}</button>
@@ -75,9 +98,13 @@
       <!-- 넘치면 스크롤되는 칸이라 키보드로도 내려 볼 수 있게 포커스를 받는다 -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div class="body" role="group" aria-label={t("계획 내용")} tabindex="0">
-        <p class="sum" class:steps={live.plan.length > 1}><StatusIcon status="waiting" /><span>{#if live.plan.length > 1}<More text={`${t("'{folder}' 안의 파일을 바꿔요.", { folder: folderName })} ${steps}`} />{:else}{t("'{folder}' 안의 파일을 바꿔요.", { folder: folderName })}{/if}</span></p>
-        {#if dels.length || runs.length}
+        <p class="sum" class:steps={live.plan.length > 1}><StatusIcon status="waiting" /><span>{#if live.plan.length > 1}<More text={`${where} ${steps}`} />{:else}{where}{/if}</span></p>
+        {#if dels.length || runs.length || outs.length}
           <ul class="plan">
+            <!-- 바깥에 하는 일은 되돌릴 수 없어 맨 앞에, 줄이지 않고 모두 보인다(이슈 452) -->
+            {#each outs as o, k (k)}
+              <li class="out"><Icon name="links" size={14} /><span class="n">{o}</span><span class="k">{t("연결한 도구")}</span></li>
+            {/each}
             <!-- 되돌리지 못할 수 있는 명령을 먼저: 낮은 창에서 스크롤에 가려지지 않게(이슈 431 보안 리뷰) -->
             {#each runs as r (r.cmd)}
               <li class="run"><Icon name="terminal" size={14} /><span class="n"><span class="why">{r.why || t("무엇을 하는지 설명이 없어요. 모르면 '파일만 바꾸고 시작'을 골라 주세요.")}</span><code>{r.cmd}</code></span></li>
@@ -89,6 +116,9 @@
           </ul>
         {/if}
         {#if hinted}<div class="hint">
+          {#if plan.outs_left}<p>{t("목록이 길어서 나머지 {n}개는 하지 않아요.", { n: plan.outs_left })}</p>{/if}
+          {#if skipped.length}<p>{t("명령은 연결한 도구와 함께 쓸 수 없어 이번에는 실행하지 않아요: {list}", { list: skipped.map((r) => r.why || r.cmd).join(", ") })}</p>{/if}
+          {#if live.tools && !outs.length && !runs.length}<p>{t("이 변경에서는 연결한 도구도 쓸 수 있어요.")}</p>{/if}
           {#if runs.length}
             {#if service === "codex"}
               <More text={t("Codex 는 명령을 하나하나 막지 못해요(실행해도 된다고 AI 에게 전하기만 하고, 인터넷이 막혀 설치는 Claude Code 에서만 돼요). 이 폴더 밖 파일도 바꾸지 못해요.")} />
@@ -97,9 +127,9 @@
             {/if}
           {/if}
           {#if plan.deletes?.length && live.note}<p>{t("변경 전 사본이 없어서 이번에는 파일을 지우지 않아요. 필요하면 끝난 뒤 직접 지워 주세요.")}</p>{/if}
-          {#if plan.runs?.length && service === "gemini"}<p>{t("Gemini CLI 에서는 명령을 실행하지 않아요. 파일만 바꿔요. 명령까지 돌리려면 Claude Code 나 Codex 를 골라 주세요.")}</p>{/if}
+          {#if plan.runs?.length && service === "gemini" && !outs.length}<p>{t("Gemini CLI 에서는 명령을 실행하지 않아요. 파일만 바꿔요. 명령까지 돌리려면 Claude Code 나 Codex 를 골라 주세요.")}</p>{/if}
           {#if plan.runs_dropped}<p>{t("계획에 있던 명령 {n}개는 안전을 위해 실행하지 않아요(지우기·전역 설치·서버 띄우기·이어 붙인 명령 등).", { n: plan.runs_dropped })}</p>{/if}
-          {#if ui.prefs.confirm === "trust" && (dels.length || runs.length)}<p>{dels.length && runs.length ? t("믿고 맡기기여도 지우기·명령은 꼭 여쭤봐요.") : dels.length ? t("믿고 맡기기여도 파일을 지울 때는 꼭 여쭤봐요.") : t("믿고 맡기기여도 명령을 실행할 때는 꼭 여쭤봐요.")}</p>{/if}
+          {#if ui.prefs.confirm === "trust" && (dels.length || runs.length || outs.length)}<p>{outs.length ? t("믿고 맡기기여도 되돌릴 수 없는 일은 먼저 여쭤봐요.") : dels.length && runs.length ? t("믿고 맡기기여도 지우기·명령은 꼭 여쭤봐요.") : dels.length ? t("믿고 맡기기여도 파일을 지울 때는 꼭 여쭤봐요.") : t("믿고 맡기기여도 명령을 실행할 때는 꼭 여쭤봐요.")}</p>{/if}
           {#if live.note}<p>{live.note}</p>{/if}
         </div>{/if}
       </div>

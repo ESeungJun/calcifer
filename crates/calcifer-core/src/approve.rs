@@ -29,6 +29,8 @@ pub struct Asking {
     pub plan: String,
     pub deletes: usize,
     pub runs: usize,
+    /// 연결한 도구로 할 일(이슈 452). 휴대폰에서는 보이기만 하고 허락하지 않는다
+    pub outs: Vec<String>,
     /// 어느 확인인지(확인을 기다리기 시작할 때마다 새로 매기는 번호). 답은 이 번호가 지금 기다리는 확인과 같을 때만 받는다
     /// (이슈 418: 휴대폰이 옛 계획을 보이는 동안 같은 대화가 새 계획으로 바뀌면, 보지 않은 계획을 승인할 수 있었다)
     pub seq: u64,
@@ -254,14 +256,14 @@ async fn write(sock: &mut TcpStream, r: &Reply) -> std::io::Result<()> {
 
 /// 휴대폰 화면(지금 언어로). 틀(`PAGE`)의 `@@번호@@` 자리에 보이는 글을 끼운다
 /// 휴대폰 화면에 끼울 글(지금 언어). `PAGE` 의 `@@번호@@` 자리와 순서가 같다
-fn page_texts() -> [&'static str; 16] {
+fn page_texts() -> [&'static str; 18] {
     use crate::tr;
     [
         tr!("Calcifer 확인"),
         tr!("확인해 주세요"),
         tr!("불러오는 중이에요."),
         tr!(
-            "지울 파일과 명령 실행은 여기서 허용하지 않아요. 필요하면 컴퓨터에서 골라 주세요. 같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요."
+            "지울 파일, 명령 실행, 연결한 도구로 할 일은 여기서 허용하지 않아요. 필요하면 컴퓨터에서 골라 주세요. 같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요."
         ),
         tr!("시작했어요. 컴퓨터에서 진행을 볼 수 있어요."),
         tr!("그대로 두었어요."),
@@ -277,6 +279,8 @@ fn page_texts() -> [&'static str; 16] {
         tr!(
             "컴퓨터와 연결이 끊겼어요. 같은 와이파이인지, 컴퓨터에서 '휴대폰으로 확인하기'가 켜져 있는지 봐 주세요."
         ),
+        tr!("연결한 도구로 할 일 ${i.outs.length}개"),
+        tr!("1. 파일만 바꾸고 시작"),
     ]
 }
 
@@ -324,8 +328,9 @@ async function load(){try{const r=await fetch("list",{cache:"no-store"});const i
  document.title=items.length?`(${items.length}) @@0@@`:"@@0@@";list.replaceChildren();
  if(!items.length){list.append(el("p","empty","@@8@@"));return}
  for(const i of items){const c=el("div","card");c.append(el("div","t",i.title),el("div","f",`@@9@@`),el("div","plan",i.plan));
-  if(i.deletes||i.runs)c.append(el("div","f",[i.deletes?`@@10@@`:"",i.runs?`@@11@@`:""].filter(Boolean).join(", ")+"@@12@@"));
-  const a=el("div","acts");const go=el("button","go","@@13@@");const no=el("button","","@@14@@");
+  for(const o of i.outs)c.append(el("div","f","- "+o));
+  const less=i.deletes||i.runs||i.outs.length;if(less)c.append(el("div","f",[i.deletes?`@@10@@`:"",i.runs?`@@11@@`:"",i.outs.length?`@@16@@`:""].filter(Boolean).join(", ")+"@@12@@"));
+  const a=el("div","acts");const go=el("button","go",less?"@@17@@":"@@13@@");const no=el("button","","@@14@@");
   go.onclick=()=>answer(i.id,i.seq,true,c);no.onclick=()=>answer(i.id,i.seq,false,c);a.append(go,no);c.append(a);list.append(c)}}
  catch(e){list.replaceChildren(el("p","empty","@@15@@"));seen=""}}
 load();setInterval(load,3000);
@@ -378,6 +383,7 @@ mod tests {
                 plan: "<b>메뉴판</b>을 고칠게요".into(),
                 deletes: 1,
                 runs: 0,
+                outs: vec![],
                 seq: 4,
             }],
             answered: M::new(vec![]),

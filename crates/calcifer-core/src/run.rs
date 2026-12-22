@@ -75,6 +75,8 @@ pub struct Live {
     pub note: String,
     /// 변경 단계 이름들(확인 카드에 보임)
     pub plan: Vec<String>,
+    /// 이 확인에서 시작을 고르면 '확인한 뒤에만' 연결 도구도 열리는지(꼼꼼히, 이슈 452). 확인 카드가 알린다
+    pub tools: bool,
     pub started: u64,
 }
 
@@ -88,6 +90,7 @@ impl Live {
             activities: vec![],
             note: String::new(),
             plan: vec![],
+            tools: false,
             started: now_secs(),
         }
     }
@@ -100,12 +103,14 @@ pub fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// 변경 확인 카드의 답(이슈 140·150): 시작할지, 계획에 적힌 파일을 지워도 되는지, 적힌 명령을 돌려도 되는지
+/// 변경 확인 카드의 답(이슈 140·150·452): 시작할지, 계획에 적힌 파일을 지워도 되는지, 적힌 명령을 돌려도 되는지,
+/// 적힌 '연결한 도구로 할 일'까지 해도 되는지
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Answer {
     pub yes: bool,
     pub delete: bool,
     pub run: bool,
+    pub tools: bool,
 }
 
 struct Run {
@@ -151,6 +156,8 @@ pub struct LinkSet {
     /// 컴퓨터 앱 조작 연결이 있는 쓰기 단계의 (단계 표, 조작할 번들 ID). 이 연결 묶음으로 도는 단계 동안만
     /// 앱 조작 도우미에 등록해, 도우미가 "계획을 확인받은 단계"를 직접 가린다(이슈 310)
     pub desktop_stage: Option<(String, Vec<String>)>,
+    /// 확인한 뒤에만 쓰는 도구("연결: 도구, 도구"). 쓰기 단계 묶음에만 담고, 질문 단계에서 AI 에게 알린다(이슈 452)
+    pub asks: Vec<String>,
 }
 
 /// 다시 보낼 자리: 메시지 번호와 그 자리에 있어야 할 요청 글(주면 다를 때 거절).
@@ -188,7 +195,7 @@ pub struct Ask {
     pub folder_note: String,
     /// 폴더 설정에서 '읽기만'으로 둔 폴더(이슈 140). readonly 와 함께 켜지고, 바꾸자는 답에 까닭을 알린다
     pub locked: bool,
-    /// 확인 방식 '믿고 맡기기'(이슈 149): 계획 확인 없이 바로 바꾼다. 지울 파일이 있거나 되돌릴 사본이 없으면 그때만 묻는다
+    /// 확인 방식 '믿고 맡기기'(이슈 149): 계획 확인 없이 바로 바꾼다. 지울 파일·돌릴 명령·연결한 도구로 할 일이 있거나 되돌릴 사본이 없으면 그때만 묻는다
     pub trust: bool,
     /// 답에서 새 취향을 받을지
     pub remember: bool,
@@ -751,6 +758,7 @@ impl Calcifer {
                     plan: v.body.chars().take(crate::approve::PLAN_CHARS).collect(),
                     deletes: v.deletes.len(),
                     runs: v.runs.len(),
+                    outs: v.outs,
                     seq,
                 })
             })
@@ -856,16 +864,22 @@ impl Calcifer {
         }
     }
 
-    /// 변경 확인 카드의 답. delete: 계획에 적힌 지울 파일까지 허락하는지(이슈 140), run: 적힌 명령을 돌려도 되는지(이슈 150)
-    pub fn confirm(&self, id: &str, yes: bool, delete: bool, run: bool) -> bool {
+    /// 변경 확인 카드의 답. delete: 계획에 적힌 지울 파일까지 허락하는지(이슈 140), run: 적힌 명령을 돌려도 되는지(이슈 150),
+    /// tools: 적힌 '연결한 도구로 할 일'까지 해도 되는지(이슈 452)
+    pub fn confirm(&self, id: &str, yes: bool, delete: bool, run: bool, tools: bool) -> bool {
         let tx = self
             .runs
             .lock()
             .unwrap()
             .get_mut(id)
             .and_then(|r| r.confirm.take());
-        tx.map(|t| t.send(Answer { yes, delete, run }).is_ok())
-            .unwrap_or(false)
+        let answer = Answer {
+            yes,
+            delete,
+            run,
+            tools,
+        };
+        tx.map(|t| t.send(answer).is_ok()).unwrap_or(false)
     }
 
     /// 보내기. 이미 도는 대화면 Err(일하는 중에 맡겨 두려면 `send_or_queue`).
@@ -1122,7 +1136,8 @@ impl Calcifer {
         label: &str,
     ) -> Result<engine::StageResult, String> {
         let stop = self.stop_of(&ask.id);
-        let links = if role.writes() {
+        // 다듬기 단계에는 쓰기 연결을 주지 않는다: 구현 단계가 보낸 것을 한 번 더 보내지 않게(이슈 452)
+        let links = if role.writes() && role != Role::Care {
             &ask.write_links
         } else {
             &ask.read_links
@@ -1311,8 +1326,13 @@ impl Calcifer {
                 engine::image_guide(ask.service, true)
             )
         };
+        let tools_guide = if ask.readonly || ask.write_links.asks.is_empty() {
+            String::new()
+        } else {
+            format!("\n{}", engine::tools_guide(&ask.write_links.asks))
+        };
         let prompt = format!(
-            "{}\n{}{delete_guide}{memory}\n{}{}{ctx}{guide}",
+            "{}\n{}{delete_guide}{tools_guide}{memory}\n{}{}{ctx}{guide}",
             Role::Chat.prompt(),
             engine::CHOICE_GUIDE,
             ask.taste,
@@ -1414,11 +1434,17 @@ impl Calcifer {
         };
         let stages = plan(number);
         let names: Vec<String> = stages.iter().map(|r| r.name().to_string()).collect();
-        // 믿고 맡기기(이슈 149): 지울 파일·돌릴 명령이 없고 되돌릴 사본이 있을 때만 묻지 않고 시작한다
+        // 믿고 맡기기(이슈 149): 지울 파일·돌릴 명령·연결한 도구로 할 일이 없고 되돌릴 사본이 있을 때만 묻지 않고 시작한다
         // 명령은 지우기처럼 늘 따로 묻는다(이슈 150, 보안 검토: 명령 실행 동의가 이 기능의 핵심)
         let (plan_text, listed) = view::take_deletes(&proposal);
         let (plan_text, runs, dropped) = view::take_runs(&plan_text);
-        let auto = ask.trust && listed.is_empty() && runs.is_empty() && pending.is_some();
+        // 연결한 도구로 바깥에 하는 일도 되돌릴 수 없어 늘 묻는다(이슈 452)
+        let (plan_text, outs, _) = view::take_outs(&plan_text);
+        let auto = ask.trust
+            && listed.is_empty()
+            && runs.is_empty()
+            && outs.is_empty()
+            && pending.is_some();
         self.push(&ask.id, Message::new(PLAN, proposal.clone()));
         if !engine::COMMANDS_OK && dropped > 0 {
             self.push(&ask.id, Message::new(NOTE, no_commands_note()));
@@ -1434,6 +1460,7 @@ impl Calcifer {
                 yes: true,
                 delete: false,
                 run: false,
+                tools: false,
             }
         } else {
             let (tx, rx) = oneshot::channel();
@@ -1444,6 +1471,7 @@ impl Calcifer {
                 r.live.stage = tr!("확인 기다림").into();
                 r.live.note = note;
                 r.live.plan = names.clone();
+                r.live.tools = !ask.trust && !ask.write_links.asks.is_empty();
             }
             self.emit(&ask.id, "live");
             self.emit(&ask.id, "list");
@@ -1599,7 +1627,13 @@ impl Calcifer {
             self.push(&ask.id, Message::new(NOTE, said));
         }
         if !runs.is_empty() {
-            let said = if answer.run {
+            let said = if !outs.is_empty() {
+                let n = runs.len();
+                tr!(
+                    "연결한 도구와 함께 쓸 수 없어 명령 {n}개는 실행하지 않아요.",
+                    n
+                )
+            } else if answer.run {
                 let n = runs.len();
                 tr!("명령 {n}개를 실행해도 된다고 했어요.", n)
             } else {
@@ -1608,7 +1642,25 @@ impl Calcifer {
             };
             self.push(&ask.id, Message::new(NOTE, said));
         }
-        let commands: Vec<String> = if answer.run {
+        // 바깥에 한 일은 되돌릴 수 없어, 허락했는지 건너뛰었는지를 꼭 남긴다(이슈 452)
+        if !outs.is_empty() {
+            let n = outs.len();
+            let said = if answer.tools {
+                tr!(
+                    "연결한 도구로 할 일 {n}개를 해도 된다고 했어요. 결과는 아래 작업 내역에서 볼 수 있어요.",
+                    n
+                )
+            } else {
+                tr!(
+                    "연결한 도구로 할 일 {n}개는 하지 않아요. 필요하면 다시 요청해 주세요.",
+                    n
+                )
+            };
+            self.push(&ask.id, Message::new(NOTE, said));
+        }
+        // 명령을 여는 단계에는 연결 도구가 붙지 않는다(engine::seal_for_commands). 둘 다 계획에 있으면 카드에 적은 대로
+        // 연결 도구로 할 일을 하고 명령은 건너뛴다(이슈 452)
+        let commands: Vec<String> = if answer.run && outs.is_empty() {
             runs.iter().map(|r| r.cmd.clone()).collect()
         } else {
             vec![]
@@ -1625,12 +1677,37 @@ impl Calcifer {
                 allowed.join(", ")
             )
         };
+        // 쓰기 연결은 카드에서 그것까지 고른 때만 준다(이슈 452). 휴대폰·'파일만 바꾸고 시작'·자동 시작은 모두 tools 가 거짓이다.
+        // '확인한 뒤에만' 도구가 없는 연결은 카드에 알릴 것이 없으니 꼼꼼히로 확인받은 단계면 그대로 준다.
+        // 아니면 질문 단계와 같은 연결만 준다: '확인한 뒤에만' 도구, '읽기도 확인 받기' 앱, 앱 조작 등록이 모두 빠진다
+        let asks = &ask.write_links.asks;
+        let tools = if !outs.is_empty() {
+            answer.tools
+        } else {
+            !ask.trust && (answer.tools || asks.is_empty())
+        };
+        let rule = if tools && !outs.is_empty() {
+            format!(
+                "{rule}\n사용자가 허락한, 연결 도구로 할 일이에요(외부 게시 금지의 예외). 여기 적힌 것만, 구현 단계에서 한 번만 하세요. 앞 단계 보고서에 했다고 적혀 있으면 다시 하지 말고, 한 일과 못 한 일을 보고서에 적으세요:\n- {}",
+                outs.join("\n- ")
+            )
+        } else if !outs.is_empty() {
+            format!(
+                "{rule}\n연결 도구로 하기로 한 일({})은 사용자가 허락하지 않았어요. 하지 말고, 하지 않았다고 알려 주세요.",
+                outs.join(", ")
+            )
+        } else if !tools && !asks.is_empty() {
+            format!(
+                "{rule}\n확인받은 뒤에만 쓰는 연결 도구({})는 이번 변경에서 쓸 수 없어요. 그 도구가 필요한 일은 하지 말고, 못 한 일이 있으면 무엇인지와 다시 요청하면 먼저 물어본다는 것을 알려 주세요.",
+                asks.join(" / ")
+            )
+        } else {
+            rule
+        };
         // i18n-ok-end
         let mut granted = ask.clone();
         granted.commands = commands;
-        // 믿고 맡기기로 확인 없이 시작했으면 연결 도구는 질문 단계와 같게만 쓴다(이슈 441 보안 검토): '확인한 뒤에만' 도구,
-        // '읽기도 확인 받기' 앱, 앱 조작 등록이 모두 빠진다. Claude 는 전부터 쓰기 묶음을 받아 왔고 이슈 452 에서 정한다
-        if auto && ask.service == ServiceId::Codex {
+        if !tools {
             granted.write_links = granted.read_links.clone();
         }
         let ok = self
@@ -2795,6 +2872,7 @@ impl crate::approve::Approver for Calcifer {
                 yes,
                 delete: false,
                 run: false,
+                tools: false,
             })
             .is_ok()
         })

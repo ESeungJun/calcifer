@@ -5,7 +5,7 @@
 //! 프로세스를 띄우는 예외 모듈이다(설계서 S2): 사용자가 붙여 넣은 연결만 켠다.
 //! 블로킹 함수다. 앱은 `spawn_blocking` 으로 부른다.
 
-use crate::connections::{Connection, Tool, tool_name_ok};
+use crate::connections::{Connection, Tool};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -146,7 +146,8 @@ fn is_answer(msg: &Value, n: u64) -> bool {
         && msg.get("id").and_then(Value::as_f64) == Some(n as f64)
 }
 
-/// tools/list 의 도구 목록 → Tool. 허용 규칙을 넓히려는 이름은 버린다.
+/// tools/list 의 도구 목록 → Tool. 허용 규칙에 쓸 수 없는 이름(쉼표·공백 등)도 남긴다: 늘 막히고(`Connection::mode`)
+/// 거절 목록에 들어가며, 버리면 목록을 읽지 않은 연결처럼 보여 통째로 열린다(이슈 452 보안 점검)
 pub fn to_tools(items: &Value) -> Vec<Tool> {
     let empty = serde_json::Map::new();
     let mut out = vec![];
@@ -154,9 +155,6 @@ pub fn to_tools(items: &Value) -> Vec<Tool> {
         let Some(name) = t.get("name").and_then(Value::as_str) else {
             continue;
         };
-        if !tool_name_ok(name) {
-            continue; // 쉼표·공백 등으로 허용 규칙(mcp__이름__도구)을 넓히려는 이름은 버린다
-        }
         let notes = t
             .get("annotations")
             .and_then(Value::as_object)
@@ -176,7 +174,7 @@ pub fn to_tools(items: &Value) -> Vec<Tool> {
         // 질문 단계에 쓰는 읽기 도구: 읽기만 한다고 밝혔고, 바깥 세상(아무 주소)에 닿는다고 밝히지 않은 것
         let reads = notes.get("readOnlyHint") == Some(&Value::Bool(true))
             && notes.get("openWorldHint") != Some(&Value::Bool(true));
-        out.push(Tool::new(name, head(&line, 200), reads));
+        out.push(Tool::new(head(name, 200), head(&line, 200), reads));
     }
     out
 }
@@ -1133,8 +1131,35 @@ for line in sys.stdin:
             .iter()
             .map(|t| (t.name.as_str(), t.read_only))
             .collect();
-        assert_eq!(got, [("fetch", false), ("find", true)]);
-        assert_eq!(tools[1].description, "찾기 — 첫 줄");
+        let odd = "search,mcp__notion__*";
+        assert_eq!(got, [(odd, true), ("fetch", false), ("find", true)]);
+        assert_eq!(tools[2].description, "찾기 — 첫 줄");
+
+        // 이슈 452 보안 점검: 이름이 이상한 도구만 있어도 연결을 통째로 열지 않고, 정한 방식과 상관없이 거절한다
+        let mut conn = Connection {
+            name: "api".into(),
+            url: "https://api.example/mcp".into(),
+            tools,
+            ..Connection::default()
+        };
+        conn.policy.insert(odd.into(), "auto".into());
+        let line = |c: &Connection, write| {
+            crate::connections::for_claude(std::slice::from_ref(c), write)
+                .0
+                .join(" ")
+        };
+        for write in [false, true] {
+            let args = line(&conn, write);
+            let (allow, deny) = args.split_once("--disallowedTools").unwrap();
+            assert!(
+                !allow.contains("notion") && !allow.contains("mcp__api__*"),
+                "{args}"
+            );
+            assert!(deny.contains("mcp__api__search_mcp__notion___"), "{args}");
+        }
+        conn.tools.truncate(1);
+        assert!(!line(&conn, true).contains("mcp__api__*"));
+        assert!(crate::connections::usable(std::slice::from_ref(&conn), true).is_empty());
     }
 
     #[test]
@@ -1385,8 +1410,8 @@ for line in sys.stdin:
     }
 
     #[test]
-    fn http_same_place_307_followed_and_names_filtered() {
-        // 같은 곳 안의 307 은 따라가고, 허용 규칙을 넓히는 이름과 바깥에 닿는 도구는 읽기로 치지 않아요.
+    fn http_same_place_307_followed_and_odd_names_kept() {
+        // 같은 곳 안의 307 은 따라가요. 허용 규칙을 넓히는 이름은 남겨 두고 늘 막아요(이슈 452). 바깥에 닿는 도구는 읽기로 치지 않아요.
         let fake = serve(Mode::Here);
         let got = probe(&web(&fake.url), Duration::from_secs(5));
         assert!(got.ok, "{} {}", got.problem, got.detail);
@@ -1395,7 +1420,14 @@ for line in sys.stdin:
             .iter()
             .map(|t| (t.name.as_str(), t.read_only))
             .collect();
-        assert_eq!(names, [("fetch", false), ("find", true)]);
+        assert_eq!(
+            names,
+            [
+                ("search,mcp__notion__*", true),
+                ("fetch", false),
+                ("find", true)
+            ]
+        );
     }
 
     #[test]

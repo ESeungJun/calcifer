@@ -383,6 +383,8 @@
     });
   }
 
+  /** 엔진 `tool_name_ok` 와 같은 규칙. 어긋난 이름의 도구는 엔진이 늘 막으니 고르지 못하게 한다(이슈 452) */
+  const named = (name: string) => /^[A-Za-z0-9_-]{1,64}$/.test(name);
   const MODES: { value: ToolMode; label: string }[] = [
     { value: "auto", label: tk("그냥 쓰기") },
     { value: "ask", label: tk("확인한 뒤에만") },
@@ -693,7 +695,7 @@
             <!-- 고르기 전에 무엇이 되는지 보여 준다(이슈 149) -->
             <div class="sub" id="confirm-desc">
               <div class:picked={mode === "careful"}><b>{t("꼼꼼히")}</b>{t(": 바꾸기 전에 계획을 보여 드리고, '변경 시작'을 누르면 바꿔요.")}</div>
-              <div class:picked={mode === "trust"}><b>{t("믿고 맡기기")}</b>{t(": 계획 확인 없이 바로 바꿔요. 잘못 바뀌면 끝난 뒤 '변경 되돌리기'로 돌려요(마지막 변경만). 지울 파일이 있거나 되돌릴 수 없을 때는 물어요.")}</div>
+              <div class:picked={mode === "trust"}><b>{t("믿고 맡기기")}</b>{t(": 계획 확인 없이 바로 바꿔요. 잘못 바뀌면 끝난 뒤 '변경 되돌리기'로 돌려요(마지막 변경만). 파일 지우기, 명령 실행, 연결한 도구로 글을 보내거나 고치는 일은 먼저 물어요('그냥 쓰기'로 둔 도구는 빼고요). 변경을 되돌릴 수 없을 때도 물어요.")}</div>
             </div>
           </div>
           <div class="seg" role="radiogroup" aria-label={t("확인 방식")} aria-describedby="confirm-desc">
@@ -880,7 +882,7 @@
         <div class="r">
           <div class="txt">
             <div class="name">{t("자리를 비워도 휴대폰에서 변경 시작·그대로 두기")}</div>
-            <div class="sub">{t("켜면 같은 와이파이의 휴대폰 브라우저로 여는 주소가 생겨요. 확인을 기다리는 계획이 보이고, 열어 둔 동안 새 요청이 오면 진동으로 알려요. 지울 파일과 명령 실행은 컴퓨터에서만 허용할 수 있어요.")}</div>
+            <div class="sub">{t("켜면 같은 와이파이의 휴대폰 브라우저로 여는 주소가 생겨요. 확인을 기다리는 계획이 보이고, 열어 둔 동안 새 요청이 오면 진동으로 알려요. 지울 파일, 명령 실행, 연결한 도구로 할 일은 컴퓨터에서만 허용할 수 있어요.")}</div>
             {#if phoneUrl}
               <code class="site">{phoneUrl}</code>
               <div class="sub warn">{t("같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요. 다 쓰셨으면 꺼 주세요. 앱을 끄면 함께 꺼져요.")}</div>
@@ -1157,8 +1159,8 @@
                   <summary>{t("도구마다 쓰는 방식")}</summary>
                   {#each l.tools as tool (tool.name)}
                     <label class="mode">
-                      <span class="tname"><code>{tool.name}</code>{#if tool.description}<small>{tool.description}</small>{/if}</span>
-                      <select aria-label={t("{link} {tool} 쓰는 방식", { link: l.name, tool: tool.name })} value={l.modes?.[tool.name] ?? (tool.read_only ? "auto" : "ask")}
+                      <span class="tname"><code>{tool.name}</code>{#if !named(tool.name)}<small>{t("이름에 쓸 수 없는 글자가 있어 늘 막아요.")}</small>{:else if tool.description}<small>{tool.description}</small>{/if}</span>
+                      <select disabled={!named(tool.name)} aria-label={t("{link} {tool} 쓰는 방식", { link: l.name, tool: tool.name })} value={l.modes?.[tool.name] ?? (tool.read_only ? "auto" : "ask")}
                         onchange={(e) => act(async () => { await api.linkMode(l.name, tool.name, (e.currentTarget as HTMLSelectElement).value as ToolMode); await loadLinks(); })}>
                         {#each MODES as m (m.value)}<option value={m.value}>{t(m.label)}</option>{/each}
                       </select>

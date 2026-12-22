@@ -499,6 +499,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "The bot name from the messenger server looks wrong.",
     ),
     (
+        "Codex 버전을 확인하지 못해서 시작하지 않았어요. 잠시 뒤 다시 보내 보고, 계속되면 Codex 를 다시 설치해 주세요.",
+        "Calcifer didn't start because it couldn't check the Codex version. Try sending again shortly. If it keeps happening, reinstall Codex.",
+    ),
+    (
         "이 Codex 버전에서는 비밀 폴더 읽기를 막을 수 없어서 시작하지 않았어요. Codex 를 최신 버전으로 업데이트한 뒤 다시 보내 주세요.",
         "Calcifer didn't start because this Codex version can't block reading private folders. Update Codex to the latest version, then send again.",
     ),

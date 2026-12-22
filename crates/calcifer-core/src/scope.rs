@@ -80,8 +80,7 @@ pub fn check_send(folder: &Path) -> Result<(), String> {
 /// 읽기 도구가 못 읽게 막을 경로. 비밀 폴더마다, 지킬 곳(`keep`: 대화 폴더·첨부 사본 등)이 안에 있으면
 /// 그곳으로 가는 길만 남기고 나머지 하위 항목을 막는다. 경로는 정규화한 값으로 준다
 pub fn read_denials(secrets: &[PathBuf], keep: &[PathBuf]) -> Vec<PathBuf> {
-    // 링크로 이어 둔 곳(계정 폴더의 skills 등)은 링크 자체와 가리키는 곳을 둘 다 남긴다(#433)
-    let keep: Vec<PathBuf> = keep.iter().flat_map(|k| [k.clone(), real(k)]).collect();
+    let keep: Vec<PathBuf> = keep.iter().map(|k| real(k)).collect();
     let mut out = Vec::new();
     for s in secrets {
         deny_except(s, &keep, &mut out, 0);

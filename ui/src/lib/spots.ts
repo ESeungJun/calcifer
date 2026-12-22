@@ -149,26 +149,104 @@ function alike(a: string, b: string, ga: Map<string, number>, gb: Map<string, nu
   return all > 0 ? (2 * both) / all : 0;
 }
 
-/** 지운 줄과 추가한 줄의 짝(순서는 지키고, 비슷한 정도의 합이 가장 큰 것) */
-function match(dels: string[], adds: string[]): [number, number][] {
-  const n = dels.length;
-  const m = adds.length;
-  if (!n || !m) return [];
-  if (n * m > PAIRS_MAX) return dels.slice(0, m).flatMap((d, i) => (alike(d, adds[i], grams(d), grams(adds[i])) >= ALIKE ? [[i, i] as [number, number]] : []));
-  const gd = dels.map(grams);
-  const ga = adds.map(grams);
-  const best = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
-  const score = dels.map((d, i) => adds.map((a, j) => alike(d, a, gd[i], ga[j])));
-  for (let i = n - 1; i >= 0; i--)
-    for (let j = m - 1; j >= 0; j--)
-      best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], score[i][j] >= ALIKE ? score[i][j] + best[i + 1][j + 1] : 0);
-  const out: [number, number][] = [];
-  for (let i = 0, j = 0; i < n && j < m; ) {
-    if (score[i][j] >= ALIKE && best[i][j] === score[i][j] + best[i + 1][j + 1]) out.push([i++, j++]);
-    else if (best[i][j] === best[i + 1][j]) i++;
-    else j++;
+const NUM = /\d+(?:[.,:]\d+)*/g;
+
+/** 그 줄이 무엇에 대한 것인지. 표는 글자가 든 첫 칸, 글은 숫자 앞의 짧은 말('라떼 4,300원' → '라떼'). 문장이면 "" */
+function nameOf(s: string): string {
+  if (s.includes(BAR)) {
+    const c = s.split(BAR);
+    return c.find((x) => /\p{L}/u.test(x)) ?? c[0];
   }
-  return out;
+  const at = s.search(/\d/);
+  const name = at > 0 ? s.slice(0, at).trim() : "";
+  return name.length <= SHORT && /\p{L}/u.test(name) ? name : "";
+}
+
+/** 짝을 찾을 때 쓰는 열쇠. 앞의 것일수록 확실하다 */
+const KEYS: ((s: string) => string)[] = [
+  // 표는 이름 + 첫 칸(날짜·번호), 글은 마지막 숫자 앞 전부('항목 3 가격')
+  (s) => {
+    if (s.includes(BAR)) return `${nameOf(s)}\n${s.split(BAR)[0]}`;
+    const last = [...s.matchAll(NUM)].pop();
+    const head = last ? s.slice(0, last.index).trim() : "";
+    return /\p{L}/u.test(head) ? head : "";
+  },
+  nameOf,
+];
+
+/** 이름이 서로 다른 항목은 이름만 바뀐 것이 아니면 짝이 아니다(라떼를 지우고 모카를 더한 것을 '라떼 → 모카'라고 하지 않는다) */
+function sameThing(a: string, b: string): boolean {
+  const [x, y] = [nameOf(a), nameOf(b)];
+  return !x || !y || x === y || a.replace(x, "") === b.replace(y, "");
+}
+
+/** 지운 줄과 추가한 줄의 짝. 이름이 같은 줄부터 자리와 상관없이 짝짓고, 남은 것은 순서를 지켜 비슷한 줄끼리 */
+function match(dels: string[], adds: string[]): Map<number, number> {
+  const pairs = new Map<number, number>(); // 추가한 줄 → 지운 줄
+  let D = dels.map((_, i) => i);
+  let A = adds.map((_, j) => j);
+  const link = (i: number, j: number) => pairs.set(j, i);
+  const rest = () => {
+    const used = new Set(pairs.values());
+    D = D.filter((i) => !used.has(i));
+    A = A.filter((j) => !pairs.has(j));
+  };
+  for (const key of KEYS) {
+    const only = (idx: number[], of: string[]) => {
+      const seen = new Map<string, number>(); // 두 번 나온 열쇠는 -1
+      for (const i of idx) {
+        const k = key(of[i]);
+        if (k) seen.set(k, seen.has(k) ? -1 : i);
+      }
+      return seen;
+    };
+    const right = only(A, adds);
+    for (const [k, i] of only(D, dels)) {
+      const j = right.get(k) ?? -1;
+      if (i >= 0 && j >= 0) link(i, j);
+    }
+    rest();
+  }
+
+  const [n, m] = [D.length, A.length];
+  if (n * m > PAIRS_MAX) {
+    // 다 견주기엔 많다. 줄 수가 같을 때만 같은 자리끼리 보고, 아니면 짝짓지 않는다(틀린 짝보다 추가·삭제가 낫다)
+    if (n === m) D.forEach((i, k) => sameThing(dels[i], adds[A[k]]) && alike(dels[i], adds[A[k]], grams(dels[i]), grams(adds[A[k]])) >= 0.6 && link(i, A[k]));
+  } else if (n && m) {
+    const gd = D.map((i) => grams(dels[i]));
+    const ga = A.map((j) => grams(adds[j]));
+    const best = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
+    // 어중간한 짝 둘이 맞는 짝 하나를 이기지 않게 넘은 만큼만 센다
+    const score = D.map((i, x) => A.map((j, y) => (sameThing(dels[i], adds[j]) ? alike(dels[i], adds[j], gd[x], ga[y]) - ALIKE : -1)));
+    for (let x = n - 1; x >= 0; x--)
+      for (let y = m - 1; y >= 0; y--) best[x][y] = Math.max(best[x + 1][y], best[x][y + 1], score[x][y] >= 0 ? score[x][y] + best[x + 1][y + 1] : 0);
+    for (let x = 0, y = 0; x < n && y < m; ) {
+      if (score[x][y] >= 0 && best[x][y] === score[x][y] + best[x + 1][y + 1]) link(D[x++], A[y++]);
+      else if (best[x][y] === best[x + 1][y]) x++;
+      else y++;
+    }
+  }
+  rest();
+
+  // 짝지은 줄 사이에 하나씩만 남았으면 그 문장을 새로 쓴 것이다
+  const gaps = new Map<number, { d: number[]; a: number[] }>();
+  const gap = (at: number) => gaps.get(at) ?? gaps.set(at, { d: [], a: [] }).get(at)!;
+  const spot = places(dels.length, pairs);
+  for (const i of D) gap(spot[i]).d.push(i);
+  let last = -1;
+  for (let j = 0; j < adds.length; j++) {
+    if (pairs.has(j)) last = j;
+    else gap(last).a.push(j);
+  }
+  for (const { d, a } of gaps.values()) if (d.length === 1 && a.length === 1 && sameThing(dels[d[0]], adds[a[0]])) link(d[0], a[0]);
+  return pairs;
+}
+
+/** 지운 줄마다 지금 글의 어느 줄 뒤에 있었는지(앞에 짝이 없으면 -1) */
+function places(n: number, pairs: Map<number, number>): number[] {
+  const to = new Map([...pairs].map(([j, i]) => [i, j]));
+  let last = -1;
+  return Array.from({ length: n }, (_, i) => (last = to.get(i) ?? last));
 }
 
 // 숫자는 단위까지 한 낱말로 본다: '3,800원', '9시부터'
@@ -216,6 +294,17 @@ function wordDiff(before: string, after: string): Piece[] | null {
   );
 }
 
+/** 긴 전·지금 글을 처음 달라지는 자리부터 보인다. 앞만 잘라 보이면 둘이 똑같아 보인다 */
+function clip(before: string, after: string): [string, string] {
+  if (before.length <= TEXT_MAX && after.length <= TEXT_MAX) return [before, after];
+  let k = 0;
+  while (k < before.length && before[k] === after[k]) k++;
+  const word = before.lastIndexOf(" ", k - 28) + 1;
+  const from = k <= 60 ? 0 : word > k - 90 ? word : k - 28;
+  const cut = (s: string) => (from ? `…${cap(s.slice(from))}` : cap(s));
+  return [cut(before), cut(after)];
+}
+
 const cap = (s: string) => (s.length > TEXT_MAX ? `${s.slice(0, TEXT_MAX)}…` : s);
 
 /** 바뀐 자리에서 먼 글은 줄인다. 낱말 가운데에서 자르지 않는다 */
@@ -223,6 +312,8 @@ function trimSame(pieces: Piece[], row = false): Piece[] {
   const head = (s: string) => s.slice(0, 28).replace(/\S*$/, "") || s.slice(0, 28);
   const tail = (s: string) => s.slice(-28).replace(/^\S*/, "") || s.slice(-28);
   return pieces.map((p, i) => {
+    if (p.op === "del" && pieces[i + 1]?.op === "add") return { ...p, text: clip(p.text, pieces[i + 1].text)[0] };
+    if (p.op === "add" && pieces[i - 1]?.op === "del") return { ...p, text: clip(pieces[i - 1].text, p.text)[1] };
     if (p.op !== "same") return { ...p, text: cap(p.text) };
     const first = i === 0 && !row; // 표는 첫 칸이 무엇인지 알려 주니 앞을 남긴다
     const last = i === pieces.length - 1;
@@ -231,13 +322,9 @@ function trimSame(pieces: Piece[], row = false): Piece[] {
   });
 }
 
-/** 전과 지금을 따로 보일 때: 긴 글은 처음 달라지는 자리부터. 앞만 잘라 보이면 둘이 똑같아 보인다 */
 function apart(before: string, after: string): Spot {
-  let k = 0;
-  if (before.length > TEXT_MAX || after.length > TEXT_MAX) while (k < before.length && before[k] === after[k]) k++;
-  const from = k > 60 ? before.lastIndexOf(" ", k - 28) + 1 : 0;
-  const cut = (s: string) => (from ? `…${cap(s.slice(from))}` : cap(s));
-  return { kind: "mod", before: cut(before), after: cut(after) };
+  const [a, b] = clip(before, after);
+  return { kind: "mod", before: a, after: b };
 }
 
 /** 표의 한 줄: 같은 자리의 칸끼리 견준다. 칸이 끼어들어 줄줄이 밀렸으면 null */
@@ -286,37 +373,37 @@ function change(before: string, after: string): Spot {
 
 type Row = { said: string; link: string; rest: string };
 
-/** 걷어 낸 것 중 글자·숫자(태그 속성, 번호 등). 보여 준 글 말고도 바뀐 것이 있는지 본다 */
-function leftover(line: string, told: string): string {
+/** 걷어 낸 것(태그 속성, 번호, 계산 기호 등). 보여 준 글 말고도 바뀐 것이 있는지 본다.
+ *  코드는 기호와 순서도 뜻이 있어 그대로 두고, 나머지는 글자·숫자만 본다 */
+function leftover(line: string, told: string, code: boolean): string {
   const have = new Map<string, number>();
   for (const w of words(told)) have.set(w, (have.get(w) ?? 0) + 1);
-  return words(line)
-    .filter((w) => {
-      if (!/[\p{L}\p{N}]/u.test(w)) return false;
-      const n = have.get(w) ?? 0;
-      if (n) have.set(w, n - 1);
-      return !n;
-    })
-    .sort()
-    .join(" ");
+  const left = words(line).filter((w) => {
+    if (code ? /^[\s"'`,]*$/.test(w) : !/[\p{L}\p{N}]/u.test(w)) return false;
+    const n = have.get(w) ?? 0;
+    if (n) have.set(w, n - 1);
+    return !n;
+  });
+  return (code ? left : left.sort()).join(" ");
 }
 
 function read(line: string, sort: FileSort): Row {
   const said = shown(line, sort);
   const link = links(squeeze(line), sort);
   // 글이 없는 줄(사진만 있는 줄)은 링크·사진이 곧 보여 줄 글이다
-  return { said: said || link, link: said ? link : "", rest: leftover(entities(line), `${said} ${link}`) };
+  return { said: said || link, link: said ? link : "", rest: leftover(entities(line), `${said} ${link}`, sort === "code" || (sort === "page" && !/^\s*</.test(line))) };
 }
 
 /** 파일 하나의 바뀐 곳. 글로 보여 줄 수 없는 바뀜은 버리지 않고 센다:
- *  `quiet` 는 태그·코드·글머리표처럼 글이 아닌 것, `unread` 는 너무 길어 풀지 못한 줄 */
-export function findSpots(path: string, hunks: DiffLine[][]): { spots: Spot[]; quiet: number; unread: number } {
+ *  `quiet` 는 태그·코드·글머리표처럼 글이 아닌 것, `unread` 는 너무 길거나 비교가 잘려 풀지 못한 줄.
+ *  `cut` 이면 끝 묶음은 추가한 줄이 다 오지 않았을 수 있어, 짝 없는 줄을 '삭제'라고 말하지 않는다 */
+export function findSpots(path: string, hunks: DiffLine[][], cut = false): { spots: Spot[]; quiet: number; unread: number } {
   const sort = sortOf(path);
   const spots: Spot[] = [];
   let quiet = 0;
   let unread = 0;
 
-  function run(dels: string[], adds: string[]) {
+  function run(dels: string[], adds: string[], torn = false) {
     unread += [...dels, ...adds].filter((l) => l.length > LINE_MAX[sort]).length;
     const rows = (lines: string[]) => lines.filter((l) => l.trim() && l.length <= LINE_MAX[sort]).map((l) => read(l, sort));
     const [d, a] = [rows(dels), rows(adds)];
@@ -327,20 +414,25 @@ export function findSpots(path: string, hunks: DiffLine[][]): { spots: Spot[]; q
       if (x.link !== y.link) spots.push(x.link && y.link ? change(x.link, y.link) : { kind: x.link ? "del" : "add", text: cap(x.link || y.link) });
       if (x.rest !== y.rest || (x.said === y.said && x.link === y.link)) quiet++;
     };
-    let [i, j] = [0, 0];
-    for (const [x, y] of [...match(D.map((r) => r.said), A.map((r) => r.said)), [D.length, A.length]]) {
-      const [gone, came] = [D.slice(i, x), A.slice(j, y)];
-      if (gone.length === 1 && came.length === 1) pair(gone[0], came[0]);
-      else {
-        for (const r of gone) spots.push({ kind: "del", text: cap(r.said) });
-        for (const r of came) spots.push({ kind: "add", text: cap(r.said) });
-      }
-      if (x < D.length && y < A.length) pair(D[x], A[y]);
-      [i, j] = [x + 1, y + 1];
-    }
+    const alone = (kind: "add" | "del", r: Row) => {
+      if (torn) unread++;
+      else for (const text of [r.said, r.link]) if (text) spots.push({ kind, text: cap(text) });
+    };
+    const pairs = match(D.map((r) => r.said), A.map((r) => r.said));
+    const paired = new Set(pairs.values());
+    const spot = places(D.length, pairs);
+    const gone = (at: number) => D.forEach((r, i) => !paired.has(i) && spot[i] === at && alone("del", r));
+    const after = new Set(spot);
+    if (after.has(-1)) gone(-1);
+    A.forEach((r, j) => {
+      const i = pairs.get(j);
+      if (i === undefined) alone("add", r);
+      else pair(D[i], r);
+      if (i !== undefined && after.has(j)) gone(j);
+    });
   }
 
-  for (const hunk of hunks) {
+  hunks.forEach((hunk, h) => {
     let dels: string[] = [];
     let adds: string[] = [];
     for (const l of hunk) {
@@ -351,7 +443,7 @@ export function findSpots(path: string, hunks: DiffLine[][]): { spots: Spot[]; q
         [dels, adds] = [[], []];
       }
     }
-    run(dels, adds);
-  }
+    run(dels, adds, cut && h === hunks.length - 1);
+  });
   return { spots, quiet, unread };
 }

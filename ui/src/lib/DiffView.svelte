@@ -30,7 +30,7 @@
 
   const SHOW = 6;
   let list: HTMLElement | undefined = $state();
-  const found = $derived(diff?.kind === "text" && !diff.same ? findSpots(path, diff.hunks) : null);
+  const found = $derived(diff?.kind === "text" && !diff.same ? findSpots(path, diff.hunks, diff.cut) : null);
   // 두 곳만 더 있으면 접지 않는다
   const seen = $derived(!found ? [] : whole || found.spots.length <= SHOW + 2 ? found.spots : found.spots.slice(0, SHOW));
   const sort = $derived(sortOf(path));

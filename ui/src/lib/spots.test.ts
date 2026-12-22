@@ -150,3 +150,71 @@ test("어떤 줄이 들어와도 화면이 멈추지 않는다(정규식 되짚�
     }
   expect(performance.now() - t0).toBeLessThan(5000);
 });
+
+test("서로 다른 항목을 전·후로 짝짓지 않는다", () => {
+  expect(all("메뉴.csv", "-라떼,4300", "-모카,4500", "+모카,4700", "+녹차,5000").said).toEqual(["del: 라떼 | 4300", "모카 | [4500>4700]", "add: 녹차 | 5000"]);
+  expect(all("메뉴.md", "-- 라떼 4,300원", "-- 모카 4,500원", "+- 모카 4,700원", "+- 라떼 4,400원").said).toEqual(["모카 [4,500원>4,700원]", "라떼 [4,300원>4,400원]"]);
+  expect(all("시간.txt", "-월 9시~18시", "-화 9시~18시", "-수 9시~18시", "+화 10시~18시", "+수 10시~18시", "+목 10시~18시").said).toEqual(["del: 월 9시~18시", "화 [9시>10시]~18시", "수 [9시>10시]~18시", "add: 목 10시~18시"]);
+  expect(all("메뉴.csv", "-아메리카노,4000", "+아이스 아메리카노,4000").said).toEqual(["[아메리카노>아이스 아메리카노] | 4000"]);
+  // 번호 칸이 밀려도 이름으로 짝짓는다
+  expect(all("메뉴.csv", "-1,라떼,4300", "-2,모카,4500", "+1,모카,4500").said).toEqual(["del: 1 | 라떼 | 4300", "[2>1] | 모카 | 4500"]);
+});
+
+test("줄이 많아도 이웃 항목과 짝짓지 않는다", () => {
+  const row = (i: number, v: number) => `상품${String(i).padStart(3, "0")},${v}`;
+  const rows = Array.from({ length: 150 }, (_, i) => i);
+  const { said } = all("가격.csv", ...rows.map((i) => `-${row(i, 1000 + i)}`), "+신상품,9900", ...rows.map((i) => `+${row(i, 2000 + i)}`));
+  expect(said[0]).toBe("add: 신상품 | 9900");
+  expect(said.slice(1)).toEqual(rows.map((i) => `상품${String(i).padStart(3, "0")} | [${1000 + i}>${2000 + i}]`));
+});
+
+test("무작위로 지우고 고치고 더하고 옮겨도 전·후가 어긋나지 않는다", () => {
+  let seed = 7;
+  const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const names = ["라떼", "모카", "녹차", "콜드브루", "바닐라 라떼", "아메리카노", "카푸치노", "에스프레소", "레몬 에이드", "자몽차"];
+  for (let round = 0; round < 300; round++) {
+    const table = round % 2 === 0;
+    const row = (n: string, p: number) => (table ? `${n},${p}` : `- ${n} ${p}원`);
+    const old = names.slice(0, 2 + rnd(8)).map((n) => [n, 3000 + rnd(30) * 100] as const);
+    const now = old.filter(() => rnd(4) > 0).map(([n, p]) => [n, p + 100 + rnd(9) * 100] as const);
+    if (rnd(2)) now.splice(rnd(now.length + 1), 0, ["새 메뉴", 9900]);
+    if (now.length > 1 && rnd(3) === 0) now.push(now.shift()!);
+    const { spots } = findSpots(table ? "a.csv" : "a.md", hunk(...old.map(([n, p]) => `-${row(n, p)}`), ...now.map(([n, p]) => `+${row(n, p)}`)));
+    const before = new Map(old);
+    const expected = now.map(([n, p]) => (before.has(n) ? `${n}:${before.get(n)}>${p}` : `+${n}:${p}`));
+    for (const [n, p] of old) if (!now.some(([x]) => x === n)) expected.push(`-${n}:${p}`);
+    const got = spots.map((s) => {
+      const read = (keep: "del" | "add") => ("pieces" in s ? s.pieces.filter((x) => x.op === "same" || x.op === keep).map((x) => x.text).join("") : "text" in s ? s.text : keep === "del" ? s.before : s.after);
+      const parse = (x: string) => x.match(/^(.*?)(?: \| | )(\d+)원?$/)!.slice(1);
+      const [[a, p], [b, q]] = [parse(read("del")), parse(read("add"))];
+      return s.kind === "mod" ? (a === b ? `${a}:${p}>${q}` : `틀린 짝 ${a} ${b}`) : `${s.kind === "add" ? "+" : "-"}${a}:${p}`;
+    });
+    expect(got.sort()).toEqual(expected.sort());
+  }
+});
+
+test("잘린 비교의 끝 묶음에서는 짝 없는 줄을 삭제라고 말하지 않는다", () => {
+  const lines = hunk("-라떼,4300", "-모카,4500", "-녹차,5000", "+라떼,4400");
+  expect(findSpots("a.csv", lines, true)).toMatchObject({ spots: [{ kind: "mod" }], unread: 2 });
+  expect(findSpots("a.csv", lines).spots.length).toBe(3);
+});
+
+test("추가·삭제한 줄의 링크와 전화번호도 보여 준다", () => {
+  expect(all("안내.md", "+[예약하기](https://example.com/book)").said).toEqual(["add: 예약하기", "add: https://example.com/book"]);
+  expect(all("index.html", '-<a href="tel:02-123-4567">전화 주세요</a>').said).toEqual(["del: 전화 주세요", "del: 02-123-4567"]);
+});
+
+test("길게 이어진 글의 끝만 바뀌어도 전과 지금이 다르게 보인다", () => {
+  const url = `https://m.example/?k=${"a".repeat(420)}`;
+  for (const [path, a, b] of [["안내.md", `![약도](${url}1)`, `![약도](${url}2)`], ["a.txt", `${"가".repeat(450)}나`, `${"가".repeat(450)}다`], ["a.csv", `라떼,${"가나다 ".repeat(120)}끝`, `라떼,${"가나다 ".repeat(120)}${"새 글 ".repeat(200)}`]])
+    for (const s of findSpots(path, hunk(`-${a}`, `+${b}`)).spots) {
+      const side = (keep: string) => ("pieces" in s ? s.pieces.filter((p) => p.op === "same" || p.op === keep).map((p) => p.text).join("") : "before" in s ? (keep === "del" ? s.before : s.after) : "");
+      expect(side("del")).not.toBe(side("add"));
+    }
+});
+
+test("코드에서 글과 함께 기호·순서가 바뀌면 알린다", () => {
+  expect(all("app.js", '-msg = n > 3 ? "품절" : "판매";', '+msg = n < 3 ? "품절" : "판매 중";').quiet).toBe(1);
+  expect(all("app.js", '-add("라떼", 1, 2)', '+add("모카", 2, 1)').quiet).toBe(1);
+  expect(all("app.js", '-{ name: "라떼", price: 4300 }', '+{ name: "라떼", price: 4500 }').quiet).toBe(0);
+});

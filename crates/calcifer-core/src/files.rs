@@ -236,7 +236,7 @@ pub fn peek(path: &Path, root: &Path) -> Option<Peek> {
             None => other(crate::tr!("이 문서에서 글을 읽지 못했어요.")),
         });
     }
-    let (text, cut) = match read_text(&real, meta.len()) {
+    let (text, cut) = match read_text(&real, PEEK_TEXT) {
         Some(t) => t,
         None => {
             return Some(other(crate::tr!(
@@ -260,20 +260,50 @@ pub fn peek(path: &Path, root: &Path) -> Option<Peek> {
     })
 }
 
-/// 앞부분을 글로 읽는다. 0 바이트가 있으면(그림·압축 등) None. 끝에서 잘린 글자는 버린다.
-fn read_text(path: &Path, size: u64) -> Option<(String, bool)> {
+/// 앞 `max` 바이트를 글로 읽는다. 글이 아니면(그림·압축 등) None. (글, 뒤가 더 있는지)
+pub(crate) fn read_text(path: &Path, max: u64) -> Option<(String, bool)> {
     use std::io::Read;
+    let file = std::fs::File::open(path).ok()?;
+    let cut = file.metadata().ok()?.len() > max;
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(PEEK_TEXT)
-        .read_to_end(&mut bytes)
-        .ok()?;
+    file.take(max).read_to_end(&mut bytes).ok()?;
+    Some((decode(&bytes, cut)?, cut))
+}
+
+/// 바이트를 글로 푼다: UTF-16(BOM 이 있을 때) → UTF-8 → CP949(한국 윈도 엑셀 CSV, 이슈 425).
+/// `cut` 이면 끝에서 반으로 잘린 글자를 버린다. 0 바이트가 있으면 글이 아니다.
+fn decode(bytes: &[u8], cut: bool) -> Option<String> {
+    let utf16 = match bytes {
+        [0xff, 0xfe, ..] => Some(encoding_rs::UTF_16LE),
+        [0xfe, 0xff, ..] => Some(encoding_rs::UTF_16BE),
+        _ => None,
+    };
+    if let Some(kind) = utf16 {
+        let (text, broken) = kind.decode_with_bom_removal(bytes);
+        let text = text.trim_end_matches(char::REPLACEMENT_CHARACTER);
+        // 잘리지 않았는데 깨졌으면 앞 두 바이트만 우연히 같은 다른 파일이다
+        return ((cut || !broken) && !text.contains('\0')).then(|| text.to_string());
+    }
     if bytes.contains(&0) {
         return None;
     }
-    let text: String = bytes.utf8_chunks().map(|c| c.valid()).collect();
-    Some((text, size > PEEK_TEXT))
+    let utf8: String = bytes.utf8_chunks().map(|c| c.valid()).collect();
+    // 깨진 곳보다 세 바이트 넘는 온전한 글자(한글 등)가 많으면 몇 바이트만 깨진 UTF-8 이다
+    let mut broken = bytes
+        .utf8_chunks()
+        .filter(|c| !c.invalid().is_empty())
+        .count();
+    if cut && std::str::from_utf8(bytes).is_err_and(|e| e.error_len().is_none()) {
+        broken = 0; // 끝 글자만 반으로 잘렸다
+    }
+    if broken > utf8.chars().filter(|c| c.len_utf8() > 2).count() {
+        let cp949 = |b| encoding_rs::EUC_KR.decode_without_bom_handling_and_without_replacement(b);
+        let front = || cut.then(|| cp949(&bytes[..bytes.len() - 1])).flatten();
+        if let Some(text) = cp949(bytes).or_else(front) {
+            return Some(text.into_owned());
+        }
+    }
+    Some(utf8)
 }
 
 /// 따옴표("")를 아는 간단한 CSV 읽기. (줄들, 더 있는지)
@@ -395,6 +425,62 @@ mod tests {
             "글이 아닌 파일"
         );
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// 한국 윈도 엑셀이 저장한 CP949·유니코드 텍스트(UTF-16)도 한글로 보여요(이슈 425).
+    #[test]
+    fn peek_reads_korean_windows_files() {
+        let d = peek_dir("cp949");
+        // "이름,가격\r\n라떼,5000\r\n똠방,1" ('똠'은 EUC-KR 에 없고 CP949 에만 있는 글자)
+        let csv =
+            b"\xc0\xcc\xb8\xa7,\xb0\xa1\xb0\xdd\r\n\xb6\xf3\xb6\xbc,5000\r\n\x8c\x63\xb9\xe6,1";
+        std::fs::write(d.join("가격.csv"), csv).unwrap();
+        let rows = |v: &[[&str; 2]]| v.iter().map(|r| r.map(String::from).to_vec()).collect();
+        assert_eq!(
+            peek(&d.join("가격.csv"), &d),
+            Some(Peek::Table {
+                rows: rows(&[["이름", "가격"], ["라떼", "5000"], ["똠방", "1"]]),
+                cut: false
+            })
+        );
+        let text = |name: &str| match peek(&d.join(name), &d) {
+            Some(Peek::Text { text, .. }) => text,
+            other => panic!("{name}: {other:?}"),
+        };
+        let utf16: Vec<u8> = "\u{feff}이름\t가격"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        std::fs::write(d.join("유니코드.txt"), utf16).unwrap();
+        assert_eq!(
+            text("유니코드.txt").trim_start_matches('\u{feff}'),
+            "이름\t가격"
+        );
+        // 200KB 에서 글자가 반으로 잘려도 앞부분은 한글로 읽는다
+        std::fs::write(
+            d.join("긴.txt"),
+            [b"a".to_vec(), b"\xb0\xa1".repeat(150_000)].concat(),
+        )
+        .unwrap();
+        let long = text("긴.txt");
+        assert!(long.len() > 1000 && long[1..].chars().all(|c| c == '가'));
+        // 200KB 에서 한글이 반으로 잘린 UTF-8 은 끝 글자만 버린다(남은 두 바이트가 CP949 한자로 읽히지 않게)
+        let ascii = [vec![b'a'; PEEK_TEXT as usize - 2], "가나".into()].concat();
+        std::fs::write(d.join("영문.txt"), ascii).unwrap();
+        assert!(text("영문.txt").chars().all(|c| c == 'a'));
+        // 앞 두 바이트만 UTF-16 표시와 같은 파일은 글로 보지 않는다
+        std::fs::write(d.join("자료.bin"), [0xff, 0xfe, 0, 0, 1, 0]).unwrap();
+        assert!(matches!(
+            peek(&d.join("자료.bin"), &d),
+            Some(Peek::Other { .. })
+        ));
+        // 몇 바이트만 깨진 UTF-8 한글은 CP949 로 잘못 읽지 않는다
+        std::fs::write(
+            d.join("깨짐.txt"),
+            ["라떼와 말차".as_bytes(), b"\xb0", " 주문".as_bytes()].concat(),
+        )
+        .unwrap();
+        assert_eq!(text("깨짐.txt"), "라떼와 말차 주문");
     }
 
     #[test]

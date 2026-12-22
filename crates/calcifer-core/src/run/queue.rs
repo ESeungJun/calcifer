@@ -240,7 +240,7 @@ impl Calcifer {
     }
 
     /// 맡겨 둔 요청을 보내기 직전에 설정을 다시 본다: 폴더 '읽기만'·확인 방식(이슈 418), 도구 연결·사이트·앱
-    /// 허락과 스킬·웹 검색(이슈 422). 좁히기만 하고 넓히지는 않는다(맡길 때 본 것보다 더 허락하지 않게)
+    /// 허락과 스킬·웹 검색(이슈 422), 기억(이슈 449). 허락은 좁히기만 하고 넓히지는 않는다(맡길 때 본 것보다 더 허락하지 않게)
     pub(super) fn narrow_queued(&self, mut ask: Ask) -> Ask {
         let origin = self.store.lock().unwrap().get(&ask.id).map(|s| {
             s.workspace()
@@ -248,9 +248,19 @@ impl Calcifer {
                 .unwrap_or_else(|| s.folder.clone())
         });
         let guides = crate::folders::Guides::open(self.base.join(crate::folders::FILE));
-        if origin.is_some_and(|f| guides.readonly_for(&f)) {
+        if origin.as_deref().is_some_and(|f| guides.readonly_for(f)) {
             ask.readonly = true;
             ask.locked = true;
+        }
+        // 기억을 껐거나 지웠으면 따른다(이슈 449). 기억 없이 맡긴 요청(밖에서 온 글 등)에는 새로 붙이지 않는다
+        if let Some(book) = &self.memory {
+            let book = book.lock().unwrap();
+            ask.remember &= book.on;
+            ask.recall &= book.on;
+            if !ask.taste.is_empty() {
+                let own = origin.as_deref().is_some_and(|f| guides.get(f).own_memory);
+                ask.taste = book.prompt_for(origin.as_deref(), own);
+            }
         }
         let prefs = self.prefs.lock().unwrap().data.clone();
         ask.trust &= prefs.get("confirm").and_then(serde_json::Value::as_str) == Some("trust");

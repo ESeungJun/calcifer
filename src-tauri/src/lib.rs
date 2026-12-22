@@ -188,7 +188,8 @@ pub fn run() {
                 Err(calcifer_core::store::LockError::Io(e)) => return Err(e.into()),
             }
             let book = calcifer_core::memory::Book::open(data.join(calcifer_core::memory::FILE));
-            app.manage(Arc::new(std::sync::Mutex::new(book)) as extras::Memory);
+            let book: extras::Memory = Arc::new(std::sync::Mutex::new(book));
+            app.manage(book.clone());
             app.manage(runs::Runs::open(&data));
             // 예전 키 넣기(이슈 158·253)는 없앴다: 넣어 둔 키는 쓰지 않고 파일도 지운다(이슈 324)
             app.manage(settings::KeysRetired(calcifer_core::apikeys::retire(&data).into()));
@@ -198,6 +199,7 @@ pub fn run() {
                 tauri::async_runtime::handle().inner().clone(),
             );
             calcifer.take_notes = extras::take_notes;
+            calcifer.memory = Some(book);
             let core = Arc::new(calcifer);
             core.prune();
             app.manage(core);

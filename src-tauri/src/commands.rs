@@ -692,6 +692,7 @@ pub(crate) async fn send_with(
         // 도우미 대화는 안내만 한다: 파일을 바꾸지 않는다
         readonly: input.readonly || research || input.summary || helping,
         taste: String::new(),
+        tone: String::new(),
         folder_note: String::new(),
         locked: false,
         trust,
@@ -722,10 +723,10 @@ pub(crate) async fn send_with(
         remember = None;
     }
     if !tone.is_empty() {
-        ask.taste = format!("{}\n{tone}", ask.taste);
+        ask.tone = format!("\n{tone}");
     }
     if research {
-        ask.taste = format!("{}\n{}", ask.taste, engine::RESEARCH_GUIDE);
+        ask.tone = format!("{}\n{}", ask.tone, engine::RESEARCH_GUIDE);
     }
     core.send_or_queue(ask, remember, after)
 }

@@ -64,7 +64,7 @@
 </script>
 
 <section class="dock" aria-label={t("변경 계획 확인")}>
-  <DecideBox title={t("이대로 바꿀까요?")} cancel={keepAt} disabled={answering !== null}
+  <DecideBox title={t("이대로 바꿀까요?")} cancel={keepAt} start={dels.length || runs.length ? 1 : 0} disabled={answering !== null}
     options={opts} onpick={(k) => picks[k]?.go(k)}>
     {#snippet footer()}
       <button class="other" type="button" disabled={answering !== null} onclick={() => answer(-1, false, false, false).then(() => onwrite?.())}>{t("다르게 해 달라고 하기")}</button>

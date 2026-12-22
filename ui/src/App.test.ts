@@ -3623,3 +3623,13 @@ test("패널 저절로 열기: 설정은 그대로, 좁은 창에서는 안 열�
   ui.panelWant = null;
   ui.prefs.files_open = before;
 });
+
+test("변경 계획 확인: 지우기·명령이 있으면 처음 포커스는 '파일만 바꾸고 시작', 없으면 '변경 시작'(이슈 431)", async () => {
+  mockIPC(() => undefined);
+  for (const [extra, name] of [[{ deletes: ["1.txt"] }, "파일만 바꾸고 시작"], [{ runs: [{ cmd: "npm test", why: "시험" }] }, "파일만 바꾸고 시작"], [{}, "변경 시작"]] as const) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const r = render(PlanDecide, { id: "a", plan: { ...view("plan", "", null), ...extra }, live: waitingLive, folderName: "카페" } as any);
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe(name));
+    r.unmount();
+  }
+});

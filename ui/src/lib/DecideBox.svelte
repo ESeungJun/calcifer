@@ -18,6 +18,7 @@
     disabled = false,
     active = true,
     cancel = -1,
+    start = 0,
     body,
     footer,
   }: {
@@ -36,13 +37,16 @@
     active?: boolean;
     /** Esc 로 고를 선택지(없으면 -1) */
     cancel?: number;
+    /** 처음 포커스를 둘 선택지. 추천(1번)이 되돌리기 어려운 일까지 허락하면 안전한 쪽에 둔다(이슈 431) */
+    start?: number;
     /** 제목과 선택지 사이에 둘 내용(계획 확인의 지울 파일·명령 목록, 이슈 431) */
     body?: Snippet;
     /** 키 안내 줄 오른쪽에 둘 것(계획 확인의 '다르게 해 달라고 하기' 링크) */
     footer?: Snippet;
   } = $props();
 
-  let sel = $state(0);
+  // svelte-ignore state_referenced_locally
+  let sel = $state(start);
   let box: HTMLElement | undefined = $state();
   const uid = Math.random().toString(36).slice(2, 8);
 
@@ -125,14 +129,15 @@
     }
   }
 
-  // 새 결정이 뜨면 첫 선택지에 포커스. 보낸 뒤 비어 있는 입력창에 남은 포커스도 옮기고(#265), 글을 쓰던 칸이면 그대로 둔다
+  // 새 결정이 뜨면 처음 선택지(start)에 포커스. 보낸 뒤 비어 있는 입력창에 남은 포커스도 옮기고(#265), 글을 쓰던 칸이면 그대로 둔다
   function idle(el: Element | null): boolean {
     if (!el || el === document.body) return true;
     return (el.tagName === "TEXTAREA" || el.tagName === "INPUT") && (el as HTMLTextAreaElement).value === "";
   }
   $effect(() => {
+    const at = start;
     if (active && box && idle(document.activeElement)) {
-      box.querySelector<HTMLButtonElement>("button.opt")?.focus({ preventScroll: true });
+      box.querySelectorAll<HTMLButtonElement>("button.opt")[at]?.focus({ preventScroll: true });
     }
   });
 </script>

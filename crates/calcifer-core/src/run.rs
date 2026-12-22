@@ -151,8 +151,6 @@ pub struct LinkSet {
     /// 컴퓨터 앱 조작 연결이 있는 쓰기 단계의 (단계 표, 조작할 번들 ID). 이 연결 묶음으로 도는 단계 동안만
     /// 앱 조작 도우미에 등록해, 도우미가 "계획을 확인받은 단계"를 직접 가린다(이슈 310)
     pub desktop_stage: Option<(String, Vec<String>)>,
-    /// '믿고 맡기기'로 계획 확인 없이 시작한 단계에 `args` 대신 넘길 인자. '확인한 뒤에만' 도구를 승인하지 않는다(이슈 441)
-    pub unasked: Option<Vec<String>>,
 }
 
 /// 다시 보낼 자리: 메시지 번호와 그 자리에 있어야 할 요청 글(주면 다를 때 거절).
@@ -1630,8 +1628,10 @@ impl Calcifer {
         // i18n-ok-end
         let mut granted = ask.clone();
         granted.commands = commands;
-        if auto && let Some(args) = granted.write_links.unasked.take() {
-            granted.write_links.args = args;
+        // 믿고 맡기기로 확인 없이 시작했으면 연결 도구는 질문 단계와 같게만 쓴다(이슈 441 보안 검토): '확인한 뒤에만' 도구,
+        // '읽기도 확인 받기' 앱, 앱 조작 등록이 모두 빠진다. Claude 는 전부터 쓰기 묶음을 받아 왔고 이슈 452 에서 정한다
+        if auto && ask.service == ServiceId::Codex {
+            granted.write_links = granted.read_links.clone();
         }
         let ok = self
             .workflow(

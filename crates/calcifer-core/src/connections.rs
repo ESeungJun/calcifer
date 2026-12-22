@@ -1506,21 +1506,6 @@ pub(crate) fn toml(value: &Value) -> String {
 
 /// Codex `-c mcp_servers.…` 인자와 환경 변수. stdio 열쇠는 원래 이름 그대로 Codex 환경에 넣고 `env_vars` 로 넘긴다.
 pub fn for_codex(links: &[Connection], write: bool) -> (Vec<String>, Vec<(String, String)>) {
-    codex_links(links, write, &["auto", "ask"])
-}
-
-/// 계획 확인 없이 시작한 쓰는 단계('믿고 맡기기')의 인자. '그냥 쓰기' 도구만 승인한다. 바깥에 보내는 일은
-/// 되돌릴 수 없어서다(이슈 441 보안 검토). 환경 변수는 `for_codex` 의 쓰는 단계와 같다
-pub fn for_codex_unasked(links: &[Connection]) -> Vec<String> {
-    codex_links(links, true, &["auto"]).0
-}
-
-/// `approve`: 쓰는 단계에서 승인할 도구의 쓰기 방식(`Connection::mode`)
-fn codex_links(
-    links: &[Connection],
-    write: bool,
-    approve: &[&str],
-) -> (Vec<String>, Vec<(String, String)>) {
     let mut args: Vec<String> = vec![];
     let mut env: Pairs = vec![];
     let mut count = 0;
@@ -1611,7 +1596,7 @@ fn codex_links(
             let approved: Map<String, Value> = c
                 .tools
                 .iter()
-                .filter(|t| approve.contains(&c.mode(t)) && tool_name_ok(&t.name))
+                .filter(|t| c.mode(t) != "block" && tool_name_ok(&t.name))
                 .map(|t| (t.name.clone(), json!({"approval_mode": "approve"})))
                 .collect();
             if !approved.is_empty() {
@@ -2249,10 +2234,6 @@ mod tests {
             args(&c, true)
         );
         assert!(!args(&c, true).join(" ").contains("default_tools"));
-        // 믿고 맡기기로 확인 없이 시작한 단계는 '확인한 뒤에만' 도구를 승인하지 않는다
-        let unasked = for_codex_unasked(std::slice::from_ref(&c));
-        let only = r#"mcp_servers.api.tools={ "find" = { "approval_mode" = "approve" } }"#;
-        assert!(unasked.contains(&only.to_string()), "{unasked:?}");
         let read = args(&c, false).join(" ");
         assert!(!read.contains("approv") && read.contains(r#"enabled_tools=["find"]"#));
         // '그냥 쓰기'로 둔 쓰기 도구도 읽는 단계에서는 승인하지 않는다

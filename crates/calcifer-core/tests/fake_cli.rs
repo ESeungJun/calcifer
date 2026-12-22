@@ -56,8 +56,6 @@ if [ "$write" = yes ]; then
   # 그림 안내 시험(이슈 249): 쓰는 단계가 받은 지시를 남긴다
   case "$prompt" in *그림시험*) printf '%s' "$prompt" > "받은지시.txt" ;; esac
   # 명령 시험(이슈 150): 받은 인자를 남기고, 허락 밖 명령 하나가 막혔다고 알린다
-  # 승인 시험(이슈 441): 쓰는 단계가 받은 인자를 남긴다
-  case "$prompt" in *승인시험*) printf '%s\n' "$@" > "인자.txt" ;; esac
   case "$prompt" in *명령시험*)
     printf '%s\n' "$@" > "인자.txt"
     printf '{"type":"result","is_error":false,"result":"%s","usage":{"input_tokens":1,"output_tokens":1},"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"curl x"}}]}\n' "$text"
@@ -74,7 +72,6 @@ else
       text='답이에요' ;;
     # 정리해: 옛 이름(Moru) 표식도 끝까지 읽히는지 본다(#183)
     *정리해*) text='MORU_EDIT\n옛 파일을 지울게요\nMORU_DELETE\n- 옛.txt' ;;
-    *승인시험*) text='CALCIFER_EDIT\n안내를 보내요' ;;
     *명령시험*) text='CALCIFER_EDIT\n페이지를 만들어요\nCALCIFER_RUN\n- `npm test` — 잘 되는지 확인해요' ;;
     # 첫 읽기 단계(계획)의 지시만 남긴다. 뒤의 보안 검토도 읽기 단계라 덮어쓰지 않게
     *그림시험*) [ -f "계획지시.txt" ] || printf '%s' "$prompt" > "계획지시.txt"; text='CALCIFER_EDIT\n포스터를 images/ 에 그려요' ;;
@@ -91,6 +88,16 @@ else
   esac
 fi
 printf '{"type":"result","is_error":false,"result":"%s","usage":{"input_tokens":1,"output_tokens":1}}\n' "$text"
+"#;
+
+/// 가짜 Codex(이슈 441): 질문에는 계획을 내고, 쓰는 단계에서는 받은 인자를 남긴다.
+const FAKE_CODEX: &str = r#"#!/bin/sh
+case "$1" in --version) echo 'codex-cli 0.179.0'; exit 0 ;; exec) ;; *) exit 0 ;; esac
+cat > /dev/null
+text='CALCIFER_EDIT\n안내를 보내요'
+case "$*" in *:workspace*|*workspace-write*) printf '%s\n' "$@" > 인자.txt; text='보냈어요' ;; esac
+printf '%s\n' "{\"type\":\"item.completed\",\"item\":{\"id\":\"i\",\"type\":\"agent_message\",\"text\":\"$text\"}}"
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 "#;
 
 /// 가짜 Gemini CLI(#253). 실행 인자·환경·정책 파일을 폴더에 남기고, 승인 방식(--approval-mode)을 진짜처럼 따른다:
@@ -142,6 +149,9 @@ fn fake_path() {
         let gemini = dir.join("gemini");
         std::fs::write(&gemini, FAKE_GEMINI).unwrap();
         std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let codex = dir.join("codex");
+        std::fs::write(&codex, FAKE_CODEX).unwrap();
+        std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
         let old = std::env::var_os("PATH").unwrap_or_default();
         let mut dirs = vec![dir];
         dirs.extend(std::env::split_paths(&old));
@@ -728,18 +738,20 @@ async fn trust_mode_skips_the_question_unless_deleting() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// 이슈 441: 계획 확인 없이 시작한 단계에는 '확인한 뒤에만' 도구를 승인하지 않은 인자를, 확인받은 단계에는 승인한 인자를 넘긴다.
+/// 이슈 441: 믿고 맡기기로 계획 확인 없이 시작한 Codex 단계는 질문 단계의 연결만, 확인받은 단계는 쓰기 연결을 받는다.
 #[tokio::test(flavor = "multi_thread")]
-async fn trust_mode_does_not_approve_ask_tools() {
-    let (calcifer, root, dirs) = setup("unasked", &["가게"]);
+async fn codex_gets_write_links_only_after_the_question() {
+    let (calcifer, root, dirs) = setup("codex-links", &["가게"]);
     let id = calcifer.create(&dirs[0]).unwrap();
-    let args = || std::fs::read_to_string(dirs[0].join("인자.txt")).unwrap_or_default();
+    let file = dirs[0].join("인자.txt");
     for trust in [true, false] {
-        std::fs::remove_file(dirs[0].join("인자.txt")).ok();
-        let mut a = ask(&id, "승인시험 안내 보내 줘");
+        std::fs::remove_file(&file).ok();
+        let mut a = ask(&id, "안내 보내 줘");
+        a.service = ServiceId::Codex;
+        a.model = None;
         a.trust = trust;
-        a.write_links.args = vec!["--asked".into()];
-        a.write_links.unasked = Some(vec!["--unasked".into()]);
+        a.read_links.args = vec!["읽기연결".into()];
+        a.write_links.args = vec!["쓰기연결".into()];
         calcifer.submit(a, None, None).unwrap();
         if !trust {
             assert!(
@@ -751,9 +763,9 @@ async fn trust_mode_does_not_approve_ask_tools() {
             assert!(calcifer.confirm(&id, true, false, false));
         }
         assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
-        let got = args();
-        assert_eq!(got.contains("--unasked"), trust, "{got}");
-        assert_eq!(got.contains("--asked"), !trust, "{got}");
+        let got = std::fs::read_to_string(&file).expect("쓰는 단계가 돌았어요");
+        assert_eq!(got.contains("읽기연결"), trust, "{got}");
+        assert_eq!(got.contains("쓰기연결"), !trust, "{got}");
     }
     std::fs::remove_dir_all(&root).ok();
 }

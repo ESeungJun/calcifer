@@ -151,8 +151,6 @@ impl Grants {
                     .as_ref()
                     .filter(|_| write && usable.iter().any(|c| c.name == desktop::NAME))
                     .map(|c| (stage.clone(), desktop::bundles_of(c))),
-                unasked: (write && service == ServiceId::Codex)
-                    .then(|| connections::for_codex_unasked(&usable)),
             }
         };
         (make(false), make(true))

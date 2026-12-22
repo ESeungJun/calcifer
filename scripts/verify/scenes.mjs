@@ -352,6 +352,17 @@ function folderRows() {
   ];
 }
 
+// 대화 줄 ⋯ › 공유… 안의 항목, 입력창 ＋ 메뉴의 항목으로 창을 연다(이슈 427)
+const shareMenu = (item) => async (page) => {
+  await page.getByRole("button", { name: /메뉴$/ }).first().click();
+  await page.getByRole("menuitem", { name: "공유…" }).click(); // 이슈 403
+  await page.getByRole("menuitem", { name: item }).click();
+};
+const plusMenu = (item) => async (page) => {
+  await page.locator(".plus > button").first().click();
+  await page.getByRole("menuitem", { name: item }).click();
+};
+
 export const scenes = [
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "클라우드-준비" : "클라우드-준비-다크",
@@ -1057,6 +1068,41 @@ export const scenes = [
       await page.waitForTimeout(300);
     },
   },
+  // 창 상자(이슈 427): 다른 장면에 없는 창을 하나씩 연다. 공용 부품(Dialog.svelte)을 고치면 `pnpm shots 창-` 으로 함께 본다
+  ...[
+    ["공유", shareMenu("결과 공유"), { share_list: { files: [{ rel: "메뉴.md", size: 1800, secret: false, why: null }, { rel: "사진/가게 앞.png", size: 482000, secret: false, why: null }, { rel: ".env", size: 90, secret: true, why: "name" }], cut: false, partial: false } }],
+    ["꾸러미", shareMenu("팀 꾸러미"), { pack_choices: { guide: true, skills: [{ name: "menu-writer", description: "메뉴 소개 글을 가게 말투로 써요" }], links: ["notion"] } }],
+    ["시간마다", plusMenu("정해진 시간마다 돌리기"), { schedule_list: [{ id: "j1", chat: ids[0], text: "어제 리뷰를 모아 정리해 줘", repeat: "weekdays", hour: 9, minute: 0, weekday: 1, on: true, created: 0, last: null, when: "평일 오전 9:00", next: null }] }],
+    ["가져오기", plusMenu("쓰던 도구의 대화 가져오기"), { import_list: [{ key: "k1", tool: "Claude Code", title: "메뉴판 문구 다듬기", when: 1765000000, asks: 4 }, { key: "k2", tool: "Codex", title: "가격표 합계 고치기", when: 1764000000, asks: 2 }] }],
+    ["여러안", plusMenu("여러 안 받기"), {}],
+    ["넣기", (page) => page.getByRole("button", { name: "원래 폴더에 넣기" }).first().click(), { workspace_plan: { origin_name: "2026 메뉴와 가격표", files: [{ path: "메뉴.md", kind: "modified", conflict: false }, { path: "가격표.csv", kind: "added", conflict: false }] } }, (() => {
+      const c = thread(view("answer", "답변", "", { html: "<p>안 2 로 메뉴판을 바꿨어요.</p>" }));
+      c[ids[0]].workspace = { label: "안 2", origin: "/x/2026 메뉴와 가격표", origin_name: "2026 메뉴와 가격표" };
+      return c;
+    })()],
+    ["다시보내기", (page) => page.getByRole("button", { name: "같은 요청 다시 보내기" }).click(), {}, (() => {
+      const c = thread(
+        view("summary", "변경 요약", "", { head: "바뀐 파일 1개", changes: [{ tag: "mod", path: "메뉴.md" }], files: [{ name: "메뉴.md", path: "/x/메뉴.md", image: false }] }),
+        view("error", "요청 확인 실패", "실행 실패. 연결이 끊겼어요."),
+      );
+      c[ids[0]].can_revert = true;
+      return c;
+    })()],
+    ["확인", async (page) => {
+      await page.getByRole("button", { name: /메뉴$/ }).first().click();
+      await page.getByRole("menuitem", { name: "지우기" }).click();
+    }, {}],
+  ].map(([name, open, mocks, conversations]) => ({
+    name: `창-${name}`,
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks,
+    ...(conversations ? { conversations } : {}),
+    act: async (page) => {
+      await open(page);
+      await page.locator("[role=dialog][aria-modal], [role=alertdialog]").waitFor();
+      await page.waitForTimeout(400);
+    },
+  })),
   // 대화 줄 ⋯ 메뉴(이슈 137 에서 '폴더 지침'을 추가)
   {
     name: "대화메뉴",

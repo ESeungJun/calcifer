@@ -1,6 +1,7 @@
 <script lang="ts">
   // 대화 안 사진 미리보기. Rust 가 그 대화 폴더·첨부 보관 폴더 안의 사진만 data: 주소로 준다.
   import { api, type FileRef } from "../app";
+  import { modal } from "./modal";
   import { openOutside } from "./openfile";
   import { t } from "../i18n/index.svelte";
 
@@ -29,8 +30,10 @@
 </button>
 
 {#if big && src}
-  <div class="zoom" role="dialog" aria-label={t("{name} 크게 보기", { name: file.name })} tabindex="-1"
-    onclick={() => (big = false)} onkeydown={(e) => e.key === "Escape" && (big = false)}>
+  <!-- 키보드 닫기(Esc)는 modal 이 맡는다 -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <div class="zoom" role="dialog" aria-modal="true" aria-label={t("{name} 크게 보기", { name: file.name })} tabindex="-1"
+    onclick={() => (big = false)} use:modal={() => (big = false)}>
     <img {src} alt={file.name} />
   </div>
 {/if}
@@ -46,5 +49,6 @@
     position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; cursor: zoom-out;
     background: color-mix(in srgb, var(--text-1) 70%, transparent);
   }
+  .zoom:focus { outline: none; }
   .zoom img { max-width: 92vw; max-height: 92vh; border-radius: var(--r-md); }
 </style>

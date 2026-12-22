@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from "./Dialog.svelte";
   import More from "./More.svelte";
   import { t } from "../i18n/index.svelte";
   // 함께 쓰는 작업 공간(이슈 248): 여러 사람이 함께 쓰는 폴더(iCloud Drive·Dropbox·NAS 등)에서
@@ -59,76 +60,68 @@
   const said = (kind: string) => (kind === "mine" ? t("요청") : kind === "plan" ? t("변경 계획") : kind === "summary" ? t("바꾼 것") : t("답변"));
 </script>
 
-<div class="veil" role="presentation" onclick={onclose}>
-  <div class="box" role="dialog" aria-modal="true" aria-label={t("함께 쓰기")} tabindex="-1"
-    onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && onclose()}>
-    <h2>{t("함께 쓰기")}{#if view?.folder}<small>{view.folder}</small>{/if}</h2>
-    <p><More text={t("이 폴더를 iCloud Drive·Dropbox·NAS 처럼 여러 사람이 함께 쓰는 곳에 두고 나누기를 켜면, 같은 폴더를 쓰는 사람끼리 대화와 결과를 볼 수 있어요. 한 사람이 파일을 바꾸는 동안 다른 사람의 변경은 기다려요.")} /></p>
+<Dialog label={t("함께 쓰기")} sub={view?.folder} width={620} height={84} {onclose}>
+  <p><More text={t("이 폴더를 iCloud Drive·Dropbox·NAS 처럼 여러 사람이 함께 쓰는 곳에 두고 나누기를 켜면, 같은 폴더를 쓰는 사람끼리 대화와 결과를 볼 수 있어요. 한 사람이 파일을 바꾸는 동안 다른 사람의 변경은 기다려요.")} /></p>
 
-    {#if !view}
-      <p>{t("살펴보는 중이에요.")}</p>
-    {:else}
-      {#if view.busy}
-        <p class="warn" role="status">{view.joined
-          ? t("{name} 님이 지금 이 폴더를 바꾸는 중이에요. 내 변경은 끝날 때까지 기다려요.", { name: view.busy })
-          : t("{name} 님이 지금 이 폴더를 바꾸는 중이에요. 나누기를 켜야 서로 기다려요.", { name: view.busy })}</p>
-      {/if}
-
-      <div class="me">
-        <label class="field">
-          <span>{t("다른 사람에게 보일 내 이름")}</span>
-          <input type="text" maxlength="40" bind:value={name} placeholder={t("예: 민지")} />
-        </label>
-        {#if view.joined}
-          <div class="acts">
-            <button class="btn" type="button" disabled={busy || !name.trim() || name.trim() === view.name} onclick={() => act(() => api.teamJoin(id, name))}>{t("이름 바꾸기")}</button>
-            <button class="btn ghost" type="button" disabled={busy} onclick={leave}>{t("나누기 끊기")}</button>
-          </div>
-          <small>{t("이 폴더의 내 대화를 나누는 중이에요. 기록 남기지 않는 대화는 나누지 않아요.")}</small>
-        {:else}
-          <div class="acts">
-            <button class="btn primary" type="button" disabled={busy || !name.trim()} onclick={() => act(() => api.teamJoin(id, name))}>{t("나누기 켜기")}</button>
-          </div>
-          <small><More text={t("켜면 이 폴더 안 '.calcifer-team' 에 내 대화 목록과 결과가 적혀요. 기록 남기지 않는 대화는 나누지 않아요.")} /></small>
-        {/if}
-      </div>
-
-      <h3>{t("함께 쓰는 사람")}</h3>
-      <div class="list">
-        {#each view.others as m (m.id)}
-          <section class="member">
-            <div class="who"><b>{m.name || t("이름 없음")}</b>{#if view.others.filter((o) => o.name === m.name).length > 1}<small>({m.id.slice(0, 4)})</small>{/if}<small>{ago(m.updated, now())}</small></div>
-            {#each m.sessions as s, si (si)}
-              <details class="chat">
-                <summary>{s.title || t("제목 없는 대화")}</summary>
-                {#each s.messages as x, i (i)}
-                  <div class="said" class:mine={x.kind === "mine"}>
-                    <small>{said(x.kind)}</small>
-                    <pre>{x.body}</pre>
-                  </div>
-                {/each}
-              </details>
-            {:else}
-              <p class="none">{t("나눈 대화가 아직 없어요.")}</p>
-            {/each}
-          </section>
-        {:else}
-          <p class="none">{view.on ? t("아직 다른 사람이 없어요. 같은 폴더를 쓰는 사람이 나누기를 켜면 여기에 보여요.") : t("아직 아무도 나누기를 켜지 않았어요.")}</p>
-        {/each}
-      </div>
+  {#if !view}
+    <p>{t("살펴보는 중이에요.")}</p>
+  {:else}
+    {#if view.busy}
+      <p class="warn" role="status">{view.joined
+        ? t("{name} 님이 지금 이 폴더를 바꾸는 중이에요. 내 변경은 끝날 때까지 기다려요.", { name: view.busy })
+        : t("{name} 님이 지금 이 폴더를 바꾸는 중이에요. 나누기를 켜야 서로 기다려요.", { name: view.busy })}</p>
     {/if}
 
-    <div class="acts end">
-      <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
+    <div class="me">
+      <label class="field">
+        <span>{t("다른 사람에게 보일 내 이름")}</span>
+        <input type="text" maxlength="40" bind:value={name} placeholder={t("예: 민지")} />
+      </label>
+      {#if view.joined}
+        <div class="acts">
+          <button class="btn" type="button" disabled={busy || !name.trim() || name.trim() === view.name} onclick={() => act(() => api.teamJoin(id, name))}>{t("이름 바꾸기")}</button>
+          <button class="btn ghost" type="button" disabled={busy} onclick={leave}>{t("나누기 끊기")}</button>
+        </div>
+        <small>{t("이 폴더의 내 대화를 나누는 중이에요. 기록 남기지 않는 대화는 나누지 않아요.")}</small>
+      {:else}
+        <div class="acts">
+          <button class="btn primary" type="button" disabled={busy || !name.trim()} onclick={() => act(() => api.teamJoin(id, name))}>{t("나누기 켜기")}</button>
+        </div>
+        <small><More text={t("켜면 이 폴더 안 '.calcifer-team' 에 내 대화 목록과 결과가 적혀요. 기록 남기지 않는 대화는 나누지 않아요.")} /></small>
+      {/if}
     </div>
+
+    <h3>{t("함께 쓰는 사람")}</h3>
+    <div class="list">
+      {#each view.others as m (m.id)}
+        <section class="member">
+          <div class="who"><b>{m.name || t("이름 없음")}</b>{#if view.others.filter((o) => o.name === m.name).length > 1}<small>({m.id.slice(0, 4)})</small>{/if}<small>{ago(m.updated, now())}</small></div>
+          {#each m.sessions as s, si (si)}
+            <details class="chat">
+              <summary>{s.title || t("제목 없는 대화")}</summary>
+              {#each s.messages as x, i (i)}
+                <div class="said" class:mine={x.kind === "mine"}>
+                  <small>{said(x.kind)}</small>
+                  <pre>{x.body}</pre>
+                </div>
+              {/each}
+            </details>
+          {:else}
+            <p class="none">{t("나눈 대화가 아직 없어요.")}</p>
+          {/each}
+        </section>
+      {:else}
+        <p class="none">{view.on ? t("아직 다른 사람이 없어요. 같은 폴더를 쓰는 사람이 나누기를 켜면 여기에 보여요.") : t("아직 아무도 나누기를 켜지 않았어요.")}</p>
+      {/each}
+    </div>
+  {/if}
+
+  <div class="acts end">
+    <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
   </div>
-</div>
+</Dialog>
 
 <style>
-  .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .box { width: min(620px, 92vw); max-height: 84vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; word-break: keep-all; }
-  h2 { margin: 0; font-size: var(--fs-section); display: flex; flex-direction: column; gap: 2px; }
-  h2 small { font-size: var(--fs-small); font-weight: 400; color: var(--text-3); overflow-wrap: anywhere; }
   h3 { margin: 6px 0 0; font-size: var(--fs-small); color: var(--text-2); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .warn { color: var(--danger-text); }

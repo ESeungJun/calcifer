@@ -1,9 +1,9 @@
 <script lang="ts">
+  import Dialog from "./Dialog.svelte";
   import Caret from "./Caret.svelte";
   // 바뀐 내용 보기(이슈 206, 443): 마지막 변경에서 바뀐 파일과 파일마다 바뀐 곳. 읽기만 한다.
   import { api, errText, type Changes } from "../app";
   import DiffView from "./DiffView.svelte";
-  import { modal } from "./modal";
   import { ui } from "./store.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
@@ -49,39 +49,32 @@
   }
 </script>
 
-<div class="veil" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="box" role="dialog" aria-modal="true" aria-label={t("바뀐 내용")} tabindex="-1" use:modal={onclose}>
-    <h2>{t("바뀐 내용")}</h2>
-    {#if !changes}
-      <p>{t("바뀐 파일을 살펴보는 중이에요.")}</p>
-    {:else if !all.length}
-      <p>{t("바뀐 파일이 없어요.")}</p>
-    {:else}
-      <p>{t("파일 {n}개가 바뀌었어요.", { n: all.length })}</p>
-      <div class="list">
-        {#each all as p (p)}
-          <section class="f">
-            <button class="hd" type="button" aria-expanded={!!open[p]} onclick={() => (open[p] = !open[p])}>
-              <span class="caret" aria-hidden="true"><Caret open={!!open[p]} /></span>
-              <span class="name">{p}</span><span class="n">{note(p)}</span>
-            </button>
-            {#if open[p]}<div class="body"><DiffView {id} path={p} oncount={(n) => (counts[p] = n)} onpreview={page ? preview : undefined} /></div>{/if}
-          </section>
-        {/each}
-      </div>
-    {/if}
-    <div class="acts">
-      {#if all.length}<button class="btn" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>{/if}
-      <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
+<Dialog label={t("바뀐 내용")} width={760} height={86} {onclose}>
+  {#if !changes}
+    <p>{t("바뀐 파일을 살펴보는 중이에요.")}</p>
+  {:else if !all.length}
+    <p>{t("바뀐 파일이 없어요.")}</p>
+  {:else}
+    <p>{t("파일 {n}개가 바뀌었어요.", { n: all.length })}</p>
+    <div class="list">
+      {#each all as p (p)}
+        <section class="f">
+          <button class="hd" type="button" aria-expanded={!!open[p]} onclick={() => (open[p] = !open[p])}>
+            <span class="caret" aria-hidden="true"><Caret open={!!open[p]} /></span>
+            <span class="name">{p}</span><span class="n">{note(p)}</span>
+          </button>
+          {#if open[p]}<div class="body"><DiffView {id} path={p} oncount={(n) => (counts[p] = n)} onpreview={page ? preview : undefined} /></div>{/if}
+        </section>
+      {/each}
     </div>
+  {/if}
+  <div class="acts">
+    {#if all.length}<button class="btn" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>{/if}
+    <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
   </div>
-</div>
+</Dialog>
 
 <style>
-  .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .box { width: min(760px, 94vw); max-height: 86vh; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; }
-  .box:focus { outline: none; }
-  h2 { margin: 0; font-size: var(--fs-section); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; word-break: keep-all; }
   .list { overflow-y: auto; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
   .f { display: flex; flex-direction: column; gap: 6px; }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from "./Dialog.svelte";
   import { t } from "../i18n/index.svelte";
   // 다시 보내기 전 확인(#129). 실패·한도 카드에서 마지막 요청을 다시 보내는데, 그 요청 뒤에 파일을 바꿨을 때 뜬다:
   // 파일을 둘지, 가장 최근 변경을 되돌릴지 묻는다. 되돌리기는 가장 최근 변경 한 번만 되므로,
@@ -13,36 +14,27 @@
   } = $props();
 
   const revertable = $derived(canRevert && changes === 1);
-  let first = $state<HTMLButtonElement>();
-  $effect(() => first?.focus());
 </script>
 
-<div class="veil" role="presentation" onclick={() => onpick(null)}>
-  <div class="box" role="dialog" aria-modal="true" aria-label={t("다시 보내기 전에")} tabindex="-1"
-    onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && onpick(null)}>
-    <h2>{t("다시 보내기 전에")}</h2>
-    {#if changes > 0}
-      <p>{changes === 1 ? t("이 요청 뒤에 파일을 바꿨어요. 다시 보내도 파일은 지금 그대로예요.") : t("이 요청 뒤에 파일을 {n}번 바꿨어요. 다시 보내도 파일은 지금 그대로예요.", { n: changes })}</p>
-      {#if revertable && files.length}
-        <p class="files">{files.length > 5 ? t("가장 최근에 바뀐 파일: {files} 외 {n}개", { files: files.slice(0, 5).join(", "), n: files.length - 5 }) : t("가장 최근에 바뀐 파일: {files}", { files: files.join(", ") })}</p>
-      {:else if changes > 1}
-        <p>{t("되돌리기는 가장 최근 변경만 돼서, 이 요청 앞 상태로는 돌릴 수 없어요.")}</p>
-      {/if}
+<Dialog label={t("다시 보내기 전에")} width={460} onclose={() => onpick(null)}>
+  {#if changes > 0}
+    <p>{changes === 1 ? t("이 요청 뒤에 파일을 바꿨어요. 다시 보내도 파일은 지금 그대로예요.") : t("이 요청 뒤에 파일을 {n}번 바꿨어요. 다시 보내도 파일은 지금 그대로예요.", { n: changes })}</p>
+    {#if revertable && files.length}
+      <p class="files">{files.length > 5 ? t("가장 최근에 바뀐 파일: {files} 외 {n}개", { files: files.slice(0, 5).join(", "), n: files.length - 5 }) : t("가장 최근에 바뀐 파일: {files}", { files: files.join(", ") })}</p>
+    {:else if changes > 1}
+      <p>{t("되돌리기는 가장 최근 변경만 돼서, 이 요청 앞 상태로는 돌릴 수 없어요.")}</p>
     {/if}
-    <div class="acts">
-      <button class="btn" type="button" onclick={() => onpick(null)}>{t("취소")}</button>
-      {#if revertable}
-        <button class="btn" type="button" onclick={() => onpick("revert")}>{t("파일 되돌리고 보내기")}</button>
-      {/if}
-      <button class="btn primary" type="button" bind:this={first} onclick={() => onpick("keep")}>{changes > 0 ? t("파일은 두고 보내기") : t("보내기")}</button>
-    </div>
+  {/if}
+  <div class="acts">
+    <button class="btn" type="button" onclick={() => onpick(null)}>{t("취소")}</button>
+    {#if revertable}
+      <button class="btn" type="button" onclick={() => onpick("revert")}>{t("파일 되돌리고 보내기")}</button>
+    {/if}
+    <button class="btn primary" type="button" data-first onclick={() => onpick("keep")}>{changes > 0 ? t("파일은 두고 보내기") : t("보내기")}</button>
   </div>
-</div>
+</Dialog>
 
 <style>
-  .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .box { width: min(460px, 92vw); display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; }
-  h2 { margin: 0; font-size: var(--fs-section); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; word-break: keep-all; }
   .files { color: var(--text-1); overflow-wrap: anywhere; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; flex-wrap: wrap; }

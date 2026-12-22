@@ -1373,30 +1373,89 @@ test("바뀐 내용: 많이 바뀌면 접고, 모양만 바뀐 파일은 미리�
   expect(screen.queryByText(/글은 그대로예요/)).toBeNull();
 });
 
-test("바뀐 내용·되돌리기 창: Tab 은 창 안에서 돌고, 초점이 창 밖에 있어도 Esc 로 닫힌다(이슈 443)", async () => {
-  mockIPC((cmd) => (cmd === "revert_preview" ? { added: ["새.md"], modified: [], removed: [] } : cmd === "change_diff" ? { kind: "other", reason: "없음" } : null));
-  for (const Box of [ChangesBox, RevertBox]) {
+test("창 상자는 모두 열리면 초점이 안으로 가고, Tab 은 안에서 돌고, 초점이 밖에 있어도 Esc 로 닫히고, 연 버튼으로 돌아간다(이슈 443, 427)", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "revert_preview") return { added: ["새.md"], modified: [], removed: [] };
+    if (cmd === "folder_guide_get") return { folder: "/x", folder_name: "x", guide: { guide: "", keep: [], refs: [], own_memory: false }, preview: "", missing: [] };
+    if (cmd === "change_diff") return { kind: "other", reason: "없음" };
+    if (/^(share_list)$/.test(cmd)) return { files: [], cut: false, partial: false };
+    if (cmd === "lan_preview") return { shown: 1, sample: [], secret: [], app: false };
+    if (cmd === "cloud_state") return { problems: ["준비"], branch: null, web: null, list: [] };
+    if (cmd === "pack_choices") return { guide: true, skills: [], links: [] };
+    if (cmd === "workspace_plan") return { files: [], origin_name: "x" };
+    if (/_list$/.test(cmd)) return [];
+    return null;
+  });
+  const boxes = import.meta.glob("./lib/*Box.svelte", { eager: true, import: "default" });
+  const names = Object.keys(boxes).filter((n) => !n.endsWith("/DecideBox.svelte")); // 대화 안의 묻는 자리라 창이 아니다
+  expect(names.length).toBeGreaterThanOrEqual(14);
+  for (const n of names) {
     const opener = document.body.appendChild(document.createElement("button"));
     opener.focus();
     let closed = 0;
+    const done = () => void closed++;
+    const props = { id: "a", msg: 0, text: "", meta: { service: "Claude Code", model: null, label: "", effort: null }, changes: 1, files: [], canRevert: true, onclose: done, onpick: done, onrevert: () => {} };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    render(Box as any, { props: { id: "a", onclose: () => closed++, onrevert: () => {} } });
+    render(boxes[n] as any, { props });
     const dialog = await screen.findByRole("dialog");
-    expect(document.activeElement).toBe(dialog);
-    await screen.findAllByText("새.md");
-    const buttons = [...dialog.querySelectorAll<HTMLElement>("button, input")];
-    buttons.at(-1)!.focus();
+    expect(dialog.contains(document.activeElement), `${n}: 열리면 초점이 안으로`).toBe(true);
+    await waitFor(() => expect(dialog.querySelectorAll("button:not(:disabled)").length, n).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r)); // 자료를 읽어 다시 그린 뒤
+    const stops = [...dialog.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary")];
+    stops.at(-1)!.focus();
     await fireEvent.keyDown(document.activeElement!, { key: "Tab" });
-    expect(document.activeElement).toBe(buttons[0]);
+    expect(document.activeElement, `${n}: 끝에서 Tab`).toBe(stops[0]);
     await fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
-    expect(document.activeElement).toBe(buttons.at(-1));
+    expect(document.activeElement, `${n}: 처음에서 Shift+Tab`).toBe(stops.at(-1));
+    // 맥 WebKit 은 버튼을 건너뛰어 끝에 닿기 전에 밖으로 나간다: 나간 초점을 데려온다
+    const mid = stops[0] === stops.at(-1) ? dialog : stops[0];
+    mid.focus();
+    await fireEvent.keyDown(mid, { key: "Tab" });
+    opener.focus();
+    await waitFor(() => expect(dialog.contains(document.activeElement), `${n}: 샌 초점`).toBe(true));
     (document.activeElement as HTMLElement).blur();
+    await fireEvent.keyDown(document.body, { key: "Escape", repeat: true });
+    expect(closed, `${n}: 길게 누른 Esc`).toBe(0);
     await fireEvent.keyDown(document.body, { key: "Escape" });
-    expect(closed).toBe(1);
+    await waitFor(() => expect(closed, `${n}: Esc`).toBe(1));
     cleanup();
-    expect(document.activeElement).toBe(opener);
+    expect(document.activeElement, `${n}: 연 버튼으로`).toBe(opener);
     opener.remove();
   }
+});
+
+test("확인 상자: 창 위에 떠도 맨 위만 Esc 를 받고, 저절로 뜬 물음은 버튼에 초점을 두지 않는다(이슈 427)", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개", status: "idle", meta: "", updated: 0, live: null }];
+    if (cmd === "folder_guide_get") return { folder: "/x/카페", folder_name: "카페", guide: { guide: "", keep: [], refs: [], own_memory: false }, preview: "", missing: [] };
+    if (cmd === "folder_guide_preview") return "";
+    return undefined;
+  });
+  render(App);
+  await screen.findByRole("button", { name: "소개 메뉴" });
+  ui.guiding = "a";
+  const box = await screen.findByRole("dialog", { name: "폴더 지침" });
+  const text = await within(box).findByRole("textbox", { name: /하는 일과 원하는 방식/ });
+  await waitFor(() => expect(document.activeElement, "다 읽은 뒤").toBe(text));
+  await fireEvent.input(text, { target: { value: "존댓말로" } });
+  await fireEvent.keyDown(text, { key: "Escape" });
+  await screen.findByRole("alertdialog");
+  // 초점이 아무 데도 없어도 아래 창이 아니라 확인 상자가 받는다
+  (document.activeElement as HTMLElement).blur();
+  await fireEvent.keyDown(document.body, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(screen.getByRole("dialog", { name: "폴더 지침" })).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(text));
+
+  void ui.ask("새 버전으로 바꿀까요?", "다시 켜기", "나중에", "safe");
+  const safe = await screen.findByRole("alertdialog");
+  expect(document.activeElement, "이어 친 Enter·빈칸이 답이 되지 않게").toBe(safe);
+  // 떠 있는 채 다른 물음으로 바뀌면 초점도 새 물음의 규칙을 따른다
+  void ui.ask("지울까요?", "지우기", "취소", "danger");
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("취소"));
+  ui.answer(false);
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  ui.guiding = null;
 });
 
 test("바뀐 내용: 되돌릴 수 있는 마지막 요약에만 '바뀐 내용 보기' 버튼이 있다(이슈 206)", async () => {

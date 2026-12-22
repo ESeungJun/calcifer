@@ -4,6 +4,10 @@
 - main 이 원격과 같고 열린 PR 은 없다(저녁 피드백 처리분은 아래 절). 오늘(2026-12-17) 머지: #314(#312 화면 시험 localStorage), #315(#311 도우미에 못 붙을 때 이유 답하기), #317. 닫음: #100·#311·#312·#189·#310. 오늘 머지에 #318·#319 추가.
 - 앱 조작 구조(#297): 조작 서버는 `Calcifer.app/Contents/Helpers/Calcifer Desktop.app` 이 돌리고, 손쉬운 사용·자동화 권한도 거기에만 붙는다. 본체 `src-tauri/Info.plist` 는 지웠다(다시 넣으면 시험 `main_app_never_asks_for_apple_events` 가 막음). 자세한 것은 설계서 「앱 조작 도우미 (이슈 297)」.
 
+## 2026-12-22: 공용 창 상자(이슈 427)
+- 화면을 덮는 창 15곳은 모두 `ui/src/lib/Dialog.svelte` 를 쓴다. 새 창은 이것으로 감싸고 내용만 둔다. 처음 초점을 줄 버튼에는 `data-first`, 일하는 중에 닫히면 안 되면 `onclose={() => !busy && onclose()}`. 직접 그리면 `ui/src/dialogs.test.ts`(RULES 21)가 막는다.
+- 맥 WebKit 의 Tab 은 기본 설정에서 버튼을 건너뛰어 창 밖으로 나간다. 가짜 DOM(jsdom) 시험에는 나타나지 않으니 초점 동작은 `pnpm shots` 와 같은 WebKit 에서도 확인한다. 창 장면은 `pnpm shots 창-`.
+
 ## 2026-12-22: 점검에서 나온 버그(이슈 420, 421, 422, 425)
 - 되돌리기가 도중에 실패하면 되돌리기 전 상태로 돌아간다(#420, `snapshot.rs` 의 `Step`·`roll_back`). 앱이 도중에 꺼진 경우는 다루지 않는다.
 - 파일 보기·전후 비교는 UTF-16(BOM)·UTF-8·CP949 글을 읽는다(#425, `files::read_text` 한 곳). 읽기만 하고 저장 형식은 바꾸지 않는다.
@@ -21,9 +25,9 @@
 ## 2026-12-21: 화면 다듬기 전체 개편(이슈 431)
 - 글꼴은 `pretendard` 패키지(Pretendard Variable, OFL)를 `ui/src/main.ts` 에서 불러와 앱에 싣는다. 라이선스 원문 `ui/public/licenses/Pretendard-OFL-1.1.txt`, 고지 `THIRD_PARTY_NOTICES.md`.
 - 글자 단계·회색·`--action`(주 행동, 2.1 에서 먹색으로 바꿈)·`--shadow-*`·`--focus`(먹색) 토큰은 `ui/src/tokens.css`, 단추 모양은 `ui/src/base.css` 의 공용 `.btn`·`.btn.primary`·`.btn.ghost`·`.btn.primary.danger` 한 곳. 화면 코드가 단추 색·테두리·그림자·굵기를 다시 적으면 `ui/src/buttons.test.ts`(RULES 19)가 막는다.
-- 확인 창 `ui.ask(text, yes, no, mode)`: `"safe"`(누르지 않았는데 뜬 창)·`"danger"`(되돌릴 수 없는 확인, 빨간 단추·'취소' 기본 포커스).
+- 확인 창 `ui.ask(text, yes, no, mode)`: `"safe"`(누르지 않았는데 뜬 창, 처음 초점을 버튼에 두지 않음 #427)·`"danger"`(되돌릴 수 없는 확인, 빨간 단추·'취소' 기본 포커스).
 - 사용자 결정: 방향 B(단추 그림자·눌림, 불꽃색 주 행동, 카드 그림자), AI 쪽 주황 외곽선 빼기, 한 카드에 주 행동 하나. 전후 비교 `~/Documents/검토요청/calcifer/2026-12-21_화면다듬기/전후비교_전체.html`(전체 장면은 같은 폴더 전체-전·전체-후).
-- 남은 것: 확인 상자 20곳의 `.veil`·`.box` 복사(공용 대화상자로 모을 후보), 간격 토큰 없음, 묻는 상자 선택지는 2.1 에서 한 틀로 정리함.
+- 남은 것: 간격 토큰 없음, 묻는 상자 선택지는 2.1 에서 한 틀로 정리함.
 - 2.1 구성(시안 `docs/design/시안/2.1_구성.html` B안 확정, 진단 impeccable critique 23/40):
   - 변경 계획 확인은 `ui/src/lib/PlanDecide.svelte` 한 곳(Chat 이 확인 대기 중 마지막 계획을 입력창 위에 그림). `api.confirm(id, yes, delete, run)` 의 delete·run 은 고른 선택지로 정한다. 허락 체크 상자는 없다. AiTurn 의 계획 카드는 요약만 그린다.
   - 오른쪽 패널은 기본 닫힘(`files_open ?? false`), 첫 칸 '이번 변경'(`ChangePanel.svelte`). 일하던 대화에 새 변경 요약이 생기면 Chat 의 effect 가 `ui.openChanges(width, id)` 로 연다(설정은 바꾸지 않음, 1100px 미만·직접 닫은 대화는 안 엶).
@@ -45,7 +49,7 @@
 ## 2026-12-21: 전체 코드 점검과 구현도(이슈 418)
 - 구조는 `docs/구현도.md`(구성도·요청 흐름·상태도·모듈 지도·데이터 위치) 한 장에서 먼저 본다. 그림 원본 `docs/diagrams/구현도.mjs`, 다시 그리기 `node ~/.claude/skills/doc-diagrams/scripts/render.mjs docs/diagrams/구현도.mjs docs/images`.
 - 점검에서 고친 것: 같은 와이파이 공유의 넓은 폴더·링크 비켜 가기, 휴대폰 답의 계획 번호, git·gh·설치 단계 묶음 끝내기(윈도 창 안 뜸), 맡긴 요청 설정 다시 보기, 깨진 설정 파일 보관(`store::read_json_or_keep`), 첨부 정리, 연결 한도, 설정 저장 실패 되돌림, '지금 확인' 바로 읽기, 파일 칸 다시 읽기 묶기. 지적 전부와 처리는 `~/Documents/검토요청/calcifer/2026-12-21_전체코드점검/점검보고.html`.
-- 남은 것(이슈로): 홈 폴더 대화의 AI 읽기 범위, 연결 칸 열쇠 판정, 오류 종류 타입, 공용 창 상자, 설치 진행 상태.
+- 남은 것(이슈로): 홈 폴더 대화의 AI 읽기 범위, 연결 칸 열쇠 판정, 오류 종류 타입, 설치 진행 상태.
 
 ## 2026-12-21: gh 가 없을 때 앱 안에서 받아 두기(이슈 414)
 - 검토 요청 칸·진행 칸 이슈의 gh 없음에 '설치하기'(`GhSetup.svelte`, 명령 `gh_install`, `prereq::install_gh`). GitHub 릴리스 zip 을 확인값·맥 서명(GitHub 팀 VEKTX9H2N7)으로 확인하고 `~/.local/bin/gh` 에 둔다.

@@ -17,6 +17,7 @@
 
 | 번호 | 규칙 | 출처 | 장치 | 시험 | 메모 |
 |---|---|---|---|---|---|
+| 21 | 화면을 덮는 창은 `ui/src/lib/Dialog.svelte` 로만 만들고, 덮개·초점·Esc·바깥 누르기를 화면마다 다시 적지 않는다 | 이슈 427(같은 코드가 15곳에 복사돼 12곳은 열려도 초점이 안으로 가지 않음) | `ui/src/dialogs.test.ts` | `ui/src/dialogs.test.ts` | 상자 없는 덮개(사진 크게 보기 `Thumb`)만 예외이고 초점은 같은 `modal` 을 쓴다 |
 | 20 | 강조색(`--accent`·`--accent-soft`)은 상태·뜻이 있는 작은 표시(꼬리표·점·스위치·진행 막대·고른 칸)에만 바탕으로 쓰고, 제목 띠·카드 바탕을 꾸미는 데 깔지 않는다 | 이슈 431(사용자 2026-12-21 "억지로 색상 쓰지마") | `ui/src/colors.test.ts` | `ui/src/colors.test.ts` | 시험을 넣을 때 있던 자리는 BASELINE(전체 점검 때 줄일 대상). 새 자리는 무채색으로 되는지 먼저 본다 |
 | 19 | 단추 모양(색·테두리·그림자·굵기·투명도)은 `ui/src/base.css` 의 공용 `.btn`·`.btn.primary`·`.btn.ghost`·`.btn.primary.danger` 에서만 정하고, 화면 코드는 자리 값(padding·크기 등)만 덮어쓴다. 불꽃색(`--action`) 단추도 공용 `.btn.primary` 로만 만든다 | 이슈 431(같은 규칙이 32곳에 복사돼 모양이 갈라짐) | `ui/src/buttons.test.ts` | `ui/src/buttons.test.ts` | 위험 단추의 빨간 글자(`.btn.danger` color)만 예외. 주 행동 색은 `--action` |
 | 6 | 기록 파일(대화·화면 설정) 읽기·쓰기는 `store.rs` 한 곳에서만 | 설계서 S5 | 글 | | 1.x 의 `store.py` 규칙을 이었어요. 1.x 기록 호환은 `crates/calcifer-core/tests/legacy_records.rs` 가 지켜요 |

@@ -1,6 +1,7 @@
 <script lang="ts">
   // 창 전체: 왼쪽 목록 · 위쪽 탭 · 고른 탭의 내용(대화·시작 화면·설정). 토스트와 확인 상자.
   import Chat from "./lib/Chat.svelte";
+  import Dialog from "./lib/Dialog.svelte";
   import Settings from "./lib/Settings.svelte";
   import Sidebar from "./lib/Sidebar.svelte";
   import StartPane from "./lib/StartPane.svelte";
@@ -112,21 +113,20 @@
   <div class="toast" class:error={ui.toast.error} role={ui.toast.error ? "alert" : "status"}>{ui.toast.text}</div>
 {/if}
 
-{#if ui.asking}
-  <div class="veil" role="presentation" onclick={() => ui.answer(false)}>
-    <div class="ask" role="alertdialog" aria-modal="true" aria-label={t("확인")} tabindex="-1"
-      onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && ui.answer(false)}>
-      <p>{ui.asking.text}</p>
+<!-- 창이 떠 있는 채 다른 물음으로 바뀌면 새로 그려 초점도 다시 정한다: 앞 물음에서 옮겨 둔 '확인'에 남지 않게 -->
+{#key ui.asking}
+  {#if ui.asking}
+    <Dialog ask label={t("확인")} width={440} onclose={() => ui.answer(false)}>
+      <p class="ask-text">{ui.asking.text}</p>
       <div class="acts">
-        <!-- 사용자가 누르지 않았는데 뜬 창(safe)과 되돌릴 수 없는 확인(danger)은 Enter·Space 가 '아니오'로 가게 한다(이슈 390 코드 리뷰, 이슈 431) -->
-        <!-- svelte-ignore a11y_autofocus -->
-        <button class="btn" type="button" autofocus={ui.asking.mode !== "normal"} onclick={() => ui.answer(false)}>{ui.asking.no}</button>
-        <!-- svelte-ignore a11y_autofocus -->
-        <button class="btn primary" class:danger={ui.asking.mode === "danger"} type="button" autofocus={ui.asking.mode === "normal"} onclick={() => ui.answer(true)}>{ui.asking.yes}</button>
+        <!-- 처음 초점: 되돌릴 수 없는 확인(danger)은 '아니오'. 누르지 않았는데 뜬 창(safe)은 버튼에 두지 않는다.
+             글을 쓰던 중이면 이어 친 Enter·빈칸이 그대로 답이 된다(이슈 390·431·427) -->
+        <button class="btn" type="button" data-first={ui.asking.mode === "danger" || undefined} onclick={() => ui.answer(false)}>{ui.asking.no}</button>
+        <button class="btn primary" class:danger={ui.asking.mode === "danger"} type="button" data-first={ui.asking.mode === "normal" || undefined} onclick={() => ui.answer(true)}>{ui.asking.yes}</button>
       </div>
-    </div>
-  </div>
-{/if}
+    </Dialog>
+  {/if}
+{/key}
 
 <style>
   .win { display: flex; height: 100%; }
@@ -138,8 +138,6 @@
     font-size: var(--fs-small); text-wrap: pretty; overflow-wrap: anywhere;
   }
   .toast.error { background: var(--danger); }
-  .veil { position: fixed; inset: 0; z-index: 55; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .ask { width: min(440px, 90vw); background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; }
-  .ask p { margin: 0 0 14px; text-wrap: pretty; white-space: pre-line; word-break: keep-all; }
+  .ask-text { margin: 0 0 4px; text-wrap: pretty; white-space: pre-line; word-break: keep-all; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; }
 </style>

@@ -16,9 +16,9 @@
   import { t } from "../i18n/index.svelte";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], folderName, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onsplit, onroute, onwrite, space = false, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], onrevert, onrevertto, onchanges, onresend, onlater, onpick, onsplit, onroute, space = false, service = "claude",
   }: {
-    id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean; folderName: string;
+    id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean;
     service?: ServiceKind;
     onrevert: () => void;
     /** 바뀐 내용 보기(이슈 206). 없으면 단추를 숨긴다 */
@@ -35,8 +35,6 @@
     onlater?: (at: number) => void;
     /** 보기 단추를 누르면 그 말을 보낸다(일하는 중이면 없음, #120 P1-3) */
     onpick?: (text: string) => unknown;
-    /** 확인 상자의 '다르게 해 달라고 하기': 입력창으로 보낸다(이슈 260). 보기의 '직접 쓰기'는 그 칸 안에서 적는다(이슈 323) */
-    onwrite?: () => void;
     /** 나눈 계획의 일을 따로 된 작업 공간에 맡긴다(이슈 145). 일하는 중이거나 작업 공간 안이면 없다 */
     onsplit?: (index: number, parts: Part[]) => Promise<boolean>;
     /** 폴더마다 맡기기(이슈 178). 일하는 중이면 없다 */

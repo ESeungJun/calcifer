@@ -27,10 +27,10 @@
   import { ui } from "./store.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
-  let { id, marks, tick, stat = null, onsummary, onclose, overlay = false, last = null, undone = "", waiting = false, canRevert = false, onchanges, onrevert }: {
+  let { id, marks, tick, stat = null, onsummary, onclose, overlay = false, last = null, undone = "", undonePart = false, waiting = false, canRevert = false, onchanges, onrevert }: {
     id: string; marks: [string[], string[]]; tick: number;
     /** '이번 변경' 칸(이슈 431): 마지막 변경 요약, 확인 대기 여부, 되돌리기 */
-    last?: Msg | null; undone?: string; waiting?: boolean; canRevert?: boolean; onchanges?: () => void; onrevert?: () => void;
+    last?: Msg | null; undone?: string; undonePart?: boolean; waiting?: boolean; canRevert?: boolean; onchanges?: () => void; onrevert?: () => void;
     /** 대화 상태 칸에 보일 값(이슈 300). 대화 화면이 읽은 것 */
     stat?: ChatStat | null;
     /** '요약하고 이어가기'(이슈 131). 일하는 중이면 없음 */
@@ -289,7 +289,7 @@
 
   <div class="content" role="tabpanel" id="rp-panel" aria-labelledby="rp-tab-{view}">
     {#if view === "changes"}
-      <ChangePanel {id} {last} {undone} {waiting} {canRevert} {onchanges} {onrevert} />
+      <ChangePanel {id} {last} {undone} {undonePart} {waiting} {canRevert} {onchanges} {onrevert} />
     {:else if view === "files"}
       <FilePanel {id} {marks} tick={tick + fileTick} />
     {:else if view === "history"}

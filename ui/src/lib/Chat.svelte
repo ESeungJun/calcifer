@@ -108,15 +108,18 @@
   const lastChange = $derived(conv?.messages.findLast((m) => m.kind === "summary") ?? null);
   /** 그 변경 뒤에 되돌렸으면 그 결과 글 */
   const undone = $derived(lastChange ? (conv?.messages.findLast((m) => m.kind === "revert" && m.index > lastChange.index)?.body ?? "") : "");
-  // 보고 있는 동안 새 변경이 끝나면 오른쪽 '이번 변경' 칸을 연다(시안 2.1 B안). 처음 열 때 있던 요약으로는 열지 않는다
-  let seenChange: { id: string; at: number | null } | null = null;
+  /** 일부 파일만 되돌렸으면 사본이 남아 엔진이 그 요약을 계속 가리킨다 */
+  const undonePart = $derived(!!undone && conv?.last_card === lastChange?.index);
+  // 보고 있는 동안 새 변경이 끝나면 오른쪽 '이번 변경' 칸을 연다(시안 2.1 B안). 처음 열 때 있던 요약으로는 열지 않는다.
+  // 다시 보내기·판 바꾸기로도 마지막 요약의 자리가 바뀌므로, 일하던 중이었고 자리가 늘었을 때만 새 변경으로 본다
+  let seenChange: { id: string; at: number | null; busy: boolean } | null = null;
   $effect(() => {
     if (!conv) return;
     const at = lastChange?.index ?? null;
     const before = seenChange;
-    seenChange = { id, at };
+    seenChange = { id, at, busy };
     if (!before || before.id !== id) return; // 대화를 처음 연 때
-    if (at !== null && at !== before.at) {
+    if (before.busy && at !== null && at > (before.at ?? -1)) {
       ui.openChanges(width, id);
     }
   });
@@ -533,12 +536,11 @@
             </div>
           {/if}
           <AiTurn {id} turn={tn.ai} live={i === turns.length - 1 ? conv.live : null} last={i === turns.length - 1}
-            canRevert={conv.can_revert && !busy} {revertAt} folderName={conv.folder_name} onrevert={() => (reverting = true)} onchanges={() => (viewingChanges = true)}
+            canRevert={conv.can_revert && !busy} {revertAt} onrevert={() => (reverting = true)} onchanges={() => (viewingChanges = true)}
             earlier={busy ? [] : (conv.earlier ?? [])} onrevertto={(msg: number) => (revertingTo = msg)}
             onresend={tn.mine && !busy ? () => tn.mine && resend(tn.mine.index, tn.mine.body, tn.mine.files.map((f) => f.path)) : undefined}
             onlater={tn.mine ? (at: number) => tn.mine && ui.resumeAt(id, at, { index: tn.mine.index, text: tn.mine.body, files: tn.mine.files.map((f) => f.path), body: tn.mine.body }) : undefined}
             onpick={busy || choosing ? undefined : choose}
-            onwrite={() => composer?.focus()}
             onsplit={busy || conv.workspace ? undefined : split}
             onroute={busy || conv.workspace ? undefined : route}
             space={!!conv.workspace}
@@ -569,15 +571,17 @@
       {#if conv.helper}<LinkHelper name={conv.helper} {busy} service={composer?.picked()} onreport={report} />{/if}
       {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} onedit={(text, f) => composer?.restore(text, f)} />{/if}
       {#if pendingPlan && conv.live}
-        <PlanDecide {id} plan={pendingPlan.plan} live={conv.live} folderName={conv.folder_name} service={pendingPlan.service} onwrite={() => composer?.focus()} />
+        {#key pendingPlan.plan.index}
+          <PlanDecide {id} plan={pendingPlan.plan} live={conv.live} folderName={conv.folder_name} service={pendingPlan.service} onwrite={() => composer?.focus()} />
+        {/key}
       {/if}
       <Composer bind:this={composer} {id} {busy} first={!conv.messages.length} waiting={!!pendingPlan} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
         onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace || conv.helper ? undefined : addFolder} />
     </div>
     {#if showFiles}
-      <RightPanel {id} marks={conv.marks} {tick} {stat} last={lastChange} {undone} waiting={!!pendingPlan}
+      <RightPanel {id} marks={conv.marks} {tick} {stat} last={lastChange} {undone} {undonePart} waiting={!!pendingPlan}
         canRevert={!!conv.can_revert && !busy && !!lastChange && lastChange.index === revertAt}
-        onchanges={() => (viewingChanges = true)} onrevert={() => (reverting = true)} onsummary={busy || choosing ? undefined : summarize} overlay={width < 1100} onclose={() => ui.setPanel(width, false)} />
+        onchanges={() => (viewingChanges = true)} onrevert={() => (reverting = true)} onsummary={busy || choosing ? undefined : summarize} overlay={width < 1100} onclose={() => ui.setPanel(width, false, id)} />
     {/if}
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}

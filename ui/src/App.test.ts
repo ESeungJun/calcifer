@@ -3602,6 +3602,10 @@ test("'이번 변경' 칸: 되돌릴 수 없으면 되돌리기·바뀐 내용�
   mockIPC(() => undefined);
   const last = { ...view("summary", "", null), head: "바꿨어요.", files: [{ path: "index.html", name: "index.html", image: false, page: true }] };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(ChangePanel, { id: "a", last, undone: "고른 파일 1개를 되돌렸어요.", undonePart: true } as any);
+  expect(screen.getByRole("button", { name: "index.html 미리보기" }), "일부만 되돌리면 남긴다").toBeTruthy();
+  cleanup();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   render(ChangePanel, { id: "a", last, undone: "변경 전으로 되돌렸어요.", canRevert: false, onchanges: () => {}, onrevert: () => {} } as any);
   expect(screen.getByText("변경 전으로 되돌렸어요.")).toBeTruthy();
   for (const name of ["index.html 미리보기", "결과 공유", "바뀐 내용 보기", "변경 되돌리기"]) expect(screen.queryByRole("button", { name })).toBeNull();
@@ -3617,9 +3621,15 @@ test("패널 저절로 열기: 설정은 그대로, 좁은 창에서는 안 열�
   expect(ui.panelShown(1300, "auto-1")).toBe(true);
   expect(ui.panelShown(1300, "other")).toBe(false);
   expect(ui.prefs.files_open).toBeUndefined();
-  ui.setPanel(1300, false);
+  ui.setPanel(1300, false, "auto-1");
   ui.openChanges(1300, "auto-1");
   expect(ui.panelShown(1300, "auto-1")).toBe(false);
+  // 다른 대화에서 닫은 것은 저절로 열린 대화에 영향이 없다
+  ui.openChanges(1300, "auto-2");
+  ui.setPanel(1300, true, "other");
+  ui.setPanel(1300, false, "other");
+  expect(ui.panelShown(1300, "auto-2")).toBe(true);
+  ui.panelAuto.clear();
   ui.panelWant = null;
   ui.prefs.files_open = before;
 });
@@ -3632,4 +3642,27 @@ test("변경 계획 확인: 지우기·명령이 있으면 처음 포커스는 '
     await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe(name));
     r.unmount();
   }
+});
+
+test("변경 계획 확인: '다르게 해 달라고 하기'에 포커스가 있어도 Esc 는 그대로 두기(이슈 431 리뷰)", async () => {
+  const sent: unknown[] = [];
+  mockIPC((cmd, args) => { if (cmd === "confirm") sent.push(args); return undefined; });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(PlanDecide, { id: "a", plan: { ...view("plan", "", null), deletes: ["1.txt"] }, live: waitingLive, folderName: "카페" } as any);
+  const link = screen.getByRole("button", { name: "다르게 해 달라고 하기" });
+  link.focus();
+  await fireEvent.keyDown(link, { key: "Escape" });
+  expect(sent).toEqual([{ id: "a", yes: false, delete: false, run: false }]);
+});
+
+test("변경 계획 확인: 1번 위에서 마우스가 움직여도 포커스는 '파일만 바꾸고 시작'에 남는다(이슈 431 보안 리뷰)", async () => {
+  mockIPC(() => undefined);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const r = render(PlanDecide, { id: "a", plan: { ...view("plan", "", null), deletes: ["1.txt"], runs: [{ cmd: "npm test", why: "시험" }] }, live: waitingLive, folderName: "카페" } as any);
+  const focused = () => document.activeElement?.getAttribute("aria-label");
+  await waitFor(() => expect(focused()).toBe("파일만 바꾸고 시작"));
+  await fireEvent.mouseMove(screen.getByRole("button", { name: "계획대로 시작" }));
+  expect(focused()).toBe("파일만 바꾸고 시작");
+  // 되돌리지 못할 수 있는 명령이 지울 파일보다 위에 온다
+  expect([...r.container.querySelectorAll(".plan li")].map((l) => l.className.split(" ")[0])).toEqual(["run", "del"]);
 });

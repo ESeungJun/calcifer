@@ -6,18 +6,21 @@
   import { ui } from "./store.svelte";
   import { t } from "../i18n/index.svelte";
 
-  let { id, last = null, undone = "", waiting = false, canRevert = false, onchanges, onrevert }: {
+  let { id, last = null, undone = "", undonePart = false, waiting = false, canRevert = false, onchanges, onrevert }: {
     id: string;
     /** 이 대화의 마지막 변경 요약. 없으면 아직 바꾼 것이 없다 */
     last?: View | null;
     /** 그 변경을 되돌린 결과 글. 있으면 없어졌을 수 있는 파일의 미리보기·공유를 내놓지 않는다 */
     undone?: string;
+    /** 일부 파일만 되돌림: 남은 파일의 미리보기·공유는 그대로 둔다 */
+    undonePart?: boolean;
     waiting?: boolean;
     canRevert?: boolean;
     onchanges?: () => void;
     onrevert?: () => void;
   } = $props();
 
+  const gone = $derived(!!undone && !undonePart);
   const pages = $derived(last?.files.filter((f) => f.page) ?? []);
   const images = $derived(last?.files.filter((f) => f.image) ?? []);
 
@@ -49,17 +52,17 @@
         {#if last.more}<li class="more">{last.more}</li>{/if}
       </ul>
     {/if}
-    {#if images.length && !undone}
+    {#if images.length && !gone}
       <div class="thumbs">{#each images as f (f.path)}<Thumb {id} file={f} size={120} />{/each}</div>
     {/if}
     <div class="acts">
-      {#each undone ? [] : pages as f, k (f.path)}
+      {#each gone ? [] : pages as f, k (f.path)}
         <button class="btn" class:primary={k === 0} type="button" onclick={() => openPage(f.path)}>{t("{name} 미리보기", { name: f.name })}</button>
       {/each}
       {#if canRevert && onchanges}<button class="btn" type="button" onclick={onchanges}>{t("바뀐 내용 보기")}</button>{/if}
       {#if canRevert && onrevert}<button class="btn" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>{/if}
     </div>
-    {#if !undone}<button class="share" type="button" onclick={() => ui.share(id)}>{t("결과 공유")}</button>{/if}
+    {#if !gone}<button class="share" type="button" onclick={() => ui.share(id)}>{t("결과 공유")}</button>{/if}
   {:else}
     <p class="empty">{t("아직 바꾼 파일이 없어요. 변경이 끝나면 여기에서 바뀐 파일과 미리보기를 볼 수 있어요.")}</p>
   {/if}

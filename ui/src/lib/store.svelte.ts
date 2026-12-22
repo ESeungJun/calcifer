@@ -1,4 +1,5 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
+import { SvelteSet } from "svelte/reactivity";
 import { listen } from "@tauri-apps/api/event";
 import { isLang, setLang, systemLang, t, tk } from "../i18n/index.svelte";
 import { REPO_PAGE } from "./report";
@@ -108,7 +109,7 @@ class Ui {
   panelWant = $state<{ id: string; view: "changes" } | null>(null);
 
   /** 변경이 끝나 저절로 연 대화(이슈 431). 설정(files_open)에는 남기지 않는다 */
-  panelAuto = $state<string | null>(null);
+  panelAuto = new SvelteSet<string>();
   /** 저절로 열린 패널을 직접 닫은 대화: 다시 저절로 열지 않는다 */
   private panelClosed = new Set<string>();
 
@@ -116,7 +117,7 @@ class Ui {
   openChanges(width: number, id: string) {
     if (!this.panelShown(width, id)) {
       if (width < 1100 || this.panelClosed.has(id)) return;
-      this.panelAuto = id;
+      this.panelAuto.add(id);
     }
     this.panelWant = { id, view: "changes" };
   }
@@ -128,17 +129,16 @@ class Ui {
   /** 오른쪽 패널이 보이는지(창 너비에 따라 다른 값을 본다) */
   panelShown(width: number, id: string | null = this.active): boolean {
     // 평소에는 닫아 두고 변경이 끝나면 '이번 변경'으로 연다(이슈 431 시안 2.1). 직접 열어 둔 사람은 그 값을 따른다
-    return width >= 1100 ? (this.prefs.files_open ?? false) || (!!id && this.panelAuto === id) : this.panelNarrow;
+    return width >= 1100 ? (this.prefs.files_open ?? false) || (!!id && this.panelAuto.has(id)) : this.panelNarrow;
   }
 
-  setPanel(width: number, open: boolean) {
+  setPanel(width: number, open: boolean, id: string | null = this.active) {
     if (width < 1100) {
       this.panelNarrow = open;
       return;
     }
-    if (!open && this.panelAuto) {
-      this.panelClosed.add(this.panelAuto);
-      this.panelAuto = null;
+    if (!open && id && this.panelAuto.delete(id)) {
+      this.panelClosed.add(id);
       if (!this.prefs.files_open) return;
     }
     this.setPref("files_open", open);

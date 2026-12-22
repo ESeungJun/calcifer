@@ -68,7 +68,8 @@
   /** 마우스가 움직인 보기로 강조를 옮긴다(올려 둔 채 키보드로 옮긴 뒤에도 다시 따라오게 enter 가 아니라 move).
    *  상자 안에 포커스가 있을 때만 포커스도 옮겨, 입력창에 글을 쓰던 포커스는 뺏지 않는다 */
   function hover(i: number, e: MouseEvent) {
-    if (disabled || writing || sel === i) return;
+    // 처음 포커스를 안전한 쪽에 둔 상자는 마우스가 스쳐도 옮기지 않는다: 뒤이은 Enter 가 넓은 허락이 된다(이슈 431 보안 리뷰)
+    if (start > 0 || disabled || writing || sel === i) return;
     sel = i;
     if (box?.contains(document.activeElement)) (e.currentTarget as HTMLElement).focus({ preventScroll: true });
   }
@@ -118,7 +119,13 @@
       e.preventDefault();
       sel = (sel + (e.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
       box?.querySelectorAll<HTMLButtonElement>("button.opt")[sel]?.focus();
-    } else if (e.key === "Escape" && cancel >= 0) {
+    }
+  }
+
+  /** Esc 는 상자 안 어디에 포커스가 있어도(아래 링크·더 보기 포함) 같게 움직인다 */
+  function onEsc(e: KeyboardEvent) {
+    if (disabled || e.isComposing) return;
+    if (e.key === "Escape" && cancel >= 0) {
       e.preventDefault();
       e.stopPropagation();
       pick(cancel);
@@ -144,7 +151,8 @@
 
 <svelte:window onkeydown={onWindowKey} />
 
-<div class="decide" role="group" aria-label={label ?? t("확인해 주세요")} bind:this={box}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div class="decide" role="group" onkeydown={onEsc} aria-label={label ?? t("확인해 주세요")} bind:this={box}>
   <div class="head">
     <div class="q">{title}</div>
     {#if onclose}
@@ -208,13 +216,11 @@
   .send:disabled { opacity: .5; cursor: default; }
   /* 틀 안 줄이라 포커스 고리는 안쪽에 그린다 */
   .opt:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-  /* 고른 줄은 면 색과 번호 칸이 이미 알린다: 처음 뜰 때 옮겨 둔 포커스로 굵은 고리를 겹치지 않는다 */
   /* 고른 줄의 키보드 포커스는 왼쪽 막대로(굵은 고리는 틀과 겹친다) */
   .opt.on:focus-visible { outline: none; box-shadow: inset 3px 0 0 var(--focus); }
   .opt:disabled { opacity: .5; cursor: default; }
   .opt.on:disabled { opacity: 1; }
   .n { flex: none; align-self: center; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text-2); font-size: var(--fs-tiny); font-weight: 600; }
-  /* 지금 고른 줄(처음엔 첫 줄)은 번호 칸을 먹색으로 */
   /* 추천이 있으면 번호 칸 채움은 추천 줄에만 고정, 없으면 고른 줄을 따라간다 */
   .opts:not(.rec) .opt.on:not(:disabled) .n, .opt.primary .n { background: var(--primary); color: var(--text-on-primary); box-shadow: none; }
   .l { font-weight: 600; }

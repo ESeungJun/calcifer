@@ -60,7 +60,7 @@
   /** 그대로 두기는 늘 마지막 */
   const keepAt = $derived(picks.length - 1);
   const opts = $derived(picks.map((p, k) => (k === answering && k !== keepAt ? { ...p.opt, label: t("시작 중") } : p.opt)));
-  const hinted = $derived(runs.length > 0 || !!plan.runs?.length || !!plan.runs_dropped || !!live.note || live.plan.length > 1 || (ui.prefs.confirm === "trust" && dels.length > 0));
+  const hinted = $derived(!!plan.runs?.length || !!plan.runs_dropped || !!live.note || live.plan.length > 1 || (ui.prefs.confirm === "trust" && dels.length > 0));
 </script>
 
 <section class="dock" aria-label={t("변경 계획 확인")}>
@@ -70,17 +70,20 @@
       <button class="other" type="button" disabled={answering !== null} onclick={() => answer(-1, false, false, false).then(() => onwrite?.())}>{t("다르게 해 달라고 하기")}</button>
     {/snippet}
     {#snippet body()}
-      <div class="body">
+      <!-- 넘치면 스크롤되는 칸이라 키보드로도 내려 볼 수 있게 포커스를 받는다 -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div class="body" role="group" aria-label={t("계획 내용")} tabindex="0">
         <p class="sum"><StatusIcon status="waiting" />{t("'{folder}' 안의 파일을 바꿔요.", { folder: folderName })}</p>
         {#if dels.length || runs.length}
           <ul class="plan">
+            <!-- 되돌리지 못할 수 있는 명령을 먼저: 낮은 창에서 스크롤에 가려지지 않게(이슈 431 보안 리뷰) -->
+            {#each runs as r (r.cmd)}
+              <li class="run"><Icon name="terminal" size={14} /><span class="n"><span class="why">{r.why || t("무엇을 하는지 설명이 없어요. 모르면 '파일만 바꾸고 시작'을 골라 주세요.")}</span><code>{r.cmd}</code></span></li>
+            {/each}
             {#each allDels ? dels : dels.slice(0, 5) as d (d)}
               <li class="del"><Icon name="trash" size={14} /><span class="n">{d}</span><span class="k">{t("지울 파일")}</span></li>
             {/each}
             {#if dels.length > 5 && !allDels}<li class="more"><button class="other" type="button" onclick={() => (allDels = true)}>{t("지울 파일 {n}개 더 보기", { n: dels.length - 5 })}</button></li>{/if}
-            {#each runs as r (r.cmd)}
-              <li class="run"><Icon name="terminal" size={14} /><span class="n"><span class="why">{r.why || t("무엇을 하는지 설명이 없어요. 모르면 '파일만 바꾸고 시작'을 골라 주세요.")}</span><code>{r.cmd}</code></span></li>
-            {/each}
           </ul>
         {/if}
         {#if hinted}<div class="hint">
@@ -107,6 +110,7 @@
   .dock { margin: 0 var(--gutter, 28px) 10px; }
   .dock :global(.decide) { box-shadow: var(--shadow-raise); }
   .body { display: flex; flex-direction: column; gap: 8px; max-height: 34vh; overflow: auto; }
+  .body:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .sum { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); font-size: var(--fs-small); }
   .plan { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .plan li { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-small); color: var(--text-1); min-width: 0; }

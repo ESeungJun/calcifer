@@ -3,7 +3,8 @@ import type { Dict } from "../index.svelte";
 // 대화 화면(말풍선·입력창·계획·검토·대기열·나눠 맡기기) 영어 사전
 export default {
   "'{folder}' 안의 파일을 바꿔요.": "Files in '{folder}' will change.",
-  "지울 파일 {n}개 더 보기": "Show {n} more files to delete",
+  "계획 내용": "Plan details",
+  "지울 파일 {n}개 더 보기": ["Show {n} more file to delete", "Show {n} more files to delete"],
   "계획대로 파일을 바꿔요. 끝난 뒤 되돌릴 수 있어요.": "Changes the files as planned. You can undo it afterwards.",
   "계획을 바꾸려면 위의 '다르게 해 달라고 하기'를 눌러 주세요.": "To change the plan, choose 'Ask for something different' above.",
   "변경 계획, 아래에서 골라 주세요": "Change plan: choose below",

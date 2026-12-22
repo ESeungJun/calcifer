@@ -977,14 +977,14 @@ test("계획 카드: 꼼꼼히에서 연결한 도구가 열리면 알리고, '�
   await fireEvent.click(screen.getByRole("button", { name: /지우기까지 하고 시작/ }));
   await waitFor(() => expect(sent).toEqual([false, true]));
 });
-test("검토 결과 카드의 '모두 수정해 달라고 하기'는 수정할 것을 그대로 요청으로 보낸다(이슈 149)", async () => {
+test("검토 결과 카드의 '모두 수정'은 수정할 것을 그대로 요청으로 보낸다(이슈 149)", async () => {
   const picked: string[] = [];
   const review = { ...view("review", "확인: 입력 검증", "<p>확인: 입력 검증</p>"), title: "보안 검토", fixes: ["비밀번호를 글자로 저장해요", "오류 문구에 경로가 보여요"] };
   mockIPC(() => undefined);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   render(AiTurn, { id: "a", turn: { stages: [], shown: [review] }, live: null, last: true, folderName: "카페", onrevert: () => {}, onpick: (t: string) => picked.push(t) } as any);
   expect(screen.getByText(/검토 결과: 수정할 것 2건/)).toBeTruthy();
-  await fireEvent.click(screen.getByRole("button", { name: "모두 수정해 달라고 하기" }));
+  await fireEvent.click(screen.getByRole("button", { name: "모두 수정" }));
   expect(picked[0]).toBe("검토에서 나온 것을 수정해 줘.\n- 비밀번호를 글자로 저장해요\n- 오류 문구에 경로가 보여요");
 });
 
@@ -1113,7 +1113,7 @@ test("열린 검토 요청은 검사 신호등을 보여 주고, 실패하면 AI
   const pr = { number: 3, title: "메뉴", state: "OPEN" as const, draft: false, author: "나", updated_at: "2026-12-15T00:00:00Z", url: "https://github.com/a/b/pull/3", head: "시험", base: "main", head_oid: "abc1234" };
   render(GitReviews, { props: { id: "a", prs: { state: "ok", items: [pr], detail: null }, summary: gitSum({ branch: "시험", upstream: "origin/시험" }) } });
   await screen.findByText("검사 실패");
-  await fireEvent.click(screen.getByRole("button", { name: "AI 에게 수정해 달라고 하기" }));
+  await fireEvent.click(screen.getByRole("button", { name: "AI 에게 맡기기" }));
   expect(ui.filling?.text).toContain("#3");
   expect(ui.filling?.text).toContain("rust");
   ui.filling = null;

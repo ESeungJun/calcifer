@@ -234,7 +234,7 @@
               {#if last}
                 <div class="acts">
                   <button class="btn" type="button" disabled={!onpick} title={onpick ? undefined : t("지금 일이 끝나면 누를 수 있어요")}
-                    onclick={() => onpick?.(fixRequest(v.fixes ?? []))}>{t("모두 수정해 달라고 하기")}</button>
+                    onclick={() => onpick?.(fixRequest(v.fixes ?? []))}>{t("모두 수정")}</button>
                 </div>
                 <div class="hint">
                   {ui.prefs.confirm === "trust"

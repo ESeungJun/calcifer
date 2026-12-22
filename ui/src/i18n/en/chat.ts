@@ -80,7 +80,7 @@ export default {
   "검토 결과": "Review result",
   "그 밖에 {n}건은 보고서에 있어요.": ["{n} more is in the report.", "{n} more are in the report."],
   "지금 일이 끝나면 누를 수 있어요": "You can press this when the current work is done",
-  "모두 수정해 달라고 하기": "Ask to fix them all",
+  "모두 수정": "Fix all",
   "목록을 새 요청으로 보내요(바로 수정해요). 수정하고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.": "Sends the list as a new request (fixes right away). After that, the current changes can't be reverted with 'Undo changes'.",
   "목록을 새 요청으로 보내요(계획을 먼저 보여 드려요). 수정하고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.": "Sends the list as a new request (shows a plan first). After that, the current changes can't be reverted with 'Undo changes'.",
   "목록으로 정리된 수정할 것은 없어요. 자세한 내용은 '보고서 보기'에서 확인해 주세요.": "No fixes were listed. See 'Show report' for details.",

@@ -209,7 +209,7 @@
               <span class="light none"><span class="lamp"></span>{t("검사 확인 중")}</span>
             {/if}
             {#if c && c !== "error" && c.state === "fail" && p.head === branch}
-              <button class="link" type="button" onclick={() => askFix(p)}>{t("AI 에게 수정해 달라고 하기")}</button>
+              <button class="link" type="button" onclick={() => askFix(p)}>{t("AI 에게 맡기기")}</button>
             {/if}
             {#if !p.draft}
               <button class="link merge" type="button" disabled={!!working} onclick={() => merge(p)}>{working === "merge" + p.number ? t("합치는 중") : t("합치기")}</button>

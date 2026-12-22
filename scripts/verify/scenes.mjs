@@ -1261,7 +1261,7 @@ export const scenes = [
       await page.waitForTimeout(200);
     },
   },
-  // 검토 결과 카드(이슈 149): 보안 검토가 꼽은 수정할 것과 '모두 수정해 달라고 하기'
+  // 검토 결과 카드(이슈 149): 보안 검토가 꼽은 수정할 것과 '모두 수정'
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "검토결과" : "검토결과-다크",
     prefs: { theme, tabs: [ids[0]] },

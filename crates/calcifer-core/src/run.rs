@@ -2640,7 +2640,7 @@ pub fn run_rule(commands: &[String], service: ServiceId) -> String {
     let list: Vec<String> = commands.iter().map(|c| format!("`{c}`")).collect();
     let (others, net) = match service {
         ServiceId::Claude => ("다른 명령은 막혀요", "인터넷은 쓸 수 있어요"),
-        // Codex 는 폴더 밖 읽기를 막지 못해 인터넷을 열지 않는다(#214 보안 리뷰)
+        // Codex 는 비밀 폴더가 아닌 폴더 밖 파일은 읽을 수 있어 인터넷을 열지 않는다(#214 보안 리뷰)
         ServiceId::Codex | ServiceId::Gemini => (
             "다른 명령은 실행하지 마세요",
             "인터넷은 쓸 수 없어 설치는 안 돼요",

@@ -499,6 +499,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "The bot name from the messenger server looks wrong.",
     ),
     (
+        "이 Codex 버전에서는 비밀 폴더 읽기를 막을 수 없어서 시작하지 않았어요. Codex 를 최신 버전으로 업데이트한 뒤 다시 보내 주세요.",
+        "Calcifer didn't start because this Codex version can't block reading private folders. Update Codex to the latest version, then send again.",
+    ),
+    (
         "Codex 는 폴더 밖 파일도 읽을 수 있어서 메신저로 맡긴 일에는 쓰지 않아요. Calcifer 에서 AI 서비스를 Claude Code 나 Gemini CLI 로 바꿔 주세요.",
         "Codex can read files outside the folder, so it isn't used for tasks sent by messenger. Switch the AI service to Claude Code or Gemini CLI in Calcifer.",
     ),

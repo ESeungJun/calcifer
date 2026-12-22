@@ -1660,27 +1660,83 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
     a
 }
 
-pub fn codex_args(req: &StageRequest) -> Vec<String> {
-    let mode = if req.role.writes() {
-        "workspace-write"
-    } else {
-        "read-only"
-    };
-    let mut a: Vec<String> = [
-        "exec",
-        "--ephemeral",
-        "--skip-git-repo-check",
-        "--json",
-        "-s",
-        mode,
+/// Codex 읽기 막기를 쓰는 OS. 맥에서만 실제로 막히는 것을 확인했다(#433). 다른 OS 는 예전 방식(`-s`) 그대로
+const CODEX_READ_GUARD: bool = cfg!(target_os = "macos");
+
+/// 권한 프로필로 읽기가 막히는 것을 확인한 가장 낮은 Codex. 모르는 버전은 설정을 지나쳐 막지 않은 채 돌 수 있어 거절한다
+const CODEX_GUARD_MIN: (u32, u32, u32) = (0, 144, 5);
+
+/// "codex-cli 0.179.0" → 읽기 막기를 쓸 수 있는 버전인지. 읽지 못하면 false
+fn codex_guard_ok(version: &str) -> bool {
+    version
+        .split_whitespace()
+        .last()
+        .and_then(node_version_key)
+        .is_some_and(|v| v >= CODEX_GUARD_MIN)
+}
+
+/// Codex 가 읽지 못하게 막을 경로(#433). 이 대화의 폴더·이번 첨부와, Codex 가 도는 데 필요한 자기 폴더
+/// (스킬·프롬프트·플러그인·실행 파일 `packages`·편집 도우미 `tmp`)로 가는 길은 남긴다
+fn codex_denied(req: &StageRequest) -> Vec<PathBuf> {
+    let mut secrets = secret_paths();
+    let mut keep: Vec<PathBuf> = vec![req.folder.clone()];
+    keep.extend(req.dirs.iter().cloned());
+    keep.extend(req.files.iter().map(|(p, _)| p.clone()));
+    if let Some(h) = crate::scope::home() {
+        // 계정을 골라도 실행 파일은 기본 폴더에 있다
+        for base in [h.join(".codex"), codex_home_for(&h, req.account.as_deref())] {
+            let base = base.canonicalize().unwrap_or(base);
+            keep.extend(["skills", "prompts", "plugins", "packages", "tmp"].map(|d| base.join(d)));
+            secrets.push(base);
+        }
+    }
+    crate::scope::read_denials(&secrets, &keep)
+}
+
+/// 단계 역할에 맞는 샌드박스에 읽기 거부를 얹은 권한 프로필. `-s` 와 함께 쓸 수 없다.
+/// 이름은 실행마다 새로 짓는다: 사용자·폴더 설정(`.codex/config.toml`)에 같은 이름이 있으면 합쳐져 권한이 넓어진다
+fn codex_profile(writes: bool, denied: &[PathBuf]) -> Vec<String> {
+    let name = format!("calcifer_{}", uuid::Uuid::new_v4().simple());
+    let base = if writes { ":workspace" } else { ":read-only" };
+    // JSON 문자열은 그대로 TOML 문자열로 읽힌다
+    let rules = denied
+        .iter()
+        .map(|p| format!("{}=\"deny\"", serde_json::json!(p.to_string_lossy())))
+        .collect::<Vec<_>>()
+        .join(",");
+    [
+        format!("permissions.{name}.extends=\"{base}\""),
+        format!("permissions.{name}.filesystem={{{rules}}}"),
+        format!("default_permissions=\"{name}\""),
     ]
-    .map(String::from)
-    .to_vec();
+    .into_iter()
+    .flat_map(|v| ["-c".to_string(), v])
+    .collect()
+}
+
+pub fn codex_args(req: &StageRequest) -> Vec<String> {
+    codex_args_with(req, CODEX_READ_GUARD)
+}
+
+fn codex_args_with(req: &StageRequest, guard: bool) -> Vec<String> {
+    let mut a: Vec<String> = ["exec", "--ephemeral", "--skip-git-repo-check", "--json"]
+        .map(String::from)
+        .to_vec();
+    if guard {
+        a.extend(codex_profile(req.role.writes(), &codex_denied(req)));
+    } else {
+        let mode = if req.role.writes() {
+            "workspace-write"
+        } else {
+            "read-only"
+        };
+        a.extend(["-s".into(), mode.into()]);
+    }
     // Codex 는 웹 검색이 기본으로 켜져 있다(cached). 질문 단계에서만 cached(바깥 페이지를 직접 열지 않음)로 두고
     // 나머지 단계와 꺼 둔 때는 끈다(#127)
     let web = if web_on(req) { "cached" } else { "disabled" };
     a.extend(["-c".into(), format!("web_search=\"{web}\"")]);
-    // Codex 는 폴더 밖 읽기를 막지 못해 인터넷을 열면 비밀 파일을 밖으로 보낼 수 있다. 그래서 확인 명령을 허락해도
+    // Codex 는 비밀 폴더 밖의 다른 파일은 여전히 읽을 수 있어(#433) 인터넷을 열면 밖으로 보낼 수 있다. 그래서 확인 명령을 허락해도
     // 인터넷은 닫힌 채로 둔다(#214 보안 리뷰). 의존성 설치는 Claude Code 에서만 된다
     if let Some(m) = &req.model {
         a.extend(["-m".into(), m.clone()]);
@@ -1996,7 +2052,21 @@ pub async fn run_stage(
         .ok_or_else(|| tr!("{name} 설치와 로그인을 확인하세요.", name = s.name))?;
     let args = match req.service {
         ServiceId::Claude => claude_args(req),
-        ServiceId::Codex => codex_args(req),
+        ServiceId::Codex => {
+            if CODEX_READ_GUARD {
+                let probe = exe.clone();
+                let out = tokio::task::spawn_blocking(move || {
+                    quick_output(&probe, &["--version".as_ref()])
+                })
+                .await
+                .ok()
+                .flatten();
+                if !out.is_some_and(|o| codex_guard_ok(&String::from_utf8_lossy(&o.stdout))) {
+                    return Err(tr!("이 Codex 버전에서는 비밀 폴더 읽기를 막을 수 없어서 시작하지 않았어요. Codex 를 최신 버전으로 업데이트한 뒤 다시 보내 주세요.").into());
+                }
+            }
+            codex_args(req)
+        }
         ServiceId::Gemini => {
             crate::gemini::workspace_check(&req.folder)?;
             let data = req.data.as_deref().ok_or_else(|| {
@@ -2595,20 +2665,67 @@ mod tests {
         let mut r = req(Role::Chat, true);
         r.service = ServiceId::Codex;
         r.files = vec![("/a.png".into(), true), ("/b.txt".into(), false)];
-        let a = codex_args(&r);
+        let a = codex_args_with(&r, false);
         assert_eq!(after(&a, "-s"), "read-only");
         assert_eq!(after(&a, "-i"), "/a.png");
         assert!(!a.contains(&"/b.txt".to_string()));
         assert_eq!(a.last().unwrap(), "-");
         r.role = Role::Care;
-        assert_eq!(after(&codex_args(&r), "-s"), "workspace-write");
-        // #214 보안 리뷰: Codex 는 폴더 밖 읽기를 막지 못해, 명령을 허락해도 인터넷을 열지 않는다
+        assert_eq!(after(&codex_args_with(&r, false), "-s"), "workspace-write");
+        // #214 보안 리뷰: Codex 는 비밀 폴더가 아닌 폴더 밖 파일은 읽을 수 있어, 명령을 허락해도 인터넷을 열지 않는다
         r.commands = vec!["npm install".into()];
         let a = codex_args(&r);
         assert!(
             !a.iter()
                 .any(|x| x.contains("network_access") || x.contains("writable_roots"))
         );
+    }
+
+    /// #433: 읽기 거부를 얹은 권한 프로필. `-s` 와 함께 쓰면 Codex 가 거절하고, 이름이 같으면 폴더 설정과 합쳐진다
+    #[test]
+    fn codex_profile_denies_secret_reads() {
+        let mut r = req(Role::Chat, true);
+        r.service = ServiceId::Codex;
+        let a = codex_args_with(&r, true);
+        assert!(!a.contains(&"-s".to_string()));
+        let find = |a: &[String], k: &str| a.iter().find(|x| x.contains(k)).cloned().unwrap();
+        assert!(find(&a, ".extends=").ends_with("\":read-only\""));
+        let home = crate::scope::home().unwrap();
+        let ssh = secret_paths()
+            .into_iter()
+            .find(|p| p.ends_with(".ssh"))
+            .unwrap();
+        let rules = find(&a, ".filesystem=");
+        assert!(rules.contains(&format!(
+            "{}=\"deny\"",
+            serde_json::json!(ssh.to_string_lossy())
+        )));
+        // Codex 가 도는 데 필요한 폴더는 막지 않는다
+        for d in ["packages", "tmp", "skills"] {
+            let p = home.join(".codex").join(d);
+            assert!(!rules.contains(&format!("{}=", serde_json::json!(p.to_string_lossy()))));
+        }
+        r.role = Role::Care;
+        let b = codex_args_with(&r, true);
+        assert!(find(&b, ".extends=").ends_with("\":workspace\""));
+        assert_ne!(
+            find(&a, "default_permissions="),
+            find(&b, "default_permissions=")
+        );
+        // 따옴표·역슬래시가 든 경로가 규칙을 벗어나지 못한다
+        let odd = codex_profile(false, &[PathBuf::from("/a\"=\"write\",\"/b")]);
+        assert!(odd[3].contains(r#"{"/a\"=\"write\",\"/b"="deny"}"#));
+    }
+
+    #[test]
+    fn codex_guard_needs_known_version() {
+        assert!(codex_guard_ok("codex-cli 0.179.0\n"));
+        assert!(codex_guard_ok("codex-cli 0.180.0-alpha.1"));
+        assert!(codex_guard_ok("codex-cli 0.144.5"));
+        assert!(!codex_guard_ok("codex-cli 0.144.4"));
+        assert!(!codex_guard_ok("codex-cli 0.98.0"));
+        assert!(!codex_guard_ok(""));
+        assert!(!codex_guard_ok("모름"));
     }
 
     #[test]

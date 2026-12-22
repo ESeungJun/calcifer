@@ -8,6 +8,7 @@ pub mod attach;
 pub mod browse;
 pub mod cloud;
 pub mod connections;
+pub mod crash;
 pub mod desktop;
 pub mod desktop_helper;
 pub mod desktop_sessions;

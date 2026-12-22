@@ -21,7 +21,7 @@ const SORTS: [FileSort, RegExp][] = [
 export const sortOf = (path: string): FileSort => SORTS.find(([, re]) => re.test(path))?.[0] ?? "text";
 
 /** 이보다 긴 줄(한 줄로 압축한 파일 등)은 글로 풀지 않고 풀지 못했다고 알린다 */
-const LINE_MAX = 20_000;
+const LINE_MAX: Record<FileSort, number> = { text: 20_000, table: 20_000, page: 5_000, style: 5_000, code: 5_000, data: 5_000 };
 /** 표의 칸 사이 */
 const BAR = " | ";
 /** 비슷하다고 보고 짝짓는 값. 낮으면 남남인 줄이 한 짝이 된다 */
@@ -65,7 +65,7 @@ function cells(line: string, sep: string): string {
 /** 코드 줄에서 사람이 읽는 글: 한글처럼 ASCII 가 아닌 글자가 든 따옴표 글과 태그 사이 글. 있으면 옆의 숫자 값도 */
 function literals(line: string): string {
   // `price: 3800,` 처럼 이름과 값만 있는 줄은 값이 곧 내용이다
-  const pair = line.match(/^\s*["']?([\p{L}\p{N}_ -]+?)["']?\s*:\s*(?:"([^"]*)"|'([^']*)'|(-?\d[\d.,]*\d|-?\d))\s*[,;]?\s*$/u);
+  const pair = line.length < 300 && line.match(/^["']?([\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+)*)["']? ?: ?(?:"([^"]*)"|'([^']*)'|(-?\d[\d.,]*\d|-?\d)) ?[,;]?$/u);
   if (pair) return `${pair[1]}: ${pair[2] ?? pair[3] ?? pair[4]}`;
   if (/^\s*(\/\/|\/\*|\*|#|--|<!--)/.test(line)) return "";
   const found: string[] = [];
@@ -78,10 +78,10 @@ function literals(line: string): string {
       words = true;
     }
   }
-  return words ? found.join(" ").replace(/<[^>]*>/g, " ") : "";
+  return words ? found.join(" ").replace(/<[^<>]*>/g, " ") : "";
 }
 
-const attrs = (tag: string) => [...tag.matchAll(/([\w:.-]+)\s*=\s*"([^"]*)"/g)].map((m) => `${m[1]}: ${m[2]}`);
+const attrs = (tag: string) => [...tag.matchAll(/([\w:.-]{1,60}) ?= ?"([^"]*)"/g)].map((m) => `${m[1]}: ${m[2]}`);
 
 /** 링크 주소·전화번호·사진처럼 글은 아니지만 바뀌면 알아야 하는 것 */
 function links(line: string, sort: FileSort): string {
@@ -93,14 +93,23 @@ function links(line: string, sort: FileSort): string {
   return squeeze(found.join(" "));
 }
 
-/** 줄 하나에서 화면이나 문서로 읽히는 글. 없으면 "" */
-export function shown(line: string, sort: FileSort): string {
-  if (line.length > LINE_MAX || !line.trim()) return "";
+/** 앞줄에서 시작한 태그의 끝(`class="a">글`)을 뗀다 */
+function dropTagEnd(line: string): string {
+  const end = line.indexOf(">");
+  const open = line.indexOf("<");
+  return end >= 0 && (open < 0 || end < open) && line.slice(0, end).includes('="') ? line.slice(end + 1) : line;
+}
+
+/** 줄 하나에서 화면이나 문서로 읽히는 글. 없으면 "".
+ *  파일은 믿을 수 없는 입력이라, 이어진 빈칸을 먼저 줄이고 끝까지 갔다 되짚는 정규식을 쓰지 않는다(화면이 멈추지 않게) */
+export function shown(raw: string, sort: FileSort): string {
+  const line = sort === "table" ? raw : squeeze(raw);
+  if (raw.length > LINE_MAX[sort] || !line) return "";
   if (sort === "style") return "";
   if (sort === "code") return squeeze(literals(line));
   if (sort === "table") return cells(line, line.includes("\t") ? "\t" : ",");
   if (sort === "data") {
-    const s = squeeze(entities(line.replace(/<[^>]*>/g, (tag) => ` ${attrs(tag).join(", ")} `)).replace(/["{}[\]]/g, " ").replace(/,\s*$/, ""));
+    const s = squeeze(entities(line.replace(/<[^<>]*>/g, (tag) => ` ${attrs(tag).join(", ")} `)).replace(/["{}[\]]/g, " ").replace(/,\s*$/, ""));
     return /[\p{L}\p{N}]/u.test(s) ? s.replace(/\s+([:,])/g, "$1") : "";
   }
   if (sort === "page") {
@@ -110,10 +119,9 @@ export function shown(line: string, sort: FileSort): string {
       return squeeze(literals(line));
     return squeeze(
       entities(
-        line
+        dropTagEnd(line)
           .replace(/<!--.*?(-->|$)/g, " ")
           .replace(/<(script|style)\b.*?(<\/\1>|$)/gi, " ")
-          .replace(/^[^<>]*="[^<>]*>/, " ") // 앞줄에서 시작한 태그의 끝
           .replace(/<[^>]*(>|$)/g, " "),
       ),
     );
@@ -122,7 +130,7 @@ export function shown(line: string, sort: FileSort): string {
   if (/^[|:\s*_=-]+$/.test(s)) return ""; // 표 구분선·가로선
   // 번호는 맨 앞 하나만. '12. 24. 휴무' 는 목록 번호가 아니라 날짜다
   s = s.replace(/^(?:>\s?)+/, "").replace(/^(?:#{1,6}|[-*+•]|\d+[.)](?!\s*\d))\s+/, "");
-  s = s.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "");
+  s = s.replace(/!?\[([^[\]]*)\]\([^()]*\)/g, "$1").replace(/\*\*|__|`/g, "");
   if (/^\|.*\|$/.test(s)) return s.slice(1, -1).split("|").map(squeeze).join(BAR);
   return squeeze(s);
 }
@@ -295,7 +303,7 @@ function leftover(line: string, told: string): string {
 
 function read(line: string, sort: FileSort): Row {
   const said = shown(line, sort);
-  const link = line.length > LINE_MAX ? "" : links(line, sort);
+  const link = links(squeeze(line), sort);
   // 글이 없는 줄(사진만 있는 줄)은 링크·사진이 곧 보여 줄 글이다
   return { said: said || link, link: said ? link : "", rest: leftover(entities(line), `${said} ${link}`) };
 }
@@ -309,8 +317,8 @@ export function findSpots(path: string, hunks: DiffLine[][]): { spots: Spot[]; q
   let unread = 0;
 
   function run(dels: string[], adds: string[]) {
-    unread += [...dels, ...adds].filter((l) => l.length > LINE_MAX).length;
-    const rows = (lines: string[]) => lines.filter((l) => l.trim() && l.length <= LINE_MAX).map((l) => read(l, sort));
+    unread += [...dels, ...adds].filter((l) => l.length > LINE_MAX[sort]).length;
+    const rows = (lines: string[]) => lines.filter((l) => l.trim() && l.length <= LINE_MAX[sort]).map((l) => read(l, sort));
     const [d, a] = [rows(dels), rows(adds)];
     const [D, A] = [d.filter((r) => r.said), a.filter((r) => r.said)];
     quiet += Math.max(d.length - D.length, a.length - A.length);

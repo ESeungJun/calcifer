@@ -139,3 +139,14 @@ test("새 파일·지운 파일은 줄마다 추가·삭제, 아주 많은 줄�
   expect(all("긴.txt", `-${long}`, `+${long}끝`).said.length).toBe(1);
   expect(performance.now() - t0).toBeLessThan(2000);
 });
+
+test("어떤 줄이 들어와도 화면이 멈추지 않는다(정규식 되짚기)", () => {
+  const bodies = [" ", '="', 'a="', "<", "<a ", ' href="', "<!--", "<script", "'\"", "\\", "[", "[](", "](", "&#1", "1,", ",", "|", "가 ", ": 1", "**", "a ", "a"];
+  const t0 = performance.now();
+  for (const path of ["a.html", "a.js", "a.json", "a.csv", "a.md"])
+    for (const b of bodies) {
+      const line = b.repeat(20_000).slice(0, path.endsWith("csv") || path.endsWith("md") ? 19_900 : 4_900);
+      findSpots(path, hunk(`-a${line}(x`, `+a${line}(y`));
+    }
+  expect(performance.now() - t0).toBeLessThan(5000);
+});

@@ -44,6 +44,25 @@ test("긴 글에서 낱말 하나만 바뀌면 바뀐 자리 둘레만 남기고
   expect(pre).toContain(s.slice(1, s.indexOf("[")));
 });
 
+test("긴 문단의 뒤쪽만 바뀌어도 전과 지금이 똑같이 잘려 보이지 않는다", () => {
+  const long = "저희 가게는 매일 아침 신선한 원두를 볶아요. ".repeat(30);
+  const [s] = findSpots("소개.txt", hunk(`-${long}${"가나다 ".repeat(40)}끝`, `+${long}${"라마바 사아자 ".repeat(40)}끝`)).spots;
+  expect("before" in s && s.before !== s.after && s.before.startsWith("…") && s.before.includes("가나다") && s.after.includes("라마바")).toBe(true);
+  // 여러 곳이 바뀐 긴 문단은 바뀐 자리만 이어 보인다
+  const mid = (a: string, b: string, c: string) => `${long}영업은 ${a}부터 ${long}마감은 ${b}까지 ${long}쉬는 날은 ${c}`;
+  expect(all("소개.txt", `-${mid("9시", "21시", "월요일")}`, `+${mid("8시", "22시", "화요일")}`).said[0]).toMatch(/^….*\[9시부터>8시부터\] .*….*\[21시까지>22시까지\] .*….*\[월요일>화요일\]$/);
+});
+
+test("글을 덧붙이거나 덜기만 했으면 그 글만 표시한다", () => {
+  expect(all("안내.txt", "-주차 안내", "+주차 안내 가게 뒤편에 두 대까지 할 수 있어요 자리가 없으면 말씀해 주세요").said).toEqual(["주차 안내 가게 뒤편에 두 대까지 할 수 있어요 자리가 없으면 말씀해 주세요]"]);
+});
+
+test("웹페이지 안의 스크립트 줄은 코드로 보고, 태그로 시작하는 글은 그대로 읽는다", () => {
+  expect(all("index.html", "+  document.querySelector('#a').innerHTML = '<b>' + n + '</b>';", "+  if (a < b) return;")).toEqual({ said: [], quiet: 2 });
+  expect(all("index.html", "+  box.innerHTML = '<b>오늘은 쉬어요</b>';").said).toEqual(["add: 오늘은 쉬어요"]);
+  expect(all("index.html", "+  <p>커피 &amp; 빵&nbsp;</p>", "+  커피 &amp;").said).toEqual(["add: 커피 & 빵", "add: 커피 &"]);
+});
+
 test("웹페이지는 태그를 뺀 글로 보이고, 태그·꾸밈만 바뀐 곳은 센다", () => {
   expect(all("index.html", '-  <p class="price">아메리카노 3,800원</p>', '+  <p class="price big">아메리카노 4,000원 &amp; 쿠키</p>')).toEqual({ said: ["아메리카노 [3,800원>4,000원 & 쿠키]"], quiet: 0 });
   expect(all("index.html", '-<p class="a">그대로</p>', '+<p class="b">그대로</p>')).toEqual({ said: [], quiet: 1 });

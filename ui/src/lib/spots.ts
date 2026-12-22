@@ -26,7 +26,7 @@ const LINE_MAX = 5000;
 const ALIKE = 0.35;
 /** 짝짓기·낱말 맞추기 계산 한도 */
 const PAIRS_MAX = 10_000;
-const TOKENS_MAX = 60_000;
+const TOKENS_MAX = 4_000_000;
 /** 이보다 짧으면 많이 바뀌었어도 한 줄로 잇는다 */
 const SHORT = 20;
 const TEXT_MAX = 400;
@@ -72,7 +72,7 @@ function literals(line: string): string {
       words = true;
     }
   }
-  return words ? found.join(" ") : "";
+  return words ? found.join(" ").replace(/<[^>]*>/g, " ") : "";
 }
 
 /** 줄 하나에서 화면이나 문서로 읽히는 글. 없으면 "" */
@@ -86,8 +86,9 @@ export function shown(line: string, sort: FileSort): string {
     return /[\p{L}\p{N}]/u.test(s) ? s.replace(/\s+([:,])/g, "$1") : "";
   }
   if (sort === "page") {
-    const tagged = /<\/?[a-z!]/i.test(line);
-    if (!tagged && (/[{};]\s*$|=>|^\s*(\/\/|\/\*|\*|@)|\b(const|let|var|function|return)\s/.test(line) || /^\s*[\w:@-]+="[^"]*"\s*\/?>?\s*$/.test(line)))
+    // 태그로 시작하지 않는 줄은 <script>·<style> 안이거나 태그의 이어진 줄일 수 있다. `&amp;` 의 ; 은 코드가 아니다
+    const inner = !/^\s*</.test(line);
+    if (inner && (/[{};]\s*$|=>|^\s*(\/\/|\/\*|\*|@)|\b(const|let|var|function|return)\s/.test(entities(line)) || /^\s*[\w:@-]+="[^"]*"\s*\/?>?\s*$/.test(line)))
       return squeeze(literals(line));
     return squeeze(
       entities(
@@ -148,14 +149,23 @@ const words = (s: string) => s.match(/\s+|\d+(?:[.,:]\d+)*\p{L}*|\p{L}[\p{L}\p{M
 
 /** 두 글의 낱말 비교. 바뀐 자리 사이가 빈칸·문장 부호뿐이면 한 자리로 합친다. 너무 길면 null */
 function wordDiff(before: string, after: string): Piece[] | null {
-  const a = words(before);
-  const b = words(after);
+  let a = words(before);
+  let b = words(after);
+  // 앞뒤로 같은 낱말은 견줄 것이 없다. 긴 문단에서 표가 커지지 않게 먼저 걷는다
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const front = a.slice(0, head).join("");
+  const back = a.slice(a.length - tail).join("");
+  a = a.slice(head, a.length - tail);
+  b = b.slice(head, b.length - tail);
   if (a.length * b.length > TOKENS_MAX) return null;
   const len = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
   for (let i = a.length - 1; i >= 0; i--)
     for (let j = b.length - 1; j >= 0; j--) len[i][j] = a[i] === b[j] ? len[i + 1][j + 1] + 1 : Math.max(len[i + 1][j], len[i][j + 1]);
   // [같은 글, 지운 글, 추가한 글] 을 번갈아 모은다
-  const groups: { same: string; del: string; add: string }[] = [{ same: "", del: "", add: "" }];
+  const groups: { same: string; del: string; add: string }[] = [{ same: front, del: "", add: "" }];
   for (let i = 0, j = 0; i < a.length || j < b.length; ) {
     let g = groups[groups.length - 1];
     if (i < a.length && j < b.length && a[i] === b[j]) {
@@ -165,6 +175,7 @@ function wordDiff(before: string, after: string): Piece[] | null {
     } else if (j >= b.length || (i < a.length && len[i + 1][j] >= len[i][j + 1])) g.del += a[i++];
     else g.add += b[j++];
   }
+  if (back) groups.push({ same: back, del: "", add: "" });
   const merged: typeof groups = [];
   for (const g of groups) {
     const prev = merged[merged.length - 1];
@@ -193,15 +204,25 @@ function trimSame(pieces: Piece[]): Piece[] {
   });
 }
 
+/** 전과 지금을 따로 보일 때: 긴 글은 처음 달라지는 자리부터. 앞만 잘라 보이면 둘이 똑같아 보인다 */
+function apart(before: string, after: string): Spot {
+  let k = 0;
+  if (before.length > TEXT_MAX || after.length > TEXT_MAX) while (k < before.length && before[k] === after[k]) k++;
+  const from = k > 60 ? before.lastIndexOf(" ", k - 28) + 1 : 0;
+  const cut = (s: string) => (from ? `…${cap(s.slice(from))}` : cap(s));
+  return { kind: "mod", before: cut(before), after: cut(after) };
+}
+
 function change(before: string, after: string): Spot {
-  const whole: Spot = { kind: "mod", before: cap(before), after: cap(after) };
   const pieces = wordDiff(before, after);
   const same = pieces?.filter((p) => p.op === "same").reduce((n, p) => n + p.text.trim().length, 0) ?? 0;
   const places = pieces?.filter((p, i) => p.op !== "same" && (i === 0 || pieces[i - 1].op === "same")).length ?? 0;
+  const oneWay = !!pieces && (!pieces.some((p) => p.op === "del") || !pieces.some((p) => p.op === "add"));
+  const long = Math.max(before.length, after.length) > TEXT_MAX;
   const short = before.length <= SHORT && after.length <= SHORT;
-  if (pieces && places <= 2 && (short || same >= 0.3 * Math.max(before.length, after.length))) return { kind: "mod", pieces: trimSame(pieces) };
+  if (pieces && (places <= 2 || long) && (short || (oneWay && same > 0) || same >= 0.3 * Math.max(before.length, after.length))) return { kind: "mod", pieces: trimSame(pieces) };
   if (short) return { kind: "mod", pieces: [{ op: "del", text: before }, { op: "add", text: after }] };
-  return whole;
+  return apart(before, after);
 }
 
 /** 파일 하나의 바뀐 곳. `quiet` 는 글로 보여 줄 수 없어 뺀 곳의 수(색·태그·코드·글머리표) */

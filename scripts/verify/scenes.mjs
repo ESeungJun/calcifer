@@ -749,8 +749,8 @@ export const scenes = [
           { op: "add", old: null, new: 15, text: '  <script src="map.js"></script>' },
         ]] },
         "style.css": { kind: "text", cut: false, same: false, office: false, hunks: [[
-          { op: "del", old: 3, new: null, text: "  color: #333;" },
-          { op: "add", old: null, new: 3, text: "  color: #222;" },
+          { op: "del", old: 3, new: null, text: "  color: gray;" },
+          { op: "add", old: null, new: 3, text: "  color: black;" },
         ]] },
         "옛 안내문.txt": { kind: "text", cut: false, same: false, office: false, hunks: [[
           { op: "del", old: 1, new: null, text: "3월부터 가격이 오릅니다." },

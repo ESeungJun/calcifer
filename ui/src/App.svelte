@@ -116,13 +116,13 @@
 <!-- 창이 떠 있는 채 다른 물음으로 바뀌면 새로 그려 초점도 다시 정한다: 앞 물음에서 옮겨 둔 '확인'에 남지 않게 -->
 {#key ui.asking}
   {#if ui.asking}
-    <Dialog ask label={t("확인")} width={440} onclose={() => ui.answer(false)}>
-      <p class="ask-text">{ui.asking.text}</p>
+    <Dialog ask label={t("확인")} describedby="ask-text" width={440} onclose={() => ui.answer(false)}>
+      <p class="ask-text" id="ask-text">{ui.asking.text}</p>
       <div class="acts">
-        <!-- 처음 초점: 되돌릴 수 없는 확인(danger)은 '아니오'. 누르지 않았는데 뜬 창(safe)은 버튼에 두지 않는다.
-             글을 쓰던 중이면 이어 친 Enter·빈칸이 그대로 답이 된다(이슈 390·431·427) -->
+        <!-- 처음 초점은 '예'에 두지 않는다: 글을 쓰던 중이면 이어 친 Enter·빈칸이 그대로 허락이 된다(이슈 427).
+             되돌릴 수 없는 확인(danger)은 '아니오', 나머지는 창 자체 -->
         <button class="btn" type="button" data-first={ui.asking.mode === "danger" || undefined} onclick={() => ui.answer(false)}>{ui.asking.no}</button>
-        <button class="btn primary" class:danger={ui.asking.mode === "danger"} type="button" data-first={ui.asking.mode === "normal" || undefined} onclick={() => ui.answer(true)}>{ui.asking.yes}</button>
+        <button class="btn primary" class:danger={ui.asking.mode === "danger"} type="button" onclick={() => ui.answer(true)}>{ui.asking.yes}</button>
       </div>
     </Dialog>
   {/if}
@@ -138,6 +138,6 @@
     font-size: var(--fs-small); text-wrap: pretty; overflow-wrap: anywhere;
   }
   .toast.error { background: var(--danger); }
-  .ask-text { margin: 0 0 4px; text-wrap: pretty; white-space: pre-line; word-break: keep-all; }
+  .ask-text { margin: 0 0 4px; text-wrap: pretty; white-space: pre-line; word-break: keep-all; overflow-wrap: anywhere; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; }
 </style>

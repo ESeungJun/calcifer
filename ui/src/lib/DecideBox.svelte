@@ -5,6 +5,7 @@
   // 강조는 언제나 하나다(이슈 323): 마우스를 올려도 키보드로 옮겨도 같은 `sel` 을 옮긴다.
   import { tick, type Snippet } from "svelte";
   import { t } from "../i18n/index.svelte";
+  import { covered } from "./modal";
   /** write: 고르면 그 칸이 입력 칸으로 바뀌는 선택지('직접 쓰기', 이슈 323). 적은 글은 `onwrite` 로 간다 */
   export type Option = { label: string; desc?: string; write?: boolean };
 
@@ -141,14 +142,14 @@
     }
   }
 
-  // 새 결정이 뜨면 처음 선택지(start)에 포커스. 보낸 뒤 비어 있는 입력창에 남은 포커스도 옮기고(#265), 글을 쓰던 칸이면 그대로 둔다
+  // 새 결정이 뜨면 처음 선택지(start)에 포커스. 위에 창이 떠 있으면 가려진 채 눌리지 않게 가져오지 않는다(이슈 427). 보낸 뒤 비어 있는 입력창에 남은 포커스도 옮기고(#265), 글을 쓰던 칸이면 그대로 둔다
   function idle(el: Element | null): boolean {
     if (!el || el === document.body) return true;
     return (el.tagName === "TEXTAREA" || el.tagName === "INPUT") && (el as HTMLTextAreaElement).value === "";
   }
   $effect(() => {
     const at = start;
-    if (active && box && idle(document.activeElement)) {
+    if (active && box && !covered() && idle(document.activeElement)) {
       box.querySelectorAll<HTMLButtonElement>("button.opt")[at]?.focus({ preventScroll: true });
     }
   });

@@ -1311,7 +1311,6 @@ export const scenes = [
       await menu("이름 바꾸기");
       await esc("대화 이름 바꾸는 칸", 0);
       await menu("결과 공유");
-      await page.getByRole("dialog", { name: "결과 공유" }).focus(); // 창 안에 초점이 있어야 Esc 로 닫힌다
       await esc("결과 공유 창", 0);
       await page.getByRole("dialog", { name: "결과 공유" }).waitFor({ state: "detached" });
       await page.locator("textarea[data-esc-stop]").focus();

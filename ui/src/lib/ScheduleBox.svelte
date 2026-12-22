@@ -105,7 +105,7 @@
   {/if}
 
   <form class="form" onsubmit={save}>
-    <textarea bind:value={text} rows="3" placeholder={t("예: 받은편지함에서 오늘 온 메일을 요약해 줘")} aria-label={t("돌릴 요청")}></textarea>
+    <textarea data-first bind:value={text} rows="3" placeholder={t("예: 받은편지함에서 오늘 온 메일을 요약해 줘")} aria-label={t("돌릴 요청")}></textarea>
     <div class="row">
       <select aria-label={t("반복")} bind:value={repeat}>
         {#each REPEATS as r (r.value)}<option value={r.value}>{t(r.label)}</option>{/each}

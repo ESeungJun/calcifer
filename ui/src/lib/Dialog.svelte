@@ -4,13 +4,15 @@
   import type { Snippet } from "svelte";
   import { modal } from "./modal";
 
-  let { label, sub, ask = false, width = 560, height = 82, onclose, onesc, children }: {
+  let { label, sub, ask = false, describedby, width = 560, height = 82, onclose, onesc, children }: {
     /** 창 제목이자 화면 읽기 프로그램이 읽는 이름 */
     label: string;
     /** 제목 아래 작은 글(폴더 이름 등) */
     sub?: string;
     /** 확인 상자: 제목을 보이지 않고 다른 창 위에 뜬다 */
     ask?: boolean;
+    /** 열릴 때 이름과 함께 읽어 줄 글의 id(확인 상자의 물음) */
+    describedby?: string;
     /** 폭(px)과 가장 큰 높이(창 높이의 %) */
     width?: number;
     height?: number;
@@ -26,9 +28,13 @@
 </script>
 
 <div class="veil" class:ask role="presentation"
-  onmousedown={(e) => (down = e.target === e.currentTarget)}
+  onmousedown={(e) => {
+    down = e.target === e.currentTarget;
+    if (down) e.preventDefault(); // 쓰던 칸의 초점을 잃지 않게. '계속 쓰기'를 고르면 그 칸으로 돌아간다
+  }}
+  onmouseup={(e) => (down = down && e.target === e.currentTarget)}
   onclick={(e) => { if (down && e.target === e.currentTarget) onclose(); }}>
-  <div class="box" role={ask ? "alertdialog" : "dialog"} aria-modal="true" aria-label={label} tabindex="-1"
+  <div class="box" role={ask ? "alertdialog" : "dialog"} aria-modal="true" aria-label={label} aria-describedby={describedby} tabindex="-1"
     style:width="min({width}px, 92vw)" style:max-height="{height}vh" use:modal={onesc ?? onclose}>
     {#if !ask}<h2>{label}{#if sub}<small>{sub}</small>{/if}</h2>{/if}
     {@render children()}

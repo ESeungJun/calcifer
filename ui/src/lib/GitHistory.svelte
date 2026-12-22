@@ -3,7 +3,7 @@
   // 낱개는 '기록'(커밋)이라 부른다. '저장'이라 하면 파일이 디스크에 안 저장된 것처럼 읽힌다(2회차 리뷰).
   import { api, errText, type GitChange, type GitSummary } from "../app";
   import Icon from "./Icon.svelte";
-  import { ui } from "./store.svelte";
+  import { ui, type AskMode } from "./store.svelte";
   import { isMac } from "./os";
   import { ago } from "./time";
   import { t, tk } from "../i18n/index.svelte";
@@ -37,11 +37,11 @@
   });
 
   // 확인 창이 떠 있는 동안에도 단추를 막는다(두 번 눌러 확인 약속이 남지 않게, 코드 리뷰)
-  async function confirm(text: string, yes: string, no: string): Promise<boolean> {
+  async function confirm(text: string, yes: string, no: string, mode?: AskMode): Promise<boolean> {
     if (working) return false;
     working = "asking";
     try {
-      return await ui.ask(text, yes, no);
+      return await ui.ask(text, yes, no, mode);
     } finally {
       working = null;
     }
@@ -150,7 +150,7 @@
       const text = only
         ? t("'{name}' 브랜치를 지울까요?\n합치지 않은 기록 {n}개도 함께 사라져요.", { name, n: only })
         : t("'{name}' 브랜치를 지울까요?", { name });
-      if (!(await confirm(text, t("지우기"), t("취소")))) return;
+      if (!(await confirm(text, t("지우기"), t("취소"), "danger"))) return;
     }
     if (kind === "merge" && !(await confirm(t("'{name}' 의 기록 {n}개를 '{branch}' 브랜치에 합칠까요?", { name, n: only, branch: summary?.branch ?? "" }), t("합치기"), t("취소")))) return;
     run(kind + name, () => api.gitBranch(id, kind, name));

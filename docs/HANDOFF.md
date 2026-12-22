@@ -7,6 +7,8 @@
 ## 2026-12-22: 공용 창 상자(이슈 427)
 - 화면을 덮는 창 15곳은 모두 `ui/src/lib/Dialog.svelte` 를 쓴다. 새 창은 이것으로 감싸고 내용만 둔다. 처음 초점을 줄 버튼에는 `data-first`, 일하는 중에 닫히면 안 되면 `onclose={() => !busy && onclose()}`. 직접 그리면 `ui/src/dialogs.test.ts`(RULES 21)가 막는다.
 - 맥 WebKit 의 Tab 은 기본 설정에서 버튼을 건너뛰어 창 밖으로 나간다. 가짜 DOM(jsdom) 시험에는 나타나지 않으니 초점 동작은 `pnpm shots` 와 같은 WebKit 에서도 확인한다. 창 장면은 `pnpm shots 창-`.
+- 메뉴 항목으로 창을 열면 항목이 먼저 사라지므로, 메뉴에 `onclickcapture={toMenuButton}`(`modal.ts`)을 붙여 닫은 뒤 메뉴를 연 버튼으로 돌아가게 한다. 늦게 초점을 옮기는 코드는 `covered()`·`onTop()` 으로 위에 창이 있는지 먼저 본다.
+- 남은 것: 시간마다·여러 안·클라우드·함께 쓰기 창은 Esc·바깥 누르기에 쓰던 글을 묻지 않고 버린다(원래 있던 것).
 
 ## 2026-12-22: 점검에서 나온 버그(이슈 420, 421, 422, 425)
 - 되돌리기가 도중에 실패하면 되돌리기 전 상태로 돌아간다(#420, `snapshot.rs` 의 `Step`·`roll_back`). 앱이 도중에 꺼진 경우는 다루지 않는다.
@@ -25,7 +27,7 @@
 ## 2026-12-21: 화면 다듬기 전체 개편(이슈 431)
 - 글꼴은 `pretendard` 패키지(Pretendard Variable, OFL)를 `ui/src/main.ts` 에서 불러와 앱에 싣는다. 라이선스 원문 `ui/public/licenses/Pretendard-OFL-1.1.txt`, 고지 `THIRD_PARTY_NOTICES.md`.
 - 글자 단계·회색·`--action`(주 행동, 2.1 에서 먹색으로 바꿈)·`--shadow-*`·`--focus`(먹색) 토큰은 `ui/src/tokens.css`, 단추 모양은 `ui/src/base.css` 의 공용 `.btn`·`.btn.primary`·`.btn.ghost`·`.btn.primary.danger` 한 곳. 화면 코드가 단추 색·테두리·그림자·굵기를 다시 적으면 `ui/src/buttons.test.ts`(RULES 19)가 막는다.
-- 확인 창 `ui.ask(text, yes, no, mode)`: `"safe"`(누르지 않았는데 뜬 창, 처음 초점을 버튼에 두지 않음 #427)·`"danger"`(되돌릴 수 없는 확인, 빨간 단추·'취소' 기본 포커스).
+- 확인 창 `ui.ask(text, yes, no, mode)`: 처음 초점은 '예'에 두지 않고 창 자체에 둔다(#427). mode 는 `"danger"`(되돌릴 수 없는 확인, 빨간 단추·'취소'에 처음 초점)만 따로 준다.
 - 사용자 결정: 방향 B(단추 그림자·눌림, 불꽃색 주 행동, 카드 그림자), AI 쪽 주황 외곽선 빼기, 한 카드에 주 행동 하나. 전후 비교 `~/Documents/검토요청/calcifer/2026-12-21_화면다듬기/전후비교_전체.html`(전체 장면은 같은 폴더 전체-전·전체-후).
 - 남은 것: 간격 토큰 없음, 묻는 상자 선택지는 2.1 에서 한 틀로 정리함.
 - 2.1 구성(시안 `docs/design/시안/2.1_구성.html` B안 확정, 진단 impeccable critique 23/40):

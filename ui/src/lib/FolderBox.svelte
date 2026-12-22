@@ -1,6 +1,7 @@
 <script lang="ts">
   import Dialog from "./Dialog.svelte";
   import More from "./More.svelte";
+  import { onTop } from "./modal";
   import { t } from "../i18n/index.svelte";
   // 이 폴더 지침(이슈 137): 지침·항상 지킬 것·늘 참고할 파일·기억 범위.
   // 값은 앱 데이터 폴더(folders.json)에 두고, 이 폴더에서 보내는 새 요청부터 모든 단계 앞에 붙는다.
@@ -64,7 +65,7 @@
         loaded = true;
         await tick();
         saved = snap;
-        first?.focus();
+        if (onTop(first)) first?.focus(); // 읽는 사이 확인 상자가 떴으면 가려진 칸으로 가져오지 않는다
       })
       .catch((e) => {
         ui.say(errText(e), true);
@@ -87,10 +88,7 @@
 
   async function close() {
     if (busy) return;
-    if (dirty && !(await ui.ask(t("수정한 내용을 저장하지 않고 닫을까요?"), t("닫기"), t("계속 쓰기")))) {
-      first?.focus();
-      return;
-    }
+    if (dirty && !(await ui.ask(t("수정한 내용을 저장하지 않고 닫을까요?"), t("닫기"), t("계속 쓰기")))) return; // 초점은 쓰던 칸으로 돌아간다(modal)
     onclose();
   }
 

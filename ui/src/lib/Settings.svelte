@@ -383,6 +383,8 @@
     });
   }
 
+  /** 엔진 `tool_name_ok` 와 같은 규칙. 어긋난 이름의 도구는 엔진이 늘 막으니 고르지 못하게 한다(이슈 452) */
+  const named = (name: string) => /^[A-Za-z0-9_-]{1,64}$/.test(name);
   const MODES: { value: ToolMode; label: string }[] = [
     { value: "auto", label: tk("그냥 쓰기") },
     { value: "ask", label: tk("확인한 뒤에만") },
@@ -1157,8 +1159,8 @@
                   <summary>{t("도구마다 쓰는 방식")}</summary>
                   {#each l.tools as tool (tool.name)}
                     <label class="mode">
-                      <span class="tname"><code>{tool.name}</code>{#if tool.description}<small>{tool.description}</small>{/if}</span>
-                      <select aria-label={t("{link} {tool} 쓰는 방식", { link: l.name, tool: tool.name })} value={l.modes?.[tool.name] ?? (tool.read_only ? "auto" : "ask")}
+                      <span class="tname"><code>{tool.name}</code>{#if !named(tool.name)}<small>{t("이름에 쓸 수 없는 글자가 있어 늘 막아요.")}</small>{:else if tool.description}<small>{tool.description}</small>{/if}</span>
+                      <select disabled={!named(tool.name)} aria-label={t("{link} {tool} 쓰는 방식", { link: l.name, tool: tool.name })} value={l.modes?.[tool.name] ?? (tool.read_only ? "auto" : "ask")}
                         onchange={(e) => act(async () => { await api.linkMode(l.name, tool.name, (e.currentTarget as HTMLSelectElement).value as ToolMode); await loadLinks(); })}>
                         {#each MODES as m (m.value)}<option value={m.value}>{t(m.label)}</option>{/each}
                       </select>

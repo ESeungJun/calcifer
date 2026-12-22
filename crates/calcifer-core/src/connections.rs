@@ -455,7 +455,11 @@ impl Connection {
     }
 
     /// 도구 하나의 쓰기 방식(이슈 146). 정하지 않았으면 읽기 도구는 "auto", 나머지는 "ask".
+    /// 허용 규칙에 쓸 수 없는 이름은 무엇으로 정했든 "block" 이다
     pub fn mode(&self, tool: &Tool) -> &'static str {
+        if !tool_name_ok(&tool.name) {
+            return "block";
+        }
         match self.policy.get(&tool.name).map(String::as_str) {
             Some("auto") => "auto",
             Some("ask") => "ask",
@@ -1453,9 +1457,7 @@ pub fn for_claude(links: &[Connection], write: bool) -> (Vec<String>, Vec<(Strin
         denied.extend(
             c.tools
                 .iter()
-                // 허용 규칙에 쓸 수 없는 이름은 어느 단계에서도 열지 않으므로 늘 거절한다
                 .filter(|t| match c.mode(t) {
-                    _ if !tool_name_ok(&t.name) => true,
                     "auto" => false,
                     "ask" => !write,
                     _ => true,

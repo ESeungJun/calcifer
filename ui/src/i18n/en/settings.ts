@@ -140,6 +140,7 @@ export default {
   "도구 {n}개": ["{n} tool", "{n} tools"],
   "확인 전": "Not checked",
   "도구마다 쓰는 방식": "How each tool is used",
+  "이름에 쓸 수 없는 글자가 있어 늘 막아요.": "Always blocked because its name has characters that can't be used.",
   "{link} {tool} 쓰는 방식": "How {link} {tool} is used",
   "로그인 취소": "Stop signing in",
   "{service} 로 브라우저 로그인": "Sign in with the browser for {service}",

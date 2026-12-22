@@ -67,6 +67,7 @@
 | 첨부 읽음 표시(이슈 139) | 내 요청 첨부 썸네일 아래 바탕 없는 작은 글(간격 xs 4): 읽음·안 읽음·못 읽는 형식. 그 아래 할 일 안내(간격 sm 8). 썸네일 버튼이 `aria-describedby` 로 읽음 글을 가리킴 | 시안 없음(꼬리표보다 가벼운 표시라 바탕을 두지 않음) | `--fs-tiny` `--success-text`(읽음) `--text-2`(안 읽음·안내) `--danger-text`(못 읽는 형식) |
 | 작업 내역 | 접힘(한 줄 요약), 펼침 | 같은 곳 | `--border` `--text-2` |
 | 카드 | 상자는 결과(변경 요약, `.card.summary`: `--surface` + `--shadow-card`)에만. 계획·검토·오류·한도는 AI 말풍선과 같은 면(`--ai-bubble`, 그림자 없음). 변경 확인은 카드 안이 아니라 입력창 위 결정 자리(아래 2.1) | 시안 2.1 B안 | `--ai-bubble` `--surface` `--shadow-card` `--surface-selected` |
+| 창 상자 | `Dialog.svelte` 하나: 덮개(글자색 35%), 상자(`--surface` + `--shadow-card`, 안쪽 여백 18·20px, 칸 사이 10px), 제목 `--fs-section`. 창마다 폭(px)과 가장 큰 높이(%)만 고른다. 확인 상자(`ask`)는 제목 없이 글과 버튼만, 다른 창 위에 뜬다 | `pnpm shots 창-` | `--surface` `--shadow-card` `--r-lg` |
 | 오른쪽 패널 | 아이콘 줄(고른 칸 `--surface-selected`, 숫자 배지), 칸 제목 줄(아이콘 버튼, 다시 불러오는 동안 돎), 좁은 창에서 덮어 열기 | 앱 캡처(`~/Documents/검토요청/calcifer/2026-12-14_2.0-전체-기능/`) | `--badge` `--text-on-badge` `--surface-selected` `--border-strong` |
 | 파일 종류 아이콘 | 폴더(닫힘·열림), 그림·문서·표·발표·PDF·영상·소리·압축·코드·웹페이지·설정 자료·일반 파일(18px, 종이 모양 바탕에 안쪽 그림만 다름). 확장자로 고름(`ui/src/lib/filekind.ts`, #185) | 앱 캡처(`~/Documents/검토요청/calcifer/2026-12-15_파일목록-아이콘/`) | 기본 `--text-3`, 폴더 `--accent-text`, 표 `--success-text`, PDF `--danger-text` |
 | 저장 기록·검토 요청 | 불러오는 중, 오류, 기록 없음, 목록(안 올림·갈래 합침 꼬리표), 열림·합쳐짐·닫힘·초안 꼬리표, 명령 복사 상자 | 같은 곳 | `--accent-soft` `--accent-text` `--success-soft` `--success-text` `--danger-soft` `--danger-text` |

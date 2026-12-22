@@ -8,6 +8,7 @@
   import { api, errText, shownStatus, type Hit, type Row, type Status } from "../app";
   import StatusIcon from "./StatusIcon.svelte";
   import Icon from "./Icon.svelte";
+  import { toMenuButton } from "./modal";
   import UsageBar from "./UsageBar.svelte";
   import ServiceIcon, { serviceOf } from "./ServiceIcon.svelte";
   import { rowLine } from "./rowline";
@@ -300,7 +301,7 @@
               {#if menu === r.id}
                 <!-- 묶음(이슈 403): 대화 / 보내기 / 폴더 / 지우기. 공유·내보내기는 같은 자리에서 한 단계 들어가 설명과 함께 고른다 -->
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions, a11y_interactive_supports_focus -->
-                <div class="menu" class:wide={menuView !== "main"} role="menu" aria-label={menuView === "share" ? t("공유") : menuView === "export" ? t("내보내기") : t("{name} 메뉴", { name: r.title })}
+                <div class="menu" class:wide={menuView !== "main"} role="menu" onclickcapture={toMenuButton} aria-label={menuView === "share" ? t("공유") : menuView === "export" ? t("내보내기") : t("{name} 메뉴", { name: r.title })}
                   onclick={(e) => e.stopPropagation()}>
                   {#if menuView === "main"}
                     <button type="button" role="menuitem" onclick={() => startRename(r)}>{t("이름 바꾸기")}</button>

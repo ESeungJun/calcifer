@@ -1,10 +1,10 @@
 <script lang="ts">
+  import Dialog from "./Dialog.svelte";
   import { t, tk } from "../i18n/index.svelte";
   // 되돌리기: 마지막 변경에서 바뀐 파일을 고른다. 다 고르면 통째로, 일부면 그 파일만(F14). 파일마다 바뀐 내용을 펼쳐 볼 수 있다(이슈 206).
   import { api, errText, type Changes } from "../app";
   import { ui } from "./store.svelte";
   import DiffView from "./DiffView.svelte";
-  import { modal } from "./modal";
 
   let { id, onclose }: { id: string; onclose: () => void } = $props();
   let changes = $state<Changes | null>(null);
@@ -48,40 +48,33 @@
   }
 </script>
 
-<div class="veil" role="presentation" onclick={(e) => e.target === e.currentTarget && !busy && onclose()}>
-  <div class="box" role="dialog" aria-modal="true" aria-label={t("변경 되돌리기")} tabindex="-1" use:modal={() => !busy && onclose()}>
-    <h2>{t("변경 되돌리기")}</h2>
-    {#if !changes}
-      <p>{t("바뀐 파일을 살펴보는 중이에요.")}</p>
-    {:else if !all.length}
-      <p>{t("되돌릴 변경이 없어요.")}</p>
-    {:else}
-      <p>{t("되돌릴 파일을 골라 주세요. 지금 내용은 지우지 않고 따로 보관해요.")}</p>
-      <div class="list">
-        {#each all as p (p)}
-          {@const [k, label] = tag(p)}
-          <div class="row">
-            <label class="f"><input type="checkbox" bind:checked={picked[p]} /><span class="tag {k}">{t(label)}</span><span class="name">{p}</span></label>
-            <button class="see" type="button" aria-expanded={!!seeing[p]} aria-label={seeing[p] ? t("{path} 바뀐 내용 접기", { path: p }) : t("{path} 바뀐 내용 보기", { path: p })} onclick={() => (seeing[p] = !seeing[p])}>{seeing[p] ? t("접기") : t("바뀐 내용")}</button>
-          </div>
-          {#if seeing[p]}<div class="diff"><DiffView {id} path={p} /></div>{/if}
-        {/each}
-      </div>
-    {/if}
-    <div class="acts">
-      <button class="btn" type="button" disabled={busy} onclick={onclose}>{t("닫기")}</button>
-      <button class="btn primary" type="button" disabled={busy || !chosen.length} onclick={run}>
-        {chosen.length === all.length ? t("모두 되돌리기") : t("고른 {n}개 되돌리기", { n: chosen.length })}
-      </button>
+<Dialog label={t("변경 되돌리기")} width={640} height={80} onclose={() => !busy && onclose()}>
+  {#if !changes}
+    <p>{t("바뀐 파일을 살펴보는 중이에요.")}</p>
+  {:else if !all.length}
+    <p>{t("되돌릴 변경이 없어요.")}</p>
+  {:else}
+    <p>{t("되돌릴 파일을 골라 주세요. 지금 내용은 지우지 않고 따로 보관해요.")}</p>
+    <div class="list">
+      {#each all as p (p)}
+        {@const [k, label] = tag(p)}
+        <div class="row">
+          <label class="f"><input type="checkbox" bind:checked={picked[p]} /><span class="tag {k}">{t(label)}</span><span class="name">{p}</span></label>
+          <button class="see" type="button" aria-expanded={!!seeing[p]} aria-label={seeing[p] ? t("{path} 바뀐 내용 접기", { path: p }) : t("{path} 바뀐 내용 보기", { path: p })} onclick={() => (seeing[p] = !seeing[p])}>{seeing[p] ? t("접기") : t("바뀐 내용")}</button>
+        </div>
+        {#if seeing[p]}<div class="diff"><DiffView {id} path={p} /></div>{/if}
+      {/each}
     </div>
+  {/if}
+  <div class="acts">
+    <button class="btn" type="button" disabled={busy} onclick={onclose}>{t("닫기")}</button>
+    <button class="btn primary" type="button" disabled={busy || !chosen.length} onclick={run}>
+      {chosen.length === all.length ? t("모두 되돌리기") : t("고른 {n}개 되돌리기", { n: chosen.length })}
+    </button>
   </div>
-</div>
+</Dialog>
 
 <style>
-  .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .box { width: min(640px, 92vw); max-height: 80vh; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; }
-  .box:focus { outline: none; }
-  h2 { margin: 0; font-size: var(--fs-section); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .list { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
   .row { display: flex; gap: 8px; align-items: center; }

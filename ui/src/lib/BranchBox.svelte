@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from "./Dialog.svelte";
   import More from "./More.svelte";
   // 여러 안 받기(이슈 144): 같은 요청을 폴더 사본 여러 개에서 동시에 돌려 안을 비교한다.
   // 원래 폴더는 그대로 두고, 마음에 드는 안의 바뀐 것만 나중에 넣는다.
@@ -48,32 +49,25 @@
   }
 </script>
 
-<div class="veil" role="presentation" onclick={() => !busy && onclose()}>
-  <div class="box" role="dialog" aria-modal="true" aria-label={t("여러 안 받기")} tabindex="-1"
-    onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && !busy && onclose()}>
-    <h2>{t("여러 안 받기")}</h2>
-    <p><More text={t("같은 요청을 폴더 사본 여러 개에서 동시에 맡겨요. 원래 폴더는 그대로 두고, 안마다 대화가 따로 열려요. 비교해 보고 마음에 드는 안만 원래 폴더에 넣으면 돼요.")} /></p>
-    <p class="sub"><More text={t("폴더를 안 수만큼 홈의 'Calcifer 작업 공간' 폴더에 복사해서 디스크를 그만큼 더 써요. 너무 큰 폴더(파일 5,000개·200MB 넘음)는 복사하지 않아요.")} /></p>
-    <form class="form" onsubmit={go}>
-      <textarea bind:value={text} rows="3" placeholder={t("예: 소개 페이지를 더 따뜻한 말투로 바꿔 줘")} aria-label={t("맡길 일")}></textarea>
-      <fieldset class="row">
-        <legend>{t("몇 개를 받을까요?")}</legend>
-        {#each [2, 3] as n (n)}
-          <label class="pick"><input type="radio" name="count" value={n} bind:group={count} /> {t("{n}개", { n })}</label>
-        {/each}
-      </fieldset>
-      <div class="acts">
-        <button class="btn" type="button" onclick={onclose} disabled={busy}>{t("닫기")}</button>
-        <button class="btn primary" type="submit" disabled={busy || !text.trim()}>{busy ? t("사본 만드는 중…") : t("안 {n}개 받기", { n: count })}</button>
-      </div>
-    </form>
-  </div>
-</div>
+<Dialog label={t("여러 안 받기")} onclose={() => !busy && onclose()}>
+  <p><More text={t("같은 요청을 폴더 사본 여러 개에서 동시에 맡겨요. 원래 폴더는 그대로 두고, 안마다 대화가 따로 열려요. 비교해 보고 마음에 드는 안만 원래 폴더에 넣으면 돼요.")} /></p>
+  <p class="sub"><More text={t("폴더를 안 수만큼 홈의 'Calcifer 작업 공간' 폴더에 복사해서 디스크를 그만큼 더 써요. 너무 큰 폴더(파일 5,000개·200MB 넘음)는 복사하지 않아요.")} /></p>
+  <form class="form" onsubmit={go}>
+    <textarea data-first bind:value={text} rows="3" placeholder={t("예: 소개 페이지를 더 따뜻한 말투로 바꿔 줘")} aria-label={t("맡길 일")}></textarea>
+    <fieldset class="row">
+      <legend>{t("몇 개를 받을까요?")}</legend>
+      {#each [2, 3] as n (n)}
+        <label class="pick"><input type="radio" name="count" value={n} bind:group={count} /> {t("{n}개", { n })}</label>
+      {/each}
+    </fieldset>
+    <div class="acts">
+      <button class="btn" type="button" onclick={onclose} disabled={busy}>{t("닫기")}</button>
+      <button class="btn primary" type="submit" disabled={busy || !text.trim()}>{busy ? t("사본 만드는 중…") : t("안 {n}개 받기", { n: count })}</button>
+    </div>
+  </form>
+</Dialog>
 
 <style>
-  .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .box { width: min(560px, 92vw); max-height: 82vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; word-break: keep-all; }
-  h2 { margin: 0; font-size: var(--fs-section); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .sub { font-size: var(--fs-small); color: var(--text-3); }
   .form { display: flex; flex-direction: column; gap: 8px; }

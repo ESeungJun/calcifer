@@ -6,6 +6,7 @@
   import { api, errText, UNREADABLE, type Choice, type Readiness, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
   import Icon from "./Icon.svelte";
+  import { covered, toMenuButton } from "./modal";
   import { ASK_SPLIT } from "./split";
   import { t, tk } from "../i18n/index.svelte";
 
@@ -75,7 +76,7 @@
   let quickSeen = ui.quickTick;
   $effect(() => {
     const tick = ui.quickTick;
-    if (tick !== quickSeen && id === ui.active) queueMicrotask(() => box?.focus());
+    if (tick !== quickSeen && id === ui.active && !covered()) queueMicrotask(() => box?.focus());
     quickSeen = tick;
   });
 
@@ -374,7 +375,7 @@
       <button class="clip" type="button" title={t("파일 첨부·자세히 조사하기")} aria-label={t("추가")} aria-haspopup="menu" aria-expanded={plus}
         onclick={() => (plus = !plus)}>＋</button>
       {#if plus}
-        <div class="menu" role="menu" aria-label={t("추가")}>
+        <div class="menu" role="menu" tabindex="-1" aria-label={t("추가")} onclickcapture={toMenuButton}>
           <button type="button" role="menuitem" onclick={() => { plus = false; void attach(); }}>
             <b>{t("파일 첨부")}</b><span>{t("사진·문서를 AI 에게 같이 보내요")}</span>
           </button>

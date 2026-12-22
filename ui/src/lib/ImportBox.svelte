@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Dialog from "./Dialog.svelte";
   import More from "./More.svelte";
   // 쓰던 도구의 대화 가져오기(이슈 160): 이 폴더에서 Claude Code·Codex 로 나눈 대화를 골라 새 대화로 가져온다.
   import { api, errText, type ImportFound } from "../app";
@@ -38,36 +39,29 @@
   }
 </script>
 
-<div class="veil" role="presentation" onclick={() => !busy && onclose()}>
-  <div class="box" role="dialog" aria-modal="true" aria-label={t("쓰던 도구의 대화 가져오기")} tabindex="-1"
-    onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && !busy && onclose()}>
-    <h2>{t("쓰던 도구의 대화 가져오기")}</h2>
-    <p><More text={t("이 폴더에서 Claude Code·Codex 로 나눈 대화를 새 대화로 가져와요. 주고받은 글만 가져오고, 도구 실행 기록은 빼요. 원래 기록은 그대로 둬요.")} /></p>
-    {#if found === null}
-      <p class="sub">{t("이 컴퓨터의 기록을 찾는 중이에요…")}</p>
-    {:else if !found.length}
-      <p class="sub">{t("이 폴더에서 쓰던 대화를 찾지 못했어요. 다른 폴더에서 썼다면 그 폴더의 대화에서 열어 주세요.")}</p>
-    {:else}
-      <div class="list">
-        {#each found as f (f.tool + f.key)}
-          <div class="item">
-            <div class="txt">
-              <b>{f.title || t("(제목 없음)")}</b>
-              <small>{t("{tool} ({day}, 요청 {n}개)", { tool: f.tool, day: day(f.when), n: f.asks })}</small>
-            </div>
-            <button class="btn" type="button" disabled={!!busy} onclick={() => take(f)}>{busy === f.key ? t("가져오는 중…") : t("가져오기")}</button>
+<Dialog label={t("쓰던 도구의 대화 가져오기")} width={600} onclose={() => !busy && onclose()}>
+  <p><More text={t("이 폴더에서 Claude Code·Codex 로 나눈 대화를 새 대화로 가져와요. 주고받은 글만 가져오고, 도구 실행 기록은 빼요. 원래 기록은 그대로 둬요.")} /></p>
+  {#if found === null}
+    <p class="sub">{t("이 컴퓨터의 기록을 찾는 중이에요…")}</p>
+  {:else if !found.length}
+    <p class="sub">{t("이 폴더에서 쓰던 대화를 찾지 못했어요. 다른 폴더에서 썼다면 그 폴더의 대화에서 열어 주세요.")}</p>
+  {:else}
+    <div class="list">
+      {#each found as f (f.tool + f.key)}
+        <div class="item">
+          <div class="txt">
+            <b>{f.title || t("(제목 없음)")}</b>
+            <small>{t("{tool} ({day}, 요청 {n}개)", { tool: f.tool, day: day(f.when), n: f.asks })}</small>
           </div>
-        {/each}
-      </div>
-    {/if}
-    <div class="acts"><button class="btn" type="button" onclick={onclose} disabled={!!busy}>{t("닫기")}</button></div>
-  </div>
-</div>
+          <button class="btn" type="button" disabled={!!busy} onclick={() => take(f)}>{busy === f.key ? t("가져오는 중…") : t("가져오기")}</button>
+        </div>
+      {/each}
+    </div>
+  {/if}
+  <div class="acts"><button class="btn" type="button" onclick={onclose} disabled={!!busy}>{t("닫기")}</button></div>
+</Dialog>
 
 <style>
-  .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .box { width: min(600px, 92vw); max-height: 82vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; word-break: keep-all; }
-  h2 { margin: 0; font-size: var(--fs-section); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .sub { font-size: var(--fs-small); color: var(--text-3); }
   .list { display: flex; flex-direction: column; gap: 6px; }

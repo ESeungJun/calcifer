@@ -1453,13 +1453,25 @@ pub fn for_claude(links: &[Connection], write: bool) -> (Vec<String>, Vec<(Strin
         denied.extend(
             c.tools
                 .iter()
-                .filter(|t| tool_name_ok(&t.name))
+                // 허용 규칙에 쓸 수 없는 이름은 어느 단계에서도 열지 않으므로 늘 거절한다
                 .filter(|t| match c.mode(t) {
+                    _ if !tool_name_ok(&t.name) => true,
                     "auto" => false,
                     "ask" => !write,
                     _ => true,
                 })
-                .map(|t| format!("mcp__{}__{}", c.name, t.name)),
+                // Claude Code 는 이름의 특수 글자를 `_` 로 바꿔 부른다
+                .map(|t| {
+                    let name: String = t
+                        .name
+                        .chars()
+                        .map(|ch| match ch {
+                            'a'..='z' | 'A'..='Z' | '0'..='9' | '_' | '-' => ch,
+                            _ => '_',
+                        })
+                        .collect();
+                    format!("mcp__{}__{name}", c.name)
+                }),
         );
         // 인자·주소에 든 열쇠도 `${CALCIFER_KEY_n}` 로 바꾼다. Claude Code 가 args·url 안 변수를 펼친다(이슈 424)
         let args: Vec<String> = c
@@ -1496,9 +1508,17 @@ pub fn for_claude(links: &[Connection], write: bool) -> (Vec<String>, Vec<(Strin
         };
         servers.insert(c.name.clone(), server);
         if write {
-            match c.write_tools() {
-                None => allowed.push(format!("mcp__{}__*", c.name)),
-                Some(list) => allowed.extend(list.iter().map(|t| format!("mcp__{}__{t}", c.name))),
+            // 연결 전체(`*`)는 도구 목록을 아직 읽지 않았을 때만 연다. 읽었으면 화면에서 본 도구만 하나씩 연다:
+            // 서버가 나중에 더한 도구가 카드에 보이지도 않은 채 열리지 않게(이슈 452 보안 점검, Codex 와 같은 규칙)
+            if c.tools.is_empty() {
+                allowed.push(format!("mcp__{}__*", c.name));
+            } else {
+                allowed.extend(
+                    c.tools
+                        .iter()
+                        .filter(|t| c.mode(t) != "block" && tool_name_ok(&t.name))
+                        .map(|t| format!("mcp__{}__{}", c.name, t.name)),
+                );
             }
         } else {
             allowed.extend(
@@ -2217,7 +2237,7 @@ mod tests {
         let (args, _) = for_claude(&conns(), true);
         assert_eq!(
             after(&args, "--allowedTools"),
-            "mcp__notionapi__*,mcp__api__*"
+            "mcp__notionapi__search,mcp__notionapi__create_page,mcp__api__read"
         );
     }
 
@@ -2309,6 +2329,11 @@ mod tests {
         c.policy.insert("send".into(), "auto".into());
         c.policy.insert("wipe".into(), "auto".into());
         assert_eq!(denied(&c, false), None);
+        // 허용 규칙에 쓸 수 없는 이름은 확인받은 단계에서도 거절하고, 아는 도구가 있으면 연결을 통째로 열지 않는다
+        c.tools.push(Tool::new("send,all now", "", false));
+        assert_eq!(denied(&c, true).as_deref(), Some("mcp__api__send_all_now"));
+        let write = for_claude(std::slice::from_ref(&c), true).0.join(" ");
+        assert!(!write.contains("mcp__api__*") && write.contains("mcp__api__send,"));
     }
 
     /// 이슈 452: AI 에게 알릴 이름은 '확인한 뒤에만' 도구뿐이다. 그냥 쓰거나 막은 도구는 빠진다
@@ -2486,7 +2511,7 @@ mod tests {
             for_claude(std::slice::from_ref(&conn), false),
             (vec![], vec![])
         );
-        assert_eq!(for_claude(&[conn], true).0[3], "mcp__w__*");
+        assert_eq!(for_claude(&[conn], true).0[3], "mcp__w__create");
     }
 
     #[test]

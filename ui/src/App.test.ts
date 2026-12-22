@@ -4,6 +4,8 @@ import { mockIPC, clearMocks } from "@tauri-apps/api/mocks";
 import App from "./App.svelte";
 import { PATHS } from "./lib/Icon.svelte";
 import AiTurn from "./lib/AiTurn.svelte";
+import PlanDecide from "./lib/PlanDecide.svelte";
+import ChangePanel from "./lib/ChangePanel.svelte";
 import Composer from "./lib/Composer.svelte";
 import ServiceSetup from "./lib/ServiceSetup.svelte";
 import UsageBar from "./lib/UsageBar.svelte";
@@ -53,10 +55,27 @@ afterEach(() => {
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-test("Rust 가 알려 준 버전을 왼쪽 아래에 보인다", async () => {
+test("Rust 가 알려 준 버전은 설정 화면 왼쪽 아래에 보이고, 대화 목록 아래에는 두지 않는다(이슈 431)", async () => {
   mockIPC((cmd) => (cmd === "app_info" ? { version: "2.0.0", data_dir: null } : undefined));
   render(App);
+  await waitFor(() => expect(ui.version).toBe("2.0.0"));
+  expect(screen.queryByText("Calcifer 2.0.0")).toBeNull();
+  ui.openSettings();
   expect(await screen.findByText("Calcifer 2.0.0")).toBeTruthy();
+});
+
+test("되돌릴 수 없는 확인(danger)은 기본 포커스가 '취소'이고 확인 단추는 위험 색이에요(이슈 431)", async () => {
+  mockIPC((cmd) => (cmd === "list" ? [] : undefined));
+  render(App);
+  await screen.findByText("어느 폴더에서 일할까요?");
+  const answer = ui.ask("'메뉴판' 대화를 지울까요?", "지우기", "취소", "danger");
+  const box = await screen.findByRole("alertdialog");
+  const cancel = within(box).getByRole("button", { name: "취소" });
+  const yes = within(box).getByRole("button", { name: "지우기" });
+  await waitFor(() => expect(document.activeElement, "Enter 한 번으로 지우지 않게").toBe(cancel));
+  expect(yes.classList.contains("danger")).toBe(true);
+  await fireEvent.click(cancel);
+  expect(await answer).toBe(false);
 });
 
 test("대화가 없으면 폴더를 고르는 시작 화면이 뜬다(명령이 실패해도)", async () => {
@@ -857,7 +876,7 @@ test("폴더 지침 창은 수정한 내용이 있으면 닫기 전에 묻고, �
   expect(screen.getByRole("dialog", { name: "폴더 지침" })).toBeTruthy();
 });
 
-test("변경 계획의 지울 파일은 따로 체크해야 지우기까지 허용한다(이슈 140)", async () => {
+test("변경 계획의 지울 파일은 '지우기까지 하고 시작'을 골라야 지운다. 확인은 입력창 위에서 한다(이슈 140·431)", async () => {
   const calls: { cmd: string; args: unknown }[] = [];
   const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현", "보안 검토"], started: 0 };
   const plan = { ...view("plan", "옛 메뉴판을 지우고 새로 만들게요", "<p>옛 메뉴판을 지우고 새로 만들게요</p>"), deletes: ["옛 메뉴.txt"], index: 1 };
@@ -872,15 +891,14 @@ test("변경 계획의 지울 파일은 따로 체크해야 지우기까지 허�
   });
   render(App);
   await fireEvent.click(await screen.findByRole("button", { name: "메뉴판" }));
-  expect(await screen.findByText("지울 파일 1개")).toBeTruthy();
-  const allow = screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }) as HTMLInputElement;
-  expect(allow.checked, "기본은 지우기 허용 안 함").toBe(false);
-  await fireEvent.click(allow);
-  await fireEvent.click(screen.getByRole("button", { name: "변경 시작" }));
+  const dock = await screen.findByRole("region", { name: "변경 계획 확인" });
+  expect(within(dock).getByText("옛 메뉴.txt")).toBeTruthy();
+  expect(screen.queryByRole("checkbox"), "허락 체크 상자는 없다(이슈 431 사용자: 토글이 애매)").toBeNull();
+  expect(within(dock).getAllByRole("button").filter((b) => b.classList.contains("opt")).map((b) => b.getAttribute("aria-label"))).toEqual(["지우기까지 하고 시작", "파일만 바꾸고 시작", "그대로 두기"]);
+  await fireEvent.click(within(dock).getByRole("button", { name: "지우기까지 하고 시작" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: true, run: false }));
 });
-
-test("변경 계획의 명령은 쉬운 설명과 함께 보이고, 따로 체크해야 실행까지 허용한다(이슈 150)", async () => {
+test("변경 계획의 명령은 쉬운 설명과 함께 보이고, '파일만 바꾸고 시작'은 명령을 허용하지 않는다(이슈 150·431)", async () => {
   const calls: { cmd: string; args: unknown }[] = [];
   mockIPC((cmd, args) => {
     calls.push({ cmd, args });
@@ -889,49 +907,43 @@ test("변경 계획의 명령은 쉬운 설명과 함께 보이고, 따로 체�
   const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
   const plan = { ...view("plan", "페이지를 만들게요", "<p>페이지를 만들게요</p>"), index: 1, runs: [{ cmd: "npm test", why: "잘 되는지 확인해요" }] };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  render(AiTurn, { id: "a", turn: { stages: [], shown: [plan] }, live, last: true, folderName: "카페", onrevert: () => {} } as any);
-  expect(screen.getByText("실행할 명령 1개")).toBeTruthy();
+  render(PlanDecide, { id: "a", plan, live, folderName: "카페" } as any);
+  expect(screen.getByText("npm test")).toBeTruthy();
   expect(screen.getByText("잘 되는지 확인해요")).toBeTruthy();
   expect(screen.getByText(/인터넷은 쓸 수 있어요/), "이슈 214: 설치·내려받기를 막지 않는다고 알린다").toBeTruthy();
-  const box = screen.getByRole("checkbox", { name: "이 명령을 실행해도 돼요" }) as HTMLInputElement;
-  expect(box.checked, "기본은 실행 허용 안 함").toBe(false);
-  expect(screen.getByRole("button", { name: "명령 없이 시작" })).toBeTruthy();
-  await fireEvent.click(box);
-  await fireEvent.click(screen.getByRole("button", { name: "변경 시작" }));
-  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: false, run: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "파일만 바꾸고 시작" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: false, run: false }));
+  await fireEvent.click(screen.getByRole("button", { name: "명령까지 실행하고 시작" }));
+  await waitFor(() => expect(calls.filter((c) => c.cmd === "confirm")[1]?.args).toEqual({ id: "a", yes: true, delete: false, run: true }));
 });
-
-test("지울 파일과 명령이 함께 있으면 버튼이 허용하지 않은 것을 알려 주고, 뺀 명령 수와 Codex 안내가 보인다(이슈 150)", async () => {
-  mockIPC((cmd) => (cmd === "confirm" ? true : undefined));
+test("지울 파일과 명령이 함께 있으면 '계획대로 시작'과 '파일만 바꾸고 시작'으로 나뉘고, 뺀 명령 수와 Codex 안내가 보인다(이슈 150·431)", async () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+    return cmd === "confirm" ? true : undefined;
+  });
   const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
   const plan = { ...view("plan", "수정할게요", "<p>수정할게요</p>"), index: 1, deletes: ["옛.txt"], runs: [{ cmd: "node --test", why: "" }], runs_dropped: 2 };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  render(AiTurn, { id: "a", turn: { stages: [], shown: [plan] }, live, last: true, folderName: "카페", service: "codex", onrevert: () => {} } as any);
-  expect(screen.getByRole("button", { name: "지우기·명령 없이 시작" })).toBeTruthy();
-  expect(screen.getByText(/뺀 명령 2개/)).toBeTruthy();
+  render(PlanDecide, { id: "a", plan, live, folderName: "카페", service: "codex" } as any);
+  expect(screen.getAllByRole("button").filter((b) => b.classList.contains("opt")).map((b) => b.getAttribute("aria-label"))).toEqual(["계획대로 시작", "파일만 바꾸고 시작", "그대로 두기"]);
+  expect(screen.getByText(/명령 2개는 안전을 위해 실행하지 않아요/)).toBeTruthy();
   expect(screen.getByText(/설명이 없어요/)).toBeTruthy();
   expect(screen.getByText(/Codex 는 명령을 하나하나 막지 못해요/), "Codex 에는 막는다고 약속하지 않음").toBeTruthy();
   expect(screen.getByText(/설치는 Claude Code 에서만/), "이슈 214 보안 리뷰: Codex 는 인터넷을 열지 않음").toBeTruthy();
-  await fireEvent.click(screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }));
-  expect(screen.getByRole("button", { name: "명령 없이 시작" })).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "계획대로 시작" }));
+  await waitFor(() => expect(calls.find((c) => c.cmd === "confirm")?.args).toEqual({ id: "a", yes: true, delete: true, run: true }));
 });
-
-test("다시 보내기로 같은 자리에 새 계획이 오면 '지워도 돼요' 체크가 다시 꺼진다(이슈 140)", async () => {
-  const plan = (body: string, deletes: string[]) => ({ ...view("plan", body, `<p>${body}</p>`), index: 1, deletes });
-  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
+test("변경 전 사본이 없으면 지우기 선택지를 내지 않고, Gemini 면 명령 선택지를 내지 않는다(이슈 140·150·431)", async () => {
   mockIPC((cmd) => (cmd === "confirm" ? true : undefined));
-  const props = { id: "a", turn: { stages: [], shown: [plan("계획 A", ["a.txt"])] }, live, last: true, folderName: "카페", onrevert: () => {} };
+  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "변경 전 사본을 만들지 못했어요.", plan: ["구현"], started: 0 };
+  const plan = { ...view("plan", "계획", "<p>계획</p>"), index: 1, deletes: ["a.txt"], runs: [{ cmd: "npm test", why: "확인" }] };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { rerender } = render(AiTurn, props as any);
-  const box = screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }) as HTMLInputElement;
-  await fireEvent.click(box);
-  expect(box.checked).toBe(true);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  await rerender({ ...props, turn: { stages: [], shown: [plan("계획 B", ["중요.docx"])] } } as any);
-  await screen.findByText("계획 B");
-  expect((screen.getByRole("checkbox", { name: "이 파일들을 지워도 돼요" }) as HTMLInputElement).checked).toBe(false);
+  render(PlanDecide, { id: "a", plan, live, folderName: "카페", service: "gemini" } as any);
+  expect(screen.getAllByRole("button").filter((b) => b.classList.contains("opt")).map((b) => b.getAttribute("aria-label"))).toEqual(["변경 시작", "그대로 두기"]);
+  expect(screen.getByText(/이번에는 파일을 지우지 않아요/)).toBeTruthy();
+  expect(screen.getByText(/Gemini CLI 에서는 명령을 실행하지 않아요/)).toBeTruthy();
 });
-
 test("검토 결과 카드의 '모두 수정해 달라고 하기'는 수정할 것을 그대로 요청으로 보낸다(이슈 149)", async () => {
   const picked: string[] = [];
   const review = { ...view("review", "확인: 입력 검증", "<p>확인: 입력 검증</p>"), title: "보안 검토", fixes: ["비밀번호를 글자로 저장해요", "오류 문구에 경로가 보여요"] };
@@ -1127,12 +1139,12 @@ const plainFolder = (cmd: string) => {
 };
 const tabNames = () => screen.getAllByRole("tab").map((b) => b.getAttribute("aria-label"));
 
-test("빈 폴더 오른쪽 칸: 기록·GitHub·실행할 것·기기가 없으면 파일·진행·대화 상태 칸만 보이고 나머지는 '더 보기'에(이슈 401)", async () => {
+test("빈 폴더 오른쪽 칸: 기록·GitHub·실행할 것·기기가 없으면 이번 변경·파일·진행·대화 상태 칸만 보이고 나머지는 '더 보기'에(이슈 401)", async () => {
   localStorage.clear();
   forgetPhones();
   mockIPC(plainFolder);
   render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
-  await waitFor(() => expect(tabNames()).toEqual(["파일", "진행 상황·할 일", "대화 상태(맥락·토큰)"]));
+  await waitFor(() => expect(tabNames()).toEqual(["이번 변경", "파일", "진행 상황·할 일", "대화 상태(맥락·토큰)"]));
   await fireEvent.click(await screen.findByRole("button", { name: "더 보기" }));
   const items = screen.getAllByRole("menuitem").map((b) => b.textContent?.trim());
   expect(items).toEqual([
@@ -1150,7 +1162,7 @@ test("빈 폴더 오른쪽 칸: 기록·GitHub·실행할 것·기기가 없으�
   localStorage.clear();
 });
 
-test("조건 맞으면 칸이 생김: 기록·GitHub·실행할 것·기기가 있는 폴더는 일곱 칸이 다 보이고 '더 보기'는 없다(이슈 401)", async () => {
+test("조건 맞으면 칸이 생김: 기록·GitHub·실행할 것·기기가 있는 폴더는 여덟 칸이 다 보이고 '더 보기'는 없다(이슈 401)", async () => {
   localStorage.clear();
   forgetPhones();
   mockIPC((cmd) => {
@@ -1160,7 +1172,7 @@ test("조건 맞으면 칸이 생김: 기록·GitHub·실행할 것·기기가 �
     return plainFolder(cmd);
   });
   render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
-  await waitFor(() => expect(tabNames()).toEqual(["파일", "진행 상황·할 일", "대화 상태(맥락·토큰)", "저장 기록(커밋)", "검토 요청(PR)", "실행 버튼·명령 창", "폰 화면"]));
+  await waitFor(() => expect(tabNames()).toEqual(["이번 변경", "파일", "진행 상황·할 일", "대화 상태(맥락·토큰)", "저장 기록(커밋)", "검토 요청(PR)", "실행 버튼·명령 창", "폰 화면"]));
   expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
   localStorage.clear();
 });
@@ -2037,7 +2049,7 @@ test("진행 상황 칸: 요약 줄, 제안을 눌러 넣기, 상태 옮기기, 
   ui.started.a.ran = true;
   expect(await screen.findByText(/답이 왔어요/)).toBeTruthy();
   const finish = screen.getByRole("button", { name: "'사진 찍기' 완료" });
-  expect(finish.classList.contains("pri")).toBe(true);
+  expect(finish.classList.contains("primary"), "공용 주 단추로 강조(이슈 431)").toBe(true);
   expect(finish.title).toContain("표시만 바꿔요");
   // 시작하지 않은 할 일을 손으로 끝내는 버튼은 AI 에게 맡기지 않는다고 알려 준다
   expect(screen.getByRole("button", { name: "'인쇄용 PDF' 완료" }).title).toContain("AI 에게 맡기지 않아요");
@@ -2558,12 +2570,12 @@ test("확인 상자: 계획 허용은 번호 선택지로 보이고 숫자·Esc 
   const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
   const plan = { ...view("plan", "메뉴판을 수정할게요", "<p>메뉴판을 수정할게요</p>"), index: 1 };
   let wrote = 0;
-  const props = { id: "a", turn: { stages: [], shown: [plan] }, live, last: true, folderName: "카페", onrevert: () => {}, onwrite: () => wrote++ };
+  const props = { id: "a", plan, live, folderName: "카페", onwrite: () => wrote++ };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  render(AiTurn, props as any);
+  render(PlanDecide, props as any);
   const box = screen.getByRole("group", { name: "확인해 주세요" });
   expect(within(box).getByText("이대로 바꿀까요?")).toBeTruthy();
-  expect(within(box).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["변경 시작", "그대로 두기", "다르게 해 달라고 하기"]);
+  expect(within(box).getAllByRole("button").filter((b) => b.classList.contains("opt")).map((b) => b.getAttribute("aria-label"))).toEqual(["변경 시작", "그대로 두기"]);
   expect(within(box).getByText(/숫자 키나 ↑↓·Enter 로 고를 수 있어요/)).toBeTruthy();
   // 2 = 그대로 두기
   await fireEvent.keyDown(document.body, { key: "2" });
@@ -2571,8 +2583,8 @@ test("확인 상자: 계획 허용은 번호 선택지로 보이고 숫자·Esc 
   // 선택지에서 Esc 도 그대로 두기
   await fireEvent.keyDown(within(box).getByRole("button", { name: "변경 시작" }), { key: "Escape" });
   await waitFor(() => expect(calls.filter((c) => c.cmd === "confirm")).toHaveLength(2));
-  // 3 = 그대로 둔 뒤 입력창으로
-  await fireEvent.keyDown(document.body, { key: "3" });
+  // '다르게 해 달라고 하기'는 선택지 아래 링크: 그대로 둔 뒤 입력창으로(이슈 431 시안 2.1)
+  await fireEvent.click(within(box).getByRole("button", { name: "다르게 해 달라고 하기" }));
   await waitFor(() => expect(wrote).toBe(1));
   // 입력칸에 글을 쓰는 중이면 숫자 키를 가로채지 않는다
   const input = document.createElement("textarea");
@@ -2586,18 +2598,18 @@ test("확인 상자: 보낸 뒤 빈 입력창에 있던 포커스를 첫 선택�
   mockIPC(() => true);
   const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
   const plan = { ...view("plan", "메뉴판을 수정할게요", "<p>메뉴판을 수정할게요</p>"), index: 1 };
-  const props = { id: "a", turn: { stages: [], shown: [plan] }, live, last: true, folderName: "카페", onrevert: () => {}, onwrite: () => {} };
+  const props = { id: "a", plan, live, folderName: "카페", onwrite: () => {} };
   const input = document.createElement("textarea");
   document.body.appendChild(input);
   input.focus();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const first = render(AiTurn, props as any);
+  const first = render(PlanDecide, props as any);
   await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("변경 시작"));
   first.unmount();
   input.value = "메뉴판도";
   input.focus();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  render(AiTurn, props as any);
+  render(PlanDecide, props as any);
   await new Promise((r) => setTimeout(r, 20));
   expect(document.activeElement).toBe(input);
   input.remove();
@@ -2725,7 +2737,7 @@ test("새 버전 미리 받아 두기(이슈 390 리뷰): '다시 켜기'는 보
   // 단추·정보 페이지도 같은 번호예요
   expect(ui.update?.version).toBe("2.3.0");
   // 뒤에서 뜬 창은 기본 단추가 '나중에' 쪽이에요
-  expect(ui.asking?.safe).toBe(true);
+  expect(ui.asking?.mode).toBe("safe");
   ui.answer(true);
   await asked;
   expect(calls.find(([c]) => c === "update_install")?.[1]).toEqual({ expected: "2.3.0" });
@@ -3545,4 +3557,112 @@ test("Claude 데스크톱 앱 대화는 '데스크톱 앱' 표시로 보이고, 
   await fireEvent.click(screen.getByRole("button", { name: "대화로 돌아가기" }));
   expect(await screen.findByRole("button", { name: "가격표" })).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole("button", { name: "메뉴판 정리" })).toBeNull());
+});
+
+test("오른쪽 '이번 변경' 칸: 마지막 변경의 바뀐 파일·미리보기·되돌리기를 보이고, 없으면 빈 안내(이슈 431)", async () => {
+  mockIPC(() => undefined);
+  let reverted = 0;
+  const last = { ...view("summary", "", null), head: "메뉴판을 웹 페이지로 만들었어요.", changes: [{ tag: "new", path: "index.html" }, { tag: "mod", path: "menu.txt" }], files: [{ path: "index.html", name: "index.html", image: false, page: true }], more: "" };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const r = render(ChangePanel, { id: "a", last, canRevert: true, onchanges: () => {}, onrevert: () => reverted++ } as any);
+  expect(screen.getByText("메뉴판을 웹 페이지로 만들었어요.")).toBeTruthy();
+  expect(screen.getByText("index.html")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "index.html 미리보기" })).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "변경 되돌리기" }));
+  expect(reverted).toBe(1);
+  r.unmount();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(ChangePanel, { id: "a", last: null } as any);
+  expect(screen.getByText(/아직 바꾼 파일이 없어요/)).toBeTruthy();
+});
+
+const waitingLive = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
+
+test("변경 계획 확인: 지울 파일이 5개를 넘어도 이름을 모두 펼쳐 볼 수 있다(이슈 431 리뷰)", async () => {
+  mockIPC(() => undefined);
+  const plan = { ...view("plan", "", null), deletes: ["1.txt", "2.txt", "3.txt", "4.txt", "5.txt", "6.txt", "7.txt"] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(PlanDecide, { id: "a", plan, live: waitingLive, folderName: "메뉴 폴더" } as any);
+  expect(screen.queryByText("7.txt")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "지울 파일 2개 더 보기" }));
+  expect(screen.getByText("7.txt")).toBeTruthy();
+});
+
+test("변경 계획 확인: '시작 중'은 고른 줄에만 뜬다(이슈 431 리뷰)", async () => {
+  mockIPC((cmd) => (cmd === "confirm" ? new Promise(() => {}) : undefined));
+  const plan = { ...view("plan", "", null), deletes: ["1.txt"] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(PlanDecide, { id: "a", plan, live: waitingLive, folderName: "카페" } as any);
+  await fireEvent.click(screen.getByRole("button", { name: "파일만 바꾸고 시작" }));
+  const names = screen.getAllByRole("button").filter((b) => b.classList.contains("opt")).map((b) => b.getAttribute("aria-label"));
+  expect(names).toEqual(["지우기까지 하고 시작", "시작 중", "그대로 두기"]);
+});
+
+test("'이번 변경' 칸: 되돌릴 수 없으면 되돌리기·바뀐 내용이 없고, 되돌린 뒤엔 미리보기를 내놓지 않는다(이슈 431 리뷰)", () => {
+  mockIPC(() => undefined);
+  const last = { ...view("summary", "", null), head: "바꿨어요.", files: [{ path: "index.html", name: "index.html", image: false, page: true }] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(ChangePanel, { id: "a", last, undone: "고른 파일 1개를 되돌렸어요.", undonePart: true } as any);
+  expect(screen.getByRole("button", { name: "index.html 미리보기" }), "일부만 되돌리면 남긴다").toBeTruthy();
+  cleanup();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(ChangePanel, { id: "a", last, undone: "변경 전으로 되돌렸어요.", canRevert: false, onchanges: () => {}, onrevert: () => {} } as any);
+  expect(screen.getByText("변경 전으로 되돌렸어요.")).toBeTruthy();
+  for (const name of ["index.html 미리보기", "결과 공유", "바뀐 내용 보기", "변경 되돌리기"]) expect(screen.queryByRole("button", { name })).toBeNull();
+});
+
+test("패널 저절로 열기: 설정은 그대로, 좁은 창에서는 안 열고, 닫은 대화는 다시 안 연다(이슈 431 리뷰)", () => {
+  mockIPC(() => undefined);
+  const before = ui.prefs.files_open;
+  ui.prefs.files_open = undefined;
+  ui.openChanges(900, "auto-1");
+  expect(ui.panelShown(900, "auto-1")).toBe(false);
+  ui.openChanges(1300, "auto-1");
+  expect(ui.panelShown(1300, "auto-1")).toBe(true);
+  expect(ui.panelShown(1300, "other")).toBe(false);
+  expect(ui.prefs.files_open).toBeUndefined();
+  ui.setPanel(1300, false, "auto-1");
+  ui.openChanges(1300, "auto-1");
+  expect(ui.panelShown(1300, "auto-1")).toBe(false);
+  // 다른 대화에서 닫은 것은 저절로 열린 대화에 영향이 없다
+  ui.openChanges(1300, "auto-2");
+  ui.setPanel(1300, true, "other");
+  ui.setPanel(1300, false, "other");
+  expect(ui.panelShown(1300, "auto-2")).toBe(true);
+  ui.panelAuto.clear();
+  ui.panelWant = null;
+  ui.prefs.files_open = before;
+});
+
+test("변경 계획 확인: 지우기·명령이 있으면 처음 포커스는 '파일만 바꾸고 시작', 없으면 '변경 시작'(이슈 431)", async () => {
+  mockIPC(() => undefined);
+  for (const [extra, name] of [[{ deletes: ["1.txt"] }, "파일만 바꾸고 시작"], [{ runs: [{ cmd: "npm test", why: "시험" }] }, "파일만 바꾸고 시작"], [{}, "변경 시작"]] as const) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const r = render(PlanDecide, { id: "a", plan: { ...view("plan", "", null), ...extra }, live: waitingLive, folderName: "카페" } as any);
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe(name));
+    r.unmount();
+  }
+});
+
+test("변경 계획 확인: '다르게 해 달라고 하기'에 포커스가 있어도 Esc 는 그대로 두기(이슈 431 리뷰)", async () => {
+  const sent: unknown[] = [];
+  mockIPC((cmd, args) => { if (cmd === "confirm") sent.push(args); return undefined; });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(PlanDecide, { id: "a", plan: { ...view("plan", "", null), deletes: ["1.txt"] }, live: waitingLive, folderName: "카페" } as any);
+  const link = screen.getByRole("button", { name: "다르게 해 달라고 하기" });
+  link.focus();
+  await fireEvent.keyDown(link, { key: "Escape" });
+  expect(sent).toEqual([{ id: "a", yes: false, delete: false, run: false }]);
+});
+
+test("변경 계획 확인: 1번 위에서 마우스가 움직여도 포커스는 '파일만 바꾸고 시작'에 남는다(이슈 431 보안 리뷰)", async () => {
+  mockIPC(() => undefined);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const r = render(PlanDecide, { id: "a", plan: { ...view("plan", "", null), deletes: ["1.txt"], runs: [{ cmd: "npm test", why: "시험" }] }, live: waitingLive, folderName: "카페" } as any);
+  const focused = () => document.activeElement?.getAttribute("aria-label");
+  await waitFor(() => expect(focused()).toBe("파일만 바꾸고 시작"));
+  await fireEvent.mouseMove(screen.getByRole("button", { name: "계획대로 시작" }));
+  expect(focused()).toBe("파일만 바꾸고 시작");
+  // 되돌리지 못할 수 있는 명령이 지울 파일보다 위에 온다
+  expect([...r.container.querySelectorAll(".plan li")].map((l) => l.className.split(" ")[0])).toEqual(["run", "del"]);
 });

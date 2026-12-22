@@ -51,7 +51,7 @@
   }
 
   async function leave() {
-    if (!(await ui.ask(t("나누기를 끊을까요? 이 폴더를 함께 쓰는 사람들에게 내 대화가 더는 보이지 않아요. 내 컴퓨터의 대화는 그대로예요. 폴더를 맞추는 서비스의 지난 기록에는 남을 수 있어요."), t("끊기"), t("취소")))) return;
+    if (!(await ui.ask(t("나누기를 끊을까요? 이 폴더를 함께 쓰는 사람들에게 내 대화가 더는 보이지 않아요. 내 컴퓨터의 대화는 그대로예요. 폴더를 맞추는 서비스의 지난 기록에는 남을 수 있어요."), t("끊기"), t("취소"), "danger"))) return;
     act(() => api.teamLeave(id));
   }
 
@@ -126,7 +126,7 @@
 
 <style>
   .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .box { width: min(620px, 92vw); max-height: 84vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px 20px; word-break: keep-all; }
+  .box { width: min(620px, 92vw); max-height: 84vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; word-break: keep-all; }
   h2 { margin: 0; font-size: var(--fs-section); display: flex; flex-direction: column; gap: 2px; }
   h2 small { font-size: var(--fs-small); font-weight: 400; color: var(--text-3); overflow-wrap: anywhere; }
   h3 { margin: 6px 0 0; font-size: var(--fs-small); color: var(--text-2); }
@@ -149,8 +149,4 @@
   .said pre { margin: 2px 0 0; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: var(--fs-small); line-height: 1.55; color: var(--text-2); }
   .acts { display: flex; gap: 8px; flex-wrap: wrap; }
   .acts.end { justify-content: flex-end; }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; cursor: pointer; }
-  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
-  .btn.ghost { background: none; }
-  .btn:disabled { opacity: .5; cursor: default; }
 </style>

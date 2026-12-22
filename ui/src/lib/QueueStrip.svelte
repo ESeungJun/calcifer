@@ -52,11 +52,11 @@
 
 <style>
   .qs {
-    margin: 0 var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-lg);
+    margin: 0 var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg);
     background: var(--surface); font-size: var(--fs-small); display: flex; flex-direction: column; gap: 6px;
   }
   .qs.held { border-color: var(--danger); }
-  .lk { flex: none; background: none; border: 0; padding: 0 2px; color: var(--accent-text); font: inherit; cursor: pointer; }
+  .lk { flex: none; background: none; border: 0; padding: 0 2px; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); font: inherit; cursor: pointer; }
   .lk:disabled { color: var(--text-3); cursor: default; }
   .hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--text-2); word-break: keep-all; }
   .hd span { flex: 1; min-width: 12em; }
@@ -68,6 +68,5 @@
   .fs { flex: none; color: var(--text-3); }
   .x { flex: none; border: 0; background: none; color: var(--text-3); cursor: pointer; width: 24px; height: 24px; border-radius: var(--r-sm); }
   .x:hover { background: var(--surface-hover); color: var(--text-1); }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 10px; cursor: pointer; flex: none; }
-  .btn:disabled { opacity: .5; cursor: default; }
+  .btn { padding: 6px 10px; flex: none; }
 </style>

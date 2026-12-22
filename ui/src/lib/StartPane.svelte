@@ -102,11 +102,7 @@
   h1 { margin: 4px 0 0; font-size: var(--fs-title); text-wrap: balance; }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .acts { display: flex; gap: 8px; margin-top: 8px; }
-  .btn { font-weight: 500; font-size: var(--fs-body); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 9px 16px; cursor: pointer; }
-  .btn:hover { background: var(--surface-hover); }
-  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
-  .btn.primary:hover { background: var(--primary-hover); }
-  .btn:disabled { opacity: .55; cursor: default; }
+  .btn { font-size: var(--fs-body); padding: 9px 16px; }
   .name { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: 100%; }
   .name input { flex: 1 1 220px; font: inherit; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); }
   .hint { width: 100%; font-size: var(--fs-small); color: var(--text-3); }
@@ -122,7 +118,7 @@
   .row span { font-size: var(--fs-tiny); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .steps { list-style: none; counter-reset: step; margin: 8px 0 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; }
   .steps li { counter-increment: step; display: grid; grid-template-columns: 26px 1fr; column-gap: 10px; padding: 6px 4px; word-break: keep-all; }
-  .steps li::before { content: counter(step); grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small); font-weight: 600; display: grid; place-items: center; }
+  .steps li::before { content: counter(step); grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; background: var(--surface-hover); color: var(--text-1); font-size: var(--fs-small); font-weight: 600; display: grid; place-items: center; }
   .steps b { font-weight: 600; }
   .steps span { color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
 </style>

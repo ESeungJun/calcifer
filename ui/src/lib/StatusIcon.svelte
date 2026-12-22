@@ -21,7 +21,7 @@
   {#if status === "running" || status === "queued"}
     <svg class="spin" class:slow={status === "queued"} viewBox="0 0 16 16" aria-hidden="true">
       <circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2" />
-      <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" />
+      <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--text-1)" stroke-width="2" stroke-linecap="round" />
     </svg>
   {:else if status === "waiting" || status === "pick"}
     <!-- 변경 확인과 고를 것은 같은 '내 차례' 물음표(이슈 371: 보기 목록 모양은 목록·메뉴 아이콘으로 읽혔다). 무엇을 할지는 툴팁과 줄 아래 글이 가른다 -->

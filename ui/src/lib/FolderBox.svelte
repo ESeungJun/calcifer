@@ -261,7 +261,7 @@
 
 <style>
   .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .box { width: min(620px, 92vw); max-height: 86vh; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px 20px; }
+  .box { width: min(620px, 92vw); max-height: 86vh; display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; }
   h2 { margin: 0; font-size: var(--fs-section); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; word-break: keep-all; overflow-wrap: anywhere; }
   p.err { color: var(--danger-text); }
@@ -287,16 +287,13 @@
   .pick { text-align: left; background: none; border: 0; padding: 4px 6px; border-radius: var(--r-xs); cursor: pointer; color: var(--text-1); font-size: var(--fs-small); overflow-wrap: anywhere; }
   .pick:hover:not(:disabled) { background: var(--surface-hover); }
   .opt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; cursor: pointer; padding: 3px 0; }
-  .opt input { accent-color: var(--accent); }
+  .opt input { accent-color: var(--primary); }
   .opt.check b { font-weight: 600; }
   .opt .sub { flex-basis: 100%; padding-left: 22px; }
   fieldset:disabled .opt { opacity: .5; cursor: default; }
   .preview summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
   .preview pre { white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; font-family: inherit; font-size: var(--fs-small); line-height: 1.5; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 10px; margin: 6px 0 0; color: var(--text-2); }
-  .link { background: none; border: 0; padding: 0; color: var(--accent-text); cursor: pointer; font-size: var(--fs-small); align-self: flex-start; }
+  .link { background: none; border: 0; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font-size: var(--fs-small); align-self: flex-start; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; cursor: pointer; }
   .btn.small { align-self: flex-start; padding: 5px 10px; margin-top: 4px; }
-  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
-  .btn:disabled { opacity: .5; cursor: default; }
 </style>

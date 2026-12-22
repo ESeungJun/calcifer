@@ -10,8 +10,12 @@
   import { t, tk } from "../i18n/index.svelte";
 
   let {
-    id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder, queued = 0,
+    id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder, queued = 0, first = true, waiting = false,
   }: {
+    /** 아직 아무것도 보내지 않은 새 대화인지: 개인정보 고지를 이때만 보인다(이슈 431) */
+    first?: boolean;
+    /** 변경 계획 확인을 기다리는 중: 여기 적은 글은 계획의 답이 아니라 다음 요청이 된다 */
+    waiting?: boolean;
     /** 다른 폴더도 함께 쓰기(이슈 178). 작업 공간 대화에서는 없다 */
     onfolder?: () => void;
     /** 맡겨 둔 요청 수(이슈 259). 입력창이 비었을 때 ↑ 키로 마지막 것을 꺼내 고친다 */
@@ -362,9 +366,11 @@
     <div class="mention empty" role="status">{mention.slash ? t("켜 둔 스킬이 없어요. 설정 › 스킬·에이전트의 '스킬 모음'에서 추가할 수 있어요.") : t("맞는 파일이 없어요.")}</div>
   {/if}
   <textarea data-esc-stop bind:this={box} bind:value={text} oninput={changed} onkeydown={key} onclick={findMention} onblur={() => (mention = null)} rows="2"
-    placeholder={busy
-      ? t("다음에 할 일을 적어 두세요. 지금 일이 끝나면 이어서 보내요.\nEnter 로 맡기고, 줄을 바꾸려면 Shift+Enter 를 눌러요.")
-      : t("하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.\nEnter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요.")}
+    placeholder={waiting
+      ? t("계획을 바꾸려면 위의 '다르게 해 달라고 하기'를 눌러 주세요.")
+      : busy
+      ? t("다음에 할 일을 적어 두세요. 지금 일이 끝나면 이어서 보내요.")
+      : t("하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.")}
     aria-label={t("요청 입력")}></textarea>
   <div class="row2">
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -414,7 +420,8 @@
   </div>
 </div>
 <ComposerOptions {service} {accounts} {account} {models} {model} {effort} {tone} />
-<div class="foot">{t("보낸 내용과 첨부 파일은 고른 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.")}</div>
+<!-- 고지는 새 대화에서만(이슈 431 진단 P3: 늘 떠 있는 보조 글 줄이기) -->
+{#if first}<div class="foot">{t("Enter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요.")}<br />{t("보낸 내용과 첨부 파일은 고른 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.")}</div>{/if}
 
 <style>
   .mention {
@@ -430,11 +437,12 @@
   .mention button.on, .mention button:hover { background: var(--surface-hover); }
   .mention .note { display: block; color: var(--text-2); font-size: var(--fs-tiny); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .notice {
-    margin: 0 var(--gutter, 28px) 8px; padding: 10px 14px; border: 1px solid var(--accent); border-radius: var(--r-lg);
-    background: var(--accent-soft); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: var(--fs-small);
+    margin: 0 var(--gutter, 28px) 8px; padding: 10px 14px; border: 1px solid transparent; border-radius: var(--r-lg);
+    background: var(--surface-hover); display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: var(--fs-small);
   }
-  .notice b { color: var(--accent-text); }
-  .composer { position: relative; margin: 0 var(--gutter, 28px) 6px; border: 1px solid var(--border); border-radius: var(--r-xl); padding: 10px 10px 10px 14px; background: var(--surface); }
+  .notice b { color: var(--text-1); }
+  /* 입력창은 화면에서 가장 높이 떠 있는 면(이슈 431) */
+  .composer { position: relative; margin: 0 var(--gutter, 28px) 6px; border: 1px solid transparent; border-radius: var(--r-xl); padding: 10px 10px 10px 14px; background: var(--surface); box-shadow: var(--shadow-raise); }
   .composer:focus-within { border-color: var(--border-strong); }
   textarea {
     width: 100%; min-height: 40px; resize: none; border: 0; outline: none; background: transparent;
@@ -469,7 +477,7 @@
   .plus { position: relative; }
   .menu {
     position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 5; min-width: 240px; padding: 4px;
-    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column;
+    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column; box-shadow: var(--shadow-pop);
   }
   .menu button {
     display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border: 0; border-radius: var(--r-sm);
@@ -479,17 +487,18 @@
   .menu span { color: var(--text-2); }
   .mode {
     display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; margin-bottom: 6px;
-    padding: 6px 10px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--accent-text); font-size: var(--fs-small);
+    padding: 6px 10px; border-radius: var(--r-md); background: var(--surface-hover); color: var(--text-1); font-size: var(--fs-small);
     word-break: keep-all; text-wrap: pretty;
   }
   .mode span { flex: 1 1 16em; }
   .send {
-    margin-left: auto; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--primary);
-    color: var(--text-on-primary); display: grid; place-items: center; font-weight: 700; cursor: pointer;
+    margin-left: auto; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--action);
+    color: var(--text-on-action); display: grid; place-items: center; font-weight: 700; cursor: pointer;
   }
   .send:disabled { background: var(--primary-disabled); cursor: default; }
   /* 일하는 중 맡겨 두기(이슈 208): 보내기는 테두리만, 중지는 그 옆에 */
   .send.later { background: var(--surface); color: var(--text-1); border: 1px solid var(--border-strong); }
+  .send.stop { background: var(--primary); color: var(--text-on-primary); }
   .send.stop.paired { margin-left: 6px; }
   .send :global(.i) { stroke-width: 2.2; }
   .foot { text-align: center; color: var(--text-3); font-size: var(--fs-tiny); padding: 0 12px 10px; text-wrap: balance; }

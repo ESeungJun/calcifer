@@ -1,4 +1,5 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
+import { SvelteSet } from "svelte/reactivity";
 import { listen } from "@tauri-apps/api/event";
 import { isLang, setLang, systemLang, t, tk } from "../i18n/index.svelte";
 import { REPO_PAGE } from "./report";
@@ -32,6 +33,9 @@ type RunEvent = { id: string; kind: "live" | "messages" | "list" | "usage" };
 
 /** 대화가 속한 폴더: 딸린 대화(사본 폴더에서 일함)는 원래 폴더로 본다(이슈 327). 목록 묶음과 탭 줄이 같이 쓴다 */
 export const homeOf = (r: Row | undefined): string | undefined => (r ? (r.origin ?? r.folder) : undefined);
+
+/** 확인 창 형식(이슈 431): normal · safe(누르지 않았는데 뜬 창) · danger(되돌릴 수 없는 확인) */
+export type AskMode = "normal" | "safe" | "danger";
 
 class Ui {
   rows = $state<Row[]>([]);
@@ -101,23 +105,47 @@ class Ui {
   guiding = $state<string | null>(null);
   /** 좁은 창(1100px 미만)에서 덮어 연 오른쪽 패널. 넓은 창의 열림은 prefs.files_open 에 남긴다 */
   panelNarrow = $state(false);
+  /** 오른쪽 패널에 열어 달라는 칸(이슈 431: 변경이 끝나면 '이번 변경'으로). 패널이 받아 열고 비운다 */
+  panelWant = $state<{ id: string; view: "changes" } | null>(null);
+
+  /** 변경이 끝나 저절로 연 대화(이슈 431). 설정(files_open)에는 남기지 않는다 */
+  panelAuto = new SvelteSet<string>();
+  /** 저절로 열린 패널을 직접 닫은 대화: 다시 저절로 열지 않는다 */
+  private panelClosed = new Set<string>();
+
+  /** 새 변경이 끝났을 때 '이번 변경' 칸을 연다. 좁은 창에서는 결과 글을 덮으므로 새로 열지 않는다 */
+  openChanges(width: number, id: string) {
+    if (!this.panelShown(width, id)) {
+      if (width < 1100 || this.panelClosed.has(id)) return;
+      this.panelAuto.add(id);
+    }
+    this.panelWant = { id, view: "changes" };
+  }
 
   share(id: string) {
     this.sharing = id;
   }
 
   /** 오른쪽 패널이 보이는지(창 너비에 따라 다른 값을 본다) */
-  panelShown(width: number): boolean {
-    return width >= 1100 ? (this.prefs.files_open ?? true) : this.panelNarrow;
+  panelShown(width: number, id: string | null = this.active): boolean {
+    // 평소에는 닫아 두고 변경이 끝나면 '이번 변경'으로 연다(이슈 431 시안 2.1). 직접 열어 둔 사람은 그 값을 따른다
+    return width >= 1100 ? (this.prefs.files_open ?? false) || (!!id && this.panelAuto.has(id)) : this.panelNarrow;
   }
 
-  setPanel(width: number, open: boolean) {
-    if (width >= 1100) this.setPref("files_open", open);
-    else this.panelNarrow = open;
+  setPanel(width: number, open: boolean, id: string | null = this.active) {
+    if (width < 1100) {
+      this.panelNarrow = open;
+      return;
+    }
+    if (!open && id && this.panelAuto.delete(id)) {
+      this.panelClosed.add(id);
+      if (!this.prefs.files_open) return;
+    }
+    this.setPref("files_open", open);
   }
   /** 창 안 확인 상자(웹뷰 confirm 대신) */
   /** safe: 사용자가 누르지 않았는데 뜨는 창이라 기본 단추를 '아니오' 쪽에 둔다(이슈 390 코드 리뷰) */
-  asking = $state<{ text: string; yes: string; no: string; safe?: boolean; resolve: (v: boolean) => void } | null>(null);
+  asking = $state<{ text: string; yes: string; no: string; mode: AskMode; resolve: (v: boolean) => void } | null>(null);
   /** 오른쪽 패널 등에서 그 대화 입력창에 넣어 달라는 글(보내지는 않음, 이슈 154 'AI 에게 맡기기') */
   filling = $state<{ id: string; text: string } | null>(null);
 
@@ -515,10 +543,11 @@ class Ui {
     }
   }
 
-  ask(text: string, yes = t("확인"), no = t("취소"), safe = false): Promise<boolean> {
+  /** mode: "safe" 는 사용자가 누르지 않았는데 뜬 창(기본 포커스 '아니오'), "danger" 는 되돌릴 수 없는 확인(기본 포커스 '아니오', 빨간 확인 단추, 이슈 431) */
+  ask(text: string, yes = t("확인"), no = t("취소"), mode: AskMode = "normal"): Promise<boolean> {
     // 떠 있던 창을 덮을 때 앞 창은 '아니오'로 끝낸다: 기다리던 쪽이 영영 멈추지 않게(코드 리뷰, 원래 있던 것)
     this.asking?.resolve(false);
-    return new Promise((resolve) => (this.asking = { text, yes, no, safe, resolve }));
+    return new Promise((resolve) => (this.asking = { text, yes, no, mode, resolve }));
   }
 
   answer(v: boolean) {
@@ -566,7 +595,7 @@ class Ui {
     // 일하는 중이면 다시 켜면 멈추므로 묻지 않는다. 끝난 뒤 목록 아래 단추로 바꾼다
     if (this.rows.some((r) => r.live || r.status === "running" || r.status === "queued")) return;
     this.asked = v;
-    const go = await this.ask(t("새 버전 {v} 을 받아 두었어요. 지금 다시 켜서 바꿀까요?\n대화 기록은 그대로 남아요.", { v }), t("다시 켜기"), t("나중에"), true);
+    const go = await this.ask(t("새 버전 {v} 을 받아 두었어요. 지금 다시 켜서 바꿀까요?\n대화 기록은 그대로 남아요.", { v }), t("다시 켜기"), t("나중에"), "safe");
     if (go) await this.openUpdate();
   }
 

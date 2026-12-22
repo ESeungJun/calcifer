@@ -9,10 +9,13 @@
   1·2절의 색·모서리는 코드 토큰 ui/src/tokens.css 를 그대로 불러와 그려서 값이 어긋나지 않아요(이 파일엔 색 값이 없어요). 3절은 확정 시안 파일을 그대로 띄워서, 토큰을 바꾸면 시안은 옛 값으로 남아요.
   밝게·어둡게는 위 버튼 또는 주소 끝 #dark.
 -->
+<link rel="stylesheet" href="../../node_modules/pretendard/dist/web/variable/pretendardvariable.css">
 <link rel="stylesheet" href="../../ui/src/tokens.css">
+<!-- 공용 단추(이슈 431)는 앱과 같은 규칙을 그대로 불러온다 -->
+<link rel="stylesheet" href="../../ui/src/base.css">
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:var(--sidebar);color:var(--text-1);font:13px/1.55 var(--font);word-break:keep-all}
+body{margin:0;background:var(--sidebar);color:var(--text-1);font:var(--fs-body)/1.55 var(--font);word-break:keep-all}
 header{position:sticky;top:0;z-index:3;display:flex;gap:16px;align-items:center;padding:12px 28px;background:var(--bg);border-bottom:1px solid var(--border)}
 header h1{font-size:16px;margin:0}
 header nav{display:flex;gap:12px;margin-left:12px}
@@ -40,14 +43,12 @@ th{color:var(--text-3);font-weight:500}
 /* 컴포넌트 */
 .row-c{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .lbl{width:110px;flex:none;color:var(--text-3);font-size:12px}
-.btn{font:500 12px/1 var(--font);color:var(--text-1);background:var(--surface);border:1px solid var(--border);border-radius:var(--r-md);padding:9px 12px;cursor:pointer}
-.btn.hover,.btn:hover{background:var(--surface-hover)}
-.btn.primary{background:var(--primary);color:var(--text-on-primary);border-color:var(--primary)}
-.btn.primary.hover{background:var(--primary-hover)}
-.btn:disabled{color:var(--text-3);cursor:default;background:var(--surface)}
-.btn.primary:disabled{background:var(--primary-disabled);border-color:var(--primary-disabled);color:var(--text-on-primary)}
+.btn.hover{background:var(--surface-hover)}
+.btn.primary.hover{background:var(--action-hover);border-color:var(--action-hover)}
+.btn.press{transform:translateY(1px);box-shadow:none}
 .btn.focus{outline:2px solid var(--focus);outline-offset:1px}
 .btn.danger{color:var(--danger)}
+.shadow{width:150px;height:64px;border-radius:var(--r-lg);background:var(--surface);display:grid;place-items:center;font-size:12px;color:var(--text-2)}
 .input{width:240px;border:1px solid var(--border);border-radius:var(--r-md);padding:8px 10px;background:var(--surface);color:var(--text-1);font:inherit}
 .input.focus{border-color:var(--focus)}
 .input.err{border-color:var(--danger)}
@@ -83,10 +84,17 @@ th{color:var(--text-3);font-weight:500}
 .log{border:1px solid var(--border);border-radius:var(--r-lg);padding:7px 12px;color:var(--text-2);font-size:12px;max-width:520px}
 .log b{color:var(--text-1);font-weight:600;margin-right:6px}
 .card{border:1px solid var(--border);border-radius:var(--r-lg);padding:14px;max-width:520px;background:var(--surface)}
-.card.ask{border-color:var(--accent)}
-.card.ask h4{margin:-14px -14px 10px;padding:9px 14px;background:var(--accent-soft);border-bottom:1px solid var(--accent);border-radius:var(--r-lg) var(--r-lg) 0 0}
+/* 2.1(이슈 431): 확인은 입력창 위 결정 자리. 주황 테두리·머리 띠 없음, 번호 선택지 한 틀 */
+.card.ask{border-color:transparent;box-shadow:var(--shadow-raise)}
+.card.ask h4{margin:0 0 8px}
+.card.ask .opts{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;margin-top:10px}
+.card.ask .opt{display:flex;gap:10px;align-items:baseline;padding:7px 12px;border-top:1px solid var(--border)}
+.card.ask .opt:first-child{border-top:0;background:var(--surface-hover)}
+.card.ask .opt b{font-weight:600}.card.ask .opt span{color:var(--text-3);font-size:var(--fs-small)}
+.card.ask .n{width:20px;height:20px;display:inline-grid;place-items:center;border-radius:var(--r-xs);box-shadow:inset 0 0 0 1px var(--border-strong);font-size:11px}
+.card.ask .opt:first-child .n{background:var(--primary);color:var(--text-on-primary);box-shadow:none}
 .card h4{margin:0 0 6px;font-size:13px;display:flex;gap:6px;align-items:center}
-.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:var(--r-xs);background:var(--accent-soft);color:var(--accent-text);margin-right:6px}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:var(--r-xs);background:var(--surface-selected);color:var(--text-1);margin-right:6px}
 .tag.mod{background:var(--surface-selected);color:var(--text-2)}
 .bar{height:6px;border-radius:3px;background:var(--surface-hover);overflow:hidden;width:320px}
 .bar i{display:block;height:100%;background:var(--success)}
@@ -136,12 +144,12 @@ iframe{width:100%;height:900px;border:1px solid var(--border);border-radius:var(
   <div class="radii" id="radii"></div>
   <h3>글자 단계</h3>
   <div class="type">
-    <div style="font-size:var(--fs-title);font-weight:700"><span>제목 --fs-title 22 / 700</span>무엇을 도와드릴까요?</div>
-    <div style="font-size:var(--fs-window);font-weight:700"><span>창 제목 --fs-window 16 / 700</span>Calcifer</div>
-    <div style="font-size:var(--fs-section);font-weight:600"><span>절 제목 --fs-section 14 / 600</span>사용량</div>
-    <div style="font-size:var(--fs-body)"><span>본문 --fs-body 13 / 400, 줄 1.55</span>폴더를 고르고 하고 싶은 일을 적으면 AI 가 그 폴더에서 일해요.</div>
-    <div style="font-size:var(--fs-small);color:var(--text-2)"><span>보조 --fs-small 12 / 400</span>Claude Code, Opus 5.5, 균형</div>
-    <div style="font-size:var(--fs-tiny);color:var(--text-3)"><span>작은 글 --fs-tiny 11 / 400</span>방금</div>
+    <div style="font-size:var(--fs-title);font-weight:700"><span>제목 --fs-title 24 / 700</span>무엇을 도와드릴까요?</div>
+    <div style="font-size:var(--fs-window);font-weight:700"><span>화면 이름 --fs-window 17 / 700</span>Calcifer</div>
+    <div style="font-size:var(--fs-section);font-weight:600"><span>묶음 제목 --fs-section 16 / 600</span>사용량</div>
+    <div style="font-size:var(--fs-body)"><span>본문 --fs-body 14 / 400, 줄 1.55</span>폴더를 고르고 하고 싶은 일을 적으면 AI 가 그 폴더에서 일해요.</div>
+    <div style="font-size:var(--fs-small);color:var(--text-2)"><span>이름·단추 --fs-small 13 / 400~500</span>Claude Code, Opus 5.5, 균형</div>
+    <div style="font-size:var(--fs-tiny);color:var(--text-3)"><span>보조·꼬리표 --fs-tiny 11.5 / 400</span>방금</div>
   </div>
 </section>
 
@@ -150,9 +158,13 @@ iframe{width:100%;height:900px;border:1px solid var(--border);border-radius:var(
   <p>상태별 모양이에요. 화면 코드는 이 모양을 컴포넌트로 만들어 써요(<code>DESIGN_SYSTEM.md</code> 2.0 표).</p>
 
   <h3>버튼</h3>
-  <div class="row-c"><span class="lbl">기본</span><button class="btn">결과 공유</button><button class="btn hover">눌러 볼 때</button><button class="btn focus">키보드 선택</button><button class="btn" disabled>쓸 수 없음</button></div>
+  <div class="row-c"><span class="lbl">기본</span><button class="btn">결과 공유</button><button class="btn hover">눌러 볼 때</button><button class="btn press">누르는 중</button><button class="btn focus">키보드 선택</button><button class="btn" disabled>쓸 수 없음</button></div>
+  <div class="row-c"><span class="lbl">조용한</span><button class="btn ghost">취소</button></div>
   <div class="row-c"><span class="lbl">주요</span><button class="btn primary">변경 시작</button><button class="btn primary hover">눌러 볼 때</button><button class="btn primary" disabled>쓸 수 없음</button></div>
   <div class="row-c"><span class="lbl">위험</span><button class="btn danger">모두 지우기</button></div>
+
+  <h3>그림자(이슈 431)</h3>
+  <div class="row-c"><span class="lbl">면 띄우기</span><div class="shadow" style="box-shadow:var(--shadow-card)">카드 --shadow-card</div><div class="shadow" style="box-shadow:var(--shadow-raise)">입력창 --shadow-raise</div><div class="shadow" style="box-shadow:var(--shadow-pop)">메뉴 --shadow-pop</div></div>
 
   <h3>입력</h3>
   <div class="row-c"><span class="lbl">기본</span><input class="input" placeholder="대화 검색"></div>
@@ -179,7 +191,7 @@ iframe{width:100%;height:900px;border:1px solid var(--border);border-radius:var(
     <div class="bubble-ai">추천은 <b>HTML/CSS 한 장</b>이에요.
       <table><thead><tr><th>방식</th><th>비용</th></tr></thead><tbody><tr><td>HTML/CSS 한 장</td><td>무료 호스팅</td></tr><tr><td>노코드 빌더</td><td>월 1~3만 원</td></tr></tbody></table>
       <code>index.html</code> 과 <code>style.css</code> 를 만들어요.</div>
-    <div class="card ask"><h4 id="ask-h">변경 확인</h4>'카페-사이트' 폴더에 파일 두 개를 새로 만들어요.<div class="row-c" style="margin:10px 0 0"><button class="btn primary">변경 시작</button><button class="btn">그대로 두기</button></div></div>
+    <div class="card ask"><h4 id="ask-h">이대로 바꿀까요?</h4>위 계획대로 '카페-사이트' 폴더의 파일을 바꿔요.<div class="opts"><div class="opt"><span class="n">1</span><b>변경 시작</b><span>계획대로 파일을 바꿔요.</span></div><div class="opt"><span class="n">2</span><b>그대로 두기</b><span>아무 파일도 바꾸지 않아요.</span></div></div></div>
     <div class="card"><h4 id="done-h">변경 요약</h4><span class="tag">새 파일</span>index.html<br><span class="tag">새 파일</span>style.css<br><span class="tag mod">바뀐 파일</span>README.md</div>
   </div>
 
@@ -198,15 +210,15 @@ iframe{width:100%;height:900px;border:1px solid var(--border);border-radius:var(
 
 <script>
 const ICON = {
-  run:'<svg class="ico spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/></svg>',
+  run:'<svg class="ico spin" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border-strong)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--text-1)" stroke-width="2" stroke-linecap="round"/></svg>',
   ask:'<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4" fill="none" stroke="var(--accent-text)" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.6" r=".8" fill="var(--accent-text)"/></svg>',
   done:'<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="var(--success-soft)" stroke="var(--success)" stroke-width="1.4"/><path d="M5 8.2l2 2 4-4.2" fill="none" stroke="var(--success)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   idle:'<svg class="ico" viewBox="0 0 16 16"><path d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7.5L5 13.8v-2.3H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z" fill="none" stroke="var(--text-3)" stroke-width="1.3" stroke-linejoin="round"/></svg>',
   fail:'<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="var(--danger)" stroke-width="1.4"/><path d="M8 4.5v4.2" stroke="var(--danger)" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.3" r=".9" fill="var(--danger)"/></svg>'
 };
 const NAME = {run:'진행 중', ask:'내 차례(확인·고르기)', done:'새 답(안 읽음)', idle:'하는 일 없음(목록 줄)', fail:'실패'};
-const COLORS = ['bg','sidebar','surface','surface-hover','surface-selected','tabbar','bubble','ai-bubble','border','border-strong','text-1','text-2','text-3','text-on-primary','primary','primary-hover','primary-disabled','accent','accent-text','accent-soft','success','success-soft','danger','control','focus'];
-const PAIRS = [['text-1','bg'],['text-2','bg'],['text-3','bg'],['text-3','sidebar'],['text-1','ai-bubble'],['text-1','bubble'],['accent-text','bg'],['accent-text','accent-soft'],['success','bg'],['danger','bg'],['text-on-primary','primary'],['text-2','tabbar']];
+const COLORS = ['bg','sidebar','surface','surface-hover','surface-selected','tabbar','bubble','ai-bubble','border','border-strong','text-1','text-2','text-3','text-on-primary','primary','primary-hover','primary-disabled','action','action-hover','text-on-action','accent','accent-text','accent-soft','success','success-soft','danger','control','focus'];
+const PAIRS = [['text-1','bg'],['text-2','bg'],['text-3','bg'],['text-3','sidebar'],['text-1','ai-bubble'],['text-1','bubble'],['accent-text','bg'],['accent-text','accent-soft'],['success','bg'],['danger','bg'],['text-on-primary','primary'],['text-on-action','action'],['text-2','tabbar']];
 const v = n => getComputedStyle(document.documentElement).getPropertyValue('--'+n).trim();
 function lum(hex){const h=hex.replace('#','');const c=[0,2,4].map(i=>parseInt(h.substr(i,2),16)/255).map(x=>x<=.03928?x/12.92:((x+.055)/1.055)**2.4);return .2126*c[0]+.7152*c[1]+.0722*c[2];}
 function ratio(a,b){const [x,y]=[lum(a),lum(b)].sort((p,q)=>q-p);return (x+.05)/(y+.05);}

@@ -39,6 +39,8 @@
   let box = $state<HTMLDivElement>();
 
   const kind = svcKind;
+  /** quiet: 받은 값이 하나도 없으면 줄을 그리지 않는다(왼쪽 목록 아래, 이슈 431) */
+  let { quiet = false }: { quiet?: boolean } = $props();
   /** 한도를 알려 주는 서비스만 보인다(Gemini CLI 는 빠짐, 이슈 253) */
   const shown = $derived(ui.services.filter((s) => hasLimits(s.id)));
   /** 펼친 목록: 서비스마다 기본 계정과 더한 계정 */
@@ -66,6 +68,7 @@
   });
 </script>
 
+{#if !quiet || open || shown.some((sv) => main(sv.id))}
 <div class="wrap" bind:this={box}>
   <button class="bar" type="button" aria-expanded={open} aria-haspopup="dialog" onclick={() => { open = !open; detail = null; }}
     title={t("요금제 사용량")}>
@@ -130,6 +133,7 @@
     </div>
   {/if}
 </div>
+{/if}
 
 <style>
   .wrap { position: relative; }
@@ -153,7 +157,7 @@
   .pop {
     position: absolute; left: 0; bottom: calc(100% + 6px); width: 340px; z-index: 30;
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl);
-    border-color: var(--border-strong); overflow: hidden;
+    border-color: var(--border-strong); overflow: hidden; box-shadow: var(--shadow-pop);
   }
   .head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; }
   .head b { font-weight: 650; }

@@ -173,7 +173,7 @@
     position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 6; width: min(640px, 100%);
     max-height: min(60vh, 520px); overflow-y: auto; padding: 12px;
     display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 16px; align-items: start;
-    border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--surface);
+    border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-pop);
   }
   fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   legend, .cap { padding: 0 0 6px; font-size: var(--fs-tiny); font-weight: 600; color: var(--text-3); }
@@ -185,7 +185,7 @@
   }
   .opt.two { grid-template-columns: 1fr; }
   .opt:hover { background: var(--surface-hover); }
-  .opt.on { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .opt.on { background: var(--surface-selected); color: var(--text-1); font-weight: 600; }
   .opt .note { font-weight: 400; }
   .note { margin: 0; font-size: var(--fs-tiny); color: var(--text-2); word-break: keep-all; text-wrap: pretty; }
   .seg-col { display: flex; flex-direction: column; gap: 14px; }
@@ -195,7 +195,7 @@
     font-size: var(--fs-small); color: var(--text-1); white-space: nowrap;
   }
   .seg label:hover { background: var(--surface-hover); }
-  .seg label.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+  .seg label.on { border-color: transparent; background: var(--surface-selected); color: var(--text-1); font-weight: 600; }
   /* 라디오 동그라미는 숨기고 줄 전체를 누르게 한다. 키보드 초점은 줄에 보인다 */
   input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
   .opt:has(input:focus-visible), .seg label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }

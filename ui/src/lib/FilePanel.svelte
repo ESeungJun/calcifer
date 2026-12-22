@@ -92,9 +92,9 @@
       {/if}
     {/each}
   </div>
-  <div class="legend">
+  <!-- 범례는 꼬리표 한 줄만 두고 풀이는 마우스를 올리면(이슈 431 진단: 늘 떠 있는 설명 줄이기) -->
+  <div class="legend" title={t("마지막 변경에서 생기거나 바뀐 파일이에요. 누르면 여기서 보여요.")}>
     <span class="tag new">{t("새 파일")}</span><span class="tag mod">{t("바뀐 파일")}</span>
-    <p>{t("마지막 변경에서 생기거나 바뀐 파일이에요. 누르면 여기서 보여요.")}</p>
   </div>
   {/if}
 </div>
@@ -113,13 +113,12 @@
   .caret { width: 10px; flex: none; display: inline-grid; place-items: center; color: var(--text-3); font-size: var(--fs-tiny); }
   /* 종류 아이콘(이슈 185): 모양으로 먼저 구분하고, 폴더·표·PDF 만 색으로 한 번 더 */
   .ic { display: inline-flex; flex: none; color: var(--text-3); }
-  .ic.dir { color: var(--accent-text); }
+  .ic.dir { color: var(--text-2); }
   .ic.k-sheet { color: var(--success-text); }
   .ic.k-pdf { color: var(--danger-text); }
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; margin-right: 4px; }
-  .tag.new { background: var(--accent-soft); color: var(--accent-text); }
+  .tag.new { background: var(--surface-selected); color: var(--text-1); }
   .tag.mod { background: var(--surface-hover); color: var(--text-2); }
   .legend { color: var(--text-3); line-height: 1.6; padding: 8px 4px 0; border-top: 1px solid var(--border); }
-  .legend p { margin: 4px 0 0; text-wrap: pretty; }
 </style>

@@ -118,11 +118,11 @@
       onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && ui.answer(false)}>
       <p>{ui.asking.text}</p>
       <div class="acts">
-        <!-- 사용자가 누르지 않았는데 뜬 창(safe)은 Enter·Space 가 '아니오'로 가게 한다(이슈 390 코드 리뷰) -->
+        <!-- 사용자가 누르지 않았는데 뜬 창(safe)과 되돌릴 수 없는 확인(danger)은 Enter·Space 가 '아니오'로 가게 한다(이슈 390 코드 리뷰, 이슈 431) -->
         <!-- svelte-ignore a11y_autofocus -->
-        <button class="btn" type="button" autofocus={!!ui.asking.safe} onclick={() => ui.answer(false)}>{ui.asking.no}</button>
+        <button class="btn" type="button" autofocus={ui.asking.mode !== "normal"} onclick={() => ui.answer(false)}>{ui.asking.no}</button>
         <!-- svelte-ignore a11y_autofocus -->
-        <button class="btn primary" type="button" autofocus={!ui.asking.safe} onclick={() => ui.answer(true)}>{ui.asking.yes}</button>
+        <button class="btn primary" class:danger={ui.asking.mode === "danger"} type="button" autofocus={ui.asking.mode === "normal"} onclick={() => ui.answer(true)}>{ui.asking.yes}</button>
       </div>
     </div>
   </div>
@@ -139,9 +139,7 @@
   }
   .toast.error { background: var(--danger); }
   .veil { position: fixed; inset: 0; z-index: 55; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
-  .ask { width: min(440px, 90vw); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 18px 20px; }
+  .ask { width: min(440px, 90vw); background: var(--surface); border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg); padding: 18px 20px; }
   .ask p { margin: 0 0 14px; text-wrap: pretty; white-space: pre-line; word-break: keep-all; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; }
-  .btn { font-weight: 500; font-size: var(--fs-small); color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 12px; cursor: pointer; }
-  .btn.primary { background: var(--primary); color: var(--text-on-primary); border-color: var(--primary); }
 </style>

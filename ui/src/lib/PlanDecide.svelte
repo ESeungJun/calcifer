@@ -13,7 +13,7 @@
 
   let { id, plan, live, folderName, service = "claude", onwrite }: {
     id: string; plan: View; live: Live; folderName: string; service?: ServiceKind;
-    /** '다르게 해 달라고 하기': 그대로 둔 뒤 입력창으로 */
+    /** '계획 수정': 그대로 둔 뒤 입력창으로 */
     onwrite?: () => void;
   } = $props();
 
@@ -26,7 +26,7 @@
   const skipped = $derived(outs.length ? (plan.runs ?? []) : []);
   /** 시작을 고르면 연결한 도구까지 여는지. 카드에 보인 때만 연다: 할 일 목록이 있거나, 꼼꼼히라서 아래에 알린 때(이슈 452) */
   const tools = $derived(outs.length > 0 || !!live.tools);
-  /** 보낸 선택지 자리(다르게 해 달라고 하기는 -1). 고른 줄만 '시작 중'으로 바꾼다 */
+  /** 보낸 선택지 자리(계획 수정은 -1). 고른 줄만 '시작 중'으로 바꾼다 */
   let answering = $state<number | null>(null);
   /** 지울 파일은 허락하기 전에 이름을 모두 볼 수 있어야 한다 */
   let allDels = $state(false);
@@ -92,7 +92,7 @@
   <DecideBox title={outs.length ? t("이대로 진행할까요?") : t("이대로 바꿀까요?")} cancel={keepAt} start={dels.length || runs.length || outs.length ? 1 : 0} disabled={answering !== null}
     options={opts} onpick={(k) => picks[k]?.go(k)}>
     {#snippet footer()}
-      <button class="other" type="button" disabled={answering !== null} onclick={() => answer(-1, false, false, false).then(() => onwrite?.())}>{t("다르게 해 달라고 하기")}</button>
+      <button class="other" type="button" disabled={answering !== null} onclick={() => answer(-1, false, false, false).then(() => onwrite?.())}>{t("계획 수정")}</button>
     {/snippet}
     {#snippet body()}
       <!-- 넘치면 스크롤되는 칸이라 키보드로도 내려 볼 수 있게 포커스를 받는다 -->

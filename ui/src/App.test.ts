@@ -2619,7 +2619,7 @@ test("폰 화면 칸: 기기가 없으면 켜는 법을, 있으면 그 화면을
   await fireEvent.click(screen.getByRole("button", { name: "멈추기" }));
   expect(screen.getByRole("button", { name: "다시 보기" })).toBeTruthy();
 });
-test("확인 상자: 계획 허용은 번호 선택지로 보이고 숫자·Esc 키로 고르며, '다르게 해 달라고 하기'는 입력창으로 보낸다(이슈 260)", async () => {
+test("확인 상자: 계획 허용은 번호 선택지로 보이고 숫자·Esc 키로 고르며, '계획 수정'은 입력창으로 보낸다(이슈 260)", async () => {
   const calls: { cmd: string; args: any }[] = [];
   mockIPC((cmd, args) => {
     calls.push({ cmd, args });
@@ -2641,8 +2641,8 @@ test("확인 상자: 계획 허용은 번호 선택지로 보이고 숫자·Esc 
   // 선택지에서 Esc 도 그대로 두기
   await fireEvent.keyDown(within(box).getByRole("button", { name: "변경 시작" }), { key: "Escape" });
   await waitFor(() => expect(calls.filter((c) => c.cmd === "confirm")).toHaveLength(2));
-  // '다르게 해 달라고 하기'는 선택지 아래 링크: 그대로 둔 뒤 입력창으로(이슈 431 시안 2.1)
-  await fireEvent.click(within(box).getByRole("button", { name: "다르게 해 달라고 하기" }));
+  // '계획 수정'은 선택지 아래 링크: 그대로 둔 뒤 입력창으로(이슈 431 시안 2.1)
+  await fireEvent.click(within(box).getByRole("button", { name: "계획 수정" }));
   await waitFor(() => expect(wrote).toBe(1));
   // 입력칸에 글을 쓰는 중이면 숫자 키를 가로채지 않는다
   const input = document.createElement("textarea");
@@ -3702,12 +3702,12 @@ test("변경 계획 확인: 지우기·명령이 있으면 처음 포커스는 '
   }
 });
 
-test("변경 계획 확인: '다르게 해 달라고 하기'에 포커스가 있어도 Esc 는 그대로 두기(이슈 431 리뷰)", async () => {
+test("변경 계획 확인: '계획 수정'에 포커스가 있어도 Esc 는 그대로 두기(이슈 431 리뷰)", async () => {
   const sent: unknown[] = [];
   mockIPC((cmd, args) => { if (cmd === "confirm") sent.push(args); return undefined; });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   render(PlanDecide, { id: "a", plan: { ...view("plan", "", null), deletes: ["1.txt"] }, live: waitingLive, folderName: "카페" } as any);
-  const link = screen.getByRole("button", { name: "다르게 해 달라고 하기" });
+  const link = screen.getByRole("button", { name: "계획 수정" });
   link.focus();
   await fireEvent.keyDown(link, { key: "Escape" });
   expect(sent).toEqual([{ id: "a", yes: false, delete: false, run: false, tools: false }]);

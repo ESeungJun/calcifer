@@ -208,7 +208,7 @@
     }
   }
 
-  /** 입력창에 커서를 둔다(확인 상자의 '다르게 해 달라고 하기', 이슈 260) */
+  /** 입력창에 커서를 둔다(확인 상자의 '계획 수정', 이슈 260) */
   export function focus() {
     box?.focus();
   }
@@ -363,7 +363,7 @@
   {/if}
   <textarea data-esc-stop bind:this={box} bind:value={text} oninput={changed} onkeydown={key} onclick={findMention} onblur={() => (mention = null)} rows="2"
     placeholder={waiting
-      ? t("계획을 바꾸려면 위의 '다르게 해 달라고 하기'를 눌러 주세요.")
+      ? t("계획을 바꾸려면 위의 '계획 수정'을 눌러 주세요.")
       : busy
       ? t("다음에 할 일을 적어 두세요. 지금 일이 끝나면 이어서 보내요.")
       : t("하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.")}

@@ -56,6 +56,8 @@ if [ "$write" = yes ]; then
   # 그림 안내 시험(이슈 249): 쓰는 단계가 받은 지시를 남긴다
   case "$prompt" in *그림시험*) printf '%s' "$prompt" > "받은지시.txt" ;; esac
   # 명령 시험(이슈 150): 받은 인자를 남기고, 허락 밖 명령 하나가 막혔다고 알린다
+  # 승인 시험(이슈 441): 쓰는 단계가 받은 인자를 남긴다
+  case "$prompt" in *승인시험*) printf '%s\n' "$@" > "인자.txt" ;; esac
   case "$prompt" in *명령시험*)
     printf '%s\n' "$@" > "인자.txt"
     printf '{"type":"result","is_error":false,"result":"%s","usage":{"input_tokens":1,"output_tokens":1},"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"curl x"}}]}\n' "$text"
@@ -72,6 +74,7 @@ else
       text='답이에요' ;;
     # 정리해: 옛 이름(Moru) 표식도 끝까지 읽히는지 본다(#183)
     *정리해*) text='MORU_EDIT\n옛 파일을 지울게요\nMORU_DELETE\n- 옛.txt' ;;
+    *승인시험*) text='CALCIFER_EDIT\n안내를 보내요' ;;
     *명령시험*) text='CALCIFER_EDIT\n페이지를 만들어요\nCALCIFER_RUN\n- `npm test` — 잘 되는지 확인해요' ;;
     # 첫 읽기 단계(계획)의 지시만 남긴다. 뒤의 보안 검토도 읽기 단계라 덮어쓰지 않게
     *그림시험*) [ -f "계획지시.txt" ] || printf '%s' "$prompt" > "계획지시.txt"; text='CALCIFER_EDIT\n포스터를 images/ 에 그려요' ;;
@@ -722,6 +725,36 @@ async fn trust_mode_skips_the_question_unless_deleting() {
     );
     assert!(calcifer.confirm(&id, false, false, false));
     assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 이슈 441: 계획 확인 없이 시작한 단계에는 '확인한 뒤에만' 도구를 승인하지 않은 인자를, 확인받은 단계에는 승인한 인자를 넘긴다.
+#[tokio::test(flavor = "multi_thread")]
+async fn trust_mode_does_not_approve_ask_tools() {
+    let (calcifer, root, dirs) = setup("unasked", &["가게"]);
+    let id = calcifer.create(&dirs[0]).unwrap();
+    let args = || std::fs::read_to_string(dirs[0].join("인자.txt")).unwrap_or_default();
+    for trust in [true, false] {
+        std::fs::remove_file(dirs[0].join("인자.txt")).ok();
+        let mut a = ask(&id, "승인시험 안내 보내 줘");
+        a.trust = trust;
+        a.write_links.args = vec!["--asked".into()];
+        a.write_links.unasked = Some(vec!["--unasked".into()]);
+        calcifer.submit(a, None, None).unwrap();
+        if !trust {
+            assert!(
+                until(Duration::from_secs(20), || calcifer
+                    .live(&id)
+                    .is_some_and(|l| l.status == Status::Waiting))
+                .await
+            );
+            assert!(calcifer.confirm(&id, true, false, false));
+        }
+        assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+        let got = args();
+        assert_eq!(got.contains("--unasked"), trust, "{got}");
+        assert_eq!(got.contains("--asked"), !trust, "{got}");
+    }
     std::fs::remove_dir_all(&root).ok();
 }
 

@@ -151,6 +151,8 @@ pub struct LinkSet {
     /// 컴퓨터 앱 조작 연결이 있는 쓰기 단계의 (단계 표, 조작할 번들 ID). 이 연결 묶음으로 도는 단계 동안만
     /// 앱 조작 도우미에 등록해, 도우미가 "계획을 확인받은 단계"를 직접 가린다(이슈 310)
     pub desktop_stage: Option<(String, Vec<String>)>,
+    /// '믿고 맡기기'로 계획 확인 없이 시작한 단계에 `args` 대신 넘길 인자. '확인한 뒤에만' 도구를 승인하지 않는다(이슈 441)
+    pub unasked: Option<Vec<String>>,
 }
 
 /// 다시 보낼 자리: 메시지 번호와 그 자리에 있어야 할 요청 글(주면 다를 때 거절).
@@ -1628,6 +1630,9 @@ impl Calcifer {
         // i18n-ok-end
         let mut granted = ask.clone();
         granted.commands = commands;
+        if auto && let Some(args) = granted.write_links.unasked.take() {
+            granted.write_links.args = args;
+        }
         let ok = self
             .workflow(
                 &granted,

@@ -12,7 +12,7 @@
 - 남은 것: 확인 상자 20곳의 `.veil`·`.box` 복사(공용 대화상자로 모을 후보), 간격 토큰 없음, 묻는 상자 선택지는 2.1 에서 한 틀로 정리함.
 - 2.1 구성(시안 `docs/design/시안/2.1_구성.html` B안 확정, 진단 impeccable critique 23/40):
   - 변경 계획 확인은 `ui/src/lib/PlanDecide.svelte` 한 곳(Chat 이 확인 대기 중 마지막 계획을 입력창 위에 그림). `api.confirm(id, yes, delete, run)` 의 delete·run 은 고른 선택지로 정한다. 허락 체크 상자는 없다. AiTurn 의 계획 카드는 요약만 그린다.
-  - 오른쪽 패널은 기본 닫힘(`files_open ?? false`), 첫 칸 '이번 변경'(`ChangePanel.svelte`). 새 변경 요약이 생기면 Chat 의 effect 가 `ui.setPanel` + `ui.panelWant` 로 연다.
+  - 오른쪽 패널은 기본 닫힘(`files_open ?? false`), 첫 칸 '이번 변경'(`ChangePanel.svelte`). 일하던 대화에 새 변경 요약이 생기면 Chat 의 effect 가 `ui.openChanges(width, id)` 로 연다(설정은 바꾸지 않음, 1100px 미만·직접 닫은 대화는 안 엶).
   - 주황(`--accent`) 바탕은 `ui/src/colors.test.ts` BASELINE 7곳에서만 허용(RULES 20). 링크는 본문색 밑줄.
   - 전후 비교 `~/Documents/검토요청/calcifer/2026-12-21_화면다듬기/전후비교_구성.html`.
 
@@ -26,7 +26,7 @@
 ## 2026-12-21: 대화 폴더 범위와 AI 읽기 거부(이슈 423)
 - 홈·디스크 맨 위·비밀 폴더를 품은 폴더는 대화 폴더로 만들지도, 보내지도 않는다. 검사는 `crates/calcifer-core/src/scope.rs` 한 곳(대화 만들기·보내기·같은 와이파이 공유가 함께 씀). 폴더를 받는 진입점을 새로 만들면 이 검사를 거치게 한다.
 - Claude 단계 인자에 `permissions.deny` 의 `Read(…)` 규칙이 늘 붙는다(이 맥에서 약 150줄). 이 대화 폴더·이번 요청 첨부로 가는 길만 남긴다.
-- 알려진 문제: Codex 는 `read-only` 샌드박스라 대화 폴더 밖도 읽는다(#433, 백로그 P1).
+- Codex 는 맥에서 비밀 폴더 읽기를 막는다(#433, 설계서 「명령 실행」). 비밀 폴더가 아닌 폴더 밖 파일은 아직 읽을 수 있다. 윈도·리눅스는 확인하지 못해 예전 그대로다. 2026-12-22 실계정 Codex 0.179.0 으로 읽는 단계(비밀 파일을 가리키는 링크)와 쓰는 단계(허락한 명령)에서 막히는 것을 확인했다.
 
 ## 2026-12-21: 전체 코드 점검과 구현도(이슈 418)
 - 구조는 `docs/구현도.md`(구성도·요청 흐름·상태도·모듈 지도·데이터 위치) 한 장에서 먼저 본다. 그림 원본 `docs/diagrams/구현도.mjs`, 다시 그리기 `node ~/.claude/skills/doc-diagrams/scripts/render.mjs docs/diagrams/구현도.mjs docs/images`.

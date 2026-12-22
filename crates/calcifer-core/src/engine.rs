@@ -1660,27 +1660,129 @@ pub fn claude_args(req: &StageRequest) -> Vec<String> {
     a
 }
 
-pub fn codex_args(req: &StageRequest) -> Vec<String> {
-    let mode = if req.role.writes() {
-        "workspace-write"
-    } else {
-        "read-only"
-    };
-    let mut a: Vec<String> = [
-        "exec",
-        "--ephemeral",
-        "--skip-git-repo-check",
-        "--json",
-        "-s",
-        mode,
+/// Codex 읽기 막기를 쓰는 OS. 맥에서만 실제로 막히는 것을 확인했다(#433). 다른 OS 는 예전 방식(`-s`) 그대로
+const CODEX_READ_GUARD: bool = cfg!(target_os = "macos");
+
+/// 권한 프로필로 읽기가 막히는 것을 확인한 가장 낮은 Codex. 모르는 버전은 설정을 지나쳐 막지 않은 채 돌 수 있어 거절한다
+const CODEX_GUARD_MIN: (u32, u32, u32) = (0, 144, 5);
+
+/// "codex-cli 0.179.0" → (0, 179, 0). 읽지 못하면 None
+fn codex_version(out: &str) -> Option<(u32, u32, u32)> {
+    out.split_whitespace().last().and_then(node_version_key)
+}
+
+/// 비밀 폴더 안이지만 Codex 가 읽어야 하는 곳(#433). git 은 전역 설정을 못 읽으면 모든 명령이 멈춘다(로그인 정보는 막힌 채).
+/// 버전 관리 도구의 별칭 폴더는 PATH 에 실린다([`search_dirs`])
+const CODEX_OPEN: &[&str] = &[
+    "~/.gitconfig",
+    "~/.config/git/config",
+    "~/.config/git/ignore",
+    "~/.config/git/attributes",
+    "~/.local/share/fnm/aliases",
+    "~/.local/share/fnm/node-versions",
+    "~/Library/Application Support/fnm/aliases",
+    // `uv tool` 로 깐 도구(~/.local/bin 의 링크가 가리키는 곳)
+    "~/.local/share/uv/tools",
+];
+
+/// 전역 git 설정(`~/.config/git/config`)이 링크면 막힌 `~/.config` 안의 링크를 따라가지 못해 git 이 멈춘다(#433 2회차 리뷰).
+/// 그때 git 에 직접 알려 줄 설정 파일. 이 값은 두 전역 설정을 모두 대신하므로, 우선하는 `~/.gitconfig` 가 있으면 그것을 준다
+fn git_global(home: &Path) -> Option<PathBuf> {
+    let xdg = home.canonicalize().ok()?.join(".config/git/config");
+    let real = xdg.canonicalize().ok().filter(|p| *p != xdg)?;
+    Some(home.join(".gitconfig").canonicalize().unwrap_or(real))
+}
+
+/// Codex 읽기 규칙(#433): 비밀 폴더를 통째로 막고, 그 안에서 꼭 읽어야 하는 곳만 다시 연다(좁은 규칙이 이긴다).
+/// 하위 항목을 하나씩 막으면 목록을 만든 뒤 생긴 파일이 열려서 Claude 쪽 `read_denials` 를 쓰지 않는다
+fn codex_rules(req: &StageRequest) -> Vec<(PathBuf, &'static str)> {
+    let mut secrets = secret_paths();
+    let mut open: Vec<PathBuf> = req.dirs.clone();
+    open.extend(req.files.iter().map(|(p, _)| p.clone()));
+    if let Some(h) = crate::scope::home() {
+        open.extend(
+            TOOL_DIRS
+                .iter()
+                .chain(CODEX_OPEN)
+                .filter_map(|d| d.strip_prefix("~/"))
+                .map(|d| h.join(d)),
+        );
+        // 계정을 골라도 실행 파일(`packages`)은 기본 폴더에 있다. `tmp` 에는 편집 도우미가 있다.
+        // `shell_snapshots` 는 셸 설정의 환경 변수 값이 그대로 들어 있어 열지 않는다
+        for base in [h.join(".codex"), codex_home_for(&h, req.account.as_deref())] {
+            let base = base.canonicalize().unwrap_or(base);
+            open.extend(["skills", "prompts", "plugins", "packages", "tmp"].map(|d| base.join(d)));
+            secrets.push(base);
+        }
+    }
+    let folder = if req.role.writes() { "write" } else { "read" };
+    codex_rules_for(&secrets, &open, (&req.folder, folder))
+}
+
+fn codex_rules_for(
+    secrets: &[PathBuf],
+    open: &[PathBuf],
+    folder: (&Path, &'static str),
+) -> Vec<(PathBuf, &'static str)> {
+    let mut rules: std::collections::BTreeMap<PathBuf, &'static str> =
+        secrets.iter().map(|s| (s.clone(), "deny")).collect();
+    let open = open.iter().map(|p| (p.as_path(), "read"));
+    for (p, mode) in open.chain([folder]) {
+        let p = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        // 비밀 폴더 밖은 샌드박스 기본 규칙이 맡는다. 비밀 폴더와 같은 경로는 다시 열지 않는다
+        if secrets.iter().any(|s| p != *s && p.starts_with(s)) && !secrets.contains(&p) {
+            rules.insert(p, mode);
+        }
+    }
+    rules.into_iter().collect()
+}
+
+/// 단계 역할에 맞는 샌드박스에 읽기 규칙을 얹은 권한 프로필. `-s` 와 함께 쓸 수 없다.
+/// 이름은 실행마다 새로 짓는다: 사용자·폴더 설정(`.codex/config.toml`)에 같은 이름이 있으면 합쳐져 권한이 넓어진다
+fn codex_profile(writes: bool, rules: &[(PathBuf, &str)]) -> Vec<String> {
+    let name = format!("calcifer_{}", uuid::Uuid::new_v4().simple());
+    let base = if writes { ":workspace" } else { ":read-only" };
+    // JSON 문자열은 그대로 TOML 문자열로 읽힌다
+    let rules = rules
+        .iter()
+        .map(|(p, mode)| format!("{}=\"{mode}\"", serde_json::json!(p.to_string_lossy())))
+        .collect::<Vec<_>>()
+        .join(",");
+    [
+        format!("permissions.{name}.extends=\"{base}\""),
+        format!("permissions.{name}.filesystem={{{rules}}}"),
+        format!("default_permissions=\"{name}\""),
     ]
-    .map(String::from)
-    .to_vec();
+    .into_iter()
+    .flat_map(|v| ["-c".to_string(), v])
+    .collect()
+}
+
+pub fn codex_args(req: &StageRequest) -> Vec<String> {
+    codex_args_with(req, CODEX_READ_GUARD)
+}
+
+fn codex_args_with(req: &StageRequest, guard: bool) -> Vec<String> {
+    let mut a: Vec<String> = ["exec", "--ephemeral", "--skip-git-repo-check", "--json"]
+        .map(String::from)
+        .to_vec();
+    if guard {
+        a.extend(codex_profile(req.role.writes(), &codex_rules(req)));
+    } else {
+        let mode = if req.role.writes() {
+            "workspace-write"
+        } else {
+            "read-only"
+        };
+        a.extend(["-s".into(), mode.into()]);
+    }
+    // 사용자·폴더 설정의 승인 방식에 따라 모델이 샌드박스 밖 실행을 요청해 허락받을 수 있다(#433 보안 리뷰)
+    a.extend(["-c".into(), "approval_policy=\"never\"".into()]);
     // Codex 는 웹 검색이 기본으로 켜져 있다(cached). 질문 단계에서만 cached(바깥 페이지를 직접 열지 않음)로 두고
     // 나머지 단계와 꺼 둔 때는 끈다(#127)
     let web = if web_on(req) { "cached" } else { "disabled" };
     a.extend(["-c".into(), format!("web_search=\"{web}\"")]);
-    // Codex 는 폴더 밖 읽기를 막지 못해 인터넷을 열면 비밀 파일을 밖으로 보낼 수 있다. 그래서 확인 명령을 허락해도
+    // Codex 는 비밀 폴더 밖의 다른 파일은 여전히 읽을 수 있어(#433) 인터넷을 열면 밖으로 보낼 수 있다. 그래서 확인 명령을 허락해도
     // 인터넷은 닫힌 채로 둔다(#214 보안 리뷰). 의존성 설치는 Claude Code 에서만 된다
     if let Some(m) = &req.model {
         a.extend(["-m".into(), m.clone()]);
@@ -1996,7 +2098,25 @@ pub async fn run_stage(
         .ok_or_else(|| tr!("{name} 설치와 로그인을 확인하세요.", name = s.name))?;
     let args = match req.service {
         ServiceId::Claude => claude_args(req),
-        ServiceId::Codex => codex_args(req),
+        ServiceId::Codex => {
+            if CODEX_READ_GUARD {
+                // PATH 를 넣어 주는 command 로 띄운다: npm 으로 깐 Codex 는 node 가 있어야 버전을 답한다
+                let mut probe = command(&exe);
+                probe.arg("--version").stdin(Stdio::null());
+                let out = tokio::select! {
+                    o = output_within(&mut probe, Duration::from_secs(10)) => o.ok().flatten(),
+                    _ = stop.wait() => return Err(STOPPED.into()),
+                };
+                let version = out
+                    .filter(|o| o.status.success())
+                    .and_then(|o| codex_version(&String::from_utf8_lossy(&o.stdout)))
+                    .ok_or_else(|| tr!("Codex 버전을 확인하지 못해서 시작하지 않았어요. 잠시 뒤 다시 보내 보고, 계속되면 Codex 를 다시 설치해 주세요."))?;
+                if version < CODEX_GUARD_MIN {
+                    return Err(tr!("이 Codex 버전에서는 비밀 폴더 읽기를 막을 수 없어서 시작하지 않았어요. Codex 를 최신 버전으로 업데이트한 뒤 다시 보내 주세요.").into());
+                }
+            }
+            codex_args(req)
+        }
         ServiceId::Gemini => {
             crate::gemini::workspace_check(&req.folder)?;
             let data = req.data.as_deref().ok_or_else(|| {
@@ -2013,7 +2133,23 @@ pub async fn run_stage(
             cmd.env(k, v);
         }
     }
-    cmd.env("PATH", path_with(&exe, &req.link_paths));
+    let mut path = path_with(&exe, &req.link_paths);
+    if req.service == ServiceId::Codex && CODEX_READ_GUARD {
+        // Finder 로 연 앱의 PATH 에는 node·brew 가 없다. 셸 설정을 막아 스스로 되찾지 못하므로 찾는 폴더를 뒤에 더한다(#433)
+        let mut dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+        for d in search_dirs() {
+            if d.is_dir() && !dirs.contains(&d) {
+                dirs.push(d);
+            }
+        }
+        path = std::env::join_paths(dirs).unwrap_or(path);
+        if std::env::var_os("GIT_CONFIG_GLOBAL").is_none()
+            && let Some(config) = crate::scope::home().and_then(|h| git_global(&h))
+        {
+            cmd.env("GIT_CONFIG_GLOBAL", config);
+        }
+    }
+    cmd.env("PATH", path);
     for (k, v) in &req.link_env {
         cmd.env(k, v);
     }
@@ -2595,20 +2731,161 @@ mod tests {
         let mut r = req(Role::Chat, true);
         r.service = ServiceId::Codex;
         r.files = vec![("/a.png".into(), true), ("/b.txt".into(), false)];
-        let a = codex_args(&r);
+        let a = codex_args_with(&r, false);
         assert_eq!(after(&a, "-s"), "read-only");
         assert_eq!(after(&a, "-i"), "/a.png");
         assert!(!a.contains(&"/b.txt".to_string()));
         assert_eq!(a.last().unwrap(), "-");
         r.role = Role::Care;
-        assert_eq!(after(&codex_args(&r), "-s"), "workspace-write");
-        // #214 보안 리뷰: Codex 는 폴더 밖 읽기를 막지 못해, 명령을 허락해도 인터넷을 열지 않는다
+        assert_eq!(after(&codex_args_with(&r, false), "-s"), "workspace-write");
+        // #214 보안 리뷰: Codex 는 비밀 폴더가 아닌 폴더 밖 파일은 읽을 수 있어, 명령을 허락해도 인터넷을 열지 않는다
         r.commands = vec!["npm install".into()];
         let a = codex_args(&r);
         assert!(
             !a.iter()
                 .any(|x| x.contains("network_access") || x.contains("writable_roots"))
         );
+    }
+
+    /// #433: 읽기 규칙을 얹은 권한 프로필. `-s` 와 함께 쓰면 Codex 가 거절하고, 이름이 같으면 폴더 설정과 합쳐진다
+    #[test]
+    fn codex_profile_denies_secret_reads() {
+        let mut r = req(Role::Chat, true);
+        r.service = ServiceId::Codex;
+        let a = codex_args_with(&r, true);
+        assert!(!a.contains(&"-s".to_string()));
+        for guard in [true, false] {
+            assert!(codex_args_with(&r, guard).contains(&"approval_policy=\"never\"".to_string()));
+        }
+        let find = |a: &[String], k: &str| a.iter().find(|x| x.contains(k)).cloned().unwrap();
+        assert!(find(&a, ".extends=").ends_with("\":read-only\""));
+        let home = crate::scope::home().unwrap();
+        let rules = codex_rules(&r);
+        let mode = |p: &str| {
+            let p = home.join(p);
+            let p = p.canonicalize().unwrap_or(p);
+            rules.iter().find(|(x, _)| *x == p).map(|r| r.1)
+        };
+        assert_eq!(mode(".ssh"), Some("deny"));
+        assert_eq!(mode(".codex"), Some("deny"));
+        assert_eq!(mode(".codex/shell_snapshots"), None);
+        r.role = Role::Care;
+        let b = codex_args_with(&r, true);
+        assert!(find(&b, ".extends=").ends_with("\":workspace\""));
+        assert_ne!(
+            find(&a, "default_permissions="),
+            find(&b, "default_permissions=")
+        );
+        // 따옴표가 든 경로가 규칙을 벗어나지 못한다
+        let odd = codex_profile(false, &[(PathBuf::from("/a\"=\"write\",\"/b"), "deny")]);
+        assert!(odd[3].contains(r#"{"/a\"=\"write\",\"/b"="deny"}"#));
+    }
+
+    #[test]
+    fn codex_rules_reopen_only_inside_secrets() {
+        let s = |p: &str| PathBuf::from(p);
+        let secrets = [s("/없음/앱"), s("/없음/키")];
+        let open = [s("/없음/앱/첨부"), s("/없음/밖"), s("/없음/키")];
+        assert_eq!(
+            codex_rules_for(&secrets, &open, (Path::new("/없음/앱/작업"), "write")),
+            vec![
+                (s("/없음/앱"), "deny"),
+                (s("/없음/앱/작업"), "write"),
+                (s("/없음/앱/첨부"), "read"),
+                (s("/없음/키"), "deny"),
+            ]
+        );
+    }
+
+    /// 실제 Codex 샌드박스로 확인한다(모델·계정을 쓰지 않는다). Codex 가 없거나 낮으면 건너뛴다
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn codex_sandbox_really_blocks_secrets() {
+        let ok = executable("codex").filter(|e| {
+            let v = std::process::Command::new(e)
+                .env("PATH", path_with(e, &[]))
+                .arg("--version")
+                .output();
+            v.ok()
+                .and_then(|o| codex_version(&String::from_utf8_lossy(&o.stdout)))
+                .is_some_and(|v| v >= CODEX_GUARD_MIN)
+        });
+        let Some(exe) = ok else {
+            eprintln!("Codex 가 없어 건너뜀");
+            return;
+        };
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("calcifer-433-{}", uuid::Uuid::new_v4().simple()));
+        let (app, codex) = (root.join("앱 데이터"), root.join("codex"));
+        let work = app.join("작업/files");
+        for d in [&work, &codex.join("skills"), &root.join("home")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(app.join("열쇠"), "SECRET").unwrap();
+        std::fs::write(work.join("a.txt"), "work").unwrap();
+        std::fs::write(codex.join("skills/s.md"), "skill").unwrap();
+        let run = |mode: &'static str| {
+            let rules = codex_rules_for(
+                &[app.clone(), codex.clone()],
+                &[codex.join("skills")],
+                (&work, mode),
+            );
+            // 규칙을 만든 뒤에 생긴 파일도 막혀야 한다
+            std::fs::write(codex.join("늦게.sqlite"), "SECRET").unwrap();
+            let sh = "cat ../../열쇠 ../../../codex/늦게.sqlite; cat a.txt ../../../codex/skills/s.md; echo x > new.txt; true";
+            let out = std::process::Command::new(&exe)
+                .env("PATH", path_with(&exe, &[]))
+                .env("CODEX_HOME", root.join("home"))
+                .current_dir(&work)
+                .arg("sandbox")
+                .args(codex_profile(mode == "write", &rules))
+                .args(["--", "/bin/sh", "-c", sh])
+                .output()
+                .unwrap();
+            let made = std::fs::remove_file(work.join("new.txt")).is_ok();
+            (String::from_utf8_lossy(&out.stdout).to_string(), made)
+        };
+        let (read, write) = (run("read"), run("write"));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(read, ("workskill".to_string(), false));
+        assert_eq!(write, ("workskill".to_string(), true));
+    }
+
+    /// 전역 git 설정이 링크일 때만 진짜 경로를 알려 준다
+    #[cfg(unix)]
+    #[test]
+    fn git_global_only_for_linked_config() {
+        let home = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("calcifer-git-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(home.join(".config/git")).unwrap();
+        std::fs::create_dir_all(home.join("dot")).unwrap();
+        let none = git_global(&home);
+        std::fs::write(home.join(".config/git/config"), "").unwrap();
+        let plain = git_global(&home);
+        std::fs::write(home.join("dot/config"), "").unwrap();
+        std::fs::remove_file(home.join(".config/git/config")).unwrap();
+        std::os::unix::fs::symlink(home.join("dot/config"), home.join(".config/git/config"))
+            .unwrap();
+        let linked = git_global(&home);
+        std::fs::write(home.join(".gitconfig"), "").unwrap();
+        let both = git_global(&home);
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!((none, plain), (None, None));
+        assert_eq!(linked, Some(home.join("dot/config")));
+        assert_eq!(both, Some(home.join(".gitconfig")));
+    }
+
+    #[test]
+    fn codex_guard_needs_known_version() {
+        assert_eq!(codex_version("codex-cli 0.179.0\n"), Some((0, 179, 0)));
+        assert!(codex_version("codex-cli 0.180.0-alpha.1") >= Some(CODEX_GUARD_MIN));
+        assert!(codex_version("codex-cli 0.144.4") < Some(CODEX_GUARD_MIN));
+        assert_eq!(codex_version(""), None);
+        assert_eq!(codex_version("모름"), None);
     }
 
     #[test]

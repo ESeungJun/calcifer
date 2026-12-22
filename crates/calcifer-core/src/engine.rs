@@ -1674,13 +1674,24 @@ fn codex_version(out: &str) -> Option<(u32, u32, u32)> {
 /// 비밀 폴더 안이지만 Codex 가 읽어야 하는 곳(#433). git 은 전역 설정을 못 읽으면 모든 명령이 멈춘다(로그인 정보는 막힌 채).
 /// 버전 관리 도구의 별칭 폴더는 PATH 에 실린다([`search_dirs`])
 const CODEX_OPEN: &[&str] = &[
+    "~/.gitconfig",
     "~/.config/git/config",
     "~/.config/git/ignore",
     "~/.config/git/attributes",
     "~/.local/share/fnm/aliases",
     "~/.local/share/fnm/node-versions",
     "~/Library/Application Support/fnm/aliases",
+    // `uv tool` 로 깐 도구(~/.local/bin 의 링크가 가리키는 곳)
+    "~/.local/share/uv/tools",
 ];
+
+/// 전역 git 설정(`~/.config/git/config`)이 링크면 막힌 `~/.config` 안의 링크를 따라가지 못해 git 이 멈춘다(#433 2회차 리뷰).
+/// 그때 git 에 직접 알려 줄 설정 파일. 이 값은 두 전역 설정을 모두 대신하므로, 우선하는 `~/.gitconfig` 가 있으면 그것을 준다
+fn git_global(home: &Path) -> Option<PathBuf> {
+    let xdg = home.canonicalize().ok()?.join(".config/git/config");
+    let real = xdg.canonicalize().ok().filter(|p| *p != xdg)?;
+    Some(home.join(".gitconfig").canonicalize().unwrap_or(real))
+}
 
 /// Codex 읽기 규칙(#433): 비밀 폴더를 통째로 막고, 그 안에서 꼭 읽어야 하는 곳만 다시 연다(좁은 규칙이 이긴다).
 /// 하위 항목을 하나씩 막으면 목록을 만든 뒤 생긴 파일이 열려서 Claude 쪽 `read_denials` 를 쓰지 않는다
@@ -2132,6 +2143,11 @@ pub async fn run_stage(
             }
         }
         path = std::env::join_paths(dirs).unwrap_or(path);
+        if std::env::var_os("GIT_CONFIG_GLOBAL").is_none()
+            && let Some(config) = crate::scope::home().and_then(|h| git_global(&h))
+        {
+            cmd.env("GIT_CONFIG_GLOBAL", config);
+        }
     }
     cmd.env("PATH", path);
     for (k, v) in &req.link_env {
@@ -2745,7 +2761,11 @@ mod tests {
         assert!(find(&a, ".extends=").ends_with("\":read-only\""));
         let home = crate::scope::home().unwrap();
         let rules = codex_rules(&r);
-        let mode = |p: &str| rules.iter().find(|(x, _)| *x == home.join(p)).map(|r| r.1);
+        let mode = |p: &str| {
+            let p = home.join(p);
+            let p = p.canonicalize().unwrap_or(p);
+            rules.iter().find(|(x, _)| *x == p).map(|r| r.1)
+        };
         assert_eq!(mode(".ssh"), Some("deny"));
         assert_eq!(mode(".codex"), Some("deny"));
         assert_eq!(mode(".codex/shell_snapshots"), None);
@@ -2831,6 +2851,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(read, ("workskill".to_string(), false));
         assert_eq!(write, ("workskill".to_string(), true));
+    }
+
+    /// 전역 git 설정이 링크일 때만 진짜 경로를 알려 준다
+    #[cfg(unix)]
+    #[test]
+    fn git_global_only_for_linked_config() {
+        let home = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("calcifer-git-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(home.join(".config/git")).unwrap();
+        std::fs::create_dir_all(home.join("dot")).unwrap();
+        let none = git_global(&home);
+        std::fs::write(home.join(".config/git/config"), "").unwrap();
+        let plain = git_global(&home);
+        std::fs::write(home.join("dot/config"), "").unwrap();
+        std::fs::remove_file(home.join(".config/git/config")).unwrap();
+        std::os::unix::fs::symlink(home.join("dot/config"), home.join(".config/git/config"))
+            .unwrap();
+        let linked = git_global(&home);
+        std::fs::write(home.join(".gitconfig"), "").unwrap();
+        let both = git_global(&home);
+        let _ = std::fs::remove_dir_all(&home);
+        assert_eq!((none, plain), (None, None));
+        assert_eq!(linked, Some(home.join("dot/config")));
+        assert_eq!(both, Some(home.join(".gitconfig")));
     }
 
     #[test]

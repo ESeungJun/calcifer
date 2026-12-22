@@ -455,9 +455,11 @@
   .btn { padding: 9px 12px; text-align: center; }
   .btn.ghost { text-align: left; }
   .search {
-    margin: 8px 0 14px; border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 10px;
-    background: var(--surface); color: var(--text-1); font: inherit;
+    margin: 8px 0 14px; border: 1px solid transparent; border-radius: var(--r-md); padding: 8px 10px;
+    background: var(--surface-hover); color: var(--text-1); font: inherit;
   }
+  /* 테두리가 없어 안내 글이 칸을 알아보는 단서다 */
+  .search::placeholder { color: var(--text-3); opacity: 1; }
   .section { font-size: var(--fs-tiny); font-weight: 600; color: var(--text-3); padding: 0 6px 6px; letter-spacing: .02em; }
   .chats { flex: 1; overflow-y: auto; min-height: 0; margin: 0 -4px; padding: 0 4px 12px; }
   .empty { color: var(--text-3); font-size: var(--fs-small); padding: 4px 6px; margin: 0; text-wrap: pretty; word-break: keep-all; }

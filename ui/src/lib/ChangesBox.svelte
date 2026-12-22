@@ -62,7 +62,7 @@
     {/if}
     <div class="acts">
       {#if all.length}<button class="btn" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>{/if}
-      <button class="btn primary" type="button" onclick={onclose}>{t("닫기")}</button>
+      <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
     </div>
   </div>
 </div>

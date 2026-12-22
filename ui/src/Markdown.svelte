@@ -40,9 +40,10 @@
   .md :global(blockquote) { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--border-strong); color: var(--text-2); }
   .md :global(table) { border-collapse: collapse; margin: 8px 0; font-size: var(--fs-small); width: 100%; display: block; overflow-x: auto; }
   .md :global(th), .md :global(td) {
-    border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; min-width: 5em;
+    border-bottom: 1px solid var(--border); padding: 6px 20px 6px 0; text-align: left; vertical-align: top; min-width: 5em;
   }
-  .md :global(th) { background: var(--surface-hover); font-weight: 600; }
+  .md :global(th) { font-weight: 600; }
+  .md :global(table code) { background: none; padding: 0; }
   .md :global(a) { color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--text-3); cursor: pointer; }
   .md :global(hr) { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
 </style>

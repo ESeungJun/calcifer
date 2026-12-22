@@ -1,22 +1,29 @@
 <script lang="ts">
   import Caret from "./Caret.svelte";
-  // 바뀐 내용 보기(이슈 206): 마지막 변경에서 바뀐 파일 목록과 파일마다 전후 비교. 읽기만 한다.
+  // 바뀐 내용 보기(이슈 206, 443): 마지막 변경에서 바뀐 파일과 파일마다 바뀐 곳. 읽기만 한다.
   import { api, errText, type Changes } from "../app";
   import DiffView from "./DiffView.svelte";
   import { ui } from "./store.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
-  let { id, onclose, onrevert }: { id: string; onclose: () => void; onrevert: () => void } = $props();
+  let { id, onclose, onrevert, page }: {
+    id: string; onclose: () => void; onrevert: () => void;
+    /** 결과로 미리 볼 웹페이지 경로(있으면) */
+    page?: string;
+  } = $props();
   let changes = $state<Changes | null>(null);
   let open = $state<Record<string, boolean>>({});
+  let counts = $state<Record<string, number | null>>({});
   let box: HTMLElement | undefined = $state();
 
   $effect(() => {
     api.revertPreview(id)
       .then((c) => {
         changes = c;
-        const first = [...c.modified, ...c.added, ...c.removed][0];
-        if (first) open[first] = true;
+        // 몇 개 안 되면 눌러 보지 않아도 되게 다 펼친다. 새 파일은 전부 새 글이라 접어 둔다
+        const touched = [...c.modified, ...c.removed];
+        const few = touched.length + c.added.length <= 3;
+        for (const p of touched.length && few ? touched : [...touched, ...c.added].slice(0, 1)) open[p] = true;
       })
       .catch((e) => {
         ui.say(errText(e), true);
@@ -30,10 +37,19 @@
 
   const all = $derived(changes ? [...changes.modified, ...changes.added, ...changes.removed] : []);
 
-  function tag(p: string) {
-    if (changes?.added.includes(p)) return ["new", tk("새 파일")];
-    if (changes?.modified.includes(p)) return ["mod", tk("바뀐 파일")];
-    return ["del", tk("지운 파일")];
+  function note(p: string) {
+    if (changes?.added.includes(p)) return t(tk("새 파일"));
+    if (changes?.removed.includes(p)) return t(tk("지운 파일"));
+    return counts[p] ? t("{n}곳", { n: counts[p] }) : t(tk("바뀐 파일"));
+  }
+
+  async function preview() {
+    try {
+      const said = await api.pagePreview(id, page!);
+      if (said) ui.say(said);
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
   }
 </script>
 
@@ -46,16 +62,15 @@
     {:else if !all.length}
       <p>{t("바뀐 파일이 없어요.")}</p>
     {:else}
-      <p>{t("마지막 변경에서 바뀐 파일이에요. 파일 이름을 누르면 바꾸기 전과 지금을 비교해요.")}</p>
+      <p>{t("파일 {n}개가 바뀌었어요.", { n: all.length })}</p>
       <div class="list">
         {#each all as p (p)}
-          {@const [k, label] = tag(p)}
           <section class="f">
             <button class="hd" type="button" aria-expanded={!!open[p]} onclick={() => (open[p] = !open[p])}>
               <span class="caret" aria-hidden="true"><Caret open={!!open[p]} /></span>
-              <span class="tag {k}">{t(label)}</span><code>{p}</code>
+              <span class="name">{p}</span><span class="n">{note(p)}</span>
             </button>
-            {#if open[p]}<div class="body"><DiffView {id} path={p} /></div>{/if}
+            {#if open[p]}<div class="body"><DiffView {id} path={p} oncount={(n) => (counts[p] = n)} onpreview={page ? preview : undefined} /></div>{/if}
           </section>
         {/each}
       </div>
@@ -73,16 +88,13 @@
   .box:focus { outline: none; }
   h2 { margin: 0; font-size: var(--fs-section); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; word-break: keep-all; }
-  .list { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+  .list { overflow-y: auto; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
   .f { display: flex; flex-direction: column; gap: 6px; }
   .hd { display: flex; gap: 8px; align-items: center; border: 0; background: none; padding: 4px 2px; text-align: left; cursor: pointer; color: var(--text-1); border-radius: var(--r-sm); }
   .hd:hover { background: var(--surface-hover); }
   .caret { width: 10px; flex: none; display: inline-grid; place-items: center; color: var(--text-3); font-size: var(--fs-tiny); }
-  .hd code { font: var(--fs-small)/1.4 "SF Mono", Menlo, monospace; overflow-wrap: anywhere; min-width: 5em; }
+  .name { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+  .n { flex: none; font-size: var(--fs-small); color: var(--text-3); }
   .body { padding: 0 0 6px 18px; }
-  .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; }
-  .tag.new { background: var(--surface-selected); color: var(--text-1); }
-  .tag.mod { background: var(--surface-hover); color: var(--text-2); }
-  .tag.del { background: var(--surface-hover); color: var(--danger); }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 </style>

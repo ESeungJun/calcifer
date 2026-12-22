@@ -612,7 +612,7 @@
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}
   {#if revertingTo !== null}<RevertToBox {id} msg={revertingTo} onclose={() => (revertingTo = null)} />{/if}
-  {#if viewingChanges}<ChangesBox {id} onclose={() => (viewingChanges = false)} onrevert={() => ((viewingChanges = false), (reverting = true))} />{/if}
+  {#if viewingChanges}<ChangesBox {id} page={lastChange?.files.find((f) => f.page)?.path} onclose={() => (viewingChanges = false)} onrevert={() => ((viewingChanges = false), (reverting = true))} />{/if}
   {#if pending}<ResendBox changes={pending.changes} files={pending.changed} canRevert={!!conv.can_revert} onpick={pick} />{/if}
 {/if}
 

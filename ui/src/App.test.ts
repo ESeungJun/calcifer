@@ -1276,7 +1276,7 @@ test("파일 보기: 파일을 누르면 패널 안에서 글·표·사진으로
   expect(screen.getByText(/글만 뽑아 보여 줘요/)).toBeTruthy();
 });
 
-test("바뀐 내용: 마지막 변경의 파일마다 지운 줄·추가한 줄을 보여 주고, 되돌리기 창에서도 펼친다(이슈 206)", async () => {
+test("바뀐 내용: 바뀐 곳을 전 → 후로 보여 주고 줄 단위로 바꿔 볼 수 있고, 되돌리기 창에서도 펼친다(이슈 206, 443)", async () => {
   const asked: string[] = [];
   const diffs: Record<string, unknown> = {
     "메뉴.md": {
@@ -1299,10 +1299,18 @@ test("바뀐 내용: 마지막 변경의 파일마다 지운 줄·추가한 줄�
   });
   let toRevert = 0;
   render(ChangesBox, { props: { id: "a", onclose: () => {}, onrevert: () => toRevert++ } });
-  // 첫 파일은 펼쳐져 있다
-  expect(await screen.findByText("- 라떼 4,500원")).toBeTruthy();
+  // 바뀐 파일은 펼쳐져 있고, 바뀐 말만 전 → 후로 보인다
+  expect((await screen.findByText("4,500원")).tagName).toBe("INS");
+  expect(screen.getByText("4,300원").tagName).toBe("DEL");
+  expect(screen.getByText("4,500원").closest("li")!.textContent).toMatch(/^수정\s*라떼 4,300원4,500원$/);
+  expect(screen.getByRole("button", { name: /메뉴\.md/ }).textContent).toMatch(/1곳/);
+  expect(screen.queryByLabelText("추가한 줄")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "줄 단위로 보기" }));
+  expect(screen.getByText("- 라떼 4,500원")).toBeTruthy();
   expect(screen.getByText("- 라떼 4,300원").closest(".ln")?.classList.contains("del")).toBe(true);
   expect(screen.getAllByLabelText("추가한 줄").length).toBe(1);
+  await fireEvent.click(screen.getByRole("button", { name: "바뀐 곳만 보기" }));
+  expect(screen.queryByLabelText("추가한 줄")).toBeNull();
   await fireEvent.click(screen.getByRole("button", { name: /로고\.png/ }));
   expect((await screen.findByAltText("로고.png 바꾸기 전")).getAttribute("src")).toMatch(/^data:image\/png/);
   expect(screen.getByAltText("로고.png 지금")).toBeTruthy();
@@ -1315,10 +1323,44 @@ test("바뀐 내용: 마지막 변경의 파일마다 지운 줄·추가한 줄�
   const see = await screen.findByRole("button", { name: "메뉴.md 바뀐 내용 보기" });
   expect(asked).toEqual([]);
   await fireEvent.click(see);
-  expect(await screen.findByText("- 라떼 4,500원")).toBeTruthy();
+  expect(await screen.findByText("4,500원")).toBeTruthy();
   expect(asked).toEqual(["메뉴.md"]);
   // 펼쳐도 되돌릴 파일 선택은 그대로
   expect((screen.getAllByRole("checkbox") as HTMLInputElement[]).every((c) => c.checked)).toBe(true);
+});
+
+test("바뀐 내용: 많이 바뀌면 접고, 모양만 바뀐 파일은 미리보기로 이어 주고, 파일이 많으면 첫 파일만 펼친다(이슈 443)", async () => {
+  const text = (...lines: [string, string][]) => ({ kind: "text", cut: false, same: false, office: false, hunks: [lines.map(([op, text]) => ({ op, old: 1, new: 1, text }))] });
+  const diffs: Record<string, unknown> = {
+    "메뉴.md": text(...Array.from({ length: 12 }, (_, i) => ["add", `새 메뉴 ${i}`] as [string, string])),
+    "style.css": text(["del", "color: red;"], ["add", "color: blue;"]),
+    "긴.md": { ...text(["add", "첫 줄"]), cut: true },
+  };
+  const asked: string[] = [];
+  const previewed: string[] = [];
+  let modified = ["메뉴.md", "style.css", "긴.md"];
+  mockIPC((cmd, args: any) => {
+    if (cmd === "revert_preview") return { added: [], modified, removed: [] };
+    if (cmd === "page_preview") return previewed.push(args.path), null;
+    if (cmd === "change_diff") return asked.push(args.path), diffs[args.path] ?? diffs["메뉴.md"];
+    return null;
+  });
+  const props = { id: "a", onclose: () => {}, onrevert: () => {} };
+  render(ChangesBox, { props: { ...props, page: "index.html" } });
+  await fireEvent.click(await screen.findByRole("button", { name: "나머지 4곳 보기" }));
+  expect(screen.getByText("새 메뉴 11")).toBeTruthy();
+  expect(screen.getByText(/글로 보여 드릴 내용이 없어요/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "미리보기" }));
+  expect(previewed).toEqual(["index.html"]);
+  // 앞부분만 비교한 파일은 몇 곳인지 말하지 않는다
+  expect(screen.getByRole("button", { name: /긴\.md/ }).textContent).toMatch(/바뀐 파일/);
+  cleanup();
+
+  modified = ["메뉴.md", "a.md", "b.md", "c.md"];
+  asked.length = 0;
+  render(ChangesBox, { props });
+  await screen.findByText("새 메뉴 0");
+  expect(asked).toEqual(["메뉴.md"]);
 });
 
 test("바뀐 내용: 되돌릴 수 있는 마지막 요약에만 '바뀐 내용 보기' 버튼이 있다(이슈 206)", async () => {

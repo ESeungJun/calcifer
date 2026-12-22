@@ -12,6 +12,7 @@ use crate::store::{Message, Prefs, Session, Store};
 use crate::tr;
 use crate::view;
 
+pub mod grants;
 mod queue;
 pub use queue::{QUEUE_MAX, QueueView, QueuedItem, Sent, Taken};
 use serde::Serialize;
@@ -191,6 +192,8 @@ pub struct Ask {
     pub remember: bool,
     /// 같은 폴더의 지난 대화를 찾아 참고로 넘길지(이슈 138, 기억이 켜져 있을 때)
     pub recall: bool,
+    /// 이 요청을 보낼 때 허락돼 있던 연결·사이트·앱(이슈 422). 맡겨 둔 요청을 꺼낼 때 지금 허락과 견준다
+    pub grants: grants::Grants,
     pub read_links: LinkSet,
     pub write_links: LinkSet,
     pub extensions: bool,
@@ -2858,6 +2861,7 @@ mod tests {
             trust: false,
             remember: false,
             recall: false,
+            grants: Default::default(),
             read_links: Default::default(),
             write_links: Default::default(),
             extensions: false,
@@ -2947,6 +2951,90 @@ mod tests {
             locked.readonly && locked.locked,
             "맡긴 뒤 '읽기만'으로 바꾸면 따른다"
         );
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 맡겨 둔 요청의 연결·사이트·스킬·웹도 보내기 직전 설정으로 좁힌다. 새로 켠 것은 붙지 않는다(이슈 422)
+    #[test]
+    fn queued_ask_drops_links_turned_off_after_queueing() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let id = calcifer.create(&folder).unwrap();
+        let link = |name: &str, on: bool| {
+            serde_json::json!({
+                "name": name, "url": format!("https://{name}.example.com/mcp"), "enabled": on,
+                "tools": [{"name": "find", "description": "", "read_only": true}],
+                "policy": {"find": "auto"},
+            })
+        };
+        let set = |links: serde_json::Value, sites: &[&str], on: bool| {
+            std::fs::write(base.join("connections.json"), links.to_string()).unwrap();
+            let mut p = calcifer.prefs.lock().unwrap();
+            p.data
+                .insert("browse_sites".into(), serde_json::json!(sites));
+            p.data.insert("web".into(), on.into());
+            p.data.insert("extensions".into(), on.into());
+        };
+        let text = |a: &Ask| {
+            [&a.read_links, &a.write_links]
+                .map(|l| format!("{:?} {:?}", l.args, l.env))
+                .join(" ")
+        };
+        let mut queued = ask(&id);
+        (queued.web, queued.extensions) = (true, true);
+        set(
+            serde_json::json!([link("keep", true), link("off", true), link("later", false)]),
+            &["naver.com", "daum.net"],
+            true,
+        );
+        queued.grants = grants::Grants::now(&base, &calcifer.prefs.lock().unwrap().data);
+        (queued.read_links, queued.write_links) = queued.grants.links(queued.service, &base);
+        let before = text(&queued);
+        assert!(before.contains("keep") && before.contains("off.example"));
+        assert!(before.contains("naver.com") && !before.contains("later"));
+
+        set(
+            serde_json::json!([link("keep", true), link("off", false), link("later", true)]),
+            &["daum.net", "google.com"],
+            false,
+        );
+        let sent = calcifer.narrow_queued(queued.clone());
+        let after = text(&sent);
+        assert!(
+            after.contains("keep") && after.contains("daum.net"),
+            "{after}"
+        );
+        for gone in ["off.example", "later", "naver.com", "google.com"] {
+            assert!(!after.contains(gone), "{gone}: {after}");
+        }
+        assert!(!sent.web && !sent.extensions);
+
+        // 못 보내 대기열로 되돌아간 뒤 다시 켜도 넓어지지 않는다
+        set(serde_json::json!([link("off", true)]), &["naver.com"], true);
+        let again = calcifer.narrow_queued(sent);
+        assert!(!text(&again).contains("example.com") && !text(&again).contains("naver"));
+        assert!(!again.web && !again.extensions);
+
+        // 조사 요청은 '웹 검색'을 꺼 두어도 웹을 쓴다(보낼 때와 같은 규칙)
+        set(serde_json::json!([]), &[], false);
+        queued.text = format!("{}빵 값", crate::engine::RESEARCH_PREFIX);
+        assert!(calcifer.narrow_queued(queued.clone()).web);
+        // 밖에서 온 요청처럼 허락 없이 맡긴 것은 끝까지 아무 연결도 없다
+        set(
+            serde_json::json!([link("keep", true)]),
+            &["naver.com"],
+            true,
+        );
+        queued.grants = Default::default();
+        let none = calcifer.narrow_queued(queued);
+        assert!(none.read_links.args.is_empty() && none.write_links.args.is_empty());
         std::fs::remove_dir_all(&base).ok();
     }
 

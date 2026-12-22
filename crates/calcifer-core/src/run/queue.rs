@@ -239,9 +239,8 @@ impl Calcifer {
         (stopped, next)
     }
 
-    /// 자리를 잡아 둔 채 꺼낸 요청을 보낸다. 못 보내면(대화가 지워짐 등) 맨 앞에 되돌리고 멈춘다.
-    /// 맡겨 둔 요청을 보내기 직전에 폴더·확인 방식 설정을 다시 본다(이슈 418). 맡긴 뒤 '읽기만'으로 바꾸거나
-    /// '믿고 맡기기'를 끄면 그것을 따른다. 좁히기만 하고 넓히지는 않는다(맡길 때 본 것보다 더 허락하지 않게)
+    /// 맡겨 둔 요청을 보내기 직전에 설정을 다시 본다: 폴더 '읽기만'·확인 방식(이슈 418), 도구 연결·사이트·앱
+    /// 허락과 스킬·웹 검색(이슈 422). 좁히기만 하고 넓히지는 않는다(맡길 때 본 것보다 더 허락하지 않게)
     pub(super) fn narrow_queued(&self, mut ask: Ask) -> Ask {
         let origin = self.store.lock().unwrap().get(&ask.id).map(|s| {
             s.workspace()
@@ -253,18 +252,30 @@ impl Calcifer {
             ask.readonly = true;
             ask.locked = true;
         }
-        let trust = self
-            .prefs
-            .lock()
-            .unwrap()
-            .data
-            .get("confirm")
-            .and_then(serde_json::Value::as_str)
-            == Some("trust");
-        ask.trust &= trust;
+        let prefs = self.prefs.lock().unwrap().data.clone();
+        ask.trust &= prefs.get("confirm").and_then(serde_json::Value::as_str) == Some("trust");
+        // 보낼 때(src-tauri 의 send)와 같은 규칙: 정책이 잠근 값이 먼저, 조사 요청은 '웹 검색'을 꺼도 웹을 쓴다
+        let policy = crate::policy::current();
+        let on = |k: &str| {
+            policy.locked(k).unwrap_or_else(|| {
+                prefs
+                    .get(k)
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(true)
+                    || (k == "web" && ask.text.starts_with(crate::engine::RESEARCH_PREFIX))
+            })
+        };
+        let (extensions, web) = (on("extensions"), on("web"));
+        ask.extensions &= extensions;
+        ask.web &= web;
+        ask.grants = ask
+            .grants
+            .narrow(&super::grants::Grants::now(&self.base, &prefs));
+        (ask.read_links, ask.write_links) = ask.grants.links(ask.service, &self.base);
         ask
     }
 
+    /// 자리를 잡아 둔 채 꺼낸 요청을 보낸다. 못 보내면(대화가 지워짐 등) 맨 앞에 되돌리고 멈춘다.
     pub(super) fn start_queued(self: &Arc<Self>, id: &str, next: Queued) -> Result<(), String> {
         let Queued {
             ask,
@@ -272,6 +283,8 @@ impl Calcifer {
             after,
         } = next;
         let ask = self.narrow_queued(ask);
+        // 스킬·에이전트를 껐으면 답이 만든 것을 설치하지도 않는다
+        let after = after.filter(|_| ask.extensions);
         let back = ask.clone();
         let (r2, a2) = (remember.clone(), after.clone());
         match self.launch(ask, remember, after) {

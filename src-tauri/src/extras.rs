@@ -1,10 +1,10 @@
 //! 보내기 전에 붙이는 것: 첨부 보관, 기억한 취향, 도구 연결, 스킬·에이전트 설치. 엔진 모듈을 엮기만 한다.
 
 use crate::commands::Core;
-use calcifer_core::connections::{self, Book as Links};
 use calcifer_core::memory::{self, Book, By};
-use calcifer_core::run::{AfterChange, Ask, LinkSet, Remember};
-use calcifer_core::{attach, extensions, folders, mcpprobe};
+use calcifer_core::run::grants::Grants;
+use calcifer_core::run::{AfterChange, Ask, Remember};
+use calcifer_core::{attach, extensions, folders};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -40,98 +40,6 @@ pub fn keep_files(core: &Core, files: &[String]) -> Result<Kept, String> {
         dirs: attach::dirs(&kept).into_iter().map(PathBuf::from).collect(),
         note: attach::describe(&kept),
     })
-}
-
-/// 설정에서 글자 목록 하나(없거나 꼴이 다르면 빈 목록)
-fn pref_list(core: &Core, key: &str) -> Vec<String> {
-    core.prefs
-        .lock()
-        .unwrap()
-        .data
-        .get(key)
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default()
-}
-
-/// 켜진 도구 연결을 단계에 넘길 꼴로(읽기 단계·쓰기 단계).
-fn links(core: &Core, service: calcifer_core::engine::ServiceId) -> (LinkSet, LinkSet) {
-    let book = Links::open(core.base.join("connections.json"));
-    // 관리자 정책이 도구 연결을 막으면 아무 연결도 넘기지 않는다(이슈 232). 브라우저 연결도 마찬가지
-    let links_ok = calcifer_core::policy::current().links_ok();
-    let mut items: Vec<connections::Connection> =
-        if links_ok { book.items.clone() } else { vec![] };
-    // 웹사이트 대신 조작(이슈 148): 허락한 사이트가 있으면 앱이 만든 브라우저 연결을 더한다
-    let saved = pref_list(core, "browse_sites");
-    if links_ok
-        && let Some(c) = calcifer_core::browse::connection(&saved, &core.base.join("browser"))
-        && !items.iter().any(|i| i.name == c.name)
-    {
-        items.push(c);
-    }
-    // 컴퓨터 앱 대신 조작(이슈 256): 허락한 앱이 있으면 이 실행 파일을 조작 연결로 더한다(맥만)
-    // 질문 단계와 확인 뒤 단계의 연결이 다르다: '읽기도 확인 받기'를 켠 앱은 질문 단계에 넘기지 않는다(이슈 298)
-    let apps = calcifer_core::desktop::saved(core.prefs.lock().unwrap().data.get("desktop_apps"));
-    // 조작 연결은 따로 서명한 도우미 실행 파일을 띄운다(이슈 297). 빌드에 도우미가 없으면 연결을 만들지 않는다
-    let exe = std::env::current_exe()
-        .ok()
-        .and_then(|e| calcifer_core::desktop_helper::helper(&e))
-        .filter(|_| links_ok);
-    let desk = |write: bool| {
-        exe.as_ref()
-            .and_then(|e| calcifer_core::desktop::connection(&apps, e, write))
-    };
-    // 쓰기 단계 연결에는 요청마다 새 단계 표를 붙인다(이슈 310). 엔진이 그 단계 동안만 도우미에 등록한다
-    let stage = calcifer_core::desktop::stage_token();
-    let (desk_read, desk_write) = (
-        desk(false),
-        desk(true).map(|c| calcifer_core::desktop::with_stage(c, &stage)),
-    );
-    if desk_write.is_some() {
-        // 같은 이름(desktop)의 사용자 연결은 뺀다: '허락한 앱을 조작하는 중' 띠가 허락 목록 없는 연결에 붙지 않게
-        items.retain(|i| i.name != calcifer_core::desktop::NAME);
-    }
-    // 조작 연결도 프로그램 경로 찾기에 넣는다(예전처럼 items 에 있던 때와 같게)
-    let mut found = items.clone();
-    found.extend(desk_write.clone());
-    let paths: Vec<PathBuf> = connections::commands(&found)
-        .iter()
-        .filter_map(|c| mcpprobe::find_program(c))
-        .filter_map(|p| p.parent().map(Path::to_path_buf))
-        .collect();
-    let make = |write: bool| {
-        let mut staged = items.clone();
-        staged.extend(if write { &desk_write } else { &desk_read }.clone());
-        let usable: Vec<connections::Connection> = connections::usable(&staged, write)
-            .into_iter()
-            .cloned()
-            .collect();
-        let (args, env) = match service {
-            calcifer_core::engine::ServiceId::Claude => connections::for_claude(&usable, write),
-            calcifer_core::engine::ServiceId::Codex => connections::for_codex(&usable, write),
-            // Gemini CLI 에는 아직 연결 도구를 붙이지 않는다(#253, 실행 인자가 연결을 모두 끔)
-            calcifer_core::engine::ServiceId::Gemini => (vec![], vec![]),
-        };
-        LinkSet {
-            args,
-            env,
-            paths: if usable.is_empty() {
-                vec![]
-            } else {
-                paths.clone()
-            },
-            // 조작 연결이 실제로 이 단계에 붙을 때만(정책·승인으로 빠지면 등록하지 않는다)
-            desktop_stage: desk_write
-                .as_ref()
-                .filter(|_| {
-                    write
-                        && usable
-                            .iter()
-                            .any(|c| c.name == calcifer_core::desktop::NAME)
-                })
-                .map(|c| (stage.clone(), calcifer_core::desktop::bundles_of(c))),
-        }
-    };
-    (make(false), make(true))
 }
 
 /// 기억·연결·설치를 붙인다.
@@ -193,9 +101,9 @@ pub fn prepare(
         ask.recall = book.on && ask.guide.is_empty();
         ask.taste = book.prompt_for(folder.as_deref(), fg.own_memory);
     }
-    let (read, write) = links(core, ask.service);
-    ask.read_links = read;
-    ask.write_links = write;
+    let prefs = core.prefs.lock().unwrap().data.clone();
+    ask.grants = Grants::now(&core.base, &prefs);
+    (ask.read_links, ask.write_links) = ask.grants.links(ask.service, &core.base);
     let m = Arc::clone(memory);
     let remember: Remember = Arc::new(move |notes: &[String]| {
         let mut b = m.lock().unwrap();

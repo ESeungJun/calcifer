@@ -76,6 +76,8 @@ else
     # 첫 읽기 단계(계획)의 지시만 남긴다. 뒤의 보안 검토도 읽기 단계라 덮어쓰지 않게
     *그림시험*) [ -f "계획지시.txt" ] || printf '%s' "$prompt" > "계획지시.txt"; text='CALCIFER_EDIT\n포스터를 images/ 에 그려요' ;;
     *고쳐*) text='CALCIFER_EDIT\n바뀜.txt 를 새로 만들어요' ;;
+    # 연결 시험(이슈 422): 마지막 실행이 받은 인자를 남긴다
+    *연결시험*) printf '%s\n' "$@" > "연결인자.txt"; text='답이에요' ;;
     # 계정 시험(#252): 받은 설정 폴더 환경 변수를 남긴다
     *계정시험*) printf '%s' "${CLAUDE_CONFIG_DIR:-없음}" > "계정폴더.txt"; text='답이에요' ;;
     # 대기열 시험(이슈 208): 폴더마다 처음 한 번만 답 없이 실패한다(뒤 요청의 앞 기록에도 이 글이 남아서)
@@ -188,6 +190,7 @@ fn ask(id: &str, text: &str) -> Ask {
         taste: String::new(),
         remember: false,
         recall: false,
+        grants: Default::default(),
         read_links: Default::default(),
         write_links: Default::default(),
         extensions: false,
@@ -851,6 +854,81 @@ fn answers(calcifer: &Calcifer, id: &str) -> usize {
         .iter()
         .filter(|m| m.body == "답이에요")
         .count()
+}
+
+/// 맡겨 둔 사이 끈 연결은 실제 실행 인자에서 빠지고, 스킬을 껐으면 변경 뒤 설치도 하지 않아요(이슈 422).
+#[tokio::test(flavor = "multi_thread")]
+async fn queued_request_runs_with_narrowed_links() {
+    use calcifer_core::run::grants::Grants;
+    let (calcifer, root, dirs) = setup("queue-links", &["가게", "창고"]);
+    let link = |name: &str, on: bool| {
+        serde_json::json!({
+            "name": name, "url": format!("https://{name}.example.com/mcp"), "enabled": on,
+            "tools": [{"name": "find", "description": "", "read_only": true}],
+        })
+    };
+    let save = |off: bool| {
+        let all = serde_json::json!([link("keep", true), link("off", off)]);
+        std::fs::write(calcifer.base.join("connections.json"), all.to_string()).unwrap();
+    };
+    save(true);
+    let linked = |id: &str, text: &str| {
+        let mut a = ask(id, text);
+        a.extensions = true;
+        a.grants = Grants::now(&calcifer.base, &calcifer.prefs.lock().unwrap().data);
+        (a.read_links, a.write_links) = a.grants.links(a.service, &calcifer.base);
+        a
+    };
+    let args = || std::fs::read_to_string(dirs[0].join("연결인자.txt")).unwrap_or_default();
+    let (a, b) = (
+        calcifer.create(&dirs[0]).unwrap(),
+        calcifer.create(&dirs[1]).unwrap(),
+    );
+    let installed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = Arc::clone(&installed);
+    let after: calcifer_core::run::AfterChange = Arc::new(move |_: &Path| {
+        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+        None
+    });
+    calcifer
+        .send_or_queue(linked(&a, "연결시험 하나"), None, None)
+        .unwrap();
+    calcifer
+        .send_or_queue(linked(&b, "안녕"), None, None)
+        .unwrap();
+    assert_eq!(
+        calcifer.send_or_queue(linked(&a, "연결시험 둘"), None, None),
+        Ok(Sent::Queued)
+    );
+    assert_eq!(
+        calcifer.send_or_queue(linked(&b, "메뉴를 고쳐 줘"), None, Some(after)),
+        Ok(Sent::Queued)
+    );
+    save(false);
+    calcifer
+        .prefs
+        .lock()
+        .unwrap()
+        .data
+        .insert("extensions".into(), false.into());
+    assert!(until(Duration::from_secs(20), || args().contains("off.example")).await);
+    assert!(until(Duration::from_secs(30), || answers(&calcifer, &a) == 2).await);
+    let last = args();
+    assert!(
+        last.contains("keep.example") && !last.contains("off.example"),
+        "{last}"
+    );
+    assert!(
+        until(Duration::from_secs(20), || calcifer
+            .live(&b)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await
+    );
+    assert!(calcifer.confirm(&b, true, false, false));
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&b)).await);
+    assert!(dirs[1].join("바뀜.txt").exists());
+    assert!(!installed.load(std::sync::atomic::Ordering::SeqCst));
+    std::fs::remove_dir_all(&root).ok();
 }
 
 /// 일하는 중에 보낸 요청은 대기열에 들어가고, 앞 일이 잘 끝나면 저절로 보내져요(이슈 208).

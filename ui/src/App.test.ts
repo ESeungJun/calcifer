@@ -608,7 +608,9 @@ test("목록 줄 진행 정보: 한 줄에 제목·모델·시간(작업 중이�
   expect(done.querySelector(".svc svg")).toBeTruthy();
   expect(done.querySelector(".time")?.textContent).toBe("2시간 전");
   expect(done.getAttribute("title")).toBe("소개글\n완료");
-  expect(screen.getByRole("button", { name: "빈 대화" }).querySelector(".sub"), "보낸 것이 없으면 상태 글이 없어요").toBeNull();
+  const empty = screen.getByRole("button", { name: "빈 대화" });
+  expect(empty.querySelector(".sub"), "보낸 것이 없으면 상태 글이 없어요").toBeNull();
+  expect(empty.querySelector(".svc"), "서비스 아이콘이 없으면 빈 자리도 남기지 않아요(이슈 303)").toBeNull();
 });
 
 // 이슈 129·120(P1-5·P1-8)·299: 실패·한도 카드의 다시 보내기·판 넘기기. 말풍선 버튼(수정·다시 보내기 등)는 두지 않는다

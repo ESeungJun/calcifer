@@ -285,7 +285,7 @@
                     <span class="hit" id="hit-{r.id}">{#each parts(hit.snippet, query) as p}{#if p.on}<b>{p.t}</b>{:else}{p.t}{/if}{/each}{#if hit.count > 1}<span class="more-hits"> {t("(외 {n}곳)", { n: hit.count - 1 })}</span>{/if}</span>
                   </span>
                 {:else}
-                  <span class="svc" aria-hidden="true">{#if line}<ServiceIcon kind={serviceOf(r.meta, "Claude Code")} size={12} />{/if}</span>
+                  {#if line}<span class="svc" aria-hidden="true"><ServiceIcon kind={serviceOf(r.meta, "Claude Code")} size={12} /></span>{/if}
                   <span class="t">{kid ? kidName(r) : r.title}</span>
                   {#if r.desktop}<span class="desk" title={t("Claude 데스크톱 앱에서 쓰던 대화를 복사해 왔어요. 여기서 보내면 이 복사본으로 이어 가요.")}>{t("데스크톱 앱")}</span>{/if}
                   {#if line}

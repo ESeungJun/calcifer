@@ -188,6 +188,7 @@ fn ask(id: &str, text: &str) -> Ask {
         guide: String::new(),
         readonly: false,
         taste: String::new(),
+        tone: String::new(),
         remember: false,
         recall: false,
         grants: Default::default(),

@@ -322,6 +322,8 @@ function folderRows() {
       { status: "unread", parent: ids[0], origin: `${shop}/홈페이지`, origin_name: "홈페이지", label: "안 1", updated: ago(4) }),
     // 고른 모델은 한 줄 끝에 보인다(이슈 372). 기본 모델이면 서비스 아이콘만
     at(d, "f-shop", shop, "올해 행사 계획", { updated: ago(180), meta: "Claude Code, Opus 5.5, 균형" }),
+    // 아직 보내지 않은 새 대화: 서비스 아이콘이 없으면 그 자리도 없다(이슈 303)
+    at(d, "f-new", `${shop}/메뉴판`, "새 대화", { meta: "", preview: "", updated: 0 }),
     at(b, "f-menu", `${shop}/메뉴판`, "겨울 메뉴 가격 정리", { updated: ago(25) }),
     at(d, "f-menu2", `${shop}/메뉴판`, "봄 메뉴 사진 고르기", { updated: ago(600) }),
     at(c, "f-blog", `${web}/블로그`, "글 목록 화면 고치기", { repo: true }),

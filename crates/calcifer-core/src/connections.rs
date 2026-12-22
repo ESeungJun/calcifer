@@ -485,6 +485,23 @@ impl Connection {
         )
     }
 
+    /// 환경 변수·헤더에서 열쇠를 뺀 나머지가 같은지(순서 무시). 열쇠 값은 달라도 된다(만료된 열쇠를 바꾼 경우).
+    /// `ALLOWED_DIR` 같은 설정 값이 바뀌면 할 수 있는 일이 달라진 것으로 본다(이슈 422)
+    pub(crate) fn same_values(&self, other: &Self) -> bool {
+        let shape = |p: &Pairs| {
+            let mut all: Vec<(String, Option<String>)> = p
+                .iter()
+                .map(|(k, v)| {
+                    let key = KEYISH.is_match(k) || key_shape(v);
+                    (k.clone(), (!key).then(|| v.clone()))
+                })
+                .collect();
+            all.sort();
+            all
+        };
+        shape(&self.env) == shape(&other.env) && shape(&self.headers) == shape(&other.headers)
+    }
+
     /// 받지 않는 환경 변수 이름들(설정이 프로그램 실행 방식을 바꾸려 할 때, 이름 꼴이 이상할 때).
     pub fn risky(&self) -> Vec<String> {
         self.env

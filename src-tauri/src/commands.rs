@@ -697,6 +697,7 @@ pub(crate) async fn send_with(
         trust,
         remember: false,
         recall: false,
+        grants: Default::default(),
         read_links: Default::default(),
         write_links: Default::default(),
         extensions,
@@ -712,6 +713,7 @@ pub(crate) async fn send_with(
     if remote || helping {
         // 밖에서 온 글이 기억을 남겨 이 컴퓨터의 다른 요청에 섞이거나, 연결 도구·지난 대화·기억으로
         // 폴더 밖 내용을 답에 실어 내보내지 않게 한다
+        ask.grants = Default::default();
         ask.read_links = Default::default();
         ask.write_links = Default::default();
         ask.remember = false;
@@ -746,14 +748,14 @@ pub fn queue_take(
 
 /// 맡겨 둔 요청을 바로 보내기: 지금 일을 멈추고 그 요청부터(이슈 259)
 #[tauri::command]
-pub fn queue_now(core: State<Core>, id: String, index: usize) -> Result<(), String> {
-    core.queue_now(&id, index)
+pub async fn queue_now(core: State<'_, Core>, id: String, index: usize) -> Result<(), String> {
+    off_main(&core, move |c| c.queue_now(&id, index)).await?
 }
 
 /// 멈춘 대기열의 맨 앞을 지금 보내기(이슈 208).
 #[tauri::command]
-pub fn queue_resume(core: State<Core>, id: String) -> Result<(), String> {
-    core.queue_resume(&id)
+pub async fn queue_resume(core: State<'_, Core>, id: String) -> Result<(), String> {
+    off_main(&core, move |c| c.queue_resume(&id)).await?
 }
 
 #[tauri::command]

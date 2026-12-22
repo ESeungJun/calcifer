@@ -179,14 +179,91 @@ fn open_for_times(path: &Path) -> io::Result<fs::File> {
 }
 
 /// 옮긴다(1.x `shutil.move`). 다른 디스크라 이름 바꾸기가 안 되면 링크는 링크째, 폴더는 통째로 복사한 뒤 지운다.
+/// 받는 자리에 이미 무엇이 있으면 덮지 않고 오류로 둔다(그사이 다른 앱이 만든 파일일 수 있다).
 fn move_any(src: &Path, dst: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(dst).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
     match fs::rename(src, dst) {
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-            copy_tree(src, dst)?;
-            remove_any(src)
+            // 어느 쪽이 실패해도 원본만 온전히 남긴다. 덜 지운 폴더는 복사본에서 채운다
+            let copied = copy_tree(src, dst);
+            copied.and_then(|()| remove_any(src)).inspect_err(|_| {
+                if fill_back(dst, src).is_ok() {
+                    let _ = remove_any(dst);
+                }
+            })
         }
         other => other,
     }
+}
+
+/// 빈 폴더만 안쪽부터 지운다. 파일이 하나라도 남으면 거짓.
+fn clear_empty(dir: &Path) -> bool {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                clear_empty(&entry.path());
+            }
+        }
+    }
+    match fs::remove_dir(dir) {
+        Ok(()) => true,
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+/// `src` 에 있고 `dst` 에 없는 것만 복사한다.
+fn fill_back(src: &Path, dst: &Path) -> io::Result<()> {
+    let Ok(meta) = fs::symlink_metadata(src) else {
+        return Ok(());
+    };
+    let Ok(there) = fs::symlink_metadata(dst) else {
+        return copy_tree(src, dst);
+    };
+    if meta.file_type() != there.file_type() {
+        return Err(io::ErrorKind::AlreadyExists.into()); // 링크로 바뀐 폴더를 따라가지 않는다
+    }
+    if meta.is_dir() {
+        for entry in fs::read_dir(src)? {
+            let entry = entry?;
+            fill_back(&entry.path(), &dst.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+/// 되돌리기가 폴더에 한 일 하나. 실패하면 거꾸로 풀어 되돌리기 전으로 돌린다(이슈 420).
+enum Step {
+    /// `from` 을 `to`(undone) 로 옮겼다
+    Moved {
+        from: PathBuf,
+        to: PathBuf,
+    },
+    /// 사본을 복사해 넣었다(쓰다 만 것 포함)
+    Copied(PathBuf),
+    MadeDir(PathBuf),
+    RemovedDir(PathBuf, fs::Permissions),
+}
+
+/// 한 일을 뒤에서부터 푼다. 하나가 안 풀려도 나머지는 계속 풀고, 못 푼 것이 있으면 거짓.
+fn roll_back(steps: Vec<Step>) -> bool {
+    let mut clean = true;
+    for step in steps.into_iter().rev() {
+        let done = match step {
+            Step::Moved { from, to } => move_any(&to, &from),
+            Step::Copied(path) => match fs::remove_file(&path) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            },
+            Step::MadeDir(path) => fs::remove_dir(&path),
+            Step::RemovedDir(path, mode) => {
+                fs::create_dir(&path).and_then(|()| fs::set_permissions(&path, mode))
+            }
+        };
+        clean &= done.is_ok();
+    }
+    clean
 }
 
 fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
@@ -458,6 +535,7 @@ impl Snapshot {
     /// 지금 상태는 지우거나 덮어쓰지 않는다. 새 파일·고친 파일의 지금 내용, 길을 막는 링크·폴더는
     /// 먼저 `undone/<시각>/` 으로 옮기고(되돌리기를 다시 되돌릴 수 있게), 그다음 사본을 복사한다.
     /// 쓰는 경로는 링크를 따라가지 않고 폴더 안인지 확인한다.
+    /// 도중에 실패하면 한 일을 거꾸로 풀어 되돌리기 전 상태로 두고 오류를 돌려준다(이슈 420).
     pub fn restore(&self, only: Option<&[String]>) -> io::Result<usize> {
         let mut changes = self.diff()?;
         if let Some(only) = only {
@@ -471,17 +549,48 @@ impl Snapshot {
             }
         }
         let undone = self.undone_place();
+        let mut steps = Vec::new();
+        let Err(e) = self.apply(&changes, &undone, &mut steps) else {
+            return Ok(changes.total());
+        };
+        // 다 풀었으면 옮긴 곳에는 빈 폴더만 남는다. 파일이 남았으면 하나뿐인 내용일 수 있어 지우지 않고 알린다
+        if roll_back(steps) && clear_empty(&undone) {
+            return Err(e);
+        }
+        let place = undone.display();
+        Err(io::Error::other(crate::tr!(
+            "{e}. 일부 파일은 제자리에 돌려놓지 못해 여기에 남겨 뒀어요: {place}",
+            e,
+            place
+        )))
+    }
+
+    /// `restore` 의 본문. 폴더에 손댈 때마다 `steps` 에 적어, 실패하면 부르는 쪽이 푼다.
+    fn apply(&self, changes: &Changes, undone: &Path, steps: &mut Vec<Step>) -> io::Result<()> {
         let root = self.folder.canonicalize()?;
-        let stash = |path: &Path| -> io::Result<()> {
+        let stash = |path: &Path, steps: &mut Vec<Step>| -> io::Result<()> {
             let rel = path.strip_prefix(&self.folder).map_err(io::Error::other)?;
-            let target = undone.join(rel);
+            let mut target = undone.join(rel);
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)?;
             }
-            move_any(path, &target)
+            // 안의 파일을 먼저 옮겨 같은 이름의 폴더가 이미 있으면 옆 이름을 쓴다
+            let mut n = 2;
+            while fs::symlink_metadata(&target).is_ok() {
+                let mut name = path.file_name().unwrap_or_default().to_os_string();
+                name.push(format!("-{n}"));
+                target.set_file_name(name);
+                n += 1;
+            }
+            move_any(path, &target)?;
+            steps.push(Step::Moved {
+                from: path.to_path_buf(),
+                to: target,
+            });
+            Ok(())
         };
         // rel 의 부모 폴더를 실제 폴더로 만들고, 그 길에 있는 링크·파일은 옮긴다
-        let clear_way = |rel: &str| -> io::Result<PathBuf> {
+        let clear_way = |rel: &str, steps: &mut Vec<Step>| -> io::Result<PathBuf> {
             let outside = || io::Error::other(crate::tr!("폴더 밖 경로라 건너뛰어요: {rel}", rel));
             let parts: Vec<Component> = Path::new(rel).components().collect();
             if parts.is_empty() || parts.iter().any(|c| !matches!(c, Component::Normal(_))) {
@@ -495,15 +604,16 @@ impl Snapshot {
                     .as_ref()
                     .is_ok_and(|m| m.file_type().is_symlink() || !m.is_dir())
                 {
-                    stash(&here)?;
+                    stash(&here, steps)?;
                 }
                 if !here.is_dir() {
                     fs::create_dir(&here)?;
+                    steps.push(Step::MadeDir(here.clone()));
                 }
             }
             let target = self.folder.join(rel);
             if fs::symlink_metadata(&target).is_ok() {
-                stash(&target)?;
+                stash(&target, steps)?;
             }
             let parent = target.parent().map(resolve).ok_or_else(outside)?;
             if !parent.starts_with(&root) {
@@ -515,7 +625,7 @@ impl Snapshot {
         for rel in changes.added.iter().chain(&changes.modified) {
             let path = self.folder.join(rel);
             if fs::symlink_metadata(&path).is_ok_and(|m| !m.file_type().is_symlink()) {
-                stash(&path)?;
+                stash(&path, steps)?;
             }
         }
         // 새 파일을 옮기고 남은 빈 폴더 정리(파일이 폴더로 바뀐 경우 대비)
@@ -527,14 +637,18 @@ impl Snapshot {
                 if dir == self.folder || !empty {
                     break;
                 }
+                let mode = fs::metadata(&dir)?.permissions();
                 fs::remove_dir(&dir)?;
+                steps.push(Step::RemovedDir(dir.clone(), mode));
                 here = dir.parent().map(Path::to_path_buf);
             }
         }
         for rel in changes.modified.iter().chain(&changes.removed) {
-            copy2(&self.place.join("files").join(rel), &clear_way(rel)?)?;
+            let target = clear_way(rel, steps)?;
+            steps.push(Step::Copied(target.clone())); // 쓰다 만 파일도 치우게 먼저 적는다
+            copy2(&self.place.join("files").join(rel), &target)?;
         }
-        Ok(changes.total())
+        Ok(())
     }
 
     /// 이번 되돌리기에서 옮길 곳. 같은 초에 두 번 되돌려도 앞서 옮긴 것을 덮어쓰지 않게 이름을 바꾼다.
@@ -1141,6 +1255,157 @@ mod tests {
             }
         );
         assert_eq!(snap.restore(Some(&[])).unwrap(), 0);
+    }
+
+    /// 폴더 안 모든 것(빈 폴더·링크 포함)의 모습. 되돌리기 앞뒤가 같은지 볼 때 쓴다
+    fn picture(folder: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut stack = vec![folder.to_path_buf()];
+        while let Some(here) = stack.pop() {
+            for entry in fs::read_dir(&here).unwrap() {
+                let path = entry.unwrap().path();
+                let rel = path.strip_prefix(folder).unwrap().display().to_string();
+                let meta = fs::symlink_metadata(&path).unwrap();
+                if meta.file_type().is_symlink() {
+                    out.push(format!(
+                        "{rel} -> {}",
+                        fs::read_link(&path).unwrap().display()
+                    ));
+                } else if meta.is_dir() {
+                    out.push(format!("{rel}/"));
+                    stack.push(path);
+                } else {
+                    out.push(format!("{rel} = {}", read(&path)));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// 도중에 한 파일이 실패하면 새 파일·고친 파일·지운 빈 폴더까지 되돌리기 전과 같아요(이슈 420).
+    #[test]
+    fn failed_restore_leaves_folder_as_it_was() {
+        let (_tmp, folder, base) = setup("fail-copy");
+        write(&folder.join("z").join("last.txt"), "마지막");
+        let snap = take(&folder, &base, &never).unwrap();
+        write(&folder.join("menu.txt"), "고침");
+        write(&folder.join("new").join("deep").join("b.txt"), "새 것");
+        fs::remove_file(folder.join("old.txt")).unwrap();
+        write(&folder.join("old.txt").join("x.md"), "파일이 폴더로");
+        fs::remove_dir_all(folder.join("z")).unwrap();
+        // 맨 뒤에 복사할 파일의 사본만 없애 실패를 끼워 넣는다
+        let lost = snap.place.join("files").join("z").join("last.txt");
+        fs::remove_file(&lost).unwrap();
+        let before = picture(&folder);
+        snap.restore(None).unwrap_err();
+        assert_eq!(picture(&folder), before);
+        assert_eq!(find_named(&snap.place.join("undone"), "menu.txt").len(), 0);
+        // 막던 것이 풀리면 다시 되돌릴 수 있다
+        write(&lost, "마지막");
+        snap.restore(None).unwrap();
+        assert!(snap.diff().unwrap().is_empty());
+        assert_eq!(read(&folder.join("old.txt")), "지울 것");
+    }
+
+    /// 옮기지 못하는 파일(잠김·권한)이 있어도 앞에서 옮긴 것과 길을 막던 링크가 제자리로 돌아와요(이슈 420).
+    #[cfg(unix)]
+    #[test]
+    fn failed_move_puts_files_and_links_back() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let (tmp, folder, base) = setup("fail-move");
+        let snap = take(&folder, &base, &never).unwrap();
+        let outside = tmp.0.join("밖");
+        fs::create_dir_all(&outside).unwrap();
+        write(&folder.join("a-new.txt"), "새 것");
+        fs::remove_file(folder.join("old.txt")).unwrap();
+        symlink(&outside, folder.join("old.txt")).unwrap();
+        write(&folder.join("sub").join("a.txt"), "고침 고침");
+        let before = picture(&folder);
+        let sub = folder.join("sub");
+        fs::set_permissions(&sub, fs::Permissions::from_mode(0o555)).unwrap();
+        let result = snap.restore(None);
+        fs::set_permissions(&sub, fs::Permissions::from_mode(0o755)).unwrap();
+        result.unwrap_err();
+        assert_eq!(picture(&folder), before);
+        // 링크를 옮긴 뒤에 실패한 경우
+        fs::remove_file(snap.place.join("files").join("sub").join("a.txt")).unwrap();
+        snap.restore(None).unwrap_err();
+        assert_eq!(picture(&folder), before);
+    }
+
+    /// 다른 디스크에서 지우다 만 폴더는 복사본에서 빠진 것만 채우고, 남아 있던 것은 덮지 않아요(이슈 420).
+    #[test]
+    fn fill_back_only_adds_missing() {
+        let tmp = Temp::new("fill-back");
+        let (copy, left) = (tmp.0.join("copy"), tmp.0.join("left"));
+        for name in ["a.txt", "in/b.txt"] {
+            write(&copy.join(name), "복사본");
+        }
+        write(&left.join("a.txt"), "원본");
+        fill_back(&copy, &left).unwrap();
+        assert_eq!(picture(&left), ["a.txt = 원본", "in/", "in/b.txt = 복사본"]);
+    }
+
+    /// 파일이 있던 자리에 생긴 폴더 안에 사본에서 빼는 폴더가 있어도 되돌려요(이슈 420).
+    #[test]
+    fn folder_in_the_way_with_skipped_dir() {
+        let (_tmp, folder, base) = setup("in-the-way");
+        let snap = take(&folder, &base, &never).unwrap();
+        fs::remove_file(folder.join("old.txt")).unwrap();
+        write(&folder.join("old.txt").join("x.md"), "새 것");
+        write(
+            &folder.join("old.txt").join("node_modules").join("m.js"),
+            "m",
+        );
+        snap.restore(None).unwrap();
+        assert_eq!(read(&folder.join("old.txt")), "지울 것");
+        assert_eq!(find_named(&snap.place.join("undone"), "m.js").len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fill_back_does_not_follow_links() {
+        let tmp = Temp::new("fill-link");
+        let (copy, left, out) = (tmp.0.join("copy"), tmp.0.join("left"), tmp.0.join("밖"));
+        write(&copy.join("in").join("b.txt"), "복사본");
+        fs::create_dir_all(&left).unwrap();
+        fs::create_dir_all(&out).unwrap();
+        std::os::unix::fs::symlink(&out, left.join("in")).unwrap();
+        fill_back(&copy, &left).unwrap_err();
+        assert!(!out.join("b.txt").exists());
+    }
+
+    /// 제자리로 못 돌려놓은 것이 있으면 거짓을 돌려주고, 나머지는 끝까지 풀어요(이슈 420).
+    #[test]
+    fn roll_back_goes_on_after_a_miss() {
+        let tmp = Temp::new("roll-back");
+        let (a, b) = (tmp.0.join("a.txt"), tmp.0.join("b.txt"));
+        write(&b, "옮긴 것");
+        let moved = |from: &Path, to: &Path| Step::Moved {
+            from: from.into(),
+            to: to.into(),
+        };
+        assert!(!roll_back(vec![
+            moved(&a, &b),
+            moved(&b, &tmp.0.join("없음"))
+        ]));
+        assert_eq!(read(&a), "옮긴 것");
+        // 제자리에 그사이 다른 파일이 생겼으면 덮지 않고 옮긴 곳에 남긴다
+        write(&b, "그사이 생긴 것");
+        assert!(!roll_back(vec![moved(&b, &a)]));
+        assert_eq!(
+            (read(&a), read(&b)),
+            ("옮긴 것".into(), "그사이 생긴 것".into())
+        );
+        // 옮긴 곳에 파일이 남아 있으면 지우지 않는다
+        let undone = tmp.0.join("undone");
+        fs::create_dir_all(undone.join("빈 폴더")).unwrap();
+        write(&undone.join("in").join("c.txt"), "하나뿐");
+        assert!(!clear_empty(&undone));
+        assert_eq!(picture(&undone), ["in/", "in/c.txt = 하나뿐"]);
+        fs::remove_file(undone.join("in").join("c.txt")).unwrap();
+        assert!(clear_empty(&undone) && !undone.exists());
     }
 
     #[test]

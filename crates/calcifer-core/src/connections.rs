@@ -1590,6 +1590,19 @@ pub fn for_codex(links: &[Connection], write: bool) -> (Vec<String>, Vec<(String
         } else if let Some(list) = c.write_tools() {
             sets.push(("enabled_tools", json!(list)));
         }
+        if write {
+            // `codex exec` 는 물어볼 화면이 없어 승인이 필요한 도구를 모두 거절한다. 사용자가 확인한 단계에서만, 화면에서 본
+            // 막지 않은 도구를 하나씩 승인한다(이슈 441). 연결 전체를 승인하면 서버가 나중에 더한 도구까지 열린다
+            let approved: Map<String, Value> = c
+                .tools
+                .iter()
+                .filter(|t| c.mode(t) != "block" && tool_name_ok(&t.name))
+                .map(|t| (t.name.clone(), json!({"approval_mode": "approve"})))
+                .collect();
+            if !approved.is_empty() {
+                sets.push(("tools", Value::Object(approved)));
+            }
+        }
         for (key, value) in sets {
             args.push("-c".into());
             args.push(format!("mcp_servers.{}.{key}={}", c.name, toml(&value)));
@@ -2201,6 +2214,34 @@ mod tests {
                 .join(" ")
                 .contains("enabled_tools")
         );
+    }
+
+    /// Codex 는 물어볼 화면이 없어 승인이 필요한 도구를 모두 거절한다. 확인받은 쓰는 단계에서만 막지 않은 도구를
+    /// 하나씩 승인하고(이슈 441), 읽는 단계·막은 도구·연결 전체에는 승인 값을 넘기지 않는다
+    #[test]
+    fn codex_approves_tools_only_in_the_confirmed_stage() {
+        let mut c = Connection {
+            name: "api".into(),
+            url: "https://api.example/mcp".into(),
+            tools: vec![Tool::new("find", "", true), Tool::new("send", "", false)],
+            ..Connection::default()
+        };
+        let args = |c: &Connection, write| for_codex(std::slice::from_ref(c), write).0;
+        let both = r#"mcp_servers.api.tools={ "find" = { "approval_mode" = "approve" }, "send" = { "approval_mode" = "approve" } }"#;
+        assert!(
+            args(&c, true).contains(&both.to_string()),
+            "{:?}",
+            args(&c, true)
+        );
+        assert!(!args(&c, true).join(" ").contains("default_tools"));
+        let read = args(&c, false).join(" ");
+        assert!(!read.contains("approv") && read.contains(r#"enabled_tools=["find"]"#));
+        // '그냥 쓰기'로 둔 쓰기 도구도 읽는 단계에서는 승인하지 않는다
+        c.policy.insert("send".into(), "auto".into());
+        assert!(!args(&c, false).join(" ").contains("approv"));
+        c.policy.insert("send".into(), "block".into());
+        let write = args(&c, true).join(" ");
+        assert!(!write.contains("send") && write.contains(r#"enabled_tools=["find"]"#));
     }
 
     #[test]

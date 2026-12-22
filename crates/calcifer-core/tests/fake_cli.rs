@@ -90,6 +90,16 @@ fi
 printf '{"type":"result","is_error":false,"result":"%s","usage":{"input_tokens":1,"output_tokens":1}}\n' "$text"
 "#;
 
+/// 가짜 Codex(이슈 441): 질문에는 계획을 내고, 쓰는 단계에서는 받은 인자를 남긴다.
+const FAKE_CODEX: &str = r#"#!/bin/sh
+case "$1" in --version) echo 'codex-cli 0.179.0'; exit 0 ;; exec) ;; *) exit 0 ;; esac
+cat > /dev/null
+text='CALCIFER_EDIT\n안내를 보내요'
+case "$*" in *:workspace*|*workspace-write*) printf '%s\n' "$@" > 인자.txt; text='보냈어요' ;; esac
+printf '%s\n' "{\"type\":\"item.completed\",\"item\":{\"id\":\"i\",\"type\":\"agent_message\",\"text\":\"$text\"}}"
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
+"#;
+
 /// 가짜 Gemini CLI(#253). 실행 인자·환경·정책 파일을 폴더에 남기고, 승인 방식(--approval-mode)을 진짜처럼 따른다:
 /// default(읽는 단계)에서는 쓰기를 시도해도 거절되고, auto_edit(쓰는 단계)에서만 파일을 바꾼다.
 const FAKE_GEMINI: &str = r#"#!/bin/sh
@@ -139,6 +149,9 @@ fn fake_path() {
         let gemini = dir.join("gemini");
         std::fs::write(&gemini, FAKE_GEMINI).unwrap();
         std::fs::set_permissions(&gemini, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let codex = dir.join("codex");
+        std::fs::write(&codex, FAKE_CODEX).unwrap();
+        std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap();
         let old = std::env::var_os("PATH").unwrap_or_default();
         let mut dirs = vec![dir];
         dirs.extend(std::env::split_paths(&old));
@@ -722,6 +735,38 @@ async fn trust_mode_skips_the_question_unless_deleting() {
     );
     assert!(calcifer.confirm(&id, false, false, false));
     assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 이슈 441: 믿고 맡기기로 계획 확인 없이 시작한 Codex 단계는 질문 단계의 연결만, 확인받은 단계는 쓰기 연결을 받는다.
+#[tokio::test(flavor = "multi_thread")]
+async fn codex_gets_write_links_only_after_the_question() {
+    let (calcifer, root, dirs) = setup("codex-links", &["가게"]);
+    let id = calcifer.create(&dirs[0]).unwrap();
+    let file = dirs[0].join("인자.txt");
+    for trust in [true, false] {
+        std::fs::remove_file(&file).ok();
+        let mut a = ask(&id, "안내 보내 줘");
+        a.service = ServiceId::Codex;
+        a.model = None;
+        a.trust = trust;
+        a.read_links.args = vec!["읽기연결".into()];
+        a.write_links.args = vec!["쓰기연결".into()];
+        calcifer.submit(a, None, None).unwrap();
+        if !trust {
+            assert!(
+                until(Duration::from_secs(20), || calcifer
+                    .live(&id)
+                    .is_some_and(|l| l.status == Status::Waiting))
+                .await
+            );
+            assert!(calcifer.confirm(&id, true, false, false));
+        }
+        assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+        let got = std::fs::read_to_string(&file).expect("쓰는 단계가 돌았어요");
+        assert_eq!(got.contains("읽기연결"), trust, "{got}");
+        assert_eq!(got.contains("쓰기연결"), !trust, "{got}");
+    }
     std::fs::remove_dir_all(&root).ok();
 }
 

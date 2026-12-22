@@ -1628,6 +1628,11 @@ impl Calcifer {
         // i18n-ok-end
         let mut granted = ask.clone();
         granted.commands = commands;
+        // 믿고 맡기기로 확인 없이 시작했으면 연결 도구는 질문 단계와 같게만 쓴다(이슈 441 보안 검토): '확인한 뒤에만' 도구,
+        // '읽기도 확인 받기' 앱, 앱 조작 등록이 모두 빠진다. Claude 는 전부터 쓰기 묶음을 받아 왔고 이슈 452 에서 정한다
+        if auto && ask.service == ServiceId::Codex {
+            granted.write_links = granted.read_links.clone();
+        }
         let ok = self
             .workflow(
                 &granted,

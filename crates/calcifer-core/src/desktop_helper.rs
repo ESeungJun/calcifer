@@ -6,7 +6,8 @@
 //! - 같은 실행 파일이 두 가지로 돈다.
 //!   - 중계(`--desktop-mcp <번들 ID 목록>`): AI CLI 가 띄운다. 도우미 앱에 소켓으로 붙어 MCP 를 그대로 넘긴다.
 //!   - 서버(`--serve`, LaunchServices 로 뜸): 연결한 쪽이 같은 실행 파일인지 보고, 허락 목록(인자 ∩ 설정)으로 조작한다.
-//! - 개발 버전(앱 묶음 밖)은 중계 없이 그 자리에서 서버로 돈다. 권한은 개발 도구에 붙는다.
+//! - 단계 등록은 본체만 한다: 건너편 프로세스의 코드 서명이 도우미와 같은 팀의 본체여야 한다(이슈 320, `codesign`).
+//! - 개발 빌드는 앱 묶음 밖이면 중계 없이 그 자리에서 서버로 돈다. 권한은 개발 도구에 붙는다. 출시 빌드는 돌지 않는다.
 
 use std::path::{Path, PathBuf};
 
@@ -18,6 +19,14 @@ pub const HELPER_EXE: &str = "calcifer-desktop";
 pub const SERVE: &str = "--serve";
 /// 중계가 처음 보내는 한 줄(허락할 번들 ID 목록 JSON)의 최대 길이
 const HANDSHAKE_MAX: usize = 8 * 1024;
+/// 등록 하나를 두는 가장 긴 시간. 단계 하나가 가장 오래 도는 시간(`engine::LIMIT`)보다 조금 길다:
+/// 단계가 끝났는데 본체가 연결을 놓지 못해도 표가 계속 쓰이지 않게(이슈 320)
+#[cfg(target_os = "macos")]
+const STAGE_MAX: std::time::Duration =
+    std::time::Duration::from_secs(crate::engine::LIMIT.as_secs() + 60);
+/// 등록할 때 도우미가 되묻는 값의 길이
+#[cfg(target_os = "macos")]
+const NONCE_LEN: usize = 32;
 
 /// `exe` 가 `X.app/Contents/MacOS/` 안에 있으면 `X.app`
 pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
@@ -130,6 +139,21 @@ pub fn host_dir(helper_app: &Path) -> Option<PathBuf> {
     (helpers.file_name()? == "Helpers").then(|| helpers.parent().map(|c| c.join("MacOS")))?
 }
 
+/// 이 도우미 앱의 본체. 팀 서명이 있는 도우미는 서명이 맞는 Calcifer.app 안에 있을 때만 돈다:
+/// 묶음을 복사해 본체 실행 파일만 바꾼 것에서는 뜨지 않는다(이슈 320)
+#[cfg(target_os = "macos")]
+fn host_of(helper_app: &Path, rule: crate::codesign::Rule) -> Result<Option<Host>, String> {
+    let dir = host_dir(helper_app);
+    if rule != crate::codesign::Rule::Unsigned {
+        // Calcifer.app/Contents/MacOS → Calcifer.app
+        let app = dir.as_deref().and_then(|d| d.parent()?.parent());
+        if !app.is_some_and(|a| rule.allows_bundle(a)) {
+            return Err(outside_bundle());
+        }
+    }
+    Ok(dir.map(|dir| Host { dir, rule }))
+}
+
 /// 사용자 전용 임시 폴더(맥은 `_CS_DARWIN_USER_TEMP_DIR`, 0700).
 /// 못 찾으면 여러 사용자가 같이 쓰는 /tmp 로 넘어가지 않고 오류(다른 사용자가 소켓을 먼저 잡지 못하게)
 #[cfg(target_os = "macos")]
@@ -197,7 +221,9 @@ pub fn relay(arg: &str, stage: Option<&str>) -> Result<(), String> {
             .and_then(|e| e.canonicalize())
             .map_err(|e| e.to_string())?;
         let Some(app) = bundle_of(&exe) else {
-            // 개발 버전: 그 자리에서 서버로 돈다
+            if !serves_in_place(cfg!(debug_assertions)) {
+                return Err(outside_bundle());
+            }
             crate::desktop::serve_stdio(arg, &saved);
             return Ok(());
         };
@@ -245,6 +271,18 @@ pub fn relay(arg: &str, stage: Option<&str>) -> Result<(), String> {
     }
 }
 
+/// 앱 묶음 밖에서 그 자리 조작 서버로 돌아도 되는지: 개발 빌드만.
+/// 출시 빌드는 실행 파일만 꺼내 띄워도 조작하지 않는다(이슈 320)
+#[cfg(target_os = "macos")]
+fn serves_in_place(debug_build: bool) -> bool {
+    debug_build
+}
+
+#[cfg(target_os = "macos")]
+fn outside_bundle() -> String {
+    crate::tr!("앱 조작 도우미는 Calcifer 앱 안에서만 돌아요.").into()
+}
+
 /// 본체가 쥐고 있는 단계 등록(이슈 310). 놓으면(단계가 끝나거나 본체가 죽으면) 연결이 끊겨 도우미가 등록을 지운다
 pub struct Registration {
     #[cfg(unix)]
@@ -260,7 +298,6 @@ pub fn register(
 ) -> Result<Option<Registration>, String> {
     #[cfg(target_os = "macos")]
     {
-        use std::io::{BufRead, Write};
         let Some(helper) = helper(main_exe).and_then(|h| h.canonicalize().ok()) else {
             return Ok(None);
         };
@@ -268,13 +305,7 @@ pub fn register(
             return Ok(None);
         };
         let mut stream = connect(&app, &helper)?;
-        let line = serde_json::json!({ "register": stage, "apps": apps });
-        writeln!(stream, "{line}").map_err(|e| e.to_string())?;
-        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
-        let mut answer = String::new();
-        let read = stream.try_clone().map_err(|e| e.to_string())?;
-        let _ = std::io::BufReader::new(read).read_line(&mut answer);
-        if answer.trim_end() != "ok" {
+        if !enroll(&mut stream, stage, apps) {
             return Err(crate::tr!("앱 조작 도우미가 확인 단계를 받지 않았어요.").into());
         }
         Ok(Some(Registration { _stream: stream }))
@@ -284,6 +315,23 @@ pub fn register(
         let _ = (main_exe, stage, apps);
         Ok(None)
     }
+}
+
+/// 등록 줄을 보내고, 도우미가 되물은 값을 그대로 돌려준다(`confirm`). 도우미가 받아들였으면 참
+#[cfg(target_os = "macos")]
+fn enroll(stream: &mut std::os::unix::net::UnixStream, stage: &str, apps: &[String]) -> bool {
+    use std::io::{Read, Write};
+    let line = serde_json::json!({ "register": stage, "apps": apps });
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+    let mut nonce = [0u8; NONCE_LEN];
+    let mut answer = [0u8; 3];
+    let done = writeln!(stream, "{line}")
+        .and_then(|_| stream.read_exact(&mut nonce))
+        .and_then(|_| stream.write_all(&nonce))
+        // 서명 확인은 처음 한 번 디스크의 묶음을 읽느라 더 걸릴 수 있다
+        .and_then(|_| stream.set_read_timeout(Some(std::time::Duration::from_secs(20))))
+        .and_then(|_| stream.read_exact(&mut answer));
+    done.is_ok() && &answer == b"ok\n"
 }
 
 /// 도우미 앱 소켓에 붙는다. 안 떠 있으면 띄우고 기다린다. 건너편이 같은 실행 파일이 아니면 오류
@@ -450,13 +498,14 @@ pub fn answer_down(
 /// 연결 하나를 맡는다. 첫 줄로 누구인지 가른다.
 /// - 중계: 건너편이 `me` 와 같은 실행 파일이어야 한다. 허락 목록은 이 컴퓨터 설정에도 있는 앱만 쓰고(#102),
 ///   누르기·입력과 '읽기도 확인 받기' 앱 읽기는 그 연결의 단계 표가 `stages` 에 있을 때만 한다(이슈 310)
-/// - 본체의 단계 등록: 건너편이 `host`(본체 실행 파일 폴더) 바로 아래 실행 파일이어야 한다. 연결이 끊기면 등록을 지운다
-#[cfg(unix)]
+/// - 본체의 단계 등록: 건너편이 `host` 폴더 바로 아래 실행 파일이고 서명도 본체여야 한다(`confirm`).
+///   연결이 끊기거나 `STAGE_MAX` 가 지나면 등록을 지운다
+#[cfg(target_os = "macos")]
 pub fn handle<B: crate::desktop::Backend>(
     stream: std::os::unix::net::UnixStream,
     peer: Option<PathBuf>,
     me: &Path,
-    host: Option<&Path>,
+    host: Option<&Host>,
     backend: B,
     saved: &[crate::desktop::App],
     stages: &Stages,
@@ -465,7 +514,7 @@ pub fn handle<B: crate::desktop::Backend>(
     // 중계(같은 실행 파일)도 본체 폴더의 프로그램도 아니면 첫 줄을 읽기 전에 끊는다
     let from_me = peer.as_deref() == Some(me);
     let from_host = match (&peer, host) {
-        (Some(p), Some(h)) => p.parent() == Some(h),
+        (Some(p), Some(h)) => p.parent() == Some(h.dir.as_path()),
         _ => false,
     };
     if !from_me && !from_host {
@@ -501,8 +550,12 @@ pub fn handle<B: crate::desktop::Backend>(
                 .serve(reader, stream);
         }
         Some(Hello::Register { stage, apps }) => {
-            // 본체만 등록한다: 건너편 실행 파일이 본체 실행 파일 폴더 바로 아래여야 한다
-            if !from_host {
+            // 본체만 등록한다: 건너편 실행 파일이 본체 실행 파일 폴더 바로 아래이고 서명도 본체여야 한다
+            let Some(host) = host.filter(|_| from_host) else {
+                return;
+            };
+            if !confirm(&stream, &mut reader, &host.rule) {
+                eprintln!("stage registration refused");
                 return;
             }
             // 같은 요청의 다음 쓰는 단계는 같은 표로 다시 등록한다. 앞 등록이 아직 안 지워졌어도 덮어쓴다
@@ -514,15 +567,7 @@ pub fn handle<B: crate::desktop::Backend>(
             }
             let mut out = stream;
             let _ = writeln!(out, "ok");
-            // 본체가 연결을 닫거나 죽을 때까지 기다렸다가 등록을 지운다
-            let mut sink = [0u8; 64];
-            loop {
-                match reader.read(&mut sink) {
-                    Ok(n) if n > 0 => {}
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                    _ => break,
-                }
-            }
+            hold(&out, STAGE_MAX);
             if let Ok(mut map) = stages.lock()
                 && map.get(&stage).is_some_and(|(id, _)| *id == mine)
             {
@@ -533,7 +578,93 @@ pub fn handle<B: crate::desktop::Backend>(
     }
 }
 
+/// 도우미가 본체로 받아들이는 쪽
+#[cfg(target_os = "macos")]
+#[derive(Clone)]
+pub struct Host {
+    /// 본체 실행 파일 폴더(`Calcifer.app/Contents/MacOS`)
+    dir: PathBuf,
+    /// 본체가 지켜야 하는 서명
+    rule: crate::codesign::Rule,
+}
+
+/// 등록 줄을 보낸 프로세스가 지금도 그 자리에 있는 본체인지(이슈 320).
+///
+/// 소켓은 하위 프로세스에 물려주거나, 줄을 써 둔 채 본체로 `exec` 할 수 있다. 그래서 새로 만든 값을 되묻고,
+/// 묻기 전과 답을 받은 뒤의 audit token 이 같은지 본다. 커널은 소켓을 마지막으로 쓴 프로세스를 알려 준다.
+/// - 줄을 쓰고 본체로 갈아탄 프로세스: 본체는 이 값을 모르니 답이 오지 않는다
+/// - 그 소켓을 함께 쥔 다른 프로세스가 대신 답함: 답한 뒤의 표가 달라진다
+/// - 답한 뒤 본체 쪽에서 다른 글(기록 등)이 섞여 표가 본체로 돌아옴: 답 뒤에 남은 글이 있으면 거절한다
+#[cfg(target_os = "macos")]
+fn confirm(
+    stream: &std::os::unix::net::UnixStream,
+    reader: &mut std::io::BufReader<std::os::unix::net::UnixStream>,
+    rule: &crate::codesign::Rule,
+) -> bool {
+    use crate::codesign::Token;
+    use std::io::{Read, Write};
+    let Some(before) = Token::peer(stream) else {
+        return false;
+    };
+    // 등록 줄 뒤에 미리 써 둔 글이 있으면 되묻지 않는다
+    if !reader.buffer().is_empty() {
+        return false;
+    }
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let mut answer = [0u8; NONCE_LEN];
+    let mut out = stream;
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+    let answered = out
+        .write_all(nonce.as_bytes())
+        .and_then(|_| reader.read_exact(&mut answer));
+    let _ = stream.set_read_timeout(None);
+    if answered.is_err() || answer != nonce.as_bytes() {
+        return false;
+    }
+    let after = Token::peer(stream);
+    // 이 순서를 지킨다: 표를 읽은 뒤에 남은 글을 본다(그 사이 섞인 글도 걸리게)
+    after == Some(before) && reader.buffer().is_empty() && quiet(stream) && rule.allows(&before)
+}
+
+/// 연결이 살아 있고 아직 읽지 않은 글이 없는지
+#[cfg(target_os = "macos")]
+fn quiet(stream: &std::os::unix::net::UnixStream) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut one = 0u8;
+    // SAFETY: 한 바이트 자리와 그 크기를 넘긴다. 읽은 것은 소켓에 남는다(MSG_PEEK)
+    let n = unsafe {
+        libc::recv(
+            stream.as_raw_fd(),
+            &mut one as *mut u8 as *mut libc::c_void,
+            1,
+            libc::MSG_PEEK | libc::MSG_DONTWAIT,
+        )
+    };
+    n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock
+}
+
+/// 본체가 연결을 닫거나 죽을 때까지, 길어도 `max` 까지 기다린다
+#[cfg(target_os = "macos")]
+fn hold(stream: &std::os::unix::net::UnixStream, max: std::time::Duration) {
+    use std::io::Read;
+    let end = std::time::Instant::now() + max;
+    let mut sink = [0u8; 64];
+    let mut from = stream;
+    loop {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+            return;
+        }
+        match from.read(&mut sink) {
+            Ok(n) if n > 0 => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            _ => return,
+        }
+    }
+}
+
 /// 서버: LaunchServices 로 뜬 도우미 앱. 소켓을 열고 연결마다 스레드로 처리한다.
+/// - 팀 서명이 있는 도우미는 자기를 감싼 Calcifer.app 의 서명도 본체일 때만 돈다(이슈 320)
 /// - launchd 아래에서만 돈다: 다른 프로그램의 자식으로 뜨면 권한이 그 부모에 붙고 권한 창도 부모 이름으로 뜬다
 /// - 잠금 파일로 하나만 돈다. 소켓 파일은 자기가 묶은 것일 때만 지운다
 /// - 소켓 파일이 사라지거나 바뀌면 끝난다(다음 중계가 새로 띄우게). 10분 동안 연결이 없어도 끝난다
@@ -553,8 +684,8 @@ pub fn serve() -> Result<(), String> {
         let me = std::env::current_exe()
             .and_then(|e| e.canonicalize())
             .map_err(|e| e.to_string())?;
-        let app = bundle_of(&me)
-            .ok_or_else(|| crate::tr!("앱 조작 도우미는 Calcifer 앱 안에서만 돌아요."))?;
+        let app = bundle_of(&me).ok_or_else(outside_bundle)?;
+        let host = host_of(&app, crate::codesign::Rule::of_self()?)?;
         let sock = socket_path(&app, &user_tmp()?);
         let lock = std::fs::OpenOptions::new()
             .create(true)
@@ -581,7 +712,6 @@ pub fn serve() -> Result<(), String> {
         let active = Arc::new(AtomicUsize::new(0));
         let last = Arc::new(Mutex::new(Instant::now()));
         let stages = Stages::default();
-        let host = host_dir(&app);
         {
             let (active, last, sock) = (active.clone(), last.clone(), sock.clone());
             std::thread::spawn(move || {
@@ -614,7 +744,7 @@ pub fn serve() -> Result<(), String> {
                     stream,
                     peer,
                     &me,
-                    host.as_deref(),
+                    host.as_ref(),
                     crate::desktop::Mac,
                     &crate::desktop::load_saved(),
                     &stages,
@@ -941,7 +1071,7 @@ mod tests {
     #[test]
     fn stage_registration_from_another_program_is_refused() {
         // 다른 실행 파일의 단계 등록 거절(이슈 310): 본체 폴더의 실행 파일만 등록하고, 연결이 끊기면 등록이 풀린다
-        use std::io::{BufRead, Read};
+        use std::io::Read;
         use std::os::unix::net::UnixStream;
         let me = std::env::current_exe().unwrap().canonicalize().unwrap();
         let stages = Stages::default();
@@ -952,7 +1082,11 @@ mod tests {
             let (me, stages) = (me.clone(), stages.clone());
             let peer = peer_exe(&a);
             let t = std::thread::spawn(move || {
-                handle(b, peer, &me, host.as_deref(), NoOs, &[], &stages);
+                let host = host.map(|dir| Host {
+                    dir,
+                    rule: crate::codesign::Rule::Unsigned,
+                });
+                handle(b, peer, &me, host.as_ref(), NoOs, &[], &stages);
             });
             (a, t)
         };
@@ -974,30 +1108,161 @@ mod tests {
         assert!(stages.lock().unwrap().is_empty());
         // 본체 폴더의 실행 파일(여기서는 이 시험 프로그램의 폴더): 등록되고, 연결을 닫으면 풀린다
         let (mut c, t) = run(me.parent().map(Path::to_path_buf), &stages);
-        writeln!(c, "{hello}").unwrap();
-        let mut ok = String::new();
-        std::io::BufReader::new(c.try_clone().unwrap())
-            .read_line(&mut ok)
-            .unwrap();
-        assert_eq!(ok.trim_end(), "ok");
+        let notes = ["com.apple.Notes".to_string()];
+        assert!(enroll(&mut c, &token, &notes));
         assert_eq!(
             stages.lock().unwrap().get(&token).map(|(_, a)| a.clone()),
             Some(vec!["com.apple.Notes".to_string()])
         );
         // 같은 요청의 다음 쓰는 단계가 같은 표로 다시 등록해도, 앞 등록이 풀리면서 새 등록을 지우지 않는다
         let (mut c2, t2) = run(me.parent().map(Path::to_path_buf), &stages);
-        writeln!(c2, "{hello}").unwrap();
-        ok.clear();
-        std::io::BufReader::new(c2.try_clone().unwrap())
-            .read_line(&mut ok)
-            .unwrap();
-        assert_eq!(ok.trim_end(), "ok");
+        assert!(enroll(&mut c2, &token, &notes));
         drop(c);
         t.join().unwrap();
         assert!(stages.lock().unwrap().contains_key(&token));
         drop(c2);
         t2.join().unwrap();
         assert!(stages.lock().unwrap().is_empty());
+    }
+
+    /// `/bin/sh` 가 소켓(표준 입출력)으로 등록을 시도한다. 본체 폴더는 `/bin`, 서명은 보지 않는 것으로 두어
+    /// 되묻는 절차만으로 갈리는지 본다. 도우미가 돌려준 글과 등록이 있었는지를 돌려준다
+    #[cfg(target_os = "macos")]
+    fn enroll_from_sh(script: &str) -> bool {
+        use std::os::unix::net::UnixStream;
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let fd =
+            || std::process::Stdio::from(std::os::fd::OwnedFd::from(theirs.try_clone().unwrap()));
+        let mut cmd = crate::engine::std_command("/bin/sh");
+        cmd.args(["-c", script])
+            .env(
+                "LINE",
+                format!(r#"{{"register":"{}","apps":[]}}"#, "c".repeat(64)),
+            )
+            .stdin(fd())
+            .stdout(fd());
+        let mut child = crate::engine::std_spawn(&mut cmd).unwrap();
+        // 소켓 사본은 하위 프로세스에만 남긴다
+        drop(cmd);
+        drop(theirs);
+        // 스크립트가 줄을 쓰고 갈아탈 때까지
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        let host = Host {
+            dir: "/bin".into(),
+            rule: crate::codesign::Rule::Unsigned,
+        };
+        let stages = Stages::default();
+        let (seen, stream) = (stages.clone(), ours.try_clone().unwrap());
+        let peer = Some(PathBuf::from("/bin/sleep"));
+        let t = std::thread::spawn(move || {
+            handle(
+                stream,
+                peer,
+                Path::new("/나"),
+                Some(&host),
+                NoOs,
+                &[],
+                &stages,
+            );
+        });
+        let start = std::time::Instant::now();
+        let mut got = false;
+        while !t.is_finished() && !got && start.elapsed().as_secs() < 10 {
+            got = !seen.lock().unwrap().is_empty();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = ours.shutdown(std::net::Shutdown::Both);
+        t.join().unwrap();
+        got
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn registration_needs_the_same_live_process_to_answer() {
+        // 이슈 320. 경우마다 되물은 값을 몇 초 기다리므로 함께 돌린다
+        let cases = [
+            // 정상: 줄을 보낸 프로세스가 되물은 값을 돌려준다(sh 의 read·printf 는 내장이라 같은 프로세스)
+            (
+                true,
+                r#"printf '%s\n' "$LINE"; IFS= read -r -n 32 N; printf %s "$N"; sleep 9"#,
+            ),
+            // 줄을 써 두고 본체로 exec: 본체는 되물은 값을 모른다
+            (false, r#"printf '%s\n' "$LINE"; exec /bin/sleep 9"#),
+            // 본체로 exec 한 뒤 소켓을 함께 쥔 다른 프로세스가 대신 답함
+            (
+                false,
+                r#"printf '%s\n' "$LINE"; exec 3<&0; (sleep 1.2; IFS= read -r -n 32 N <&3; printf %s "$N"; sleep 9) & exec /bin/sleep 9"#,
+            ),
+            // 답 뒤에 다른 글이 붙음
+            (
+                false,
+                r#"printf '%s\n' "$LINE"; IFS= read -r -n 32 N; printf '%sx' "$N"; sleep 9"#,
+            ),
+            // 되묻기 전에 글을 미리 써 둠
+            (
+                false,
+                r#"printf '%s\nx' "$LINE"; IFS= read -r -n 32 N; printf %s "$N"; sleep 9"#,
+            ),
+        ];
+        std::thread::scope(|scope| {
+            let runs =
+                cases.map(|(want, script)| (want, script, scope.spawn(|| enroll_from_sh(script))));
+            for (want, script, run) in runs {
+                assert_eq!(run.join().unwrap(), want, "{script}");
+            }
+        });
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn leftover_or_closed_connection_is_not_quiet() {
+        let (a, mut b) = std::os::unix::net::UnixStream::pair().unwrap();
+        assert!(quiet(&a));
+        b.write_all(b"x").unwrap();
+        assert!(!quiet(&a));
+        let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+        drop(b);
+        assert!(!quiet(&a));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn registration_ends_after_the_longest_stage() {
+        use std::time::{Duration, Instant};
+        assert!(STAGE_MAX > crate::engine::LIMIT);
+        let (a, _b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let start = Instant::now();
+        hold(&a, Duration::from_millis(200));
+        assert!((200..3000).contains(&(start.elapsed().as_millis() as u64)));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn helper_runs_only_inside_the_signed_app() {
+        use crate::codesign::Rule;
+        // 출시 빌드 실행 파일은 묶음 밖에서 조작 서버로 돌지 않는다(이슈 320)
+        assert!(!serves_in_place(false));
+        assert!(serves_in_place(true));
+        let inside = Path::new("/Applications/Calcifer.app/Contents/Helpers/Calcifer Desktop.app");
+        let team = Rule::Team("ABCDE12345".into());
+        // 팀 서명이 있는 도우미는 본체 서명을 못 보면(없음·다름·Helpers 밖) 뜨지 않는다
+        assert!(
+            host_of(
+                Path::new("/없는/Calcifer.app/Contents/Helpers/Calcifer Desktop.app"),
+                team.clone()
+            )
+            .is_err()
+        );
+        assert!(host_of(Path::new("/tmp/Calcifer Desktop.app"), team).is_err());
+        // 임시 서명 빌드는 경로만 본다
+        assert!(host_of(inside, Rule::Unsigned).unwrap().is_some());
+        assert!(
+            host_of(Path::new("/tmp/Calcifer Desktop.app"), Rule::Unsigned)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[cfg(target_os = "macos")]

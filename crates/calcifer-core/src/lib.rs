@@ -7,6 +7,8 @@ pub mod approve;
 pub mod attach;
 pub mod browse;
 pub mod cloud;
+#[cfg(target_os = "macos")]
+mod codesign;
 pub mod connections;
 pub mod crash;
 pub mod desktop;

@@ -12,7 +12,9 @@
   import DecideBox from "./DecideBox.svelte";
   import SplitCard from "./SplitCard.svelte";
   import { parseRoute, parseSplit, type Part } from "./split";
-  import Buddy from "./Buddy.svelte";
+  import { fileKind, KIND_ICON } from "./filekind";
+  import Icon from "./Icon.svelte";
+  import Progress from "./Progress.svelte";
   import { t } from "../i18n/index.svelte";
 
   let {
@@ -22,7 +24,7 @@
     service?: ServiceKind;
     onrevert: () => void;
     /** 바뀐 내용 보기(이슈 206). 없으면 단추를 숨긴다 */
-    onchanges?: () => void;
+    onchanges?: (path?: string) => void;
     /** '변경 되돌리기'를 붙일 요약 메시지 자리(#211 리뷰). 없으면 이 차례의 마지막 요약 카드 */
     revertAt?: number | null;
     /** 앞선 변경 시점으로 되돌릴 수 있는 요약 메시지 자리(이슈 210) */
@@ -59,9 +61,6 @@
     const line = text.split("\n").find((l) => l.trim())?.trim() ?? "";
     return line.replace(/^#+\s*/, "").replace(/^\*\*(.*)\*\*$/, "$1").replace(/^[*_]+|[*_]+$/g, "");
   }
-  /** 아직 일하는 하위 에이전트(이슈 132) */
-  const agents = $derived(live?.activities.filter((a) => a.kind === "에이전트" && !a.done) ?? []); // i18n-ok: 엔진이 보내는 작업 종류와 비교
-
   const scheduled = $derived(ui.resume[id] ?? null);
   /** 한도 카드가 있으면 오류 카드는 따로 띄우지 않고, 원문은 한도 카드의 '자세히'에 접는다 */
   const hasLimit = $derived(turn.shown.some((x) => x.kind === "limit"));
@@ -91,6 +90,11 @@
   });
   const lastPlan = $derived(turn.shown.findLastIndex((v) => v.kind === "plan"));
   const lastSummary = $derived(turn.shown.findLastIndex((v) => v.kind === "summary"));
+  /** 이 차례에서 실패한 단계가 있는지: 완료라고 말하지 않는다(이슈 483) */
+  const broken = $derived(turn.stages.some((x) => x.log?.failed));
+  const took = $derived(turn.stages.reduce((n, x) => n + (x.log?.seconds ?? 0), 0));
+  /** 지금 되돌릴 수 있는 마지막 변경의 카드인지 */
+  const mine = (v: View, i: number) => canRevert && (revertAt === undefined ? i === lastSummary : v.index === revertAt);
   const waiting = $derived(!!live && live.status === "waiting");
 
   /** 보기 상자를 고르지 않고 닫았는지(이슈 323) */
@@ -101,6 +105,8 @@
   function fixRequest(fixes: string[]): string {
     return t("검토에서 나온 것을 수정해 줘.\n{list}", { list: fixes.map((f) => `- ${f}`).join("\n") });
   }
+  /** 설정에서 풀 수 있는 원인: 로그인, 오래된 AI 프로그램 */
+  const SETTING: Record<string, boolean> = { login: true, old: true };
   function tag(kind: string) {
     return kind === "new" ? t("새 파일") : kind === "mod" ? t("바뀐 파일") : t("지운 파일");
   }
@@ -253,15 +259,24 @@
         {:else if v.kind === "summary"}
           {@const pages = v.files.filter((f) => f.page)}
           <div class="card summary">
-            <div class="role"><StatusIcon status="unread" />{t("변경 요약")}</div>
-            <div>{v.head}</div>
+            <div class="fin">
+              {#if v.changes.length}
+                {#if broken}<StatusIcon status="failed" />{:else}<span class="ok" aria-hidden="true"><Icon name="check" size={11} /></span>{/if}
+                <b>{broken ? t("여기까지 바꿨어요") : t("다 됐어요")}</b>
+              {/if}
+              <span class="what">{v.head}{#if took && i === lastSummary}{" "}({seconds(took)}){/if}</span>
+            </div>
             {#if v.changes.length}
-              <div class="files">
+              <ul class="files">
                 {#each v.changes as c}
-                  <div class="f"><span class="tag bare {c.tag}">{tag(c.tag)}</span><code>{c.path}</code></div>
+                  <li>
+                    <Icon name={KIND_ICON[fileKind(c.path)]} size={17} />
+                    <span class="path" title={c.path}>{c.path}</span><span class="kind {c.tag}">{tag(c.tag)}</span>
+                    {#if mine(v, i) && onchanges}<button class="link sub" type="button" aria-label={t("{path} 바뀐 내용 보기", { path: c.path })} onclick={() => onchanges(c.path)}>{t("보기")}</button>{/if}
+                  </li>
                 {/each}
-                {#if v.more}<div class="f more">{v.more}</div>{/if}
-              </div>
+                {#if v.more}<li class="more">{v.more}</li>{/if}
+              </ul>
             {/if}
             {#if v.files.some((f) => f.image)}
               <div class="thumbs">
@@ -273,8 +288,8 @@
               {#each pages as f, k}
                 <button class="btn" class:primary={k === 0 && i === lastSummary} type="button" onclick={() => openPage(f.path)}>{t("{name} 미리보기", { name: f.name })}</button>
               {/each}
-              {#if canRevert && (revertAt === undefined ? i === lastSummary : v.index === revertAt)}
-                {#if onchanges}<button class="btn {pages.length ? "ghost" : "primary"}" type="button" onclick={onchanges}>{t("바뀐 내용 보기")}</button>{/if}
+              {#if mine(v, i)}
+                {#if onchanges}<button class="btn {pages.length ? "ghost" : "primary"}" type="button" onclick={() => onchanges()}>{t("바뀐 내용 보기")}</button>{/if}
                 <button class="btn ghost" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>
               {:else if onrevertto && earlier.includes(v.index)}
                 <button class="btn ghost" type="button" onclick={() => onrevertto(v.index)}>{t("이 변경 전으로 되돌리기")}</button>
@@ -287,13 +302,21 @@
         {:else if v.kind === "error"}
           {#if !hasLimit}
             <div class="card error">
+              <!-- 원인을 제목으로, 원인에 맞는 할 일을 버튼으로(이슈 483). 모르는 원인이면 어느 단계에서 멈췄는지 -->
               <!-- i18n-ok: 엔진이 보내는 단계 이름과 비교 -->
-              <div class="role">{v.title === "요청 확인 실패" ? t("요청을 처리하지 못했어요") : t("{stage} 단계가 끝나지 않았어요", { stage: stageName(v.title) })}</div>
-              {#if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
-              {#if canRevert}<p class="next">{t("바뀐 파일은 '변경 되돌리기'로 되돌릴 수 있어요.")}</p>{/if}
-              {#if last && onresend}
-                <div class="acts"><button class="btn" type="button" onclick={onresend}>{t("같은 요청 다시 보내기")}</button></div>
+              <div class="role"><Icon name="warn" size={16} />{v.fault ? v.fault.title : v.title === "요청 확인 실패" ? t("요청을 처리하지 못했어요") : t("{stage} 단계가 끝나지 않았어요", { stage: stageName(v.title) })}</div>
+              {#if v.fault}<p>{v.fault.todo}</p>{:else if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
+              <!-- i18n-ok: 요청 확인은 읽기만 하는 단계 -->
+              {#if v.title === "요청 확인 실패"}<p class="next">{t("파일은 바뀌지 않았어요.")}</p>
+              {:else if canRevert}<p class="next">{t("바뀐 파일은 '변경 되돌리기'로 되돌릴 수 있어요.")}</p>{/if}
+              {#if last && !live && (onresend || SETTING[v.fault?.cause ?? ""])}
+                {@const page = SETTING[v.fault?.cause ?? ""]}
+                <div class="acts">
+                  {#if page}<button class="btn primary" type="button" onclick={() => ui.openSettings("general")}>{v.fault?.cause === "login" ? t("로그인하기") : t("설정 열기")}</button>{/if}
+                  {#if onresend}<button class="btn" class:primary={!page} type="button" onclick={onresend}>{t("다시 보내기")}</button>{/if}
+                </div>
               {/if}
+              {#if v.fault?.raw}<details class="raw"><summary>{t("자세히")}</summary><p>{v.fault.raw}</p></details>{/if}
             </div>
           {/if}
         {:else if v.kind === "limit"}
@@ -343,33 +366,7 @@
 
       <!-- 확인을 기다릴 때는 입력창 위 결정 자리(PlanDecide)가 알리므로 진행 줄을 두지 않는다(이슈 431 진단: 같은 대기 표시 5번) -->
       {#if live && last && live.status !== "waiting"}
-        <div class="running" role="status">
-          {#if ui.prefs.buddy ?? true}<Buddy status={live.status} />{:else}<StatusIcon status={live.status} />{/if}
-          {#if live.status === "queued"}
-            <span>{t("같은 폴더를 쓰는 다른 대화가 끝나면 시작해요")}</span>
-          {:else}
-            <span>{live.steps ? t("{step}/{steps} {stage} 중", { step: live.step, steps: live.steps, stage: stageName(live.stage) }) : t("{stage} 중", { stage: stageName(live.stage) })}</span>
-            {#if live.activities.length}
-              {@const a = live.activities[live.activities.length - 1]}
-              <!-- i18n-ok: 엔진이 보내는 작업 종류와 비교 -->
-              {#if a.kind === "생각"}
-                <span class="steps">{t("생각 중")} <span class="first">{firstLine(a.detail)}</span></span>
-              {:else}
-                <span class="steps">{a.kind} <code>{a.detail}</code></span>
-              {/if}
-            {/if}
-            <span class="steps" aria-hidden="true">{seconds(Math.max(0, Math.round(now - live.started)))}</span>
-          {/if}
-        </div>
-        {#if live.status === "running" && agents.length}
-          <!-- 일을 나눠 맡은 하위 에이전트 중 아직 일하는 것(이슈 132) -->
-          <div class="agents">
-            <b>{t("일하는 도우미 {n}", { n: agents.length })}</b>
-            <ul>
-              {#each agents as a}<li>{a.detail || t("도우미")}</li>{/each}
-            </ul>
-          </div>
-        {/if}
+        <Progress {live} {now} />
       {/if}
     </div>
   </div>
@@ -396,7 +393,7 @@
   .items { border-left: 2px solid var(--border); margin: 4px 0 2px 8px; padding: 2px 0 4px 12px; display: flex; flex-direction: column; gap: 4px; }
   .it { display: flex; gap: 8px; align-items: baseline; }
   .it .k { flex: none; width: 64px; color: var(--text-3); }
-  .it code, .steps code, .f code { font: var(--fs-tiny)/1.4 "SF Mono", Menlo, Consolas, monospace; color: var(--text-2); overflow-wrap: anywhere; }
+  .it code { font: var(--fs-tiny)/1.4 "SF Mono", Menlo, Consolas, monospace; color: var(--text-2); overflow-wrap: anywhere; }
   .stage { margin-top: 4px; border-left: 2px solid var(--border); padding: 2px 0 2px 10px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   .stage b { color: var(--text-1); font-weight: 600; }
   .meta { color: var(--text-3); }
@@ -409,7 +406,8 @@
      색 띠·주황 외곽선·주황 제목은 두지 않는다(이슈 377 본문 흐려짐, 이슈 431 사용자: 억지로 색을 쓰지 말 것) */
   .card.plan:not(.done) .role { color: var(--text-1); font-weight: 600; }
   .card.plan.done .role { color: var(--text-2); }
-  .card.error .role { color: var(--danger); }
+  .card.error .role { color: var(--danger-text); font-size: var(--fs-body); }
+  .card.error p { margin: 0; }
   .raw { margin-top: 10px; font-size: var(--fs-small); color: var(--text-3); }
   .when { margin: 0; font-weight: 500; word-break: keep-all; }
   .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }
@@ -421,26 +419,29 @@
   .planned code { font: var(--fs-tiny)/1.5 "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
   .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
   .acts:empty { display: none; }
-  .files { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
-  .f { display: flex; gap: 8px; align-items: center; min-width: 0; }
-  .f.more { color: var(--text-3); font-size: var(--fs-small); }
+  .fin { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; word-break: keep-all; }
+  .fin b { font-size: var(--fs-section); font-weight: 600; }
+  .fin .what { color: var(--text-3); font-size: var(--fs-small); }
+  .fin .ok { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--success); color: var(--surface); }
+  .fin .ok :global(svg) { stroke-width: 3; }
+  .files { margin: 10px 0 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--r-md); }
+  .files li { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 38px; padding: 5px 12px; }
+  .files li + li { border-top: 1px solid var(--border); }
+  .files :global(svg) { flex: none; color: var(--text-3); }
+  .path { min-width: 0; overflow-wrap: anywhere; }
+  .kind { flex: none; margin-right: auto; color: var(--text-3); font-size: var(--fs-small); }
+  .kind.del { color: var(--danger-text); }
+  .files .more { color: var(--text-3); font-size: var(--fs-small); }
   .thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .note { font-size: var(--fs-small); color: var(--text-2); white-space: pre-line; padding: 2px 4px; }
   .note.memory { color: var(--success); }
-  .running { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: var(--fs-small); flex-wrap: wrap; }
-  /* 첫 답 전이라 진행 줄이 열의 첫 줄이면 왼쪽 서비스 아이콘(위 여백 2 + 26px)과 가운데를 맞춘다(이슈 376) */
-  .col > .running:first-child { min-height: 30px; }
-  .steps { color: var(--text-3); }
-  .first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 46ch; display: inline-block; vertical-align: bottom; }
+  .first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .it.think { display: block; }
   .think[open] .first { display: none; }
   .think summary { gap: 8px; align-items: baseline; width: auto; }
   .think summary::before { display: none; }
   .think .first { flex: 1; max-width: none; color: var(--text-2); }
   .think p { margin: -1.4em 0 2px 72px; white-space: pre-line; color: var(--text-2); word-break: keep-all; overflow-wrap: anywhere; }
-  .agents { font-size: var(--fs-small); color: var(--text-2); padding-left: 24px; }
-  .agents b { font-weight: 600; }
-  .agents ul { margin: 2px 0 0; padding-left: 18px; }
   .next { margin: 8px 0 0; color: var(--text-2); font-size: var(--fs-small); }
   .review .role.has-fix::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: middle; }
 </style>

@@ -638,6 +638,35 @@ fn limit_title() -> &'static str {
     tr!("사용량 한도에 걸렸어요")
 }
 
+/// 화면이 원인에 맞는 제목·버튼을 보이게(이슈 483) 저장된 오류 글을 (까닭, 제목, 할 일, 원문)으로 다시 나눈다.
+/// `explain` 이 쓴 글만 알아본다. 쓸 때의 언어가 한국어·영어 어느 쪽이어도 되고, 모르는 글이면 None.
+pub fn fault_of(body: &str) -> Option<(&'static str, &'static str, String, String)> {
+    let english = crate::i18n::english;
+    let (first, raw) = body.split_once("\n\n").unwrap_or((body, ""));
+    // i18n-ok-begin: 사전 키(원문)로 두 언어를 함께 찾는다
+    const CAUSES: &[(&str, &str)] = &[
+        ("old", "AI 프로그램을 업데이트해 주세요"),
+        ("login", "로그인이 필요해요"),
+        ("model", "이 계정에서 쓸 수 없는 모델이에요"),
+        ("credit", "크레딧이 부족해요"),
+        ("busy", "AI 서비스가 붐벼요"),
+        ("network", "인터넷 연결을 확인해 주세요"),
+    ];
+    const RAW: &str = "자세한 내용";
+    // i18n-ok-end
+    CAUSES.iter().find_map(|(cause, ko)| {
+        let todo = [*ko, english(ko)]
+            .iter()
+            .find_map(|t| first.strip_prefix(t)?.strip_prefix(". "))?;
+        let raw = raw
+            .strip_prefix(RAW)
+            .or_else(|| raw.strip_prefix("Details"))
+            .unwrap_or(raw)
+            .trim();
+        Some((*cause, crate::i18n::tr(ko), todo.trim().into(), raw.into()))
+    })
+}
+
 /// CLI 오류 글을 화면에 보일 글로. 아는 오류면 쉬운 설명을 먼저, 원문은 아래에 둔다.
 fn explain(text: &str) -> String {
     match diagnose(text) {
@@ -2738,6 +2767,17 @@ mod tests {
     #[test]
     fn explains_errors_kindly() {
         assert!(explain("Error: Not logged in").starts_with("로그인이 필요해요"));
+        // 저장된 글을 다시 나눠 화면이 원인에 맞는 버튼을 보인다(이슈 483)
+        let (cause, title, todo, raw) = fault_of(&explain("Error: Not logged in")).unwrap();
+        assert_eq!((cause, title), ("login", "로그인이 필요해요"));
+        assert!(todo.starts_with("입력창 위 안내대로") && !todo.contains("Error"));
+        assert_eq!(raw, "Error: Not logged in");
+        assert_eq!(
+            fault_of(&explain("getaddrinfo ENOTFOUND")).unwrap().0,
+            "network"
+        );
+        assert!(fault_of(&explain("이상한 오류")).is_none());
+        assert!(fault_of("로그인이 필요해요라고 적었어요").is_none());
         assert!(explain("model claude-x not found").starts_with("이 계정에서 쓸 수 없는 모델"));
         assert!(explain("429 Too Many Requests").starts_with("사용량 한도"));
         assert!(is_limit("HTTP 429"), "429 낱말은 한도");

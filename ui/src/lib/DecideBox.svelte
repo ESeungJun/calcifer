@@ -21,7 +21,6 @@
     cancel = -1,
     start = 0,
     body,
-    footer,
   }: {
     title: string;
     options: Option[];
@@ -42,8 +41,6 @@
     start?: number;
     /** 제목과 선택지 사이에 둘 내용(계획 확인의 지울 파일·명령 목록, 이슈 431) */
     body?: Snippet;
-    /** 선택지 아래 오른쪽에 둘 것(계획 확인의 '계획 수정' 링크) */
-    footer?: Snippet;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -189,7 +186,6 @@
       {/if}
     {/each}
   </div>
-  {#if footer}<div class="foot">{@render footer()}</div>{/if}
 </div>
 
 <style>
@@ -226,5 +222,4 @@
   .l { font-weight: 600; }
   .d { flex: 1 1 14em; min-width: 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
   .opt.write .row, .opt.write .d { flex: 1 1 100%; padding-left: 30px; }
-  .foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; }
 </style>

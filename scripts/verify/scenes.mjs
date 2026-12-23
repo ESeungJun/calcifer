@@ -257,6 +257,12 @@ const REMOTE_ON = { on: true, url: REMOTE_URL, pair: null, phones: [
   { id: "p1", name: "iPhone", added: now0() - 86400, seen: now0() - 200, moved: false },
   { id: "p2", name: "안드로이드 휴대폰", added: now0() - 864000, seen: now0() - 500000, moved: true },
 ] };
+/** 만들기 단계를 하는 중(이슈 483): 네 단계 중 지금 자리와 방금 한 일 */
+const working = () => {
+  const t = thread(view("answer", "답변", "", { html: "<p>메뉴 자료를 정리하고, 다 만든 뒤 가격 계산이 맞는지 확인할게요.</p>" }));
+  t[ids[0]].live = { status: "running", stage: "구현", step: 1, steps: 3, note: "", plan: ["구현", "유지보수", "보안 검토"], started: now0() - 72, activities: [{ kind: "읽기", detail: "메뉴.md" }, { kind: "읽기", detail: "사진/라떼.png" }, { kind: "읽기", detail: "사진/모카.png" }, { kind: "수정", detail: "style.css" }, { kind: "명령", detail: "node --test" }, { kind: "수정", detail: "index.html" }] };
+  return t;
+};
 const runningLive = (activities = []) => ({ status: "running", stage: "구현", step: 1, steps: 3, activities, note: "", plan: ["구현", "보안 검토"], started: now0() - 75 });
 function queueThread() {
   const t = thread(view("answer", "답변", "소개 글을 다듬는 중이에요.", { html: "<p>소개 글을 다듬는 중이에요.</p>" }));
@@ -749,7 +755,7 @@ export const scenes = [
     },
     act: async (page) => {
       if (theme === "card") return;
-      const b = page.getByRole("button", { name: "바뀐 내용 보기" });
+      const b = page.getByRole("button", { name: "바뀐 내용 보기", exact: true });
       if (await b.count()) {
         await b.click();
         await page.waitForTimeout(250);
@@ -797,8 +803,8 @@ export const scenes = [
     act: async (page) => {
       if (kind === "되돌리기창") {
         await page.getByRole("button", { name: "변경 되돌리기" }).first().click();
-        await page.getByRole("button", { name: "index.html 바뀐 내용 보기" }).click();
-      } else await page.getByRole("button", { name: kind === "영어" ? "See what changed" : "바뀐 내용 보기" }).first().click();
+        await page.getByRole("dialog").getByRole("button", { name: "index.html 바뀐 내용 보기" }).click();
+      } else await page.getByRole("button", { name: kind === "영어" ? "See what changed" : "바뀐 내용 보기", exact: true }).first().click();
       if (kind === "줄단위") await page.getByRole("button", { name: "줄 단위로 보기" }).first().click();
       await page.waitForTimeout(250);
     },
@@ -910,7 +916,34 @@ export const scenes = [
   {
     name: "대화-실패",
     prefs: { theme: "light", tabs: [ids[0]] },
-    conversations: thread(view("error", "요청 확인 실패", "연결이 끊겼어요.")),
+    conversations: thread(view("error", "요청 확인 실패", "인터넷 연결을 확인해 주세요. 연결이 돌아오면 다시 보내 주세요.", { fault: { cause: "network", title: "인터넷 연결을 확인해 주세요", todo: "연결이 돌아오면 다시 보내 주세요.", raw: "getaddrinfo ENOTFOUND api.anthropic.com" } })),
+  },
+  {
+    // 새 대화(이슈 483): 폴더 고르기 목록을 펼치고 새 폴더 이름 칸까지 연 모습
+    name: "시작-폴더메뉴",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    act: async (page) => {
+      await page.keyboard.press("Meta+n");
+      await page.locator(".where .chip").click();
+      await page.getByRole("button", { name: "새 폴더 만들기" }).click();
+      await page.getByLabel("새 폴더 이름").fill("가게 홈페이지"); // 누르자마자 메뉴가 닫히면 여기서 실패한다
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    name: "대화-로그인필요",
+    prefs: { theme: "dark", tabs: [ids[0]] },
+    conversations: thread(view("error", "요청 확인 실패", "", { fault: { cause: "login", title: "로그인이 필요해요", todo: "입력창 위 안내대로 로그인한 뒤 다시 보내 주세요.", raw: "Error: Not logged in" } })),
+  },
+  {
+    name: "대화-진행",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: working(),
+  },
+  {
+    name: "대화-진행-다크",
+    prefs: { theme: "dark", tabs: [ids[0]] },
+    conversations: working(),
   },
   {
     name: "대화-한도",
@@ -1526,7 +1559,7 @@ export const scenes = [
     mocks: { update_check: { version: "2.1.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v2.1.0" }, update_can_install: true, update_prepare: "2.1.0" },
     act: (page) => page.getByText("다시 켜서 바꿀까요").waitFor(),
   },
-  // 시작 화면(이슈 432): 최근 폴더가 있을 때. '기록 남기지 않기' 줄이 최근 폴더 목록과 같은 왼쪽 줄에 놓인다
+  // 새 대화 화면(이슈 483): 다른 대화가 있을 때
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "시작-최근" : "시작-최근-다크",
     prefs: { theme, tabs: [ids[0]] },

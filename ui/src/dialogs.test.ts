@@ -5,7 +5,7 @@ const files = import.meta.glob("./**/*.svelte", { query: "?raw", import: "defaul
 /** 화면을 덮는 창을 직접 그려도 되는 곳 */
 const OK = ["./lib/Dialog.svelte", "./lib/Thumb.svelte"]; // 사진 크게 보기는 상자 없는 덮개. 초점은 같은 modal 을 쓴다
 /** 화면을 덮지 않고 버튼 옆에 뜨는 작은 상자 */
-const SMALL = ["./lib/ComposerOptions.svelte", "./lib/UsageBar.svelte"];
+const SMALL = ["./lib/ComposerOptions.svelte", "./lib/StartPane.svelte", "./lib/UsageBar.svelte"];
 
 const own = (what: RegExp) => Object.keys(files).filter((f) => what.test(files[f]) && !OK.includes(f)).sort();
 

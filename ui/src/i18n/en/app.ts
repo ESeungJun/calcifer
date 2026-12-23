@@ -107,34 +107,11 @@ export default {
   "완료": "Done",
 
   // 시작 화면
-  "어느 폴더에서 일할까요?": "Which folder should we work in?",
-  "폴더를 고르면 AI 가 그 폴더 안에서만 읽고 써요.": "Once you pick a folder, the AI only reads and writes inside it.",
-  "처음 쓰는 방법": "Getting started",
-  "AI 프로그램 설치·로그인": "Install and sign in to the AI app",
-  "AI 서비스 로그인": "Sign in to the AI service",
-  "처음 한 번만 해요. 폴더를 고르면 입력창 위의 '설치하기'와 '로그인하기'로 끝낼 수 있어요.":
-    "You only do this once. After you pick a folder, use 'Install' and 'Sign in' above the message box.",
-  "처음 한 번만 해요. 폴더를 고르면 입력창 위의 '로그인하기'로 끝낼 수 있어요.":
-    "You only do this once. After you pick a folder, use 'Sign in' above the message box.",
   "폴더 고르기": "Choose folder",
-  "일할 폴더를 고르거나 새로 만들어요.": "Pick a folder to work in, or make a new one.",
-  "하고 싶은 일 쓰기": "Write what you want",
-  "질문도 되고, 파일을 만들거나 수정해 달라고 해도 돼요.": "Ask a question, or ask it to make or fix files.",
-  "결과 확인하기": "Check the result",
-  "바꿀 땐 계획 확인": "Check the plan before changes",
-  "마음에 안 들면 '변경 되돌리기'로 돌려요.": "Don't like it? Use 'Undo changes' to roll back.",
-  "계획을 보고 '시작'을 골라야 바꿔요.": "Nothing changes until you choose to start.",
-  "파일을 바꿔야 하면 바로 바꾸고, 끝난 뒤 되돌릴 수 있어요.": "If files need changing, it changes them right away, and you can undo afterward.",
-  "파일을 바꾸기 전에는 계획을 먼저 보여 드려요.": "Before changing files, it shows you the plan first.",
   "새 폴더 만들기": "New folder",
-  "기록 남기지 않기": "Don't keep history",
-  "이 대화는 저장하지 않고 기억에도 쓰지 않아요. 탭을 닫거나 앱을 끄면 사라져요.":
-    "This chat won't be saved or used for memory. It disappears when you close the tab or quit the app.",
-  "켜면 이 대화를 저장하지 않아요.": "Turn on to keep this chat from being saved.",
   "폴더 이름 (예: 가게 홈페이지)": "Folder name (e.g. Shop website)",
   "새 폴더 이름": "New folder name",
   "문서 폴더 안 Calcifer 폴더에 만들어요.": "It's created in the Calcifer folder inside Documents.",
-  "최근 폴더": "Recent folders",
 
   // 알림
   "한도가 풀려 예약한 요청을 다시 보냈어요.": "Your limit reset, so the scheduled request was sent again.",

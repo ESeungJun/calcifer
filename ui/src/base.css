@@ -118,3 +118,6 @@ summary::-webkit-details-marker { display: none; }
 summary::before { content: ""; flex: none; width: 5px; height: 7px; margin: 0 2px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 details[open] > summary::before { transform: rotate(90deg); }
 @media (forced-colors: active) { summary::before { background: CanvasText; forced-color-adjust: none; } }
+
+/* 화면 읽기 프로그램에만 들리는 글 */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

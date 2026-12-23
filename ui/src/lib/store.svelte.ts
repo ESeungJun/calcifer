@@ -7,6 +7,8 @@ import { api, errText, hasLimits, limitKey, multiAccount, setupKey, type Account
 
 export const SETTINGS = "settings";
 export const START = "start";
+/** 새 대화 화면에서 보낸 첫 요청(이슈 483) */
+export type First = { id: string; text: string; files: string[]; meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean } };
 /** ＋ 메뉴 폭(이슈 432). 화면 끝에서 넘치지 않게 자리를 잡을 때도 쓴다 */
 export const NEW_MENU_W = 248;
 
@@ -76,6 +78,11 @@ class Ui {
   startFolder = $state<string | null>(null);
   /** 시작 화면의 '기록 남기지 않기'(이슈 136). ＋ 메뉴의 '기록 남기지 않는 대화'가 켠 채로 연다(이슈 432) */
   startSecret = $state(false);
+  /** 새 대화 화면에 쓰던 글·첨부(이슈 483). 아직 대화가 없어 앱이 켜진 동안만 둔다 */
+  startText = $state("");
+  startFiles = $state<string[]>([]);
+  /** 새 대화 화면에서 보낸 첫 요청: 만들어진 대화 화면이 받아 보내고 비운다 */
+  first = $state<First | null>(null);
   /** 열린 ＋ 메뉴의 자리와 연 단추(이슈 432). 닫히면 null */
   newMenu = $state<{ top: number; left: number; from: HTMLElement } | null>(null);
   /** 설정 페이지에서 고른 칸 */
@@ -572,9 +579,15 @@ class Ui {
   }
 
   /** 폴더를 골라(또는 받은 폴더로) 새 대화를 만들고 연다 */
-  async startIn(folder: string, secret = false) {
+  async startIn(folder: string, secret = false, ask?: Omit<First, "id">) {
     try {
       const id = await api.create(folder, secret);
+      if (ask) {
+        this.first = { id, ...ask };
+        this.startText = "";
+        this.startFiles = [];
+        this.startFolder = null;
+      }
       this.startSecret = false; // 다음 새 대화는 다시 꺼진 채로(예전 시작 화면이 새로 그려질 때와 같다)
       await this.refresh();
       this.open(id);

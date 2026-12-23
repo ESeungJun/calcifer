@@ -1,21 +1,29 @@
 <script lang="ts">
   // 입력창: Enter 로 보내기(#95, 한글 조합 중에는 무시), Shift+Enter 줄바꿈, 첨부, 중지.
   // 서비스·계정·모델·생각할 시간·말투는 입력창 아래 줄의 팝업(ComposerOptions, 이슈 290)에서 고른다.
+  import type { Snippet } from "svelte";
   import ServiceSetup from "./ServiceSetup.svelte";
   import ComposerOptions from "./ComposerOptions.svelte";
   import { api, errText, UNREADABLE, type Choice, type Readiness, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
   import Icon from "./Icon.svelte";
   import { covered, toMenuButton } from "./modal";
+  import { outside, popSide, type Side } from "./popside";
   import { ASK_SPLIT } from "./split";
   import { t, tk } from "../i18n/index.svelte";
 
   let {
-    id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder, queued = 0, first = true, waiting = false,
+    id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder, queued = 0, first = true, waiting = false, start = false, hint, lead,
   }: {
     /** 아직 아무것도 보내지 않은 새 대화인지: 개인정보 고지를 이때만 보인다(이슈 431) */
     first?: boolean;
-    /** 변경 계획 확인을 기다리는 중: 여기 적은 글은 계획의 답이 아니라 다음 요청이 된다 */
+    /** 새 대화 화면(이슈 483): 아직 대화가 없어 초안·첨부를 화면에만 두고, 대화가 있어야 하는 메뉴는 뺀다 */
+    start?: boolean;
+    /** 빈 입력창에 보일 예 */
+    hint?: string;
+    /** ＋ 옆에 둘 것(새 대화의 폴더 고르기) */
+    lead?: Snippet;
+    /** 변경 계획 확인을 기다리는 중: 여기 적은 글은 계획 수정이 된다(이슈 483) */
     waiting?: boolean;
     /** 다른 폴더도 함께 쓰기(이슈 178). 작업 공간 대화에서는 없다 */
     onfolder?: () => void;
@@ -116,9 +124,9 @@
     if (sl) {
       if (mention?.q !== sl[1] || !mention?.slash) sel = 0;
       mention = { start: 0, q: sl[1], slash: true };
-      const folder = ui.row(id)?.folder ?? null;
-      if (skillsFor !== id) {
-        skillsFor = id;
+      const folder = start ? ui.startFolder : (ui.row(id)?.folder ?? null);
+      if (skillsFor !== `${id}|${folder}`) {
+        skillsFor = `${id}|${folder}`;
         skills = null;
         api.extList(folder)
           // i18n-ok: 엔진이 보내는 종류 이름과 비교
@@ -128,13 +136,14 @@
       return;
     }
     const m = /(^|\s)@([^\s@]*)$/.exec(before);
-    if (!m) {
+    // 새 대화 화면에는 아직 읽을 폴더가 정해지지 않아 '@' 고르기를 열지 않는다
+    if (!m || start) {
       mention = null;
       return;
     }
-    const start = at - m[2].length - 1;
+    const from = at - m[2].length - 1;
     if (mention?.q !== m[2]) sel = 0;
-    mention = { start, q: m[2] };
+    mention = { start: from, q: m[2] };
     if (filesFor !== id) {
       filesFor = id;
       folderFiles = null;
@@ -162,7 +171,8 @@
   function changed() {
     grow();
     findMention();
-    api.draftSoon(id, text);
+    if (start) ui.startText = text;
+    else api.draftSoon(id, text);
   }
 
   /** 지금 고른 AI. current() 와 달리 알림을 띄우지 않아 그리는 중에도 읽을 수 있다 */
@@ -291,6 +301,8 @@
 
   // ＋ 메뉴(이슈 128): 파일 첨부·자세히 조사하기. 조사는 다음 한 번 보낼 때만 켜진다
   let plus = $state(false);
+  let plusEl = $state<HTMLElement>();
+  let side = $state<Side>({ down: false, max: 520 });
   let research = $state(false);
   function plusKey(e: KeyboardEvent) {
     if (e.key === "Escape") plus = false;
@@ -305,17 +317,22 @@
     }
   }
 
+  function keepFiles() {
+    if (start) ui.startFiles = [...files];
+    else api.setAttaching(id, files).catch(() => {});
+  }
+
   export function add(paths: string[]) {
     const next = [...files];
     for (const p of paths) if (!next.includes(p)) next.push(p);
     if (next.length > 10) ui.say(t("첨부는 10개까지 할 수 있어요."), true);
     files = next.slice(0, 10);
-    api.setAttaching(id, files).catch(() => {});
+    keepFiles();
   }
 
   function drop(p: string) {
     files = files.filter((f) => f !== p);
-    api.setAttaching(id, files).catch(() => {});
+    keepFiles();
   }
 
   const name = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -330,7 +347,7 @@
   </div>
 {/if}
 
-<svelte:window onclick={(e) => { if (plus && !(e.target as Element | null)?.closest?.(".plus")) plus = false; }} />
+<svelte:window onclick={(e) => { if (plus && outside(e, ".plus")) plus = false; }} />
 <div class="composer">
   {#if research}
     <div class="mode" role="note">
@@ -364,24 +381,25 @@
   {/if}
   <textarea data-esc-stop bind:this={box} bind:value={text} oninput={changed} onkeydown={key} onclick={findMention} onblur={() => (mention = null)} rows="2"
     placeholder={waiting
-      ? t("계획을 바꾸려면 위의 '계획 수정'을 눌러 주세요.")
+      ? t("바꿀 점을 적으면 계획을 고쳐 드려요. 예: 가격은 그대로 둬")
       : busy
       ? t("다음에 할 일을 적어 두세요. 지금 일이 끝나면 이어서 보내요.")
-      : t("하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요.")}
+      : (hint ?? t("하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요."))}
     aria-label={t("요청 입력")}></textarea>
   <div class="row2">
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <span class="plus" onkeydown={plusKey}>
+    <span class="plus" bind:this={plusEl} onkeydown={plusKey}>
       <button class="clip" type="button" title={t("파일 첨부·자세히 조사하기")} aria-label={t("추가")} aria-haspopup="menu" aria-expanded={plus}
-        onclick={() => (plus = !plus)}>＋</button>
+        onclick={() => { side = popSide(plusEl); plus = !plus; }}>＋</button>
       {#if plus}
-        <div class="menu" role="menu" tabindex="-1" aria-label={t("추가")} onclickcapture={toMenuButton}>
+        <div class="menu" class:down={side.down} style:max-height="{side.max}px" role="menu" tabindex="-1" aria-label={t("추가")} onclickcapture={toMenuButton}>
           <button type="button" role="menuitem" onclick={() => { plus = false; void attach(); }}>
             <b>{t("파일 첨부")}</b><span>{t("사진·문서를 AI 에게 같이 보내요")}</span>
           </button>
           <button type="button" role="menuitem" onclick={() => { plus = false; research = true; box?.focus(); }}>
             <b>{t("자세히 조사하기")}</b><span>{t("웹에서 출처를 모아 보고서로 답해요")}</span>
           </button>
+          {#if !start}
           <button type="button" role="menuitem" onclick={() => { plus = false; ui.scheduling = { id, text: text.trim() }; }}>
             <b>{t("정해진 시간마다 돌리기")}</b><span>{t("매일·평일·매주 같은 요청을 읽기만으로 보내요")}</span>
           </button>
@@ -401,16 +419,21 @@
               </button>
             {/if}
           {/if}
+          {/if}
         </div>
       {/if}
     </span>
+    {@render lead?.()}
     <button class="mic" type="button" title={t("말로 입력하기(맥 받아쓰기). 말한 글이 입력창에 들어가요.")} aria-label={t("말로 입력하기")}
       onmousedown={(e) => e.preventDefault()} onclick={dictate}><Icon name="mic" size={17} /></button>
-    {#if busy}
+    {#if waiting}
+      <!-- 확인을 기다릴 때 멈추기는 '그대로 두기'와 같은 일이라 두지 않는다(이슈 483) -->
+      <button class="send" type="button" title={t("계획 수정 보내기 (Enter)")} aria-label={t("계획 수정 보내기")} disabled={!text.trim()} onclick={send}><Icon name="send" size={18} /></button>
+    {:else if busy}
       {#if text.trim()}
         <button class="send later" type="button" title={t("지금 일이 끝나면 보내기 (Enter)")} aria-label={t("끝나면 보내기")} onclick={send}><Icon name="send" size={18} /></button>
       {/if}
-      <button class="send stop" class:paired={!!text.trim()} type="button" title={t("중지 (Esc)")} aria-label={t("중지")} onclick={onstop}><Icon name="stop" size={18} filled /></button>
+      <button class="halt" class:paired={!!text.trim()} type="button" title={t("멈추기 (Esc)")} onclick={onstop}><Icon name="stop" size={14} filled />{t("멈추기")}</button>
     {:else}
       <button class="send" type="button" title={t("보내기 (Enter)")} aria-label={t("보내기")} disabled={!text.trim()} onclick={send}><Icon name="send" size={18} /></button>
     {/if}
@@ -470,12 +493,13 @@
     color: var(--text-2); background: none; cursor: pointer;
   }
   .mic:hover { background: var(--surface-hover); color: var(--text-1); }
-  .mic + .send { margin-left: 6px; }
+  .mic + .send, .mic + .halt { margin-left: 6px; }
   .plus { position: relative; }
   .menu {
     position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 5; min-width: 240px; padding: 4px;
-    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column; box-shadow: var(--shadow-pop);
+    border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column; overflow-y: auto; box-shadow: var(--shadow-pop);
   }
+  .menu.down { bottom: auto; top: calc(100% + 6px); }
   .menu button {
     display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border: 0; border-radius: var(--r-sm);
     background: none; color: var(--text-1); font: inherit; font-size: var(--fs-small); text-align: left; cursor: pointer; word-break: keep-all;
@@ -495,8 +519,12 @@
   .send:disabled { background: var(--primary-disabled); cursor: default; }
   /* 일하는 중 맡겨 두기(이슈 208): 보내기는 테두리만, 중지는 그 옆에 */
   .send.later { background: var(--surface); color: var(--text-1); border: 1px solid var(--border-strong); }
-  .send.stop { background: var(--primary); color: var(--text-on-primary); }
-  .send.stop.paired { margin-left: 6px; }
+  .halt {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px 0 12px; border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--surface); color: var(--text-1); font-size: var(--fs-small); font-weight: 500; white-space: nowrap; cursor: pointer;
+  }
+  .halt:hover { background: var(--surface-hover); }
+  .halt.paired { margin-left: 6px; }
   .send :global(.i) { stroke-width: 2.2; }
   .foot { text-align: center; color: var(--text-3); font-size: var(--fs-tiny); padding: 0 12px 10px; text-wrap: balance; }
 </style>

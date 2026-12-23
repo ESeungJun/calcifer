@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import Dialog from "./Dialog.svelte";
   import Caret from "./Caret.svelte";
   // 바뀐 내용 보기(이슈 206, 443): 마지막 변경에서 바뀐 파일과 파일마다 바뀐 곳. 읽기만 한다.
@@ -7,12 +8,15 @@
   import { ui } from "./store.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
-  let { id, onclose, onrevert, page }: {
+  let { id, onclose, onrevert, page, first }: {
     id: string; onclose: () => void; onrevert: () => void;
     /** 결과로 미리 볼 웹페이지 경로(있으면) */
     page?: string;
+    /** 이 파일을 펼쳐서 연다(완료 카드의 '보기', 이슈 483) */
+    first?: string;
   } = $props();
   let changes = $state<Changes | null>(null);
+  let list = $state<HTMLElement>();
   let open = $state<Record<string, boolean>>({});
   let counts = $state<Record<string, number | null>>({});
 
@@ -21,6 +25,11 @@
       .then((c) => {
         changes = c;
         // 몇 개 안 되면 눌러 보지 않아도 되게 다 펼친다. 새 파일은 전부 새 글이라 접어 둔다
+        if (first && [...c.modified, ...c.added, ...c.removed].includes(first)) {
+          open[first] = true;
+          void tick().then(() => list?.querySelector(`[aria-expanded="true"]`)?.scrollIntoView?.({ block: "start" }));
+          return;
+        }
         const touched = [...c.modified, ...c.removed];
         const few = touched.length + c.added.length <= 3;
         for (const p of touched.length && few ? touched : [...touched, ...c.added].slice(0, 1)) open[p] = true;
@@ -56,7 +65,7 @@
     <p>{t("바뀐 파일이 없어요.")}</p>
   {:else}
     <p>{t("파일 {n}개가 바뀌었어요.", { n: all.length })}</p>
-    <div class="list">
+    <div class="list" bind:this={list}>
       {#each all as p (p)}
         <section class="f">
           <button class="hd" type="button" aria-expanded={!!open[p]} onclick={() => (open[p] = !open[p])}>

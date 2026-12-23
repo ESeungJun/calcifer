@@ -13,5 +13,6 @@ docs/design/견본.html  # 1.x 견본(theme.py 에서 만들던 기록, 2.0 견�
 scripts/design/zoom.html  # keel 공용 이미지 확대 스크립트 사본
 docs/design/시안/3단_화면.html  # 시안: 토큰 값을 옮겨 적은 정적 html(#22·#23·#24)
 docs/design/시안/2.0_화면.html  # 시안: 2.0 토큰 후보를 CSS 변수로 적은 정적 html(#100). 확정되면 새 판 토큰 원본으로 옮김
+docs/design/시안/2.3_화면고도화.html  # 시안: 앱 토큰을 넣어 그린 정적 html(#483)
 ui/src/tokens.css  # 2.0 토큰 원본(설계서 S4, 확정 시안에서 옮김)
 src-tauri/src/pick.js                  # 미리보기 창 남의 페이지 안에 넣는 도구줄. 앱 토큰(CSS 변수)을 읽을 수 없어 색을 직접 둠(이슈 141)

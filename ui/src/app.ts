@@ -103,6 +103,8 @@ export type View = {
   fixes_left?: number;
   /** 참고한 지난 대화 [id, 제목](이슈 138, kind "recalled") */
   recalled?: [string, string][];
+  /** 아는 오류의 까닭과 할 일(이슈 483). 예전 장면 자료에는 없을 수 있다 */
+  fault?: { cause: "login" | "network" | "model" | "credit" | "busy" | "old"; title: string; todo: string; raw: string } | null;
 };
 export type Live = {
   status: Status;
@@ -342,6 +344,8 @@ export type SendInput = {
   files: string[];
   guide?: string;
   readonly?: boolean;
+  /** 확인을 기다리는 계획을 고쳐 달라는 글(이슈 483): 지금 계획은 그만두고 이 글을 먼저 보낸다 */
+  revise?: boolean;
   /** 이 자리의 내 요청부터 새 판으로 다시 보낸다(#129) */
   rewind?: number;
   /** 그 자리에 있어야 할 요청 글. 다르면 엔진이 거절한다(낡은 자리로 엉뚱한 요청을 밀지 않게) */

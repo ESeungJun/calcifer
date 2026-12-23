@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import More from "./More.svelte";
   // 창 안 설정 페이지(#99). 메뉴는 왼쪽 패널(Sidebar)이 설정 메뉴로 바뀌어 보여 준다.
   import ServiceSetup from "./ServiceSetup.svelte";
@@ -9,12 +10,14 @@
     type MessengerView,
     type ToolMode,
     type DesktopApp,
+    type GhUpdate,
     type Prereq,
   } from "../app";
   import Icon from "./Icon.svelte";
   import { LANGS, lang, t, tk } from "../i18n/index.svelte";
   import { LINK_CARDS, cardOf, guideOf, helperFacts, type LinkCard } from "./linkcards";
   import ServiceIcon from "./ServiceIcon.svelte";
+  import { installs } from "./installs.svelte";
   import Switch from "./Switch.svelte";
   import { SETTINGS_PAGES, ui } from "./store.svelte";
   import { isMac } from "./os";
@@ -92,6 +95,18 @@
   });
   // 내려받기 페이지·설치 창에서 돌아오면 다시 본다
   const onFocusPrereq = () => ui.settingsPage === "control" && prereq && !(prereq.chrome && prereq.node_major >= 18) && loadPrereq();
+  // 앱이 받아 둔 gh 의 새 버전(이슈 417). 바꾸고 나면 다시 본다. 인터넷이 안 되면 조용히 넘어간다
+  const ghUp = installs.ghUpdate;
+  let ghNew = $state<GhUpdate | null>(null);
+  $effect(() => {
+    if (ui.settingsPage !== "about") return;
+    void ghUp.done;
+    ghNew = null; // 바꾼 뒤 다시 묻는 동안 옛 안내를 남기지 않는다
+    let live = true;
+    api.ghUpdateCheck().then((v) => live && (ghNew = v ?? null), () => {});
+    void untrack(() => ghUp.sync());
+    return () => (live = false);
+  });
   // #296 전에 이름 글자로 저장한 목록은 한 번 번들 ID 로 옮기고, 못 옮긴 이름은 알린다
   $effect(() => {
     if (!appsOk || !(ui.prefs.desktop_apps ?? []).some((a) => typeof a === "string")) return;
@@ -1299,6 +1314,24 @@
                 if (!v) { ui.updateReady = null; void api.updateDiscard().catch(() => {}); }
                 void ui.setPref("auto_update", v).then(() => { if (v) void ui.prepareUpdate(); });
               }} />
+          </div>
+        {/if}
+        {#if ghNew}
+          <div class="r">
+            <span class="ibox"><Icon name="terminal" size={18} /></span>
+            <div class="txt">
+              <div class="name">{t("GitHub 연결 프로그램(gh)")}</div>
+              {#if ghUp.busy}
+                <div class="sub" role="status">{t("GitHub 공식 배포처에서 받고 있어요(1분 안팎).")}</div>
+              {:else if ghUp.msg?.err}
+                <div class="sub warn" role="alert">{ghUp.msg.text}</div>
+              {:else}
+                <div class="sub">{t("새 버전 {latest} 이 나왔어요. 지금 버전은 {now} 이에요.", ghNew)}</div>
+              {/if}
+            </div>
+            <button class="btn" type="button" onclick={() => (ghUp.busy ? ghUp.cancel() : ghUp.run())}>
+              {#if ghUp.busy}{t("취소")}{:else}<Icon name="download" />{t("업데이트")}{/if}
+            </button>
           </div>
         {/if}
         <div class="r">

@@ -1485,6 +1485,18 @@ export const scenes = [
       await page.waitForTimeout(300);
     },
   })),
+  // 앱이 받아 둔 gh 의 새 버전(이슈 417): 설정 › 정보. 받는 중·실패는 화면 시험이 본다.
+  // 누르기는 화면이 꺼진 맥에서도 되게 DOM 으로 한다
+  ...["light", "dark"].map((theme) => ({
+    name: theme === "light" ? "설정-정보-gh새버전" : "설정-정보-gh새버전-다크",
+    prefs: { theme, tabs: ["settings"] },
+    mocks: { update_can_install: true, gh_update_check: { now: "2.108.0", latest: "2.110.0" } },
+    act: async (page) => {
+      await page.getByRole("button", { name: "정보", exact: true }).evaluate((b) => b.click());
+      await page.getByText("GitHub 저장소").waitFor();
+      await page.waitForTimeout(300);
+    },
+  })),
   // 새 버전 미리 받아 두기(이슈 390): 뒤에서 받아 둔 뒤 다시 켤지 한 번 묻는다
   {
     name: "업데이트-물음",

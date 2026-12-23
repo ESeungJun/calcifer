@@ -2508,6 +2508,39 @@ test("문제 알리기: 적은 글·버전·운영체제·최근 오류를 붙�
   expect(copied).not.toContain("/Users/me");
   vi.unstubAllGlobals();
 });
+test("설정 › 정보의 gh 새 버전: 앱이 둔 gh 가 낮으면 '업데이트'가 보이고, 바꾸면 줄이 사라져요(이슈 417)", async () => {
+  let latest: { now: string; latest: string } | null = null;
+  let answer: { ok?: (v: string | null) => void; no?: (e: string) => void } = {};
+  const calls: string[] = [];
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "gh_update_check") return latest;
+    if (cmd === "gh_update") return new Promise<string | null>((ok, no) => (answer = { ok, no }));
+    return undefined;
+  });
+  const name = "GitHub 연결 프로그램(gh)";
+  ui.settingsPage = "about";
+  const first = render(Settings);
+  await waitFor(() => expect(calls).toContain("gh_update_check"));
+  expect(screen.queryByText(name), "앱이 두지 않은 gh·새 버전 없음").toBeNull();
+  first.unmount();
+
+  latest = { now: "2.108.0", latest: "2.110.0" };
+  render(Settings);
+  expect(await screen.findByText("새 버전 2.110.0 이 나왔어요. 지금 버전은 2.108.0 이에요.")).toBeTruthy();
+  const row = within(screen.getByText(name).closest(".r") as HTMLElement);
+  await fireEvent.click(row.getByRole("button", { name: "업데이트" }));
+  await fireEvent.click(await row.findByRole("button", { name: "취소" }));
+  expect(calls).toContain("gh_install_cancel");
+  answer.ok!(null); // 취소는 실패가 아니라 처음 모습으로
+  await fireEvent.click(await row.findByRole("button", { name: "업데이트" }));
+  answer.no!("파일을 쓰지 못했어요.");
+  expect((await row.findByRole("alert")).textContent).toBe("파일을 쓰지 못했어요.");
+  await fireEvent.click(row.getByRole("button", { name: "업데이트" }));
+  latest = null;
+  answer.ok!("gh 를 2.110.0 으로 업데이트했어요.");
+  await waitFor(() => expect(screen.queryByText(name)).toBeNull());
+});
 test("설정 › 정보의 GitHub 저장소 줄: 열기를 누르면 Calcifer 저장소를 열어요(2026-12-21 사용자 요청)", async () => {
   const calls: { cmd: string; args: any }[] = [];
   mockIPC((cmd, args: any) => {

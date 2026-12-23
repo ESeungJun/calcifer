@@ -150,11 +150,14 @@ pub fn parse_manifest(
 }
 
 pub fn checksum_ok(bytes: &[u8], sum: &str) -> bool {
-    let got: String = Sha256::digest(bytes)
+    sha256(bytes) == sum
+}
+
+pub(crate) fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
-        .collect();
-    got == sum
+        .collect()
 }
 
 fn host_of(url: &str) -> &str {

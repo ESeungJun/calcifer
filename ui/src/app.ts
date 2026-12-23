@@ -214,6 +214,7 @@ export type Pr = {
   head_oid: string;
 };
 /** 기능마다 미리 있어야 하는 프로그램(이슈 404). node 는 찾은 버전(v22.12.0) */
+export type GhUpdate = { now: string; latest: string };
 export type Prereq = { node: string | null; node_major: number; chrome: boolean; node_installable: boolean; git_installable: boolean; gh_installable: boolean };
 /** GitHub 브라우저 로그인 진행(이슈 404) */
 export type GhEvent = { kind: "code"; code: string; url: string } | { kind: "done"; ok: boolean; cancelled: boolean; message: string };
@@ -490,6 +491,9 @@ export const api = {
   nodeInstall: () => invoke<string>("node_install"),
   nodeInstallCancel: () => invoke<void>("node_install_cancel"),
   ghInstall: () => invoke<string | null>("gh_install"),
+  /** 앱이 받아 둔 gh 의 새 버전(이슈 417). 앱이 두지 않은 gh 거나 가장 새 버전이면 null */
+  ghUpdateCheck: () => invoke<GhUpdate | null>("gh_update_check"),
+  ghUpdate: () => invoke<string | null>("gh_update"),
   ghInstallable: () => invoke<boolean>("gh_installable"),
   ghInstallCancel: () => invoke<void>("gh_install_cancel"),
   installsRunning: () => invoke<{ gh: boolean; node: boolean }>("installs_running"),

@@ -90,6 +90,36 @@ pub fn gh_installable() -> bool {
 pub async fn gh_install(
     app: AppHandle,
     st: State<'_, GhInstall>,
+    core: State<'_, Core>,
+) -> Result<Option<String>, String> {
+    let base = core.base.clone();
+    fetch_gh(app, st, move |cancel| prereq::install_gh(&base, cancel)).await
+}
+
+/// 앱이 받아 둔 gh 보다 새 버전이 있는지(이슈 417). 앱이 두지 않은 gh 면 null
+#[tauri::command]
+pub async fn gh_update_check(core: State<'_, Core>) -> Result<Option<prereq::GhUpdate>, String> {
+    let base = core.base.clone();
+    tauri::async_runtime::spawn_blocking(move || prereq::gh_update(&base))
+        .await
+        .map_err(|_| busy_text())?
+}
+
+/// 앱이 받아 둔 gh 를 새 버전으로 바꾼다. 취소·겹침은 `gh_install` 과 함께 본다
+#[tauri::command]
+pub async fn gh_update(
+    app: AppHandle,
+    st: State<'_, GhInstall>,
+    core: State<'_, Core>,
+) -> Result<Option<String>, String> {
+    let base = core.base.clone();
+    fetch_gh(app, st, move |cancel| prereq::update_gh(&base, cancel)).await
+}
+
+async fn fetch_gh(
+    app: AppHandle,
+    st: State<'_, GhInstall>,
+    work: impl FnOnce(&AtomicBool) -> Result<String, String> + Send + 'static,
 ) -> Result<Option<String>, String> {
     let cancel = Arc::new(AtomicBool::new(false));
     {
@@ -110,7 +140,7 @@ pub async fn gh_install(
         }
     });
     let flag = cancel.clone();
-    let r = tauri::async_runtime::spawn_blocking(move || prereq::install_gh(&cancel))
+    let r = tauri::async_runtime::spawn_blocking(move || work(&cancel))
         .await
         .map_err(|_| busy_text())?;
     match r {

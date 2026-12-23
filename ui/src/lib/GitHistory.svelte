@@ -198,7 +198,7 @@
 {#snippet changeList(list: GitChange[])}
   <ul class="files">
     {#each list as c (c.kind + c.path)}
-      <li title={c.path}><span class="tag {c.kind}">{t(KIND[c.kind])}</span><span class="path">{c.path}</span></li>
+      <li title={c.path}><span class="tag" class:new={c.kind === "added" || c.kind === "untracked"} class:del={c.kind === "deleted"}>{t(KIND[c.kind])}</span><span class="path">{c.path}</span></li>
     {/each}
   </ul>
 {/snippet}
@@ -411,8 +411,6 @@
   .files { list-style: none; margin: 0; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 4px; }
   .files li { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
-  .tag.added, .tag.untracked { background: var(--success-soft); color: var(--success-text); }
-  .tag.deleted { background: var(--danger-soft); color: var(--danger-text); }
   .sec { display: flex; justify-content: space-between; align-items: baseline; padding: 16px 4px 6px; }
   .sec b { color: var(--text-1); }
   .sec span { color: var(--text-3); font-size: var(--fs-tiny); }
@@ -449,7 +447,7 @@
   .handoff p { margin: 0 0 8px; color: var(--text-1); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
   .hacts { display: flex; gap: 6px; flex-wrap: wrap; }
   .rec { border-top: 1px solid var(--border); flex-wrap: wrap; }
-  .rec input, .newtry input { flex: 1 1 140px; min-width: 0; border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 5px 8px; background: var(--bg); color: var(--text-1); font: inherit; font-size: var(--fs-small); }
+  .rec input, .newtry input { flex: 1 1 140px; min-height: 28px; padding: 3px 8px; }
   .hint { margin: 0 4px 8px; color: var(--text-3); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
   .branches { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   .branches li { display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: var(--r-md); }
@@ -458,7 +456,6 @@
   .bname code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); }
   .bmeta { color: var(--text-3); font-size: var(--fs-tiny); padding-left: 19px; }
   .bacts { display: flex; gap: 12px; padding-left: 19px; }
-  .link.danger { color: var(--danger-text); }
   .newtry { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 4px; }
   .newbtn { margin: 0 4px; align-self: flex-start; }
   @media (prefers-reduced-motion: reduce) { .chev { transition: none; } }

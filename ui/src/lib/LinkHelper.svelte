@@ -198,9 +198,7 @@
   .head b { min-width: 0; overflow-wrap: anywhere; }
   .end { margin-left: auto; display: inline-flex; gap: 8px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .row input { flex: 1 1 14em; min-width: 0; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--bg); color: var(--text-1); font: inherit; }
-  .row input::placeholder { color: var(--text-3); }
-  .row input[aria-invalid="true"] { border-color: var(--danger); }
+  .row input { flex: 1 1 14em; }
   /* 실패 이유에 주소·경로가 들어오면 넘칠 때만 끊는다 */
   .sub { margin: 0; color: var(--text-3); text-wrap: pretty; overflow-wrap: anywhere; }
   .sub.strong { color: var(--text-2); }

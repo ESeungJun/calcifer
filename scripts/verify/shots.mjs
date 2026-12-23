@@ -211,6 +211,7 @@ try {
   // 장면마다 따로 연 페이지라 서로 영향이 없어 함께 돌리고, 깨진 장면은 모아서 끝에 알린다(이슈 483: 한 장면씩이면 전체에 10분)
   const run = async (scene) => {
     for (const [w, h] of align ? [sizes[0]] : sizes) {
+      scene.at = `${w}x${h}`; // 깨졌을 때 어느 크기였는지
       // 처음 켠 장면은 컴퓨터 언어를 따르므로 한국어로 고정한다(영어 장면은 prefs.lang 으로, 이슈 246)
       const page = await browser.newPage({
         locale: "ko-KR",
@@ -219,7 +220,7 @@ try {
         colorScheme: scene.prefs?.theme === "dark" ? "dark" : "light",
       });
       // 화면이 그려지다 깨지면 캡처만 보고는 까닭을 모른다. 오류 글을 같이 남긴다
-      page.on("pageerror", (e) => console.log(`  (화면 오류: ${e.message})`));
+      page.on("pageerror", (e) => console.log(`  (화면 오류, ${scene.name} ${w}x${h}: ${e.message})`));
       await page.addInitScript(fakeTauri, { data: dataFor(scene), defaults: { ...defaults, ...(scene.mocks ?? {}) } });
       await page.goto(url);
       await page.waitForFunction(() => document.querySelector("main, .app, #app > *"));
@@ -250,7 +251,7 @@ try {
       try {
         await run(scene);
       } catch (e) {
-        broken.push(`${scene.name}: ${e.message.split("\n").slice(0, 4).join(" ")}`);
+        broken.push(`${scene.name} ${scene.at ?? ""}: ${e.message.split("\n").slice(0, 4).join(" ")}`);
       }
     }
   };

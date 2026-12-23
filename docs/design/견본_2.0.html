@@ -49,7 +49,7 @@ th{color:var(--text-3);font-weight:500}
 .btn.focus{outline:2px solid var(--focus);outline-offset:2px}
 .btn.primary.danger.hover{background:var(--danger-text);border-color:var(--danger-text)}
 .shadow{width:150px;height:64px;border-radius:var(--r-lg);background:var(--surface);display:grid;place-items:center;font-size:12px;color:var(--text-2)}
-.input{width:240px;border:1px solid var(--border);border-radius:var(--r-md);padding:8px 10px;background:var(--surface);color:var(--text-1);font:inherit}
+.input{width:240px}
 .input.focus{border-color:var(--focus)}
 .input.err{border-color:var(--danger)}
 .err-msg{color:var(--danger);font-size:12px}
@@ -94,8 +94,7 @@ th{color:var(--text-3);font-weight:500}
 .card.ask .n{width:20px;height:20px;display:inline-grid;place-items:center;border-radius:var(--r-xs);box-shadow:inset 0 0 0 1px var(--border-strong);font-size:11px}
 .card.ask .opt:first-child .n{background:var(--primary);color:var(--text-on-primary);box-shadow:none}
 .card h4{margin:0 0 6px;font-size:13px;display:flex;gap:6px;align-items:center}
-.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:var(--r-xs);background:var(--surface-selected);color:var(--text-1);margin-right:6px}
-.tag.mod{background:var(--surface-selected);color:var(--text-2)}
+.card .tag{margin-right:6px}
 .bar{height:6px;border-radius:3px;background:var(--surface-hover);overflow:hidden;width:320px}
 .bar i{display:block;height:100%;background:var(--success)}
 .bar.warn i{background:var(--accent)}
@@ -164,6 +163,13 @@ iframe{width:100%;height:900px;border:1px solid var(--border);border-radius:var(
   <div class="row-c"><span class="lbl">위험</span><button class="btn primary danger">모두 지우기</button><button class="btn primary danger hover">마우스 올림</button><button class="btn primary danger press">누르는 중</button><button class="btn primary danger focus">키보드 선택</button><button class="btn primary danger" disabled>쓸 수 없음</button></div>
 
   <h3>그림자(이슈 431)</h3>
+  <div class="row-c"><span class="lbl">크기 셋</span><button class="btn s">좁은 칸 28px</button><button class="btn">보통 34px</button><button class="btn l">첫 화면 40px</button></div>
+  <div class="row-c"><span class="lbl">밑줄 버튼</span><button class="link">바뀐 내용</button><button class="link sub">결과 공유</button><button class="link danger">지우기</button><button class="link" disabled>못 누름</button></div>
+  <div class="row-c"><span class="lbl">꼬리표·상태</span><span class="tag">초안</span><span class="tag new">새 파일</span><span class="tag del">지운 파일</span><span class="tag ok">검사 통과</span><span class="tag no">검사 실패</span><span class="tag bare new">글자로만</span><span class="pill">대기</span><span class="pill ok">연결됨</span><span class="pill bad">끊김</span></div>
+  <div class="row-c"><span class="lbl">하나 고르기</span><span class="seg"><button class="on" type="button">꼼꼼히</button><button type="button">믿고 맡기기</button></span></div>
+  <div class="row-c"><span class="lbl">체크·라디오</span><input type="checkbox" aria-label="안 고름"><input type="checkbox" checked aria-label="고름"><input type="checkbox" checked disabled aria-label="못 누름"><input type="radio" name="demo" aria-label="안 고름"><input type="radio" name="demo" checked aria-label="고름"></div>
+  <details><summary>펼치기</summary>안쪽 글</details>
+  <div class="row-c"><span class="lbl">창</span><div style="padding:26px;border-radius:var(--r-lg);background:var(--veil)"><div style="width:360px;border-radius:var(--r-lg);background:var(--surface);box-shadow:var(--shadow-window)"><div style="display:flex;padding:18px 20px 4px;font-size:var(--fs-window);font-weight:700">창 제목<span style="margin-left:auto;color:var(--text-3)">×</span></div><div style="padding:6px 20px 14px;color:var(--text-2)">본문만 스크롤하고 위아래 줄은 붙어 있어요.</div><div style="display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--border)"><button class="btn">취소</button><button class="btn primary">저장</button></div></div></div></div>
   <div class="row-c"><span class="lbl">면 띄우기</span><div class="shadow" style="box-shadow:var(--shadow-card)">카드 --shadow-card</div><div class="shadow" style="box-shadow:var(--shadow-raise)">입력창 --shadow-raise</div><div class="shadow" style="box-shadow:var(--shadow-pop)">메뉴 --shadow-pop</div></div>
 
   <h3>입력</h3>

@@ -211,8 +211,7 @@
   .opt.on:not(:disabled) { background: var(--surface-hover); }
   .opt.write { cursor: default; }
   .row { display: flex; gap: 6px; min-width: 0; }
-  .row input { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg); color: var(--text-1); font: inherit; }
-  .row input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .row input { flex: 1; min-height: 30px; padding: 0 8px; border-radius: var(--r-sm); font-size: inherit; }
   .send { flex: none; height: 30px; padding: 0 12px; border: 0; border-radius: var(--r-sm); background: var(--action); color: var(--text-on-action); font: inherit; font-weight: 600; cursor: pointer; }
   .send:disabled { opacity: .5; cursor: default; }
   /* 틀 안 줄이라 포커스 고리는 안쪽에 그린다 */

@@ -622,7 +622,6 @@
      --gutter 는 좌우 여백: 좁으면 28px, 넓으면 남는 폭의 반. 아래 칸과 입력창·알림 줄이 함께 쓴다 */
   .center { flex: 1; display: flex; flex-direction: column; min-width: 0; --wide: calc((100% - 880px) / 2); --gutter: max(28px, var(--wide)); }
   .locked { margin: 0 var(--gutter, 28px) 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: var(--fs-small); color: var(--text-2); }
-  .locked .link { font-size: inherit; }
   .warn { margin: 12px var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--r-md); color: var(--danger); font-size: var(--fs-small); }
   /* 대화창은 스크롤 막대를 보이지 않는다(이슈 303). 위치는 '최신 메시지로' 단추가 알려 준다 */
   .thread { position: relative; flex: 1; overflow-y: auto; padding: 20px var(--gutter, 28px) 16px; display: flex; flex-direction: column; gap: 16px; min-height: 0; scrollbar-width: none; }

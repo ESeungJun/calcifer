@@ -223,7 +223,7 @@
   /* 글이 두 줄로 꺾여도 도는 아이콘은 첫 줄 가운데에 둔다 */
   .items .note :global(.ico) { height: 18px; height: 1lh; }
   .add { display: flex; gap: 6px; }
-  .add input { flex: 1; min-width: 0; font: inherit; color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 8px; }
+  .add input { flex: 1; min-height: 28px; padding: 3px 8px; }
   .btn { flex: none; }
   .btn.wide { width: 100%; }
   .x { flex: none; width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); border-radius: var(--r-sm); cursor: pointer; font-size: var(--fs-body); }

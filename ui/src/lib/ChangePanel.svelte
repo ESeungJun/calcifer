@@ -47,7 +47,7 @@
     {#if last.changes.length}
       <ul class="list">
         {#each last.changes as c (c.path)}
-          <li><span class="tag {c.tag}">{tag(c.tag)}</span><code>{c.path}</code></li>
+          <li><span class="tag bare {c.tag}">{tag(c.tag)}</span><code>{c.path}</code></li>
         {/each}
         {#if last.more}<li class="more">{last.more}</li>{/if}
       </ul>
@@ -62,7 +62,7 @@
       {#if canRevert && onchanges}<button class="btn s" type="button" onclick={onchanges}>{t("바뀐 내용 보기")}</button>{/if}
       {#if canRevert && onrevert}<button class="btn s" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>{/if}
     </div>
-    {#if !gone}<button class="share" type="button" onclick={() => ui.share(id)}>{t("결과 공유")}</button>{/if}
+    {#if !gone}<button class="link sub share" type="button" onclick={() => ui.share(id)}>{t("결과 공유")}</button>{/if}
   {:else}
     <p class="empty">{t("아직 바꾼 파일이 없어요. 변경이 끝나면 여기에서 바뀐 파일과 미리보기를 볼 수 있어요.")}</p>
   {/if}
@@ -78,7 +78,7 @@
   .list .more { color: var(--text-3); }
   .thumbs { display: flex; gap: 8px; flex-wrap: wrap; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; }
-  .share { align-self: flex-start; border: 0; background: none; padding: 4px 0; color: var(--text-2); font: inherit; font-size: var(--fs-small); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; }
+  .share { align-self: flex-start; }
   .share:hover { color: var(--text-1); }
   .share:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .empty { margin: 0; color: var(--text-2); text-wrap: pretty; }

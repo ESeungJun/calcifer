@@ -103,7 +103,7 @@
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .acts { display: flex; gap: 8px; margin-top: 8px; }
   .name { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: 100%; }
-  .name input { flex: 1 1 220px; font: inherit; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); }
+  .name input { flex: 1 1 220px; min-height: 40px; font-size: var(--fs-body); }
   .hint { width: 100%; font-size: var(--fs-small); color: var(--text-3); }
   /* 이슈 432: 아래 '최근 폴더' 줄(.row 안쪽 10px)과 같은 왼쪽 줄에 놓는다 */
   .secret { display: flex; gap: 10px; align-items: flex-start; text-align: left; width: 100%; padding: 0 10px; margin-top: 8px; word-break: keep-all; }

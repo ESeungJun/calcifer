@@ -48,7 +48,7 @@
   }
 </script>
 
-<Dialog label={t("변경 되돌리기")} width={640} height={80} onclose={() => !busy && onclose()}>
+<Dialog label={t("변경 되돌리기")} width={640} height={80} {busy} onclose={() => !busy && onclose()}>
   {#if !changes}
     <p>{t("바뀐 파일을 살펴보는 중이에요.")}</p>
   {:else if !all.length}
@@ -60,7 +60,7 @@
         {@const [k, label] = tag(p)}
         <div class="row">
           <label class="f"><input type="checkbox" bind:checked={picked[p]} /><span class="tag {k}">{t(label)}</span><span class="name">{p}</span></label>
-          <button class="see" type="button" aria-expanded={!!seeing[p]} aria-label={seeing[p] ? t("{path} 바뀐 내용 접기", { path: p }) : t("{path} 바뀐 내용 보기", { path: p })} onclick={() => (seeing[p] = !seeing[p])}>{seeing[p] ? t("접기") : t("바뀐 내용")}</button>
+          <button class="link" type="button" aria-expanded={!!seeing[p]} aria-label={seeing[p] ? t("{path} 바뀐 내용 접기", { path: p }) : t("{path} 바뀐 내용 보기", { path: p })} onclick={() => (seeing[p] = !seeing[p])}>{seeing[p] ? t("접기") : t("바뀐 내용")}</button>
         </div>
         {#if seeing[p]}<div class="diff"><DiffView {id} path={p} /></div>{/if}
       {/each}
@@ -79,8 +79,6 @@
   .list { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
   .row { display: flex; gap: 8px; align-items: center; }
   .f { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; cursor: pointer; }
-  .see { flex: none; border: 0; background: none; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); font-size: var(--fs-small); cursor: pointer; padding: 2px 4px; border-radius: var(--r-sm); }
-  .see:hover { background: var(--surface-hover); }
   .diff { padding: 2px 0 8px 24px; }
   .name { font-weight: 600; overflow-wrap: anywhere; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }

@@ -251,7 +251,6 @@
   .newpr { margin: 0 4px 10px; max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .make { display: flex; flex-direction: column; gap: 6px; margin: 0 4px 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
   .make b { font-size: var(--fs-small); overflow-wrap: anywhere; }
-  .make input, .make textarea { border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 5px 8px; background: var(--bg); color: var(--text-1); font: inherit; font-size: var(--fs-small); resize: vertical; }
   .macts { display: flex; gap: 6px; }
   .ops { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 12px; border-top: 1px solid var(--border); }
   .sp { flex: 1; }

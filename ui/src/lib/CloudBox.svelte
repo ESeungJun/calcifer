@@ -157,8 +157,6 @@
   .warn { color: var(--danger); font-weight: 500; }
   .todo { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--text-1); }
   .field { display: flex; flex-direction: column; gap: 6px; color: var(--text-2); font-size: var(--fs-small); }
-  textarea { font: inherit; font-size: var(--fs-body); color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 10px; resize: vertical; }
-  textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
   .rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
   .rows li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-md); }
   .what { flex: 1 1 14em; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

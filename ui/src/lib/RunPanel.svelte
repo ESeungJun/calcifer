@@ -216,10 +216,7 @@
   .prep p { margin: 0; flex: 1 1 100%; }
   .cmd summary { color: var(--text-2); }
   .cmd[open] summary { margin-bottom: 6px; }
-  .cmd input {
-    width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-sm);
-    background: var(--surface); color: var(--text-1); font: var(--fs-tiny)/1.45 "SF Mono", Menlo, Consolas, monospace;
-  }
+  .cmd input { width: 100%; min-height: 28px; padding: 3px 8px; font: var(--fs-tiny)/1.45 "SF Mono", Menlo, Consolas, monospace; }
   .row { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
   .oh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
   .oh h3 { margin: 0; flex: 1 1 100%; }

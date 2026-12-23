@@ -162,6 +162,7 @@
   .none { font-size: var(--fs-small); color: var(--text-3); }
   .list { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
   .f { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; padding: 3px 0; }
+  .seg { align-self: flex-start; }
   .f input { margin-top: 2px; }
   .f span { display: flex; flex-direction: column; min-width: 0; }
   .f small { color: var(--text-3); font-size: var(--fs-tiny); }

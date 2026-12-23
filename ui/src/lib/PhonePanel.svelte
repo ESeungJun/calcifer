@@ -89,7 +89,7 @@
   .name { margin: 0; font-weight: 500; }
   .err { margin: 0; color: var(--danger-text); text-wrap: pretty; }
   img { width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
-  select { width: 100%; font: inherit; color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 5px 8px; }
+  select { width: 100%; min-height: 28px; padding: 3px 8px; }
   .acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .btn { align-self: flex-start; }
 </style>

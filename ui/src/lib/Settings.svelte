@@ -928,8 +928,7 @@
                 <div class="name">{t("휴대폰 카메라로 찍어 주세요")}</div>
                 <div class="sub">{t("코드는 {n}분 안에 한 번만 쓸 수 있어요.", { n: Math.max(1, Math.ceil(pair.left / 60)) })}</div>
               </div>
-              <button class="btn ghost" type="button" onclick={() => copyText(pair.url, t("주소를 복사했어요. 내 휴대폰의 Safari 나 Chrome 에 붙여 넣어 주세요."))}>{t("주소 복사")}</button>
-              <button class="btn ghost" type="button" disabled={remoteBusy} onclick={() => remoteDo(() => api.remoteCode(false))}>{t("닫기")}</button>
+              <span class="qb"><button class="btn ghost" type="button" onclick={() => copyText(pair.url, t("주소를 복사했어요. 내 휴대폰의 Safari 나 Chrome 에 붙여 넣어 주세요."))}>{t("주소 복사")}</button><button class="btn ghost" type="button" disabled={remoteBusy} onclick={() => remoteDo(() => api.remoteCode(false))}>{t("닫기")}</button></span>
             </div>
             <div class="r">
               <details class="txt help">
@@ -1495,18 +1494,14 @@
   .empty { color: var(--text-3); padding: 18px 0; font-size: var(--fs-small); text-wrap: pretty; }
   .notice { padding: 12px 16px; border: 1px solid transparent; border-radius: var(--r-lg); background: var(--surface-hover); font-size: var(--fs-small); }
 
-  select {
-    flex: none; font: inherit; font-size: var(--fs-small); color: var(--text-1); padding: 7px 10px; min-width: 180px;
-    border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); cursor: pointer;
-  }
-  input, textarea {
-    font: inherit; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-md);
-    background: var(--surface); color: var(--text-1); min-width: 0;
-  }
-  textarea { resize: vertical; font: var(--fs-small)/1.5 "SF Mono", Menlo, monospace; }
+  select { flex: none; min-width: 180px; }
+  textarea { font: var(--fs-small)/1.5 "SF Mono", Menlo, monospace; }
   .add input, .r .grow { flex: 1 1 auto; }
   .site { overflow-wrap: anywhere; min-width: 5em; }
   /* 카메라가 읽게 어두운 테마에서도 밝은 바탕에 어두운 칸 */
+  .qr { flex-wrap: wrap; }
+  .qr .txt { flex: 1 1 14em; }
+  .qr .qb { display: flex; gap: 4px; }
   .qr svg { flex: none; width: 168px; height: 168px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--qr-bg); }
   .help summary { color: var(--text-2); }
   .help ol { margin: 8px 0 0; padding-left: 20px; color: var(--text-2); }
@@ -1528,7 +1523,7 @@
   .role[aria-selected="true"] { background: var(--surface-selected); color: var(--text-1); border-color: var(--border-strong); }
   .peek { margin-top: 6px; }
   .report { padding: 12px 20px; display: flex; flex-direction: column; gap: 8px; }
-  .report textarea { font: inherit; font-size: var(--fs-small); color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 7px 9px; resize: vertical; }
+  .report textarea { font-family: inherit; }
   .report .acts { justify-content: flex-end; }
   .report .sub { margin: 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
   .peek summary { color: var(--text-2); font-size: var(--fs-small); }

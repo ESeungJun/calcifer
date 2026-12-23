@@ -97,8 +97,8 @@
             {#if j.on && j.next}<small>{nextText(j.next)}</small>{/if}
           </div>
           <Switch label={t("{when} 예약 켜기", { when: j.when })} checked={j.on} onchange={(v) => toggle(j, v)} />
-          <button class="btn" type="button" onclick={() => edit(j)}>{t("수정")}</button>
-          <button class="btn" type="button" onclick={() => remove(j)}>{t("지우기")}</button>
+          <button class="btn s" type="button" onclick={() => edit(j)}>{t("수정")}</button>
+          <button class="btn s" type="button" onclick={() => remove(j)}>{t("지우기")}</button>
         </div>
       {/each}
     </div>
@@ -134,8 +134,6 @@
   .job .body { color: var(--text-2); font-size: var(--fs-small); overflow-wrap: anywhere; }
   .job small { color: var(--text-3); font-size: var(--fs-tiny); }
   .form { display: flex; flex-direction: column; gap: 8px; }
-  textarea, select, input { font: inherit; font-size: var(--fs-small); color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 7px 9px; }
-  textarea { resize: vertical; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; }
   .btn { flex: none; }

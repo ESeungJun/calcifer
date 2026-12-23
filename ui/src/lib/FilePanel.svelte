@@ -103,7 +103,7 @@
   .fp { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .tree { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; min-height: 0; }
   .empty { color: var(--text-3); margin: 4px; }
-  .find { font: inherit; font-size: var(--fs-small); color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 5px 8px; margin: 0 0 6px; min-width: 0; }
+  .find { min-height: 28px; margin: 0 0 6px; padding: 3px 8px; }
   .n {
     display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: var(--r-sm); color: var(--text-2);
     border: 0; background: none; text-align: left; cursor: pointer; min-width: 0;

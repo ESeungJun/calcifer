@@ -39,7 +39,7 @@
   }
 </script>
 
-<Dialog label={t("쓰던 도구의 대화 가져오기")} width={600} onclose={() => !busy && onclose()}>
+<Dialog label={t("쓰던 도구의 대화 가져오기")} width={600} busy={!!busy} onclose={() => !busy && onclose()}>
   <p><More text={t("이 폴더에서 Claude Code·Codex 로 나눈 대화를 새 대화로 가져와요. 주고받은 글만 가져오고, 도구 실행 기록은 빼요. 원래 기록은 그대로 둬요.")} /></p>
   {#if found === null}
     <p class="sub">{t("이 컴퓨터의 기록을 찾는 중이에요…")}</p>

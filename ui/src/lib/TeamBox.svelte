@@ -129,7 +129,6 @@
   .me { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); }
   .me small { color: var(--text-3); font-size: var(--fs-tiny); }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-small); color: var(--text-2); }
-  .field input { font: inherit; color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 7px 10px; }
   .list { display: flex; flex-direction: column; gap: 10px; }
   .member { display: flex; flex-direction: column; gap: 4px; }
   .who { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }

@@ -59,7 +59,7 @@
   }
 </script>
 
-<Dialog label={t("원래 폴더에 넣기")} width={600} onclose={() => !busy && onclose()}>
+<Dialog label={t("원래 폴더에 넣기")} width={600} {busy} onclose={() => !busy && onclose()}>
   {#if !plan}
     <p>{t("바뀐 파일을 살펴보는 중이에요…")}</p>
   {:else if !plan.files.length}

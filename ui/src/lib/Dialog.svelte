@@ -6,7 +6,7 @@
   import Icon from "./Icon.svelte";
   import { modal } from "./modal";
 
-  let { label, sub, ask = false, describedby, width = 560, height = 82, onclose, onesc, children }: {
+  let { label, sub, ask = false, describedby, width = 560, height = 82, busy = false, onclose, onesc, children }: {
     /** 창 제목이자 화면 읽기 프로그램이 읽는 이름 */
     label: string;
     /** 제목 아래 작은 글(폴더 이름 등) */
@@ -18,6 +18,8 @@
     /** 폭(px)과 가장 큰 높이(창 높이의 %) */
     width?: number;
     height?: number;
+    /** 일하는 중이라 닫으면 안 되는 때: ×도 흐리게 */
+    busy?: boolean;
     /** 바깥 누르기·Esc. 지금 닫으면 안 되는 때(일하는 중)는 부르는 쪽이 거른다 */
     onclose: () => void;
     /** Esc 를 다르게 쓸 때만(펼친 것부터 접기 등) */
@@ -41,7 +43,7 @@
     {#if !ask}
       <div class="head">
         <h2>{label}{#if sub}<small>{sub}</small>{/if}</h2>
-        <button class="x" type="button" aria-label={t("창 닫기")} title={t("창 닫기")} onclick={onclose}><Icon name="close" size={16} /></button>
+        <button class="x" type="button" aria-label={t("창 닫기")} title={t("창 닫기")} disabled={busy} onclick={onclose}><Icon name="close" size={16} /></button>
       </div>
     {/if}
     {@render children()}
@@ -56,11 +58,14 @@
     background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-window); animation: rise .15s ease-out;
   }
   .box:focus { outline: none; }
-  .head { display: flex; align-items: flex-start; gap: 12px; }
+  /* 제목 줄과 마무리 줄은 스크롤해도 붙어 있어, Tab 으로 옮긴 칸이 그 뒤에 가리지 않게 자리를 비워 둔다 */
+  .box:not([role="alertdialog"]) { padding-top: 0; scroll-padding-block: 60px 68px; }
+  .head { position: sticky; top: 0; z-index: 2; display: flex; align-items: flex-start; gap: 12px; margin: 0 -20px -4px; padding: 18px 20px 4px; background: var(--surface); }
   h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-window); line-height: 1.4; letter-spacing: -.01em; }
   h2 small { display: block; margin-top: 2px; font-size: var(--fs-small); font-weight: 400; letter-spacing: 0; color: var(--text-3); overflow-wrap: anywhere; }
   .x { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -2px -6px 0 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); cursor: pointer; }
-  .x:hover { background: var(--surface-hover); color: var(--text-1); }
+  .x:disabled { opacity: .4; cursor: default; }
+  .x:hover:not(:disabled) { background: var(--surface-hover); color: var(--text-1); }
   /* 마무리 버튼 줄(.acts 가 맨 끝에 있으면): 내용이 길어 스크롤해도 창 맨 아래에 붙어 있다 */
   .box:not([role="alertdialog"]):has(> :global(.acts:last-child)), .box:has(> :global(form:last-child > .acts:last-child)) { padding-bottom: 0; }
   .box:not([role="alertdialog"]) > :global(.acts:last-child), .box > :global(form:last-child > .acts:last-child) {

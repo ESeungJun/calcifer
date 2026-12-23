@@ -202,7 +202,7 @@
             <div class="choices">
               {#if choicesClosed}
                 <!-- 고르지 않고 닫은 보기(이슈 323): 다시 열 수 있게 한 줄만 남긴다 -->
-                <button type="button" class="reopen" onclick={() => (choicesClosed = false)}>{t("보기 다시 열기")}</button>
+                <button type="button" class="link sub" onclick={() => (choicesClosed = false)}>{t("보기 다시 열기")}</button>
               {:else}
                 <DecideBox label={t("보기")} title={t("하나를 골라 주세요")} options={opts} disabled={!onpick} active={!waiting && !!onpick}
                   onpick={(k) => onpick?.(v.choices![k])} onwrite={(text) => onpick?.(text)} onclose={() => (choicesClosed = true)} />
@@ -258,7 +258,7 @@
             {#if v.changes.length}
               <div class="files">
                 {#each v.changes as c}
-                  <div class="f"><span class="tag {c.tag}">{tag(c.tag)}</span><code>{c.path}</code></div>
+                  <div class="f"><span class="tag bare {c.tag}">{tag(c.tag)}</span><code>{c.path}</code></div>
                 {/each}
                 {#if v.more}<div class="f more">{v.more}</div>{/if}
               </div>
@@ -385,9 +385,6 @@
   }
   .recalled { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: var(--fs-small); color: var(--text-3); word-break: keep-all; }
   .choices { margin-top: 8px; }
-  .reopen { border: 0; background: none; padding: 2px 0; color: var(--text-2); font: inherit; font-size: var(--fs-small); text-decoration: underline; cursor: pointer; }
-  .reopen:hover { color: var(--text-1); }
-  .reopen:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .role { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
   /* 작업 내역(이슈 431): 상자 없이 조용한 한 줄. 펼치면 왼쪽 선 아래로 */
   .log { font-size: var(--fs-small); color: var(--text-2); }
@@ -427,9 +424,6 @@
   .files { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
   .f { display: flex; gap: 8px; align-items: center; min-width: 0; }
   .f.more { color: var(--text-3); font-size: var(--fs-small); }
-  .tag { flex: none; min-width: 4.2em; font-size: var(--fs-tiny); font-weight: 500; color: var(--text-2); }
-  .tag.new { color: var(--text-1); }
-  .tag.del { color: var(--danger); }
   .thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .note { font-size: var(--fs-small); color: var(--text-2); white-space: pre-line; padding: 2px 4px; }
   .note.memory { color: var(--success); }

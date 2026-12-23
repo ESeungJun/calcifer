@@ -337,12 +337,12 @@
 </aside>
 
 <style>
-  .rp { width: 292px; flex: none; border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; font-size: var(--fs-small); background: var(--bg); }
-  .bar { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  .rp { width: 312px; flex: none; border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; font-size: var(--fs-small); background: var(--bg); }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 6px; border-bottom: 1px solid var(--border); }
   .nav { position: relative; flex: 1; min-width: 0; display: flex; gap: 1px; }
   .views { min-width: 0; display: flex; gap: 1px; outline: none; }
   .vb {
-    flex: none; height: 30px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; background: none;
+    flex: none; height: 30px; display: flex; align-items: center; gap: 4px; padding: 0 7px; border: 0; background: none;
     color: var(--text-2); border-radius: var(--r-md); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer;
   }
   .vb:hover, .vb.open { background: var(--surface-hover); color: var(--text-1); }

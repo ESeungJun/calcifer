@@ -1649,6 +1649,14 @@ export const scenes = [
     mocks: { ...many.mocks, phone_list: [{ kind: "android", id: "e", name: "P" }], run_panel: { buttons: [{ name: "a", cmd: "b" }], suggested: [], needs_prep: false, status: { running: false } } },
     act: async (page) => {
       await openTab(page, "reviews");
+      // 네 번째 이름이 '…'로 잘리지 않는지(이슈 483). 이름 넷이 다 잘리지 않아야 한다
+      for (const at of Object.keys(TAB_NAMES)) {
+        await openTab(page, "changes");
+        await openTab(page, at);
+        const cut = await page.locator(".rp .vn").evaluate((el) => el.scrollWidth - el.clientWidth);
+        if (cut > 0) throw new Error(`${at} 이름이 ${cut}px 잘려요`);
+      }
+      await openTab(page, "reviews");
       await page.waitForTimeout(300);
     },
   });

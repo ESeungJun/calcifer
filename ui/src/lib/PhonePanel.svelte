@@ -84,10 +84,10 @@
 </div>
 
 <style>
-  .phone { display: flex; flex-direction: column; gap: 8px; padding: 10px; word-break: keep-all; }
-  .hint, .sub { margin: 0; color: var(--text-3); text-wrap: pretty; }
-  .name { margin: 0; font-weight: 500; }
-  .err { margin: 0; color: var(--danger-text); text-wrap: pretty; }
+  .phone { display: flex; flex-direction: column; gap: 8px; padding: 8px 0; word-break: keep-all; }
+  .hint, .sub { margin: 0 4px; color: var(--text-3); text-wrap: pretty; }
+  .name { margin: 0 4px; font-weight: 500; }
+  .err { margin: 0 4px; color: var(--danger-text); text-wrap: pretty; }
   img { width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
   select { width: 100%; min-height: 28px; padding: 3px 8px; }
   .acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

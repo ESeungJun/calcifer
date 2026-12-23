@@ -116,7 +116,8 @@
   }
   .wn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tab:hover { background: var(--surface-hover); color: var(--text-1); }
-  .tab.on { background: var(--surface-selected); color: var(--text-1); font-weight: 500; }
+  /* 패널이 열려 자리가 좁아도 지금 탭 이름은 읽히게(이슈 483). 모자라면 탭 줄을 옆으로 민다 */
+  .tab.on { min-width: 140px; background: var(--surface-selected); color: var(--text-1); font-weight: 500; }
   .tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .lead { display: inline-grid; place-items: center; flex: none; color: var(--text-3); }
   .tab.on .lead { color: var(--text-2); }

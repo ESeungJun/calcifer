@@ -216,6 +216,8 @@ export type Pr = {
   head_oid: string;
   /** 남의 복사 저장소(포크)에서 온 요청 */
   fork?: boolean;
+  /** 요청을 보낸 저장소의 주인 */
+  owner?: string;
 };
 /** 기능마다 미리 있어야 하는 프로그램(이슈 404). node 는 찾은 버전(v22.12.0) */
 export type GhUpdate = { now: string; latest: string };

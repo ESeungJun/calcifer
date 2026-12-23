@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import More from "./More.svelte";
   // 오른쪽 패널 '검토 요청(PR)' 칸(이슈 111). 누르면 GitHub 페이지를 브라우저로 연다.
   // 이슈 154: 지금 갈래로 요청 만들기, 열린 요청의 검사 신호등·합치기, 검사가 실패하면 AI 에게 고쳐 달라고 하기
@@ -112,13 +113,20 @@
   // 적던 글은 패널을 접어도 남는다(이슈 483)
   const draft = $derived(ui.draftOf(id));
   /** 지금 브랜치에서 보낸 요청인지. 남의 복사 저장소(포크)는 브랜치 이름이 같아도 아니다 */
-  const mine = (p: Pr) => branch !== null && !p.fork && p.head === branch;
+  // 포크를 내려받아 일하는 사람의 요청은 보낸 저장소의 주인이 이 폴더의 GitHub 주인과 같다
+  const owner = $derived(summary?.web?.match(/^https:\/\/[^/]+\/([^/]+)\//)?.[1].toLowerCase() ?? "");
+  const mine = (p: Pr) => branch !== null && p.head === branch && (!p.fork || (!!owner && p.owner?.toLowerCase() === owner));
   const mineOpen = $derived(sorted.some((p) => p.state === "OPEN" && mine(p)));
   const canMake = $derived(prs?.state === "ok" && !!branch && !mineOpen && !["main", "master"].includes(branch ?? ""));
-  function openForm() {
+  let titleBox = $state<HTMLInputElement>();
+  async function openForm() {
+    draft.from = branch ?? "";
     draft.title = summary?.commits[0]?.subject ?? "";
     draft.body = "";
     draft.making = true;
+    // 누른 때만 초점을 옮긴다. 적던 칸이 남은 대화를 열 때 초점을 가져가지 않게 autofocus 는 쓰지 않는다
+    await tick();
+    titleBox?.focus();
   }
   async function create(e: SubmitEvent) {
     e.preventDefault();
@@ -171,11 +179,10 @@
     {#if !summary?.upstream || summary.ahead}
       <p class="note">{t("'{branch}' 브랜치로 검토 요청을 만들려면 먼저 저장 기록 칸에서 GitHub 에 올려 주세요.", { branch: branch ?? "" })}</p>
       <button class="btn s newpr" type="button" onclick={() => (ui.panelWant = { id, view: "history" })}>{t("저장 기록 열기")}</button>
-    {:else if draft.making}
+    {:else if draft.making && draft.from === branch}
       <form class="make" onsubmit={create}>
         <b>{t("'{branch}' 브랜치로 검토 요청 만들기", { branch: branch ?? "" })}</b>
-        <!-- svelte-ignore a11y_autofocus -->
-        <input bind:value={draft.title} maxlength="120" placeholder={t("제목")} aria-label={t("검토 요청 제목")} autofocus disabled={!!working} />
+        <input bind:this={titleBox} bind:value={draft.title} maxlength="120" placeholder={t("제목")} aria-label={t("검토 요청 제목")} disabled={!!working} />
         <textarea bind:value={draft.body} maxlength="4000" rows="3" placeholder={t("무엇을 왜 바꿨는지 (비워도 돼요)")} aria-label={t("검토 요청 설명")} disabled={!!working}></textarea>
         <div class="macts">
           <button class="btn primary s" type="submit" disabled={!!working || !draft.title.trim()}>{working === "create" ? t("만드는 중") : t("만들기")}</button>

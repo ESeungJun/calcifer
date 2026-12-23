@@ -32,7 +32,7 @@ const USAGE_STALE = 15 * 60;
 const NOT_READY_WAIT = 10 * 60;
 
 /** 오른쪽 패널의 글 칸에 적던 것: 기록 설명, 새 시도 이름, 검토 요청, 할 일, 명령 */
-export type PanelDraft = { message: string; naming: boolean; tryName: string; making: boolean; title: string; body: string; todo: string; command: string };
+export type PanelDraft = { message: string; naming: boolean; tryName: string; making: boolean; /** 어느 브랜치의 요청을 적던 것인지. 브랜치를 옮기면 옛 제목이 따라가지 않게 */ from: string; title: string; body: string; todo: string; command: string };
 type RunEvent = { id: string; kind: "live" | "messages" | "list" | "usage" };
 
 /** 대화가 속한 폴더: 딸린 대화(사본 폴더에서 일함)는 원래 폴더로 본다(이슈 327). 목록 묶음과 탭 줄이 같이 쓴다 */
@@ -160,7 +160,7 @@ class Ui {
   draftOf(id: string): PanelDraft {
     const kept = this.drafts.get(id);
     if (kept) return kept;
-    const made: PanelDraft = $state({ message: "", naming: false, tryName: "", making: false, title: "", body: "", todo: "", command: "" });
+    const made: PanelDraft = $state({ message: "", naming: false, tryName: "", making: false, from: "", title: "", body: "", todo: "", command: "" });
     this.drafts.set(id, made);
     return made;
   }

@@ -1639,6 +1639,16 @@ export const scenes = [
   })),
 ];
 
+// 확인 방식의 두 설명(이슈 483)
+scenes.push({
+  ...scenes.find((s) => s.name === "설정-일반"),
+  name: "설정-확인방식",
+  act: async (page) => {
+    await page.locator("#confirm-mode").evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(200);
+  },
+});
+
 // 클라우드로 넘기기에서 로그인이 남은 때, 연결 설정을 펼친 모습(이슈 483)
 {
   const cloud = scenes.find((s) => s.name === "클라우드-준비");
@@ -1700,6 +1710,19 @@ export const scenes = [
       },
     },
   );
+  // 같은 폴더의 대화 셋을 탭으로 연 채 패널을 열어도 지금 탭 이름은 읽혀야 한다
+  scenes.push({
+    ...many,
+    name: "패널-탭셋",
+    prefs: { ...many.prefs, tabs: ids.slice(0, 3) },
+    list: base.list.map((r) => ({ ...r, folder: base.list[0].folder, folder_name: base.list[0].folder_name })),
+    act: async (page) => {
+      await openTab(page, "changes");
+      await page.waitForTimeout(200);
+      const w = await page.locator(".tabs .tab.on").evaluate((e) => e.getBoundingClientRect().width);
+      if (w < 139) throw new Error(`지금 탭이 ${w}px 로 줄었어요`);
+    },
+  });
   // 적던 글과 Esc(이슈 483): Esc 로 글 칸이 먼저 사라져도 패널은 남고, 접었다 열어도 글이 남는다.
   // 키 처리 사이에 화면이 바뀌는 순서는 실제 브라우저에서만 보여 여기서 확인한다
   const write = scenes.find((s) => s.name === "저장기록-쓰기");

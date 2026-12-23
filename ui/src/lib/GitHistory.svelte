@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   // 오른쪽 패널 '저장 기록' 칸(이슈 111). git 을 모르는 사람도 읽게 쉬운 말로: 갈래, GitHub 과 같은지, 기록에 안 남긴 변경, 최근 기록.
   // 낱개는 '기록'(커밋)이라 부른다. '저장'이라 하면 파일이 디스크에 안 저장된 것처럼 읽힌다(2회차 리뷰).
   import { api, errText, type GitChange, type GitSummary } from "../app";
@@ -131,6 +132,13 @@
     if (ok) run("restore", () => api.gitRestore(id, hash));
   }
 
+  let tryBox = $state<HTMLInputElement>();
+  // 누른 때만 초점을 옮긴다(적던 칸이 남은 대화를 열 때 초점을 가져가지 않게 autofocus 는 쓰지 않음)
+  async function nameTry() {
+    draft.naming = true;
+    await tick();
+    tryBox?.focus();
+  }
   function newTry(e: SubmitEvent) {
     e.preventDefault();
     run("new", async () => {
@@ -324,14 +332,13 @@
     {/if}
     {#if draft.naming}
       <form class="newtry" onsubmit={newTry}>
-        <!-- svelte-ignore a11y_autofocus -->
-        <input bind:value={draft.tryName} maxlength="40" placeholder={t("시도 이름 (예: 새 메뉴판)")} aria-label={t("시도 이름")} autofocus disabled={!!working}
+        <input bind:this={tryBox} bind:value={draft.tryName} maxlength="40" placeholder={t("시도 이름 (예: 새 메뉴판)")} aria-label={t("시도 이름")} disabled={!!working}
           onkeydown={(e) => e.key === "Escape" && (draft.naming = false)} />
         <button class="btn primary s" type="submit" disabled={!!working || !draft.tryName.trim()}>{t("시작")}</button>
         <button class="btn s" type="button" onclick={() => { draft.naming = false; draft.tryName = ""; }}>{t("취소")}</button>
       </form>
     {:else if summary.branch}
-      <button class="btn s newbtn" type="button" disabled={!!working} onclick={() => (draft.naming = true)}><Icon name="plus" size={13} />{t("새 시도")}</button>
+      <button class="btn s newbtn" type="button" disabled={!!working} onclick={nameTry}><Icon name="plus" size={13} />{t("새 시도")}</button>
     {/if}
   {/if}
 

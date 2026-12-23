@@ -77,7 +77,7 @@
   ];
   const REST: { id: View; icon: IconName; name: string; what: string }[] = [
     { id: "history", icon: "commit", name: tk("저장 기록"), what: tk("지금 상태를 남기고 되돌아가기(커밋)") },
-    { id: "reviews", icon: "pr", name: tk("검토 요청"), what: tk("합치기 전에 다른 사람에게 확인받기(PR)") },
+    { id: "reviews", icon: "pr", name: tk("검토 요청"), what: tk("합치기 전에 확인받기(PR)") },
     { id: "run", icon: "terminal", name: tk("실행"), what: tk("만든 것을 켜 보는 버튼과 명령 창") },
     { id: "phone", icon: "phone", name: tk("폰 화면"), what: tk("연결한 폰이나 에뮬레이터 보기") },
     { id: "status", icon: "usage", name: tk("대화 상태"), what: tk("AI 가 기억하는 양과 쓴 양") },
@@ -356,7 +356,7 @@
 </aside>
 
 <style>
-  .rp { position: absolute; top: 0; right: 0; bottom: 0; z-index: 1; width: var(--panel-w); border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; font-size: var(--fs-small); background: var(--bg); }
+  .rp { position: absolute; top: 0; right: 0; bottom: 0; width: var(--panel-w); border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; font-size: var(--fs-small); background: var(--bg); }
   /* 높이는 대화 탭 줄과 같게: 아래 선이 이어진다 */
   .bar { flex: none; height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 6px; border-bottom: 1px solid var(--border); }
   .nav { position: relative; flex: 1; min-width: 0; display: flex; gap: 1px; }

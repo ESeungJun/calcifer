@@ -1374,6 +1374,25 @@ test("남의 복사 저장소(포크)에서 온 요청은 브랜치 이름이 �
   ui.filling = null;
 });
 
+test("포크를 내려받아 일하면 내가 보낸 요청은 지금 브랜치로 보고, 브랜치를 옮기면 적던 요청 제목이 따라가지 않는다(이슈 483)", async () => {
+  mockIPC(() => ({ state: "pass", items: [] }));
+  const pr = { number: 9, title: "내 요청", state: "OPEN" as const, draft: false, author: "me", updated_at: "2026-12-15T00:00:00Z", url: "https://github.com/up/b/pull/9", head: "시험", base: "main", head_oid: "abc1234", fork: true, owner: "Me" };
+  const sum = (branch: string) => gitSum({ branch, web: "https://github.com/me/b", upstream: "origin/" + branch, commits: [] });
+  const { rerender } = render(GitReviews, { props: { id: "fork-a", prs: { state: "ok", items: [pr], detail: null }, summary: sum("시험") } });
+  expect(await screen.findByText(/지금 브랜치/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /검토 요청 만들기/ })).toBeNull();
+
+  await rerender({ prs: { state: "ok", items: [], detail: null } });
+  await fireEvent.click(screen.getByRole("button", { name: "'시험' 브랜치로 검토 요청 만들기" }));
+  const title = await screen.findByLabelText("검토 요청 제목");
+  await waitFor(() => expect(document.activeElement).toBe(title));
+  await fireEvent.input(title, { target: { value: "시험의 제목" } });
+  await rerender({ summary: sum("다른") });
+  expect(screen.queryByLabelText("검토 요청 제목"), "옛 브랜치의 제목으로 새 브랜치 요청을 만들지 않는다").toBeNull();
+  await rerender({ summary: sum("시험") });
+  expect((screen.getByLabelText("검토 요청 제목") as HTMLInputElement).value).toBe("시험의 제목");
+});
+
 test("패널에 적던 글은 접었다 열어도 남고, 그 대화 것만 보인다(이슈 483)", async () => {
   mockIPC(() => undefined);
   const props = (id: string) => ({ props: { id, summary: gitSum({ changed: [{ kind: "modified", path: "메뉴.md" }] }) } });
@@ -3532,18 +3551,22 @@ test("클라우드로 넘기기: 준비가 남았으면 할 일 목록과 다시
     }
     return null;
   });
-  render(CloudBox, { props: { id: "a", onclose: () => {} } });
+  // 앱처럼 ui.clouding 을 그대로 읽는 id 를 넘긴다: 닫으면 비어서, 닫은 뒤에 id 를 읽으면 다른 화면이 열린다(이슈 483)
+  ui.clouding = "a";
+  render(CloudBox, { props: { get id() { return ui.clouding!; }, onclose: () => (ui.clouding = null) } });
   expect(await screen.findByText("넘기기 전에 해 주셔야 하는 것 1개")).toBeTruthy();
   expect(screen.getByText(/올리지 않은 기록이 2개/)).toBeTruthy();
   // 남은 준비를 하는 곳으로 바로 간다(이슈 483)
   await fireEvent.click(screen.getByRole("button", { name: "저장 기록 열기" }));
-  expect([ui.panelWant, ui.active]).toEqual([{ id: "a", view: "history" }, "a"]);
+  expect([ui.panelWant, ui.active, ui.clouding]).toEqual([{ id: "a", view: "history" }, "a", null]);
+  ui.clouding = "a";
   ui.panelWant = null;
   ui.panelNarrow = false;
   expect(screen.queryByRole("button", { name: "클라우드로 넘기기" })).toBeNull();
 
+  const again = await screen.findByRole("button", { name: "다시 확인" });
   problems = [];
-  await fireEvent.click(screen.getByRole("button", { name: "다시 확인" }));
+  await fireEvent.click(again);
   const send = await screen.findByRole("button", { name: "클라우드로 넘기기" });
   expect((send as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText(/GitHub 에 올린 'main' 브랜치에서 시작해요/)).toBeTruthy();

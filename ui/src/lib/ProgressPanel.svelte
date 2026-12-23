@@ -194,13 +194,14 @@
 
 <style>
   .pg { display: flex; flex-direction: column; gap: 14px; word-break: keep-all; }
-  .sum { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; color: var(--text-1); }
+  /* 카드·입력칸은 칸 끝까지, 카드 밖 글은 칸 제목과 같은 선(4px 안쪽) */
+  .sum { list-style: none; margin: 0 4px; padding: 0; display: flex; flex-direction: column; gap: 2px; color: var(--text-1); }
   .sum li + li { color: var(--text-2); }
-  h4 { margin: 0 0 6px; font-size: var(--fs-small); color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+  h4 { margin: 0 4px 6px; font-size: var(--fs-small); color: var(--text-2); display: flex; align-items: center; gap: 6px; }
   h4 small { color: var(--text-3); font-size: var(--fs-tiny); font-weight: 400; }
   h4 .link { margin-left: auto; }
-  .hint { margin: 0 0 6px; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
-  .err { margin: 0; color: var(--danger); }
+  .hint { margin: 0 4px 6px; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
+  .err { margin: 0 4px; color: var(--danger); }
   ul { list-style: none; margin: 0; padding: 0; }
   .sug, .items, .issues { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
   .sug li, .items li { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); }

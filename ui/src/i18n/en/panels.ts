@@ -376,7 +376,7 @@ export default {
   "더 보기. {what}": "More. {what}",
   "다른 칸": "Other panels",
   "지금 상태를 남기고 되돌아가기(커밋)": "Save the current state and go back to it (commits)",
-  "합치기 전에 다른 사람에게 확인받기(PR)": "Ask others to review before merging (PRs)",
+  "합치기 전에 확인받기(PR)": "Get a review before merging (PRs)",
   "만든 것을 켜 보는 버튼과 명령 창": "Buttons and a command box to run what you made",
   "AI 가 기억하는 양과 쓴 양": "How much the AI remembers and has used",
   "연결한 폰이나 에뮬레이터 보기": "See a connected phone or emulator",

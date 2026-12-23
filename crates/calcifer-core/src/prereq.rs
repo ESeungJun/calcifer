@@ -13,7 +13,7 @@
 
 use crate::engine;
 use crate::install;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::AtomicBool;
@@ -44,6 +44,7 @@ const GH_HOSTS: &[&str] = &[
 ];
 /// 맥 gh 실행 파일이 맞춰야 하는 서명: 이름이 gh 이고, Apple 이 낸 Developer ID 인증서이고 GitHub 팀(VEKTX9H2N7)
 const GH_REQUIREMENT: &str = "identifier \"gh\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"VEKTX9H2N7\"";
+const GH_NAME: &str = if cfg!(windows) { "gh.exe" } else { "gh" };
 /// gh 실행 파일 크기 한도(지금 약 50MB)
 const GH_EXE_LIMIT: u64 = 200 << 20;
 
@@ -387,51 +388,164 @@ pub fn gh_dir() -> Option<PathBuf> {
     std::env::home_dir().map(|h| h.join(".local").join("bin"))
 }
 
+/// gh 를 받는 곳과 받은 파일을 확인하는 방법(시험은 가짜 배포처)
+struct GhSource<'a> {
+    latest: &'a str,
+    download: &'a str,
+    hosts: &'a [&'a str],
+    check: &'a dyn Fn(&Path) -> Result<(), String>,
+}
+
+const GH: GhSource = GhSource {
+    latest: GH_LATEST,
+    download: GH_DOWNLOAD,
+    hosts: GH_HOSTS,
+    check: &check_gh_signature,
+};
+
+/// 앱이 둔 gh 하나. 파일이 이 확인값 그대로일 때만 앱이 둔 것으로 본다(사용자가 바꿔 놓았으면 건드리지 않게)
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct PlacedGh {
+    version: String,
+    sha256: String,
+}
+
+/// 새 gh 가 있을 때의 지금 버전과 새 버전
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct GhUpdate {
+    now: String,
+    latest: String,
+}
+
+/// 앱이 둔 gh 를 적어 두는 파일
+fn gh_book(data: &Path) -> PathBuf {
+    data.join("gh.json")
+}
+
 /// gh 를 받아 확인하고 내 폴더에 둔다. 오래 걸리니 블로킹 자리에서 부른다.
 /// 그사이 다른 곳(다른 칸·터미널)에서 gh 가 생겼으면 받지 않고 준비됐다고 알린다
-pub fn install_gh(cancel: &AtomicBool) -> Result<String, String> {
+pub fn install_gh(data: &Path, cancel: &AtomicBool) -> Result<String, String> {
     if engine::executable("gh").is_some() {
         return Ok(crate::tr!(
             "GitHub 연결 프로그램(gh)이 이미 있어요. 이어서 GitHub 에 로그인해 주세요."
         )
         .to_string());
     }
-    let dir = gh_dir().ok_or_else(|| crate::tr!("내 폴더를 찾지 못했어요.").to_string())?;
-    install_gh_from(
-        GH_LATEST,
-        GH_DOWNLOAD,
-        GH_HOSTS,
-        &dir,
-        cancel,
-        &check_gh_signature,
-    )
+    install_gh_from(&GH, &my_gh_dir()?, &gh_book(data), cancel)
+}
+
+/// 앱이 둔 gh 보다 새 버전이 있는지(이슈 417). 앱이 두지 않은 gh(brew 등)이면 배포처에 묻지도 않는다
+pub fn gh_update(data: &Path) -> Result<Option<GhUpdate>, String> {
+    gh_update_from(&GH, &my_gh_dir()?, &gh_book(data))
+}
+
+/// 앱이 둔 gh 를 새 버전으로 바꾼다. 받아서 확인하는 길은 [`install_gh`] 와 같다
+pub fn update_gh(data: &Path, cancel: &AtomicBool) -> Result<String, String> {
+    update_gh_from(&GH, &my_gh_dir()?, &gh_book(data), cancel)
+}
+
+fn my_gh_dir() -> Result<PathBuf, String> {
+    gh_dir().ok_or_else(|| crate::tr!("내 폴더를 찾지 못했어요.").to_string())
 }
 
 fn install_gh_from(
-    latest: &str,
-    download: &str,
-    hosts: &[&str],
+    from: &GhSource,
     dir: &Path,
+    book: &Path,
     cancel: &AtomicBool,
-    check: &dyn Fn(&Path) -> Result<(), String>,
 ) -> Result<String, String> {
-    let mut quiet = |_: u64, _: Option<u64>| {};
-    let name = if cfg!(windows) { "gh.exe" } else { "gh" };
-    let dest = dir.join(name);
+    let dest = dir.join(GH_NAME);
     if dest.symlink_metadata().is_ok() {
         return Err(gh_taken(&dest));
     }
-    let landed = install::landing(latest, hosts)?;
-    let version = gh_version(&landed).ok_or_else(|| {
-        crate::tr!("배포처에서 올바른 버전을 받지 못했어요. 잠시 뒤 다시 눌러 주세요.").to_string()
+    let version = latest_gh(from)?;
+    let exe = fetch_gh(from, &version, cancel)?;
+    let new = placed(&version, &exe);
+    put_gh(from, dir, &exe, |tmp| {
+        write_book(book, &[&new])?;
+        // hard_link 는 이미 있으면 실패한다: 그사이 생긴 파일을 덮지 않는다
+        std::fs::hard_link(tmp, &dest).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                gh_taken(&dest)
+            } else {
+                crate::tr!("파일을 쓰지 못했어요: {e}", e).to_string()
+            }
+        })
     })?;
-    let file = gh_file(&version).ok_or_else(|| {
+    Ok(crate::tr!(
+        "GitHub 연결 프로그램(gh) {version} 을 준비했어요. 이어서 GitHub 에 로그인해 주세요.",
+        version
+    ))
+}
+
+fn gh_update_from(from: &GhSource, dir: &Path, book: &Path) -> Result<Option<GhUpdate>, String> {
+    let Some(old) = my_gh(&dir.join(GH_NAME), book) else {
+        return Ok(None);
+    };
+    let latest = latest_gh(from)?;
+    Ok(newer(&latest, &old.version).then_some(GhUpdate {
+        now: old.version,
+        latest,
+    }))
+}
+
+fn update_gh_from(
+    from: &GhSource,
+    dir: &Path,
+    book: &Path,
+    cancel: &AtomicBool,
+) -> Result<String, String> {
+    let dest = dir.join(GH_NAME);
+    let not_mine = || {
+        crate::tr!(
+            "앱이 받아 둔 gh 가 아니라서 바꾸지 않았어요. 설치한 방법으로 업데이트해 주세요."
+        )
+        .to_string()
+    };
+    let old = my_gh(&dest, book).ok_or_else(not_mine)?;
+    let version = latest_gh(from)?;
+    if !newer(&version, &old.version) {
+        return Ok(crate::tr!("지금 쓰는 gh 가 가장 새 버전이에요.").to_string());
+    }
+    let exe = fetch_gh(from, &version, cancel)?;
+    let new = placed(&version, &exe);
+    put_gh(from, dir, &exe, |tmp| {
+        // 받는 사이 사용자가 바꿔 놓았으면 그대로 둔다
+        if my_gh(&dest, book).as_ref() != Some(&old) {
+            return Err(not_mine());
+        }
+        // 바꾸기 전에 둘 다 적는다: 어느 쪽에서 꺼져도 남은 파일이 앱이 둔 것으로 남는다
+        write_book(book, &[&new, &old])?;
+        std::fs::rename(tmp, &dest).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::PermissionDenied {
+                crate::tr!("gh 를 바꾸지 못했어요. gh 를 쓰는 일이 끝난 뒤 다시 눌러 주세요.")
+                    .to_string()
+            } else {
+                crate::tr!("파일을 쓰지 못했어요: {e}", e).to_string()
+            }
+        })
+    })?;
+    Ok(crate::tr!("gh 를 {version} 으로 업데이트했어요.", version))
+}
+
+/// 최신 릴리스의 버전
+fn latest_gh(from: &GhSource) -> Result<String, String> {
+    gh_version(&install::landing(from.latest, from.hosts)?).ok_or_else(|| {
+        crate::tr!("배포처에서 올바른 버전을 받지 못했어요. 잠시 뒤 다시 눌러 주세요.").to_string()
+    })
+}
+
+/// 그 버전의 zip 을 받아 확인값을 맞추고 gh 실행 파일을 꺼낸다
+fn fetch_gh(from: &GhSource, version: &str, cancel: &AtomicBool) -> Result<Vec<u8>, String> {
+    let mut quiet = |_: u64, _: Option<u64>| {};
+    let file = gh_file(version).ok_or_else(|| {
         crate::tr!("이 컴퓨터에서는 앱이 받아 둘 수 없어요. 설치 안내 페이지를 봐 주세요.")
             .to_string()
     })?;
+    let at = format!("{}/v{version}", from.download);
     let sums = install::get(
-        &format!("{download}/v{version}/gh_{version}_checksums.txt"),
-        hosts,
+        &format!("{at}/gh_{version}_checksums.txt"),
+        from.hosts,
         1 << 20,
         cancel,
         &mut quiet,
@@ -439,8 +553,8 @@ fn install_gh_from(
     let sum = sum_for(&String::from_utf8_lossy(&sums), &file)
         .ok_or_else(|| install::bad_file().to_string())?;
     let bytes = install::get(
-        &format!("{download}/v{version}/{file}"),
-        hosts,
+        &format!("{at}/{file}"),
+        from.hosts,
         200 << 20,
         cancel,
         &mut quiet,
@@ -448,35 +562,67 @@ fn install_gh_from(
     if !install::checksum_ok(&bytes, &sum) {
         return Err(install::bad_file().into());
     }
-    let exe = gh_from_zip(&bytes, &file, name).ok_or_else(|| install::bad_file().to_string())?;
+    gh_from_zip(&bytes, &file, GH_NAME).ok_or_else(|| install::bad_file().to_string())
+}
+
+/// 같은 폴더에 새 이름으로 쓰고 서명을 본 뒤 `place` 가 제 이름으로 옮긴다(반쯤 쓴 파일이 gh 로 잡히지 않게).
+/// 앱이 쓰다 꺼져 남은 임시 파일은 다음에 치운다
+fn put_gh(
+    from: &GhSource,
+    dir: &Path,
+    exe: &[u8],
+    place: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
     std::fs::create_dir_all(dir)
         .map_err(|e| crate::tr!("내려받을 폴더를 만들지 못했어요: {e}", e))?;
-    // 같은 폴더에 새 이름으로 쓰고, 확인이 끝나면 제 이름에 하드 링크로 건다(반쯤 쓴 파일이 gh 로 잡히지 않고,
-    // 그사이 생긴 파일을 덮지 않게: hard_link 는 이미 있으면 실패한다). 앱이 쓰다 꺼져 남은 임시 파일은 다음에 치운다
     install::sweep_older(dir, ".gh-new-", Duration::from_secs(3600));
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let tmp = dir.join(format!(".gh-new-{}-{nanos}", std::process::id()));
-    let written = write_exe(&tmp, &exe)
+    let done = write_exe(&tmp, exe)
         .map_err(|e| crate::tr!("파일을 쓰지 못했어요: {e}", e).to_string())
-        .and_then(|_| check(&tmp))
-        .and_then(|_| {
-            std::fs::hard_link(&tmp, &dest).map_err(|e| {
-                if e.kind() == std::io::ErrorKind::AlreadyExists {
-                    gh_taken(&dest)
-                } else {
-                    crate::tr!("파일을 쓰지 못했어요: {e}", e).to_string()
-                }
-            })
-        });
+        .and_then(|_| (from.check)(&tmp))
+        .and_then(|_| place(&tmp));
     let _ = std::fs::remove_file(&tmp);
-    written?;
-    Ok(crate::tr!(
-        "GitHub 연결 프로그램(gh) {version} 을 준비했어요. 이어서 GitHub 에 로그인해 주세요.",
-        version
-    ))
+    done
+}
+
+fn placed(version: &str, exe: &[u8]) -> PlacedGh {
+    PlacedGh {
+        version: version.into(),
+        sha256: install::sha256(exe),
+    }
+}
+
+fn write_book(book: &Path, items: &[&PlacedGh]) -> Result<(), String> {
+    let text = serde_json::to_string(items).unwrap_or_default();
+    crate::store::write_atomic(book, &text, true)
+        .map_err(|e| crate::tr!("파일을 쓰지 못했어요: {e}", e).to_string())
+}
+
+/// 그 자리의 gh 가 앱이 둔 것이면 그 기록. 링크이거나 내용이 다르면(사용자가 둔 것) None
+fn my_gh(dest: &Path, book: &Path) -> Option<PlacedGh> {
+    let items: Vec<PlacedGh> = crate::store::read_json_or_keep(book)?;
+    let meta = dest.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() > GH_EXE_LIMIT {
+        return None;
+    }
+    let sum = install::sha256(&std::fs::read(dest).ok()?);
+    items.into_iter().find(|p| p.sha256 == sum)
+}
+
+/// `a` 가 `b` 보다 새 버전인지. 숫자 세 마디가 아니면 아니다
+fn newer(a: &str, b: &str) -> bool {
+    let parts = |v: &str| -> Option<[u32; 3]> {
+        let n: Vec<u32> = v
+            .split('.')
+            .map(|p| p.parse().ok())
+            .collect::<Option<_>>()?;
+        n.try_into().ok()
+    };
+    matches!((parts(a), parts(b)), (Some(a), Some(b)) if a > b)
 }
 
 /// 둘 자리에 이미 무언가 있을 때(망가진 gh·링크). 덮지 않는다
@@ -931,9 +1077,13 @@ mod tests {
     }
 
     /// gh 가짜 배포처: 최신 정보·확인값·zip. 돌려주는 것: 주소, zip 이름
-    fn gh_dist(zip_sum_of: Option<&[u8]>, entry: Option<&str>) -> Option<(String, String)> {
+    fn gh_dist(
+        version: &str,
+        zip_sum_of: Option<&[u8]>,
+        entry: Option<&str>,
+    ) -> Option<(String, String)> {
         use std::io::Write;
-        let file = gh_file("2.108.0")?;
+        let file = gh_file(version)?;
         let mut buf = std::io::Cursor::new(vec![]);
         {
             let mut z = zip::ZipWriter::new(&mut buf);
@@ -946,7 +1096,7 @@ mod tests {
             let path = entry.map_or(real, str::to_string);
             z.start_file(path, zip::write::SimpleFileOptions::default())
                 .unwrap();
-            z.write_all(b"gh-binary").unwrap();
+            z.write_all(format!("gh-{version}").as_bytes()).unwrap();
             z.start_file("LICENSE", zip::write::SimpleFileOptions::default())
                 .unwrap();
             z.write_all(b"MIT").unwrap();
@@ -963,14 +1113,14 @@ mod tests {
         let ok = |p: String, b: Vec<u8>| (p, "200 OK", String::new(), b);
         let base = install::tests::fake_dist(vec![
             ok(
-                "/releases/tag/v2.108.0".into(),
+                format!("/releases/tag/v{version}"),
                 b"<html>release</html>".to_vec(),
             ),
             ok(
-                "/dl/v2.108.0/gh_2.108.0_checksums.txt".into(),
-                format!("{sum}  {file}\n0000  gh_2.108.0_linux_amd64.tar.gz\n").into_bytes(),
+                format!("/dl/v{version}/gh_{version}_checksums.txt"),
+                format!("{sum}  {file}\n0000  gh_{version}_linux_amd64.tar.gz\n").into_bytes(),
             ),
-            ok(format!("/dl/v2.108.0/{file}"), bytes),
+            ok(format!("/dl/v{version}/{file}"), bytes),
         ]);
         Some((base, file))
     }
@@ -987,26 +1137,23 @@ mod tests {
 
     #[test]
     fn gh_를_받아_확인하고_내_폴더에_둔다() {
-        let Some((base, _)) = gh_dist(None, None) else {
+        let Some((base, _)) = gh_dist("2.108.0", None, None) else {
             return; // 받아 둘 수 없는 운영체제
         };
         let dir = gh_home("ok").join(".local").join("bin");
         let checked = std::sync::Mutex::new(None::<PathBuf>);
-        let r = install_gh_from(
-            &format!("{base}/releases/tag/v2.108.0"),
-            &format!("{base}/dl"),
-            &[],
-            &dir,
-            &AtomicBool::new(false),
+        let r = with_dist(
+            &base,
+            "2.108.0",
             &|p| {
                 *checked.lock().unwrap() = Some(p.to_path_buf());
                 Ok(())
             },
+            |from| install_gh_from(from, &dir, &dir.join("gh.json"), &AtomicBool::new(false)),
         );
         assert!(r.unwrap().contains("2.108.0"));
-        let name = if cfg!(windows) { "gh.exe" } else { "gh" };
-        let dest = dir.join(name);
-        assert_eq!(std::fs::read(&dest).unwrap(), b"gh-binary");
+        let dest = dir.join(GH_NAME);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"gh-2.108.0");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -1018,33 +1165,125 @@ mod tests {
         assert_ne!(seen, dest);
         assert!(!seen.exists());
         // 이미 있으면 덮지 않는다
-        let again = install_gh_from(
-            &format!("{base}/releases/tag/v2.108.0"),
-            &format!("{base}/dl"),
-            &[],
-            &dir,
-            &AtomicBool::new(false),
-            &|_| Ok(()),
-        );
+        let again = with_dist(&base, "2.108.0", &|_| Ok(()), |from| {
+            install_gh_from(from, &dir, &dir.join("gh.json"), &AtomicBool::new(false))
+        });
         assert!(again.unwrap_err().contains("이미 gh 파일이 있어요"));
         let _ = std::fs::remove_dir_all(gh_home("ok"));
     }
 
+    /// 가짜 배포처의 그 버전을 최신으로 놓고 부른다
+    fn with_dist<T>(
+        base: &str,
+        version: &str,
+        check: &dyn Fn(&Path) -> Result<(), String>,
+        call: impl FnOnce(&GhSource) -> T,
+    ) -> T {
+        call(&GhSource {
+            latest: &format!("{base}/releases/tag/v{version}"),
+            download: &format!("{base}/dl"),
+            hosts: &[],
+            check,
+        })
+    }
+
+    #[test]
+    fn 앱이_둔_gh_만_새_버전으로_바꾼다() {
+        let Some((old, _)) = gh_dist("2.99.0", None, None) else {
+            return;
+        };
+        let (new, _) = gh_dist("2.110.0", None, None).unwrap();
+        let home = gh_home("update");
+        let (dir, book) = (home.join("bin"), home.join("data").join("gh.json"));
+        let dest = dir.join(GH_NAME);
+        let ok = |_: &Path| Ok(());
+        let go = AtomicBool::new(false);
+        let look = |base: &str, v: &str| {
+            with_dist(base, v, &ok, |from| gh_update_from(from, &dir, &book)).unwrap()
+        };
+        assert_eq!(look(&new, "2.110.0"), None, "gh 가 없음");
+        with_dist(&old, "2.99.0", &ok, |from| {
+            install_gh_from(from, &dir, &book, &go)
+        })
+        .unwrap();
+        assert_eq!(look(&old, "2.99.0"), None, "같은 버전");
+        let found = GhUpdate {
+            now: "2.99.0".into(),
+            latest: "2.110.0".into(),
+        };
+        assert_eq!(look(&new, "2.110.0"), Some(found.clone()));
+
+        // 서명이 어긋나면 옛 gh 를 그대로 둔다
+        let bad = |_: &Path| Err(install::bad_file().to_string());
+        let r = with_dist(&new, "2.110.0", &bad, |from| {
+            update_gh_from(from, &dir, &book, &go)
+        });
+        assert_eq!(r.unwrap_err(), install::bad_file());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"gh-2.99.0");
+        assert_eq!(look(&new, "2.110.0"), Some(found));
+
+        // 받는 사이 사용자가 바꿔 놓으면 그대로 둔다
+        let swap = |_: &Path| std::fs::write(&dest, b"mine").map_err(|e| e.to_string());
+        let r = with_dist(&new, "2.110.0", &swap, |from| {
+            update_gh_from(from, &dir, &book, &go)
+        });
+        assert!(r.unwrap_err().contains("앱이 받아 둔 gh 가 아니"));
+        assert_eq!(std::fs::read(&dest).unwrap(), b"mine");
+        // 앱이 두지 않은 gh: 있다고 알리지도, 바꾸지도 않는다
+        assert_eq!(look(&new, "2.110.0"), None);
+        let r = with_dist(&new, "2.110.0", &ok, |from| {
+            update_gh_from(from, &dir, &book, &go)
+        });
+        assert!(r.is_err());
+
+        std::fs::write(&dest, b"gh-2.99.0").unwrap();
+        let r = with_dist(&new, "2.110.0", &ok, |from| {
+            update_gh_from(from, &dir, &book, &go)
+        });
+        assert!(r.unwrap().contains("2.110.0"));
+        assert_eq!(std::fs::read(&dest).unwrap(), b"gh-2.110.0");
+        assert_eq!(
+            look(&new, "2.110.0"),
+            None,
+            "바꾼 것도 앱이 둔 것이고 가장 새 버전"
+        );
+        assert_eq!(look(&old, "2.99.0"), None, "낮은 버전으로는 내리지 않음");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&dest).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o755);
+            // 링크(brew 등)는 내용이 같아도 앱이 둔 것이 아니다
+            let real = home.join("real");
+            std::fs::rename(&dest, &real).unwrap();
+            std::os::unix::fs::symlink(&real, &dest).unwrap();
+            assert_eq!(my_gh(&dest, &book), None);
+        }
+        let left = std::fs::read_dir(&dir).unwrap().flatten().count();
+        assert_eq!(left, 1, "임시 파일이 남지 않음");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn 새_버전은_숫자로_견준다() {
+        assert!(newer("2.110.0", "2.99.0"));
+        assert!(newer("3.0.0", "2.200.9"));
+        assert!(!newer("2.108.0", "2.108.0"));
+        assert!(!newer("2.107.9", "2.108.0"));
+        assert!(!newer("2.110", "2.99.0"));
+        assert!(!newer("", "2.99.0"));
+    }
+
     #[test]
     fn gh_확인값_zip_서명이_어긋나면_두지_않는다() {
-        let name = if cfg!(windows) { "gh.exe" } else { "gh" };
+        let book = gh_home("bad-book").join("gh.json");
         let run = |base: &str, dir: &Path, check: &dyn Fn(&Path) -> Result<(), String>| {
-            install_gh_from(
-                &format!("{base}/releases/tag/v2.108.0"),
-                &format!("{base}/dl"),
-                &[],
-                dir,
-                &AtomicBool::new(false),
-                check,
-            )
+            with_dist(base, "2.108.0", check, |from| {
+                install_gh_from(from, dir, &book, &AtomicBool::new(false))
+            })
         };
         // 확인값이 다름
-        let Some((base, _)) = gh_dist(Some(b"other"), None) else {
+        let Some((base, _)) = gh_dist("2.108.0", Some(b"other"), None) else {
             return;
         };
         let dir = gh_home("bad").join("bin");
@@ -1052,19 +1291,19 @@ mod tests {
             run(&base, &dir, &|_| Ok(())).unwrap_err(),
             install::bad_file()
         );
-        assert!(!dir.join(name).exists());
+        assert!(!dir.join(GH_NAME).exists());
         // zip 에 bin/gh 가 없음(다른 자리)
-        let (base, _) = gh_dist(None, Some("evil/bin/gh")).unwrap();
+        let (base, _) = gh_dist("2.108.0", None, Some("evil/bin/gh")).unwrap();
         assert_eq!(
             run(&base, &dir, &|_| Ok(())).unwrap_err(),
             install::bad_file()
         );
-        assert!(!dir.join(name).exists());
+        assert!(!dir.join(GH_NAME).exists());
         // 서명이 맞지 않음: 임시 파일까지 지운다
-        let (base, _) = gh_dist(None, None).unwrap();
+        let (base, _) = gh_dist("2.108.0", None, None).unwrap();
         let r = run(&base, &dir, &|_| Err(install::bad_file().into()));
         assert_eq!(r.unwrap_err(), install::bad_file());
-        assert!(!dir.join(name).exists());
+        assert!(!dir.join(GH_NAME).exists());
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
         assert!(left.is_empty(), "{left:?}");
         let _ = std::fs::remove_dir_all(gh_home("bad"));
@@ -1091,14 +1330,7 @@ mod tests {
             return;
         };
         let dir = PathBuf::from(dir);
-        let r = install_gh_from(
-            GH_LATEST,
-            GH_DOWNLOAD,
-            GH_HOSTS,
-            &dir,
-            &AtomicBool::new(false),
-            &check_gh_signature,
-        );
+        let r = install_gh_from(&GH, &dir, &dir.join("gh.json"), &AtomicBool::new(false));
         assert!(r.is_ok(), "{r:?}");
     }
 

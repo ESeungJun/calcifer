@@ -330,6 +330,8 @@ pub fn run() {
             prereq::node_install,
             prereq::node_install_cancel,
             prereq::gh_install,
+            prereq::gh_update,
+            prereq::gh_update_check,
             prereq::gh_installable,
             prereq::gh_install_cancel,
             prereq::installs_running,

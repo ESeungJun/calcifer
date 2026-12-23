@@ -69,5 +69,7 @@ class Install {
 
 export const installs = {
   gh: new Install("gh", () => api.ghInstall(), () => api.ghInstallCancel()),
+  /** 앱이 받아 둔 gh 를 새 버전으로 바꾸기(이슈 417). 엔진에서는 gh 받기와 한 자리를 쓴다 */
+  ghUpdate: new Install("gh", () => api.ghUpdate(), () => api.ghInstallCancel()),
   node: new Install("node", () => api.nodeInstall(), () => api.nodeInstallCancel()),
 };

@@ -2,15 +2,16 @@
 //!
 //! 연결(MCP 서버)을 직접 켜서 첫 인사(initialize)와 도구 목록(tools/list)만 주고받고 끈다.
 //! 결과는 할 수 있는 일 목록, 또는 비개발자가 알아들을 이유와 할 일.
-//! 프로세스를 띄우는 예외 모듈이다(설계서 S2): 사용자가 붙여 넣은 연결만 켠다.
+//! 사용자가 붙여 넣은 연결만 켠다. 프로세스는 `engine::proc` 로 띄운다(설계서 S2, 이슈 430).
 //! 블로킹 함수다. 앱은 `spawn_blocking` 으로 부른다.
 
 use crate::connections::{Connection, Tool};
+use crate::engine::{self, executable};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::path::Path;
+use std::process::{Child, Stdio};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -243,119 +244,6 @@ fn no_answer(timeout: Duration) -> String {
     )
 }
 
-// ── 실행 파일 찾기 ──────────────────────────────────────────────
-
-/// Finder 로 연 앱은 셸 설정의 PATH 를 받지 못한다. 흔한 설치 위치를 PATH 뒤에 더 본다(맥·리눅스).
-fn search_dirs(path_env: Option<&std::ffi::OsStr>, home: Option<&Path>) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = path_env
-        .map(|p| std::env::split_paths(p).collect())
-        .unwrap_or_default();
-    if cfg!(windows) {
-        return dirs;
-    }
-    // 1.x 와 같은 순서: ~/.local/bin, Homebrew, /usr/local/bin, 그다음 Node 관리 도구들
-    if let Some(home) = home {
-        dirs.push(home.join(".local/bin"));
-    }
-    dirs.push(PathBuf::from("/opt/homebrew/bin"));
-    dirs.push(PathBuf::from("/usr/local/bin"));
-    if let Some(home) = home {
-        for sub in [
-            ".npm-global/bin",
-            ".volta/bin",
-            ".local/share/fnm/aliases/default/bin",
-            "Library/Application Support/fnm/aliases/default/bin",
-            ".local/share/mise/shims",
-            ".asdf/shims",
-            ".nodenv/shims",
-        ] {
-            dirs.push(home.join(sub));
-        }
-        dirs.extend(nvm_dirs(&home.join(".nvm/versions/node")));
-    }
-    dirs
-}
-
-/// nvm 에 깔린 Node 버전 폴더들. 새 버전이 먼저(숫자로 비교해 v20 이 v9 보다 앞).
-pub(crate) fn nvm_dirs(root: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return vec![];
-    };
-    let mut found: Vec<(Vec<u64>, PathBuf)> = entries
-        .flatten()
-        .map(|e| {
-            let name = e.file_name().to_string_lossy().to_string();
-            let nums = name
-                .trim_start_matches('v')
-                .split('.')
-                .map(|p| p.parse().unwrap_or(0))
-                .collect();
-            (nums, e.path().join("bin"))
-        })
-        .collect();
-    found.sort_by(|a, b| b.cmp(a));
-    found.into_iter().map(|(_, p)| p).collect()
-}
-
-fn is_runnable(path: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        meta.is_file()
-    }
-}
-
-/// 이름 하나로 찾을 후보 파일 이름. Windows 는 PATHEXT(.COM;.EXE;.BAT;.CMD…)를 붙여 본다.
-fn candidates(name: &str) -> Vec<String> {
-    if !cfg!(windows) {
-        return vec![name.to_string()];
-    }
-    let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-    let exts: Vec<String> = exts
-        .split(';')
-        .filter(|e| !e.is_empty())
-        .map(str::to_lowercase)
-        .collect();
-    let lower = name.to_lowercase();
-    if exts.iter().any(|e| lower.ends_with(e.as_str())) {
-        return vec![name.to_string()];
-    }
-    exts.iter().map(|e| format!("{name}{e}")).collect()
-}
-
-fn find_in(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    if name.is_empty() {
-        return None;
-    }
-    // 경로가 든 이름은 그 자리만 본다
-    if name.contains('/') || (cfg!(windows) && name.contains('\\')) {
-        return candidates(name)
-            .into_iter()
-            .map(PathBuf::from)
-            .find(|p| is_runnable(p));
-    }
-    dirs.iter()
-        .flat_map(|d| candidates(name).into_iter().map(move |c| d.join(c)))
-        .find(|p| is_runnable(p))
-}
-
-/// 연결(MCP)을 켤 실행 파일. PATH 와, 맥에서 Finder 로 연 앱이 모르는 흔한 설치 위치
-/// (`~/.local/bin`, Homebrew, npm·volta·nvm·fnm·mise·asdf·nodenv)를 본다. Windows 는 PATHEXT 를 붙여 찾는다.
-pub fn find_program(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH");
-    find_in(
-        name,
-        &search_dirs(path.as_deref(), std::env::home_dir().as_deref()),
-    )
-}
-
 // ── 내 컴퓨터에서 켜는 연결(stdio): 한 줄에 JSON 하나 ─────────────
 
 /// 한 줄을 읽되 `LIMIT` 를 넘는 줄은 버린다(끝없는 줄로 메모리를 채우지 못하게). 끝이면 None.
@@ -391,67 +279,20 @@ struct Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        kill_tree(&mut self.child);
+        engine::std_stop_now(&mut self.child);
     }
 }
-
-/// 연결과 그 하위 프로세스(npx 가 띄운 node 등)를 함께 끝낸다. 하위 프로세스가 출력 파이프를 쥐고 남으면
-/// 읽기가 끝나지 않는다. 아직 거두지 않은 프로세스라 번호가 다른 프로세스로 넘어가지 않았다.
-fn kill_tree(child: &mut Child) {
-    #[cfg(unix)]
-    if let Ok(pid) = i32::try_from(child.id()) {
-        // 새 프로세스 묶음으로 띄웠으니 묶음 번호 = 프로세스 번호
-        unsafe {
-            libc::killpg(pid, libc::SIGKILL);
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &child.id().to_string()])
-            .creation_flags(NO_WINDOW)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
-#[cfg(windows)]
-const NO_WINDOW: u32 = 0x0800_0000;
 
 fn spawn(exe: &Path, conn: &Connection) -> std::io::Result<Server> {
-    let mut cmd = Command::new(exe);
+    let mut cmd = engine::std_command(exe);
     cmd.args(&conn.args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // engine.environment 와 같음: 실행 파일 폴더를 PATH 앞에(npx 가 같은 폴더의 node 를 찾게)
-    let mut path = vec![exe.parent().map(Path::to_path_buf).unwrap_or_default()];
-    path.extend(
-        std::env::var_os("PATH")
-            .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
-            .unwrap_or_default(),
-    );
-    if let Ok(joined) = std::env::join_paths(path) {
-        cmd.env("PATH", joined);
-    }
-    cmd.envs(conn.env.iter().map(|(k, v)| (k, v)));
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0); // 끝낼 때 하위 프로세스까지 끝내려고 새 묶음으로
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(NO_WINDOW);
-    }
+        .stderr(Stdio::piped())
+        .env("PATH", engine::path_with(exe, &[]))
+        .envs(conn.env.iter().map(|(k, v)| (k, v)));
     Ok(Server {
-        child: cmd.spawn()?,
+        child: engine::std_spawn(&mut cmd)?,
     })
 }
 
@@ -514,7 +355,7 @@ fn handshake(
 }
 
 fn probe_stdio(conn: &Connection, timeout: Duration) -> Outcome {
-    let Some(exe) = find_program(&conn.command) else {
+    let Some(exe) = executable(&conn.command) else {
         let base = conn
             .command
             .rsplit(['/', '\\'])
@@ -885,6 +726,7 @@ fn probe_http(conn: &Connection, timeout: Duration) -> Outcome {
 mod tests {
     use super::*;
     use std::net::{TcpListener, TcpStream};
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn temp(name: &str) -> PathBuf {
@@ -925,7 +767,7 @@ for line in sys.stdin:
 
     /// python3 이 없으면 None(그 시험만 건너뛴다).
     fn python() -> Option<String> {
-        let found = find_program("python3").map(|p| p.to_string_lossy().to_string());
+        let found = executable("python3").map(|p| p.to_string_lossy().to_string());
         if found.is_none() {
             eprintln!("python3 이 없어 stdio 시험을 건너뛰어요");
         }
@@ -1083,38 +925,6 @@ for line in sys.stdin:
             ..link("a")
         };
         assert!(probe(&conn, TIMEOUT).problem.contains("옛 방식(SSE)"));
-    }
-
-    #[test]
-    fn finds_programs_in_known_places() {
-        let home = temp("home");
-        let bin = home.join(".nvm/versions/node/v9.0.0/bin");
-        let newer = home.join(".nvm/versions/node/v20.1.0/bin");
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::create_dir_all(&newer).unwrap();
-        let dirs = search_dirs(None, Some(&home));
-        if cfg!(windows) {
-            assert!(dirs.is_empty());
-        } else {
-            assert_eq!(dirs[0], home.join(".local/bin"));
-            assert!(dirs.contains(&PathBuf::from("/opt/homebrew/bin")));
-            let at = |p: &Path| dirs.iter().position(|d| d == p).unwrap();
-            assert!(at(&newer) < at(&bin)); // 새 버전이 먼저
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let exe = newer.join("fake-node");
-            std::fs::write(&exe, "#!/bin/sh\n").unwrap();
-            assert_eq!(find_in("fake-node", &dirs), None); // 실행 권한이 없으면 아니에요
-            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
-            assert_eq!(find_in("fake-node", &dirs), Some(exe.clone()));
-            assert_eq!(find_in(&exe.to_string_lossy(), &[]), Some(exe));
-            assert!(find_program("sh").is_some());
-        }
-        assert_eq!(find_program("없는-프로그램-calcifer"), None);
-        assert_eq!(find_program(""), None);
-        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

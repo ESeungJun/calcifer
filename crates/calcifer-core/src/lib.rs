@@ -29,6 +29,7 @@ pub mod mcplogin;
 pub mod mcpprobe;
 pub mod memory;
 pub mod messenger;
+mod net_serve;
 pub mod notice;
 pub mod office;
 pub mod paths;

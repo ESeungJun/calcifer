@@ -193,14 +193,10 @@ pub fn tidy_task(task: &str) -> Result<String, String> {
 /// claude 의 로그인 방식(claude.ai·API 키 등). 로그인 안 했거나 읽지 못하면 None.
 pub async fn auth_method(exe: &Path) -> Option<String> {
     let mut cmd = crate::engine::command(exe);
-    cmd.args(["auth", "status", "--json"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let out = tokio::time::timeout(AUTH_TIMEOUT, cmd.output())
+    cmd.args(["auth", "status", "--json"]);
+    let out = crate::engine::output_within(&mut cmd, AUTH_TIMEOUT)
         .await
-        .ok()?
-        .ok()?;
+        .ok()??;
     parse_auth(&String::from_utf8_lossy(&out.stdout))
 }
 
@@ -216,11 +212,9 @@ pub async fn start(
     let mut cmd = crate::engine::command(exe);
     cmd.arg(format!("--cloud={task}"))
         .current_dir(folder)
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = cmd
-        .spawn()
+    let mut child = crate::engine::spawn(&mut cmd)
         .map_err(|e| crate::tr!("Claude Code 를 시작하지 못했어요: {e}", e = e))?;
     let mut so = child
         .stdout

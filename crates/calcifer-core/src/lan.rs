@@ -7,21 +7,18 @@
 //! - `index.html` 이 있는 폴더는 그 페이지가 열려서, 만든 작은 앱을 휴대폰에서 바로 써 볼 수 있다.
 //! - HTTP(암호화 없음)라 같은 와이파이에서 링크를 엿본 사람은 볼 수 있다. 화면에 그대로 알린다.
 
+use crate::net_serve::{self, Opened, Reply, Request, Rules, decode, kind_of, open_checked};
 use crate::share;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
 /// 보여 줄 파일 크기 상한
 const MAX_FILE: u64 = 50 * 1024 * 1024;
-/// 요청 머리 상한
-const MAX_HEAD: usize = 8 * 1024;
 
 #[derive(Clone)]
 struct Share {
@@ -143,139 +140,30 @@ impl Lan {
     }
 }
 
-/// 같은 와이파이 서버가 한 번에 받는 연결 수(이슈 418: 빈 연결 수백 개로 파일 핸들을 다 쓰지 못하게)
-pub(crate) const MAX_CONN: usize = 32;
-
 async fn serve(listener: TcpListener, state: Arc<Mutex<State>>, stop: Arc<Notify>) {
-    let gate = Arc::new(tokio::sync::Semaphore::new(MAX_CONN));
-    loop {
-        tokio::select! {
-            _ = stop.notified() => break,
-            got = listener.accept() => {
-                // 한도가 차면 받은 연결을 바로 닫는다
-                if let (Ok((sock, _)), Ok(permit)) = (got, Arc::clone(&gate).try_acquire_owned()) {
-                    let st = Arc::clone(&state);
-                    tokio::spawn(async move {
-                        let _ = tokio::time::timeout(Duration::from_secs(30), handle(sock, st)).await;
-                        drop(permit);
-                    });
-                }
-            }
-        }
-    }
-}
-
-/// 응답 하나
-#[derive(Debug, PartialEq)]
-pub struct Reply {
-    pub status: u16,
-    pub kind: &'static str,
-    pub body: Vec<u8>,
-    pub location: Option<String>,
-}
-
-impl Reply {
-    fn text(status: u16, msg: &str) -> Self {
-        Reply {
-            status,
-            kind: "text/plain; charset=utf-8",
-            body: msg.as_bytes().to_vec(),
-            location: None,
-        }
-    }
-}
-
-async fn handle(mut sock: TcpStream, state: Arc<Mutex<State>>) {
-    let mut buf = vec![0u8; MAX_HEAD];
-    let mut n = 0;
-    loop {
-        match tokio::time::timeout(Duration::from_secs(10), sock.read(&mut buf[n..])).await {
-            Ok(Ok(0)) | Err(_) | Ok(Err(_)) => return,
-            Ok(Ok(k)) => n += k,
-        }
-        if buf[..n].windows(4).any(|w| w == b"\r\n\r\n") || n == MAX_HEAD {
-            break;
-        }
-    }
-    let head = String::from_utf8_lossy(&buf[..n]).to_string();
-    let line = head.lines().next().unwrap_or("");
-    let mut parts = line.split(' ');
-    let method = parts.next().unwrap_or("");
-    let target = parts.next().unwrap_or("");
-    let shares = state.lock().unwrap().shares.clone();
-    let reply = if method == "GET" || method == "HEAD" {
-        let roots: HashMap<String, PathBuf> =
-            shares.into_iter().map(|(k, s)| (k, s.root)).collect();
-        respond(&roots, target)
-    } else {
-        Reply::text(405, crate::tr!("읽기만 할 수 있어요."))
+    // 링크(열쇠)가 다른 사이트로 넘어가지 않게
+    let rules = Rules {
+        max_body: 0,
+        stall: net_serve::STALL,
+        always: &[("Referrer-Policy", "no-referrer")],
     };
-    let mut out = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n",
-        reply.status,
-        reason(reply.status),
-        reply.kind,
-        reply.body.len()
-    );
-    if let Some(l) = &reply.location {
-        out.push_str(&format!("Location: {l}\r\n"));
-    }
-    out.push_str("\r\n");
-    let _ = sock.write_all(out.as_bytes()).await;
-    if method != "HEAD" {
-        let _ = sock.write_all(&reply.body).await;
-    }
-    let _ = sock.shutdown().await;
+    net_serve::run(listener, stop, rules, move |r| answer(r, &state)).await;
 }
 
-fn reason(status: u16) -> &'static str {
-    match status {
-        200 => "OK",
-        301 => "Moved Permanently",
-        400 => "Bad Request",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        413 => "Payload Too Large",
-        _ => "Error",
+fn answer(r: &Request, state: &Arc<Mutex<State>>) -> Reply {
+    let (method, target) = r.line();
+    if method != "GET" && method != "HEAD" {
+        return Reply::text(405, crate::tr!("읽기만 할 수 있어요."));
     }
-}
-
-fn decode(s: &str) -> Option<String> {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' {
-            let h = std::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
-            out.push(u8::from_str_radix(h, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
-fn kind_of(name: &str) -> &'static str {
-    match share::suffix(name).to_lowercase().as_str() {
-        ".html" | ".htm" => "text/html; charset=utf-8",
-        ".css" => "text/css; charset=utf-8",
-        ".js" | ".mjs" => "text/javascript; charset=utf-8",
-        ".json" => "application/json",
-        ".txt" | ".md" | ".csv" => "text/plain; charset=utf-8",
-        ".png" => "image/png",
-        ".jpg" | ".jpeg" => "image/jpeg",
-        ".gif" => "image/gif",
-        ".webp" => "image/webp",
-        ".svg" => "image/svg+xml",
-        ".ico" => "image/x-icon",
-        ".pdf" => "application/pdf",
-        ".mp4" => "video/mp4",
-        ".mp3" => "audio/mpeg",
-        ".woff2" => "font/woff2",
-        _ => "application/octet-stream",
-    }
+    let roots = state
+        .lock()
+        .unwrap()
+        .shares
+        .iter()
+        .map(|(k, s)| (k.clone(), s.root.clone()))
+        .collect();
+    let (state, key) = (Arc::clone(state), token_of(target).to_string());
+    respond(&roots, target).while_alive(move || state.lock().unwrap().shares.contains_key(&key))
 }
 
 fn esc(s: &str) -> String {
@@ -297,8 +185,14 @@ fn enc(s: &str) -> String {
         .collect()
 }
 
+/// 주소(`/s/<열쇠>/…`)의 열쇠
+fn token_of(target: &str) -> &str {
+    let rest = target.strip_prefix("/s/").unwrap_or("");
+    rest.split(['/', '?', '#']).next().unwrap_or("")
+}
+
 /// 요청 경로 하나에 답한다(읽기만). `roots`: 열쇠 → 실제 폴더
-pub fn respond(roots: &HashMap<String, PathBuf>, target: &str) -> Reply {
+fn respond(roots: &HashMap<String, PathBuf>, target: &str) -> Reply {
     let path = target.split(['?', '#']).next().unwrap_or("");
     let Some(rest) = path.strip_prefix("/s/") else {
         return Reply::text(404, crate::tr!("없는 링크예요."));
@@ -308,10 +202,7 @@ pub fn respond(roots: &HashMap<String, PathBuf>, target: &str) -> Reply {
         return Reply::text(404, crate::tr!("꺼졌거나 없는 링크예요."));
     };
     if !path[3 + token.len()..].starts_with('/') {
-        return Reply {
-            location: Some(format!("/s/{token}/")),
-            ..Reply::text(301, "")
-        };
+        return Reply::text(301, "").with("Location", format!("/s/{token}/"));
     }
     let Some(rel) = decode(sub) else {
         return Reply::text(400, crate::tr!("주소를 읽지 못했어요."));
@@ -332,18 +223,11 @@ pub fn respond(roots: &HashMap<String, PathBuf>, target: &str) -> Reply {
     }
     if real.is_dir() {
         if !rel.is_empty() && !rel.ends_with('/') {
-            return Reply {
-                location: Some(format!("{path}/")),
-                ..Reply::text(301, "")
-            };
+            return Reply::text(301, "").with("Location", format!("{path}/"));
         }
-        if let Ok(index) = real.join("index.html").canonicalize()
-            && index.is_file()
-        {
-            if hidden(root, &index, &secrets) {
-                return Reply::text(404, crate::tr!("보여 주지 않는 파일이에요."));
-            }
-            return file(&index, "index.html");
+        let index = real.join("index.html");
+        if index.is_file() {
+            return file(root, &index, "index.html", &secrets);
         }
         return listing(&real, &segs);
     }
@@ -354,7 +238,7 @@ pub fn respond(roots: &HashMap<String, PathBuf>, target: &str) -> Reply {
             crate::tr!("비밀값이 들었을 수 있는 파일이라 보여 주지 않아요."),
         );
     }
-    file(&real, &shown)
+    file(root, &real, &shown, &secrets)
 }
 
 /// 바로 가기를 푼 실제 경로로 다시 본다(이슈 418). 요청 주소만 보면 `pub -> .git` 같은 링크로
@@ -373,28 +257,24 @@ fn hidden(root: &Path, real: &Path, secrets: &[PathBuf]) -> bool {
     parts.iter().any(|c| share::skipped(c)) || (!real.is_dir() && share::secret(&parts.join("/")))
 }
 
-fn file(real: &Path, rel: &str) -> Reply {
-    let Ok(meta) = std::fs::metadata(real) else {
-        return Reply::text(404, crate::tr!("없는 파일이에요."));
+/// 파일 하나. 연 다음에 확인하고 연 것을 그대로 보낸다: 확인과 열기 사이에 링크를 바꿔도 다른 파일이 나가지 않는다(이슈 430)
+fn file(root: &Path, at: &Path, rel: &str, secrets: &[PathBuf]) -> Reply {
+    let Some(Opened { real, file, len }) = open_checked(at) else {
+        return Reply::text(404, crate::tr!("파일을 읽지 못했어요."));
     };
-    if meta.len() > MAX_FILE {
+    if hidden(root, &real, secrets) {
+        return Reply::text(404, crate::tr!("보여 주지 않는 파일이에요."));
+    }
+    if len > MAX_FILE {
         return Reply::text(413, crate::tr!("너무 큰 파일이라 보여 주지 않아요."));
     }
-    if share::secret_text(real, meta.len()) {
+    if share::secret_text_in(&real, len, &file) {
         return Reply::text(
             404,
             crate::tr!("비밀값이 들었을 수 있는 파일이라 보여 주지 않아요."),
         );
     }
-    match std::fs::read(real) {
-        Ok(body) => Reply {
-            status: 200,
-            kind: kind_of(rel),
-            body,
-            location: None,
-        },
-        Err(_) => Reply::text(404, crate::tr!("파일을 읽지 못했어요.")),
-    }
+    Reply::file(200, kind_of(Path::new(rel)), file, 0, len)
 }
 
 fn listing(dir: &Path, segs: &[&str]) -> Reply {
@@ -435,12 +315,7 @@ fn listing(dir: &Path, segs: &[&str]) -> Reply {
             esc(&name)
         ));
     }
-    Reply {
-        status: 200,
-        kind: "text/html; charset=utf-8",
-        body: html.into_bytes(),
-        location: None,
-    }
+    Reply::new(200, "text/html; charset=utf-8", html)
 }
 
 /// 링크를 켜기 전 보여 줄 것: 보일 파일 수와 빼는 비밀값 파일들
@@ -482,6 +357,9 @@ pub fn addr(lan: &Lan) -> Option<SocketAddr> {
 mod tests {
     use super::*;
     use crate::scope::{inside_secret, too_wide};
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
 
     fn tmp() -> PathBuf {
         let d =
@@ -506,8 +384,10 @@ mod tests {
         let root = tmp();
         let roots: HashMap<String, PathBuf> = [("t0k".to_string(), root.clone())].into();
         let r = respond(&roots, "/s/t0k/%EC%86%8C%EA%B0%9C.md");
-        assert_eq!((r.status, r.body.as_slice()), (200, "안녕".as_bytes()));
+        assert_eq!((r.status, r.bytes()), (200, "안녕".into()));
         assert_eq!(respond(&roots, "/s/bad/소개.md").status, 404, "모르는 열쇠");
+        assert_eq!(token_of("/s/t0k/a?b"), "t0k");
+        assert_eq!(token_of("/s/t0k?x/y"), "t0k");
         assert_eq!(respond(&roots, "/s/t0k/.env").status, 404, "숨김·비밀값");
         assert_eq!(respond(&roots, "/s/t0k/.git/config").status, 404);
         assert_eq!(
@@ -517,12 +397,9 @@ mod tests {
         );
         assert_eq!(respond(&roots, "/s/t0k/%2e%2e/x").status, 404);
         let r = respond(&roots, "/s/t0k/");
-        let page = String::from_utf8(r.body).unwrap();
+        let page = String::from_utf8(r.bytes()).unwrap();
         assert!(page.contains("소개.md") && !page.contains(".env") && !page.contains(".git"));
-        assert_eq!(
-            respond(&roots, "/s/t0k").location.as_deref(),
-            Some("/s/t0k/")
-        );
+        assert_eq!(respond(&roots, "/s/t0k").field("Location"), Some("/s/t0k/"));
         let app = respond(&roots, "/s/t0k/%EC%95%B1/");
         assert_eq!((app.status, app.kind), (200, "text/html; charset=utf-8"));
         assert_eq!(
@@ -543,7 +420,7 @@ mod tests {
             assert_eq!(respond(&roots, "/s/t0k/pub/config").status, 404);
             assert_eq!(respond(&roots, "/s/t0k/cfg.txt").status, 404);
             let web = respond(&roots, "/s/t0k/%EC%9B%B9/");
-            assert!(web.status == 404 && !web.body.starts_with(b"KEY"));
+            assert!(web.status == 404 && !web.bytes().starts_with(b"KEY"));
         }
         let p = preview(&root);
         assert!(p.secret.iter().any(|s| s == ".env") && p.shown >= 2 && !p.app);
@@ -620,8 +497,11 @@ mod tests {
         let mut got = String::new();
         s.read_to_string(&mut got).await.unwrap();
         assert!(got.starts_with("HTTP/1.1 200") && got.ends_with("안녕"));
+        assert!(got.contains("\r\nReferrer-Policy: no-referrer\r\n"));
         let mut s = TcpStream::connect(at).await.unwrap();
-        s.write_all(b"POST /s/x/ HTTP/1.1\r\n\r\n").await.unwrap();
+        s.write_all(b"POST /s/x/ HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc")
+            .await
+            .unwrap();
         let mut got = String::new();
         s.read_to_string(&mut got).await.unwrap();
         assert!(got.starts_with("HTTP/1.1 405"));

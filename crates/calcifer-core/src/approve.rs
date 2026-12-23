@@ -8,14 +8,12 @@
 //! - HTTP(암호화 없음)라 같은 와이파이에서 주소를 엿본 사람도 누를 수 있다. 화면에 그대로 알린다.
 
 use crate::lan::{Link, local_ip};
+use crate::net_serve::{self, Reply, Rules};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
-const MAX_HEAD: usize = 8 * 1024;
 const MAX_BODY: usize = 1024;
 /// 휴대폰에 보여 줄 계획 글 상한(글자)
 pub const PLAN_CHARS: usize = 600;
@@ -54,6 +52,8 @@ struct State {
 #[derive(Clone, Default)]
 pub struct Approve {
     state: Arc<Mutex<State>>,
+    /// 켜기는 한 번에 하나만
+    opening: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Approve {
@@ -71,6 +71,11 @@ impl Approve {
         if local_ip().is_none() {
             return Err(crate::tr!("와이파이나 유선 네트워크에 연결돼 있지 않아요.").into());
         }
+        if let Some(l) = self.get() {
+            return Ok(l);
+        }
+        // 동시에 두 번 켜면 먼저 뜬 서버를 끌 길이 없어진다(보안 리뷰)
+        let _opening = self.opening.lock().await;
         if let Some(l) = self.get() {
             return Ok(l);
         }
@@ -107,46 +112,31 @@ async fn serve(
     approver: Arc<dyn Approver>,
     stop: Arc<Notify>,
 ) {
-    // 한 번에 받는 연결 수 한도(이슈 418, 같은 와이파이 서버와 같음)
-    let gate = Arc::new(tokio::sync::Semaphore::new(crate::lan::MAX_CONN));
-    loop {
-        tokio::select! {
-            _ = stop.notified() => break,
-            got = listener.accept() => {
-                if let (Ok((sock, _)), Ok(permit)) = (got, Arc::clone(&gate).try_acquire_owned()) {
-                    let (t, a) = (token.clone(), Arc::clone(&approver));
-                    tokio::spawn(async move {
-                        let _ = tokio::time::timeout(Duration::from_secs(30), handle(sock, t, a)).await;
-                        drop(permit);
-                    });
-                }
-            }
-        }
-    }
+    let rules = Rules {
+        max_body: MAX_BODY,
+        stall: net_serve::STALL,
+        always: &[
+            ("Referrer-Policy", "no-referrer"),
+            ("X-Frame-Options", "DENY"),
+            ("Content-Security-Policy", CSP),
+        ],
+    };
+    net_serve::run(listener, stop, rules, move |r| {
+        let (method, target) = r.line();
+        respond(&token, approver.as_ref(), method, target, &r.body)
+    })
+    .await;
 }
 
-/// 응답 하나
-#[derive(Debug, PartialEq)]
-pub struct Reply {
-    pub status: u16,
-    pub kind: &'static str,
-    pub body: Vec<u8>,
-}
-
-fn text(status: u16, msg: &str) -> Reply {
-    Reply {
-        status,
-        kind: "text/plain; charset=utf-8",
-        body: msg.as_bytes().to_vec(),
-    }
-}
+/// 이 화면은 제 안에 든 스크립트만 돌리고 이 주소하고만 주고받는다
+const CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'";
 
 fn json(v: &impl Serialize) -> Reply {
-    Reply {
-        status: 200,
-        kind: "application/json",
-        body: serde_json::to_vec(v).unwrap_or_default(),
-    }
+    Reply::new(
+        200,
+        "application/json",
+        serde_json::to_vec(v).unwrap_or_default(),
+    )
 }
 
 #[derive(Deserialize)]
@@ -157,101 +147,24 @@ struct AnswerIn {
 }
 
 /// 요청 하나에 답한다
-pub fn respond(
-    token: &str,
-    approver: &dyn Approver,
-    method: &str,
-    target: &str,
-    body: &[u8],
-) -> Reply {
+fn respond(token: &str, approver: &dyn Approver, method: &str, target: &str, body: &[u8]) -> Reply {
     let path = target.split(['?', '#']).next().unwrap_or("");
     let Some(rest) = path.strip_prefix("/a/").and_then(|r| r.strip_prefix(token)) else {
-        return text(404, crate::tr!("없는 주소예요."));
+        return Reply::text(404, crate::tr!("없는 주소예요."));
     };
     match (method, rest) {
-        ("GET", "/") => Reply {
-            status: 200,
-            kind: "text/html; charset=utf-8",
-            body: page().into_bytes(),
-        },
+        ("GET", "/") => Reply::new(200, "text/html; charset=utf-8", page()),
         ("GET", "/list") => json(&approver.asking()),
         ("POST", "/answer") => {
             let Ok(a) = serde_json::from_slice::<AnswerIn>(body) else {
-                return text(400, crate::tr!("답을 읽지 못했어요."));
+                return Reply::text(400, crate::tr!("답을 읽지 못했어요."));
             };
             // 지금 확인을 기다리는 대화의, 화면에 보인 그 계획에만 답한다(번호 비교는 answer 가 잠금 안에서)
             json(&serde_json::json!({ "ok": approver.answer(&a.id, a.seq, a.yes) }))
         }
-        ("GET", "") => text(404, crate::tr!("없는 주소예요.")),
-        ("GET", _) => text(404, crate::tr!("없는 주소예요.")),
-        _ => text(405, crate::tr!("할 수 없는 요청이에요.")),
+        ("GET", _) => Reply::text(404, crate::tr!("없는 주소예요.")),
+        _ => Reply::text(405, crate::tr!("할 수 없는 요청이에요.")),
     }
-}
-
-async fn handle(mut sock: TcpStream, token: String, approver: Arc<dyn Approver>) {
-    let mut buf = vec![0u8; MAX_HEAD + MAX_BODY];
-    let mut n = 0;
-    let mut end = None;
-    loop {
-        match tokio::time::timeout(Duration::from_secs(10), sock.read(&mut buf[n..])).await {
-            Ok(Ok(0)) | Err(_) | Ok(Err(_)) => return,
-            Ok(Ok(k)) => n += k,
-        }
-        if end.is_none() {
-            end = buf[..n]
-                .windows(4)
-                .position(|w| w == b"\r\n\r\n")
-                .map(|p| p + 4);
-            if end.is_none() && n >= MAX_HEAD {
-                return;
-            }
-        }
-        if let Some(e) = end {
-            let head = String::from_utf8_lossy(&buf[..e]).to_lowercase();
-            let len: usize = head
-                .lines()
-                .find_map(|l| l.strip_prefix("content-length:"))
-                .and_then(|v| v.trim().parse().ok())
-                .unwrap_or(0);
-            if len > MAX_BODY {
-                let _ = write(&mut sock, &text(413, crate::tr!("너무 커요."))).await;
-                return;
-            }
-            if n >= e + len {
-                let head = String::from_utf8_lossy(&buf[..e]).to_string();
-                let line = head.lines().next().unwrap_or("");
-                let mut parts = line.split(' ');
-                let method = parts.next().unwrap_or("");
-                let target = parts.next().unwrap_or("");
-                let reply = respond(&token, approver.as_ref(), method, target, &buf[e..e + len]);
-                let _ = write(&mut sock, &reply).await;
-                return;
-            }
-        }
-        if n == buf.len() {
-            return;
-        }
-    }
-}
-
-async fn write(sock: &mut TcpStream, r: &Reply) -> std::io::Result<()> {
-    let reason = match r.status {
-        200 => "OK",
-        400 => "Bad Request",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        413 => "Payload Too Large",
-        _ => "Error",
-    };
-    let head = format!(
-        "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'\r\n\r\n",
-        r.status,
-        r.kind,
-        r.body.len()
-    );
-    sock.write_all(head.as_bytes()).await?;
-    sock.write_all(&r.body).await?;
-    sock.shutdown().await
 }
 
 /// 휴대폰 화면(지금 언어로). 틀(`PAGE`)의 `@@번호@@` 자리에 보이는 글을 끼운다
@@ -355,6 +268,9 @@ mod tests {
 
     use super::*;
     use std::sync::Mutex as M;
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
 
     struct Fake {
         waiting: Vec<Asking>,
@@ -406,9 +322,9 @@ mod tests {
         );
         let page = respond(t, &f, "GET", "/a/abc123/", b"");
         assert_eq!(page.status, 200);
-        assert!(String::from_utf8_lossy(&page.body).contains("textContent"));
+        assert!(String::from_utf8_lossy(&page.bytes()).contains("textContent"));
         let list = respond(t, &f, "GET", "/a/abc123/list", b"");
-        let got: Vec<serde_json::Value> = serde_json::from_slice(&list.body).unwrap();
+        let got: Vec<serde_json::Value> = serde_json::from_slice(&list.bytes()).unwrap();
         assert_eq!(got[0]["id"], "c1");
         assert_eq!(respond(t, &f, "DELETE", "/a/abc123/list", b"").status, 405);
         assert_eq!(
@@ -423,7 +339,7 @@ mod tests {
             br#"{"id":"nope","seq":4,"yes":true}"#,
         );
         assert!(
-            String::from_utf8_lossy(&other.body).contains("false"),
+            String::from_utf8_lossy(&other.bytes()).contains("false"),
             "기다리지 않는 대화에는 답하지 않음"
         );
         let stale = respond(
@@ -434,7 +350,7 @@ mod tests {
             br#"{"id":"c1","seq":2,"yes":true}"#,
         );
         assert!(
-            String::from_utf8_lossy(&stale.body).contains("false"),
+            String::from_utf8_lossy(&stale.bytes()).contains("false"),
             "화면에 보인 계획이 지금 기다리는 계획과 다르면 답하지 않음(이슈 418)"
         );
         let ok = respond(
@@ -444,7 +360,7 @@ mod tests {
             "/a/abc123/answer",
             br#"{"id":"c1","seq":4,"yes":false}"#,
         );
-        assert!(String::from_utf8_lossy(&ok.body).contains("true"));
+        assert!(String::from_utf8_lossy(&ok.bytes()).contains("true"));
         assert_eq!(*f.answered.lock().unwrap(), vec![("c1".to_string(), false)]);
     }
 

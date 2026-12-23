@@ -4,6 +4,13 @@
 - main 이 원격과 같고 열린 PR 은 없다(저녁 피드백 처리분은 아래 절). 오늘(2026-12-17) 머지: #314(#312 화면 시험 localStorage), #315(#311 도우미에 못 붙을 때 이유 답하기), #317. 닫음: #100·#311·#312·#189·#310. 오늘 머지에 #318·#319 추가.
 - 앱 조작 구조(#297): 조작 서버는 `Calcifer.app/Contents/Helpers/Calcifer Desktop.app` 이 돌리고, 손쉬운 사용·자동화 권한도 거기에만 붙는다. 본체 `src-tauri/Info.plist` 는 지웠다(다시 넣으면 시험 `main_app_never_asks_for_apple_events` 가 막음). 자세한 것은 설계서 「앱 조작 도우미 (이슈 297)」.
 
+## 2026-12-23: 프로세스와 앱 안 서버를 한 곳으로(이슈 430)
+- 프로그램을 띄우는 코드는 `engine/proc.rs` 에만 있다. 새로 띄울 일이 생기면 `command`·`plain_command`·`std_command` 로 만들고 `spawn`·`output_within` 으로 띄운다. 다른 곳에서 `Command::new`·`.spawn()`·`.output()` 을 쓰면 `check-rust.sh` 가 막는다.
+- 윈도에서 하위 프로세스까지 끝내는 것은 작업 개체(`engine/job.rs`)가 한다. 이 맥에서 윈도 형식 검사만 하려면 `cargo check -p calcifer-core --target x86_64-pc-windows-msvc`(C 컴파일러 자리에 빈 결과를 내는 스크립트를 `CC_x86_64_pc_windows_msvc`·`AR_…` 로 줌).
+- 앱 안 서버를 더할 때는 `net_serve::run` 에 규칙(`Rules`: 본문 크기·기한·모든 응답의 머리 칸)과 답하는 함수만 넘긴다. 끌 수 있는 주소로 파일을 보내면 `Reply::while_alive` 로 보내는 도중에도 끊는다.
+- 윈도 러너에서 `cargo test -p calcifer-core --lib` 를 돌리면 16개가 실패한다. 이 변경 전 main 에서도 같은 16개다(줄바꿈 CRLF·경로 모양·윈도에서 끈 기능을 시험이 가정함). CI 는 엔진 시험을 리눅스에서만 돌린다.
+- MCP 연결이 쓰는 실행 파일 찾기도 AI CLI 와 같은 순서가 됐다: nvm 의 Node 가 Homebrew 보다 먼저다.
+
 ## 2026-12-23: 엔진 자잘한 정리(이슈 303)
 - 앱 데이터 파일은 `store::read_kept` 로 읽는다. 지금 읽지 못한 파일은 옮기지도 덮어쓰지도 않고(`write_atomic` 이 거절), 켤 때 안내 창을 띄운다. 새 데이터 파일을 더할 때도 이것을 쓴다.
 - 사본은 뜨는 사이 사라진 파일이 있으면 다시 훑어 돌아온 파일까지 담는다(`snapshot::take_within`).

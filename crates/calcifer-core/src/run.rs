@@ -890,7 +890,7 @@ impl Calcifer {
         while self.running() > 0 && start.elapsed() < wait {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        // 남은 것은 바로 끝낸다. 윈도 taskkill 은 기다리므로 기록 잠금을 놓고 부른다
+        // 남은 것은 바로 끝낸다. 윈도에서는 기다릴 수 있어 기록 잠금을 놓고 부른다
         let left: Vec<crate::engine::Stop> = self
             .runs
             .lock()
@@ -957,7 +957,7 @@ impl Calcifer {
 
     /// 중지. 확인을 기다리던 중이면 "그대로 두기".
     pub fn stop(&self, id: &str) {
-        // 끝내기(윈도는 taskkill 을 기다림)는 잠금 밖에서 한다. 그동안 다른 대화의 진행 알림이 멈추지 않게(이슈 418)
+        // 끝내기(윈도에서는 기다릴 수 있음)는 잠금 밖에서 한다. 그동안 다른 대화의 진행 알림이 멈추지 않게(이슈 418)
         let taken = self
             .runs
             .lock()

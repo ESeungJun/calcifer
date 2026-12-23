@@ -26,8 +26,18 @@ check "engine.rs 밖에서 프로세스를 띄우면 잡음(S2)" '! run >/dev/nu
 reset; put src-tauri/src/lib.rs 'tokio::process::Command::new("codex");\n'
 check "앱 쪽에서 프로세스를 띄워도 잡음(S2)" '! run >/dev/null'
 
-reset; put crates/calcifer-core/src/engine.rs 'let c = tokio::process::Command::new(bin);\n'; put crates/calcifer-core/src/mcpprobe.rs 'Command::new(cmd)\n'
-check "engine.rs·mcpprobe.rs 는 허용(S2)" 'run >/dev/null'
+reset; put crates/calcifer-core/src/engine/proc.rs 'let c = tokio::process::Command::new(bin);\nlet p = c.spawn()?;\n'
+check "engine/proc.rs 는 허용(S2)" 'run >/dev/null'
+for f in engine.rs engine/run.rs mcpprobe.rs gitview.rs; do
+  reset; put "crates/calcifer-core/src/$f" 'let c = Command::new(exe);\n'
+  check "$f 에서 명령을 직접 만들면 잡음(S2, 이슈 430)" '! run >/dev/null'
+done
+reset; put crates/calcifer-core/src/cloud.rs 'let p = cmd\n    .spawn()?;\n'
+check "공용 띄우기를 거치지 않으면 잡음(S2, 이슈 430)" '! run >/dev/null'
+reset; put crates/calcifer-core/src/cloud.rs 'let o = timeout(limit, cmd.output()).await;\n'
+check "묶음을 끝내지 못하는 .output() 도 잡음(S2, 이슈 430)" '! run >/dev/null'
+reset; put crates/calcifer-core/src/cloud.rs 'let p = engine::spawn(&mut cmd)?;\ntokio::spawn(async {});\n'
+check "공용 띄우기와 tokio::spawn 은 허용" 'run >/dev/null'
 
 reset; put crates/calcifer-core/src/store.rs '// Command::new 는 engine.rs 에서만\n'
 check "주석은 보지 않음" 'run >/dev/null'
@@ -53,11 +63,7 @@ check "package = \"tauri\" 이름 바꾸기도 잡음(S1)" '! run >/dev/null'
 reset; put crates/calcifer-core/src/store.rs '/* 예: Command::new("claude") */\nlet s = "tauri::Manager 는 쓰지 않음";\n'
 check "블록 주석·문자열은 보지 않음" 'run >/dev/null'
 
-reset; put crates/calcifer-core/src/engine/run.rs 'let c = tokio::process::Command::new(bin);\n'
-check "engine/ 하위 모듈은 허용(S2)" 'run >/dev/null'
-reset; put crates/calcifer-core/src/gitview.rs 'let c = Command::new(exe);\n'
-check "gitview.rs(읽기 전용 git·gh)는 허용(S2)" 'run >/dev/null'
-reset; put crates/calcifer-core/src/gitviewer.rs 'let c = Command::new(exe);\n'
+reset; put crates/calcifer-core/src/engine/procs.rs 'let c = Command::new(exe);\n'
 check "이름이 비슷한 다른 파일은 잡음(S2)" '! run >/dev/null'
 
 reset; put crates/calcifer-core/tests/fake_cli.rs 'let c = std::process::Command::new(fake);\n'

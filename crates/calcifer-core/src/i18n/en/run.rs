@@ -264,6 +264,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "The settings file can't be read right now, so Calcifer started with default settings. Your settings are still there, so please restart the app. Until then, changes to settings won't be saved.",
     ),
     (
+        "예기치 않은 문제로 멈췄어요. 다시 보내 보세요.",
+        "Something went wrong and this stopped. Please try sending it again.",
+    ),
+    (
         "폴더 안의 파일이 계속 바뀌고 있어요",
         "Files in the folder keep changing",
     ),

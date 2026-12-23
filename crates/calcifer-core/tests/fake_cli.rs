@@ -916,6 +916,73 @@ async fn a_plan_with_tools_but_no_links_still_runs_commands() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// 이슈 426: 요청을 처리하다 패닉이 나도 자리와 폴더 잠금이 풀리고, 실패로 남고, 바뀐 파일은 되돌릴 수 있다
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_midway_frees_the_chat_and_the_folder() {
+    let (calcifer, root, dirs) = setup("panic", &["가게"]);
+    let mut calcifer = Arc::into_inner(calcifer).unwrap();
+    calcifer.take_notes = |a| {
+        assert!(!a.contains("답이에요"), "시험: 묻는 단계에서 패닉");
+        (a.to_string(), vec![])
+    };
+    let calcifer = Arc::new(calcifer);
+    let failed = |id: &str| {
+        let st = calcifer.store.lock().unwrap();
+        let s = st.get(id).unwrap();
+        assert_eq!(calcifer.status_of(s), Status::Failed);
+        s.messages
+            .iter()
+            .map(|m| m.title.clone())
+            .collect::<Vec<_>>()
+    };
+
+    // 묻는 단계에서: 맡겨 둔 다음 요청은 저절로 나가지 않는다
+    let id = calcifer.create(&dirs[0]).unwrap();
+    calcifer.submit(ask(&id, "질문"), None, None).unwrap();
+    assert_eq!(
+        calcifer.send_or_queue(ask(&id, "고쳐 줘"), None, None),
+        Ok(Sent::Queued)
+    );
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    assert!(
+        until(Duration::from_secs(5), || {
+            let st = calcifer.store.lock().unwrap();
+            calcifer.status_of(st.get(&id).unwrap()) == Status::Failed
+        })
+        .await
+    );
+    let titles = failed(&id);
+    assert!(titles.iter().any(|t| t == calcifer_core::run::FAILED));
+    assert!(!dirs[0].join("바뀜.txt").exists());
+
+    // 바꾼 뒤 폴더 잠금을 쥔 채: 다른 대화가 같은 폴더를 바꿀 수 있고, 되돌리기도 된다
+    let id = calcifer.create(&dirs[0]).unwrap();
+    let mut a = ask(&id, "고쳐 줘");
+    a.trust = true;
+    calcifer
+        .submit(a, None, Some(Arc::new(|_| panic!("시험: 바꾼 뒤 패닉"))))
+        .unwrap();
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+    assert!(
+        until(Duration::from_secs(5), || {
+            let st = calcifer.store.lock().unwrap();
+            calcifer.status_of(st.get(&id).unwrap()) == Status::Failed
+        })
+        .await
+    );
+    assert!(failed(&id).iter().any(|t| t == calcifer_core::run::SUMMARY));
+    assert!(dirs[0].join("바뀜.txt").exists());
+    calcifer.revert(&id, None).await.unwrap();
+    assert!(!dirs[0].join("바뀜.txt").exists());
+    let other = calcifer.create(&dirs[0]).unwrap();
+    let mut a = ask(&other, "고쳐 줘");
+    a.trust = true;
+    calcifer.submit(a, None, None).unwrap();
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&other)).await);
+    assert!(dirs[0].join("바뀜.txt").exists(), "폴더 잠금이 풀렸어요");
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// 이슈 124: 로그인 명령의 주소·코드 질문을 화면에 알리고, 붙여 넣은 코드를 넘겨 성공을 받는다(실계정 없이 가짜 claude).
 #[tokio::test(flavor = "multi_thread")]
 async fn login_reports_url_asks_again_on_wrong_code_and_succeeds() {

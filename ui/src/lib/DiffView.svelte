@@ -115,9 +115,9 @@
     {#if diff.cut && !diff.same}<p class="msg cut">{t("바뀐 곳이 많거나 파일이 길어 앞부분만 보여 줘요.")}</p>{/if}
     {#if found}
       <p class="more">
-        {#if !byLine && seen.length < found.spots.length}<button type="button" onclick={showAll}>{t("나머지 {n}곳 보기", { n: found.spots.length - seen.length })}</button>{/if}
-        {#if !byLine && onpreview && !written && !found.spots.length}<button type="button" onclick={onpreview}>{t("미리보기")}</button>{/if}
-        <button type="button" aria-label={byLine ? t("{path} 바뀐 곳만 보기", { path }) : t("{path} 줄 단위로 보기", { path })} onclick={() => (byLine = !byLine)}>{byLine ? t("바뀐 곳만 보기") : t("줄 단위로 보기")}</button>
+        {#if !byLine && seen.length < found.spots.length}<button class="link sub" type="button" onclick={showAll}>{t("나머지 {n}곳 보기", { n: found.spots.length - seen.length })}</button>{/if}
+        {#if !byLine && onpreview && !written && !found.spots.length}<button class="link sub" type="button" onclick={onpreview}>{t("미리보기")}</button>{/if}
+        <button class="link sub" type="button" aria-label={byLine ? t("{path} 바뀐 곳만 보기", { path }) : t("{path} 줄 단위로 보기", { path })} onclick={() => (byLine = !byLine)}>{byLine ? t("바뀐 곳만 보기") : t("줄 단위로 보기")}</button>
       </p>
     {/if}
   {:else if diff.kind === "image"}
@@ -153,9 +153,6 @@
   .spots ins { text-decoration: none; font-weight: 600; }
   .ar { width: 16px; height: 10px; margin: 0 7px; fill: none; stroke: var(--text-3); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
   .more { margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
-  .more button { border: 0; background: none; padding: 4px 0; color: var(--text-2); font: inherit; font-size: var(--fs-small); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; }
-  .more button:hover { color: var(--text-1); }
-  .more button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .msg.warn { color: var(--danger-text); }
   .msg.cut { color: var(--text-3); }
   .hunk { border: 1px solid var(--border); border-radius: var(--r-md); overflow-x: auto; }

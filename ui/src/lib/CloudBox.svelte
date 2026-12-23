@@ -88,21 +88,13 @@
         <span>{t("클라우드에서 할 일")}</span>
         <textarea rows="3" maxlength="4000" bind:value={task} placeholder={t("예: 메뉴판에 가격을 넣고 모바일에서도 보기 좋게 바꿔 줘")}></textarea>
       </label>
-      <div class="acts">
-        <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
-        <button class="btn primary" type="button" disabled={!!busy || !task.trim()} onclick={send}>{busy === "send" ? t("넘기는 중") : t("클라우드로 넘기기")}</button>
-      </div>
       {#if needGh}
         <p class="warn">{t("클라우드가 GitHub 저장소에 들어가지 못했어요. claude.ai/code 에서 GitHub 를 연결하고 이 저장소를 허용한 뒤 다시 넘겨 주세요.")}</p>
-        <div class="acts"><button class="btn" type="button" onclick={() => open("https://claude.ai/code")}>{t("claude.ai 에서 GitHub 연결")}</button></div>
+        <div><button class="btn" type="button" onclick={() => open("https://claude.ai/code")}>{t("claude.ai 에서 GitHub 연결")}</button></div>
       {/if}
     {:else}
       <p class="warn">{t("넘기기 전에 해 주셔야 하는 것 {n}개", { n: st.problems.length })}</p>
       <ul class="todo">{#each st.problems as p (p)}<li>{p}</li>{/each}</ul>
-      <div class="acts">
-        <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
-        <button class="btn primary" type="button" disabled={!!busy} onclick={load}>{busy === "check" ? t("확인 중") : t("다시 확인")}</button>
-      </div>
     {/if}
 
     {#if st.list.length}
@@ -120,7 +112,10 @@
       </ul>
     {/if}
 
-    <h3>{t("결과 가져오기")}</h3>
+    <div class="sec">
+      <h3>{t("결과 가져오기")}</h3>
+      <button class="btn s" type="button" disabled={!!busy} onclick={fetchBranches}>{busy === "fetch" ? t("받는 중") : branches ? t("다시 가져오기") : t("가져오기")}</button>
+    </div>
     <p>{t("클라우드가 GitHub 에 올린 브랜치를 받아 그 브랜치로 옮겨요. 지금 브랜치는 그대로 남아요.")}</p>
     {#if branches}
       {#if branches.length}
@@ -143,20 +138,25 @@
         <p class="sub">{t("클라우드가 올린 브랜치가 아직 없어요. 클라우드에서 일이 끝나면 다시 가져와 주세요.")}</p>
       {/if}
     {/if}
-    <div class="acts">
-      <button class="btn" type="button" disabled={!!busy} onclick={fetchBranches}>{busy === "fetch" ? t("받는 중") : branches ? t("다시 가져오기") : t("가져오기")}</button>
-    </div>
   {/if}
+  <div class="acts">
+    <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
+    {#if ready}
+      <button class="btn primary" type="button" disabled={!!busy || !task.trim()} onclick={send}>{busy === "send" ? t("넘기는 중") : t("클라우드로 넘기기")}</button>
+    {:else if st}
+      <button class="btn primary" type="button" disabled={!!busy} onclick={load}>{busy === "check" ? t("확인 중") : t("다시 확인")}</button>
+    {/if}
+  </div>
 </Dialog>
 
 <style>
   h3 { margin: 6px 0 0; font-size: var(--fs-body); color: var(--text-1); }
+  .sec { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .sec h3 { margin: 0; }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .warn { color: var(--danger); font-weight: 500; }
   .todo { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--text-1); }
   .field { display: flex; flex-direction: column; gap: 6px; color: var(--text-2); font-size: var(--fs-small); }
-  textarea { font: inherit; font-size: var(--fs-body); color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 10px; resize: vertical; }
-  textarea:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
   .rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
   .rows li { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-md); }
   .what { flex: 1 1 14em; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

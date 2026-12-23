@@ -183,9 +183,8 @@
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
   .code { display: flex; gap: 6px; flex-wrap: wrap; }
-  .code input { flex: 1 1 14em; min-width: 0; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); font: inherit; }
+  .code input { flex: 1 1 14em; }
   details { color: var(--text-3); }
   details code { display: block; margin-top: 4px; font: var(--fs-tiny)/1.5 "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
-  .btn { display: inline-flex; align-items: center; padding: 6px 12px; white-space: nowrap; }
-  .link { border: 0; background: none; padding: 0; color: var(--text-1); text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
+  .btn { white-space: nowrap; }
 </style>

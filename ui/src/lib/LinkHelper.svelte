@@ -198,19 +198,13 @@
   .head b { min-width: 0; overflow-wrap: anywhere; }
   .end { margin-left: auto; display: inline-flex; gap: 8px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .row input { flex: 1 1 14em; min-width: 0; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--bg); color: var(--text-1); font: inherit; }
-  .row input::placeholder { color: var(--text-3); }
-  .row input[aria-invalid="true"] { border-color: var(--danger); }
+  .row input { flex: 1 1 14em; }
   /* 실패 이유에 주소·경로가 들어오면 넘칠 때만 끊는다 */
   .sub { margin: 0; color: var(--text-3); text-wrap: pretty; overflow-wrap: anywhere; }
   .sub.strong { color: var(--text-2); }
   .sub.bad { color: var(--danger); }
   .note.empty { display: none; }
   .note:focus { outline: none; }
-  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; white-space: nowrap; }
+  .btn { white-space: nowrap; }
   .btn.primary { min-width: 8em; justify-content: center; }
-  .pill { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-tiny); font-weight: 600; line-height: 1; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); background: var(--bg); white-space: nowrap; }
-  /* 작은 글자는 대비가 맞는 글자·바탕 짝 토큰을 쓴다 */
-  .pill.ok { color: var(--success-text); background: var(--success-soft); border-color: transparent; }
-  .pill.bad { color: var(--danger-text); background: var(--danger-soft); border-color: transparent; }
 </style>

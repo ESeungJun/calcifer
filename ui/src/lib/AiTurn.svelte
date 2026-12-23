@@ -202,7 +202,7 @@
             <div class="choices">
               {#if choicesClosed}
                 <!-- 고르지 않고 닫은 보기(이슈 323): 다시 열 수 있게 한 줄만 남긴다 -->
-                <button type="button" class="reopen" onclick={() => (choicesClosed = false)}>{t("보기 다시 열기")}</button>
+                <button type="button" class="link sub" onclick={() => (choicesClosed = false)}>{t("보기 다시 열기")}</button>
               {:else}
                 <DecideBox label={t("보기")} title={t("하나를 골라 주세요")} options={opts} disabled={!onpick} active={!waiting && !!onpick}
                   onpick={(k) => onpick?.(v.choices![k])} onwrite={(text) => onpick?.(text)} onclose={() => (choicesClosed = true)} />
@@ -258,7 +258,7 @@
             {#if v.changes.length}
               <div class="files">
                 {#each v.changes as c}
-                  <div class="f"><span class="tag {c.tag}">{tag(c.tag)}</span><code>{c.path}</code></div>
+                  <div class="f"><span class="tag bare {c.tag}">{tag(c.tag)}</span><code>{c.path}</code></div>
                 {/each}
                 {#if v.more}<div class="f more">{v.more}</div>{/if}
               </div>
@@ -385,9 +385,6 @@
   }
   .recalled { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: var(--fs-small); color: var(--text-3); word-break: keep-all; }
   .choices { margin-top: 8px; }
-  .reopen { border: 0; background: none; padding: 2px 0; color: var(--text-2); font: inherit; font-size: var(--fs-small); text-decoration: underline; cursor: pointer; }
-  .reopen:hover { color: var(--text-1); }
-  .reopen:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .role { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
   /* 작업 내역(이슈 431): 상자 없이 조용한 한 줄. 펼치면 왼쪽 선 아래로 */
   .log { font-size: var(--fs-small); color: var(--text-2); }
@@ -404,7 +401,6 @@
   .stage b { color: var(--text-1); font-weight: 600; }
   .meta { color: var(--text-3); }
   .report { border-left: 2px solid var(--border); padding: 6px 0 6px 10px; color: var(--text-1); font-size: var(--fs-body); }
-  .link { border: 0; background: none; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font-size: var(--fs-small); }
   /* 카드(이슈 431): 테두리 대신 고리 그림자로 면에서 띄운다 */
   /* 상자는 결과(변경 요약)에만(이슈 431 진단 P2): 계획·검토·오류·한도는 AI 말풍선과 같은 면으로 읽힌다 */
   .card { border: 1px solid transparent; border-radius: var(--r-xs) var(--r-xl) var(--r-xl) var(--r-xl); padding: 12px 16px 14px; background: var(--ai-bubble); }
@@ -415,7 +411,6 @@
   .card.plan.done .role { color: var(--text-2); }
   .card.error .role { color: var(--danger); }
   .raw { margin-top: 10px; font-size: var(--fs-small); color: var(--text-3); }
-  .raw summary { cursor: pointer; }
   .when { margin: 0; font-weight: 500; word-break: keep-all; }
   .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }
   .card.review .fixes { margin: 6px 0 0; padding-left: 20px; }
@@ -429,9 +424,6 @@
   .files { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
   .f { display: flex; gap: 8px; align-items: center; min-width: 0; }
   .f.more { color: var(--text-3); font-size: var(--fs-small); }
-  .tag { flex: none; min-width: 4.2em; font-size: var(--fs-tiny); font-weight: 500; color: var(--text-2); }
-  .tag.new { color: var(--text-1); }
-  .tag.del { color: var(--danger); }
   .thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .note { font-size: var(--fs-small); color: var(--text-2); white-space: pre-line; padding: 2px 4px; }
   .note.memory { color: var(--success); }
@@ -442,8 +434,8 @@
   .first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 46ch; display: inline-block; vertical-align: bottom; }
   .it.think { display: block; }
   .think[open] .first { display: none; }
-  .think summary { display: flex; gap: 8px; align-items: baseline; cursor: pointer; list-style: none; }
-  .think summary::-webkit-details-marker { display: none; }
+  .think summary { gap: 8px; align-items: baseline; width: auto; }
+  .think summary::before { display: none; }
   .think .first { flex: 1; max-width: none; color: var(--text-2); }
   .think p { margin: -1.4em 0 2px 72px; white-space: pre-line; color: var(--text-2); word-break: keep-all; overflow-wrap: anywhere; }
   .agents { font-size: var(--fs-small); color: var(--text-2); padding-left: 24px; }

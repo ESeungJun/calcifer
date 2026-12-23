@@ -49,16 +49,18 @@
   }
 </script>
 
-<Dialog label={t("여러 안 받기")} onclose={() => !busy && onclose()}>
+<Dialog label={t("여러 안 받기")} {busy} onclose={() => !busy && onclose()}>
   <p><More text={t("같은 요청을 폴더 사본 여러 개에서 동시에 맡겨요. 원래 폴더는 그대로 두고, 안마다 대화가 따로 열려요. 비교해 보고 마음에 드는 안만 원래 폴더에 넣으면 돼요.")} /></p>
   <p class="sub"><More text={t("폴더를 안 수만큼 홈의 'Calcifer 작업 공간' 폴더에 복사해서 디스크를 그만큼 더 써요. 너무 큰 폴더(파일 5,000개·200MB 넘음)는 복사하지 않아요.")} /></p>
   <form class="form" onsubmit={go}>
     <textarea data-first bind:value={text} rows="3" placeholder={t("예: 소개 페이지를 더 따뜻한 말투로 바꿔 줘")} aria-label={t("맡길 일")}></textarea>
     <fieldset class="row">
       <legend>{t("몇 개를 받을까요?")}</legend>
-      {#each [2, 3] as n (n)}
-        <label class="pick"><input type="radio" name="count" value={n} bind:group={count} /> {t("{n}개", { n })}</label>
-      {/each}
+      <div class="seg">
+        {#each [2, 3] as n (n)}
+          <label class:on={count === n}><input type="radio" name="count" value={n} bind:group={count} />{t("{n}개", { n })}</label>
+        {/each}
+      </div>
     </fieldset>
     <div class="acts">
       <button class="btn" type="button" onclick={onclose} disabled={busy}>{t("닫기")}</button>
@@ -71,10 +73,8 @@
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .sub { font-size: var(--fs-small); color: var(--text-3); }
   .form { display: flex; flex-direction: column; gap: 8px; }
-  textarea { font: inherit; font-size: var(--fs-small); color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 7px 9px; resize: vertical; }
   .row { display: flex; gap: 14px; flex-wrap: wrap; border: 0; padding: 0; margin: 0; font-size: var(--fs-small); }
   legend { color: var(--text-2); margin-bottom: 4px; }
-  .pick { display: flex; gap: 4px; align-items: center; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; }
-  .btn { padding: 7px 11px; flex: none; }
+  .btn { flex: none; }
 </style>

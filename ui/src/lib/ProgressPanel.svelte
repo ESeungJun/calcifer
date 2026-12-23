@@ -121,18 +121,18 @@
       <p class="hint">{t("마지막 답에서 찾은 추천이에요.")}</p>
       <ul class="sug">
         {#each data.suggestions as s (s)}
-          <li><span>{s}</span><button class="btn" type="button" aria-label={t("'{s}' 할 일에 추가", { s })} onclick={() => act(api.progressAdd(id, s))}>{t("추가")}</button></li>
+          <li><span>{s}</span><button class="btn s" type="button" aria-label={t("'{s}' 할 일에 추가", { s })} onclick={() => act(api.progressAdd(id, s))}>{t("추가")}</button></li>
         {/each}
       </ul>
     {:else}
       <p class="hint">{t("AI 답에 나온 목록이 여기 떠요.")}</p>
     {/if}
-    <button class="btn wide" type="button" onclick={ask}>{t("다음 할 일 추천받기")}</button>
+    <button class="btn s wide" type="button" onclick={ask}>{t("다음 할 일 추천받기")}</button>
   </section>
 
   <form class="add" onsubmit={add}>
     <input bind:value={text} placeholder={t("할 일 추가")} aria-label={t("새 할 일")} maxlength="300" />
-    <button class="btn" type="submit" disabled={!text.trim()}>{t("추가")}</button>
+    <button class="btn s" type="submit" disabled={!text.trim()}>{t("추가")}</button>
   </form>
 
   {#each GROUPS as g (g.state)}
@@ -158,7 +158,7 @@
               <button class="x" type="button" aria-label={t("'{text}' 지우기", { text: i.text })} title={t("지우기")} onclick={() => remove(i)}><Icon name="close" size={13} /></button>
               <p class="t">{i.text}</p>
               {#if i.state === "todo"}
-                <button class="lk" type="button" aria-label={t("'{text}' AI 에게 맡기기", { text: i.text })} title={t("누르면 이 대화에 바로 보내요")} disabled={sending} onclick={() => start(i)}>{t("AI 에게 맡기기")}</button>
+                <button class="link" type="button" aria-label={t("'{text}' AI 에게 맡기기", { text: i.text })} title={t("누르면 이 대화에 바로 보내요")} disabled={sending} onclick={() => start(i)}>{t("AI 에게 맡기기")}</button>
               {:else if i.state === "doing" && begun?.item === i.id}
                 <p class="note" role="status">{#if !ready}<StatusIcon status="running" />{/if}<span>{ready ? t("답이 왔어요. 확인하고 앞의 동그라미를 눌러 완료해 주세요.") : t("AI 가 작업 중이에요.")}</span></p>
               {/if}
@@ -172,7 +172,7 @@
   <section aria-label={t("GitHub 이슈")}>
     <h4>{t("GitHub 열린 이슈")}</h4>
     {#if !issues}
-      <button class="btn wide" type="button" disabled={issuesBusy} onclick={loadIssues}>{issuesBusy ? t("읽는 중…") : t("이슈 불러오기")}</button>
+      <button class="btn s wide" type="button" disabled={issuesBusy} onclick={loadIssues}>{issuesBusy ? t("읽는 중…") : t("이슈 불러오기")}</button>
     {:else if issues.state === "ok"}
       {#if issues.items.length}
         <ul class="issues">
@@ -186,7 +186,7 @@
     {:else}
       <p class="hint">{ISSUE_STATE[issues.state] ? t(ISSUE_STATE[issues.state]) : issues.detail ? t("이슈를 읽지 못했어요. ({detail})", { detail: issues.detail }) : t("이슈를 읽지 못했어요.")}</p>
       {#if issues.state === "no_gh"}<GhSetup ondone={loadIssues} />{/if}
-      <button class="btn" type="button" onclick={loadIssues}>{t("다시 읽기")}</button>
+      <button class="btn s" type="button" onclick={loadIssues}>{t("다시 읽기")}</button>
     {/if}
   </section>
 </div>
@@ -222,14 +222,10 @@
   .items .note { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0 0; color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
   /* 글이 두 줄로 꺾여도 도는 아이콘은 첫 줄 가운데에 둔다 */
   .items .note :global(.ico) { height: 18px; height: 1lh; }
-  .lk { margin-top: 2px; border: 0; background: none; padding: 3px 0; font: inherit; font-size: var(--fs-small); color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; border-radius: var(--r-sm); }
-  .lk:hover:not(:disabled) { color: var(--text-1); }
-  .lk:disabled { opacity: .5; cursor: default; }
   .add { display: flex; gap: 6px; }
-  .add input { flex: 1; min-width: 0; font: inherit; color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 8px; }
-  .btn { flex: none; padding: 4px 9px; }
-  .btn.wide { width: 100%; padding: 6px 9px; }
+  .add input { flex: 1; min-height: 28px; padding: 3px 8px; }
+  .btn { flex: none; }
+  .btn.wide { width: 100%; }
   .x { flex: none; width: 24px; height: 24px; border: 0; background: none; color: var(--text-3); border-radius: var(--r-sm); cursor: pointer; font-size: var(--fs-body); }
   .x:hover { background: var(--surface-hover); color: var(--text-1); }
-  .link { border: 0; background: none; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font: inherit; font-size: var(--fs-small); text-align: left; overflow-wrap: anywhere; }
 </style>

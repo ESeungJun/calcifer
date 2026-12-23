@@ -3,6 +3,7 @@ import type { Dict } from "../index.svelte";
 export default {
   // 공통 단추
   "닫기": "Close",
+  "창 닫기": "Close window",
   "취소": "Cancel",
   "저장": "Save",
   "보내기": "Send",

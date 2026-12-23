@@ -35,7 +35,7 @@
   }
 </script>
 
-<Dialog label={t("이 변경 전으로 되돌리기")} height={80} onclose={() => !busy && onclose()}>
+<Dialog label={t("이 변경 전으로 되돌리기")} height={80} {busy} onclose={() => !busy && onclose()}>
   {#if !plan}
     <p>{t("바뀐 파일을 살펴보는 중이에요.")}</p>
   {:else}

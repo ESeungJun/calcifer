@@ -198,7 +198,7 @@
 {#snippet changeList(list: GitChange[])}
   <ul class="files">
     {#each list as c (c.kind + c.path)}
-      <li title={c.path}><span class="tag {c.kind}">{t(KIND[c.kind])}</span><span class="path">{c.path}</span></li>
+      <li title={c.path}><span class="tag" class:new={c.kind === "added" || c.kind === "untracked"} class:del={c.kind === "deleted"}>{t(KIND[c.kind])}</span><span class="path">{c.path}</span></li>
     {/each}
   </ul>
 {/snippet}
@@ -221,8 +221,8 @@
         <p>{t("'설치 창 띄우기'를 누르면 macOS 의 개발 도구 설치 창이 떠요(10분 넘게 걸릴 수 있어요).")}</p>
       {/if}
       <div class="acts">
-        <button class="btn" type="button" onclick={installGit}>{t("설치 창 띄우기")}</button>
-        {#if gitAsked}<button class="btn" type="button" onclick={onchange}>{t("다시 확인")}</button>{/if}
+        <button class="btn s" type="button" onclick={installGit}>{t("설치 창 띄우기")}</button>
+        {#if gitAsked}<button class="btn s" type="button" onclick={onchange}>{t("다시 확인")}</button>{/if}
       </div>
     {:else}
       <p>{t("git 을 설치하면 여기에 기록이 보여요. 설치 파일은 아래 주소에 있어요.")}</p>
@@ -238,7 +238,7 @@
   <div class="empty">
     <b>{t("이 폴더는 변경 기록을 남기지 않고 있어요")}</b>
     <p>{t("기록을 시작하면 언제 무엇을 바꿨는지 남고, 마음에 안 들 때 그때 상태로 돌아갈 수 있어요.")}</p>
-    <button class="btn primary start" type="button" disabled={!!working} onclick={startLog}>{working === "start" ? t("시작 중") : t("기록 시작")}</button>
+    <button class="btn primary s start" type="button" disabled={!!working} onclick={startLog}>{working === "start" ? t("시작 중") : t("기록 시작")}</button>
   </div>
 {:else}
   <div class="card">
@@ -267,12 +267,12 @@
       {#if summary.remote}
         <div class="row acts2">
           {#if !summary.upstream || summary.ahead}
-            <button class="btn" type="button" disabled={!!working} onclick={push}>
+            <button class="btn s" type="button" disabled={!!working} onclick={push}>
               <Icon name="up" size={13} />{working === "push" ? t("올리는 중") : summary.upstream ? t("올리기 ({n}개)", { n: summary.ahead }) : t("GitHub 에 올리기")}
             </button>
           {/if}
           {#if summary.upstream && summary.behind}
-            <button class="btn" type="button" disabled={!!working} onclick={pull}><Icon name="down" size={13} />{working === "pull" ? t("받는 중") : t("받기 ({n}개)", { n: summary.behind })}</button>
+            <button class="btn s" type="button" disabled={!!working} onclick={pull}><Icon name="down" size={13} />{working === "pull" ? t("받는 중") : t("받기 ({n}개)", { n: summary.behind })}</button>
           {/if}
           <button class="link check" type="button" disabled={!!working} onclick={() => run("fetch", () => api.gitSync(id, "fetch"))}>{working === "fetch" ? t("확인 중") : t("GitHub 새 기록 확인")}</button>
         </div>
@@ -287,8 +287,8 @@
       <div class="handoff" role="alert">
         <p>{handoff.text}</p>
         <div class="hacts">
-          <button class="btn primary" type="button" onclick={() => { ui.fillComposer(id, handoff!.ask); handoff = null; }}>{t("AI 에게 맡기기")}</button>
-          <button class="btn" type="button" onclick={() => (handoff = null)}>{t("닫기")}</button>
+          <button class="btn primary s" type="button" onclick={() => { ui.fillComposer(id, handoff!.ask); handoff = null; }}>{t("AI 에게 맡기기")}</button>
+          <button class="btn s" type="button" onclick={() => (handoff = null)}>{t("닫기")}</button>
         </div>
       </div>
     {/if}
@@ -302,7 +302,7 @@
     {#if summary.changed.length && summary.branch}
       <form class="row rec" onsubmit={record}>
         <input bind:value={message} maxlength="200" placeholder={t("바꾼 내용 (비워도 돼요)")} aria-label={t("기록 설명")} disabled={!!working} />
-        <button class="btn primary" type="submit" disabled={!!working}>{working === "record" ? t("남기는 중") : t("기록 남기기")}</button>
+        <button class="btn primary s" type="submit" disabled={!!working}>{working === "record" ? t("남기는 중") : t("기록 남기기")}</button>
       </form>
     {/if}
   </div>
@@ -331,11 +331,11 @@
         <!-- svelte-ignore a11y_autofocus -->
         <input bind:value={tryName} maxlength="40" placeholder={t("시도 이름 (예: 새 메뉴판)")} aria-label={t("시도 이름")} autofocus disabled={!!working}
           onkeydown={(e) => e.key === "Escape" && (naming = false)} />
-        <button class="btn primary" type="submit" disabled={!!working || !tryName.trim()}>{t("시작")}</button>
-        <button class="btn" type="button" onclick={() => (naming = false)}>{t("취소")}</button>
+        <button class="btn primary s" type="submit" disabled={!!working || !tryName.trim()}>{t("시작")}</button>
+        <button class="btn s" type="button" onclick={() => (naming = false)}>{t("취소")}</button>
       </form>
     {:else if summary.branch}
-      <button class="btn newbtn" type="button" disabled={!!working} onclick={() => (naming = true)}><Icon name="plus" size={13} />{t("새 시도")}</button>
+      <button class="btn s newbtn" type="button" disabled={!!working} onclick={() => (naming = true)}><Icon name="plus" size={13} />{t("새 시도")}</button>
     {/if}
   {/if}
 
@@ -411,10 +411,6 @@
   .files { list-style: none; margin: 0; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 4px; }
   .files li { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
-  .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; background: var(--surface-hover); color: var(--text-2); }
-  .tag.added, .tag.untracked { background: var(--success-soft); color: var(--success-text); }
-  .tag.local { background: var(--surface-hover); color: var(--text-2); }
-  .tag.deleted { background: var(--danger-soft); color: var(--danger-text); }
   .sec { display: flex; justify-content: space-between; align-items: baseline; padding: 16px 4px 6px; }
   .sec b { color: var(--text-1); }
   .sec span { color: var(--text-3); font-size: var(--fs-tiny); }
@@ -430,7 +426,6 @@
   .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .when { flex: none; }
   .tags { display: flex; gap: 4px; flex-wrap: wrap; }
-  .tag.plain { background: var(--surface-hover); }
   .detail { margin: 2px 0 8px 27px; display: flex; flex-direction: column; gap: 4px; }
   .detail .files { padding: 2px 0; }
   .stat { margin: 0; color: var(--text-2); display: flex; gap: 8px; }
@@ -441,10 +436,8 @@
   .muted { margin: 0; color: var(--text-3); }
   .acts { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px; }
   .hash { color: var(--text-3); font-size: var(--fs-tiny); }
-  .link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font-size: var(--fs-tiny); padding: 2px 0; }
-  .link:hover { text-decoration: underline; }
   /* 기록 쓰기(이슈 153) */
-  .btn { padding: 5px 10px; flex: none; display: inline-flex; align-items: center; gap: 4px; }
+  .btn { flex: none; }
   .start { margin-top: 10px; }
   /* 올리기·받기(이슈 154) */
   .acts2 { flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid var(--border); }
@@ -454,7 +447,7 @@
   .handoff p { margin: 0 0 8px; color: var(--text-1); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
   .hacts { display: flex; gap: 6px; flex-wrap: wrap; }
   .rec { border-top: 1px solid var(--border); flex-wrap: wrap; }
-  .rec input, .newtry input { flex: 1 1 140px; min-width: 0; border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 5px 8px; background: var(--bg); color: var(--text-1); font: inherit; font-size: var(--fs-small); }
+  .rec input, .newtry input { flex: 1 1 140px; min-height: 28px; padding: 3px 8px; }
   .hint { margin: 0 4px 8px; color: var(--text-3); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
   .branches { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   .branches li { display: flex; flex-direction: column; gap: 2px; padding: 6px; border-radius: var(--r-md); }
@@ -463,8 +456,6 @@
   .bname code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); }
   .bmeta { color: var(--text-3); font-size: var(--fs-tiny); padding-left: 19px; }
   .bacts { display: flex; gap: 12px; padding-left: 19px; }
-  .link.danger { color: var(--danger-text); }
-  .link:disabled { opacity: .55; cursor: default; text-decoration: none; }
   .newtry { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 4px; }
   .newbtn { margin: 0 4px; align-self: flex-start; }
   @media (prefers-reduced-motion: reduce) { .chev { transition: none; } }

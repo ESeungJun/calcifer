@@ -103,7 +103,7 @@
   .fp { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .tree { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; min-height: 0; }
   .empty { color: var(--text-3); margin: 4px; }
-  .find { font: inherit; font-size: var(--fs-small); color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 5px 8px; margin: 0 0 6px; min-width: 0; }
+  .find { min-height: 28px; margin: 0 0 6px; padding: 3px 8px; }
   .n {
     display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: var(--r-sm); color: var(--text-2);
     border: 0; background: none; text-align: left; cursor: pointer; min-width: 0;
@@ -117,8 +117,5 @@
   .ic.k-sheet { color: var(--success-text); }
   .ic.k-pdf { color: var(--danger-text); }
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; margin-right: 4px; }
-  .tag.new { background: var(--surface-selected); color: var(--text-1); }
-  .tag.mod { background: var(--surface-hover); color: var(--text-2); }
   .legend { color: var(--text-3); line-height: 1.6; padding: 8px 4px 0; border-top: 1px solid var(--border); }
 </style>

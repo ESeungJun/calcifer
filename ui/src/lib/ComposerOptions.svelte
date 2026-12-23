@@ -189,14 +189,8 @@
   .opt .note { font-weight: 400; }
   .note { margin: 0; font-size: var(--fs-tiny); color: var(--text-2); word-break: keep-all; text-wrap: pretty; }
   .seg-col { display: flex; flex-direction: column; gap: 14px; }
-  .seg { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
-  .seg label {
-    padding: 5px 10px; border: 1px solid var(--border); border-radius: var(--r-xl); cursor: pointer;
-    font-size: var(--fs-small); color: var(--text-1); white-space: nowrap;
-  }
-  .seg label:hover { background: var(--surface-hover); }
-  .seg label.on { border-color: transparent; background: var(--surface-selected); color: var(--text-1); font-weight: 600; }
+  .seg { flex-wrap: wrap; align-self: flex-start; margin-bottom: 6px; }
   /* 라디오 동그라미는 숨기고 줄 전체를 누르게 한다. 키보드 초점은 줄에 보인다 */
   input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
-  .opt:has(input:focus-visible), .seg label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .opt:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 </style>

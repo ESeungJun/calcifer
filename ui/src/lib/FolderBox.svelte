@@ -138,7 +138,7 @@
   }
 </script>
 
-<Dialog label={t("폴더 지침")} width={620} height={86} onclose={close} onesc={() => (picking ? (picking = false) : void close())}>
+<Dialog label={t("폴더 지침")} width={620} height={86} {busy} onclose={close} onesc={() => (picking ? (picking = false) : void close())}>
   {#if !loaded}
     <p>{t("불러오는 중이에요.")}</p>
   {:else}
@@ -191,7 +191,7 @@
             <button class="link" type="button" onclick={() => (picking = false)}>{t("다 골랐어요")}</button>
           </div>
         {:else if refs.length < REFS_MAX}
-          <button class="btn small" type="button" onclick={openPicker}>{t("＋ 파일 고르기")}</button>
+          <button class="btn s" type="button" onclick={openPicker}>{t("＋ 파일 고르기")}</button>
         {:else}
           <p class="sub">{t("{n}개를 다 골랐어요. 더 넣으려면 하나를 빼 주세요.", { n: REFS_MAX })}</p>
         {/if}
@@ -221,19 +221,15 @@
 <style>
   p { margin: 0; color: var(--text-2); text-wrap: pretty; word-break: keep-all; overflow-wrap: anywhere; }
   p.err { color: var(--danger-text); }
-  /* 내용이 길어 스크롤될 때 위아래 끝이 보이도록 구분선을 둔다 */
-  .body { overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 10px 4px 10px 0; border-block: 1px solid var(--border); }
+  /* 내용이 길어 스크롤될 때 위 끝이 보이도록 구분선을 둔다. 아래 끝은 창의 마무리 줄이 나눈다 */
+  .body { overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 10px 4px 4px 0; border-top: 1px solid var(--border); }
   .field { display: flex; flex-direction: column; gap: 4px; border: 0; padding: 0; margin: 0; min-width: 0; }
   .field b { font-weight: 600; }
   .sub { color: var(--text-3); font-size: var(--fs-small); word-break: keep-all; }
   .count { color: var(--text-3); font-size: var(--fs-small); align-self: flex-end; }
   .count.over { color: var(--danger-text); }
-  textarea, input[type="search"] {
-    font: inherit; color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md);
-    padding: 8px 10px; resize: vertical; margin-top: 2px;
-  }
+  textarea, input[type="search"] { margin-top: 2px; }
   textarea.bad { border-color: var(--danger); }
-  textarea:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .refs { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .refs li { display: flex; gap: 10px; align-items: baseline; }
   .path { flex: 1; min-width: 5em; overflow-wrap: anywhere; font-size: var(--fs-small); }
@@ -242,14 +238,12 @@
   .list { max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; }
   .pick { text-align: left; background: none; border: 0; padding: 4px 6px; border-radius: var(--r-xs); cursor: pointer; color: var(--text-1); font-size: var(--fs-small); overflow-wrap: anywhere; }
   .pick:hover:not(:disabled) { background: var(--surface-hover); }
-  .opt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; cursor: pointer; padding: 3px 0; }
-  .opt input { accent-color: var(--primary); }
+  .opt { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1px 8px; cursor: pointer; padding: 3px 0; }
   .opt.check b { font-weight: 600; }
-  .opt .sub { flex-basis: 100%; padding-left: 22px; }
-  fieldset:disabled .opt { opacity: .5; cursor: default; }
-  .preview summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
+  .opt .sub { grid-column: 2; }
+  fieldset:disabled .opt { color: var(--text-3); cursor: default; }
+  .preview summary { color: var(--text-2); font-size: var(--fs-small); }
   .preview pre { white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; font-family: inherit; font-size: var(--fs-small); line-height: 1.5; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 10px; margin: 6px 0 0; color: var(--text-2); }
-  .link { background: none; border: 0; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font-size: var(--fs-small); align-self: flex-start; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-  .btn.small { align-self: flex-start; padding: 5px 10px; margin-top: 4px; }
+  .btn.s { align-self: flex-start; margin-top: 4px; }
 </style>

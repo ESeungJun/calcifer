@@ -132,7 +132,7 @@
   {#if prep && !running}
     <div class="prep" role="note">
       <p>{t("처음 한 번 준비가 필요해 보여요. 이 폴더에 필요한 것을 설치해요.")}</p>
-      <button class="btn primary" type="button" title={prep.command} onclick={() => run(prep.command)}>{t("준비하기")}</button>
+      <button class="btn primary s" type="button" title={prep.command} onclick={() => run(prep.command)}>{t("준비하기")}</button>
       <code>{prep.command}</code>
     </div>
   {/if}
@@ -175,7 +175,7 @@
     <p class="hint">{t("적은 명령을 이 폴더에서 바로 돌려요. AI 를 거치지 않고, 파일을 바꾸는 명령이면 실제로 바뀌어요.")}</p>
     <input type="text" bind:value={typed} onkeydown={typedKey} placeholder={t("예: npm run build")} aria-label={t("돌릴 명령")} spellcheck="false" autocomplete="off" />
     <div class="row">
-      <button class="btn primary" type="button" disabled={!typed.trim() || running || busy} onclick={() => run(typed)}>{t("돌리기")}</button>
+      <button class="btn primary s" type="button" disabled={!typed.trim() || running || busy} onclick={() => run(typed)}>{t("돌리기")}</button>
       <button class="link" type="button" disabled={!typed.trim()} onclick={keepTyped}>{t("버튼으로 두기")}</button>
     </div>
   </details>
@@ -201,8 +201,6 @@
   li { display: flex; align-items: center; gap: 4px; }
   code { font: var(--fs-tiny)/1.45 "SF Mono", Menlo, Consolas, monospace; color: var(--text-3); overflow-wrap: anywhere; word-break: break-all; }
   .nm { color: var(--text-1); }
-  .link { border: 0; background: none; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font: inherit; }
-  .link:disabled { color: var(--text-3); cursor: default; }
   .run {
     flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px 8px; text-align: left;
     border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); font: inherit; cursor: pointer;
@@ -216,13 +214,9 @@
   .empty, .hint { margin: 0 0 6px; color: var(--text-3); text-wrap: pretty; }
   .prep { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: var(--r-md); background: var(--surface-hover); color: var(--text-1); }
   .prep p { margin: 0; flex: 1 1 100%; }
-  .btn { padding: 4px 10px; }
-  .cmd summary { cursor: pointer; color: var(--text-2); }
+  .cmd summary { color: var(--text-2); }
   .cmd[open] summary { margin-bottom: 6px; }
-  .cmd input {
-    width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-sm);
-    background: var(--surface); color: var(--text-1); font: var(--fs-tiny)/1.45 "SF Mono", Menlo, Consolas, monospace;
-  }
+  .cmd input { width: 100%; min-height: 28px; padding: 3px 8px; font: var(--fs-tiny)/1.45 "SF Mono", Menlo, Consolas, monospace; }
   .row { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
   .oh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
   .oh h3 { margin: 0; flex: 1 1 100%; }

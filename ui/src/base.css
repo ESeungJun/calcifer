@@ -18,13 +18,16 @@ button { font: inherit; color: inherit; }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--text-3); }
 
 /* 공용 단추(이슈 431). 화면 코드는 class="btn"(보조)·"btn primary"(주 행동)·"btn ghost"(조용한 단추)만 붙이고,
-   크기가 다를 때만 padding 등 자리만 덮어쓴다. 색·테두리·그림자는 여기 한 곳에서 정한다 */
+   크기는 셋뿐이다(이슈 483): 보통 34px, 좁은 칸 .s 28px, 첫 화면 .l 40px. 색·테두리·높이·안쪽 여백은 여기 한 곳에서 정한다 */
 .btn {
   font-weight: 500; font-size: var(--fs-small); color: var(--text-1);
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-md);
-  padding: 8px 12px; cursor: pointer; box-shadow: var(--shadow-btn);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-align: center;
+  min-height: 34px; padding: 4px 13px; line-height: 1.35; cursor: pointer; box-shadow: var(--shadow-btn);
   transition: background-color .12s, box-shadow .12s, transform .06s;
 }
+.btn.s { min-height: 28px; padding: 3px 10px; }
+.btn.l { min-height: 40px; padding: 6px 18px; font-size: var(--fs-body); }
 .btn:hover:not(:disabled) { background: var(--surface-hover); }
 .btn:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
 .btn:disabled { opacity: .5; cursor: default; box-shadow: none; }
@@ -38,3 +41,80 @@ button { font: inherit; color: inherit; }
 .btn.primary.danger { background: var(--danger); border-color: var(--danger); color: var(--text-on-danger); box-shadow: none; }
 .btn.primary.danger:hover:not(:disabled) { background: var(--danger-text); border-color: var(--danger-text); }
 .btn:focus-visible { outline-offset: 2px; }
+
+/* 글처럼 놓는 버튼(이슈 483): 밑줄 링크 모양은 여기 한 곳에서만 */
+.link {
+  display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 3px 0; border: 0; background: none; text-align: left;
+  color: var(--text-1); font-size: var(--fs-small); font-weight: 400; overflow-wrap: break-word; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong);
+}
+.link:hover:not(:disabled) { text-decoration-color: currentColor; }
+.link:disabled { opacity: .55; cursor: default; }
+/* .sub 덜 중요한 것, .in 문장 안에 섞여 쓰는 것(글자 크기를 그 문장에 맞춘다), .danger 지우기 */
+.link.sub { color: var(--text-2); }
+.link.sub:hover:not(:disabled) { color: var(--text-1); }
+.link.in { display: inline; padding: 0; font-size: inherit; white-space: nowrap; }
+.link.danger { color: var(--danger-text); }
+
+/* 꼬리표: 파일·검토 요청의 상태. .new 새것, .del 지움, .ok 잘됨, .no 안됨 */
+.tag {
+  flex: none; padding: 1px 6px; border-radius: var(--r-xs); background: var(--surface-hover); color: var(--text-2);
+  font-size: var(--fs-tiny); font-weight: 600; white-space: nowrap;
+}
+.tag.new { background: var(--surface-selected); color: var(--text-1); }
+.tag.del { color: var(--danger-text); }
+.tag.ok { background: var(--success-soft); color: var(--success-text); }
+.tag.no { background: var(--danger-soft); color: var(--danger-text); }
+/* 목록 줄 앞에 글자로만 쓰는 꼬리표(변경 요약의 새 파일·바뀐 파일). 뒤의 이름이 한 줄에 서게 폭을 맞춘다 */
+.tag.bare { min-width: 4.6em; padding: 0; background: none; font-weight: 500; }
+
+/* 둥근 상태 표시(연결됨·꺼짐). 작은 글자는 대비가 맞는 글자·바탕 짝 토큰만 쓴다 */
+.pill {
+  display: inline-flex; align-items: center; gap: 3px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--bg); color: var(--text-2); font-size: var(--fs-tiny); font-weight: 600; line-height: 1; white-space: nowrap;
+}
+.pill.ok { border-color: transparent; background: var(--success-soft); color: var(--success-text); }
+.pill.bad { border-color: transparent; background: var(--danger-soft); color: var(--danger-text); }
+
+/* 나눔 버튼: 두세 개 중 하나를 고르는 칸. 안에는 button 이나 라디오를 숨긴 label 을 두고 고른 것에 .on */
+.seg { display: inline-flex; flex: none; max-width: 100%; gap: 2px; padding: 3px; border-radius: var(--r-md); background: var(--surface-hover); }
+.seg > button, .seg > label {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; min-height: 28px; padding: 3px 12px;
+  border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2); font-size: var(--fs-small); white-space: nowrap; cursor: pointer;
+}
+.seg > button:hover, .seg > label:hover { color: var(--text-1); }
+.seg > .on { background: var(--seg-on); color: var(--text-1); font-weight: 600; box-shadow: var(--shadow-card); }
+.seg input[type="radio"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.seg > label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* 체크 상자·라디오: 컴퓨터 강조색(파랑) 대신 앱의 먹색 */
+input[type="checkbox"], input[type="radio"] {
+  appearance: none; -webkit-appearance: none; flex: none; display: inline-grid; place-content: center; width: 17px; height: 17px; margin: 0; vertical-align: -3px;
+  border: 1.5px solid var(--control); border-radius: var(--r-xs); background: var(--surface); color: var(--text-on-primary); cursor: pointer;
+}
+input[type="radio"] { border-radius: 50%; }
+input[type="checkbox"]:checked, input[type="radio"]:checked { background: var(--primary); border-color: var(--primary); }
+input[type="checkbox"]:checked::before { content: ""; width: 5px; height: 9px; margin-top: -2px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+input[type="radio"]:checked::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+input[type="checkbox"]:disabled, input[type="radio"]:disabled { opacity: .5; cursor: default; }
+/* 고대비 모드는 색을 바꿔 그려서 체크가 안 보일 수 있다. 컴퓨터 기본 모양으로 둔다 */
+@media (forced-colors: active) { input[type="checkbox"], input[type="radio"] { appearance: auto; -webkit-appearance: auto; } input[type="checkbox"]::before, input[type="radio"]::before { content: none !important; } }
+
+/* 글 넣는 칸·고르는 칸(이슈 483): 버튼과 같은 높이. 낮은 우선순위(:where)라 입력창처럼 다른 모양이 필요한 곳만 덮어쓴다 */
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), select, textarea) {
+  min-width: 0; min-height: 34px; padding: 6px 10px; border: 1px solid var(--border-strong); border-radius: var(--r-md);
+  background: var(--surface); color: var(--text-1); font-family: inherit; font-size: var(--fs-small); line-height: 1.45;
+}
+:where(textarea) { padding-block: 8px; resize: vertical; }
+:where(select) { cursor: pointer; }
+:where(input, textarea)::placeholder { color: var(--text-3); opacity: 1; }
+:where(input, select, textarea):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+:where(input, textarea)[aria-invalid="true"] { border-color: var(--danger); }
+:where(legend) { padding: 0; }
+
+/* 펼치기 줄: 브라우저 기본 ▶ 대신 앱의 세모(Caret.svelte 와 같은 크기) */
+summary { display: flex; align-items: center; gap: 6px; width: fit-content; max-width: 100%; list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ""; flex: none; width: 5px; height: 7px; margin: 0 2px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+details[open] > summary::before { transform: rotate(90deg); }
+@media (forced-colors: active) { summary::before { background: CanvasText; forced-color-adjust: none; } }

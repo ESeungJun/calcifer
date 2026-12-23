@@ -61,7 +61,7 @@
           <input type="checkbox" bind:checked={picked[f.rel]} />
           <code>{f.rel}</code>
           <span class="size">{size(f.size)}</span>
-          {#if f.secret}<span class="tag">{f.why === "content" ? t("비밀값이 보여요") : t("비밀값 파일 같아요")}</span>{/if}
+          {#if f.secret}<span class="tag no">{f.why === "content" ? t("비밀값이 보여요") : t("비밀값 파일 같아요")}</span>{/if}
         </label>
       {/each}
     </div>
@@ -79,6 +79,5 @@
   .f { display: flex; gap: 8px; align-items: center; cursor: pointer; padding: 3px 0; }
   .f code { flex: 1; min-width: 0; font: var(--fs-small)/1.4 "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
   .size { color: var(--text-3); font-size: var(--fs-tiny); flex: none; }
-  .tag { font-size: var(--fs-tiny); font-weight: 600; color: var(--danger); flex: none; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 </style>

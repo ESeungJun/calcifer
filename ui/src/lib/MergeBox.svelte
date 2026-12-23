@@ -59,7 +59,7 @@
   }
 </script>
 
-<Dialog label={t("원래 폴더에 넣기")} width={600} onclose={() => !busy && onclose()}>
+<Dialog label={t("원래 폴더에 넣기")} width={600} {busy} onclose={() => !busy && onclose()}>
   {#if !plan}
     <p>{t("바뀐 파일을 살펴보는 중이에요…")}</p>
   {:else if !plan.files.length}
@@ -103,12 +103,12 @@
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .sub { font-size: var(--fs-small); color: var(--text-3); }
   .group { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 10px; }
-  .file { display: flex; gap: 6px; align-items: baseline; font-size: var(--fs-small); }
+  .file { display: flex; gap: 6px; align-items: center; font-size: var(--fs-small); }
   .path { overflow-wrap: anywhere; min-width: 5em; }
   .file small { color: var(--text-3); flex: none; }
   .acts { display: flex; justify-content: flex-end; align-items: center; gap: 8px; flex-wrap: wrap; }
   .gap { flex: 1; }
   .ask { flex: 1; min-width: 12em; color: var(--text-2); font-size: var(--fs-small); }
-  .btn { padding: 7px 11px; flex: none; }
+  .btn { flex: none; }
   .btn.danger { color: var(--danger); }
 </style>

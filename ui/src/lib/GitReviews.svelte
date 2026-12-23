@@ -37,6 +37,7 @@
 
   // 검사 신호등: 열린 요청만, 앞에서 5개까지 저절로 읽는다
   const LIGHT: Record<Checks["state"], string> = { pass: tk("검사 통과"), fail: tk("검사 실패"), pending: tk("검사 중"), none: tk("검사 없음") };
+  const CHECK: Record<Checks["state"], string> = { pass: "ok", fail: "no", pending: "", none: "" };
   let checks = $state<Record<number, Checks | "error">>({});
   /** 이미 물어본 요청(반응형이 아니라 다시 그려도 두 번 묻지 않는다). 목록을 새로 받으면 비운다 */
   let asked = new Set<number>();
@@ -171,12 +172,12 @@
         <input bind:value={title} maxlength="120" placeholder={t("제목")} aria-label={t("검토 요청 제목")} autofocus disabled={!!working} />
         <textarea bind:value={body} maxlength="4000" rows="3" placeholder={t("무엇을 왜 바꿨는지 (비워도 돼요)")} aria-label={t("검토 요청 설명")} disabled={!!working}></textarea>
         <div class="macts">
-          <button class="btn primary" type="submit" disabled={!!working || !title.trim()}>{working === "create" ? t("만드는 중") : t("만들기")}</button>
-          <button class="btn" type="button" onclick={() => (making = false)}>{t("취소")}</button>
+          <button class="btn primary s" type="submit" disabled={!!working || !title.trim()}>{working === "create" ? t("만드는 중") : t("만들기")}</button>
+          <button class="btn s" type="button" onclick={() => (making = false)}>{t("취소")}</button>
         </div>
       </form>
     {:else}
-      <button class="btn newpr" type="button" onclick={openForm}><Icon name="plus" size={13} />{t("'{branch}' 브랜치로 검토 요청 만들기", { branch: branch ?? "" })}</button>
+      <button class="btn s newpr" type="button" onclick={openForm}><Icon name="plus" size={13} />{t("'{branch}' 브랜치로 검토 요청 만들기", { branch: branch ?? "" })}</button>
     {/if}
   {/if}
   {#if !sorted.length}
@@ -188,9 +189,9 @@
   <ul class="list">
     {#each sorted as p (p.number)}
       <li>
-        <button class="pr" class:mine={branch !== null && p.head === branch} type="button" title={t("GitHub 에서 열기")} onclick={() => go(p.url)}>
+        <button class="pr" type="button" title={t("GitHub 에서 열기")} onclick={() => go(p.url)}>
           <span class="top">
-            <span class="st {p.draft && p.state === 'OPEN' ? 'draft' : p.state.toLowerCase()}">{p.draft && p.state === "OPEN" ? t("초안") : t(STATE[p.state])}</span>
+            <span class="tag" class:ok={p.state === "MERGED"}>{p.draft && p.state === "OPEN" ? t("초안") : t(STATE[p.state])}</span>
             <span class="num">#{p.number}</span>
             <span class="when">{ago(isoSec(p.updated_at), ui.now)}</span>
           </span>
@@ -202,17 +203,18 @@
           {@const c = checks[p.number]}
           <div class="ops">
             {#if c && c !== "error"}
-              <span class="light {c.state}" title={c.items.map((i) => `${i.name}: ${i.bucket}`).join("\n")}><span class="lamp"></span>{t(LIGHT[c.state])}</span>
+              <span class="tag {CHECK[c.state]}" title={c.items.map((i) => `${i.name}: ${i.bucket}`).join("\n")}>{t(LIGHT[c.state])}</span>
             {:else if c === "error"}
-              <span class="light none"><span class="lamp"></span>{t("검사 결과를 못 읽음")}</span>
+              <span class="tag">{t("검사 결과를 못 읽음")}</span>
             {:else}
-              <span class="light none"><span class="lamp"></span>{t("검사 확인 중")}</span>
+              <span class="tag">{t("검사 확인 중")}</span>
             {/if}
+            <span class="sp"></span>
             {#if c && c !== "error" && c.state === "fail" && p.head === branch}
-              <button class="link" type="button" onclick={() => askFix(p)}>{t("AI 에게 맡기기")}</button>
+              <button class="btn s" type="button" onclick={() => askFix(p)}>{t("AI 에게 맡기기")}</button>
             {/if}
             {#if !p.draft}
-              <button class="link merge" type="button" disabled={!!working} onclick={() => merge(p)}>{working === "merge" + p.number ? t("합치는 중") : t("합치기")}</button>
+              <button class="btn s" class:ghost={c && c !== "error" && c.state === "fail"} type="button" disabled={!!working} onclick={() => merge(p)}>{working === "merge" + p.number ? t("합치는 중") : t("합치기")}</button>
             {/if}
           </div>
         {/if}
@@ -226,18 +228,15 @@
   .empty { color: var(--text-3); margin: 8px 4px; word-break: keep-all; }
   .empty b { color: var(--text-1); display: block; margin-bottom: 4px; }
   .empty p { margin: 0 0 6px; text-wrap: pretty; line-height: 1.55; overflow-wrap: anywhere; }
-  .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .list li { border-radius: var(--r-md); box-shadow: var(--shadow-card); background: var(--surface); overflow: hidden; }
   .pr {
-    width: 100%; display: flex; flex-direction: column; gap: 4px; padding: 9px 8px; border: 0; background: none;
-    text-align: left; color: inherit; font: inherit; cursor: pointer; border-radius: var(--r-md);
+    width: 100%; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 0; background: none;
+    text-align: left; color: inherit; font: inherit; cursor: pointer;
   }
   .pr:hover { background: var(--surface-hover); }
-  .pr { border: 1px solid transparent; }
-  .pr.mine { background: var(--surface); border-color: var(--border); }
+  .pr:focus-visible { outline-offset: -2px; border-radius: var(--r-md); }
   .top { display: flex; align-items: center; gap: 6px; }
-  .st { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; background: var(--surface-hover); color: var(--text-2); }
-  .st.open { background: var(--surface-hover); color: var(--text-1); }
-  .st.merged { background: var(--success-soft); color: var(--success-text); }
   .num { color: var(--text-3); font-size: var(--fs-tiny); }
   .when { margin-left: auto; color: var(--text-3); font-size: var(--fs-tiny); flex: none; }
   .title { color: var(--text-1); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -245,23 +244,14 @@
   .flow :global(svg) { transform: rotate(90deg); flex: none; }
   .flow code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .here { color: var(--text-2); font-size: var(--fs-tiny); }
-  details summary { cursor: pointer; color: var(--text-3); font-size: var(--fs-tiny); }
+  details summary { color: var(--text-3); font-size: var(--fs-tiny); }
   .raw { font-size: var(--fs-tiny); color: var(--text-3); margin-top: 4px; }
   /* 이슈 154: 만들기·신호등·합치기 */
   .note { margin: 4px 4px 10px; color: var(--text-3); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
-  .btn { padding: 5px 10px; display: inline-flex; align-items: center; gap: 4px; }
-  .link:disabled { opacity: .55; cursor: default; }
   .newpr { margin: 0 4px 10px; max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .make { display: flex; flex-direction: column; gap: 6px; margin: 0 4px 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
   .make b { font-size: var(--fs-small); overflow-wrap: anywhere; }
-  .make input, .make textarea { border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 5px 8px; background: var(--bg); color: var(--text-1); font: inherit; font-size: var(--fs-small); resize: vertical; }
   .macts { display: flex; gap: 6px; }
-  .ops { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 8px 8px; }
-  .light { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-tiny); color: var(--text-3); }
-  .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
-  .light.pass { color: var(--success-text); } .light.pass .lamp { background: var(--success-text); }
-  .light.fail { color: var(--danger-text); } .light.fail .lamp { background: var(--danger-text); }
-  .light.pending .lamp { background: var(--text-3); }
-  .merge { margin-left: auto; }
-  .link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font-size: var(--fs-small); padding: 0; }
+  .ops { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 12px; border-top: 1px solid var(--border); }
+  .sp { flex: 1; }
 </style>

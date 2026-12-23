@@ -12,9 +12,4 @@
   });
 </script>
 
-{cut.head}{#if cut.rest}{#if open}{" "}{cut.rest}{/if}{" "}<button type="button" class="more" aria-expanded={open} onclick={() => (open = !open)}>{open ? t("접기") : t("자세히")}</button>{/if}
-
-<style>
-  .more { border: 0; background: none; padding: 0; font: inherit; color: var(--text-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; border-radius: var(--r-sm); white-space: nowrap; }
-  .more:hover { color: var(--text); }
-</style>
+{cut.head}{#if cut.rest}{#if open}{" "}{cut.rest}{/if}{" "}<button type="button" class="link sub in" aria-expanded={open} onclick={() => (open = !open)}>{open ? t("접기") : t("자세히")}</button>{/if}

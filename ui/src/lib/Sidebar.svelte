@@ -453,7 +453,7 @@
   .grip:hover, .grip.on, .grip:focus-visible { background: var(--border-strong); }
   .brand { display: flex; align-items: center; gap: 8px; padding: 0 6px 12px; font-weight: 700; font-size: var(--fs-window); }
   .logo { width: 24px; height: 24px; }
-  .btn { padding: 9px 12px; text-align: center; }
+  .btn { text-align: center; }
   .btn.ghost { text-align: left; }
   .search {
     margin: 8px 0 14px; border: 1px solid transparent; border-radius: var(--r-md); padding: 8px 10px;
@@ -576,7 +576,6 @@
   .snav button.on :global(.i) { color: var(--text-1); }
   .side-bottom { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: 8px; }
   .ver { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 0; color: var(--text-3); font-size: var(--fs-small); }
-  .gear { display: flex; align-items: center; gap: 6px; padding: 6px 8px; }
   .update {
     margin-top: 6px; padding: 7px 10px; border: 1px solid transparent; border-radius: var(--r-md);
     background: var(--accent-soft); color: var(--accent-text); font-weight: 600; font-size: var(--fs-small); cursor: pointer;

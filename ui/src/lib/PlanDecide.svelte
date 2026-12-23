@@ -92,7 +92,7 @@
   <DecideBox title={outs.length ? t("이대로 진행할까요?") : t("이대로 바꿀까요?")} cancel={keepAt} start={dels.length || runs.length || outs.length ? 1 : 0} disabled={answering !== null}
     options={opts} onpick={(k) => picks[k]?.go(k)}>
     {#snippet footer()}
-      <button class="other" type="button" disabled={answering !== null} onclick={() => answer(-1, false, false, false).then(() => onwrite?.())}>{t("계획 수정")}</button>
+      <button class="link sub" type="button" disabled={answering !== null} onclick={() => answer(-1, false, false, false).then(() => onwrite?.())}>{t("계획 수정")}</button>
     {/snippet}
     {#snippet body()}
       <!-- 넘치면 스크롤되는 칸이라 키보드로도 내려 볼 수 있게 포커스를 받는다 -->
@@ -112,7 +112,7 @@
             {#each allDels ? dels : dels.slice(0, 5) as d (d)}
               <li class="del"><Icon name="trash" size={14} /><span class="n">{d}</span><span class="k">{t("지울 파일")}</span></li>
             {/each}
-            {#if dels.length > 5 && !allDels}<li class="more"><button class="other" type="button" onclick={() => (allDels = true)}>{t("지울 파일 {n}개 더 보기", { n: dels.length - 5 })}</button></li>{/if}
+            {#if dels.length > 5 && !allDels}<li class="more"><button class="link sub" type="button" onclick={() => (allDels = true)}>{t("지울 파일 {n}개 더 보기", { n: dels.length - 5 })}</button></li>{/if}
           </ul>
         {/if}
         {#if hinted}<div class="hint">
@@ -154,10 +154,6 @@
   .plan code { display: block; font: var(--fs-small)/1.5 "SF Mono", Menlo, Consolas, monospace; color: var(--text-3); overflow-wrap: anywhere; }
   .hint { color: var(--text-2); font-size: var(--fs-small); text-wrap: pretty; }
   .hint p { margin: 2px 0 0; }
-  .other { border: 0; background: none; padding: 4px 0; color: var(--text-2); font: inherit; font-size: var(--fs-small); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; }
-  .other:hover:not(:disabled) { color: var(--text-1); }
-  .other:disabled { opacity: .5; cursor: default; }
-  .other:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   /* 낮은 창: 위의 계획 글이 보이도록 결정 자리를 줄인다(디자인 리뷰) */
   @media (max-height: 680px) {
     /* 단계 안내(시간·사용량)는 고르기 전에 알아야 해서 낮은 창에도 남긴다 */

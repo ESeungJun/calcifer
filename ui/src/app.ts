@@ -492,6 +492,7 @@ export const api = {
   ghInstall: () => invoke<string | null>("gh_install"),
   ghInstallable: () => invoke<boolean>("gh_installable"),
   ghInstallCancel: () => invoke<void>("gh_install_cancel"),
+  installsRunning: () => invoke<{ gh: boolean; node: boolean }>("installs_running"),
   ghLoginState: () => invoke<GhEvent | null>("gh_login_state"),
   ghLoginStart: () => invoke<GhEvent | null>("gh_login_start"),
   ghLoginCancel: () => invoke<void>("gh_login_cancel"),

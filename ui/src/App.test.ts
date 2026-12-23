@@ -9,6 +9,8 @@ import ChangePanel from "./lib/ChangePanel.svelte";
 import Composer from "./lib/Composer.svelte";
 import ServiceSetup from "./lib/ServiceSetup.svelte";
 import UsageBar from "./lib/UsageBar.svelte";
+import NodeSetup from "./lib/NodeSetup.svelte";
+import { installs } from "./lib/installs.svelte";
 import GitReviews from "./lib/GitReviews.svelte";
 import GitHistory from "./lib/GitHistory.svelte";
 import RightPanel, { forgetPhones } from "./lib/RightPanel.svelte";
@@ -50,6 +52,7 @@ afterEach(() => {
   ui.setup = {};
   ui.accounts = [];
   ui.prefs = {};
+  installs.gh.msg = installs.node.msg = null;
   ui.loaded = false; // 앱은 늘 읽기 전에서 시작한다(이슈 383: 접힘을 설정·목록을 읽은 뒤 한 번 적용)
 });
 
@@ -389,6 +392,57 @@ test("gh 가 없으면 '설치하기'로 받아 두고 끝나면 다시 불러�
   render(GitReviews, { props: { prs: { state: "no_gh", items: [], detail: null } } });
   expect(await screen.findByRole("button", { name: /설치 안내 보기/ })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "설치하기" })).toBeNull();
+});
+
+test("받는 중에 칸을 바꿨다 돌아와도 진행이 이어 보이고, 다시 누를 단추가 없다(이슈 428)", async () => {
+  let end: (v: string) => void = () => {};
+  let running = { gh: false, node: false };
+  const calls: string[] = [];
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "gh_installable") return true;
+    if (cmd === "installs_running") return running;
+    if (cmd === "gh_install" || cmd === "node_install") return new Promise<string>((r) => (end = r));
+    return undefined;
+  });
+  const onchange = vi.fn();
+  const props = { prs: { state: "no_gh" as const, items: [], detail: null }, onchange };
+  const a = render(GitReviews, { props });
+  await fireEvent.click(await screen.findByRole("button", { name: "설치하기" }));
+  expect(await screen.findByText(/받고 있어요\(1분 안팎\)/)).toBeTruthy();
+  a.unmount(); // 다른 칸으로
+  const b = render(GitReviews, { props });
+  expect(await screen.findByText(/받고 있어요\(1분 안팎\)/), "돌아와도 진행이 보여요").toBeTruthy();
+  expect(screen.queryByRole("button", { name: "설치하기" })).toBeNull();
+  ui.prsCache = { c1: { at: Date.now(), prs: props.prs } };
+  end("gh 를 준비했어요.");
+  await waitFor(() => expect(onchange).toHaveBeenCalledTimes(1));
+  expect(ui.prsCache, "gh 가 없다고 받아 둔 상태는 버려요").toEqual({});
+  expect(calls.filter((c) => c === "gh_install")).toHaveLength(1);
+  b.unmount();
+
+  // Node.js 도 같다. 실패 이유도 돌아와서 보인다
+  const status = { node: null, node_major: 0, chrome: true, node_installable: true, git_installable: true, gh_installable: true };
+  const n = render(NodeSetup, { props: { need: 18, status, onrecheck: () => {} } });
+  await fireEvent.click(screen.getByRole("button", { name: "Node.js 설치하기" }));
+  n.unmount();
+  const m = render(NodeSetup, { props: { need: 18, status, onrecheck: () => {} } });
+  expect(screen.getByText(/받고 있어요\(1~2분\)/)).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Node.js 설치하기" }).disabled).toBe(true);
+  m.unmount();
+  end("설치 창을 띄웠어요.");
+  await waitFor(() => expect(installs.node.busy).toBe(false));
+  const o = render(NodeSetup, { props: { need: 18, status, onrecheck: () => {} } });
+  expect(screen.getByText("설치 창을 띄웠어요.")).toBeTruthy();
+  o.unmount();
+
+  // 화면이 새로 불러와져 진행을 잊었어도 엔진이 받는 중이면 이어 보인다
+  running = { gh: true, node: false };
+  render(GitReviews, { props });
+  expect(await screen.findByText(/받고 있어요\(1분 안팎\)/)).toBeTruthy();
+  running = { gh: false, node: false };
+  await waitFor(() => expect(onchange).toHaveBeenCalledTimes(2), { timeout: 3000 });
+  expect(screen.queryByText(/받고 있어요\(1분 안팎\)/)).toBeNull();
 });
 
 test("검토 요청 칸은 gh 가 없으면 이유를, 로그인 전이면 앱 안 'GitHub 로그인'으로 코드를 보여 주고 끝나면 다시 불러온다(이슈 111·404)", async () => {

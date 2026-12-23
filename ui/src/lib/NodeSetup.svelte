@@ -2,33 +2,24 @@
   // Node.js 준비를 앱 안에서(이슈 404). Gemini CLI(20 이상)와 웹사이트 대신 조작(18 이상)이 쓴다.
   // 있으면 버전만 보이고, 없거나 낮으면 공식 배포처의 설치 창을 띄우는 단추를 둔다.
   import { api, errText, type Prereq } from "../app";
+  import { onMount } from "svelte";
+  import { installs } from "./installs.svelte";
   import { ui } from "./store.svelte";
   import { t } from "../i18n/index.svelte";
 
   // recheck: 자기 '다시 확인'을 둘지(설치 칸처럼 바깥에 이미 있으면 끔)
   let { need, status, onrecheck, recheck = true }: { need: number; status: Prereq | null; onrecheck: () => void; recheck?: boolean } = $props();
 
-  let busy = $state(false);
-  let msg = $state<{ text: string; err: boolean } | null>(null);
+  // 진행과 결과는 installs 에 있어서, 화면을 옮겼다 돌아와도 이어 보인다(이슈 428)
+  const node = installs.node;
   const ok = $derived(!!status && status.node_major >= need);
+  onMount(() => void node.sync());
   // 상태를 다시 읽으면(다시 확인) 지난 결과 글은 지운다
   let seen: Prereq | null = null;
   $effect(() => {
-    if (status !== seen && seen !== null && !busy) msg = null;
+    if (status !== seen && seen !== null) node.clear();
     seen = status;
   });
-
-  async function install() {
-    busy = true;
-    msg = null;
-    try {
-      msg = { text: await api.nodeInstall(), err: false };
-    } catch (e) {
-      msg = { text: errText(e), err: true };
-    } finally {
-      busy = false;
-    }
-  }
 </script>
 
 {#if status}
@@ -37,22 +28,22 @@
       <p>{t("Node.js({v})가 있어요.", { v: status.node ?? "" })}</p>
     {:else}
       <p>{status.node ? t("Node.js 버전({v})이 낮아요. {need} 이상이 필요해요.", { v: status.node, need }) : t("Node.js({need} 이상, AI 도구를 돌리는 프로그램)가 필요해요.", { need })}</p>
-      {#if busy}
+      {#if node.busy}
         <p class="live" role="status"><span class="spin" aria-hidden="true"></span>{t("공식 배포처에서 받고 있어요(1~2분).")}</p>
-        <div class="acts"><button class="btn" type="button" onclick={() => api.nodeInstallCancel().catch((e) => ui.say(errText(e), true))}>{t("취소")}</button></div>
-      {:else if msg}
-        <p class:err={msg.err} role={msg.err ? "alert" : "status"}>{msg.text}</p>
+        <div class="acts"><button class="btn" type="button" onclick={() => node.cancel()}>{t("취소")}</button></div>
+      {:else if node.msg}
+        <p class:err={node.msg.err} role={node.msg.err ? "alert" : "status"}>{node.msg.text}</p>
       {/if}
       <div class="acts">
-        {#if status.node_installable && msg?.err}
-          <button class="btn primary" type="button" disabled={busy} onclick={install}>{t("Node.js 설치하기")}</button>
+        {#if status.node_installable && node.msg?.err}
+          <button class="btn primary" type="button" disabled={node.busy} onclick={() => node.run()}>{t("Node.js 설치하기")}</button>
           <button class="link" type="button" onclick={() => api.openUrl("https://nodejs.org/en/download").catch((e) => ui.say(errText(e), true))}>{t("Node.js 내려받기 페이지")}</button>
         {:else if status.node_installable}
-          <button class="btn primary" type="button" disabled={busy} onclick={install}>{t("Node.js 설치하기")}</button>
+          <button class="btn primary" type="button" disabled={node.busy} onclick={() => node.run()}>{t("Node.js 설치하기")}</button>
         {:else}
           <button class="btn" type="button" onclick={() => api.openUrl("https://nodejs.org/en/download").catch((e) => ui.say(errText(e), true))}>{t("Node.js 내려받기 페이지")}</button>
         {/if}
-        {#if recheck}<button class="link" type="button" onclick={() => { msg = null; onrecheck(); }}>{t("다시 확인")}</button>{/if}
+        {#if recheck}<button class="link" type="button" onclick={() => { node.clear(); onrecheck(); }}>{t("다시 확인")}</button>{/if}
       </div>
     {/if}
   </div>

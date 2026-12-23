@@ -324,6 +324,7 @@ pub fn run() {
             prereq::gh_install,
             prereq::gh_installable,
             prereq::gh_install_cancel,
+            prereq::installs_running,
             prereq::gh_login_state,
             prereq::gh_login_start,
             prereq::gh_login_cancel,

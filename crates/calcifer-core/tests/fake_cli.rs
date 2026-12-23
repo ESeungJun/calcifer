@@ -1190,6 +1190,60 @@ async fn queued_request_runs_with_narrowed_links() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// 변경 확인을 기다릴 때 적은 글은 '계획 수정'이에요(이슈 483): 파일은 그대로 두고, 맡겨 둔 다른 요청보다 먼저 이어 보내요.
+#[tokio::test(flavor = "multi_thread")]
+async fn revise_drops_plan_and_goes_before_queue() {
+    let (calcifer, root, dirs) = setup("revise", &["가게"]);
+    let a = calcifer.create(&dirs[0]).unwrap();
+    calcifer
+        .submit(ask(&a, "메뉴를 고쳐 줘"), None, None)
+        .unwrap();
+    let waiting = || {
+        calcifer
+            .live(&a)
+            .is_some_and(|l| l.status == Status::Waiting)
+    };
+    assert!(until(Duration::from_secs(30), waiting).await);
+    assert_eq!(
+        calcifer.send_or_queue(ask(&a, "안녕 나중 것"), None, None),
+        Ok(Sent::Queued)
+    );
+    assert_eq!(
+        calcifer.revise(ask(&a, "가격은 그대로 둬"), None, None),
+        Ok(Sent::Now)
+    );
+    // 고친 계획을 다시 보이고 확인을 기다려요. 맡겨 둔 요청은 그 뒤에 남아요
+    let bodies = || -> Vec<String> {
+        let st = calcifer.store.lock().unwrap();
+        let s = st.get(&a).unwrap();
+        s.messages.iter().map(|m| m.body.clone()).collect()
+    };
+    let planned = || {
+        bodies()
+            .iter()
+            .filter(|b| b.contains("새로 만들어요"))
+            .count()
+    };
+    assert!(until(Duration::from_secs(30), || planned() == 2 && waiting()).await);
+    let said = bodies();
+    let at = |needle: &str| said.iter().position(|b| b.contains(needle));
+    let note = at("계획을 고쳐 달라고").expect("고쳐 달라고 한 것이 기록에 남아요");
+    assert!(note < at("가격은 그대로 둬").unwrap(), "{said:?}");
+    let q = calcifer.queued(&a);
+    assert_eq!(q.items.len(), 1);
+    assert_eq!(q.items[0].text, "안녕 나중 것");
+    assert!(!dirs[0].join("바뀜.txt").exists());
+    calcifer.queue_remove(&a, 0).unwrap();
+    assert!(calcifer.confirm(&a, false, false, false, false));
+    assert!(until(Duration::from_secs(30), || !calcifer.is_running(&a)).await);
+    // 기다리는 확인이 없으면 보통 보내기와 같아요
+    assert_eq!(calcifer.revise(ask(&a, "안녕"), None, None), Ok(Sent::Now));
+    assert!(calcifer.is_running(&a));
+    calcifer.stop(&a);
+    assert!(until(Duration::from_secs(30), || !calcifer.is_running(&a)).await);
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// 일하는 중에 보낸 요청은 대기열에 들어가고, 앞 일이 잘 끝나면 저절로 보내져요(이슈 208).
 #[tokio::test(flavor = "multi_thread")]
 async fn queue_sends_next_after_success() {

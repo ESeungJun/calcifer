@@ -497,6 +497,9 @@ pub struct SendInput {
     /// '요약하고 이어가기'(이슈 131): 글은 엔진의 요약 요청으로 바꾸고 읽기만 한다
     #[serde(default)]
     summary: bool,
+    /// 변경 확인을 기다리는 중에 적은 글(이슈 483): 지금 계획을 접고 이 글대로 계획을 다시 받는다
+    #[serde(default)]
+    revise: bool,
     /// 고른 계정 id(#252). 비어 있으면 기본 계정
     #[serde(default)]
     account: Option<String>,
@@ -544,6 +547,7 @@ impl SendInput {
             research: false,
             plain: false,
             summary: false,
+            revise: false,
             account: None,
             remote: false,
         }
@@ -673,6 +677,7 @@ pub(crate) async fn send_with(
         )
     };
     let remote = input.remote;
+    let revise = input.revise;
     // 도우미 대화는 안내만 한다: 웹 검색·스킬·다른 연결 도구를 주지 않는다(연결 실패 글처럼 밖에서 온 글이 섞여도 할 수 있는 일이 없게)
     if remote || helping {
         extensions = false;
@@ -729,7 +734,11 @@ pub(crate) async fn send_with(
     if research {
         ask.tone = format!("{}\n{}", ask.tone, engine::RESEARCH_GUIDE);
     }
-    core.send_or_queue(ask, remember, after)
+    if revise {
+        core.revise(ask, remember, after)
+    } else {
+        core.send_or_queue(ask, remember, after)
+    }
 }
 
 /// 맡겨 둔 요청 하나 빼기(이슈 208).

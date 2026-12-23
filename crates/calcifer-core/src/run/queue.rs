@@ -96,6 +96,43 @@ impl Calcifer {
         self.submit(ask, remember, after).map(|()| Sent::Now)
     }
 
+    /// 계획 수정(이슈 483): 변경 확인을 기다리는 중에 적은 글이다. 지금 계획은 바꾸지 않고 접고, 그 글을
+    /// 맡겨 둔 다른 요청보다 먼저 이어 보낸다. 그사이 답이 정해졌으면 보통 보내기와 같다(대기열로).
+    pub fn revise(
+        self: &Arc<Self>,
+        ask: Ask,
+        remember: Option<Remember>,
+        after: Option<AfterChange>,
+    ) -> Result<Sent, String> {
+        let id = ask.id.clone();
+        let tx = {
+            let mut runs = self.runs.lock().unwrap();
+            match runs.get_mut(&id).and_then(|r| r.confirm.take()) {
+                Some(tx) => {
+                    let mut queue = self.queue.lock().unwrap();
+                    let w = queue.entry(id.clone()).or_default();
+                    w.held = false;
+                    w.items.push_front(Queued {
+                        ask,
+                        remember,
+                        after,
+                    });
+                    tx
+                }
+                None => {
+                    drop(runs);
+                    return self.send_or_queue(ask, remember, after);
+                }
+            }
+        };
+        let _ = tx.send(super::Answer {
+            revise: true,
+            ..Default::default()
+        });
+        self.emit(&id, "messages");
+        Ok(Sent::Now)
+    }
+
     /// 화면에 보일 대기열. 없으면 빈 것
     pub fn queued(&self, id: &str) -> QueueView {
         let queue = self.queue.lock().unwrap();

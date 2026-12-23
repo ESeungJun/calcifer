@@ -29,7 +29,7 @@ pub struct Device {
     /// 서명을 확인할 비밀값. 파일은 권한 600 이고 화면에는 보내지 않는다
     secret: String,
     /// 묶을 때의 주소(`IP:포트`). 휴대폰은 비밀값을 이 주소에만 저장하므로 주소가 바뀌면 다시 묶어야 한다
-    host: String,
+    pub(super) host: String,
     pub added: i64,
     pub seen: i64,
     /// 파일에 마지막으로 적은 때
@@ -90,6 +90,8 @@ pub struct Signed<'a> {
     pub method: &'a str,
     pub target: &'a str,
     pub body: &'a [u8],
+    /// 요청이 들어온 이 컴퓨터의 주소
+    pub host: &'a str,
 }
 
 impl Signed<'_> {
@@ -101,6 +103,28 @@ impl Signed<'_> {
         msg.extend_from_slice(self.body);
         hmac::verify(&key(secret), &msg, &tag).is_ok()
     }
+
+    /// 이 휴대폰이 묶은 주소로 보낸 것인지. 휴대폰은 비밀값을 연 주소마다 따로 두므로 진짜 휴대폰은 늘 같은 주소로 온다.
+    /// 옛 주소를 물려받은 다른 기기가 거기 남은 비밀값을 읽어도 지금 주소에서는 쓸 수 없다(이슈 475)
+    fn from(&self, d: &Device, run: &str) -> bool {
+        d.host == self.host && self.by(&d.secret, run)
+    }
+}
+
+/// 휴대폰의 비밀값. 묶을 때 휴대폰이 만든 난수를 섞어, 나중에 QR 만 본 사람이 휴대폰인 척하지 못하게 한다(이슈 475)
+fn device_secret(code: &str, salt: &str) -> String {
+    hex(hmac::sign(&key(code), format!("device\n{salt}").as_bytes()).as_ref())
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// 묶기 요청의 본문
+#[derive(Deserialize)]
+struct Pairing {
+    /// 휴대폰이 만든 난수(16진수 32자)
+    salt: String,
 }
 
 fn key(secret: &str) -> hmac::Key {
@@ -196,18 +220,21 @@ impl Book {
         base: &Path,
         code: &mut Option<Code>,
         signed: &Signed,
-        run: &mut Run,
-        from: (&str, &str),
+        run: &Run,
+        agent: &str,
         now: i64,
     ) -> Result<(), PairError> {
-        let (agent, host) = from;
-        let Some(secret) = code
+        let salt = serde_json::from_slice::<Pairing>(signed.body)
+            .ok()
+            .map(|p| p.salt)
+            .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()));
+        let right = code
             .as_ref()
-            .filter(|c| now <= c.until && signed.by(&c.text, &run.id))
-            .map(|c| c.text.clone())
-        else {
+            .filter(|c| now <= c.until && signed.by(&c.text, &run.id));
+        let (Some(c), Some(salt)) = (right, salt) else {
             return Err(PairError::Code);
         };
+        let secret = device_secret(&c.text, &salt);
         if self.devices.len() >= MAX {
             return Err(PairError::Full);
         }
@@ -216,35 +243,20 @@ impl Book {
             id: uuid::Uuid::new_v4().simple().to_string(),
             name: device_name(agent).to_string(),
             secret,
-            host: host.to_string(),
+            host: signed.host.to_string(),
             added: now,
             seen: now,
             saved: now,
         });
         next.save(base).map_err(PairError::Save)?;
         *self = next;
-        // 묶기 전에 같은 비밀값으로 서명한 요청을 엿봐 두었다가 이제 보내는 것을 막는다(보안 점검)
-        if let Some(d) = self.devices.last() {
-            let floor = signed.n;
-            run.used.insert(
-                d.id.clone(),
-                Used {
-                    floor,
-                    ..Used::default()
-                },
-            );
-        }
         *code = None;
         Ok(())
     }
 
     /// 묶은 휴대폰이 서명한 처음 보는 요청인지. 맞으면 마지막으로 본 때를 적는다
     pub fn admit(&mut self, base: &Path, signed: &Signed, run: &mut Run, now: i64) -> Admit {
-        let Some(d) = self
-            .devices
-            .iter_mut()
-            .find(|d| signed.by(&d.secret, &run.id))
-        else {
+        let Some(d) = self.devices.iter_mut().find(|d| signed.from(d, &run.id)) else {
             return Admit::No;
         };
         if let Err(last) = run.spend(&d.id, signed.n) {
@@ -263,7 +275,7 @@ impl Book {
     pub fn who(&self, signed: &Signed, run: &Run) -> Option<String> {
         self.devices
             .iter()
-            .find(|d| signed.by(&d.secret, &run.id))
+            .find(|d| signed.from(d, &run.id))
             .map(|d| d.id.clone())
     }
 
@@ -297,11 +309,15 @@ fn device_name(agent: &str) -> &'static str {
 #[cfg(test)]
 pub fn sign(secret: &str, run: &str, n: u64, method: &str, target: &str, body: &str) -> String {
     let msg = format!("{run}\n{n}\n{method}\n{target}\n{body}");
-    hmac::sign(&key(secret), msg.as_bytes())
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    hex(hmac::sign(&key(secret), msg.as_bytes()).as_ref())
+}
+
+/// 시험에서 휴대폰이 보내는 묶기 본문과, 그때 갖게 되는 비밀값
+#[cfg(test)]
+pub fn salted(code: &str) -> (String, String) {
+    let salt = "5a".repeat(16);
+    let secret = device_secret(code, &salt);
+    (format!(r#"{{"salt":"{salt}"}}"#), secret)
 }
 
 #[cfg(test)]
@@ -324,6 +340,7 @@ mod tests {
             method: "GET",
             target: "/chats",
             body: b"",
+            host: "1.2.3.4:5",
         }
     }
 
@@ -335,22 +352,17 @@ mod tests {
         run: &mut Run,
         now: i64,
     ) -> Result<(), PairError> {
-        let mac = sign(secret, &run.id, 1, "POST", "/pair", "");
+        let (body, _) = salted(secret);
+        let mac = sign(secret, &run.id, 1, "POST", "/pair", &body);
         let signed = Signed {
             n: 1,
             mac: &mac,
             method: "POST",
             target: "/pair",
-            body: b"",
+            body: body.as_bytes(),
+            host: "1.2.3.4:5",
         };
-        book.pair(
-            dir,
-            code,
-            &signed,
-            run,
-            ("Mozilla (iPhone; …)", "1.2.3.4:5"),
-            now,
-        )
+        book.pair(dir, code, &signed, run, "Mozilla (iPhone; …)", now)
     }
 
     #[test]
@@ -384,15 +396,19 @@ mod tests {
         let dir = base("replay");
         let (mut book, mut run) = (Book::default(), Run::new());
         let mut code = Some(Code::new(0));
-        let secret = code.as_ref().unwrap().text.clone();
-        // 묶기 전에 같은 비밀값으로 서명해 둔 요청(묶기 요청의 번호는 1)
-        let early = sign(&secret, &run.id, 0, "GET", "/chats", "");
-        join(&mut book, &dir, &mut code, &secret, &mut run, 1).unwrap();
-        assert_eq!(
-            book.admit(&dir, &get(&early, 0), &mut run, 2),
-            Admit::Used(1),
-            "묶기 전에 엿본 요청"
-        );
+        let text = code.as_ref().unwrap().text.clone();
+        let (_, secret) = salted(&text);
+        join(&mut book, &dir, &mut code, &text, &mut run, 1).unwrap();
+        // QR 을 찍어 둔 사람은 묶은 뒤에 그 값으로 아무것도 하지 못한다(이슈 475)
+        let seen = sign(&text, &run.id, 400, "GET", "/chats", "");
+        assert_eq!(book.admit(&dir, &get(&seen, 400), &mut run, 2), Admit::No);
+        // 다른 주소로 온 것은 옛 주소에 남은 비밀값을 읽은 기기일 수 있다
+        let mac = sign(&secret, &run.id, 450, "GET", "/chats", "");
+        let moved = Signed {
+            host: "10.0.0.9:5",
+            ..get(&mac, 450)
+        };
+        assert_eq!(book.admit(&dir, &moved, &mut run, 2), Admit::No);
         let mac = sign(&secret, &run.id, 500, "GET", "/chats", "");
         assert_eq!(book.admit(&dir, &get(&mac, 500), &mut run, 2), Admit::Yes);
         assert_eq!(
@@ -444,8 +460,9 @@ mod tests {
         let dir = base("saved");
         let (mut book, mut run) = (Book::default(), Run::new());
         let mut code = Some(Code::new(0));
-        let secret = code.as_ref().unwrap().text.clone();
-        join(&mut book, &dir, &mut code, &secret, &mut run, 1).unwrap();
+        let text = code.as_ref().unwrap().text.clone();
+        let (_, secret) = salted(&text);
+        join(&mut book, &dir, &mut code, &text, &mut run, 1).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

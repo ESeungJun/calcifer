@@ -7,7 +7,8 @@
 - 맥 화면이 잠겨 있으면 `pnpm shots` 의 누르기가 모두 시간 초과로 실패한다(WebKit 이 마우스 입력을 전달하지 않음). 앱 문제가 아니니 잠금을 풀고 다시 돌린다.
 - 앱 조작 구조(#297): 조작 서버는 `Calcifer.app/Contents/Helpers/Calcifer Desktop.app` 이 돌리고, 손쉬운 사용·자동화 권한도 거기에만 붙는다. 본체 `src-tauri/Info.plist` 는 지웠다(다시 넣으면 시험 `main_app_never_asks_for_apple_events` 가 막음). 자세한 것은 설계서 「앱 조작 도우미 (이슈 297)」.
 
-## 2026-12-23: 휴대폰에서 보기(이슈 399)
+## 2026-12-23: 휴대폰에서 보기(이슈 399, 475)
+- 화면 상태나 요청 순서를 고치면 `pnpm exec vitest run ui/src/phone-page.test.ts` 로 겹치는 순서를 본다(CI 에서도 돎).
 - 휴대폰 화면은 `crates/calcifer-core/src/approve/page.html` 한 파일이다. 고친 뒤에는 `node scripts/verify/phone-shots.mjs <폴더>` 로 진짜 서버에 묶기부터 끊김까지 돌려 본다(CI 에서는 돌지 않음).
 - 휴대폰으로 보내는 주소를 더할 때는 `approve.rs` 의 서명 확인 뒤에 넣는다. 서명 없이 되는 것은 `GET /` 와 `POST /pair` 뿐이다.
 - 진짜 휴대폰으로는 아직 보지 못했다. 이 맥의 방화벽이 들어오는 연결을 모두 막아서다(SC-70).

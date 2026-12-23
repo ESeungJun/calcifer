@@ -34,10 +34,11 @@ for (const colorScheme of ["light", "dark"]) {
     await page.goto(url); // 같은 문서의 # 만 바뀐다
     await page.waitForSelector("#chats:not([hidden]) li");
     if (new URL(page.url()).hash) bad.push("코드가 주소에 남았어요");
+    const code = new URL(url).hash.slice(1);
+    if (await page.evaluate((c) => localStorage.getItem("calcifer-key") === c, code)) bad.push("QR 값을 그대로 비밀값으로 써요");
     await shot("2목록");
     await page.locator(".row").first().evaluate((b) => b.click());
-    await page.waitForSelector(".decide:not([hidden])");
-    await page.waitForTimeout(300);
+    await page.waitForSelector(".btn.go:enabled"); // 나타난 뒤 잠깐 잠겨 있다
     await shot("3확인");
     if (await page.locator(".ai b").count()) bad.push("답의 태그가 글자로 보이지 않아요");
     await page.setViewportSize({ width: 740, height: 360 });

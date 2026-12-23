@@ -26,6 +26,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Exporting straight to PDF only works on Mac. Export as a web page, then print it to PDF from your browser.",
     ),
     (
+        "받는 파일이 너무 커서 그만뒀어요. 릴리스 페이지에서 직접 받아 주세요.",
+        "Stopped because the download was too large. Please download it from the releases page.",
+    ),
+    (
         "받은 파일의 서명이 맞지 않아 설치하지 않았어요. 릴리스 페이지에서 직접 받아 주세요.",
         "The downloaded file's signature didn't match, so it wasn't installed. Please download it from the releases page.",
     ),

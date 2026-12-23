@@ -1515,7 +1515,7 @@ pub async fn set_attaching(
         if let Some(s) = st.get_mut(&id) {
             s.set_attaching(&files);
         }
-        let _ = st.save();
+        c.save_soon(&st);
     })
     .await
 }

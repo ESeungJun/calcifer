@@ -7,6 +7,11 @@
 - 맥 화면이 잠겨 있으면 `pnpm shots` 의 누르기가 모두 시간 초과로 실패한다(WebKit 이 마우스 입력을 전달하지 않음). 앱 문제가 아니니 잠금을 풀고 다시 돌린다.
 - 앱 조작 구조(#297): 조작 서버는 `Calcifer.app/Contents/Helpers/Calcifer Desktop.app` 이 돌리고, 손쉬운 사용·자동화 권한도 거기에만 붙는다. 본체 `src-tauri/Info.plist` 는 지웠다(다시 넣으면 시험 `main_app_never_asks_for_apple_events` 가 막음). 자세한 것은 설계서 「앱 조작 도우미 (이슈 297)」.
 
+## 2026-12-23: README 와 2.1.0 릴리스(이슈 477)
+- README 그림은 장면 `README-*`(`scripts/verify/scenes/readme.mjs`, 모두 지어낸 자료)를 `pnpm shots README --size 1200x750` 으로 찍어 만든다. 화면이 바뀌면 다시 찍어 `docs/images/`·`docs/video/` 를 바꾼다.
+- 다른 도구와 비교한 표는 2026-12-23 에 공식 문서로 확인한 내용이다. 고칠 때는 다시 확인하고 README 두 벌의 날짜도 바꾼다.
+- 2.0.0(Moru)에는 업데이트 공개 키가 없어 2.1.0 은 직접 받아 깔아야 한다. 앱 안 업데이트는 2.1.0 다음 버전부터 되고, 그때 SC-54 를 실제로 확인한다.
+
 ## 2026-12-23: 휴대폰에서 보기(이슈 399, 475)
 - 화면 상태나 요청 순서를 고치면 `pnpm exec vitest run ui/src/phone-page.test.ts` 로 겹치는 순서를 본다(CI 에서도 돎).
 - 휴대폰 화면은 `crates/calcifer-core/src/approve/page.html` 한 파일이다. 고친 뒤에는 `node scripts/verify/phone-shots.mjs <폴더>` 로 진짜 서버에 묶기부터 끊김까지 돌려 본다(CI 에서는 돌지 않음).

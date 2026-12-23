@@ -59,6 +59,10 @@ jobs:
       - run: pnpm check
       - run: pnpm test
       - run: cargo test --workspace --locked
+      # check-deps 가 쓰는 도구. desktop.yml 과 같은 판으로 둔다(이슈 477: 빠져 있어 릴리스가 시험 끝에서 멈췄음)
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-deny@0.22.3
       - run: |
           for s in scripts/harness/check-*.sh; do bash "$s" || exit 1; done
       - run: node --test scripts/release/latest-json.test.mjs
@@ -290,8 +294,8 @@ jobs:
 
           `*.app.tar.gz`·`Calcifer-windows-update.exe`·`latest.json` 은 앱 안 업데이트가 쓰는 파일이에요. 직접 받지 않아도 돼요.
 
-          Calcifer 를 쓰려면 Claude Code 또는 Codex CLI 를 먼저 설치하고 로그인해 주세요.
-          1.x 에서 쓰던 대화 기록은 그대로 이어서 열려요.
+          AI 서비스(Claude Code·Codex·Gemini CLI) 계정이 필요해요. 설치와 로그인은 앱 안에서 해요.
+          전에 쓰던 대화 기록은 그대로 이어서 열려요.
 
           NOTES
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Calcifer $VERSION" --notes-file notes.md --generate-notes dist/*

@@ -100,6 +100,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Commands can't run together with connected tools, so {n} command(s) won't run.",
     ),
     (
+        "이 AI 에 붙일 수 있는 연결이 없어, 연결한 도구로 할 일 {n}개는 하지 않아요.",
+        "This AI has no connection it can use, so {n} task(s) for connected tools won't be done.",
+    ),
+    (
         "연결한 도구로 할 일 {n}개를 해도 된다고 했어요. 결과는 아래 작업 내역에서 볼 수 있어요.",
         "You allowed {n} thing(s) with connected tools. See the work log below for the result.",
     ),
@@ -254,6 +258,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
     (
         "대화 기록 {dropped}개를 읽지 못해 건너뛰었어요.",
         "Couldn't read {dropped} chat(s), so they were skipped.",
+    ),
+    (
+        "대화의 이전 답 {lost}개를 읽지 못해 뺐어요. 대화는 그대로예요.",
+        "Couldn't read {lost} earlier answer(s), so they were left out. Your chats are intact.",
     ),
     // usage.rs
     ("{n}일", "{n} day\u{1f}{n} days"),

@@ -348,7 +348,7 @@ impl Book {
         if !book.path.exists() {
             return book;
         }
-        let data = std::fs::read_to_string(&book.path)
+        let data = crate::store::read_patient(&book.path)
             .ok()
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
             .filter(|data| data.is_object() && data.get("items").is_none_or(Value::is_array));

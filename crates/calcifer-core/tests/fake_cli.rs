@@ -854,6 +854,49 @@ async fn codex_gets_write_links_only_after_the_question() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// 이슈 303: 붙일 쓰기 연결이 없는데 계획에 연결 도구로 할 일이 있으면, 그 일은 빼고 알리되 명령은 건너뛰지 않는다
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_with_tools_but_no_links_still_runs_commands() {
+    let (calcifer, root, dirs) = setup("no-links", &["가게"]);
+    let id = calcifer.create(&dirs[0]).unwrap();
+    calcifer
+        .submit(ask(&id, "알리는도구인자"), None, None)
+        .unwrap();
+    assert!(
+        until(Duration::from_secs(20), || calcifer
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await
+    );
+    assert!(calcifer.confirm(&id, true, false, true, false));
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+    let got = std::fs::read_to_string(dirs[0].join("인자.txt")).expect("쓰는 단계가 돌았어요");
+    assert!(got.contains("npm test"), "{got}");
+    let told = std::fs::read_to_string(dirs[0].join("받은지시.txt")).unwrap();
+    assert!(told.contains("쓸 수 있는 연결이 없어요"), "{told}");
+    let said: String = {
+        let st = calcifer.store.lock().unwrap();
+        let s = st.get(&id).unwrap();
+        s.messages.iter().map(|m| m.body.clone() + "\n").collect()
+    };
+    assert!(
+        said.contains("연결한 도구로 할 일 1개는 하지 않아요"),
+        "{said}"
+    );
+    // 확인받는 계획에는 할 수 없는 일이 남지 않는다
+    let plan = {
+        let st = calcifer.store.lock().unwrap();
+        let s = st.get(&id).unwrap();
+        s.messages
+            .iter()
+            .find(|m| m.title == calcifer_core::run::PLAN)
+            .map(|m| m.body.clone())
+            .unwrap()
+    };
+    assert!(!plan.contains("CALCIFER_TOOLS"), "{plan}");
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// 이슈 124: 로그인 명령의 주소·코드 질문을 화면에 알리고, 붙여 넣은 코드를 넘겨 성공을 받는다(실계정 없이 가짜 claude).
 #[tokio::test(flavor = "multi_thread")]
 async fn login_reports_url_asks_again_on_wrong_code_and_succeeds() {

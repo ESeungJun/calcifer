@@ -84,16 +84,25 @@ pub fn files(folder: &Path) -> Vec<String> {
 }
 
 /// `files` 와 같지만 읽지 못한 폴더가 있으면 오류. UTF-8 이 아닌 이름은 manifest(JSON)에 담을 수 없어 뺀다.
+/// 훑는 사이 사라진 파일·폴더(다른 앱의 임시 파일 등)는 없던 것으로 친다(이슈 303).
 fn walk(folder: &Path) -> io::Result<Vec<String>> {
     let mut found = Vec::new();
     let mut stack = vec![(folder.to_path_buf(), String::new())];
     while let Some((here, prefix)) = stack.pop() {
-        for entry in fs::read_dir(&here)? {
+        let entries = match fs::read_dir(&here) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !prefix.is_empty() => continue,
+            r => r?,
+        };
+        for entry in entries {
             let entry = entry?;
             let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
                 continue;
             };
-            let kind = entry.file_type()?; // 링크를 따라가지 않는다
+            // 링크를 따라가지 않는다
+            let kind = match entry.file_type() {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                r => r?,
+            };
             if kind.is_symlink() {
                 continue;
             }
@@ -113,6 +122,11 @@ fn walk(folder: &Path) -> io::Result<Vec<String>> {
     }
     found.sort();
     Ok(found)
+}
+
+/// 그사이 사라졌는지. 읽기 오류가 사라진 탓인지 다른 문제(권한·디스크)인지 가른다
+fn vanished(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
 }
 
 /// 파일 내용의 sha256(16진수).
@@ -751,7 +765,11 @@ fn take_within(
     }
     let mut size = 0u64;
     for p in &names {
-        size += fs::metadata(folder.join(p))?.len();
+        size += match fs::metadata(folder.join(p)) {
+            Ok(m) => m.len(),
+            Err(_) if vanished(&folder.join(p)) => 0,
+            Err(e) => return Err(e.into()),
+        };
     }
     if size > max_bytes {
         return Err(SnapError::TooBig({
@@ -777,7 +795,10 @@ fn take_within(
             if fs::symlink_metadata(&target).is_ok() {
                 fs::remove_file(&target)?;
             }
-            let meta = fs::metadata(&source)?;
+            let meta = match fs::metadata(&source) {
+                Err(_) if vanished(&source) => continue,
+                r => r?,
+            };
             let stamp = (meta.len(), mtime_ns(&meta)?);
             let linked = match (prev, before.get(p)) {
                 (Some(old), Some((hash, was))) if *was == stamp => {
@@ -790,7 +811,14 @@ fn take_within(
             let hash = match linked {
                 Some(h) => h,
                 None => {
-                    copy2(&source, &target)?;
+                    if let Err(e) = copy2(&source, &target) {
+                        if vanished(&source) {
+                            // 복사하다 사라졌다: 반쯤 쓴 사본을 남기지 않는다
+                            let _ = fs::remove_file(&target);
+                            continue;
+                        }
+                        return Err(e.into());
+                    }
                     digest(&target)?
                 }
             };
@@ -816,6 +844,32 @@ mod tests {
 
     /// 시험마다 따로 쓰는 임시 폴더. 끝나면(실패해도) 지운다.
     struct Temp(PathBuf);
+
+    /// 이슈 303: 사본을 뜨는 사이 파일이 사라져도 나머지로 사본을 만든다
+    #[test]
+    fn a_file_vanishing_midway_is_skipped() {
+        let tmp = Temp::new("vanish");
+        let folder = tmp.0.join("가게");
+        fs::create_dir_all(&folder).unwrap();
+        for n in ["a.txt", "b.txt", "c.txt"] {
+            fs::write(folder.join(n), n).unwrap();
+        }
+        let gone = folder.join("b.txt");
+        let stop = || {
+            let _ = fs::remove_file(&gone);
+            false
+        };
+        let snap = take_after(&folder, &tmp.0.join("사본"), &stop, None).unwrap();
+        let names: Vec<String> = snap
+            .manifest()
+            .unwrap()
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(names.len(), 2, "{names:?}");
+        assert!(!names.contains(&"b.txt".to_string()));
+        assert!(snap.diff().unwrap().removed.is_empty());
+    }
     impl Temp {
         fn new(name: &str) -> Temp {
             let dir = std::env::temp_dir()

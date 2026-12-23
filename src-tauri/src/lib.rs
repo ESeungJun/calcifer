@@ -195,6 +195,8 @@ pub fn run() {
                 }
                 Err(calcifer_core::store::LockError::Io(e)) => return Err(e.into()),
             }
+            // 지난번에 갑자기 꺼지며 남은 임시 파일(이슈 303)
+            calcifer_core::store::sweep_temps(&data);
             let book = calcifer_core::memory::Book::open(data.join(calcifer_core::memory::FILE));
             let book: extras::Memory = Arc::new(std::sync::Mutex::new(book));
             app.manage(book.clone());

@@ -506,8 +506,13 @@ pub enum Readiness {
 }
 
 pub(crate) fn command(exe: &Path) -> Command {
+    command_in(exe, path_with(exe, &[]))
+}
+
+/// `command` 와 같지만 PATH 를 받아 쓴다(PATH 를 만들 때 Node 를 찾느라 디스크를 보므로 두 번 만들지 않게, 이슈 303)
+fn command_in(exe: &Path, path: std::ffi::OsString) -> Command {
     let mut cmd = Command::new(exe);
-    cmd.env("PATH", path_with(exe, &[]));
+    cmd.env("PATH", path);
     #[cfg(unix)]
     cmd.process_group(0);
     #[cfg(windows)]
@@ -1248,6 +1253,23 @@ const SECRET_DIRS: &[&str] = &[
     "~/Library/Messages",
 ];
 
+/// 윈도에서 더 막는 곳(이슈 303). `%APPDATA%` 전체는 막지 않는다: npm 으로 깐 CLI(`AppData\\Roaming\\npm`)와
+/// 도구 설정이 함께 있어 AI 와 명령이 돌지 못한다. 로그인 정보·열쇠·브라우저 자료가 있는 곳만 막는다
+const WINDOWS_SECRET_DIRS: &[&str] = &[
+    "~/AppData/Roaming/GitHub CLI",
+    "~/AppData/Roaming/gcloud",
+    "~/AppData/Roaming/gnupg",
+    "~/AppData/Roaming/Microsoft/Credentials",
+    "~/AppData/Roaming/Microsoft/Protect",
+    "~/AppData/Roaming/Microsoft/Crypto",
+    "~/AppData/Roaming/Microsoft/UserSecrets",
+    "~/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine",
+    "~/AppData/Roaming/Mozilla",
+    "~/AppData/Local/Microsoft/Credentials",
+    "~/AppData/Local/Microsoft/Edge/User Data",
+    "~/AppData/Local/Google/Chrome/User Data",
+];
+
 /// 명령 단계는 홈 폴더 읽기를 통째로 막는다(#189). 목록에 없는 비밀(~/.pgpass·~/.s3cfg 등)도 새로 생기는 대로 막힌다
 const HOME: &str = "~/";
 
@@ -1411,6 +1433,9 @@ pub fn secret_paths() -> Vec<PathBuf> {
 /// 막는 곳 전부: 고정 목록과 Calcifer 데이터 폴더
 fn secret_dirs() -> Vec<String> {
     let mut v: Vec<String> = SECRET_DIRS.iter().map(|s| s.to_string()).collect();
+    if cfg!(windows) {
+        v.extend(WINDOWS_SECRET_DIRS.iter().map(|s| s.to_string()));
+    }
     v.extend(app_data_dirs());
     v
 }
@@ -2134,7 +2159,8 @@ pub async fn run_stage(
             crate::gemini::args(req, &crate::gemini::write_policy(data, req)?)
         }
     };
-    let mut cmd = command(&exe);
+    let path = path_with(&exe, &req.link_paths);
+    let mut cmd = command_in(&exe, path.clone());
     if req.service == ServiceId::Gemini {
         // 비대화 실행은 믿지 않는 폴더에서 바로 끝난다. 폴더 설정은 workspace_check 가 먼저 본다.
         // 위험한 변수는 미리 넣어 폴더의 .env 가 덮지 못하게 한다(gemini::RUN_ENV)
@@ -2142,7 +2168,6 @@ pub async fn run_stage(
             cmd.env(k, v);
         }
     }
-    let mut path = path_with(&exe, &req.link_paths);
     if req.service == ServiceId::Codex && CODEX_READ_GUARD {
         // Finder 로 연 앱의 PATH 에는 node·brew 가 없다. 셸 설정을 막아 스스로 되찾지 못하므로 찾는 폴더를 뒤에 더한다(#433)
         let mut dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
@@ -2151,14 +2176,13 @@ pub async fn run_stage(
                 dirs.push(d);
             }
         }
-        path = std::env::join_paths(dirs).unwrap_or(path);
+        cmd.env("PATH", std::env::join_paths(dirs).unwrap_or(path));
         if std::env::var_os("GIT_CONFIG_GLOBAL").is_none()
             && let Some(config) = crate::scope::home().and_then(|h| git_global(&h))
         {
             cmd.env("GIT_CONFIG_GLOBAL", config);
         }
     }
-    cmd.env("PATH", path);
     for (k, v) in &req.link_env {
         cmd.env(k, v);
     }
@@ -2221,10 +2245,7 @@ pub async fn run_stage(
                 thread = codex_thread(&line);
             }
             if line.contains("rate_limit") {
-                let found = crate::usage::windows_in(service_id, &line);
-                if !found.is_empty() {
-                    limits = found;
-                }
+                crate::usage::merge(&mut limits, crate::usage::windows_in(service_id, &line));
             }
             match service_id {
                 ServiceId::Claude => {

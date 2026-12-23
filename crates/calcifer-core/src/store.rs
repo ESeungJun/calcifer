@@ -13,11 +13,12 @@ use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::ser::{SerializeSeq, Serializer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
 /// 메시지 한 줄. 1.x 와 같이 JSON 배열로 저장한다.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,6 +73,13 @@ fn slots(messages: &[Message]) -> BTreeMap<usize, SlotRef<'_>> {
                 },
             )
         })
+        .collect()
+}
+
+/// 저장된 판 칸들을 읽는다. 하나가 깨져도 나머지와 대화는 살린다(이슈 303: 칸 하나 때문에 대화 전체가 빠졌다)
+fn read_slots(raw: Map<String, Value>) -> BTreeMap<usize, Slot> {
+    raw.into_iter()
+        .filter_map(|(k, v)| Some((k.parse().ok()?, serde_json::from_value(v).ok()?)))
         .collect()
 }
 
@@ -254,12 +262,14 @@ impl<'de> Deserialize<'de> for Session {
             #[serde(default)]
             draft: String,
             #[serde(default)]
-            versions: BTreeMap<usize, Slot>,
+            versions: Value,
             #[serde(flatten)]
             extra: Map<String, Value>,
         }
         let mut v = In::deserialize(d)?;
-        attach(&mut v.messages, v.versions);
+        if let Value::Object(raw) = v.versions {
+            attach(&mut v.messages, read_slots(raw));
+        }
         Ok(Session {
             id: v.id,
             folder: v.folder,
@@ -561,22 +571,85 @@ pub(crate) fn keep_broken(path: &Path) -> Option<String> {
     Some(target.file_name()?.to_string_lossy().to_string())
 }
 
-/// 설정 파일 하나를 읽는다(이슈 418). 없으면 None. 내용이 깨졌으면 옆에 `<이름>.broken-<시각>` 으로 보관하고 None:
-/// 빈 값으로 열린 뒤 다음 저장이 깨진 파일(그 안의 연결·예약)을 덮어써 되살릴 길이 없어지지 않게.
-/// 읽기 자체가 실패하면(권한·잠깐의 공유 위반) 파일은 그대로 두고 None.
-pub(crate) fn read_json_or_keep<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-    let text = fs::read_to_string(path).ok()?;
-    match serde_json::from_str(&text) {
-        Ok(v) => Some(v),
-        Err(_) => {
-            keep_broken(path);
-            None
+/// 있는데 읽지 못한 설정 파일(이슈 303). 빈 값으로 연 채 저장하면 안에 든 것을 덮어쓰므로, 다시 읽힐 때까지
+/// `write_atomic` 이 저장을 거절한다
+static UNREAD: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+fn unread() -> MutexGuard<'static, BTreeSet<PathBuf>> {
+    UNREAD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// 글 파일을 읽는다. 백신·동기화 앱이 잠깐 잡고 있을 때(윈도 공유 위반)를 넘기려고 몇 번 다시 해 본다
+pub(crate) fn read_patient(path: &Path) -> std::io::Result<String> {
+    use std::io::ErrorKind::{InvalidData, NotFound};
+    let mut left = 3;
+    loop {
+        match fs::read_to_string(path) {
+            Err(e) if left > 0 && !matches!(e.kind(), NotFound | InvalidData) => {
+                left -= 1;
+                std::thread::sleep(std::time::Duration::from_millis(40));
+            }
+            r => return r,
         }
     }
 }
 
+/// 설정 파일 하나를 읽는다(이슈 418). 없으면 None. 내용이 깨졌으면 옆에 `<이름>.broken-<시각>` 으로 보관하고 None:
+/// 빈 값으로 열린 뒤 다음 저장이 깨진 파일(그 안의 연결·예약)을 덮어써 되살릴 길이 없어지지 않게.
+/// 읽기 자체가 실패하면(권한·공유 위반) 파일은 그대로 두고 None 이며, 다시 읽힐 때까지 저장도 막는다.
+pub(crate) fn read_json_or_keep<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    let text = match read_patient(path) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => None,
+        Err(e) => {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                unread().remove(path);
+            } else {
+                unread().insert(path.to_path_buf());
+            }
+            return None;
+        }
+    };
+    unread().remove(path);
+    let v = text.and_then(|t| serde_json::from_str(&t).ok());
+    if v.is_none() {
+        keep_broken(path);
+    }
+    v
+}
+
+/// 비정상 종료로 남은 임시 파일(`<이름>.tmp-<pid>-<uuid>`)을 치운다(이슈 303). 앱 데이터 폴더 바로 아래만 보고,
+/// 만든 프로세스가 살아 있으면 쓰는 중일 수 있어 둔다. 기록 잠금을 잡은 뒤에 부른다
+pub fn sweep_temps(dir: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mine = |name: &str| {
+        let (_, rest) = name.rsplit_once(".tmp-")?;
+        let (pid, id) = rest.split_once('-')?;
+        (id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| pid.parse::<u32>().ok())
+            .flatten()
+    };
+    entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter(|e| {
+            e.file_name()
+                .to_str()
+                .and_then(mine)
+                .is_some_and(|pid| !alive(pid))
+        })
+        .filter(|e| fs::remove_file(e.path()).is_ok())
+        .count()
+}
+
 /// 임시 파일에 쓴 뒤 바꿔 끼운다. `private` 면 권한 600.
 pub fn write_atomic(path: &Path, text: &str, private: bool) -> std::io::Result<()> {
+    if unread().contains(path) {
+        // i18n-ok: 부르는 쪽이 저장 실패 안내로 바꾼다
+        return Err(std::io::Error::other("읽지 못한 파일이라 덮어쓰지 않음"));
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -641,7 +714,7 @@ impl Store {
         if !self.path.exists() {
             return;
         }
-        let data = fs::read_to_string(&self.path)
+        let data = read_patient(&self.path)
             .ok()
             .and_then(|t| serde_json::from_str::<Value>(&t).ok());
         let Some(Value::Array(items)) = data else {
@@ -655,8 +728,17 @@ impl Store {
         };
         let total = items.len();
         let mut ids = std::collections::HashSet::new();
+        // 읽지 못해 뺀 이전 답 묶음 수(대화는 남는다)
+        let mut lost = 0;
         for item in items.into_iter().filter(valid) {
+            let slots = match item.get("versions") {
+                Some(Value::Object(m)) => m.len(),
+                None | Some(Value::Null) => 0,
+                Some(_) => 1,
+            };
             if let Ok(mut s) = serde_json::from_value::<Session>(item) {
+                let kept = s.messages.iter().filter(|m| !m.versions.is_empty()).count();
+                lost += slots.saturating_sub(kept);
                 if !ids.insert(s.id.clone()) {
                     s.id = new_id(); // 손으로 고친 기록에 같은 id 가 둘이면 새로 준다
                 }
@@ -664,10 +746,17 @@ impl Store {
             }
         }
         let dropped = total - self.sessions.len();
-        if dropped > 0 {
+        if dropped > 0 || lost > 0 {
             self.broken = true;
             let kept = keep_broken(&self.path);
-            self.notice = tr!("대화 기록 {dropped}개를 읽지 못해 건너뛰었어요.", dropped);
+            self.notice = if dropped > 0 {
+                tr!("대화 기록 {dropped}개를 읽지 못해 건너뛰었어요.", dropped)
+            } else {
+                tr!(
+                    "대화의 이전 답 {lost}개를 읽지 못해 뺐어요. 대화는 그대로예요.",
+                    lost
+                )
+            };
             if let Some(k) = kept {
                 self.notice += &tr!("\n원래 파일은 {k} 로 보관했어요.", k);
             }
@@ -1041,6 +1130,64 @@ mod tests {
         let store = Store::open(&db);
         assert_eq!(store.sessions.len(), 1);
         assert!(store.notice.contains("3개"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 이슈 303: 이전 답 묶음 하나가 깨져도 대화와 나머지 묶음은 남고, 원래 파일은 옆에 보관한다
+    #[test]
+    fn broken_version_slot_does_not_drop_the_chat() {
+        let dir = temp("slot");
+        let db = dir.join("sessions.json");
+        fs::write(&db, r#"[{"folder":"/a","title":"t","messages":[["나","1"],["답변","2"],["나","3"]],
+            "versions":{"0":{"versions":[{"mine":["나","옛"],"after":[]}],"at":1},"2":{"versions":"깨짐"},"x":{}}}]"#)
+            .unwrap();
+        let store = Store::open(&db);
+        assert_eq!(store.sessions.len(), 1);
+        assert_eq!(store.sessions[0].messages.len(), 3);
+        assert_eq!(store.sessions[0].messages[0].versions.len(), 1);
+        assert!(store.notice.contains("2개"), "{}", store.notice);
+        let aside = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains("broken"));
+        assert!(aside);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 이슈 303: 있는데 읽지 못한 설정 파일은 다음 저장이 덮어쓰지 않고, 다시 읽히면 저장된다
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_settings_file_is_not_overwritten() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp("unread");
+        let path = dir.join("folders.json");
+        fs::write(&path, r#"{"a":1}"#).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::read(&path).is_ok() {
+            return; // 관리자 계정으로 돌면 권한이 막지 못한다
+        }
+        assert_eq!(read_json_or_keep::<Value>(&path), None);
+        assert!(write_atomic(&path, "{}", true).is_err());
+        assert!(write_atomic(&dir.join("other.json"), "{}", true).is_ok());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(read_json_or_keep::<Value>(&path).unwrap()["a"], 1);
+        write_atomic(&path, r#"{"a":2}"#, true).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 이슈 303: 죽은 프로세스가 남긴 임시 파일만 치운다
+    #[test]
+    fn leftover_temps_are_swept() {
+        let dir = temp("sweep");
+        let id = "0123456789abcdef0123456789abcdef";
+        let dead = dir.join(format!("sessions.tmp-4294967-{id}"));
+        let live = dir.join(format!("ui.tmp-{}-{id}", std::process::id()));
+        let other = dir.join("내 글.tmp-4294967-메모");
+        for p in [&dead, &live, &other] {
+            fs::write(p, "x").unwrap();
+        }
+        assert_eq!(sweep_temps(&dir), 1);
+        assert!(!dead.exists() && live.exists() && other.exists());
         fs::remove_dir_all(dir).unwrap();
     }
 

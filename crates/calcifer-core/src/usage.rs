@@ -21,11 +21,7 @@ fn key(s: ServiceId) -> &'static str {
 }
 
 fn read(base: &Path) -> Map<String, Value> {
-    std::fs::read_to_string(base.join("usage.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
+    crate::store::read_json_or_keep(&base.join("usage.json")).unwrap_or_default()
 }
 
 /// 오늘 칸에 더한다. 실패해도 대화는 이어진다.
@@ -223,6 +219,16 @@ pub fn windows_in(service: ServiceId, line: &str) -> Vec<Window> {
     }
 }
 
+/// 한 단계에서 온 한도 값을 모은다. 창(5시간·주간)마다 따로 알려 오기도 해서, 같은 창만 새 값으로 바꾼다(이슈 303)
+pub fn merge(into: &mut Vec<Window>, new: Vec<Window>) {
+    for w in new {
+        match into.iter_mut().find(|o| o.name == w.name) {
+            Some(o) => *o = w,
+            None => into.push(w),
+        }
+    }
+}
+
 /// 한도에 걸렸을 때 풀리는 시각(유닉스 초). 오류 글에 `…|1797243000` 꼴 시각이 있으면 그것,
 /// 없으면 그 서비스의 마지막 한도 값 중 다 쓴 창(99.5% 이상)의 가장 늦은 초기화 시각. 모르면 빈칸.
 /// `account` 는 고른 계정 id(#252). 한도는 계정마다 따로 남는다
@@ -260,11 +266,7 @@ pub fn save_limits(base: &Path, service: ServiceId, account: Option<&str>, windo
     let name = crate::accounts::usage_key(key(service), account);
     let _g = WRITE.lock().unwrap();
     let path = base.join("limits.json");
-    let mut all: Map<String, Value> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default();
+    let mut all: Map<String, Value> = crate::store::read_json_or_keep(&path).unwrap_or_default();
     let item = Limits {
         service: name.clone(),
         at: chrono::Utc::now().timestamp(),
@@ -380,6 +382,22 @@ mod tests {
             None
         );
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 이슈 303: 창마다 따로 온 한도 값을 모두 남기고, 같은 창은 새 값으로 바꾼다
+    #[test]
+    fn limit_events_are_merged_by_window() {
+        let w = |name: &str, used: f64| Window {
+            name: name.into(),
+            used,
+            resets_at: None,
+        };
+        let mut all = vec![];
+        merge(&mut all, vec![w("5시간", 10.0)]);
+        merge(&mut all, vec![w("주간", 40.0)]);
+        merge(&mut all, vec![w("5시간", 12.0)]);
+        assert_eq!(all.len(), 2);
+        assert_eq!((all[0].used, all[1].used), (12.0, 40.0));
     }
 
     #[test]

@@ -110,9 +110,7 @@ pub struct Accounts {
 
 impl Accounts {
     pub fn open(base: &Path) -> Accounts {
-        let list = std::fs::read_to_string(base.join(FILE))
-            .ok()
-            .and_then(|t| serde_json::from_str::<Vec<Account>>(&t).ok())
+        let list = crate::store::read_json_or_keep::<Vec<Account>>(&base.join(FILE))
             .unwrap_or_default()
             .into_iter()
             .filter(|a| valid_id(&a.id) && env_name(a.service).is_some())

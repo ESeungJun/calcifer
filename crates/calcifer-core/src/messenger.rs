@@ -27,6 +27,8 @@ pub const CODE_TTL: i64 = 600;
 /// 한 사람이 연결 코드를 틀리게 보낼 수 있는 횟수. 넘으면 그 사람의 /start 는 받지 않는다
 /// (사람마다 세서 남이 틀린 코드를 보내 주인의 묶기를 막을 수 없게)
 pub const CODE_TRIES: u32 = 5;
+/// 틀린 횟수를 세어 둘 사람 수
+const CODE_PEOPLE: usize = 50;
 /// 텔레그램 글 한 개 상한(4096자)보다 넉넉히 작게
 pub const REPLY_MAX: usize = 3500;
 /// 맡긴 글 길이 상한(글자)
@@ -261,6 +263,8 @@ pub fn decide(cfg: &Config, m: &Incoming, now: i64) -> Action {
     if sent.trim().is_empty()
         || now > cfg.code_until
         || cfg.misses.get(&m.user).copied().unwrap_or(0) >= CODE_TRIES
+        // 모르는 사람이 계속 몰려와도 목록과 시도가 끝없이 늘지 않게(이슈 303). 코드를 새로 만들면 비워진다
+        || (cfg.misses.len() >= CODE_PEOPLE && !cfg.misses.contains_key(&m.user))
     {
         return Action::Ignore;
     }
@@ -562,6 +566,16 @@ mod tests {
             Action::Pair
         );
         assert!(c.paired() && c.misses.is_empty());
+    }
+
+    /// 이슈 303: 모르는 사람이 몰려와도 세어 두는 목록이 끝없이 늘지 않는다
+    #[test]
+    fn strangers_do_not_grow_the_list_forever() {
+        let mut c = fresh();
+        for i in 0..200 {
+            take(&mut c, &msg(1000 + i, 5000 + i, "/start NOPE"), 1001);
+        }
+        assert_eq!(c.misses.len(), CODE_PEOPLE);
     }
 
     #[test]

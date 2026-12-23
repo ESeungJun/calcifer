@@ -360,6 +360,13 @@ export type SendInput = {
   account?: string | null;
 };
 
+/** 입력창에서 고른 것: AI·모델·생각할 시간과 이번 요청에만 켜는 것 */
+export type SendMeta = { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean; plain?: boolean };
+/** 입력창의 글·첨부·고른 것을 엔진에 보낼 모양으로 */
+export const toInput = (id: string, text: string, files: string[], m: SendMeta): SendInput => ({
+  id, text, files, service: m.service, model: m.model, model_label: m.label, effort: m.effort, research: m.research || undefined, plain: m.plain || undefined,
+});
+
 /** 실행 단추(이슈 151) */
 export type RunButton = { name: string; command: string; prep: boolean };
 export type RunStatus = { command: string; running: boolean; code: number | null; lines: string[] };
@@ -453,6 +460,7 @@ export const api = {
   },
   setOpen: (id: string | null) => inOrder("set_open", { id }),
   pickFolder: () => invoke<string | null>("pick_folder"),
+  checkFolder: (path: string) => invoke<void>("check_folder", { path }),
   makeFolder: (name: string) => invoke<string>("make_folder", { name }),
   create: (folder: string, secret = false) => invoke<string>("create", { folder, secret }),
   /** 말로 입력하기(이슈 134): 맥 받아쓰기를 켠다. 글은 OS 가 지금 입력창에 넣는다 */

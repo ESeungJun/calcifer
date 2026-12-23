@@ -26,7 +26,9 @@ import TeamBox from "./lib/TeamBox.svelte";
 import SettingsLinks from "./lib/Settings.svelte";
 import ScheduleBox from "./lib/ScheduleBox.svelte";
 import Buddy from "./lib/Buddy.svelte";
+import Progress from "./lib/Progress.svelte";
 import ProgressPanel from "./lib/ProgressPanel.svelte";
+import StartPane from "./lib/StartPane.svelte";
 import PhonePanel from "./lib/PhonePanel.svelte";
 import BranchBox from "./lib/BranchBox.svelte";
 import MergeBox from "./lib/MergeBox.svelte";
@@ -49,7 +51,6 @@ afterEach(() => {
   ui.startSecret = false;
   ui.startText = "";
   ui.startFiles = [];
-  ui.first = null;
   ui.newMenu = null;
   ui.settingsPage = "general";
   ui.rows = [];
@@ -140,6 +141,7 @@ test("새 대화: 폴더를 고르지 않고 보내면 폴더를 묻고, 고르�
   expect(calls.some((c) => c.cmd === "create"), "폴더를 고르기 전에는 만들지 않는다").toBe(false);
   await fireEvent.click(within(menu).getByRole("button", { name: /카페/ }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "send")?.args.input).toMatchObject({ id: "new", text: "메뉴판을 만들어 줘" }));
+  await waitFor(() => expect(ui.active).toBe("new"));
   expect(calls.filter((c) => c.cmd === "create")).toHaveLength(1);
   expect(ui.startText, "보낸 글은 새 대화 화면에 남지 않는다").toBe("");
 });
@@ -158,16 +160,67 @@ test("새 대화: 폴더 묻기를 Esc 로 닫으면 보내지 않고 적은 글
   expect(ui.startText).toBe("메뉴판을 만들어 줘");
 });
 
-test("새 대화: 첫 요청을 보내지 못하면 만들어진 대화의 입력창에 글을 되돌린다(이슈 483)", async () => {
-  startApp([{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개글", status: "idle" }], true);
+test("새 대화: 첫 요청을 보내지 못하면 만들어진 대화의 쓰던 글로 남긴다(이슈 483)", async () => {
+  const calls = startApp([{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개글", status: "idle" }], true);
   await waitFor(() => expect(ui.active).toBe("a"));
-  ui.openStart();
-  await fireEvent.click(await screen.findByRole("button", { name: "폴더 고르기" }));
-  await fireEvent.click(within(await screen.findByRole("dialog", { name: "일할 폴더 고르기" })).getByRole("button", { name: /카페/ }));
-  await fireEvent.input(screen.getByRole("textbox", { name: "요청 입력" }), { target: { value: "메뉴판을 만들어 줘" } });
+  ui.openStart("/x/카페");
+  await fireEvent.input(await screen.findByRole("textbox", { name: "요청 입력" }), { target: { value: "메뉴판을 만들어 줘" } });
   await fireEvent.click(screen.getByRole("button", { name: "보내기" }));
   await waitFor(() => expect(ui.active).toBe("new"));
-  await waitFor(() => expect((screen.getByRole("textbox", { name: "요청 입력" }) as HTMLTextAreaElement).value).toBe("메뉴판을 만들어 줘"));
+  expect(calls.find((c) => c.cmd === "save_draft")?.args).toMatchObject({ id: "new", draft: "메뉴판을 만들어 줘" });
+  const read = () => calls.findIndex((c) => c.cmd === "conversation" && c.args.id === "new");
+  await waitFor(() => expect(read()).toBeGreaterThan(-1));
+  expect(calls.findIndex((c) => c.cmd === "save_draft"), "대화를 읽기 전에 남겨 둬야 입력창에 보인다").toBeLessThan(read());
+});
+
+test("새 대화: 보내는 사이 다른 탭으로 옮기면 첫 요청은 보내지고 화면은 끌어오지 않는다(이슈 483)", async () => {
+  const calls = startApp([{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개글", status: "idle" }]);
+  await waitFor(() => expect(ui.active).toBe("a"));
+  ui.openStart("/x/카페");
+  const going = ui.startIn("/x/카페", false, { text: "메뉴판", files: [], meta: { service: "Claude Code", model: null, label: "기본 모델", effort: "자동" } });
+  ui.select("a");
+  await going;
+  expect(calls.find((c) => c.cmd === "send")?.args.input).toMatchObject({ id: "new", text: "메뉴판" });
+  expect(ui.active).toBe("a");
+});
+
+test("새 대화: 기록 남기지 않는 대화로 적던 글은 탭을 닫거나 보통 새 대화로 바꾸면 남지 않는다(이슈 483)", async () => {
+  startApp([{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개글", status: "idle" }]);
+  await waitFor(() => expect(ui.active).toBe("a"));
+  const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "요청 입력" });
+  const write = async () => {
+    ui.openStart(null, { secret: true });
+    await screen.findByText("기록 남기지 않는 대화");
+    expect(screen.queryByText(/이 기기에만 저장돼요/), "저장한다고 말하지 않는다").toBeNull();
+    await fireEvent.input(box(), { target: { value: "비밀 이야기" } });
+    ui.startFiles = ["/x/비밀.pdf"];
+  };
+  await write();
+  ui.openStart(null, { secret: false }); // 화면에 떠 있는 채로 바꿔도 입력창까지 비운다
+  await waitFor(() => expect(box().value).toBe(""));
+  expect(ui.startFiles).toEqual([]);
+  await write();
+  ui.close("start");
+  ui.openStart();
+  await waitFor(() => expect(box().value).toBe(""));
+  expect(ui.startSecret).toBe(false);
+  await write();
+  await ui.startIn("/x/카페"); // 왼쪽 목록의 폴더 ＋
+  expect([ui.startText, ui.startFiles.length, ui.startSecret]).toEqual(["", 0, false]);
+});
+
+test("새 대화: 쓸 수 없는 폴더를 고르면 그 자리에서 알리고 고르지 않은 채로 둔다(이슈 483)", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "pick_folder") return "/Users/me";
+    if (cmd === "check_folder") throw "폴더가 너무 넓어요";
+    return cmd === "list" ? [] : undefined;
+  });
+  ui.openStart();
+  render(StartPane);
+  await fireEvent.click(await screen.findByRole("button", { name: "폴더 고르기" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "컴퓨터에서 고르기" }));
+  await waitFor(() => expect(ui.toast?.text).toBe("폴더가 너무 넓어요"));
+  expect(ui.startFolder).toBeNull();
 });
 
 test("빈 대화의 예시 요청을 누르면 입력창에 들어가고 보내지는 않는다(이슈 172)", async () => {
@@ -884,9 +937,10 @@ test("생각 글은 작업 내역에 첫 줄만 접혀 있고, 작업 중인 도
   expect(think.querySelector("summary")!.textContent).toContain("톤부터 정하자");
   expect(think.querySelector("summary")!.textContent, "꾸밈 기호는 벗겨요").not.toContain("**");
   expect(think.hasAttribute("open"), "처음엔 접혀 있어요").toBe(false);
-  const helpers = await screen.findByText(/일하는 도우미 1/);
-  expect(helpers.parentElement!.textContent).toContain("writer: 비교표 초안");
-  expect(helpers.parentElement!.textContent, "끝난 도우미는 빠져요").not.toContain("가격 찾기");
+  const card = (await screen.findByText("도우미 1명이 작업 중")).closest(".progress")!;
+  expect(card.textContent).toContain("writer: 비교표 초안");
+  expect(card.textContent, "끝난 도우미는 빠져요").not.toContain("가격 찾기");
+  expect(card.textContent, "같은 말을 되풀이하지 않아요").not.toContain("나눠 맡김");
 });
 
 test("AI 가 낸 보기는 마지막 답 아래 버튼으로 보이고, 누르면 그 말을 그대로 보낸다(이슈 120 P1-3)", async () => {
@@ -4155,7 +4209,7 @@ test("변경 계획 확인: 기다리는 동안 입력창에 적어 보내면 �
     return cmd === "send" ? "now" : undefined;
   });
   render(App);
-  const box = (await screen.findByPlaceholderText(/바꿀 점을 적으면 계획을 고쳐 드려요/)) as HTMLTextAreaElement;
+  const box = (await screen.findByPlaceholderText(/바꿀 점을 적으면 계획을 수정해요/)) as HTMLTextAreaElement;
   expect(screen.queryByRole("button", { name: "멈추기" })).toBeNull();
   await fireEvent.click(await screen.findByRole("button", { name: "계획 수정" }));
   expect(document.activeElement).toBe(box);
@@ -4163,6 +4217,16 @@ test("변경 계획 확인: 기다리는 동안 입력창에 적어 보내면 �
   await fireEvent.click(screen.getByRole("button", { name: "계획 수정 보내기" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "send")?.args.input).toMatchObject({ text: "라떼는 그대로 둬", revise: true }));
   expect(calls.some((c) => c.cmd === "confirm")).toBe(false);
+  // Esc 는 일을 멈추지 않고 선택지로 돌아간다
+  box.focus();
+  await fireEvent.keyDown(box, { key: "Escape" });
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("계획 수정");
+  expect(calls.some((c) => c.cmd === "stop")).toBe(false);
+  // 할 일 '시작'처럼 입력창이 아닌 길로 보낸 요청은 기다리는 계획을 접지 않고 줄을 선다
+  await ui.startTodo("a", "2", "사진 찍기");
+  const todo = calls.filter((c) => c.cmd === "send").at(-1)!.args.input;
+  expect(todo.text).toBe("사진 찍기");
+  expect(todo.revise).toBeUndefined();
 });
 
 test("실패 카드: 아는 원인이면 제목과 버튼이 원인에 맞고, 원문은 '자세히'에 접는다(이슈 483)", async () => {
@@ -4176,6 +4240,29 @@ test("실패 카드: 아는 원인이면 제목과 버튼이 원인에 맞고, �
   expect(screen.getByRole("button", { name: "다시 보내기" }).classList.contains("primary")).toBe(false);
   await fireEvent.click(screen.getByRole("button", { name: "로그인하기" }));
   expect(ui.settingsPage).toBe("general");
+  cleanup();
+  let asked = 0;
+  // 대화 화면에서는 입력창 위에 로그인 칸을 띄운다. 파일을 쓸 수 있는 연결한 도구를 썼으면 '그대로'라고 말하지 않는다
+  const used = { ...turn, stages: [{ log: { stage: "요청 확인", failed: true, seconds: 1, items: [{ kind: "연결", detail: "files write" }] }, report: null }] };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(AiTurn, { id: "a", turn: used, last: true, onrevert: () => {}, onresend: () => {}, onlogin: () => asked++ } as any);
+  expect(screen.queryByText("파일은 바뀌지 않았어요.")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "로그인하기" }));
+  expect(asked).toBe(1);
+});
+
+test("진행 카드: 승인한 계획은 늘 끝난 것으로, 실패·건너뜀은 완료와 다르게 보인다(이슈 483)", () => {
+  mockIPC(() => undefined);
+  const live = (extra: object) => ({ status: "running", stage: "설계", step: 1, steps: 4, activities: [], note: "", plan: ["설계", "구현", "유지보수", "보안 검토"], started: 0, ...extra });
+  const names = () => [...document.querySelectorAll(".progress ol li")].map((l) => `${l.querySelector(".nm")!.textContent}${l.querySelector(".sr")?.textContent ?? (l.getAttribute("aria-current") ? "◀" : "")}`);
+  const show = (l: object, logs: object[] = []) => { cleanup(); render(Progress, { live: l, now: 1, logs } as any); }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  show(live({}));
+  expect(names()).toEqual(["계획(완료)", "만들기◀", "다듬기", "안전 점검"]);
+  expect(screen.getByText("만들 준비 중")).toBeTruthy();
+  show(live({ stage: "보안 검토", step: 4 }), [{ log: { stage: "설계", failed: false, items: [] } }, { log: { stage: "구현", failed: true, items: [] } }]);
+  expect(names()).toEqual(["계획(완료)", "만들기(실패)", "다듬기(건너뜀)", "안전 점검◀"]);
+  show(live({ stage: "사본 보관 중", step: 0, steps: 0 }));
+  expect(screen.getByText("사본 보관 중")).toBeTruthy();
 });
 
 test("완료 카드: 실패한 단계가 있으면 '다 됐어요'라고 하지 않는다(이슈 483)", () => {
@@ -4189,6 +4276,14 @@ test("완료 카드: 실패한 단계가 있으면 '다 됐어요'라고 하지 
   show(true);
   expect(screen.queryByText("다 됐어요")).toBeNull();
   expect(screen.getByText("여기까지 바꿨어요")).toBeTruthy();
+  // 단계 사이에 멈춰 기록은 모두 성공이어도, 끝나지 않은 단계 카드가 있으면 완료가 아니다
+  cleanup();
+  const also = (extra: object) => render(AiTurn, { id: "a", turn: { stages: [], shown: [card, extra] }, last: true, onrevert: () => {} } as any); // eslint-disable-line @typescript-eslint/no-explicit-any
+  also({ ...view("error", "중지했어요."), title: "보안 검토", index: 2 });
+  expect(screen.queryByText("다 됐어요")).toBeNull();
+  cleanup();
+  also({ ...view("review", ""), title: "보안 검토", fixes: ["입력 확인"], fixes_left: 1, index: 2 });
+  expect(screen.getByText("다 만들었어요. 수정할 것 2건")).toBeTruthy();
 });
 
 test("변경 계획 확인: '계획 수정'에 포커스가 있어도 Esc 는 그대로 두기(이슈 431 리뷰)", async () => {

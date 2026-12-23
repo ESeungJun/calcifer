@@ -541,7 +541,7 @@ pub fn diagnose(text: &str) -> Option<(&'static str, &'static str)> {
     if any(LOGIN_WORDS) {
         Some((
             tr!("로그인이 필요해요"),
-            tr!("입력창 위 안내대로 로그인한 뒤 다시 보내 주세요."),
+            tr!("로그인한 뒤 다시 보내 주세요."),
         ))
     } else if low.contains("model") && any(MODEL_WORDS) {
         Some((
@@ -564,8 +564,8 @@ pub fn diagnose(text: &str) -> Option<(&'static str, &'static str)> {
         ))
     } else if any(NETWORK_WORDS) {
         Some((
-            tr!("인터넷 연결을 확인해 주세요"),
-            tr!("연결이 돌아오면 다시 보내 주세요."),
+            tr!("연결이 끊겨서 멈췄어요"),
+            tr!("인터넷 연결을 확인하고 다시 보내 주세요."),
         ))
     } else {
         None
@@ -650,7 +650,10 @@ pub fn fault_of(body: &str) -> Option<(&'static str, &'static str, String, Strin
         ("model", "이 계정에서 쓸 수 없는 모델이에요"),
         ("credit", "크레딧이 부족해요"),
         ("busy", "AI 서비스가 붐벼요"),
+        ("network", "연결이 끊겨서 멈췄어요"),
+        // 2.1.0 까지 쓴 제목(저장된 기록). 보일 때는 위의 지금 제목으로 바꾼다
         ("network", "인터넷 연결을 확인해 주세요"),
+        ("network", "Check your internet connection"),
     ];
     const RAW: &str = "자세한 내용";
     // i18n-ok-end
@@ -663,7 +666,8 @@ pub fn fault_of(body: &str) -> Option<(&'static str, &'static str, String, Strin
             .or_else(|| raw.strip_prefix("Details"))
             .unwrap_or(raw)
             .trim();
-        Some((*cause, crate::i18n::tr(ko), todo.trim().into(), raw.into()))
+        let now = CAUSES.iter().find(|(c, _)| c == cause).map_or(*ko, |c| c.1);
+        Some((*cause, crate::i18n::tr(now), todo.trim().into(), raw.into()))
     })
 }
 
@@ -1213,6 +1217,8 @@ pub fn image_guide(service: ServiceId, plan: bool) -> &'static str {
 }
 
 /// 변경 계획에 돌릴 명령을 따로 적게 하는 안내(이슈 150). 화면이 쉬운 설명과 함께 따로 확인받고, 허락한 명령만 만들기 단계에서 열린다
+/// 계획 수정으로 보낸 글에 붙는다(이슈 483). 붙이지 않으면 "가격은 그대로 둬" 같은 짧은 글에 답만 하고 계획이 사라질 수 있다
+pub const REVISE_GUIDE: &str = "이 요청은 바로 앞에 낸 변경 계획을 고쳐 달라는 말입니다. 그 계획은 아직 실행하지 않았습니다. 사용자의 말을 반영해 첫 줄에 CALCIFER_EDIT 를 출력하고, 바뀐 곳만이 아니라 계획 전체(지울 파일·명령 목록 포함)를 다시 쓰세요. 사용자가 변경을 그만두겠다고 했거나 묻기만 했다면 표식 없이 답하세요.";
 pub const RUN_GUIDE: &str = "만든 것이 잘 되는지 확인할 명령(시험·형식 확인 등)이 있으면, CALCIFER_EDIT 계획 맨 끝에 CALCIFER_RUN 한 줄과 그 아래 '- `명령` — 무엇을 하는지 쉬운 말 한 줄' 을 한 줄에 하나씩 적으세요. 받는 명령은 확인용 꼴뿐이에요: npm·pnpm·yarn·bun 의 test 와 run 스크립트, node --test 나 node 파일, python3 파일이나 python3 -m pytest·unittest·json.tool, pytest·mypy·flake8·tsc·ruff check, cargo test·check·build·clippy, go test·vet·build, git status·diff·log·show, ./스크립트, ls·cat·head·tail·wc·diff. 명령은 꼭 백틱으로 감싸고, 하나씩 따로 쓰고 &&·;·|·>·*·따옴표로 잇지 말고, 이 폴더 밖 경로(~ · / · ..)를 쓰지 마세요. 파일 지우기·옮기기는 명령 대신 CALCIFER_DELETE 목록에 적으세요. 의존성 설치는 npm·pnpm·yarn·bun 의 install·ci·add 로 받아요(전역 설치 -g 는 빼고, 인터넷이 열린 Claude Code 에서만 돼요). 서버 띄우기·코드를 바로 실행하는 옵션(-c·-e)은 받지 않아요. 웹앱(package.json 이 있는 폴더)을 만들거나 고쳤으면 의존성 설치와 빌드 명령(`npm install`·`npm run build` 등)도 적어 주세요. 사용자는 빌드한 화면(dist·build·out)을 미리보기로 봐요. 명령은 이 폴더 안에서만 파일을 바꿀 수 있어요. 실행할 명령이 없으면 이 표식을 쓰지 마세요.";
 /// 확인받은 뒤에만 쓸 수 있는 연결 도구를 계획에 적게 하는 안내(이슈 452). `asks` 는 "연결: 도구, 도구" 줄
 pub fn tools_guide(asks: &[String]) -> String {
@@ -2770,12 +2776,20 @@ mod tests {
         // 저장된 글을 다시 나눠 화면이 원인에 맞는 버튼을 보인다(이슈 483)
         let (cause, title, todo, raw) = fault_of(&explain("Error: Not logged in")).unwrap();
         assert_eq!((cause, title), ("login", "로그인이 필요해요"));
-        assert!(todo.starts_with("입력창 위 안내대로") && !todo.contains("Error"));
+        assert!(todo.starts_with("로그인한 뒤") && !todo.contains("Error"));
         assert_eq!(raw, "Error: Not logged in");
         assert_eq!(
             fault_of(&explain("getaddrinfo ENOTFOUND")).unwrap().0,
             "network"
         );
+        // 2.1.0 까지 저장한 기록의 제목도 알아본다
+        for old in [
+            "인터넷 연결을 확인해 주세요",
+            "Check your internet connection",
+        ] {
+            let (cause, title, ..) = fault_of(&format!("{old}. 다시 보내 주세요.")).unwrap();
+            assert_eq!((cause, title), ("network", "연결이 끊겨서 멈췄어요"));
+        }
         assert!(fault_of(&explain("이상한 오류")).is_none());
         assert!(fault_of("로그인이 필요해요라고 적었어요").is_none());
         assert!(explain("model claude-x not found").starts_with("이 계정에서 쓸 수 없는 모델"));
@@ -2790,7 +2804,7 @@ mod tests {
             !is_limit("Your credit balance is too low"),
             "크레딧 소진은 시간이 지나도 안 풀림"
         );
-        assert!(explain("getaddrinfo ENOTFOUND").starts_with("인터넷 연결"));
+        assert!(explain("getaddrinfo ENOTFOUND").starts_with("연결이 끊겨서"));
         assert_eq!(explain("뭔가 이상해요"), "뭔가 이상해요");
         assert!(explain(" ").starts_with("이유를 알 수 없어요."));
     }

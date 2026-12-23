@@ -19,8 +19,8 @@ export function doing(a: Activity): string {
   switch (kindOf(a)) {
     case "read": return name ? t("{name} 읽는 중", { name }) : t("파일 읽는 중");
     case "find": return t("필요한 파일 찾는 중");
-    case "write": return t("{name} 만드는 중", { name });
-    case "edit": return t("{name} 고치는 중", { name });
+    case "write": return t("{name} 작성 중", { name });
+    case "edit": return t("{name} 수정 중", { name });
     case "skill": return t("'{name}' 스킬 쓰는 중", { name: a.detail });
     case "web": return t("웹에서 '{q}' 찾는 중", { q: bare(a.detail) });
     case "run": return t("명령 실행 중");
@@ -44,8 +44,8 @@ function did(a: Activity, n: number): string {
   switch (kindOf(a)) {
     case "read": return n > 1 ? t("파일 {n}개 읽음", { n }) : t("{name} 읽음", { name });
     case "find": return t("필요한 파일 찾아봄");
-    case "write": return n > 1 ? t("파일 {n}개 만듦", { n }) : t("{name} 만듦", { name });
-    case "edit": return n > 1 ? t("파일 {n}개 고침", { n }) : t("{name} 고침", { name });
+    case "write": return n > 1 ? t("파일 {n}개 작성함", { n }) : t("{name} 작성함", { name });
+    case "edit": return n > 1 ? t("파일 {n}개 수정함", { n }) : t("{name} 수정함", { name });
     case "skill": return t("'{name}' 스킬 씀", { name: a.detail });
     case "web": return n > 1 ? t("웹에서 {n}번 찾아봄", { n }) : t("웹에서 '{q}' 찾아봄", { q: bare(a.detail) });
     case "run": return n > 1 ? t("명령 {n}번 실행함", { n }) : t("명령 실행함");
@@ -73,11 +73,13 @@ export function recent(all: Activity[], max = 3): string[] {
   return groups.map((g) => did(g.a, g.n)).filter(Boolean).slice(-max);
 }
 
+/** 첫 줄에서 꾸밈 기호를 벗긴 글. 요약된 생각은 '**제목**'·'# 제목' 줄로 시작하기도 한다 */
+export const plainLine = (s: string) => firstLine(s).replace(/^#+\s*/, "").replace(/^\*\*(.*)\*\*$/, "$1").replace(/^[*_]+|[*_]+$/g, "");
+
 /** 지금 하는 일 아래 보일 덧붙임: 생각의 첫 줄, 실행 중인 명령 */
 export function aside(a: Activity): { text: string; code: boolean } | null {
   if (kindOf(a) === "run" && a.detail) return { text: firstLine(a.detail), code: true };
   if (kindOf(a) !== "think") return null;
-  // 요약된 생각은 '**제목**'·'# 제목' 줄로 시작하기도 해서 꾸밈 기호를 벗긴다
-  const line = firstLine(a.detail).replace(/^#+\s*/, "").replace(/^\*\*(.*)\*\*$/, "$1").replace(/^[*_]+|[*_]+$/g, "");
+  const line = plainLine(a.detail);
   return line ? { text: line, code: false } : null;
 }

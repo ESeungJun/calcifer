@@ -14,11 +14,12 @@
   import { parseRoute, parseSplit, type Part } from "./split";
   import { fileKind, KIND_ICON } from "./filekind";
   import Icon from "./Icon.svelte";
+  import { plainLine } from "./doing";
   import Progress from "./Progress.svelte";
   import { t } from "../i18n/index.svelte";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], onrevert, onrevertto, onchanges, onresend, onlater, onpick, onsplit, onroute, space = false, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], onlogin, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onsplit, onroute, space = false, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean;
     service?: ServiceKind;
@@ -31,6 +32,8 @@
     earlier?: number[];
     /** 그 요약의 변경 전으로 되돌리기(이슈 210) */
     onrevertto?: (msg: number) => void;
+    /** 로그인이 풀려 실패했을 때: 입력창 위에 로그인 칸을 띄운다(이슈 483) */
+    onlogin?: () => void;
     /** 이 차례의 요청을 그대로 다시 보내기(실패·중지·한도 뒤, #120 P1-8) */
     onresend?: () => void;
     /** 한도가 풀리는 시각에 다시 보내기 예약(store 가 보낸다) */
@@ -55,12 +58,6 @@
     }
   }
 
-  /** 생각 글의 첫 줄(접힌 줄·진행 줄에 보임) */
-  function firstLine(text: string): string {
-    // 요약된 생각은 '**제목**'·'# 제목' 줄로 시작하기도 해서 꾸밈 기호를 벗긴다
-    const line = text.split("\n").find((l) => l.trim())?.trim() ?? "";
-    return line.replace(/^#+\s*/, "").replace(/^\*\*(.*)\*\*$/, "$1").replace(/^[*_]+|[*_]+$/g, "");
-  }
   const scheduled = $derived(ui.resume[id] ?? null);
   /** 한도 카드가 있으면 오류 카드는 따로 띄우지 않고, 원문은 한도 카드의 '자세히'에 접는다 */
   const hasLimit = $derived(turn.shown.some((x) => x.kind === "limit"));
@@ -91,7 +88,11 @@
   const lastPlan = $derived(turn.shown.findLastIndex((v) => v.kind === "plan"));
   const lastSummary = $derived(turn.shown.findLastIndex((v) => v.kind === "summary"));
   /** 이 차례에서 실패한 단계가 있는지: 완료라고 말하지 않는다(이슈 483) */
-  const broken = $derived(turn.stages.some((x) => x.log?.failed));
+  const broken = $derived(turn.stages.some((x) => x.log?.failed) || turn.shown.some((x) => x.kind === "error"));
+  /** 안전 점검이 찾은 수정할 것 수: 남았으면 '다 됐어요'라고만 말하지 않는다 */
+  const toFix = $derived(turn.shown.reduce((n, x) => n + (x.kind === "review" ? (x.fixes?.length ?? 0) + (x.fixes_left ?? 0) : 0), 0));
+  /** 파일이 그대로라고 말해도 되는지: 바꾼 것이 없고, 파일을 쓸 수도 있는 연결한 도구를 쓰지 않았다 */
+  const untouched = $derived(lastSummary < 0 && !turn.stages.some((x) => x.log?.items.some((a) => a.kind === "연결"))); // i18n-ok: 엔진이 보내는 작업 종류와 비교
   const took = $derived(turn.stages.reduce((n, x) => n + (x.log?.seconds ?? 0), 0));
   /** 지금 되돌릴 수 있는 마지막 변경의 카드인지 */
   const mine = (v: View, i: number) => canRevert && (revertAt === undefined ? i === lastSummary : v.index === revertAt);
@@ -155,7 +156,7 @@
                     {#if it.kind === "생각"}
                       <!-- AI 가 생각한 글은 길어서 첫 줄만 보이고 눌러 펼친다(이슈 132) -->
                       <details class="it think">
-                        <summary><span class="k">{t("생각")}</span><span class="first">{firstLine(it.detail)}</span></summary>
+                        <summary><span class="k">{t("생각")}</span><span class="first">{plainLine(it.detail)}</span></summary>
                         <p>{it.detail}</p>
                       </details>
                     {:else}
@@ -262,17 +263,17 @@
             <div class="fin">
               {#if v.changes.length}
                 {#if broken}<StatusIcon status="failed" />{:else}<span class="ok" aria-hidden="true"><Icon name="check" size={11} /></span>{/if}
-                <b>{broken ? t("여기까지 바꿨어요") : t("다 됐어요")}</b>
+                <b>{broken ? t("여기까지 바꿨어요") : toFix ? t("다 만들었어요. 수정할 것 {n}건", { n: toFix }) : t("다 됐어요")}</b>
               {/if}
               <span class="what">{v.head}{#if took && i === lastSummary}{" "}({seconds(took)}){/if}</span>
             </div>
             {#if v.changes.length}
-              <ul class="files">
+              <ul class="files" role="list">
                 {#each v.changes as c}
                   <li>
                     <Icon name={KIND_ICON[fileKind(c.path)]} size={17} />
                     <span class="path" title={c.path}>{c.path}</span><span class="kind {c.tag}">{tag(c.tag)}</span>
-                    {#if mine(v, i) && onchanges}<button class="link sub" type="button" aria-label={t("{path} 바뀐 내용 보기", { path: c.path })} onclick={() => onchanges(c.path)}>{t("보기")}</button>{/if}
+                    {#if mine(v, i) && onchanges}<button class="link sub" type="button" aria-label={t("{path} 바뀐 내용 보기", { path: c.path })} onclick={() => onchanges(c.path)}>{t("바뀐 곳")}</button>{/if}
                   </li>
                 {/each}
                 {#if v.more}<li class="more">{v.more}</li>{/if}
@@ -307,13 +308,13 @@
               <div class="role"><Icon name="warn" size={16} />{v.fault ? v.fault.title : v.title === "요청 확인 실패" ? t("요청을 처리하지 못했어요") : t("{stage} 단계가 끝나지 않았어요", { stage: stageName(v.title) })}</div>
               {#if v.fault}<p>{v.fault.todo}</p>{:else if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
               <!-- i18n-ok: 요청 확인은 읽기만 하는 단계 -->
-              {#if v.title === "요청 확인 실패"}<p class="next">{t("파일은 바뀌지 않았어요.")}</p>
+              {#if v.title === "요청 확인 실패" && untouched}<p class="next">{t("파일은 바뀌지 않았어요.")}</p>
               {:else if canRevert}<p class="next">{t("바뀐 파일은 '변경 되돌리기'로 되돌릴 수 있어요.")}</p>{/if}
               {#if last && !live && (onresend || SETTING[v.fault?.cause ?? ""])}
                 {@const page = SETTING[v.fault?.cause ?? ""]}
                 <div class="acts">
-                  {#if page}<button class="btn primary" type="button" onclick={() => ui.openSettings("general")}>{v.fault?.cause === "login" ? t("로그인하기") : t("설정 열기")}</button>{/if}
-                  {#if onresend}<button class="btn" class:primary={!page} type="button" onclick={onresend}>{t("다시 보내기")}</button>{/if}
+                  {#if page}<button class="btn primary" type="button" onclick={() => (v.fault?.cause === "login" && onlogin ? onlogin() : ui.openSettings("general"))}>{v.fault?.cause === "login" ? t("로그인하기") : t("설정 열기")}</button>{/if}
+                  {#if onresend}<button class="btn" class:primary={!page && v.fault?.cause !== "credit" && v.fault?.cause !== "model"} type="button" onclick={onresend}>{t("다시 보내기")}</button>{/if}
                 </div>
               {/if}
               {#if v.fault?.raw}<details class="raw"><summary>{t("자세히")}</summary><p>{v.fault.raw}</p></details>{/if}
@@ -366,7 +367,7 @@
 
       <!-- 확인을 기다릴 때는 입력창 위 결정 자리(PlanDecide)가 알리므로 진행 줄을 두지 않는다(이슈 431 진단: 같은 대기 표시 5번) -->
       {#if live && last && live.status !== "waiting"}
-        <Progress {live} {now} />
+        <Progress {live} {now} logs={turn.stages} />
       {/if}
     </div>
   </div>

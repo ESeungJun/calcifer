@@ -1,17 +1,19 @@
 <script lang="ts">
   // 새 대화(F1, 이슈 483 B안): 하고 싶은 일을 먼저 적고, 일할 폴더는 입력창 안에서 고른다.
-  // 보내는 순간 그 폴더의 대화를 만들고, 적은 글은 새 대화 화면이 이어서 보낸다(ui.first).
-  import { api, errText, type ServiceId } from "../app";
+  // 보내는 순간 그 폴더의 대화를 만들고 적은 글을 이어서 보낸다(ui.startIn).
+  import { api, errText, type SendMeta } from "../app";
   import { t } from "../i18n/index.svelte";
   import Caret from "./Caret.svelte";
   import Composer from "./Composer.svelte";
   import Examples from "./Examples.svelte";
   import { onFileDrop } from "./filedrop";
   import Icon from "./Icon.svelte";
+  import Privacy from "./Privacy.svelte";
   import { outside, popSide, type Side } from "./popside";
   import { START, ui } from "./store.svelte";
 
-  type Meta = { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean };
+  /** 보내기를 누른 순간의 것. 폴더를 고르는 사이 '기록 남기지 않기'가 바뀌어도 그때 값으로 보낸다 */
+  type Held = { text: string; files: string[]; meta: SendMeta; secret: boolean };
 
   let composer = $state<ReturnType<typeof Composer>>();
   let chip = $state<HTMLButtonElement>();
@@ -19,7 +21,7 @@
   /** 폴더 목록이 열렸는지와 펼칠 쪽 */
   let picking = $state<Side | null>(null);
   /** 폴더를 고르지 않고 보내서 물어보는 중: 고르면 이어서 보낸다 */
-  let held = $state<{ text: string; files: string[]; meta: Meta } | null>(null);
+  let held = $state<Held | null>(null);
   let naming = $state(false);
   let name = $state("");
   let busy = $state(false);
@@ -35,10 +37,11 @@
 
   $effect(() => onFileDrop((paths) => composer?.add(paths)));
 
-  function open(first = true) {
+  /** `ask` 면 목록 상자에 포커스를 둔다: 보내려고 누른 Enter 가 이어져 첫 폴더로 바로 보내지지 않게 */
+  function open(ask = false) {
     picking = popSide(chip, 340);
     naming = false;
-    if (first) queueMicrotask(() => menu?.querySelector<HTMLElement>("button")?.focus());
+    queueMicrotask(() => (ask ? menu : menu?.querySelector<HTMLElement>("button"))?.focus());
   }
   function shut(back = true) {
     picking = null;
@@ -63,6 +66,7 @@
     try {
       const f = await api.pickFolder();
       if (f) {
+        await api.checkFolder(f); // 쓸 수 없는 폴더(홈 전체 등)는 보낸 뒤가 아니라 여기서 알린다
         held = h;
         await use(f);
       }
@@ -88,7 +92,7 @@
   }
 
   let going = false;
-  async function go(path: string, h: { text: string; files: string[]; meta: Meta }): Promise<boolean> {
+  async function go(path: string, { secret, ...h }: Held): Promise<boolean> {
     if (going) return false; // 두 번 눌러 대화가 둘 생기지 않게
     going = true;
     try {
@@ -98,10 +102,11 @@
     }
   }
 
-  async function send(text: string, files: string[], meta: Meta) {
-    if (folder) return go(folder, { text, files, meta });
-    open();
-    held = { text, files, meta };
+  async function send(text: string, files: string[], meta: SendMeta) {
+    const h = { text, files, meta, secret };
+    if (folder) return go(folder, h);
+    open(true);
+    held = h;
     return false; // 폴더를 고를 때까지 적은 글을 그대로 둔다
   }
 
@@ -117,7 +122,14 @@
     e.preventDefault();
     const all = [...(menu?.querySelectorAll<HTMLElement>("button") ?? [])];
     const at = all.indexOf(document.activeElement as HTMLElement);
-    all[(at + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
+    const to = e.key === "ArrowDown" ? at + 1 : at < 0 ? -1 : at - 1;
+    all[(to + all.length) % all.length]?.focus();
+  }
+
+  /** 키보드로 목록을 벗어나면 닫는다. 누른 단추가 사라져 포커스만 풀린 것(relatedTarget 없음)은 벗어난 것이 아니다 */
+  function leave(e: FocusEvent) {
+    const to = e.relatedTarget;
+    if (picking && !busy && to instanceof Node && !(e.currentTarget as HTMLElement).contains(to)) shut(false);
   }
 </script>
 
@@ -137,21 +149,22 @@
       </div>
     {/if}
     <div>
+      {#key ui.startKey}
       <Composer bind:this={composer} id={START} start busy={false} draft={ui.startText} attaching={ui.startFiles} hint={t("예: 카페 메뉴판 페이지를 만들어 줘")}
         onsend={send} onstop={() => {}}>
         {#snippet lead()}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <span class="where" onkeydown={(e) => picking && key(e)}>
-            <button bind:this={chip} class="chip" type="button" aria-haspopup="dialog" aria-expanded={!!picking} title={folder ?? t("AI 는 고른 폴더 안에서만 읽고 써요.")}
+          <span class="where" onkeydown={(e) => picking && key(e)} onfocusout={leave}>
+            <button bind:this={chip} class="btn chip" type="button" aria-haspopup="dialog" aria-expanded={!!picking} title={folder ?? t("AI 는 고른 폴더 안에서만 읽고 써요.")}
               aria-label={folder ? t("일할 폴더: {name}", { name: folderName }) : undefined} onclick={() => (picking ? shut() : open())}>
               <Icon name="folder" size={15} /><span class="nm">{folder ? folderName : t("폴더 고르기")}</span><Caret open />
             </button>
             {#if picking}
-              <div bind:this={menu} class="menu" class:down={picking.down} style:max-height="{picking.max}px" role="dialog" aria-label={t("일할 폴더 고르기")}>
+              <div bind:this={menu} class="menu" class:down={picking.down} style:max-height="{picking.max}px" role="dialog" tabindex="-1" aria-label={t("일할 폴더 고르기")}>
                 <div class="ask"><b>{held ? t("어느 폴더에서 할까요?") : t("일할 폴더")}</b><span>{t("AI 는 고른 폴더 안에서만 읽고 써요.")}</span></div>
                 {#each recent as [path, label] (path)}
                   <button type="button" class="row" title={path} aria-current={path === folder || undefined} onclick={() => use(path)}>
-                    <Icon name="folder" size={15} /><span class="nm">{label}</span><small>{home(path)}</small>
+                    <Icon name="folder" size={15} /><span class="nm">{label}</span><small>{home(path)}</small>{#if path === folder}<Icon name="check" size={14} />{/if}
                   </button>
                 {/each}
                 {#if recent.length}<hr />{/if}
@@ -171,8 +184,12 @@
           </span>
         {/snippet}
       </Composer>
+      {/key}
     </div>
-    <Examples onpick={(text) => composer?.fill(text)} />
+    <div>
+      <Examples onpick={(text) => composer?.fill(text)} />
+      <Privacy {secret} />
+    </div>
   </div>
 </section>
 
@@ -189,16 +206,15 @@
   .secret .link { flex: none; margin-block: -3px; }
   .where { position: relative; min-width: 0; }
   .chip {
-    display: inline-flex; align-items: center; gap: 6px; max-width: 260px; height: 34px; padding: 0 10px 0 11px; border: 1px solid var(--border-strong); border-radius: var(--r-md);
-    background: none; color: var(--text-1); font-size: var(--fs-small); font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px; max-width: 260px;
   }
-  .chip:hover, .chip[aria-expanded="true"] { background: var(--surface-hover); }
   .chip :global(svg) { flex: none; color: var(--text-2); }
   .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .menu {
     position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 7; width: min(320px, 80vw); overflow-y: auto; padding: 5px;
     border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-pop);
   }
+  .menu:focus { outline: none; }
   .menu.down { bottom: auto; top: calc(100% + 6px); }
   .ask { display: flex; flex-direction: column; gap: 1px; padding: 7px 10px 8px; font-size: var(--fs-small); word-break: keep-all; }
   .ask span { color: var(--text-3); }
@@ -207,7 +223,7 @@
     color: var(--text-1); font-size: var(--fs-small); text-align: left; cursor: pointer;
   }
   .row:hover, .row:focus-visible { background: var(--surface-hover); }
-  .row[aria-current] { font-weight: 600; }
+  .row[aria-current] { background: var(--surface-selected); font-weight: 600; }
   .row :global(svg) { flex: none; color: var(--text-3); }
   .row .nm { flex: 1; }
   .row small { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-small); }

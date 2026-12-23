@@ -4,7 +4,7 @@
   import type { Snippet } from "svelte";
   import ServiceSetup from "./ServiceSetup.svelte";
   import ComposerOptions from "./ComposerOptions.svelte";
-  import { api, errText, UNREADABLE, type Choice, type Readiness, type ServiceId } from "../app";
+  import { api, errText, UNREADABLE, type Choice, type Readiness, type SendMeta, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
   import Icon from "./Icon.svelte";
   import { covered, toMenuButton } from "./modal";
@@ -13,10 +13,8 @@
   import { t, tk } from "../i18n/index.svelte";
 
   let {
-    id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder, queued = 0, first = true, waiting = false, start = false, hint, lead,
+    id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder, queued = 0, waiting = false, onback, start = false, hint, lead,
   }: {
-    /** 아직 아무것도 보내지 않은 새 대화인지: 개인정보 고지를 이때만 보인다(이슈 431) */
-    first?: boolean;
     /** 새 대화 화면(이슈 483): 아직 대화가 없어 초안·첨부를 화면에만 두고, 대화가 있어야 하는 메뉴는 뺀다 */
     start?: boolean;
     /** 빈 입력창에 보일 예 */
@@ -25,13 +23,15 @@
     lead?: Snippet;
     /** 변경 계획 확인을 기다리는 중: 여기 적은 글은 계획 수정이 된다(이슈 483) */
     waiting?: boolean;
+    /** 확인을 기다릴 때의 Esc: 일을 멈추지 않고 선택지로 돌아간다 */
+    onback?: () => void;
     /** 다른 폴더도 함께 쓰기(이슈 178). 작업 공간 대화에서는 없다 */
     onfolder?: () => void;
     /** 맡겨 둔 요청 수(이슈 259). 입력창이 비었을 때 ↑ 키로 마지막 것을 꺼내 고친다 */
     queued?: number;
     /** space: 따로 된 작업 공간의 대화(이슈 144). 그 안에서는 다시 나누지 않는다 */
     id: string; busy: boolean; draft?: string; attaching?: string[]; space?: boolean;
-    onsend: (text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean }) => Promise<unknown>;
+    onsend: (text: string, files: string[], meta: SendMeta) => Promise<unknown>;
     onstop: () => void;
   } = $props();
 
@@ -44,6 +44,8 @@
   // '@' 로 폴더 파일 고르기(이슈 135). 파일 목록은 '@' 를 처음 칠 때 한 번 읽는다
   // '/' 로 스킬 부르기(이슈 147): 맨 앞에 '/' 를 치면 켜 둔 스킬 목록. 같은 고르기 창을 쓴다
   let mention = $state<{ start: number; q: string; slash?: boolean } | null>(null);
+  let root = $state<HTMLElement>();
+  let mentionSide = $state<Side>({ down: false, max: 240 });
   let skills = $state<{ name: string; description: string }[] | null>(null);
   let skillsFor = "";
   let folderFiles = $state<string[] | null>(null);
@@ -118,6 +120,7 @@
 
   /** 커서 앞이 '@글자' 면 파일 고르기를 연다 */
   function findMention() {
+    if (!mention) mentionSide = popSide(root, 240);
     const at = box?.selectionStart ?? text.length;
     const before = text.slice(0, at);
     const sl = /^\/([^\s/]*)$/.exec(before);
@@ -207,7 +210,10 @@
   /** 맡겨 둔 요청을 입력창에 되돌려 고친다(이슈 259). 쓰던 글은 덮지 않고 아래에 붙인다 */
   export function restore(body: string, paths: string[]) {
     fill(body);
-    if (paths.length) files = [...new Set([...files, ...paths])].slice(0, 10);
+    if (paths.length) {
+      files = [...new Set([...files, ...paths])].slice(0, 10);
+      keepFiles(); // 탭을 옮겨도 남게
+    }
   }
 
   async function recall() {
@@ -217,6 +223,11 @@
     } catch (e) {
       ui.say(errText(e), true);
     }
+  }
+
+  /** 보냈더니 로그인이 풀려 있었다(이슈 483): 입력창 위에 로그인 칸을 띄운다 */
+  export function askLogin() {
+    ready = "logged_out";
   }
 
   /** 입력창에 커서를 둔다(확인 상자의 '계획 수정', 이슈 260) */
@@ -274,6 +285,12 @@
       e.preventDefault();
       e.stopPropagation();
       mention = null;
+      return;
+    }
+    if (waiting && onback && e.key === "Escape" && !e.isComposing) {
+      e.preventDefault();
+      e.stopPropagation();
+      onback();
       return;
     }
     // 입력창이 비었을 때 ↑: 마지막에 맡겨 둔 요청을 꺼내 고친다(이슈 259, 터미널과 같은 손버릇)
@@ -348,7 +365,7 @@
 {/if}
 
 <svelte:window onclick={(e) => { if (plus && outside(e, ".plus")) plus = false; }} />
-<div class="composer">
+<div class="composer" bind:this={root}>
   {#if research}
     <div class="mode" role="note">
       <span><b>{t("자세히 조사하기")}</b> {t("웹에서 여러 출처를 찾아 비교하고, 출처를 단 보고서로 답해요. 파일은 바꾸지 않고 시간이 더 걸려요.")}</span>
@@ -367,7 +384,7 @@
     </div>
   {/if}
   {#if mention && matches.length}
-    <ul class="mention" role="listbox" aria-label={mention.slash ? t("켜 둔 스킬") : t("이 폴더 파일")}>
+    <ul class="mention" class:down={mentionSide.down} style:max-height="{mentionSide.max}px" role="listbox" aria-label={mention.slash ? t("켜 둔 스킬") : t("이 폴더 파일")}>
       {#each matches as f, i (f)}
         <li role="option" aria-selected={i === sel}>
           <button type="button" class:on={i === sel} onmousedown={(e) => { e.preventDefault(); pickMention(f); }}>
@@ -377,11 +394,11 @@
       {/each}
     </ul>
   {:else if mention && loaded && !matches.length}
-    <div class="mention empty" role="status">{mention.slash ? t("켜 둔 스킬이 없어요. 설정 › 스킬·에이전트의 '스킬 모음'에서 추가할 수 있어요.") : t("맞는 파일이 없어요.")}</div>
+    <div class="mention empty" class:down={mentionSide.down} role="status">{mention.slash ? t("켜 둔 스킬이 없어요. 설정 › 스킬·에이전트의 '스킬 모음'에서 추가할 수 있어요.") : t("맞는 파일이 없어요.")}</div>
   {/if}
-  <textarea data-esc-stop bind:this={box} bind:value={text} oninput={changed} onkeydown={key} onclick={findMention} onblur={() => (mention = null)} rows="2"
+  <textarea data-esc-stop bind:this={box} bind:value={text} oninput={changed} onkeydown={key} onclick={findMention} onblur={() => (mention = null)} rows={waiting ? 1 : 2} class:one={waiting}
     placeholder={waiting
-      ? t("바꿀 점을 적으면 계획을 고쳐 드려요. 예: 가격은 그대로 둬")
+      ? t("바꿀 점을 적으면 계획을 수정해요. 예: 가격은 그대로 둬")
       : busy
       ? t("다음에 할 일을 적어 두세요. 지금 일이 끝나면 이어서 보내요.")
       : (hint ?? t("하고 싶은 일을 적어 주세요. 사진이나 파일을 끌어다 놓아도 돼요."))}
@@ -428,27 +445,27 @@
       onmousedown={(e) => e.preventDefault()} onclick={dictate}><Icon name="mic" size={17} /></button>
     {#if waiting}
       <!-- 확인을 기다릴 때 멈추기는 '그대로 두기'와 같은 일이라 두지 않는다(이슈 483) -->
-      <button class="send" type="button" title={t("계획 수정 보내기 (Enter)")} aria-label={t("계획 수정 보내기")} disabled={!text.trim()} onclick={send}><Icon name="send" size={18} /></button>
+      <!-- 글을 적으면 안내가 사라지므로 버튼에 적어 둔다: 여기서 보내는 글은 새 요청이 아니라 계획 수정이다 -->
+      <button class="send wide" type="button" title={t("계획 수정 보내기 (Enter)")} aria-label={t("계획 수정 보내기")} disabled={!text.trim()} onclick={send}><Icon name="send" size={16} />{t("계획 수정")}</button>
     {:else if busy}
       {#if text.trim()}
         <button class="send later" type="button" title={t("지금 일이 끝나면 보내기 (Enter)")} aria-label={t("끝나면 보내기")} onclick={send}><Icon name="send" size={18} /></button>
       {/if}
       <button class="halt" class:paired={!!text.trim()} type="button" title={t("멈추기 (Esc)")} onclick={onstop}><Icon name="stop" size={14} filled />{t("멈추기")}</button>
     {:else}
-      <button class="send" type="button" title={t("보내기 (Enter)")} aria-label={t("보내기")} disabled={!text.trim()} onclick={send}><Icon name="send" size={18} /></button>
+      <button class="send" type="button" title={t("보내기 (Enter). 줄을 바꾸려면 Shift+Enter")} aria-label={t("보내기")} disabled={!text.trim()} onclick={send}><Icon name="send" size={18} /></button>
     {/if}
   </div>
 </div>
 <ComposerOptions {service} {accounts} {account} {models} {model} {effort} {tone} />
-<!-- 고지는 새 대화에서만(이슈 431 진단 P3: 늘 떠 있는 보조 글 줄이기) -->
-{#if first}<div class="foot">{t("Enter 로 보내고, 줄을 바꾸려면 Shift+Enter 를 눌러요.")}<br />{t("보낸 내용과 첨부 파일은 고른 AI 서비스로 전달돼요. 대화 기록은 이 기기에만 저장돼요.")}</div>{/if}
 
 <style>
   .mention {
     position: absolute; left: 12px; right: 12px; bottom: calc(100% + 4px); z-index: 5; margin: 0; padding: 4px; list-style: none;
     background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-md);
-    max-height: 240px; overflow-y: auto;
+    overflow-y: auto;
   }
+  .mention.down { bottom: auto; top: calc(100% + 4px); }
   .mention.empty { padding: 8px 12px; font-size: var(--fs-small); color: var(--text-2); }
   .mention button {
     display: block; width: 100%; text-align: left; padding: 6px 10px; border: 0; border-radius: var(--r-sm); background: none;
@@ -468,6 +485,8 @@
     width: 100%; min-height: 40px; resize: none; border: 0; outline: none; background: transparent;
     color: var(--text-1); font: inherit; line-height: 1.55; padding: 0;
   }
+  /* 확인을 기다릴 때는 계획이 더 보이게 한 줄로 시작한다 */
+  textarea.one { min-height: 24px; }
   textarea::placeholder { color: var(--text-3); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
   .chip {
@@ -526,5 +545,5 @@
   .halt:hover { background: var(--surface-hover); }
   .halt.paired { margin-left: 6px; }
   .send :global(.i) { stroke-width: 2.2; }
-  .foot { text-align: center; color: var(--text-3); font-size: var(--fs-tiny); padding: 0 12px 10px; text-wrap: balance; }
+  .send.wide { display: inline-flex; align-items: center; gap: 6px; width: auto; padding: 0 14px 0 12px; border-radius: 999px; font: inherit; font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
 </style>

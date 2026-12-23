@@ -108,7 +108,7 @@ function rowStates(list) {
 }
 
 // 변경 계획 확인(이슈 140): 지울 파일 목록과 번호 선택지
-const waitingLive = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현", "보안 검토"], started: Math.floor(Date.now() / 1000) - 40 };
+const waitingLive = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["설계", "구현", "보안 검토"], started: Math.floor(Date.now() / 1000) - 40 };
 function planThread() {
   const t = thread(view("plan", "변경 계획", "옛 메뉴판 파일을 지우고, 새 메뉴판 menu.html 을 만들게요.", {
     html: "<p>옛 메뉴판 파일을 지우고, 새 메뉴판 menu.html 을 만들게요.</p>",
@@ -217,7 +217,7 @@ function pageThread() {
   const page = (name) => ({ path: F + name, name, image: false, page: true, read: false, unreadable: false });
   return thread(
     view("answer", "답변", "", { html: "<p>가게 소개 페이지를 만들었어요. 미리보기로 열어 보고 수정할 곳을 눌러 알려 주세요.</p>" }),
-    view("summary", "변경 요약", "", { head: "새 파일 2개", changes: [{ tag: "new", path: "index.html" }, { tag: "new", path: "style.css" }], files: [page("index.html")] }),
+    view("summary", "변경 요약", "", { head: "2개를 만들었어요.", changes: [{ tag: "new", path: "index.html" }, { tag: "new", path: "style.css" }], files: [page("index.html")] }),
   );
 }
 const pageMocks = {
@@ -260,10 +260,10 @@ const REMOTE_ON = { on: true, url: REMOTE_URL, pair: null, phones: [
 /** 만들기 단계를 하는 중(이슈 483): 네 단계 중 지금 자리와 방금 한 일 */
 const working = () => {
   const t = thread(view("answer", "답변", "", { html: "<p>메뉴 자료를 정리하고, 다 만든 뒤 가격 계산이 맞는지 확인할게요.</p>" }));
-  t[ids[0]].live = { status: "running", stage: "구현", step: 1, steps: 3, note: "", plan: ["구현", "유지보수", "보안 검토"], started: now0() - 72, activities: [{ kind: "읽기", detail: "메뉴.md" }, { kind: "읽기", detail: "사진/라떼.png" }, { kind: "읽기", detail: "사진/모카.png" }, { kind: "수정", detail: "style.css" }, { kind: "명령", detail: "node --test" }, { kind: "수정", detail: "index.html" }] };
+  t[ids[0]].live = { status: "running", stage: "구현", step: 2, steps: 4, note: "", plan: ["설계", "구현", "유지보수", "보안 검토"], started: now0() - 72, activities: [{ kind: "읽기", detail: "메뉴.md" }, { kind: "읽기", detail: "사진/라떼.png" }, { kind: "읽기", detail: "사진/모카.png" }, { kind: "수정", detail: "style.css" }, { kind: "명령", detail: "node --test" }, { kind: "수정", detail: "index.html" }] };
   return t;
 };
-const runningLive = (activities = []) => ({ status: "running", stage: "구현", step: 1, steps: 3, activities, note: "", plan: ["구현", "보안 검토"], started: now0() - 75 });
+const runningLive = (activities = []) => ({ status: "running", stage: "구현", step: 2, steps: 3, activities, note: "", plan: ["설계", "구현", "보안 검토"], started: now0() - 75 });
 function queueThread() {
   const t = thread(view("answer", "답변", "소개 글을 다듬는 중이에요.", { html: "<p>소개 글을 다듬는 중이에요.</p>" }));
   t[ids[0]].live = runningLive();
@@ -413,7 +413,7 @@ export const scenes = [
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "대기열-수정" : "대기열-수정-다크",
     prefs: { theme, tabs: [ids[0]] },
-    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 1, steps: 3, started: now0() - 75 } } : r)),
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 2, steps: 3, started: now0() - 75 } } : r)),
     conversations: queueThread(),
   })),
   ...["light", "dark"].map((theme) => ({
@@ -539,13 +539,13 @@ export const scenes = [
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "브라우저-조작-띠" : "브라우저-조작-띠-다크",
     prefs: { theme, tabs: [ids[0]] },
-    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 1, steps: 3, started: now0() - 75 } } : r)),
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 2, steps: 3, started: now0() - 75 } } : r)),
     conversations: browsingThread(),
   })),
   ...["light", "dark"].map((theme) => ({
     name: theme === "light" ? "앱-조작-띠" : "앱-조작-띠-다크",
     prefs: { theme, tabs: [ids[0]] },
-    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 1, steps: 3, started: now0() - 75 } } : r)),
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 2, steps: 3, started: now0() - 75 } } : r)),
     conversations: desktopThread(),
   })),
   ...["light", "dark"].map((theme) => ({
@@ -703,13 +703,13 @@ export const scenes = [
       const ask = (body) => ({ ...mine0, body });
       const c = thread(
         view("answer", "답변", "", { html: "<p>소개 글을 짧게 다듬었어요.</p>" }),
-        sum("바뀐 파일 1개", "소개.md"),
+        sum("1개를 수정했어요.", "소개.md"),
         ask("가격표도 넣어 줘"),
         view("answer", "답변", "", { html: "<p>가격표를 추가했어요.</p>" }),
-        sum("바뀐 파일 1개", "메뉴.md"),
+        sum("1개를 수정했어요.", "메뉴.md"),
         ask("사진은 가로로 두 장씩 놓아 줘"),
         view("answer", "답변", "", { html: "<p>사진 배치를 바꿨어요.</p>" }),
-        sum("바뀐 파일 1개", "index.html"),
+        sum("1개를 수정했어요.", "index.html"),
       );
       c[ids[0]].can_revert = true;
       c[ids[0]].earlier = [2, 5];
@@ -731,7 +731,7 @@ export const scenes = [
     conversations: (() => {
       const c = thread(
         view("answer", "답변", "", { html: "<p>메뉴판의 가격을 올리고 새 메뉴를 추가했어요.</p>" }),
-        view("summary", "변경 요약", "", { head: "바뀐 파일 2개", changes: [{ tag: "mod", path: "메뉴.md" }, { tag: "new", path: "가격표.csv" }], files: [] }),
+        view("summary", "변경 요약", "", { head: "1개를 만들고, 1개를 수정했어요.", changes: [{ tag: "mod", path: "메뉴.md" }, { tag: "new", path: "가격표.csv" }], files: [] }),
       );
       c[ids[0]].can_revert = true;
       return c;
@@ -769,7 +769,7 @@ export const scenes = [
     conversations: (() => {
       const c = thread(
         view("answer", "답변", "", { html: "<p>소개 페이지를 다듬었어요.</p>" }),
-        view("summary", "변경 요약", "", { head: "바뀐 파일 3개", changes: [{ tag: "mod", path: "index.html" }], files: [{ path: "index.html", name: "index.html", image: false, page: true, read: false, unreadable: false }] }),
+        view("summary", "변경 요약", "", { head: "3개를 수정했어요.", changes: [{ tag: "mod", path: "index.html" }], files: [{ path: "index.html", name: "index.html", image: false, page: true, read: false, unreadable: false }] }),
       );
       c[ids[0]].can_revert = true;
       return c;
@@ -916,7 +916,7 @@ export const scenes = [
   {
     name: "대화-실패",
     prefs: { theme: "light", tabs: [ids[0]] },
-    conversations: thread(view("error", "요청 확인 실패", "인터넷 연결을 확인해 주세요. 연결이 돌아오면 다시 보내 주세요.", { fault: { cause: "network", title: "인터넷 연결을 확인해 주세요", todo: "연결이 돌아오면 다시 보내 주세요.", raw: "getaddrinfo ENOTFOUND api.anthropic.com" } })),
+    conversations: thread(view("error", "요청 확인 실패", "연결이 끊겨서 멈췄어요. 인터넷 연결을 확인하고 다시 보내 주세요.", { fault: { cause: "network", title: "연결이 끊겨서 멈췄어요", todo: "인터넷 연결을 확인하고 다시 보내 주세요.", raw: "getaddrinfo ENOTFOUND api.anthropic.com" } })),
   },
   {
     // 새 대화(이슈 483): 폴더 고르기 목록을 펼치고 새 폴더 이름 칸까지 연 모습
@@ -931,9 +931,55 @@ export const scenes = [
     },
   },
   {
+    // 폴더를 고르지 않고 보낸 직후(이슈 483)
+    name: "시작-폴더묻기",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    act: async (page) => {
+      await page.keyboard.press("Meta+n");
+      await page.getByRole("textbox", { name: "요청 입력" }).fill("가게 소개 페이지를 만들어 줘");
+      await page.getByRole("button", { name: "보내기", exact: true }).click();
+      await page.getByText("어느 폴더에서 할까요?").waitFor();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    // 기록 남기지 않는 새 대화에서 '/' 스킬 목록: 가운데 놓인 입력창에서도 잘리지 않아야 한다(이슈 483)
+    name: "시작-비밀-스킬",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    mocks: { ext_list: { items: ["글 다듬기", "보고서 정리", "표 만들기", "번역", "회의록", "사진 설명"].map((name) => ({ kind: "스킬", name, on: true, description: `${name}에 쓰는 스킬이에요`, path: `/x/${name}` })), unread: [] } },
+    act: async (page) => {
+      await page.getByRole("button", { name: /새 대화/ }).first().click();
+      await page.getByRole("menuitem", { name: /기록 남기지 않는 대화/ }).click();
+      await page.getByRole("textbox", { name: "요청 입력" }).pressSequentially("/");
+      await page.getByRole("listbox").waitFor();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    // 로그인 오류 카드에서 '로그인하기': 입력창 위에 로그인 칸이 뜬다(이슈 483)
+    name: "대화-로그인칸",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: thread(view("error", "요청 확인 실패", "", { fault: { cause: "login", title: "로그인이 필요해요", todo: "로그인한 뒤 다시 보내 주세요.", raw: "Error: Not logged in" } })),
+    act: async (page) => {
+      await page.getByRole("button", { name: "로그인하기" }).click();
+      await page.waitForTimeout(300);
+    },
+  },
+  {
+    // 확인을 기다리는 중 글을 적은 모습: 보내기 버튼이 '계획 수정'이라고 말한다(이슈 483)
+    name: "계획-수정글",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "waiting", live: waitingLive } : r)),
+    conversations: planThread(),
+    act: async (page) => {
+      await page.getByRole("textbox", { name: "요청 입력" }).fill("가격은 그대로 두고 라떼만 바꿔 줘");
+      await page.waitForTimeout(300);
+    },
+  },
+  {
     name: "대화-로그인필요",
     prefs: { theme: "dark", tabs: [ids[0]] },
-    conversations: thread(view("error", "요청 확인 실패", "", { fault: { cause: "login", title: "로그인이 필요해요", todo: "입력창 위 안내대로 로그인한 뒤 다시 보내 주세요.", raw: "Error: Not logged in" } })),
+    conversations: thread(view("error", "요청 확인 실패", "", { fault: { cause: "login", title: "로그인이 필요해요", todo: "로그인한 뒤 다시 보내 주세요.", raw: "Error: Not logged in" } })),
   },
   {
     name: "대화-진행",
@@ -1089,7 +1135,7 @@ export const scenes = [
       }
       const t = thread();
       t[ids[0]].live = {
-        status: "running", stage: "구현", step: 2, steps: 4, note: "", plan: ["답변", "구현", "보안 검토", "정리"], started: Math.floor(Date.now() / 1000) - 95,
+        status: "running", stage: "구현", step: 2, steps: 4, note: "", plan: ["설계", "구현", "유지보수", "보안 검토"], started: Math.floor(Date.now() / 1000) - 95,
         activities: [{ kind: "편집", detail: "index.html" }],
       };
       t[ids[0]].queued = { items: [{ text: "메뉴판에 가격표도 넣어 줘", files: 0 }], held: false };
@@ -1134,9 +1180,9 @@ export const scenes = [
       c[ids[0]].workspace = { label: "안 2", origin: "/x/2026 메뉴와 가격표", origin_name: "2026 메뉴와 가격표" };
       return c;
     })()],
-    ["다시보내기", (page) => page.getByRole("button", { name: "같은 요청 다시 보내기" }).click(), {}, (() => {
+    ["다시보내기", (page) => page.getByRole("button", { name: "다시 보내기" }).click(), {}, (() => {
       const c = thread(
-        view("summary", "변경 요약", "", { head: "바뀐 파일 1개", changes: [{ tag: "mod", path: "메뉴.md" }], files: [{ name: "메뉴.md", path: "/x/메뉴.md", image: false }] }),
+        view("summary", "변경 요약", "", { head: "1개를 수정했어요.", changes: [{ tag: "mod", path: "메뉴.md" }], files: [{ name: "메뉴.md", path: "/x/메뉴.md", image: false }] }),
         view("error", "요청 확인 실패", "연결이 끊겼어요."),
       );
       c[ids[0]].can_revert = true;
@@ -1341,7 +1387,7 @@ export const scenes = [
   {
     name: "Esc-멈추기",
     prefs: { theme: "light", tabs: [ids[0]] },
-    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 1, steps: 3, started: now0() - 75 } } : r)),
+    list: base.list.map((r, i) => (i === 0 ? { ...r, status: "running", live: { stage: "구현", step: 2, steps: 3, started: now0() - 75 } } : r)),
     conversations: browsingThread(),
     mocks: { share_list: { files: [], skipped: 0, truncated: false } },
     act: async (page) => {

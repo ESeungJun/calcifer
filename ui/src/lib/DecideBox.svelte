@@ -101,6 +101,12 @@
     }
   }
 
+  /** 바깥(입력창의 Esc)에서 그 선택지로 포커스를 돌려준다(이슈 483) */
+  export function focus(i: number) {
+    sel = i;
+    box?.querySelectorAll<HTMLButtonElement>("button.opt")[i]?.focus({ preventScroll: true });
+  }
+
   function editing(t: EventTarget | null): boolean {
     const el = t as HTMLElement | null;
     return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
@@ -205,6 +211,8 @@
   }
   .opts > :first-child { border-top: 0; }
   .opt.on:not(:disabled) { background: var(--surface-hover); }
+  /* 고른 줄은 그대로 두고 눌리는 줄인지만 알린다(고른 줄이 마우스를 따라가지 않는 상자도 있다) */
+  .opt:hover:not(.on, .write, :disabled) { background: var(--surface-hover); }
   .opt.write { cursor: default; }
   .row { display: flex; gap: 6px; min-width: 0; }
   .row input { flex: 1; min-height: 30px; padding: 0 8px; border-radius: var(--r-sm); font-size: inherit; }

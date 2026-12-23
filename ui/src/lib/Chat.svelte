@@ -3,7 +3,7 @@
   // 말풍선 아래 단추(복사·듣기·저장·곁가지·새 대화·고치기·다시 보내기)는 두지 않는다(이슈 299, 2026-12-17 사용자: 단추가 너무 많음).
   import { untrack } from "svelte";
   import { escFree, escStops } from "./escstop";
-  import { api, errText, type Conversation, type Linked, type ServiceId } from "../app";
+  import { api, errText, type Conversation, type Linked, toInput, type SendMeta } from "../app";
   import Icon from "./Icon.svelte";
   import LinkHelper from "./LinkHelper.svelte";
   import { tokenLike } from "./linkcards";
@@ -22,6 +22,7 @@
   import { ui } from "./store.svelte";
   import { chatStat, group } from "./turns";
   import PlanDecide from "./PlanDecide.svelte";
+  import Privacy from "./Privacy.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
   let { id }: { id: string } = $props();
@@ -85,7 +86,7 @@
   }
   /** 검색에서 찾아 온 내 요청 자리(잠깐 테두리) */
   let flash = $state<number | null>(null);
-  /** 뒤에 바뀐 파일이 있어 되돌릴지 묻는 중인 다시 보내기(실패·중지 뒤 '같은 요청 다시 보내기') */
+  /** 뒤에 바뀐 파일이 있어 되돌릴지 묻는 중인 다시 보내기(실패·중지 뒤 '다시 보내기') */
   let pending = $state<{ index: number; text: string; files: string[]; changes: number; changed: string[] } | null>(null);
   /** 그 자리에 지금 있는 요청 글(엔진이 맞는지 다시 본다) */
   const bodyAt = (index: number) => conv?.messages.find((m) => m.index === index)?.body ?? "";
@@ -280,7 +281,7 @@
     return null;
   });
 
-  async function send(text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean; plain?: boolean }) {
+  async function send(text: string, files: string[], meta: SendMeta, revise = false) {
     // 도우미 대화에 토큰을 적어 보내면 AI 서비스로 전송되고 기록에도 남는다: 보내지 않고 입력창·초안을 비운 뒤 연결 칸으로 안내한다(이슈 348).
     // 엔진(send_with)도 같은 검사로 막는다. 여기는 초안까지 지우는 빠른 안내다
     if (conv?.helper && tokenLike(text)) {
@@ -291,7 +292,7 @@
     // 새 요청을 보내면 한도 예약은 지운다. 남겨 두면 나중에 옛 요청이 다시 가며 지금 대화를 앞 판으로 밀어낸다
     ui.cancelResume(id, true);
     try {
-      const how = await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files, research: meta.research || undefined, plain: meta.plain || undefined, revise: pendingPlan ? true : undefined });
+      const how = await api.send({ ...toInput(id, text, files, meta), revise: revise || undefined });
       if (how === "now") chase();
       return how ?? "now";
     } catch (e) {
@@ -302,6 +303,7 @@
 
   // 보기 단추(#120 P1-3): 고른 말을 입력창의 서비스·모델로 그대로 보낸다. 입력창 초안·첨부는 둔다
   let choosing = $state(false);
+  let decide = $state<ReturnType<typeof PlanDecide>>();
   // 오른쪽 패널의 'AI 에게 맡기기'(이슈 154): 이 대화 입력창에 글을 넣는다
   $effect(() => {
     const f = ui.filling;
@@ -309,14 +311,6 @@
       ui.filling = null;
       composer.fill(f.text);
     }
-  });
-
-  // 새 대화 화면에서 보낸 첫 요청(이슈 483): 입력창이 준비되면 이어서 보내고, 못 보내면 입력창에 되돌린다
-  $effect(() => {
-    const f = ui.first;
-    if (!f || f.id !== id || !composer) return;
-    ui.first = null;
-    untrack(() => void send(f.text, f.files, f.meta).then((sent) => { if (!sent) composer?.restore(f.text, f.files); }));
   });
 
   // 할 일 '시작'(이슈 328): 진행 상황 칸에서 시작한 할 일을 입력창의 서비스·모델로 바로 보낸다.
@@ -548,7 +542,7 @@
           <AiTurn {id} turn={tn.ai} live={i === turns.length - 1 ? conv.live : null} last={i === turns.length - 1}
             canRevert={conv.can_revert && !busy} {revertAt} onrevert={() => (reverting = true)} onchanges={(p) => ((viewFirst = p), (viewingChanges = true))}
             earlier={busy ? [] : (conv.earlier ?? [])} onrevertto={(msg: number) => (revertingTo = msg)}
-            onresend={tn.mine && !busy ? () => tn.mine && resend(tn.mine.index, tn.mine.body, tn.mine.files.map((f) => f.path)) : undefined}
+            onlogin={() => composer?.askLogin()} onresend={tn.mine && !busy ? () => tn.mine && resend(tn.mine.index, tn.mine.body, tn.mine.files.map((f) => f.path)) : undefined}
             onlater={tn.mine ? (at: number) => tn.mine && ui.resumeAt(id, at, { index: tn.mine.index, text: tn.mine.body, files: tn.mine.files.map((f) => f.path), body: tn.mine.body }) : undefined}
             onpick={busy || choosing ? undefined : choose}
             onsplit={busy || conv.workspace ? undefined : split}
@@ -582,12 +576,13 @@
       {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} onedit={(text, f) => composer?.restore(text, f)} />{/if}
       {#if pendingPlan && conv.live}
         {#key pendingPlan.plan.index}
-          <PlanDecide {id} plan={pendingPlan.plan} live={conv.live} folderName={conv.folder_name} service={pendingPlan.service} onwrite={() => composer?.focus()} />
+          <PlanDecide bind:this={decide} {id} plan={pendingPlan.plan} live={conv.live} folderName={conv.folder_name} service={pendingPlan.service} onwrite={() => composer?.focus()} />
         {/key}
       {/if}
-      <Composer bind:this={composer} {id} {busy} first={!conv.messages.length} waiting={!!pendingPlan} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
-        onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace || conv.helper ? undefined : addFolder} />
+      <Composer bind:this={composer} {id} {busy} waiting={!!pendingPlan} onback={() => decide?.focus()} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
+        onsend={(text, files, meta) => send(text, files, meta, !!pendingPlan)} onstop={() => api.stop(id)} onfolder={conv.workspace || conv.helper ? undefined : addFolder} />
       {#if blank && !conv.helper}<div class="ex"><Examples onpick={(text) => composer?.fill(text)} /></div>{/if}
+      {#if !conv.messages.length}<Privacy secret={!!conv.secret} />{/if}
     </div>
     {#if showFiles}
       <RightPanel {id} marks={conv.marks} {tick} {stat} last={lastChange} {undone} {undonePart} waiting={!!pendingPlan}
@@ -622,7 +617,8 @@
   /* 빈 대화(이슈 483): 새 대화 화면처럼 입력창을 가운데에. 대화가 시작되면 아래로 내려간다 */
   .center.blank { overflow-y: auto; --wide: calc((100% - 680px) / 2); }
   .blank .thread { flex: 0 0 auto; margin-top: auto; padding-bottom: 20px; overflow: visible; }
-  .blank .ex { margin: 10px var(--gutter) auto; padding-bottom: 24px; }
+  .blank .ex { margin: 10px var(--gutter) 0; }
+  .center.blank > :global(.privacy) { margin-bottom: auto; }
   .hello { text-align: center; color: var(--text-2); word-break: keep-all; }
   .hello h1 { margin: 0; font-size: var(--fs-title); line-height: 1.3; letter-spacing: -.02em; color: var(--text-1); text-wrap: balance; }
   .hello p { margin: 6px 0 0; text-wrap: pretty; overflow-wrap: anywhere; }

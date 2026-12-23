@@ -341,6 +341,17 @@ pub async fn pick_folder(app: AppHandle) -> Option<String> {
         .map(|p| p.display().to_string())
 }
 
+/// 고른 폴더를 대화 폴더로 쓸 수 있는지 미리 본다(이슈 483): 보낸 뒤가 아니라 고른 자리에서 알리려고.
+/// 막는 일은 대화를 만들 때(`create_with`)와 보낼 때 다시 한다
+#[tauri::command]
+pub async fn check_folder(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        calcifer_core::scope::check_new(std::path::Path::new(&path))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// 문서/Calcifer/<이름> 에 새 폴더를 만든다. 같은 이름이 있으면 뒤에 번호.
 #[tauri::command]
 pub fn make_folder(name: String) -> Result<String, String> {

@@ -1628,7 +1628,7 @@ impl Calcifer {
             let said = if stop.is_stopped() {
                 tr!("중지했어요. 파일은 바꾸지 않았어요.")
             } else if answer.revise {
-                tr!("계획을 고쳐 달라고 하셔서 파일은 아직 바꾸지 않았어요.")
+                tr!("계획 수정을 부탁하셔서 파일은 아직 바꾸지 않았어요.")
             } else {
                 tr!("파일을 바꾸지 않았어요.")
             };

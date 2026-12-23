@@ -20,10 +20,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     // engine.rs: 오류 안내
     ("시간이 너무 오래 걸렸어요", "It took too long"),
     ("로그인이 필요해요", "You need to sign in"),
-    (
-        "입력창 위 안내대로 로그인한 뒤 다시 보내 주세요.",
-        "Sign in as shown above the message box, then send again.",
-    ),
+    ("로그인한 뒤 다시 보내 주세요.", "Sign in, then send again."),
     (
         "이 계정에서 쓸 수 없는 모델이에요",
         "This account can't use that model",
@@ -47,12 +44,12 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Send again when the limit resets, or choose another AI service.",
     ),
     (
-        "인터넷 연결을 확인해 주세요",
-        "Check your internet connection",
+        "연결이 끊겨서 멈췄어요",
+        "Stopped because the connection dropped",
     ),
     (
-        "연결이 돌아오면 다시 보내 주세요.",
-        "Send again once you're back online.",
+        "인터넷 연결을 확인하고 다시 보내 주세요.",
+        "Check your internet connection, then send again.",
     ),
     ("사용량 한도에 걸렸어요", "You've hit a usage limit"),
     (

@@ -75,7 +75,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     ("파일을 바꾸지 않았어요.", "No files were changed."),
     (
-        "계획을 고쳐 달라고 하셔서 파일은 아직 바꾸지 않았어요.",
+        "계획 수정을 부탁하셔서 파일은 아직 바꾸지 않았어요.",
         "You asked for changes to the plan, so no files were changed yet.",
     ),
     (

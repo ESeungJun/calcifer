@@ -10,7 +10,7 @@
   const EXAMPLES = [
     { icon: "fileWeb", kind: tk("만들기"), text: tk("가게 소개 페이지를 만들어 줘. 영업시간과 대표 메뉴를 넣어 줘") },
     { icon: "fileText", kind: tk("다듬기"), text: tk("아래 글을 읽기 쉬운 말로 다듬어 줘:\n") },
-    { icon: "chat", kind: tk("묻기"), text: tk("이 폴더로 무엇을 할 수 있는지 알려 줘") },
+    { icon: "chat", kind: tk("묻기"), text: tk("폴더를 살펴보고 무엇을 할 수 있는지 알려 줘") },
   ] as const;
 </script>
 

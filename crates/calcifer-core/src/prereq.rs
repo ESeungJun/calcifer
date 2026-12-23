@@ -1,10 +1,10 @@
 //! 기능마다 미리 있어야 하는 프로그램을 앱 안에서 준비한다(이슈 404). 화면 안내가 "터미널을 열어…"로 끝나지 않게.
 //! - Node.js: 공식 배포처(nodejs.org)의 LTS 설치 파일을 받아 확인값(SHASUMS256.txt)을 맞추고,
-//!   맥은 설치 파일 서명(Node.js Foundation)까지 본 뒤 운영체제의 설치 창을 띄운다. 관리자 암호는 그 창이 묻는다.
+//!   설치 파일 서명(맥 Node.js Foundation, 윈도 OpenJS Foundation)까지 본 뒤 운영체제의 설치 창을 띄운다. 관리자 암호는 그 창이 묻는다.
 //! - git(맥): 시스템의 개발 도구 설치 창(`xcode-select --install`)을 띄운다.
 //! - GitHub 로그인: gh 의 브라우저 로그인(기기 코드)을 돌려 코드와 주소를 화면에 넘긴다. 코드는 화면에만 보인다.
-//! - gh 가 없으면(이슈 414): GitHub 공식 릴리스의 zip 을 받아 확인값(checksums.txt)을 맞추고, 맥은 실행 파일 서명이
-//!   GitHub(Developer ID, 팀 VEKTX9H2N7)인지 본 뒤 `~/.local/bin` 에 둔다. 관리자 암호가 필요 없다.
+//! - gh 가 없으면(이슈 414): GitHub 공식 릴리스의 zip 을 받아 확인값(checksums.txt)을 맞추고, 실행 파일 서명이
+//!   GitHub(맥은 Developer ID 팀 VEKTX9H2N7, 윈도는 GitHub, Inc.)인지 본 뒤 `~/.local/bin` 에 둔다. 관리자 암호가 필요 없다.
 //!   맥 설치 파일(.pkg)은 서명이 없어서(2026-12-21 v2.108.0 확인) zip 안의 서명된 실행 파일을 쓴다.
 //! - Chrome: 있는지만 본다(설치는 공식 내려받기 페이지로 보낸다).
 //!
@@ -25,6 +25,10 @@ const NODE_DIST: &str = "https://nodejs.org/dist";
 const NODE_HOSTS: &[&str] = &["nodejs.org"];
 /// 맥 설치 파일에 붙어 있어야 하는 서명
 const NODE_SIGNER: &str = "Developer ID Installer: Node.js Foundation (";
+/// 윈도 설치 파일(msi)의 게시자. 맥과 달리 OpenJS Foundation 이다(2026-12-23 v26.15.1 확인, 이슈 416)
+const NODE_PUBLISHER: &str = "OpenJS Foundation";
+/// 윈도 gh.exe 의 게시자(2026-12-23 v2.108.0 확인)
+const GH_PUBLISHER: &str = "GitHub, Inc.";
 /// 받을 LTS 의 가장 낮은 큰 버전
 const MIN_LTS: u32 = 20;
 
@@ -265,22 +269,87 @@ fn install_node_from(
 
 /// 운영체제의 설치 창을 띄운다. 맥은 설치 파일 서명이 Node.js Foundation 인지 먼저 본다
 fn open_installer(path: &Path) -> Result<(), String> {
+    check_installer(path)?;
     let failed = || crate::tr!("설치 창을 띄우지 못했어요. 다시 눌러 주세요.").to_string();
     if cfg!(target_os = "macos") {
-        let out = engine::quick_output(
-            Path::new("/usr/sbin/pkgutil"),
-            &["--check-signature".as_ref(), path.as_os_str()],
-        )
-        .ok_or_else(failed)?;
-        if !(out.status.success() && signature_ok(&String::from_utf8_lossy(&out.stdout))) {
-            return Err(install::bad_file().into());
-        }
         engine::launch(Path::new("/usr/bin/open"), &[path.as_os_str()]).map_err(|_| failed())
     } else {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-        let msiexec = PathBuf::from(root).join("System32").join("msiexec.exe");
+        let msiexec = system32().join("msiexec.exe");
         engine::launch(&msiexec, &["/i".as_ref(), path.as_os_str()]).map_err(|_| failed())
     }
+}
+
+/// 설치 파일이 Node.js 배포처의 서명인지 본다
+fn check_installer(path: &Path) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return check_publisher(path, NODE_PUBLISHER);
+    }
+    let out = engine::quick_output(
+        Path::new("/usr/sbin/pkgutil"),
+        &["--check-signature".as_ref(), path.as_os_str()],
+    );
+    match out {
+        Some(o) if o.status.success() && signature_ok(&String::from_utf8_lossy(&o.stdout)) => {
+            Ok(())
+        }
+        _ => Err(install::bad_file().into()),
+    }
+}
+
+/// 윈도의 게시자 서명(Authenticode)이 `org` 의 것인지 본다. 확인하지 못해도 거절한다.
+/// 경로는 환경 변수로 넘긴다: 명령 글에 넣으면 따옴표·대괄호가 든 경로가 명령으로 읽힌다
+fn check_publisher(path: &Path, org: &str) -> Result<(), String> {
+    const SCRIPT: &str = "$s = Get-AuthenticodeSignature -LiteralPath $env:CALCIFER_SIGNED_FILE; \"$($s.Status)\"; $s.SignerCertificate.Subject";
+    let mut cmd = engine::std_command(system32().join("WindowsPowerShell/v1.0/powershell.exe"));
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .env("CALCIFER_SIGNED_FILE", path)
+        // 새 PowerShell(pwsh)에서 앱을 띄웠으면 그쪽 모듈 폴더가 섞여 서명 명령을 읽지 못한다
+        .env_remove("PSModulePath");
+    match engine::std_output_within(&mut cmd, Duration::from_secs(60)) {
+        Ok(Some(o)) if signed_by(&String::from_utf8_lossy(&o.stdout), org) => Ok(()),
+        _ => Err(install::bad_file().into()),
+    }
+}
+
+fn system32() -> PathBuf {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    PathBuf::from(root).join("System32")
+}
+
+/// [`check_publisher`] 의 출력(첫 줄 상태, 다음 줄 인증서 이름)이 올바른 서명이고 조직(O)이 `org` 뿐인지.
+/// CN 은 보지 않는다: 인증 기관이 확인해 주는 값은 조직 이름이다
+pub fn signed_by(out: &str, org: &str) -> bool {
+    let (status, name) = out.split_once('\n').unwrap_or((out, ""));
+    let orgs: Vec<String> = name_parts(name)
+        .into_iter()
+        .filter_map(|(k, v)| (k == "O").then_some(v))
+        .collect();
+    status.trim() == "Valid" && !orgs.is_empty() && orgs.iter().all(|o| o == org)
+}
+
+/// 인증서 이름(`CN="GitHub, Inc.", O=…`)을 항목으로 나눈다. 따옴표 안의 구분자는 값이고 `""` 는 따옴표 한 글자다
+fn name_parts(name: &str) -> Vec<(String, String)> {
+    let mut parts = vec![String::new()];
+    let mut quoted = false;
+    for c in name.chars() {
+        match c {
+            ',' | ';' | '+' | '\r' | '\n' if !quoted => parts.push(String::new()),
+            _ => {
+                quoted ^= c == '"';
+                parts.last_mut().unwrap().push(c);
+            }
+        }
+    }
+    parts
+        .iter()
+        .filter_map(|p| p.split_once('='))
+        .map(|(k, v)| {
+            let v = v.trim();
+            let inner = v.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
+            let v = inner.map_or(v.to_string(), |v| v.replace("\"\"", "\""));
+            (k.trim().to_string(), v)
+        })
+        .collect()
 }
 
 /// 최신 릴리스 주소(…/releases/tag/v2.108.0)에서 버전(2.108.0)을 읽는다. 숫자 세 마디 꼴이 아니면 None
@@ -418,10 +487,14 @@ fn gh_taken(dest: &Path) -> String {
     )
 }
 
-/// zip 에서 `<zip 이름>/bin/gh` 하나만 꺼낸다. 없거나 한도를 넘으면 None
+/// zip 에서 gh 하나만 꺼낸다: 맥은 `<zip 이름>/bin/gh`, 윈도 zip 은 맨 위 폴더가 없어 `bin/gh.exe`(v2.108.0 확인). 없거나 한도를 넘으면 None
 fn gh_from_zip(bytes: &[u8], file: &str, name: &str) -> Option<Vec<u8>> {
     use std::io::Read;
-    let want = format!("{}/bin/{name}", file.strip_suffix(".zip")?);
+    let want = if cfg!(windows) {
+        format!("bin/{name}")
+    } else {
+        format!("{}/bin/{name}", file.strip_suffix(".zip")?)
+    };
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
     let entry = z.by_name(&want).ok()?;
     if !entry.is_file() || entry.size() > GH_EXE_LIMIT {
@@ -447,10 +520,10 @@ fn write_exe(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     f.sync_all()
 }
 
-/// 맥은 실행 파일 서명이 GitHub 의 Developer ID 인지 `codesign` 으로 본다. 윈도는 확인값까지만(알려진 한계)
+/// 맥은 실행 파일 서명이 GitHub 의 Developer ID 인지 `codesign` 으로, 윈도는 게시자가 GitHub 인지 본다
 fn check_gh_signature(path: &Path) -> Result<(), String> {
     if !cfg!(target_os = "macos") {
-        return Ok(());
+        return check_publisher(path, GH_PUBLISHER);
     }
     let req = format!("-R={GH_REQUIREMENT}");
     let out = engine::quick_output(
@@ -760,6 +833,49 @@ mod tests {
         assert!(!signature_ok(""));
     }
 
+    /// 출력은 윈도 러너에서 실제로 받은 것(2026-12-23, gh 2.108.0·node 26.15.1)
+    #[test]
+    fn 윈도_서명은_올바르고_조직이_맞을_때만() {
+        let gh = "Valid\r\nCN=\"GitHub, Inc.\", O=\"GitHub, Inc.\", L=San Francisco, S=California, C=US\r\n";
+        assert!(signed_by(gh, GH_PUBLISHER));
+        let node = "Valid\r\nCN=OpenJS Foundation, O=OpenJS Foundation, L=San Francisco, S=California, C=US\r\n";
+        assert!(signed_by(node, NODE_PUBLISHER));
+        assert!(!signed_by(node, GH_PUBLISHER), "다른 게시자");
+        // 파일이 바뀌면 이름은 그대로고 상태만 다르다
+        assert!(!signed_by(
+            &gh.replace("Valid", "HashMismatch"),
+            GH_PUBLISHER
+        ));
+        for bad in [
+            "",
+            "Valid",
+            "UnknownError\r\n\r\n",
+            "Valid\r\nCN=\"GitHub, Inc.\", C=US",
+            "Valid\r\nCN=\"x, O=GitHub, Inc.\", O=Evil",
+            "Valid\r\nCN=\"x\"\", O=\"\"GitHub, Inc.\"\"\", O=Evil",
+            "Valid\r\nO=\"GitHub, Inc.\" + O=Evil",
+            "Valid\r\nO=GitHub",
+        ] {
+            assert!(!signed_by(bad, GH_PUBLISHER), "{bad}");
+        }
+    }
+
+    /// 윈도에서 실제 명령으로: 따옴표·대괄호·한글이 든 경로도 그대로 읽고, 서명이 없으면 거절한다
+    #[cfg(windows)]
+    #[test]
+    fn 윈도_서명을_실제로_읽는다() {
+        let d = gh_home("sig [1] it's 한글");
+        std::fs::create_dir_all(&d).unwrap();
+        let (signed, plain) = (d.join("a.exe"), d.join("b.exe"));
+        std::fs::copy(system32().join("msiexec.exe"), &signed).unwrap();
+        write_exe(&plain, b"x").unwrap();
+        assert_eq!(check_publisher(&signed, "Microsoft Corporation"), Ok(()));
+        assert!(check_publisher(&signed, GH_PUBLISHER).is_err());
+        assert!(check_publisher(&plain, "Microsoft Corporation").is_err());
+        assert!(check_publisher(&d.join("없음.exe"), "Microsoft Corporation").is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn 확인값_찾기() {
         let a = "a".repeat(64);
@@ -818,13 +934,16 @@ mod tests {
     fn gh_dist(zip_sum_of: Option<&[u8]>, entry: Option<&str>) -> Option<(String, String)> {
         use std::io::Write;
         let file = gh_file("2.108.0")?;
-        let name = if cfg!(windows) { "gh.exe" } else { "gh" };
         let mut buf = std::io::Cursor::new(vec![]);
         {
             let mut z = zip::ZipWriter::new(&mut buf);
-            let path = entry
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("{}/bin/{name}", file.trim_end_matches(".zip")));
+            // 실제 배포 파일과 같은 자리
+            let real = if cfg!(windows) {
+                "bin/gh.exe".to_string()
+            } else {
+                format!("{}/bin/gh", file.trim_end_matches(".zip"))
+            };
+            let path = entry.map_or(real, str::to_string);
             z.start_file(path, zip::write::SimpleFileOptions::default())
                 .unwrap();
             z.write_all(b"gh-binary").unwrap();
@@ -980,6 +1099,20 @@ mod tests {
             &AtomicBool::new(false),
             &check_gh_signature,
         );
+        assert!(r.is_ok(), "{r:?}");
+    }
+
+    /// 위와 같고 Node.js 설치 파일(약 100MB). 설치 창은 띄우지 않는다: CALCIFER_NODE_REAL=폴더 cargo test -- --ignored node_실제
+    #[test]
+    #[ignore]
+    fn node_실제_배포처에서_받아_서명_확인() {
+        let Some(dir) = std::env::var_os("CALCIFER_NODE_REAL") else {
+            return;
+        };
+        let never = AtomicBool::new(false);
+        let r = install_node_from(NODE_DIST, NODE_HOSTS, Path::new(&dir), &never, &|p| {
+            check_installer(p)
+        });
         assert!(r.is_ok(), "{r:?}");
     }
 

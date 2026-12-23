@@ -6,23 +6,15 @@
 //!
 //! 미리보기 창은 주소가 앱 밖(http)이라 Tauri 가 앱 명령을 막는다. 창과 고르기 전달은 src-tauri/src/preview.rs.
 
+use crate::net_serve::{self, Opened, Reply, Request, Rules, decode, kind_of, open_checked};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Semaphore;
+use tokio::net::TcpListener;
 
 /// 내주는 파일 한 개의 상한
 const MAX_FILE: u64 = 200 * 1024 * 1024;
-/// 요청 머리 상한
-const MAX_HEAD: usize = 16 * 1024;
-/// 폴더 하나에 동시에 받는 연결 수
-const MAX_CONN: usize = 32;
-/// 요청 머리를 다 받기까지 기다리는 시간
-const HEAD_WAIT: Duration = Duration::from_secs(10);
-
 /// 미리보기 페이지가 지킬 규칙. 내용은 이 폴더(self)에서만 읽고 보낸다.
 /// 많이 쓰는 글꼴·라이브러리 배포처만 읽기를 열어 둔다(요청에 내용을 실어 보낼 곳이 아님).
 /// connect-src·img-src·form-action 은 self 뿐이라 fetch·이미지 주소·폼으로 밖에 보내지 못한다.
@@ -39,6 +31,8 @@ form-action 'self'; base-uri 'self'; object-src 'none'";
 #[derive(Default)]
 pub struct Previews {
     sites: Mutex<HashMap<PathBuf, Arc<Site>>>,
+    /// 서버 시작은 한 번에 하나만(이슈 303: 같은 폴더를 동시에 열면 쓰이지 않는 서버가 하나 더 떠 남았다)
+    opening: tokio::sync::Mutex<()>,
 }
 
 /// 폴더 하나의 파일을 내주는 작은 웹 서버.
@@ -126,7 +120,7 @@ impl Previews {
         let route = site.spa && !rel.rsplit('/').next().unwrap_or("").contains('.');
         file_in(&site.root, &rel, &site.secrets)
             .or_else(|| route.then(|| file_in(&site.root, "index.html", &site.secrets))?)
-            .map(|(real, _, _)| real)
+            .map(|o| o.real)
             .filter(|real| browser_safe(real))
     }
 
@@ -136,20 +130,15 @@ impl Previews {
         secrets: Vec<PathBuf>,
         spa: bool,
     ) -> Result<Arc<Site>, String> {
+        let _opening = self.opening.lock().await;
         if let Some(s) = self.sites.lock().unwrap().get(&root) {
             return Ok(s.clone());
         }
         let site = Site::start(root.clone(), secrets, spa)
             .await
             .map_err(|e| crate::tr!("미리보기를 준비하지 못했어요: {e}", e = e))?;
-        // 동시에 둘이 만들었으면 먼저 넣은 것을 쓴다(나중 것은 연결이 없어 그대로 둔다)
-        Ok(self
-            .sites
-            .lock()
-            .unwrap()
-            .entry(root)
-            .or_insert(site)
-            .clone())
+        self.sites.lock().unwrap().insert(root, Arc::clone(&site));
+        Ok(site)
     }
 }
 
@@ -385,168 +374,43 @@ impl Site {
             spa,
         });
         let shared = site.clone();
-        let gate = Arc::new(Semaphore::new(MAX_CONN));
-        tokio::spawn(async move {
-            loop {
-                let Ok(permit) = gate.clone().acquire_owned().await else {
-                    return;
-                };
-                match listener.accept().await {
-                    Ok((stream, _)) => {
-                        let site = shared.clone();
-                        tokio::spawn(async move {
-                            let _ = serve(stream, site).await;
-                            drop(permit);
-                        });
-                    }
-                    Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
-                }
-            }
-        });
+        // 앱이 끝날 때까지 듣는다(울리지 않는 신호)
+        let stop = Arc::default();
+        let rules = Rules {
+            max_body: 0,
+            // 이 컴퓨터 안에서만 열린다. 멈춰 둔 영상은 브라우저가 한참 읽지 않는다
+            stall: Duration::from_secs(3600),
+            always: &[
+                ("Accept-Ranges", "bytes"),
+                ("Referrer-Policy", "same-origin"),
+                ("X-DNS-Prefetch-Control", "off"),
+                ("Content-Security-Policy", CSP),
+            ],
+        };
+        tokio::spawn(net_serve::run(listener, stop, rules, move |r| {
+            answer(r, &shared)
+        }));
         Ok(site)
     }
 }
 
-#[derive(Debug)]
-enum Body {
-    Text(Vec<u8>),
-    /// 확인을 마친 뒤 열어 둔 파일, 시작 위치, 보낼 길이. 경로로 다시 열지 않는다(확인과 열기 사이에 링크를 바꿔치기하지 못하게)
-    File(std::fs::File, u64, u64),
-}
-
-#[derive(Debug)]
-struct Reply {
-    status: u16,
-    kind: &'static str,
-    body: Body,
-    head_only: bool,
-    /// 일부만 보낼 때 (시작, 끝, 전체). 끝은 포함
-    range: Option<(u64, u64, u64)>,
-    /// 열쇠 쿠키를 같이 보낼지(열쇠가 든 주소로 받은 요청에만, #180)
-    cookie: bool,
-    /// 302 로 보낼 곳(빌드 결과 서버의 열쇠 주소 요청, #180)
-    location: Option<String>,
-}
-
-impl Reply {
-    fn len(&self) -> u64 {
-        match &self.body {
-            Body::Text(b) => b.len() as u64,
-            Body::File(_, _, n) => *n,
-        }
-    }
-}
-
-async fn read_head(s: &mut TcpStream) -> std::io::Result<Option<String>> {
-    let mut buf = Vec::with_capacity(1024);
-    let mut chunk = [0u8; 2048];
-    loop {
-        let n = s.read(&mut chunk).await?;
-        if n == 0 {
-            return Ok(None);
-        }
-        buf.extend_from_slice(&chunk[..n]);
-        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            return Ok(Some(String::from_utf8_lossy(&buf[..i]).into_owned()));
-        }
-        if buf.len() > MAX_HEAD {
-            return Ok(None);
-        }
-    }
-}
-
-async fn serve(mut s: TcpStream, site: Arc<Site>) -> std::io::Result<()> {
-    // 머리 전체에 기한을 둔다(조금씩 보내며 연결을 붙잡아 두지 못하게)
-    let Ok(head) = tokio::time::timeout(HEAD_WAIT, read_head(&mut s)).await else {
-        return Ok(());
-    };
-    let Some(head) = head? else {
-        return Ok(());
-    };
-    let shared = site.clone();
-    let r = tokio::task::spawn_blocking(move || answer(&head, &shared))
-        .await
-        .map_err(std::io::Error::other)?;
-    let reason = match r.status {
-        200 => "OK",
-        302 => "Found",
-        206 => "Partial Content",
-        405 => "Method Not Allowed",
-        416 => "Range Not Satisfiable",
-        _ => "Not Found",
-    };
-    let range = match r.range {
-        Some((a, b, total)) => format!("Content-Range: bytes {a}-{b}/{total}\r\n"),
-        None if r.status == 416 => "Content-Range: bytes */0\r\n".into(),
-        None => String::new(),
-    };
-    // HttpOnly: 페이지 스크립트가 열쇠를 읽지 못하게. SameSite=Strict: 다른 사이트가 부른 요청에는 붙지 않게
-    let cookie = if r.cookie {
-        format!(
-            "Set-Cookie: {}={}; Path=/; HttpOnly; SameSite=Strict\r\n",
-            cookie_name(&site),
-            site.token
-        )
-    } else {
-        String::new()
-    };
-    let location = r
-        .location
-        .as_ref()
-        .map(|l| format!("Location: {l}\r\n"))
-        .unwrap_or_default();
-    let head = format!(
-        "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{range}{cookie}{location}Accept-Ranges: bytes\r\n\
-Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nX-DNS-Prefetch-Control: off\r\n\
-Content-Security-Policy: {CSP}\r\nConnection: close\r\n\r\n",
-        r.status,
-        r.kind,
-        r.len()
-    );
-    s.write_all(head.as_bytes()).await?;
-    if !r.head_only {
-        match r.body {
-            Body::Text(b) => s.write_all(&b).await?,
-            Body::File(file, start, len) => {
-                // 파일은 메모리에 통째로 올리지 않고 흘려보낸다
-                let mut f = tokio::fs::File::from_std(file);
-                f.seek(std::io::SeekFrom::Start(start)).await?;
-                tokio::io::copy(&mut f.take(len), &mut s).await?;
-            }
-        }
-    }
-    s.shutdown().await
-}
-
 /// 요청 머리 하나에 대한 답. 조각이 맞고, Host 가 이 서버이고, 폴더 안 일반 파일일 때만 내준다.
-fn answer(head: &str, site: &Site) -> Reply {
-    let mut lines = head.split("\r\n");
-    let mut first = lines.next().unwrap_or("").split(' ');
-    let (method, target) = (first.next().unwrap_or(""), first.next().unwrap_or(""));
-    let head_only = method == "HEAD";
-    let miss = |status| Reply {
-        status,
-        kind: "text/html; charset=utf-8",
-        body: Body::Text(
+fn answer(r: &Request, site: &Site) -> Reply {
+    let (method, target) = r.line();
+    let field = |name| r.field(name);
+    let miss = |status| {
+        Reply::new(
+            status,
+            "text/html; charset=utf-8",
             format!(
                 "<!doctype html><meta charset=\"utf-8\"><p>{}</p>",
                 crate::tr!("이 폴더에서 그 파일을 찾지 못했어요.")
-            )
-            .into_bytes(),
-        ),
-        head_only,
-        range: None,
-        cookie: false,
-        location: None,
+            ),
+        )
     };
-    if method != "GET" && !head_only {
+    if method != "GET" && method != "HEAD" {
         return miss(405);
     }
-    let fields: Vec<(String, &str)> = lines
-        .filter_map(|l| l.split_once(':'))
-        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim()))
-        .collect();
-    let field = |name: &str| fields.iter().find(|(k, _)| k == name).map(|(_, v)| *v);
     // 다른 웹사이트가 자기 이름을 이 주소로 돌려(리바인딩) 읽어 가지 못하게 Host 를 본다
     let hosts = [
         format!("127.0.0.1:{}", site.port),
@@ -578,15 +442,7 @@ fn answer(head: &str, site: &Site) -> Reply {
         }
         let rel = rel.trim_start_matches('/');
         let to = format!("/{}", rel.strip_suffix("index.html").unwrap_or(rel));
-        return Reply {
-            status: 302,
-            kind: "text/plain; charset=utf-8",
-            body: Body::Text(Vec::new()),
-            head_only,
-            range: None,
-            cookie: true,
-            location: Some(to),
-        };
+        return key_cookie(Reply::text(302, ""), site).with("Location", to);
     }
     let Some(rel) = decode(rel) else {
         return miss(404);
@@ -595,41 +451,32 @@ fn answer(head: &str, site: &Site) -> Reply {
     let page_route = site.spa && !rel.rsplit('/').next().unwrap_or("").contains('.');
     let found = file_in(&site.root, &rel, &site.secrets)
         .or_else(|| page_route.then(|| file_in(&site.root, "index.html", &site.secrets))?);
-    let Some((real, file, total)) = found else {
+    let Some(Opened { real, file, len }) = found else {
         return miss(404);
     };
     let kind = kind_of(&real);
-    let mut r = match field("range").map(|v| byte_range(v, total)) {
-        Some(Some((a, b))) => Reply {
-            status: 206,
-            kind,
-            body: Body::File(file, a, b - a + 1),
-            head_only,
-            range: Some((a, b, total)),
-            cookie: false,
-            location: None,
-        },
-        Some(None) => Reply {
-            status: 416,
-            kind,
-            body: Body::Text(Vec::new()),
-            head_only,
-            range: None,
-            cookie: false,
-            location: None,
-        },
-        None => Reply {
-            status: 200,
-            kind,
-            body: Body::File(file, 0, total),
-            head_only,
-            range: None,
-            cookie: false,
-            location: None,
-        },
+    let part = |status, start, n| Reply::file(status, kind, file, start, n);
+    let r = match field("range").map(|v| byte_range(v, len)) {
+        Some(Some((a, b))) => {
+            part(206, a, b - a + 1).with("Content-Range", format!("bytes {a}-{b}/{len}"))
+        }
+        Some(None) => Reply::new(416, kind, "").with("Content-Range", format!("bytes */{len}")),
+        None => part(200, 0, len),
     };
-    r.cookie = via_token;
-    r
+    if via_token { key_cookie(r, site) } else { r }
+}
+
+/// 열쇠 쿠키를 같이 보낸다(열쇠가 든 주소로 받은 요청에만, #180).
+/// HttpOnly: 페이지 스크립트가 열쇠를 읽지 못하게. SameSite=Strict: 다른 사이트가 부른 요청에는 붙지 않게
+fn key_cookie(r: Reply, site: &Site) -> Reply {
+    r.with(
+        "Set-Cookie",
+        format!(
+            "{}={}; Path=/; HttpOnly; SameSite=Strict",
+            cookie_name(site),
+            site.token
+        ),
+    )
 }
 
 /// 열쇠 쿠키 이름. 쿠키는 포트를 가리지 않아 폴더마다(포트마다) 이름을 나눈다
@@ -673,10 +520,10 @@ fn byte_range(v: &str, total: u64) -> Option<(u64, u64)> {
     (a <= b && a < total).then_some((a, b))
 }
 
-/// 폴더 안의 일반 파일(실제 경로, 열어 둔 파일, 크기). 숨김 이름(.git·.env 등), 위로 가기, 링크로 폴더 밖·숨김 이름·
+/// 폴더 안의 일반 파일. 숨김 이름(.git·.env 등), 위로 가기, 링크로 폴더 밖·숨김 이름·
 /// 비밀 폴더에 닿는 것은 막는다. 먼저 열고 나서 확인하고, 연 파일이 확인한 경로의 파일과 같은지 본다.
 /// 그래서 확인과 열기 사이에 링크를 바꿔치기해도(보안 검사) 확인하지 않은 파일을 내주지 않는다.
-fn file_in(root: &Path, rel: &str, secrets: &[PathBuf]) -> Option<(PathBuf, std::fs::File, u64)> {
+fn file_in(root: &Path, rel: &str, secrets: &[PathBuf]) -> Option<Opened> {
     let mut p = root.to_path_buf();
     for seg in rel.split('/') {
         if seg.is_empty() {
@@ -690,96 +537,9 @@ fn file_in(root: &Path, rel: &str, secrets: &[PathBuf]) -> Option<(PathBuf, std:
     if rel.is_empty() || rel.ends_with('/') {
         p.push("index.html");
     }
-    let file = open_plain(&p)?;
-    let opened = file.metadata().ok()?;
-    let real = p.canonicalize().ok()?;
-    visible_rel(root, &real)?;
-    if blocked(&real, secrets) {
-        return None;
-    }
-    let meta = std::fs::metadata(&real).ok()?;
-    (same_file(&opened, &meta) && opened.is_file() && opened.len() <= MAX_FILE).then_some((
-        real,
-        file,
-        opened.len(),
-    ))
-}
-
-/// 읽기로 연다. Unix 는 기다리지 않음 표식으로 열어, 이름 붙은 파이프 같은 특수 파일에서 멈추지 않는다
-/// (일반 파일인지는 연 뒤에 본다).
-fn open_plain(p: &Path) -> Option<std::fs::File> {
-    let mut o = std::fs::OpenOptions::new();
-    o.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.custom_flags(libc::O_NONBLOCK);
-    }
-    o.open(p).ok()
-}
-
-/// 두 정보가 같은 파일인지. Unix 는 장치·파일 번호로 본다. Windows 는 안정된 공개 함수가 없어 크기·고친 시각으로 본다
-/// (Windows 에서 링크를 만들려면 관리자 권한이나 개발자 모드가 필요해 바꿔치기 위험이 작다).
-fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        a.dev() == b.dev() && a.ino() == b.ino()
-    }
-    #[cfg(not(unix))]
-    {
-        a.len() == b.len() && a.modified().ok() == b.modified().ok()
-    }
-}
-
-fn kind_of(p: &Path) -> &'static str {
-    let ext = p
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    match ext.as_str() {
-        "html" | "htm" => "text/html; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "js" | "mjs" => "text/javascript; charset=utf-8",
-        "json" | "map" => "application/json",
-        "svg" => "image/svg+xml",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        "avif" => "image/avif",
-        "ico" => "image/x-icon",
-        "woff" => "font/woff",
-        "woff2" => "font/woff2",
-        "ttf" => "font/ttf",
-        "otf" => "font/otf",
-        "txt" | "md" | "csv" => "text/plain; charset=utf-8",
-        "mp4" => "video/mp4",
-        "webm" => "video/webm",
-        "mp3" => "audio/mpeg",
-        "wav" => "audio/wav",
-        "pdf" => "application/pdf",
-        "wasm" => "application/wasm",
-        _ => "application/octet-stream",
-    }
-}
-
-fn decode(s: &str) -> Option<String> {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' {
-            let h = std::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
-            out.push(u8::from_str_radix(h, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
+    let o = open_checked(&p)?;
+    visible_rel(root, &o.real)?;
+    (!blocked(&o.real, secrets) && o.len <= MAX_FILE).then_some(o)
 }
 
 fn encode(rel: &str) -> String {
@@ -796,6 +556,8 @@ fn encode(rel: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
 
     fn dir(name: &str) -> PathBuf {
         let d =
@@ -816,7 +578,12 @@ mod tests {
     }
 
     fn req(head: &str, s: &Site) -> Reply {
-        answer(head, s)
+        let r = Request {
+            head: head.into(),
+            body: vec![],
+            to: String::new(),
+        };
+        answer(&r, s)
     }
 
     fn get(path: &str, s: &Site) -> Reply {
@@ -919,7 +686,7 @@ mod tests {
         // 열쇠 주소로 받으면 쿠키를 준다
         let first = get("/t/index.html", &s);
         assert_eq!(first.status, 200);
-        assert!(first.cookie);
+        assert!(first.field("Set-Cookie").is_some());
         // 모듈이 다시 부른 파일: Referer 는 열쇠 없는 주소지만 쿠키가 맞으면 받는다
         let with = |c: &str| {
             req(
@@ -931,7 +698,7 @@ mod tests {
         };
         assert_eq!(with("calcifer_9=t").status, 200);
         assert!(
-            !with("calcifer_9=t").cookie,
+            with("calcifer_9=t").field("Set-Cookie").is_none(),
             "열쇠 없는 주소에는 쿠키를 다시 주지 않아요"
         );
         assert_eq!(with("other=1; calcifer_9=t").status, 200);
@@ -959,19 +726,18 @@ mod tests {
         s.spa = true;
         let first = get("/t/index.html", &s);
         assert_eq!(first.status, 302);
-        assert!(first.cookie);
-        assert_eq!(first.location.as_deref(), Some("/"));
-        assert_eq!(get("/t/about/", &s).location.as_deref(), Some("/about/"));
+        assert!(first.field("Set-Cookie").is_some());
+        assert_eq!(first.field("Location"), Some("/"));
+        assert_eq!(get("/t/about/", &s).field("Location"), Some("/about/"));
         for bad in ["/t//evil.example", "/t/\\evil.example"] {
             let r = get(bad, &s);
             assert!(
-                r.location
-                    .as_deref()
+                r.field("Location")
                     .is_none_or(|l| l.starts_with('/') && !l.starts_with("//")),
                 "다른 사이트로 보내지 않아요: {bad} → {:?}",
-                r.location
+                r.field("Location")
             );
-            assert!(!r.location.as_deref().is_some_and(|l| l.contains('\\')));
+            assert!(!r.field("Location").is_some_and(|l| l.contains('\\')));
         }
         let with = |path: &str, s: &Site| {
             req(
@@ -1052,7 +818,7 @@ mod tests {
         let post = "POST /t/index.html HTTP/1.1\r\nHost: 127.0.0.1:9";
         assert_eq!(req(post, &s).status, 405);
         let r = req("HEAD /t/index.html HTTP/1.1\r\nhost: localhost:9", &s);
-        assert!(r.status == 200 && r.head_only);
+        assert_eq!(r.status, 200);
     }
 
     #[test]
@@ -1080,9 +846,19 @@ mod tests {
             )
         };
         let r = range("bytes=2-4");
-        assert_eq!((r.status, r.range, r.len()), (206, Some((2, 4, 10)), 3));
-        assert_eq!(range("bytes=7-").range, Some((7, 9, 10)));
-        assert_eq!(range("bytes=-3").range, Some((7, 9, 10)));
+        assert_eq!(
+            (r.status, r.field("Content-Range")),
+            (206, Some("bytes 2-4/10"))
+        );
+        assert_eq!(r.bytes(), b"234");
+        assert_eq!(
+            range("bytes=7-").field("Content-Range"),
+            Some("bytes 7-9/10")
+        );
+        assert_eq!(
+            range("bytes=-3").field("Content-Range"),
+            Some("bytes 7-9/10")
+        );
         assert_eq!(range("bytes=20-").status, 416);
         assert_eq!(range("bytes=0-1,4-5").status, 416);
     }
@@ -1159,6 +935,12 @@ mod tests {
         std::fs::write(d.join("run.command"), "echo hi").unwrap();
         assert_eq!(p.file_of(&format!("{base}/run.command")), None);
         assert!(browser_safe(Path::new("a/B.HTML")) && !browser_safe(Path::new("a/x.sh")));
+
+        // 같은 폴더를 동시에 열어도 서버는 하나다(이슈 303)
+        let q = Previews::default();
+        let page = d.join("소개 페이지.html");
+        let (a, b) = tokio::join!(q.page_url(&d, &page), q.page_url(&d, &page));
+        assert_eq!(a.unwrap(), b.unwrap());
 
         let rest = url.trim_start_matches("http://");
         let (host, path) = rest.split_once('/').unwrap();

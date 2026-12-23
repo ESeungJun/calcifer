@@ -20,7 +20,7 @@ tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 keepawake = "0.6"
-tokio = { version = "1", features = ["rt", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
@@ -32,6 +32,8 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-updater = "2"
 
 [dev-dependencies]
+# 업데이트 받기 시험용. 앱에서는 플러그인이 새 버전을 확인할 때 스스로 준비한다
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 # 업데이트 시험(이슈 251): 창 없이 앱 상태를 만든다
 tauri = { version = "2", features = ["tray-icon", "test"] }
 

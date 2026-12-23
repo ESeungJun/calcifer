@@ -1563,32 +1563,48 @@ pub(crate) fn toml(value: &Value) -> String {
     }
 }
 
+/// Codex 에 실제로 붙는 연결. 붙지 않는 것까지 '확인하면 쓸 수 있다'고 알리지 않게 안내도 이것으로 만든다(이슈 303)
+pub fn codex_links(links: &[Connection], write: bool) -> Vec<&Connection> {
+    let mut env: Pairs = vec![];
+    usable(links, write)
+        .into_iter()
+        .filter(|c| {
+            // Codex 는 옛 방식(SSE) 주소 연결을 켜지 못한다. 설정 안 변수도 펼치지 않아(url 은 글자 그대로) 주소에 든 열쇠는
+            // 명령줄 말고 넘길 길이 없어 넘기지 않는다(이슈 424). 윈도는 인자의 열쇠를 셸로 감싸 펼칠 안전한 길이 없다
+            let secret_arg = (0..c.args.len()).any(|i| c.has_secret(&format!("arg:{i}")));
+            if c.transport == "sse"
+                || (!c.url.is_empty() && c.has_secret("url"))
+                || (c.url.is_empty() && secret_arg && cfg!(windows))
+            {
+                return false;
+            }
+            if !c.url.is_empty() {
+                return true;
+            }
+            // 앞 연결과 같은 이름의 다른 열쇠: 섞이지 않게 뒤 연결은 넘기지 않는다
+            if c.env
+                .iter()
+                .any(|(k, v)| pair_get(&env, k).is_some_and(|old| old != v))
+            {
+                return false;
+            }
+            for (k, v) in &c.env {
+                pair_set(&mut env, k, v.clone());
+            }
+            true
+        })
+        .collect()
+}
+
 /// Codex `-c mcp_servers.…` 인자와 환경 변수. stdio 열쇠는 원래 이름 그대로 Codex 환경에 넣고 `env_vars` 로 넘긴다.
 pub fn for_codex(links: &[Connection], write: bool) -> (Vec<String>, Vec<(String, String)>) {
     let mut args: Vec<String> = vec![];
     let mut env: Pairs = vec![];
     let mut count = 0;
-    for c in usable(links, write) {
-        if c.transport == "sse" {
-            continue; // Codex 는 옛 방식(SSE) 주소 연결을 켜지 못한다
-        }
-        // Codex 는 설정 안 변수를 펼치지 않는다(url 은 글자 그대로). 주소에 든 열쇠는 명령줄 말고 넘길 길이 없어 넘기지 않는다(이슈 424)
-        if !c.url.is_empty() && c.has_secret("url") {
-            continue;
-        }
+    for c in codex_links(links, write) {
         let secret_args: Vec<usize> = (0..c.args.len())
             .filter(|i| c.has_secret(&format!("arg:{i}")))
             .collect();
-        // 윈도는 셸로 감싸 환경 변수를 펼칠 안전한 길이 없어 넘기지 않는다
-        if c.url.is_empty() && !secret_args.is_empty() && cfg!(windows) {
-            continue;
-        }
-        if c.env
-            .iter()
-            .any(|(k, v)| pair_get(&env, k).is_some_and(|old| old != v))
-        {
-            continue; // 앞 연결과 같은 이름의 다른 열쇠: 섞이지 않게 뒤 연결은 넘기지 않는다
-        }
         let mut keys = Keyer {
             env: &mut env,
             count,
@@ -2336,6 +2352,34 @@ mod tests {
         assert_eq!(denied(&c, true).as_deref(), Some("mcp__api__send_all_now"));
         let write = for_claude(std::slice::from_ref(&c), true).0.join(" ");
         assert!(!write.contains("mcp__api__*") && write.contains("mcp__api__send,"));
+    }
+
+    /// 이슈 303: Codex 에 붙지 않는 연결(SSE·주소에 든 열쇠)은 안내 목록에서도 빠진다
+    #[test]
+    fn codex_links_are_only_the_ones_that_attach() {
+        let web = |name: &str, url: &str, transport: &str| {
+            let mut c = Connection {
+                name: name.into(),
+                url: url.into(),
+                transport: transport.into(),
+                enabled: true,
+                approved: true,
+                ..Connection::default()
+            };
+            c.classify();
+            c
+        };
+        let all = [
+            web("old_sse", "https://a.example.com/x", "sse"),
+            web("key_url", "https://a.example.com/x?token=abc123", "http"),
+            web("plain", "https://b.example.com/mcp", "http"),
+        ];
+        let names: Vec<_> = codex_links(&all, true)
+            .iter()
+            .map(|c| c.name.clone())
+            .collect();
+        assert_eq!(names, ["plain"]);
+        assert_eq!(for_claude(&all, true).0[1].matches("\"type\"").count(), 3);
     }
 
     /// 이슈 452: AI 에게 알릴 이름은 '확인한 뒤에만' 도구뿐이다. 그냥 쓰거나 막은 도구는 빠진다

@@ -7,6 +7,8 @@ pub mod approve;
 pub mod attach;
 pub mod browse;
 pub mod cloud;
+#[cfg(target_os = "macos")]
+mod codesign;
 pub mod connections;
 pub mod crash;
 pub mod desktop;
@@ -29,6 +31,7 @@ pub mod mcplogin;
 pub mod mcpprobe;
 pub mod memory;
 pub mod messenger;
+mod net_serve;
 pub mod notice;
 pub mod office;
 pub mod paths;

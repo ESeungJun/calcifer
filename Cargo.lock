@@ -381,6 +381,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-web-kit",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",
@@ -402,11 +403,15 @@ version = "2.0.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
+ "core-foundation",
  "encoding_rs",
  "libc",
  "pulldown-cmark",
+ "qrcodegen",
  "quick-xml",
  "regex",
+ "ring",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -417,6 +422,7 @@ dependencies = [
  "unicode-normalization",
  "ureq",
  "uuid",
+ "windows-sys 0.61.2",
  "zip",
 ]
 
@@ -3094,6 +3100,12 @@ name = "pulldown-cmark-escape"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "007d8adb5ddab6f8e3f491ac63566a7d5002cc7ed73901f72057943fa71ae1ae"
+
+[[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
 
 [[package]]
 name = "quick-xml"

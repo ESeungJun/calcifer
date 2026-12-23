@@ -1,8 +1,40 @@
-# 작업 인수인계 · 2026-12-17 (다른 맥에서 이어가기)
+# 작업 인수인계 · 2026-12-23
 
 ## 지금 상태
-- main 이 원격과 같고 열린 PR 은 없다(저녁 피드백 처리분은 아래 절). 오늘(2026-12-17) 머지: #314(#312 화면 시험 localStorage), #315(#311 도우미에 못 붙을 때 이유 답하기), #317. 닫음: #100·#311·#312·#189·#310. 오늘 머지에 #318·#319 추가.
+- 2026-12-23 에 열려 있던 기능·버그 이슈를 모두 합쳤다(#303·#320·#396~#399·#416·#417·#426·#428~#430). 남은 이슈는 묶음 #469 하나다: '읽기도 확인 받기' 앱을 믿고 맡기기에서 AI 가 계획으로 묻는지 실계정으로 확인.
+- 손으로 봐야 하는 것: 진짜 휴대폰 접속과 텔레그램 알림(SC-70), 공증한 출시본의 앱 조작 권한 창(SC-64), 윈도에서 설치 권한 창(#416)과 앱 중지(#430), gh 의 실제 새 버전으로 바꾸기(#417, 가짜 배포처로만 봄).
+- 알려진 문제: 윈도 러너에서 엔진 lib 시험 16개가 실패한다(전부터, CI 에서는 돌지 않음).
+- 맥 화면이 잠겨 있으면 `pnpm shots` 의 누르기가 모두 시간 초과로 실패한다(WebKit 이 마우스 입력을 전달하지 않음). 앱 문제가 아니니 잠금을 풀고 다시 돌린다.
 - 앱 조작 구조(#297): 조작 서버는 `Calcifer.app/Contents/Helpers/Calcifer Desktop.app` 이 돌리고, 손쉬운 사용·자동화 권한도 거기에만 붙는다. 본체 `src-tauri/Info.plist` 는 지웠다(다시 넣으면 시험 `main_app_never_asks_for_apple_events` 가 막음). 자세한 것은 설계서 「앱 조작 도우미 (이슈 297)」.
+
+## 2026-12-23: 휴대폰에서 보기(이슈 399, 475)
+- 화면 상태나 요청 순서를 고치면 `pnpm exec vitest run ui/src/phone-page.test.ts` 로 겹치는 순서를 본다(CI 에서도 돎).
+- 휴대폰 화면은 `crates/calcifer-core/src/approve/page.html` 한 파일이다. 고친 뒤에는 `node scripts/verify/phone-shots.mjs <폴더>` 로 진짜 서버에 묶기부터 끊김까지 돌려 본다(CI 에서는 돌지 않음).
+- 휴대폰으로 보내는 주소를 더할 때는 `approve.rs` 의 서명 확인 뒤에 넣는다. 서명 없이 되는 것은 `GET /` 와 `POST /pair` 뿐이다.
+- 진짜 휴대폰으로는 아직 보지 못했다. 이 맥의 방화벽이 들어오는 연결을 모두 막아서다(SC-70).
+
+## 2026-12-23: 앱 조작 도우미의 본체 서명 확인(이슈 320)
+- 도우미와 본체는 같은 인증서로 서명해야 한다. 본체 번들 ID 를 바꾸면 `codesign.rs` `HOST_ID` 도 바꾼다(시험이 `tauri.conf.json` 과 비교).
+- 서명 묶음 확인은 CI 에서 돌지 않는다. 도우미를 고치면 이 맥에서 `SIGN_IDENTITY="Developer ID Application: …" scripts/verify/stage-gate.sh` 를 돌린다.
+- 공증한 출시본에서 실제 권한 창까지 보는 것은 SC-64 에 남아 있다.
+
+## 2026-12-23: 앱이 받아 둔 gh 업데이트(이슈 417)
+- 앱이 둔 gh 는 앱 데이터 `gh.json` 의 확인값과 파일이 같을 때만 앱의 것으로 본다. 이 기록이 생기기 전에 개발 버전으로 받은 gh 는 기록이 없어 업데이트 안내가 나오지 않는다(지우고 다시 받으면 된다).
+
+## 2026-12-23: 윈도 설치 파일의 게시자 서명(이슈 416)
+- 윈도에서 받은 Node.js msi 와 gh.exe 는 게시자가 `OpenJS Foundation`·`GitHub, Inc.` 일 때만 진행한다(`prereq::check_publisher`). 받기가 '공식 파일과 달라요'로 막히면 게시자 이름이 바뀌었는지부터 본다: 손 시험 `node_실제`·`gh_실제`.
+
+## 2026-12-23: 프로세스와 앱 안 서버를 한 곳으로(이슈 430)
+- 프로그램을 띄우는 코드는 `engine/proc.rs` 에만 있다. 새로 띄울 일이 생기면 `command`·`plain_command`·`std_command` 로 만들고 `spawn`·`output_within` 으로 띄운다. 다른 곳에서 `Command::new`·`.spawn()`·`.output()` 을 쓰면 `check-rust.sh` 가 막는다.
+- 윈도에서 하위 프로세스까지 끝내는 것은 작업 개체(`engine/job.rs`)가 한다. 이 맥에서 윈도 형식 검사만 하려면 `cargo check -p calcifer-core --target x86_64-pc-windows-msvc`(C 컴파일러 자리에 빈 결과를 내는 스크립트를 `CC_x86_64_pc_windows_msvc`·`AR_…` 로 줌).
+- 앱 안 서버를 더할 때는 `net_serve::run` 에 규칙(`Rules`: 본문 크기·기한·모든 응답의 머리 칸)과 답하는 함수만 넘긴다. 끌 수 있는 주소로 파일을 보내면 `Reply::while_alive` 로 보내는 도중에도 끊는다.
+- 윈도 러너에서 `cargo test -p calcifer-core --lib` 를 돌리면 16개가 실패한다. 이 변경 전 main 에서도 같은 16개다(줄바꿈 CRLF·경로 모양·윈도에서 끈 기능을 시험이 가정함). CI 는 엔진 시험을 리눅스에서만 돌린다.
+- MCP 연결이 쓰는 실행 파일 찾기도 AI CLI 와 같은 순서가 됐다: nvm 의 Node 가 Homebrew 보다 먼저다.
+
+## 2026-12-23: 엔진 자잘한 정리(이슈 303)
+- 앱 데이터 파일은 `store::read_kept` 로 읽는다. 지금 읽지 못한 파일은 옮기지도 덮어쓰지도 않고(`write_atomic` 이 거절), 켤 때 안내 창을 띄운다. 새 데이터 파일을 더할 때도 이것을 쓴다.
+- 사본은 뜨는 사이 사라진 파일이 있으면 다시 훑어 돌아온 파일까지 담는다(`snapshot::take_within`).
+- 윈도에서만 도는 갈래(비밀 폴더, 다른 앱이 파일을 잡은 때, 임시 파일 치우기)는 윈도 기기에서 돌려 보지 못했다.
 
 ## 2026-12-22: 공용 창 상자(이슈 427)
 - 화면을 덮는 창 15곳은 모두 `ui/src/lib/Dialog.svelte` 를 쓴다. 새 창은 이것으로 감싸고 내용만 둔다. 처음 초점을 줄 버튼에는 `data-first`, 일하는 중에 닫히면 안 되면 `onclose={() => !busy && onclose()}`. 직접 그리면 `ui/src/dialogs.test.ts`(RULES 21)가 막는다.
@@ -55,7 +87,7 @@
 
 ## 2026-12-21: gh 가 없을 때 앱 안에서 받아 두기(이슈 414)
 - 검토 요청 칸·진행 칸 이슈의 gh 없음에 '설치하기'(`GhSetup.svelte`, 명령 `gh_install`, `prereq::install_gh`). GitHub 릴리스 zip 을 확인값·맥 서명(GitHub 팀 VEKTX9H2N7)으로 확인하고 `~/.local/bin/gh` 에 둔다.
-- 알려진 것: 윈도 gh.exe 서명은 확인하지 않는다. 맥 .pkg 에 서명이 생기거나 zip 안 경로(`<zip 이름>/bin/gh`)가 바뀌면 받기가 '공식 파일과 달라요'로 멈춘다(손 시험 `gh_실제` 로 확인).
+- 알려진 것: 맥 .pkg 에 서명이 생기거나 zip 안 경로(`<zip 이름>/bin/gh`)가 바뀌면 받기가 '공식 파일과 달라요'로 멈춘다(손 시험 `gh_실제` 로 확인).
 
 ## 2026-12-21: Claude 데스크톱 앱 대화(이슈 407)
 - 데스크톱 앱(Code 탭) 세션을 복사본으로 왼쪽 목록에 보인다(`desktop_sessions.rs`, `Calcifer::sync_desktop`, 명령 `desktop_sync`). 손대지 않은 복사본만 따라가고, 보낸 복사본은 사용자 대화로 남는다. 설정 › 일반 › 다른 앱의 대화에서 끈다.
@@ -63,7 +95,7 @@
 
 ## 2026-12-21: 터미널 안내를 앱 안 단추로(이슈 404)
 - GitHub 로그인(gh 기기 코드)·git 설치 창(맥)·Node.js 받기(nodejs.org, 확인값·서명)·Gemini CLI 설치·구글 로그인·Chrome 준비·claude.ai 연결을 앱 안에서 한다. 코드는 `crates/calcifer-core/src/prereq.rs`·`src-tauri/src/prereq.rs`·`GhLogin.svelte`·`NodeSetup.svelte`, 자세한 것은 설계서 「미리 있어야 하는 프로그램 (이슈 404)」.
-- 알려진 것: 실계정·실제 설치 창으로 돌려 보지 않았다(gh·Gemini CLI 출력 꼴은 따로 된 홈으로, Node 받기는 가짜 배포처로 확인). gh 자체가 없으면(no_gh) 아직 cli.github.com 으로 보낸다. 윈도 msi 는 앱이 서명을 보지 않는다(Authenticode 남음). Gemini 로그인 중 브라우저 탭을 닫으면 '로그인 창 다시 열기'가 없어 취소 뒤 다시 눌러야 한다. 클라우드 실패 단추는 오류 글에 'claude.ai/code' 가 들어 있는지로 보인다.
+- 알려진 것: 실계정·실제 설치 창으로 돌려 보지 않았다(gh·Gemini CLI 출력 꼴은 따로 된 홈으로, Node 받기는 가짜 배포처로 확인). gh 자체가 없으면(no_gh) 아직 cli.github.com 으로 보낸다. Gemini 로그인 중 브라우저 탭을 닫으면 '로그인 창 다시 열기'가 없어 취소 뒤 다시 눌러야 한다. 클라우드 실패 단추는 오류 글에 'claude.ai/code' 가 들어 있는지로 보인다.
 
 ## 2026-12-18: 왼쪽 목록 폴더 묶음(이슈 363)
 - 규칙은 저장소 스킬 `.claude/skills/calcifer-folder-list`(PR #364), 계산은 `ui/src/lib/foldertree.ts` `folderTree()`, 화면은 `Sidebar.svelte`. 장면 `pnpm shots 폴더-묶음`, 시험 `foldertree.test.ts`.

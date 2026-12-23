@@ -78,6 +78,9 @@ pub fn choose_google(home: &Path) -> std::io::Result<()> {
     }
     v["security"]["auth"]["selectedType"] = "oauth-personal".into();
     std::fs::create_dir_all(&dir)?;
+    // 설정을 다른 곳에 두고 바로 가기로 이어 쓰는 사람의 연결을 끊지 않게 실제 파일을 바꾼다(이슈 303)
+    let path = path.canonicalize().unwrap_or(path);
+    let dir = path.parent().unwrap_or(&dir);
     // 옆 파일에 다 쓴 뒤 바꿔 끼운다: 도중에 끊겨도 사용자 설정이 깨지지 않게
     let tmp = dir.join(format!("settings.json.calcifer-{}", std::process::id()));
     std::fs::write(
@@ -581,6 +584,25 @@ fn activity(name: &str, p: &serde_json::Value, folder: &Path) -> Activity {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 이슈 303: 설정을 다른 곳에 두고 바로 가기로 이어 쓰면 그 연결을 끊지 않고 실제 파일을 고친다
+    #[cfg(unix)]
+    #[test]
+    fn google_choice_keeps_a_linked_settings_file() {
+        let home = std::env::temp_dir().join(format!("calcifer-gemlink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".gemini")).unwrap();
+        std::fs::create_dir_all(home.join("dotfiles")).unwrap();
+        let real = home.join("dotfiles/gemini.json");
+        std::fs::write(&real, r#"{"ui":{"theme":"dark"}}"#).unwrap();
+        let link = home.join(".gemini/settings.json");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        choose_google(&home).unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        let text = std::fs::read_to_string(&real).unwrap();
+        assert!(text.contains("oauth-personal") && text.contains("dark"));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn 구글_로그인_방식은_안_골랐을_때만_적는다() {

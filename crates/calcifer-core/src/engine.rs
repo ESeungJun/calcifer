@@ -3,10 +3,15 @@
 //! - 단계 하나 = CLI 한 번. 줄 단위 이벤트(Claude `stream-json`, Codex `--json`)를 읽어
 //!   쓴 도구를 [`Activity`] 로 알리고, 끝나면 답 글과 사용량을 돌려준다.
 //! - 중지·시간 제한: 맥·리눅스는 새 프로세스 그룹으로 띄워 묶음째 끝낸다(killpg).
-//!   Windows 는 `taskkill /T` 로 하위 프로세스까지 끝낸다.
-//! - 프로세스 실행은 이 파일과 mcpprobe 에서만 한다(설계서 S2).
+//!   Windows 는 작업 개체(Job Object)로 묶어 끝낸다.
+//! - 프로세스를 띄우고 끝내는 방법과 실행 파일 찾기는 [`proc`] 한 곳에 둔다(설계서 S2, 이슈 430).
+
+#[cfg(windows)]
+mod job;
+mod proc;
 
 use crate::tr;
+pub use proc::*;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -14,7 +19,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
 use tokio::sync::Notify;
 
 // i18n-ok-begin: 단계 이름·AI 지시·말투·생각할 시간은 화면과 엔진이 글자로 비교하거나 AI 에게 보내는 글
@@ -90,7 +94,6 @@ pub const COMMON: &str = "한국어로 초보자에게 쉽게 설명하세요. �
 
 /// 단계 하나의 최대 실행 시간. 넘으면 프로세스 묶음을 끝내고 실패로 본다.
 pub const LIMIT: Duration = Duration::from_secs(20 * 60);
-pub const STOPPED: &str = "사용자가 중지했어요.";
 
 /// 생각할 시간(화면 이름 → CLI 값).
 pub const EFFORTS: [(&str, Option<&str>); 4] = [
@@ -105,7 +108,7 @@ pub const EFFORTS: [(&str, Option<&str>); 4] = [
 /// 자식이 아니라 launchd 아래에서 떠야 맥 권한이 Calcifer 가 아니라 도우미에 붙는다. 앞으로 가져오지 않고(-g) 숨긴 채(-j)
 #[cfg(target_os = "macos")]
 pub fn open_helper_app(app: &Path, args: &[&str]) -> bool {
-    std::process::Command::new("/usr/bin/open")
+    std_command("/usr/bin/open")
         .args(["-g", "-j", "-a"])
         .arg(app)
         .arg("--args")
@@ -127,56 +130,16 @@ pub fn run_jxa(
     args: &[&str],
     limit: Duration,
 ) -> std::io::Result<Option<std::process::Output>> {
-    use std::io::Read;
-    let mut child = std::process::Command::new("/usr/bin/osascript")
-        .arg("-l")
-        .arg("JavaScript")
-        .arg("-e")
-        .arg(script)
-        .arg("--")
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    // 출력이 파이프 크기를 넘어도 막히지 않게 따로 읽는다
-    let drain = |r: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(mut r) = r {
-                let _ = r.read_to_end(&mut buf);
-            }
-            buf
-        })
-    };
-    let out = drain(
-        child
-            .stdout
-            .take()
-            .map(|r| Box::new(r) as Box<dyn Read + Send>),
-    );
-    let err = drain(
-        child
-            .stderr
-            .take()
-            .map(|r| Box::new(r) as Box<dyn Read + Send>),
-    );
-    let start = std::time::Instant::now();
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(Some(std::process::Output {
-                status,
-                stdout: out.join().unwrap_or_default(),
-                stderr: err.join().unwrap_or_default(),
-            }));
-        }
-        if start.elapsed() > limit {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Ok(None);
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    std_output_within(
+        std_command("/usr/bin/osascript")
+            .arg("-l")
+            .arg("JavaScript")
+            .arg("-e")
+            .arg(script)
+            .arg("--")
+            .args(args),
+        limit,
+    )
 }
 
 pub fn effort_value(name: &str) -> Option<&'static str> {
@@ -337,162 +300,6 @@ pub fn codex_models(home: &Path, account: Option<&Path>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// 실행 파일을 찾는 폴더 순서. Finder 로 연 앱은 셸 설정의 PATH 를 받지 못해 흔한 설치 위치를 더 본다.
-fn search_dirs() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default();
-    if let Some(home) = std::env::home_dir() {
-        for rel in [
-            ".local/bin",
-            ".npm-global/bin",
-            ".volta/bin",
-            ".local/share/fnm/aliases/default/bin",
-            "Library/Application Support/fnm/aliases/default/bin",
-            ".local/share/mise/shims",
-            ".asdf/shims",
-            ".nodenv/shims",
-            ".bun/bin",
-        ] {
-            dirs.push(home.join(rel));
-        }
-        // 윈도의 npm --prefix 는 bin 없이 바로 아래에 둔다(Gemini CLI 앱 안 설치, #404)
-        if cfg!(windows) {
-            dirs.push(home.join(".npm-global"));
-        }
-        // 새 버전이 먼저. 글자순이면 v9 가 v22 보다 앞에 온다(이슈 418)
-        dirs.extend(crate::mcpprobe::nvm_dirs(&home.join(".nvm/versions/node")));
-    }
-    dirs.push("/opt/homebrew/bin".into());
-    dirs.push("/usr/local/bin".into());
-    // 윈도 공식 Node.js 설치 위치(#404)
-    if let Some(pf) = std::env::var_os("ProgramFiles") {
-        dirs.push(PathBuf::from(pf).join("nodejs"));
-    }
-    dirs
-}
-
-fn exe_names(name: &str) -> Vec<String> {
-    if cfg!(windows) {
-        vec![
-            format!("{name}.exe"),
-            format!("{name}.cmd"),
-            format!("{name}.bat"),
-        ]
-    } else {
-        vec![name.to_string()]
-    }
-}
-
-/// 실행 파일 찾기. 찾는 순서는 [`search_dirs`]
-pub fn executable(name: &str) -> Option<PathBuf> {
-    let names = exe_names(name);
-    search_dirs()
-        .into_iter()
-        .find_map(|d| names.iter().map(|n| d.join(n)).find(|p| is_exe(p)))
-}
-
-/// 같은 이름의 실행 파일을 찾는 순서대로 모두(같은 파일은 한 번)
-pub fn executables(name: &str) -> Vec<PathBuf> {
-    let names = exe_names(name);
-    let mut out: Vec<PathBuf> = vec![];
-    for d in search_dirs() {
-        for n in &names {
-            let p = d.join(n);
-            if is_exe(&p) {
-                let real = std::fs::canonicalize(&p).unwrap_or_else(|_| p.clone());
-                if !out
-                    .iter()
-                    .any(|o| std::fs::canonicalize(o).unwrap_or_else(|_| o.clone()) == real)
-                {
-                    out.push(p);
-                }
-            }
-        }
-    }
-    out
-}
-
-/// "v22.12.0" → (22, 12, 0). 읽지 못하면 None
-pub fn node_version_key(v: &str) -> Option<(u32, u32, u32)> {
-    let mut it = v
-        .trim()
-        .trim_start_matches('v')
-        .split('.')
-        .map(|x| x.parse::<u32>().ok());
-    Some((it.next()??, it.next()??, it.next().flatten().unwrap_or(0)))
-}
-
-/// 이 컴퓨터의 Node.js 중 가장 새 것(경로, "v22.12.0"). 옛 nvm·homebrew Node 가 먼저 잡혀
-/// 새로 깐 공식 Node 를 못 보는 일을 막는다(#404 사용자 리뷰)
-pub fn best_node() -> Option<(PathBuf, String)> {
-    executables("node")
-        .into_iter()
-        .filter_map(|p| {
-            let out = quick_output(&p, &["--version".as_ref()])?;
-            let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            let key = node_version_key(&v).filter(|_| out.status.success())?;
-            Some((key, p, v))
-        })
-        .max_by_key(|(k, ..)| *k)
-        .map(|(_, p, v)| (p, v))
-}
-
-/// 앞이 `#!` 인 스크립트인지(처음 두 바이트만 읽는다)
-fn is_script(p: &Path) -> bool {
-    use std::io::Read;
-    let mut head = [0u8; 2];
-    std::fs::File::open(p)
-        .and_then(|mut f| f.read_exact(&mut head))
-        .is_ok()
-        && &head == b"#!"
-}
-
-fn is_exe(p: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(p) else {
-        return false;
-    };
-    if !meta.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    true
-}
-
-/// 실행 파일이 있는 폴더를 PATH 앞에 둔 환경(node 로 도는 CLI 가 node 를 찾게).
-/// 스크립트(`#!`)인데 옆에 node 가 없으면(앱이 ~/.npm-global 에 깐 Gemini CLI 등, #404) 가장 새 Node.js 폴더를 그다음에 둔다
-pub(crate) fn path_with(exe: &Path, extra: &[PathBuf]) -> std::ffi::OsString {
-    let mut dirs: Vec<PathBuf> = vec![];
-    if let Some(d) = exe.parent() {
-        dirs.push(d.to_path_buf());
-        let has_node = exe_names("node").iter().any(|n| is_exe(&d.join(n)));
-        if !has_node
-            && is_script(exe)
-            && let Some((node, _)) = best_node()
-            && let Some(nd) = node.parent()
-        {
-            dirs.push(nd.to_path_buf());
-        }
-    }
-    dirs.extend(extra.iter().cloned());
-    if let Some(p) = std::env::var_os("PATH") {
-        dirs.extend(std::env::split_paths(&p));
-    }
-    // 앱이 gh 를 받아 두는 곳(#414). Finder 로 연 앱의 PATH 에는 없어서 AI 대화의 셸이 gh 를 못 찾는다. 맨 뒤라 다른 것을 가리지 않는다
-    if let Some(local) = std::env::home_dir().map(|h| h.join(".local").join("bin"))
-        && local.is_dir()
-        && !dirs.contains(&local)
-    {
-        dirs.push(local);
-    }
-    std::env::join_paths(dirs).unwrap_or_default()
-}
-
 /// 서비스 준비 상태.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -503,17 +310,6 @@ pub enum Readiness {
     LoggedOut,
     /// 확인 못 함(보내기는 허용)
     Unknown,
-}
-
-pub(crate) fn command(exe: &Path) -> Command {
-    let mut cmd = Command::new(exe);
-    cmd.env("PATH", path_with(exe, &[]));
-    #[cfg(unix)]
-    cmd.process_group(0);
-    #[cfg(windows)]
-    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    cmd.kill_on_drop(true);
-    cmd
 }
 
 /// 설치 단계가 끝나지 못한 까닭(이슈 124). 화면 문구는 install 이 정하고, 원문은 '자세히'에만 둔다.
@@ -539,104 +335,6 @@ pub fn last_line(text: &str) -> String {
         .collect()
 }
 
-/// 짧게 끝나는 확인 명령의 출력(이슈 404: `node --version`, `pkgutil --check-signature`). 표준 입력은 닫고,
-/// 윈도에서 콘솔 창을 띄우지 않으며, 10초 안에 끝나지 않으면 끄고 None
-pub fn quick_output(program: &Path, args: &[&std::ffi::OsStr]) -> Option<std::process::Output> {
-    use std::io::Read;
-    let mut cmd = std::process::Command::new(program);
-    cmd.args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let mut child = cmd.spawn().ok()?;
-    let end = std::time::Instant::now() + Duration::from_secs(10);
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break st,
-            Ok(None) if std::time::Instant::now() < end => {
-                std::thread::sleep(Duration::from_millis(20))
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    };
-    let mut stdout = vec![];
-    child.stdout.take()?.read_to_end(&mut stdout).ok()?;
-    Some(std::process::Output {
-        status,
-        stdout,
-        stderr: vec![],
-    })
-}
-
-/// 운영체제의 설치 창을 띄운다(이슈 404: `xcode-select --install`, `open 파일.pkg`, `msiexec /i`).
-/// 설치 창은 사용자가 보고 누르는 것이라 권한 인자가 없다. 끝나면 따로 거둬 좀비로 남지 않게 한다
-pub fn launch(program: &Path, args: &[&std::ffi::OsStr]) -> std::io::Result<()> {
-    let mut child = std::process::Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
-}
-
-/// 띄운 CLI 를 묶음째 끝내고 거둔다. 자기를 다시 띄우는 CLI(Gemini CLI)·윈도 .cmd 감싸개도 남지 않게(#404 리뷰)
-pub async fn stop(child: &mut tokio::process::Child) {
-    if let Some(pid) = child.id() {
-        kill_tree(pid);
-    }
-    let _ = child.kill().await;
-}
-
-/// 띄우고 끝날 때까지 출력을 모은다. `limit` 을 넘기면 하위 프로세스까지 끝내고 None(이슈 418).
-/// 출력은 따로 읽고 핸들을 쥔 채 기다리므로, 시간을 넘겼을 때 우두머리가 아직 살아 있는 동안 묶음을 끝낸다
-/// (윈도 `taskkill /T` 는 이미 끝난 pid 의 트리를 찾지 못하고, 그 pid 가 다시 쓰였으면 남의 트리를 끝낸다).
-/// `cmd` 는 process_group(유닉스)으로 띄워야 묶음째 끝난다. 표준 출력·오류는 여기서 piped 로 둔다
-pub async fn output_within(
-    cmd: &mut Command,
-    limit: Duration,
-) -> std::io::Result<Option<std::process::Output>> {
-    use tokio::io::AsyncReadExt;
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd.spawn()?;
-    let read = |p: Option<Box<dyn tokio::io::AsyncRead + Unpin + Send>>| {
-        tokio::spawn(async move {
-            let mut buf = Vec::new();
-            if let Some(mut p) = p {
-                let _ = p.read_to_end(&mut buf).await;
-            }
-            buf
-        })
-    };
-    let out = read(child.stdout.take().map(|p| Box::new(p) as _));
-    let err = read(child.stderr.take().map(|p| Box::new(p) as _));
-    match tokio::time::timeout(limit, child.wait()).await {
-        Ok(status) => Ok(Some(std::process::Output {
-            status: status?,
-            stdout: out.await.unwrap_or_default(),
-            stderr: err.await.unwrap_or_default(),
-        })),
-        Err(_) => {
-            stop(&mut child).await;
-            out.abort();
-            err.abort();
-            Ok(None)
-        }
-    }
-}
-
 /// 설치 단계를 돌린다(이슈 124, 권한 인자 없음). 묻는 단계가 없게 표준 입력은 닫는다.
 pub async fn run_setup(
     program: &Path,
@@ -645,16 +343,9 @@ pub async fn run_setup(
     cwd: &Path,
     limit: Duration,
 ) -> Result<(), SetupFail> {
-    let mut cmd = Command::new(program);
-    cmd.args(args)
-        .envs(envs.iter().copied())
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    #[cfg(unix)]
-    cmd.process_group(0); // 터미널에서 띄운 Calcifer 여도 설치 스크립트가 그 터미널로 묻지 않게(코드 리뷰)
-    #[cfg(windows)]
-    cmd.creation_flags(0x0800_0000);
+    // 새 묶음이라, 터미널에서 띄운 Calcifer 여도 설치 스크립트가 그 터미널로 묻지 않는다(코드 리뷰)
+    let mut cmd = plain_command(program);
+    cmd.args(args).envs(envs.iter().copied()).current_dir(cwd);
     // 시간을 넘기면 설치 스크립트가 띄운 하위 프로세스(npm 의 node, curl)까지 끝낸다(이슈 418)
     match output_within(&mut cmd, limit).await {
         Ok(Some(out)) if out.status.success() => Ok(()),
@@ -678,24 +369,12 @@ pub async fn run_python(
     input: &[u8],
     folder: &Path,
 ) -> Result<Vec<u8>, String> {
-    use tokio::io::AsyncWriteExt;
-    let mut cmd = Command::new(python);
-    cmd.args(["-I", "-B", "-c", code])
-        .current_dir(folder)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW(이슈 418)
-    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(input).await.map_err(|e| e.to_string())?;
-    }
-    let out = tokio::time::timeout(Duration::from_secs(60), child.wait_with_output())
+    let mut cmd = plain_command(python);
+    cmd.args(["-I", "-B", "-c", code]).current_dir(folder);
+    let out = output_with(&mut cmd, input, Duration::from_secs(60))
         .await
-        .map_err(|_| tr!("시간이 너무 오래 걸렸어요").to_string())?
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+        .ok_or(tr!("시간이 너무 오래 걸렸어요"))?;
     if out.status.success() {
         return Ok(out.stdout);
     }
@@ -720,11 +399,11 @@ pub fn spawn_piped(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    cmd.spawn()
+    spawn(&mut cmd)
 }
 
 /// 고른 계정의 설정 폴더를 환경 변수로 넣는다(#252). 계정을 받지 않는 서비스면 넣지 않는다
-fn set_account(cmd: &mut tokio::process::Command, account: Option<(ServiceId, &Path)>) {
+fn set_account(cmd: &mut Command, account: Option<(ServiceId, &Path)>) {
     if let Some((id, dir)) = account
         && let Some(name) = crate::accounts::env_name(id)
     {
@@ -747,12 +426,9 @@ pub async fn readiness(id: ServiceId, account: Option<&Path>) -> Readiness {
     }
     let mut cmd = command(&exe);
     set_account(&mut cmd, account.map(|d| (id, d)));
-    cmd.args(s.status_args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    match tokio::time::timeout(Duration::from_secs(20), cmd.status()).await {
-        Ok(Ok(st)) => match st.code() {
+    cmd.args(s.status_args);
+    match output_within(&mut cmd, Duration::from_secs(20)).await {
+        Ok(Some(out)) => match out.status.code() {
             Some(0) => Readiness::Ready,
             Some(1) => Readiness::LoggedOut,
             _ => Readiness::Unknown,
@@ -803,14 +479,10 @@ pub async fn whoami(id: ServiceId, account: Option<&Path>) -> Option<Who> {
     let exe = executable(service(id).exe)?;
     let mut cmd = command(&exe);
     set_account(&mut cmd, account.map(|d| (id, d)));
-    cmd.args(["auth", "status", "--json"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let out = tokio::time::timeout(Duration::from_secs(20), cmd.output())
+    cmd.args(["auth", "status", "--json"]);
+    let out = output_within(&mut cmd, Duration::from_secs(20))
         .await
-        .ok()?
-        .ok()?;
+        .ok()??;
     parse_who(&String::from_utf8_lossy(&out.stdout))
 }
 
@@ -909,8 +581,56 @@ fn word(text: &str, w: &str) -> bool {
     })
 }
 
-/// 사용량 한도에 걸린 오류인지(한도 카드를 띄울지, #120 P1-5).
-pub fn is_limit(text: &str) -> bool {
+/// 단계가 끝까지 가지 못한 까닭(이슈 426). 글을 낱말로 분류하는 것은 CLI 가 낸 글(`Cli`)뿐이다: AI 답이나 우리 안내에
+/// '로그인'·'한도' 같은 낱말이 있어도 오류 종류가 바뀌지 않는다
+#[derive(Clone, Debug, PartialEq)]
+pub enum StageError {
+    /// 사용자가 중지함
+    Stopped,
+    /// 시간 안에 끝나지 않음(보일 안내)
+    Timeout(String),
+    /// CLI 가 낸 오류나 CLI 를 띄우지 못한 까닭
+    Cli(String),
+    /// 쓰는 단계에서 일부 변경이 거부됨: 우리 안내와 AI 답 전문
+    Denied { note: String, said: String },
+}
+
+impl From<String> for StageError {
+    fn from(text: String) -> Self {
+        StageError::Cli(text)
+    }
+}
+
+impl From<&str> for StageError {
+    fn from(text: &str) -> Self {
+        StageError::Cli(text.into())
+    }
+}
+
+/// 화면에 보일 글
+impl std::fmt::Display for StageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StageError::Stopped => f.write_str(tr!("중지했어요. 이 단계는 끝까지 하지 않았어요.")),
+            StageError::Timeout(note) => f.write_str(note),
+            StageError::Cli(text) => f.write_str(&explain(text)),
+            StageError::Denied { note, said } => write!(f, "{note}\n\n{said}"),
+        }
+    }
+}
+
+impl StageError {
+    /// 사용량 한도에 걸린 것이면 그 오류 원문(한도 카드를 띄울지, #120 P1-5)
+    pub fn limit(&self) -> Option<&str> {
+        match self {
+            StageError::Cli(text) if is_limit(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
+/// CLI 오류 글이 사용량 한도인지
+fn is_limit(text: &str) -> bool {
     matches!(diagnose(text), Some((t, _)) if t == limit_title())
 }
 
@@ -918,11 +638,8 @@ fn limit_title() -> &'static str {
     tr!("사용량 한도에 걸렸어요")
 }
 
-/// 오류를 화면에 보일 글로. 아는 오류면 쉬운 설명을 먼저, 원문은 아래에 둔다.
-pub fn explain(text: &str) -> String {
-    if text == STOPPED {
-        return tr!("중지했어요. 이 단계는 끝까지 하지 않았어요.").into();
-    }
+/// CLI 오류 글을 화면에 보일 글로. 아는 오류면 쉬운 설명을 먼저, 원문은 아래에 둔다.
+fn explain(text: &str) -> String {
     match diagnose(text) {
         Some((title, action)) => tr!(
             "{title}. {action}\n\n자세한 내용\n{text}",
@@ -930,7 +647,9 @@ pub fn explain(text: &str) -> String {
             action,
             text
         ),
-        None => tr!("실행 실패. {text}", text),
+        // 카드 제목이 이미 실패를 알린다. 같은 뜻을 두 번 쓰지 않는다(이슈 303)
+        None if text.trim().is_empty() => tr!("이유를 알 수 없어요. 다시 보내 보세요.").into(),
+        None => text.trim().into(),
     }
 }
 
@@ -949,6 +668,10 @@ impl Stop {
     pub fn cancel(&self) {
         self.stopped.store(true, Ordering::SeqCst);
         self.notify.notify_waiters();
+        self.kill();
+    }
+    /// 돌고 있는 프로세스 묶음만 끝낸다. 사용자가 멈춘 것으로 적지 않는다
+    pub(crate) fn kill(&self) {
         let pid = self.pid.load(Ordering::SeqCst);
         if pid != 0 {
             kill_tree(pid);
@@ -971,7 +694,7 @@ impl Stop {
         self.pid.load(Ordering::SeqCst)
     }
     /// 기다리지 않고 바로 끝낸다(앱을 끝낼 때 cancel 로도 안 끝난 묶음, #155 보안 리뷰).
-    /// 유닉스는 묶음에 SIGKILL, 윈도는 cancel 이 이미 taskkill /F 라 그것만 한다(2회차: 두 번 돌리지 않음).
+    /// 유닉스는 묶음에 SIGKILL, 윈도는 cancel 이 이미 묶음을 바로 끝내므로 그것만 한다(2회차: 두 번 돌리지 않음).
     pub fn force(&self) {
         #[cfg(unix)]
         {
@@ -993,34 +716,16 @@ impl Stop {
     }
 }
 
-/// 프로세스 묶음에 바로 SIGKILL. 묶음이 이미 비었으면 아무 일도 없다(ESRCH).
-/// 멤버가 하나라도 남아 있는 동안 묶음 번호는 다시 쓰이지 않아 엉뚱한 묶음에 가지 않는다.
-#[cfg(unix)]
-pub fn kill_group_now(pgid: u32) {
-    if pgid != 0 {
-        // 안전: process_group(0) 로 띄운 묶음 번호에 신호만 보낸다
-        unsafe {
-            libc::killpg(pgid as libc::pid_t, libc::SIGKILL);
-        }
-    }
-}
-
 /// 실행 칸(이슈 151): 사용자가 누르거나 적은 명령을 그 폴더에서 `sh -c`(Windows `cmd /C`)로 띄운다.
 /// AI 가 아니라 사람이 고른 명령이라 격리하지 않는다. 새 프로세스 묶음이라 `kill_tree` 로 통째 멈춘다.
 /// 출력은 파이프로 받고, 입력은 없다(묻는 명령이 멈춰 서지 않게).
 pub fn spawn_user_command(folder: &Path, command: &str) -> std::io::Result<std::process::Child> {
-    #[cfg(windows)]
-    let mut cmd = {
-        let mut c = std::process::Command::new("cmd");
-        c.args(["/C", command]);
-        c
+    let (shell, flag) = if cfg!(windows) {
+        ("cmd", "/C")
+    } else {
+        ("/bin/sh", "-c")
     };
-    #[cfg(not(windows))]
-    let mut cmd = {
-        let mut c = std::process::Command::new("/bin/sh");
-        c.args(["-c", command]);
-        c
-    };
+    let mut cmd = std_command(shell);
     let mut dirs: Vec<PathBuf> = vec![];
     if let Some(d) = executable("node").and_then(|n| n.parent().map(Path::to_path_buf)) {
         dirs.push(d);
@@ -1033,48 +738,14 @@ pub fn spawn_user_command(folder: &Path, command: &str) -> std::io::Result<std::
             dirs.push(d.into());
         }
     }
-    cmd.current_dir(folder)
+    cmd.args([flag, command])
+        .current_dir(folder)
         .env("PATH", std::env::join_paths(dirs).unwrap_or_default())
         .env("NO_COLOR", "1")
         .env("FORCE_COLOR", "0")
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: 출력은 실행 칸이 보여 준다(이슈 418)
-    }
-    cmd.spawn()
-}
-
-/// 프로세스 묶음 끝내기.
-pub fn kill_tree(pid: u32) {
-    #[cfg(unix)]
-    unsafe {
-        // process_group(0) 로 띄워 pid 가 곧 그룹 번호다
-        libc::killpg(pid as libc::pid_t, libc::SIGTERM);
-        let p = pid;
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(3));
-            libc::killpg(p as libc::pid_t, libc::SIGKILL);
-        });
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &pid.to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW(이슈 418)
-            .status();
-    }
+    std_spawn(&mut cmd)
 }
 
 /// AI 가 쓴 도구 한 줄(작업 내역).
@@ -1246,6 +917,26 @@ const SECRET_DIRS: &[&str] = &[
     "~/Library/Messages",
 ];
 
+/// 윈도에서 더 막는 곳(이슈 303). `%APPDATA%` 전체는 막지 않는다: npm 으로 깐 CLI(`AppData\\Roaming\\npm`)와
+/// 도구 설정이 함께 있어 AI 와 명령이 돌지 못한다. 로그인 정보·열쇠·브라우저 자료가 있는 곳만 막는다
+const WINDOWS_SECRET_DIRS: &[&str] = &[
+    "~/AppData/Roaming/GitHub CLI",
+    "~/AppData/Roaming/gcloud",
+    "~/AppData/Roaming/gnupg",
+    "~/AppData/Roaming/Microsoft/Credentials",
+    "~/AppData/Roaming/Microsoft/Protect",
+    "~/AppData/Roaming/Microsoft/Crypto",
+    "~/AppData/Roaming/Microsoft/UserSecrets",
+    "~/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine",
+    "~/AppData/Roaming/Mozilla",
+    "~/AppData/Local/Microsoft/Credentials",
+    "~/AppData/Local/Microsoft/Vault",
+    "~/AppData/Local/BraveSoftware",
+    "~/AppData/Local/Naver/Naver Whale",
+    "~/AppData/Local/Microsoft/Edge/User Data",
+    "~/AppData/Local/Google/Chrome/User Data",
+];
+
 /// 명령 단계는 홈 폴더 읽기를 통째로 막는다(#189). 목록에 없는 비밀(~/.pgpass·~/.s3cfg 등)도 새로 생기는 대로 막힌다
 const HOME: &str = "~/";
 
@@ -1406,9 +1097,19 @@ pub fn secret_paths() -> Vec<PathBuf> {
         .collect()
 }
 
+/// 막는 곳의 고정 목록. 운영체제를 값으로 받아 어디서나 시험한다
+fn fixed_secrets(windows: bool) -> Vec<String> {
+    let more: &[&str] = if windows { WINDOWS_SECRET_DIRS } else { &[] };
+    SECRET_DIRS
+        .iter()
+        .chain(more)
+        .map(|s| s.to_string())
+        .collect()
+}
+
 /// 막는 곳 전부: 고정 목록과 Calcifer 데이터 폴더
 fn secret_dirs() -> Vec<String> {
-    let mut v: Vec<String> = SECRET_DIRS.iter().map(|s| s.to_string()).collect();
+    let mut v = fixed_secrets(cfg!(windows));
     v.extend(app_data_dirs());
     v
 }
@@ -1996,7 +1697,9 @@ pub async fn probe_limits(
         data: None,
         account,
     };
-    let r = run_stage(&req, &Stop::new(), &mut |_| {}).await?;
+    let r = run_stage(&req, &Stop::new(), &mut |_| {})
+        .await
+        .map_err(|e| e.to_string())?;
     if r.limits.is_empty() {
         Err(tr!(
             "{name} 가 한도 값을 알려 주지 않았어요. 요금제 로그인으로 쓰는지 확인해 주세요.",
@@ -2091,14 +1794,14 @@ pub fn codex_line(
     }
 }
 
-/// 단계 하나를 실행한다. 중지되면 Err(STOPPED).
+/// 단계 하나를 실행한다. 중지되면 Err(StageError::Stopped).
 pub async fn run_stage(
     req: &StageRequest,
     stop: &Stop,
     on: &mut (dyn FnMut(Activity) + Send),
-) -> Result<StageResult, String> {
+) -> Result<StageResult, StageError> {
     if stop.is_stopped() {
-        return Err(STOPPED.into());
+        return Err(StageError::Stopped);
     }
     let s = service(req.service);
     let exe = executable(s.exe)
@@ -2112,7 +1815,7 @@ pub async fn run_stage(
                 probe.arg("--version").stdin(Stdio::null());
                 let out = tokio::select! {
                     o = output_within(&mut probe, Duration::from_secs(10)) => o.ok().flatten(),
-                    _ = stop.wait() => return Err(STOPPED.into()),
+                    _ = stop.wait() => return Err(StageError::Stopped),
                 };
                 let version = out
                     .filter(|o| o.status.success())
@@ -2132,7 +1835,8 @@ pub async fn run_stage(
             crate::gemini::args(req, &crate::gemini::write_policy(data, req)?)
         }
     };
-    let mut cmd = command(&exe);
+    let path = path_with(&exe, &req.link_paths);
+    let mut cmd = command_in(&exe, path.clone());
     if req.service == ServiceId::Gemini {
         // 비대화 실행은 믿지 않는 폴더에서 바로 끝난다. 폴더 설정은 workspace_check 가 먼저 본다.
         // 위험한 변수는 미리 넣어 폴더의 .env 가 덮지 못하게 한다(gemini::RUN_ENV)
@@ -2140,23 +1844,21 @@ pub async fn run_stage(
             cmd.env(k, v);
         }
     }
-    let mut path = path_with(&exe, &req.link_paths);
     if req.service == ServiceId::Codex && CODEX_READ_GUARD {
         // Finder 로 연 앱의 PATH 에는 node·brew 가 없다. 셸 설정을 막아 스스로 되찾지 못하므로 찾는 폴더를 뒤에 더한다(#433)
         let mut dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
-        for d in search_dirs() {
+        for d in here() {
             if d.is_dir() && !dirs.contains(&d) {
                 dirs.push(d);
             }
         }
-        path = std::env::join_paths(dirs).unwrap_or(path);
+        cmd.env("PATH", std::env::join_paths(dirs).unwrap_or(path));
         if std::env::var_os("GIT_CONFIG_GLOBAL").is_none()
             && let Some(config) = crate::scope::home().and_then(|h| git_global(&h))
         {
             cmd.env("GIT_CONFIG_GLOBAL", config);
         }
     }
-    cmd.env("PATH", path);
     for (k, v) in &req.link_env {
         cmd.env(k, v);
     }
@@ -2178,9 +1880,8 @@ pub async fn run_stage(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| tr!("{name} 를 실행하지 못했어요: {e}", name = s.name, e))?;
+    let mut child =
+        spawn(&mut cmd).map_err(|e| tr!("{name} 를 실행하지 못했어요: {e}", name = s.name, e))?;
     if let Some(pid) = child.id() {
         stop.track(pid);
     }
@@ -2219,10 +1920,7 @@ pub async fn run_stage(
                 thread = codex_thread(&line);
             }
             if line.contains("rate_limit") {
-                let found = crate::usage::windows_in(service_id, &line);
-                if !found.is_empty() {
-                    limits = found;
-                }
+                crate::usage::merge(&mut limits, crate::usage::windows_in(service_id, &line));
             }
             match service_id {
                 ServiceId::Claude => {
@@ -2265,17 +1963,17 @@ pub async fn run_stage(
     stop.untrack();
     let errors = err_task.await.unwrap_or_default();
     if stop.is_stopped() {
-        return Err(STOPPED.into());
+        return Err(StageError::Stopped);
     }
     if timed_out {
-        return Err(tr!(
+        return Err(StageError::Timeout(tr!(
             "{minutes}분이 지나도 끝나지 않아 멈췄어요. 요청을 작게 나눠 다시 보내 주세요.",
             minutes = LIMIT.as_secs() / 60
-        ));
+        )));
     }
     match outcome.flatten() {
         Some(Ok(r)) => Ok(r),
-        Some(Err(msg)) => Err(msg),
+        Some(Err(msg)) => Err(msg.into()),
         None => {
             let code = status
                 .and_then(|s| s.code())
@@ -2290,13 +1988,37 @@ pub async fn run_stage(
                 "로그인과 모델 설정을 확인하세요{code}. {detail}",
                 code,
                 detail
-            ))
+            )
+            .into())
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    /// 이슈 303: 윈도에서만 로그인 정보·브라우저 폴더를 더 막고, CLI 가 있는 `%APPDATA%` 전체는 막지 않는다
+    #[test]
+    fn windows_secrets_are_added_without_blocking_the_clis() {
+        let (win, mac) = (fixed_secrets(true), fixed_secrets(false));
+        assert!(
+            mac.iter()
+                .all(|p| win.contains(p) && !p.contains("AppData"))
+        );
+        for p in [
+            "Roaming/GitHub CLI",
+            "Local/Google/Chrome/User Data",
+            "Local/BraveSoftware",
+        ] {
+            assert!(win.contains(&format!("~/AppData/{p}")), "{p}");
+        }
+        for open in [
+            "~/AppData/Roaming/npm/claude.cmd",
+            "~/AppData/Local/Programs/x",
+        ] {
+            assert!(!win.iter().any(|p| open.starts_with(p.as_str())), "{open}");
+        }
+    }
+
     #[test]
     fn who_reads_mail_and_plan_only_when_logged_in() {
         let w = super::parse_who(
@@ -2809,11 +2531,7 @@ mod tests {
     #[test]
     fn codex_sandbox_really_blocks_secrets() {
         let ok = executable("codex").filter(|e| {
-            let v = std::process::Command::new(e)
-                .env("PATH", path_with(e, &[]))
-                .arg("--version")
-                .output();
-            v.ok()
+            quick_output(e, &["--version".as_ref()])
                 .and_then(|o| codex_version(&String::from_utf8_lossy(&o.stdout)))
                 .is_some_and(|v| v >= CODEX_GUARD_MIN)
         });
@@ -2842,14 +2560,15 @@ mod tests {
             // 규칙을 만든 뒤에 생긴 파일도 막혀야 한다
             std::fs::write(codex.join("늦게.sqlite"), "SECRET").unwrap();
             let sh = "cat ../../열쇠 ../../../codex/늦게.sqlite; cat a.txt ../../../codex/skills/s.md; echo x > new.txt; true";
-            let out = std::process::Command::new(&exe)
-                .env("PATH", path_with(&exe, &[]))
+            let mut cmd = std_command(&exe);
+            cmd.env("PATH", path_with(&exe, &[]))
                 .env("CODEX_HOME", root.join("home"))
                 .current_dir(&work)
                 .arg("sandbox")
                 .args(codex_profile(mode == "write", &rules))
-                .args(["--", "/bin/sh", "-c", sh])
-                .output()
+                .args(["--", "/bin/sh", "-c", sh]);
+            let out = std_output_within(&mut cmd, Duration::from_secs(60))
+                .unwrap()
                 .unwrap();
             let made = std::fs::remove_file(work.join("new.txt")).is_ok();
             (String::from_utf8_lossy(&out.stdout).to_string(), made)
@@ -3032,8 +2751,27 @@ mod tests {
             "크레딧 소진은 시간이 지나도 안 풀림"
         );
         assert!(explain("getaddrinfo ENOTFOUND").starts_with("인터넷 연결"));
-        assert!(explain("뭔가 이상해요").starts_with("실행 실패."));
-        assert!(explain(STOPPED).starts_with("중지했어요"));
+        assert_eq!(explain("뭔가 이상해요"), "뭔가 이상해요");
+        assert!(explain(" ").starts_with("이유를 알 수 없어요."));
+    }
+
+    /// 이슈 426: 낱말 분류는 CLI 가 낸 글에만 한다. AI 답·우리 안내에 같은 낱말이 있어도 종류가 바뀌지 않는다
+    #[test]
+    fn only_cli_text_is_classified() {
+        let cli = StageError::from("HTTP 429 rate limit reached");
+        assert_eq!(cli.limit(), Some("HTTP 429 rate limit reached"));
+        assert!(cli.to_string().starts_with("사용량 한도"));
+        let denied = StageError::Denied {
+            note: "일부 변경이 거부됐어요(Edit).".into(),
+            said: "로그인 화면에 usage limit reached, not logged in 안내를 넣었어요".into(),
+        };
+        assert_eq!(denied.limit(), None);
+        assert!(denied.to_string().starts_with("일부 변경이 거부됐어요"));
+        assert!(!denied.to_string().contains("로그인이 필요해요"));
+        assert!(StageError::Stopped.to_string().starts_with("중지했어요"));
+        assert_eq!(StageError::Stopped.limit(), None);
+        let slow = StageError::Timeout("60분이 지나도 끝나지 않아 멈췄어요.".into());
+        assert_eq!(slow.to_string(), "60분이 지나도 끝나지 않아 멈췄어요.");
     }
 
     #[test]

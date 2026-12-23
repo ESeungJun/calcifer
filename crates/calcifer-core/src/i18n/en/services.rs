@@ -510,6 +510,22 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "There's already a gh file at '{path}'. Remove or fix it, then click again.",
     ),
     (
+        "앱이 받아 둔 gh 가 아니라서 바꾸지 않았어요. 설치한 방법으로 업데이트해 주세요.",
+        "Calcifer didn't install this gh, so it was left as is. Update it the way you installed it.",
+    ),
+    (
+        "지금 쓰는 gh 가 가장 새 버전이에요.",
+        "Your gh is already the latest version.",
+    ),
+    (
+        "gh 를 바꾸지 못했어요. gh 를 쓰는 일이 끝난 뒤 다시 눌러 주세요.",
+        "Couldn't replace gh. Wait until nothing is using it, then click again.",
+    ),
+    (
+        "gh 를 {version} 으로 업데이트했어요.",
+        "Updated gh to {version}.",
+    ),
+    (
         "이미 gh 를 받고 있어요. 끝날 때까지 기다려 주세요.",
         "gh is already downloading. Please wait until it finishes.",
     ),

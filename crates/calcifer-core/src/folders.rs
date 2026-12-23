@@ -211,13 +211,7 @@ pub struct Guides {
 impl Guides {
     pub fn open(path: impl Into<PathBuf>) -> Self {
         let path = path.into();
-        let map = match std::fs::read_to_string(&path) {
-            Ok(t) => serde_json::from_str(&t).unwrap_or_else(|_| {
-                crate::store::keep_broken(&path);
-                BTreeMap::new()
-            }),
-            Err(_) => BTreeMap::new(),
-        };
+        let map = crate::store::read_json_or_keep(&path).unwrap_or_default();
         Guides { path, map }
     }
 

@@ -6,7 +6,7 @@ use super::LinkSet;
 use crate::connections::{self, Book, Connection, Tool};
 use crate::desktop::{self, App};
 use crate::engine::ServiceId;
-use crate::{browse, desktop_helper, mcpprobe, policy};
+use crate::{browse, desktop_helper, policy};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -122,7 +122,7 @@ impl Grants {
         found.extend(desk_write.clone());
         let paths: Vec<PathBuf> = connections::commands(&found)
             .iter()
-            .filter_map(|c| mcpprobe::find_program(c))
+            .filter_map(|c| crate::engine::executable(c))
             .filter_map(|p| p.parent().map(Path::to_path_buf))
             .collect();
         let make = |write: bool| {
@@ -139,10 +139,13 @@ impl Grants {
                 ServiceId::Gemini => (vec![], vec![]),
             };
             LinkSet {
-                asks: if write && !args.is_empty() {
-                    usable.iter().filter_map(Connection::asks).collect()
-                } else {
-                    vec![]
+                asks: match service {
+                    _ if !write || args.is_empty() => vec![],
+                    ServiceId::Codex => connections::codex_links(&usable, write)
+                        .into_iter()
+                        .filter_map(Connection::asks)
+                        .collect(),
+                    _ => usable.iter().filter_map(Connection::asks).collect(),
                 },
                 args,
                 env,

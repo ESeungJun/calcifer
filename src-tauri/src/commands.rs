@@ -26,11 +26,12 @@ impl Sink for AppSink {
             "done" | "ask" => {
                 let app = self.0.clone();
                 tauri::async_runtime::spawn(async move {
+                    let mut replied = false;
                     if event.kind == "done" {
-                        crate::messenger::on_done(&app, &event.id);
+                        replied = crate::messenger::on_done(&app, &event.id);
                         crate::team::on_done(&app, &event.id);
                     }
-                    crate::notify::on_event(&app, &event.id, event.kind)
+                    crate::notify::on_event(&app, &event.id, event.kind, replied)
                 });
             }
             kind => {
@@ -1475,8 +1476,14 @@ pub async fn export(
     .flatten()
     .and_then(|p| p.into_path().ok());
     let Some(t) = target else { return Ok(None) };
-    std::fs::write(&t, bytes).map_err(|e| calcifer_core::tr!("저장하지 못했어요: {e}", e = e))?;
-    Ok(Some(t.display().to_string()))
+    // 느린 디스크(USB·네트워크)에 저장해도 다른 요청이 멈추지 않게(이슈 303)
+    tauri::async_runtime::spawn_blocking(move || {
+        std::fs::write(&t, bytes)
+            .map(|()| Some(t.display().to_string()))
+            .map_err(|e| calcifer_core::tr!("저장하지 못했어요: {e}", e = e))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 첨부 고르기(파일 선택 창).
@@ -1509,7 +1516,7 @@ pub async fn set_attaching(
         if let Some(s) = st.get_mut(&id) {
             s.set_attaching(&files);
         }
-        let _ = st.save();
+        c.save_soon(&st);
     })
     .await
 }

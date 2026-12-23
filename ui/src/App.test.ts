@@ -9,6 +9,8 @@ import ChangePanel from "./lib/ChangePanel.svelte";
 import Composer from "./lib/Composer.svelte";
 import ServiceSetup from "./lib/ServiceSetup.svelte";
 import UsageBar from "./lib/UsageBar.svelte";
+import NodeSetup from "./lib/NodeSetup.svelte";
+import { installs } from "./lib/installs.svelte";
 import GitReviews from "./lib/GitReviews.svelte";
 import GitHistory from "./lib/GitHistory.svelte";
 import RightPanel, { forgetPhones } from "./lib/RightPanel.svelte";
@@ -36,6 +38,7 @@ import { lang, setLang } from "./i18n/index.svelte";
 import { api, IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
 afterEach(() => {
+  while (ui.asking) ui.answer(false); // 줄 서 있는 물음까지 비운다(이슈 397)
   cleanup();
   clearMocks();
   // 화면 상태 저장소는 모듈 하나라 앞 시험에서 연 탭·설정이 다음 시험에 남는다
@@ -50,6 +53,7 @@ afterEach(() => {
   ui.setup = {};
   ui.accounts = [];
   ui.prefs = {};
+  installs.gh.msg = installs.node.msg = null;
   ui.loaded = false; // 앱은 늘 읽기 전에서 시작한다(이슈 383: 접힘을 설정·목록을 읽은 뒤 한 번 적용)
 });
 
@@ -389,6 +393,57 @@ test("gh 가 없으면 '설치하기'로 받아 두고 끝나면 다시 불러�
   render(GitReviews, { props: { prs: { state: "no_gh", items: [], detail: null } } });
   expect(await screen.findByRole("button", { name: /설치 안내 보기/ })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "설치하기" })).toBeNull();
+});
+
+test("받는 중에 칸을 바꿨다 돌아와도 진행이 이어 보이고, 다시 누를 단추가 없다(이슈 428)", async () => {
+  let end: (v: string) => void = () => {};
+  let running = { gh: false, node: false };
+  const calls: string[] = [];
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "gh_installable") return true;
+    if (cmd === "installs_running") return running;
+    if (cmd === "gh_install" || cmd === "node_install") return new Promise<string>((r) => (end = r));
+    return undefined;
+  });
+  const onchange = vi.fn();
+  const props = { prs: { state: "no_gh" as const, items: [], detail: null }, onchange };
+  const a = render(GitReviews, { props });
+  await fireEvent.click(await screen.findByRole("button", { name: "설치하기" }));
+  expect(await screen.findByText(/받고 있어요\(1분 안팎\)/)).toBeTruthy();
+  a.unmount(); // 다른 칸으로
+  const b = render(GitReviews, { props });
+  expect(await screen.findByText(/받고 있어요\(1분 안팎\)/), "돌아와도 진행이 보여요").toBeTruthy();
+  expect(screen.queryByRole("button", { name: "설치하기" })).toBeNull();
+  ui.prsCache = { c1: { at: Date.now(), prs: props.prs } };
+  end("gh 를 준비했어요.");
+  await waitFor(() => expect(onchange).toHaveBeenCalledTimes(1));
+  expect(ui.prsCache, "gh 가 없다고 받아 둔 상태는 버려요").toEqual({});
+  expect(calls.filter((c) => c === "gh_install")).toHaveLength(1);
+  b.unmount();
+
+  // Node.js 도 같다. 실패 이유도 돌아와서 보인다
+  const status = { node: null, node_major: 0, chrome: true, node_installable: true, git_installable: true, gh_installable: true };
+  const n = render(NodeSetup, { props: { need: 18, status, onrecheck: () => {} } });
+  await fireEvent.click(screen.getByRole("button", { name: "Node.js 설치하기" }));
+  n.unmount();
+  const m = render(NodeSetup, { props: { need: 18, status, onrecheck: () => {} } });
+  expect(screen.getByText(/받고 있어요\(1~2분\)/)).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Node.js 설치하기" }).disabled).toBe(true);
+  m.unmount();
+  end("설치 창을 띄웠어요.");
+  await waitFor(() => expect(installs.node.busy).toBe(false));
+  const o = render(NodeSetup, { props: { need: 18, status, onrecheck: () => {} } });
+  expect(screen.getByText("설치 창을 띄웠어요.")).toBeTruthy();
+  o.unmount();
+
+  // 화면이 새로 불러와져 진행을 잊었어도 엔진이 받는 중이면 이어 보인다
+  running = { gh: true, node: false };
+  render(GitReviews, { props });
+  expect(await screen.findByText(/받고 있어요\(1분 안팎\)/)).toBeTruthy();
+  running = { gh: false, node: false };
+  await waitFor(() => expect(onchange).toHaveBeenCalledTimes(2), { timeout: 3000 });
+  expect(screen.queryByText(/받고 있어요\(1분 안팎\)/)).toBeNull();
 });
 
 test("검토 요청 칸은 gh 가 없으면 이유를, 로그인 전이면 앱 안 'GitHub 로그인'으로 코드를 보여 주고 끝나면 다시 불러온다(이슈 111·404)", async () => {
@@ -1475,8 +1530,10 @@ test("확인 상자: 창 위에 떠도 맨 위만 Esc 를 받고, 처음 초점�
   void ui.ask("새 버전으로 바꿀까요?", "다시 켜기", "나중에");
   const asked = await screen.findByRole("alertdialog");
   expect(document.activeElement, "이어 친 Enter·빈칸이 답이 되지 않게").toBe(asked);
-  // 떠 있는 채 다른 물음으로 바뀌면 초점도 새 물음의 규칙을 따른다
+  // 앞 물음이 끝나고 이어서 뜬 물음(이슈 397)은 초점도 새 물음의 규칙을 따른다
   void ui.ask("지울까요?", "지우기", "취소", "danger");
+  expect(screen.getByRole("alertdialog").textContent).toContain("새 버전으로 바꿀까요?");
+  ui.answer(false);
   await waitFor(() => expect(document.activeElement?.textContent).toBe("취소"));
   ui.answer(false);
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -2451,6 +2508,39 @@ test("문제 알리기: 적은 글·버전·운영체제·최근 오류를 붙�
   expect(copied).not.toContain("/Users/me");
   vi.unstubAllGlobals();
 });
+test("설정 › 정보의 gh 새 버전: 앱이 둔 gh 가 낮으면 '업데이트'가 보이고, 바꾸면 줄이 사라져요(이슈 417)", async () => {
+  let latest: { now: string; latest: string } | null = null;
+  let answer: { ok?: (v: string | null) => void; no?: (e: string) => void } = {};
+  const calls: string[] = [];
+  mockIPC((cmd) => {
+    calls.push(cmd);
+    if (cmd === "gh_update_check") return latest;
+    if (cmd === "gh_update") return new Promise<string | null>((ok, no) => (answer = { ok, no }));
+    return undefined;
+  });
+  const name = "GitHub 연결 프로그램(gh)";
+  ui.settingsPage = "about";
+  const first = render(Settings);
+  await waitFor(() => expect(calls).toContain("gh_update_check"));
+  expect(screen.queryByText(name), "앱이 두지 않은 gh·새 버전 없음").toBeNull();
+  first.unmount();
+
+  latest = { now: "2.108.0", latest: "2.110.0" };
+  render(Settings);
+  expect(await screen.findByText("새 버전 2.110.0 이 나왔어요. 지금 버전은 2.108.0 이에요.")).toBeTruthy();
+  const row = within(screen.getByText(name).closest(".r") as HTMLElement);
+  await fireEvent.click(row.getByRole("button", { name: "업데이트" }));
+  await fireEvent.click(await row.findByRole("button", { name: "취소" }));
+  expect(calls).toContain("gh_install_cancel");
+  answer.ok!(null); // 취소는 실패가 아니라 처음 모습으로
+  await fireEvent.click(await row.findByRole("button", { name: "업데이트" }));
+  answer.no!("파일을 쓰지 못했어요.");
+  expect((await row.findByRole("alert")).textContent).toBe("파일을 쓰지 못했어요.");
+  await fireEvent.click(row.getByRole("button", { name: "업데이트" }));
+  latest = null;
+  answer.ok!("gh 를 2.110.0 으로 업데이트했어요.");
+  await waitFor(() => expect(screen.queryByText(name)).toBeNull());
+});
 test("설정 › 정보의 GitHub 저장소 줄: 열기를 누르면 Calcifer 저장소를 열어요(2026-12-21 사용자 요청)", async () => {
   const calls: { cmd: string; args: any }[] = [];
   mockIPC((cmd, args: any) => {
@@ -2566,7 +2656,7 @@ test("일반 페이지 절 수: 일반은 꼭 보는 설정 6절이고, 웹·앱
   // '계정'은 서비스가 잡혔을 때만 보이는 절이라 최대 6절
   await waitFor(() => expect(heads()).toEqual(expect.arrayContaining(["AI 서비스", "새 요청의 기본값", "확인 방식", "알림", "창을 닫을 때"])));
   expect(heads().length).toBeLessThanOrEqual(6);
-  for (const gone of ["스킬·에이전트", "웹 검색", "웹사이트 대신 조작", "컴퓨터 앱 대신 조작", "휴대폰으로 확인하기", "메신저로 일 맡기기"]) expect(heads()).not.toContain(gone);
+  for (const gone of ["스킬·에이전트", "웹 검색", "웹사이트 대신 조작", "컴퓨터 앱 대신 조작", "휴대폰에서 보기", "메신저로 일 맡기기"]) expect(heads()).not.toContain(gone);
   view.unmount();
   ui.settingsPage = "control";
   view = render(Settings);
@@ -2574,7 +2664,7 @@ test("일반 페이지 절 수: 일반은 꼭 보는 설정 6절이고, 웹·앱
   view.unmount();
   ui.settingsPage = "remote";
   view = render(Settings);
-  await waitFor(() => expect(heads()).toEqual(["휴대폰으로 확인하기", "메신저로 일 맡기기"]));
+  await waitFor(() => expect(heads()).toEqual(["휴대폰에서 보기", "메신저로 일 맡기기"]));
   view.unmount();
   ui.settingsPage = "extensions";
   view = render(Settings);
@@ -3058,13 +3148,56 @@ test("새 버전 미리 받아 두기(2회차 리뷰): 받는 동안 스위치�
   ui.prefs = {};
 });
 
-test("묻는 창을 다른 창이 덮으면 앞 창은 '아니오'로 끝나요(코드 리뷰)", async () => {
+test("묻는 창 줄 세우기(이슈 397): 떠 있는 창은 덮지 않고 답한 뒤 다음 물음이 이어서 보여요", async () => {
+  mockIPC((cmd) => (cmd === "list" ? [] : undefined));
+  render(App);
   const first = ui.ask("앞 물음");
-  const second = ui.ask("뒤 물음");
-  expect(await first).toBe(false);
-  expect(ui.asking?.text).toBe("뒤 물음");
+  const second = ui.ask("지울까요?", "지우기", "취소", "danger");
+  const gone = ui.ask("이제 물을 까닭이 없는 물음", "예", "아니오", "normal", () => false);
+  const third = ui.ask("끝 물음");
+  const box = async (text: string) => {
+    await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toContain(text));
+    return within(screen.getByRole("alertdialog"));
+  };
+  let b = await box("앞 물음");
+  await fireEvent.click(b.getByRole("button", { name: "확인" }), { detail: 1 });
+  expect(await first).toBe(true);
+  b = await box("지울까요?");
+  // 앞 창을 두 번 누른 둘째 클릭이 같은 자리의 '지우기'를 누르지 않아요
+  await fireEvent.click(b.getByRole("button", { name: "지우기" }), { detail: 2 });
+  b = await box("지울까요?");
+  await waitFor(() => expect(document.activeElement, "이어서 뜬 되돌릴 수 없는 확인도 처음 초점은 '취소'").toBe(b.getByRole("button", { name: "취소" })));
+  await fireEvent.click(b.getByRole("button", { name: "취소" }), { detail: 1 });
+  expect(await second).toBe(false);
+  expect(await gone, "기다리는 사이 물을 까닭이 없어지면 보이지 않고 '아니오'").toBe(false);
+  b = await box("끝 물음");
   ui.answer(true);
-  expect(await second).toBe(true);
+  expect(await third).toBe(true);
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+});
+
+test("업데이트 물음이 다른 확인 창 뒤에서 기다리는 사이 일이 시작되면 묻지 않고, 끝난 뒤 다시 확인할 때 물어요(이슈 397)", async () => {
+  mockIPC((cmd) => (cmd === "update_prepare" ? "2.5.0" : null));
+  ui.update = { version: "2.5.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v2.5.0" };
+  ui.canInstall = true;
+  ui.prefsOk = true;
+  const front = ui.ask("앞 물음");
+  const p = ui.prepareUpdate();
+  await waitFor(() => expect(ui.updateReady).toBe("2.5.0"));
+  expect(ui.asking?.text).toBe("앞 물음");
+  ui.rows = [{ id: "a", folder: "/f", folder_name: "f", title: "t", status: "running" } as never];
+  ui.answer(false);
+  await Promise.all([front, p]);
+  expect(ui.asking).toBeNull();
+  ui.rows = [];
+  const again = ui.prepareUpdate();
+  await waitFor(() => expect(ui.asking?.text).toContain("2.5.0"));
+  ui.answer(false);
+  await again;
+  ui.update = null;
+  ui.updateReady = null;
+  ui.canInstall = false;
+  ui.prefsOk = false;
 });
 
 test("새 버전 받기: 앱 안 업데이트를 쓸 수 있으면 받아 설치하고, 아니면 릴리스 페이지를 연다(이슈 251)", async () => {
@@ -3154,27 +3287,74 @@ test("클라우드로 넘기기: 준비가 남았으면 할 일 목록과 다시
   expect(await screen.findByText("지금 브랜치")).toBeTruthy();
 });
 
-test("설정 › 모바일 연동 '휴대폰으로 확인하기': 켜면 주소와 경고가 보이고 끌 수 있다(이슈 156)", async () => {
-  const calls: string[] = [];
-  mockIPC((cmd) => {
-    calls.push(cmd);
+test("설정 › 모바일 연동 '휴대폰에서 보기': 켜면 QR 이 보이고, 묶은 휴대폰을 끊고, 끌 수 있다(이슈 156·399)", async () => {
+  const calls: [string, unknown][] = [];
+  const phone = { id: "p1", name: "iPhone", added: 1, seen: 1, moved: false };
+  const off = { on: false, url: null, pair: null, phones: [] };
+  const url = "http://192.168.0.5:52000/";
+  const waiting = { on: true, url, pair: { url: `${url}#abc`, left: 590, size: 25, path: "M0 0h1v1h-1z" }, phones: [] };
+  mockIPC((cmd, args) => {
+    calls.push([cmd, args]);
     if (cmd === "list") return [];
-    if (cmd === "approve_get") return null;
-    if (cmd === "approve_start") return { url: "http://192.168.0.5:52000/a/key/" };
+    if (cmd === "remote_get" || cmd === "remote_stop") return off;
+    if (cmd === "remote_start") return waiting;
+    if (cmd === "remote_code") return { ...waiting, pair: null, phones: [phone, { ...phone, id: "p2", added: 86400 * 40 }] };
     return undefined;
   });
   render(App);
   await waitFor(() => expect(ui.active).toBe("start"));
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
   await fireEvent.click(await screen.findByRole("button", { name: "모바일 연동" })); // 이슈 402 로 옮긴 자리
-  const card = (await screen.findByText("자리를 비워도 휴대폰에서 변경 시작·그대로 두기")).closest(".card") as HTMLElement;
-  expect(within(card).getByText(/지울 파일, 명령 실행, 연결한 도구로 할 일은 컴퓨터에서만/)).toBeTruthy();
+  const card = (await screen.findByText("꺼져 있어요")).closest(".card") as HTMLElement;
+  expect(within(card).getByText(/모르는 사람과 함께 쓰는 와이파이에서는 켜지 마세요/)).toBeTruthy();
+  expect(within(card).queryByRole("img")).toBeNull();
   await fireEvent.click(within(card).getByRole("button", { name: "켜기" }));
-  expect(await within(card).findByText("http://192.168.0.5:52000/a/key/")).toBeTruthy();
-  expect(within(card).getByText(/이 주소를 아는 사람도 누를 수 있어요/)).toBeTruthy();
+  expect(await within(card).findByRole("img", { name: "휴대폰을 묶는 QR 코드" })).toBeTruthy();
+  expect(within(card).getByText("코드는 10분 안에 한 번만 쓸 수 있어요.")).toBeTruthy();
+  // 열리지 않을 때 볼 곳, QR 거두기, 이름이 같은 휴대폰은 추가한 날로 가린다(리뷰)
+  expect(within(card).getByText("휴대폰에서 안 열리나요?")).toBeTruthy();
+  await fireEvent.click(within(card).getByRole("button", { name: "닫기" }));
+  await waitFor(() => expect(calls).toContainEqual(["remote_code", { on: false }]));
+  await waitFor(() => expect(within(card).queryByRole("img")).toBeNull());
+  expect(within(card).getAllByText(/^iPhone \(.+ 추가\)$/)).toHaveLength(2);
   await fireEvent.click(within(card).getByRole("button", { name: "끄기" }));
-  await waitFor(() => expect(calls).toContain("approve_stop"));
   await waitFor(() => expect(within(card).getByRole("button", { name: "켜기" })).toBeTruthy());
+  expect(within(card).queryByRole("img")).toBeNull();
+});
+
+test("설정 › 모바일 연동: 묶은 휴대폰이 있으면 주소와 '휴대폰 추가'가 보이고, 주소가 바뀐 휴대폰을 알려 준다(이슈 399)", async () => {
+  const calls: [string, unknown][] = [];
+  const phones = [
+    { id: "p1", name: "iPhone", added: 1, seen: 1, moved: false },
+    { id: "p2", name: "iPad", added: 1, seen: 1, moved: true },
+  ];
+  const on = { on: true, url: "http://192.168.0.5:52000/", pair: null, phones };
+  const msgr = { connected: true, bot: "b", folder: null, paired: true, code: null, code_left: 0, alert: false, problem: null };
+  mockIPC((cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd === "list") return [];
+    if (cmd === "remote_get") return on;
+    if (cmd === "remote_forget") return { ...on, phones: phones.slice(0, 1) };
+    if (cmd === "messenger_get") return msgr;
+    if (cmd === "messenger_alert") return { ...msgr, alert: true };
+    return undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start"));
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "모바일 연동" }));
+  expect(await screen.findByText("http://192.168.0.5:52000/")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "휴대폰 추가" })).toBeTruthy();
+  expect(screen.getAllByText(/컴퓨터 주소가 바뀌었어요/)).toHaveLength(1);
+  await fireEvent.click(screen.getByRole("button", { name: "iPad 끊기" }));
+  await waitFor(() => expect(calls).toContainEqual(["remote_forget", { id: "p2" }]));
+  await waitFor(() => expect(screen.queryByText(/컴퓨터 주소가 바뀌었어요/)).toBeNull());
+  // 텔레그램 알림은 묶은 뒤에만, 기본 꺼짐
+  const alert = screen.getByRole("switch", { name: "텔레그램으로 알림 받기" });
+  expect(alert.getAttribute("aria-checked")).toBe("false");
+  await fireEvent.click(alert);
+  await waitFor(() => expect(calls).toContainEqual(["messenger_alert", { on: true }]));
+  await waitFor(() => expect(alert.getAttribute("aria-checked")).toBe("true"));
 });
 
 test("설정 › 모바일 연동 '메신저로 일 맡기기': 토큰으로 연결하면 묶기 코드가 보이고, 묶인 뒤 폴더를 고르고 끊을 수 있다(이슈 247)", async () => {

@@ -17,7 +17,7 @@ test("화면을 덮는 창은 Dialog.svelte 로만 만들고, 직접 그린 곳�
 });
 
 test("확인 상자의 '예'에는 처음 초점을 두지 않는다: 이어 친 Enter 가 허락이 된다", () => {
-  const yes = files["./App.svelte"].match(/<button[^>]*onclick=\{\(\) => ui\.answer\(true\)\}/)?.[0];
+  const yes = files["./App.svelte"].match(/<button[^>]*onclick=\{[^}]*ui\.answer\(true\)\}/)?.[0];
   expect(yes).toBeTruthy();
   expect(yes).not.toContain("data-first");
 });

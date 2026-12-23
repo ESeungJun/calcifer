@@ -243,6 +243,11 @@ impl FolderLocks {
             .iter()
             .any(|(_, who)| who.starts_with(prefix))
     }
+    /// 기다리지 않고 잡아 본다. 돌려준 것을 놓으면(중간에 돌아가도) 잠금이 풀린다(이슈 426)
+    fn hold(&self, folder: &Path, id: String) -> Option<Held<'_>> {
+        self.try_take(folder, &id)
+            .then_some(Held { locks: self, id })
+    }
     fn try_take(&self, folder: &Path, id: &str) -> bool {
         let mut held = self.held.lock().unwrap();
         let f = norm(folder);
@@ -280,15 +285,91 @@ impl FolderLocks {
         }
     }
     pub fn release(&self, id: &str) {
-        self.held.lock().unwrap().retain(|(_, who)| who != id);
+        // 끝맺음(Drop)에서도 불리므로 여기서는 패닉을 내지 않는다
+        self.held
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(_, who)| who != id);
         self.notify.notify_waiters();
+    }
+}
+
+/// `FolderLocks::hold` 로 잡은 잠금
+struct Held<'a> {
+    locks: &'a FolderLocks,
+    id: String,
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.locks.release(&self.id);
+    }
+}
+
+/// 잇따른 변경을 모아 한 번 쓰는 간격(이슈 429)
+const SAVE_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// 미뤄 둔 저장을 지금 쓴다. 파일을 쓰는 동안에는 기록 잠금을 쥐지 않는다
+fn flush(store: &Mutex<Store>) {
+    let Some(text) = store.lock().unwrap().take_dirty() else {
+        return;
+    };
+    if text.write().is_err() {
+        store.lock().unwrap().mark();
+    }
+}
+
+/// 도는 요청 하나의 끝맺음을 맡는다(이슈 426). 잘 끝나면 `finish`, 도중에 끊기면(패닉) Drop 이 자리(`runs`)와 폴더 잠금을
+/// 놓아 그 대화와 폴더가 '작업 중'으로 남지 않게 한다. 출시판은 패닉이면 앱이 꺼지므로(`panic = "abort"`) 이 길은 개발판에서만 돈다
+struct RunGuard {
+    me: Arc<Calcifer>,
+    id: String,
+    folder: PathBuf,
+    /// 시작할 때 마지막 변경 사본. 끊겼을 때 이번 요청이 사본을 새로 떴는지 본다
+    before: Option<PathBuf>,
+    ended: bool,
+}
+
+impl RunGuard {
+    fn finish(mut self, ok: bool) {
+        self.ended = true;
+        self.me.end(&self.id, &self.folder, ok);
+    }
+}
+
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        if self.ended {
+            return;
+        }
+        // 풀리는 중에 잠금을 잡다 또 패닉하면 앱이 꺼진다. 정리는 새 작업에 맡긴다
+        let (me, id, folder) = (Arc::clone(&self.me), self.id.clone(), self.folder.clone());
+        let before = self.before.take();
+        self.me.rt.spawn(async move {
+            me.stop_of(&id).kill(); // 남은 AI 프로세스
+            me.wrote(&folder);
+            me.push(
+                &id,
+                Message::new(
+                    FAILED,
+                    tr!("예기치 않은 문제로 멈췄어요. 다시 보내 보세요."),
+                ),
+            );
+            // 바꾸던 중이었으면 무엇이 바뀌었는지와 되돌리기를 남긴다
+            if me.newest_point(&id).map(|s| s.place) != before {
+                me.summarize(&id, &folder);
+            }
+            me.end(&id, &folder, false);
+        });
     }
 }
 
 /// 엔진 전체 상태. 앱은 이것 하나를 들고 명령에서 부른다.
 pub struct Calcifer {
     pub base: PathBuf,
-    pub store: Mutex<Store>,
+    pub store: Arc<Mutex<Store>>,
+    /// 미뤄 둔 저장이 예약돼 있는지(이슈 429)
+    saving: Arc<std::sync::atomic::AtomicBool>,
     pub prefs: Mutex<Prefs>,
     runs: Mutex<HashMap<String, Run>>,
     /// 일하는 중에 맡겨 둔 다음 요청(이슈 208). 잠글 때는 runs 다음에
@@ -572,11 +653,20 @@ pub struct StageLog {
 
 impl Calcifer {
     pub fn new(base: PathBuf, sink: Box<dyn Sink>, rt: tokio::runtime::Handle) -> Calcifer {
-        let store = Store::open(base.join("sessions.json"));
+        let mut store = Store::open(base.join("sessions.json"));
         let prefs = Prefs::open(base.join("ui.json"));
+        if crate::store::is_unread(&prefs.path) {
+            if !store.notice.is_empty() {
+                store.notice.push_str("\n\n");
+            }
+            store.notice += tr!(
+                "설정 파일을 지금 읽지 못해 기본 설정으로 켰어요. 원래 설정은 그대로 있으니 앱을 다시 켜 주세요. 그전까지 바꾼 설정은 저장되지 않아요."
+            );
+        }
         Calcifer {
             base,
-            store: Mutex::new(store),
+            store: Arc::new(Mutex::new(store)),
+            saving: Arc::default(),
             prefs: Mutex::new(prefs),
             runs: Mutex::new(HashMap::new()),
             queue: Mutex::new(HashMap::new()),
@@ -616,7 +706,7 @@ impl Calcifer {
                 && s.status().is_some()
             {
                 s.set_status(None);
-                let _ = st.save();
+                self.save_soon(&st);
                 drop(st);
                 self.emit(i, "list");
             }
@@ -729,36 +819,30 @@ impl Calcifer {
         self.runs.lock().unwrap().len()
     }
 
-    /// 변경 확인을 기다리는 대화들(휴대폰으로 확인하기, 이슈 156): 제목·폴더·마지막 계획 글
+    /// 변경 확인을 기다리는 대화들(휴대폰에서 보기, 이슈 156): 계획에 든 되돌릴 수 없는 일과 확인 번호
     pub fn asking(&self) -> Vec<crate::approve::Asking> {
-        let ids: Vec<(String, u64)> = self
+        let waiting: Vec<(String, u64, String)> = self
             .runs
             .lock()
             .unwrap()
             .iter()
             .filter(|(_, r)| r.confirm.is_some())
-            .map(|(id, r)| (id.clone(), r.ticket))
+            .map(|(id, r)| (id.clone(), r.ticket, r.live.note.clone()))
             .collect();
         let st = self.store.lock().unwrap();
-        let mut out: Vec<crate::approve::Asking> = ids
-            .iter()
-            .filter_map(|(id, seq)| {
-                let seq = *seq;
-                let s = st.get(id)?;
+        let mut out: Vec<crate::approve::Asking> = waiting
+            .into_iter()
+            .filter_map(|(id, seq, note)| {
+                // 기록에 남기지 않는 대화는 휴대폰에 보이지 않는다
+                let s = st.get(&id).filter(|s| !s.secret())?;
                 let plan = s.messages.iter().rev().find(|m| m.title == PLAN)?;
                 let v = view::view(plan);
-                let folder = Path::new(&s.folder)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_else(|| s.folder.clone());
                 Some(crate::approve::Asking {
-                    id: id.clone(),
-                    title: s.title.clone(),
-                    folder,
-                    plan: v.body.chars().take(crate::approve::PLAN_CHARS).collect(),
-                    deletes: v.deletes.len(),
-                    runs: v.runs.len(),
+                    deletes: v.deletes,
+                    runs: v.runs.into_iter().map(|c| c.cmd).collect(),
                     outs: v.outs,
+                    note,
+                    id,
                     seq,
                 })
             })
@@ -800,7 +884,7 @@ impl Calcifer {
         while self.running() > 0 && start.elapsed() < wait {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        // 남은 것은 바로 끝낸다. 윈도 taskkill 은 기다리므로 기록 잠금을 놓고 부른다
+        // 남은 것은 바로 끝낸다. 윈도에서는 기다릴 수 있어 기록 잠금을 놓고 부른다
         let left: Vec<crate::engine::Stop> = self
             .runs
             .lock()
@@ -817,6 +901,7 @@ impl Calcifer {
         }
         #[cfg(not(unix))]
         let _ = groups;
+        let _ = self.store.lock().unwrap().finish(); // 미뤄 둔 저장(이슈 429)
     }
 
     pub fn is_running(&self, id: &str) -> bool {
@@ -835,9 +920,26 @@ impl Calcifer {
         if let Some(s) = st.get_mut(id) {
             s.messages.push(msg);
         }
-        let _ = st.save();
+        self.save_soon(&st);
         drop(st);
         self.emit(id, "messages");
+    }
+
+    /// 곧 저장한다(이슈 429). 기록 전체를 다시 쓰는 일이라, 잇따른 변경(진행 안내·쓰던 글·첨부)은 `SAVE_WAIT` 동안
+    /// 모아 한 번 쓴다. 사본 자리·승인·되돌리기·지우기·요청의 시작과 끝은 이것 대신 `Store::save` 로 바로 쓴다
+    pub fn save_soon(&self, st: &Store) {
+        use std::sync::atomic::Ordering::SeqCst;
+        st.mark();
+        if self.saving.swap(true, SeqCst) {
+            return;
+        }
+        let (store, saving) = (Arc::clone(&self.store), Arc::clone(&self.saving));
+        self.rt.spawn(async move {
+            tokio::time::sleep(SAVE_WAIT).await;
+            // 쓰기 전에 내린다: 이 뒤의 변경은 새로 예약한다
+            saving.store(false, SeqCst);
+            let _ = tokio::task::spawn_blocking(move || flush(&store)).await;
+        });
     }
 
     fn with_session<T>(&self, id: &str, f: impl FnOnce(&mut Session) -> T) -> Option<T> {
@@ -849,7 +951,7 @@ impl Calcifer {
 
     /// 중지. 확인을 기다리던 중이면 "그대로 두기".
     pub fn stop(&self, id: &str) {
-        // 끝내기(윈도는 taskkill 을 기다림)는 잠금 밖에서 한다. 그동안 다른 대화의 진행 알림이 멈추지 않게(이슈 418)
+        // 끝내기(윈도에서는 기다릴 수 있음)는 잠금 밖에서 한다. 그동안 다른 대화의 진행 알림이 멈추지 않게(이슈 418)
         let taken = self
             .runs
             .lock()
@@ -923,49 +1025,62 @@ impl Calcifer {
         };
         self.emit(&id, "messages");
         self.emit(&id, "list");
-        let me = Arc::clone(self);
+        let guard = RunGuard {
+            before: self.newest_point(&id).map(|s| s.place),
+            me: Arc::clone(self),
+            folder,
+            id,
+            ended: false,
+        };
         self.rt.spawn(async move {
-            let ok = me
-                .request(&ask, &folder, number, ctx, remember, after)
+            let ok = guard
+                .me
+                .request(&ask, &guard.folder, number, ctx, remember, after)
                 .await;
-            me.locks.release(&ask.id);
-            me.team_release(&folder, &ask.id);
-            // 자리를 놓으면서 맡겨 둔 다음 요청을 꺼낸다(잘 끝났을 때만, 이슈 208).
-            // 중지했는지도 같은 잠금 안에서 읽어, 그 틈에 누른 중지가 다음 요청을 막게 한다
-            let (stopped, next) = me.end_run(&ask.id, ok);
-            let open = me.open.lock().unwrap().clone();
-            let status = if !ok && !stopped {
-                Some("failed")
-            } else if open.as_deref() != Some(ask.id.as_str())
-                || !me.watching.load(std::sync::atomic::Ordering::Relaxed)
-            {
-                Some("unread")
-            } else {
-                None
-            };
-            me.with_session(&ask.id, |s| {
-                s.set_status(status);
-                s.set_updated(now_secs());
-            });
-            me.emit(&ask.id, "live");
-            me.emit(&ask.id, "messages");
-            me.emit(&ask.id, "list");
-            // 컴퓨터 알림(#122). 사용자가 직접 멈춘 것은 알리지 않는다
-            if !stopped {
-                me.emit(&ask.id, "done");
-            }
-            if let Some(next) = next {
-                let _ = me.start_queued(&ask.id, next);
-            }
+            guard.finish(ok);
         });
         Ok(())
     }
 
-    /// 한도 오류면 풀리는 시각을 담은 한도 카드를 더한다(#120 P1-5).
-    fn limit_card(&self, ask: &Ask, error: &str) {
-        if !engine::is_limit(error) {
-            return;
+    /// 요청 하나의 끝맺음: 폴더 잠금과 자리를 놓고, 상태를 적고, 맡겨 둔 다음 요청을 보낸다. `RunGuard` 만 부른다.
+    /// 잠금·자리부터 놓는다: 뒤의 기록에서 잘못돼도 다른 대화가 막히지 않게
+    fn end(self: &Arc<Self>, id: &str, folder: &Path, ok: bool) {
+        self.locks.release(id);
+        self.team_release(folder, id);
+        // 자리를 놓으면서 맡겨 둔 다음 요청을 꺼낸다(잘 끝났을 때만, 이슈 208).
+        // 중지했는지도 같은 잠금 안에서 읽어, 그 틈에 누른 중지가 다음 요청을 막게 한다
+        let (stopped, next) = self.end_run(id, ok);
+        let open = self.open.lock().unwrap().clone();
+        let status = if !ok && !stopped {
+            Some("failed")
+        } else if open.as_deref() != Some(id)
+            || !self.watching.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            Some("unread")
+        } else {
+            None
+        };
+        self.with_session(id, |s| {
+            s.set_status(status);
+            s.set_updated(now_secs());
+        });
+        self.emit(id, "live");
+        self.emit(id, "messages");
+        self.emit(id, "list");
+        // 컴퓨터 알림(#122). 사용자가 직접 멈춘 것은 알리지 않는다
+        if !stopped {
+            self.emit(id, "done");
         }
+        if let Some(next) = next {
+            let _ = self.start_queued(id, next);
+        }
+    }
+
+    /// 한도 오류면 풀리는 시각을 담은 한도 카드를 더한다(#120 P1-5).
+    fn limit_card(&self, ask: &Ask, error: &engine::StageError) {
+        let Some(error) = error.limit() else {
+            return;
+        };
         let at = crate::usage::reset_time(
             &self.base,
             ask.service,
@@ -1113,8 +1228,8 @@ impl Calcifer {
     }
 
     /// '바로 보내기'로 멈춘 단계에 남길 글(이슈 326). 사용자가 끼워 넣은 일이라 실패처럼 말하지 않는다
-    fn jump_note(&self, id: &str, error: &str) -> Option<String> {
-        (error == engine::STOPPED && self.jumping(id))
+    fn jump_note(&self, id: &str, error: &engine::StageError) -> Option<String> {
+        (*error == engine::StageError::Stopped && self.jumping(id))
             .then(|| tr!("새 요청을 먼저 하려고 여기서 멈췄어요.").to_string())
     }
 
@@ -1134,7 +1249,7 @@ impl Calcifer {
         folder: &Path,
         prompt: String,
         label: &str,
-    ) -> Result<engine::StageResult, String> {
+    ) -> Result<engine::StageResult, engine::StageError> {
         let stop = self.stop_of(&ask.id);
         // 다듬기 단계에는 쓰기 연결을 주지 않는다: 구현 단계가 보낸 것을 한 번 더 보내지 않게(이슈 452)
         let links = if role.writes() && role != Role::Care {
@@ -1282,15 +1397,14 @@ impl Calcifer {
                 format!("\n\n{}", blocked_note(&r.blocked))
             };
             let denied = r.denied.join(", ");
-            return Err(format!(
-                "{}\n\n{}",
-                tr!(
+            return Err(engine::StageError::Denied {
+                note: tr!(
                     "일부 변경이 거부됐어요({denied}). 실제로 바뀐 파일을 확인해 주세요.{blocked}",
                     denied,
                     blocked
                 ),
-                r.text
-            ));
+                said: r.text,
+            });
         }
         Ok(r)
     }
@@ -1347,7 +1461,7 @@ impl Calcifer {
                 // 새 요청을 먼저 보내려고 멈춘 것은 오류 카드가 아니라 안내 한 줄로(이슈 326)
                 match self.jump_note(&ask.id, &e) {
                     Some(n) => self.push(&ask.id, Message::new(NOTE, n)),
-                    None => self.push(&ask.id, Message::new(FAILED, engine::explain(&e))),
+                    None => self.push(&ask.id, Message::new(FAILED, e.to_string())),
                 }
                 self.limit_card(ask, &e);
                 return false;
@@ -1403,6 +1517,26 @@ impl Calcifer {
         } else {
             rest.trim().to_string()
         };
+        // 붙일 쓰기 연결이 없는데 AI 가 연결 도구로 할 일을 적었으면(이슈 303) 카드에서 빼고 하지 않는다고 알린다.
+        // 그대로 두면 허락해도 할 수 없고, 함께 적힌 명령까지 건너뛴다
+        let (proposal, unlinked) = if ask.write_links.args.is_empty() {
+            let (rest, outs, _) = view::take_outs(&proposal);
+            (rest, outs)
+        } else {
+            (proposal, vec![])
+        };
+        let unlinked_note = |n: usize| {
+            tr!(
+                "이 AI 에 붙일 수 있는 연결이 없어, 연결한 도구로 할 일 {n}개는 하지 않아요.",
+                n
+            )
+        };
+        // 할 일이 그것뿐이었으면 확인받을 것도 할 것도 없다. 빈 카드를 띄우거나 믿고 맡기기로 구현 단계를 돌리지 않는다
+        if !unlinked.is_empty() && proposal.trim().is_empty() {
+            self.push(&ask.id, Message::new(ANSWER, unlinked_note(unlinked.len())));
+            remembered(self);
+            return true;
+        }
         // 사본은 확인을 묻기 전에 떠 둔다(1.x 와 같음). 사용자 폴더 밖 앱 데이터 폴더에 둔다
         let stop = self.stop_of(&ask.id);
         self.update_live(&ask.id, |l| l.stage = tr!("사본 보관 중").into());
@@ -1448,6 +1582,9 @@ impl Calcifer {
         self.push(&ask.id, Message::new(PLAN, proposal.clone()));
         if !engine::COMMANDS_OK && dropped > 0 {
             self.push(&ask.id, Message::new(NOTE, no_commands_note()));
+        }
+        if !unlinked.is_empty() {
+            self.push(&ask.id, Message::new(NOTE, unlinked_note(unlinked.len())));
         }
         remembered(self);
         let answer = if stop.is_stopped() {
@@ -1691,6 +1828,11 @@ impl Calcifer {
                 "{rule}\n사용자가 허락한, 연결 도구로 할 일이에요(외부 게시 금지의 예외). 여기 적힌 것만, 구현 단계에서 한 번만 하세요. 앞 단계 보고서에 했다고 적혀 있으면 다시 하지 말고, 한 일과 못 한 일을 보고서에 적으세요:\n- {}",
                 outs.join("\n- ")
             )
+        } else if !unlinked.is_empty() {
+            format!(
+                "{rule}\n연결 도구로 하기로 한 일({})은 쓸 수 있는 연결이 없어요. 하지 말고, 하지 않았다고 알려 주세요.",
+                unlinked.join(", ")
+            )
         } else if !outs.is_empty() {
             format!(
                 "{rule}\n연결 도구로 하기로 한 일({})은 사용자가 허락하지 않았어요. 하지 말고, 하지 않았다고 알려 주세요.",
@@ -1817,7 +1959,7 @@ impl Calcifer {
 
     async fn workflow(&self, ask: &Ask, folder: &Path, stages: &[Role], mut ctx: String) -> bool {
         let mut failure = false;
-        let mut limit: Option<String> = None;
+        let mut limit: Option<engine::StageError> = None;
         let mut writing = false;
         // 허락 밖이라 막힌 명령. 단계마다 알리지 않고 끝에 한 번 모아 알린다(이슈 150, 코드 리뷰)
         let mut blocked: Vec<String> = vec![];
@@ -1865,7 +2007,7 @@ impl Calcifer {
             // 앞 단계가 실패해도 보안 검토는 이미 바뀐 파일을 보도록 따로 돈다(1.x 와 같음). 중지면 돌지 않는다
             let mut thread = None;
             let result = if *role == Role::Check && stop.is_stopped() {
-                Err(engine::STOPPED.to_string())
+                Err(engine::StageError::Stopped)
             } else {
                 self.stage(ask, *role, folder, prompt, role.name())
                     .await
@@ -1879,9 +2021,8 @@ impl Calcifer {
                 Ok(t) => t,
                 Err(e) => {
                     failure = true;
-                    limit = limit.or_else(|| engine::is_limit(&e).then(|| e.clone()));
-                    self.jump_note(&ask.id, &e)
-                        .unwrap_or_else(|| engine::explain(&e))
+                    limit = limit.or_else(|| e.limit().is_some().then(|| e.clone()));
+                    self.jump_note(&ask.id, &e).unwrap_or_else(|| e.to_string())
                 }
             };
             self.push(&ask.id, Message::new(role.name(), text.clone()));
@@ -2089,11 +2230,11 @@ impl Calcifer {
             return Err(tr!("AI 가 이 폴더에서 작업 중이에요. 끝난 뒤 다시 해 주세요.").into());
         }
         let key = format!("git:{}", uuid::Uuid::new_v4());
-        if !self.locks.try_take(folder, &key) {
+        let Some(_held) = self.locks.hold(folder, key) else {
             return Err(
                 tr!("다른 대화가 이 폴더를 바꾸는 중이에요. 끝난 뒤 다시 해 주세요.").into(),
             );
-        }
+        };
         let result = tokio::task::spawn_blocking(job)
             .await
             .map_err(|e| e.to_string())
@@ -2134,7 +2275,6 @@ impl Calcifer {
                 }
             }
         }
-        self.locks.release(&key);
         result
     }
 
@@ -2146,11 +2286,11 @@ impl Calcifer {
         let snap = self.last_change(id).ok_or(tr!("되돌릴 변경이 없어요."))?;
         // 다른 대화가 이 폴더를 바꾸는 중이면 기다리지 않고 알려 준다. 열쇠는 부를 때마다 달라 같은 되돌리기 두 번도 막는다(코드 리뷰)
         let key = format!("revert:{id}:{}", uuid::Uuid::new_v4());
-        if !self.locks.try_take(&snap.folder, &key) {
+        let Some(held) = self.locks.hold(&snap.folder, key) else {
             return Err(
                 tr!("다른 대화가 이 폴더를 바꾸는 중이에요. 끝난 뒤 다시 눌러 주세요.").into(),
             );
-        }
+        };
         let s2 = Snapshot::new(snap.folder.clone(), snap.place.clone());
         let o2 = only.clone();
         let result = tokio::task::spawn_blocking(move || {
@@ -2162,7 +2302,7 @@ impl Calcifer {
         .map_err(|e| e.to_string())
         .and_then(|r| r.map_err(|e| e.to_string()));
         self.wrote(&snap.folder);
-        self.locks.release(&key);
+        drop(held);
         let (count, left) = result.map_err(|e| tr!("되돌리지 못했어요. ({e})", e))?;
         let partial = only.is_some() && !left.is_empty();
         let body = if partial {
@@ -2230,18 +2370,18 @@ impl Calcifer {
         }
         let (snap, undo) = self.earlier_point(id, msg)?;
         let key = format!("revert:{id}:{}", uuid::Uuid::new_v4());
-        if !self.locks.try_take(&snap.folder, &key) {
+        let Some(held) = self.locks.hold(&snap.folder, key) else {
             return Err(
                 tr!("다른 대화가 이 폴더를 바꾸는 중이에요. 끝난 뒤 다시 눌러 주세요.").into(),
             );
-        }
+        };
         let s2 = snap.clone();
         let result = tokio::task::spawn_blocking(move || s2.restore(None))
             .await
             .map_err(|e| e.to_string())
             .and_then(|r| r.map_err(|e| e.to_string()));
         self.wrote(&snap.folder);
-        self.locks.release(&key);
+        drop(held);
         let count = result.map_err(|e| tr!("되돌리지 못했어요. ({e})", e))?;
         let place = snap.place.display().to_string();
         let gone = self
@@ -2539,7 +2679,11 @@ impl Calcifer {
     }
 
     pub fn save_draft(&self, id: &str, draft: &str) {
-        self.with_session(id, |s| s.draft = draft.to_string());
+        let mut st = self.store.lock().unwrap();
+        if let Some(s) = st.get_mut(id) {
+            s.draft = draft.to_string();
+        }
+        self.save_soon(&st);
     }
 
     /// 앱을 켤 때: 남은 사본 정리(기록을 다 읽었을 때만).
@@ -2853,12 +2997,25 @@ pub fn usage_total(u: &Usage) -> u64 {
     u.total()
 }
 
-/// 휴대폰으로 확인하기(이슈 156): 지우기·명령 허락은 주지 않는다
+/// 휴대폰에서 보기(이슈 156·399): 지우기·명령 허락은 주지 않는다
 impl crate::approve::Approver for Calcifer {
-    fn asking(&self) -> Vec<crate::approve::Asking> {
-        Calcifer::asking(self)
+    fn chats(&self) -> Vec<crate::approve::Chat> {
+        crate::approve::chats_of(self)
+    }
+    fn thread(&self, id: &str) -> Option<crate::approve::Thread> {
+        crate::approve::thread_of(self, id)
     }
     fn answer(&self, id: &str, seq: u64, yes: bool) -> bool {
+        // 휴대폰에 보이지 않는 대화에는 답도 받지 않는다
+        if self
+            .store
+            .lock()
+            .unwrap()
+            .get(id)
+            .is_none_or(|s| s.secret())
+        {
+            return false;
+        }
         // 번호 비교와 답 꺼내기를 한 잠금 안에서: 그사이 새 확인으로 바뀌면 답하지 않는다
         let tx = self
             .runs
@@ -2901,6 +3058,47 @@ mod kid_title_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 이슈 429: 잇따른 변경은 한 번만 쓰고, 바로 저장과 앱 끝내기는 미뤄 둔 것까지 쓴다
+    #[test]
+    fn bursts_of_changes_are_written_once() {
+        let base = std::env::temp_dir().join(format!("calcifer-burst-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let id = calcifer.create(&base).unwrap();
+        let writes = || calcifer.store.lock().unwrap().writes();
+        let on_disk = || Store::open(base.join("sessions.json")).sessions[0].clone();
+        let before = writes();
+        for i in 0..50 {
+            calcifer.save_draft(&id, &format!("쓰던 글 {i}"));
+            calcifer.push(&id, Message::new(NOTE, i.to_string()));
+        }
+        assert_eq!(writes(), before, "바로 쓰지 않는다");
+        let end = Instant::now() + SAVE_WAIT * 10;
+        while writes() == before && Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        std::thread::sleep(SAVE_WAIT * 2);
+        assert_eq!(writes(), before + 1, "100번 바뀌어도 한 번 쓴다");
+        assert_eq!(
+            (on_disk().draft.as_str(), on_disk().messages.len()),
+            ("쓰던 글 49", 50)
+        );
+
+        // 바로 저장이 미뤄 둔 것까지 쓰고, 예약된 저장은 쓸 것이 없어 지나간다
+        calcifer.save_draft(&id, "하나 더");
+        calcifer.with_session(&id, |s| s.title = "가게".into());
+        assert_eq!(on_disk().draft, "하나 더");
+        std::thread::sleep(SAVE_WAIT * 2);
+        assert_eq!(writes(), before + 2);
+
+        calcifer.save_draft(&id, "끄기 직전");
+        calcifer.shutdown(std::time::Duration::ZERO);
+        assert_eq!(on_disk().draft, "끄기 직전");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn made_note_lists_made_and_failed_documents() {
@@ -3375,10 +3573,13 @@ mod tests {
             .join("run-test")
             .join(uuid::Uuid::new_v4().to_string());
         let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let id = calcifer.create(&folder).unwrap();
         let wait = |c: &Calcifer| {
             let (tx, rx) = oneshot::channel();
             let mut runs = c.runs.lock().unwrap();
-            let r = runs.entry("c1".into()).or_insert_with(Run::new);
+            let r = runs.entry(id.clone()).or_insert_with(Run::new);
             r.confirm = Some(tx);
             r.ticket = TICKETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             (r.ticket, rx)
@@ -3387,14 +3588,11 @@ mod tests {
         // 첫 확인이 끝나지 않은 채 같은 대화에 새 확인이 생긴 경우(고쳐 보내기)
         let (new, mut rx) = wait(&calcifer);
         assert_ne!(old, new);
-        assert!(
-            !calcifer.answer("c1", old, true),
-            "옛 번호 답은 받지 않는다"
-        );
+        assert!(!calcifer.answer(&id, old, true), "옛 번호 답은 받지 않는다");
         assert!(rx.try_recv().is_err());
-        assert!(calcifer.answer("c1", new, true));
+        assert!(calcifer.answer(&id, new, true));
         assert!(rx.try_recv().unwrap().yes);
-        assert!(!calcifer.answer("c1", new, true), "한 번만 받는다");
+        assert!(!calcifer.answer(&id, new, true), "한 번만 받는다");
         std::fs::remove_dir_all(&base).ok();
     }
 

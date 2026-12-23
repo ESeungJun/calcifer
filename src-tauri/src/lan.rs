@@ -1,5 +1,6 @@
 //! 같은 와이파이로 보여 주기(이슈 142): 화면이 부르는 명령. 서버는 calcifer_core::lan
 use crate::commands::Core;
+use calcifer_core::approve::{Approve, View};
 use calcifer_core::lan::{self, Lan, Link, Preview};
 use std::path::PathBuf;
 use tauri::State;
@@ -45,24 +46,61 @@ pub fn lan_stop(lan: State<'_, Lan>, id: String) {
     lan.stop(&id);
 }
 
-/// 휴대폰으로 확인하기(이슈 156): 켜 둔 주소(없으면 null)
-#[tauri::command]
-pub fn approve_get(phone: State<'_, calcifer_core::approve::Approve>) -> Option<Link> {
-    phone.get()
+/// 묶은 휴대폰을 적는 동안 잠금을 쥘 수 있어 화면 스레드 밖에서 기다린다(이슈 421)
+async fn remote<T: Send + 'static>(
+    phone: &State<'_, Approve>,
+    f: impl FnOnce(Approve) -> T + Send + 'static,
+) -> Result<T, String> {
+    let p = phone.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || f(p))
+        .await
+        .map_err(|e| e.to_string())
 }
 
-/// 휴대폰으로 확인하기 켜기(이미 켰으면 그 주소)
+/// 휴대폰에서 보기(이슈 156·399): 켜 둔 주소·묶기 코드·묶은 휴대폰
 #[tauri::command]
-pub async fn approve_start(
+pub async fn remote_get(phone: State<'_, Approve>) -> Result<View, String> {
+    remote(&phone, |p| p.view()).await
+}
+
+/// 켜기(이미 켰으면 그대로)
+#[tauri::command]
+pub async fn remote_start(
     core: State<'_, Core>,
-    phone: State<'_, calcifer_core::approve::Approve>,
-) -> Result<Link, String> {
+    phone: State<'_, Approve>,
+) -> Result<View, String> {
     let approver: std::sync::Arc<dyn calcifer_core::approve::Approver> = core.inner().clone();
     phone.start(approver).await
 }
 
-/// 휴대폰으로 확인하기 끄기
 #[tauri::command]
-pub fn approve_stop(phone: State<'_, calcifer_core::approve::Approve>) {
-    phone.stop();
+pub async fn remote_stop(phone: State<'_, Approve>) -> Result<View, String> {
+    remote(&phone, |p| {
+        p.stop();
+        p.view()
+    })
+    .await
+}
+
+/// 휴대폰을 묶을 새 코드(QR) 띄우기·거두기
+#[tauri::command]
+pub async fn remote_code(phone: State<'_, Approve>, on: bool) -> Result<View, String> {
+    remote(&phone, move |p| p.code(on)).await
+}
+
+/// 묶은 휴대폰 끊기
+#[tauri::command]
+pub async fn remote_forget(phone: State<'_, Approve>, id: String) -> Result<View, String> {
+    remote(&phone, move |p| p.forget(&id)).await?
+}
+
+/// 텔레그램 확인 알림에 붙이는, 답할 수 있는 곳
+pub fn where_to_answer(app: &tauri::AppHandle) -> &'static str {
+    use tauri::Manager;
+    let phone = app.try_state::<Approve>().is_some_and(|p| p.has_phone());
+    if phone {
+        calcifer_core::tr!("컴퓨터나 같은 와이파이의 휴대폰 화면에서 답해 주세요.")
+    } else {
+        calcifer_core::tr!("컴퓨터에서 답해 주세요.")
+    }
 }

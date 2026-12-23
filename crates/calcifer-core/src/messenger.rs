@@ -27,6 +27,8 @@ pub const CODE_TTL: i64 = 600;
 /// 한 사람이 연결 코드를 틀리게 보낼 수 있는 횟수. 넘으면 그 사람의 /start 는 받지 않는다
 /// (사람마다 세서 남이 틀린 코드를 보내 주인의 묶기를 막을 수 없게)
 pub const CODE_TRIES: u32 = 5;
+/// 틀린 횟수를 세어 둘 사람 수
+const CODE_PEOPLE: usize = 50;
 /// 텔레그램 글 한 개 상한(4096자)보다 넉넉히 작게
 pub const REPLY_MAX: usize = 3500;
 /// 맡긴 글 길이 상한(글자)
@@ -52,6 +54,9 @@ pub struct Config {
     /// 사람(텔레그램 사용자 id)별 틀린 횟수
     #[serde(default)]
     pub misses: std::collections::BTreeMap<i64, u32>,
+    /// 이 컴퓨터의 다른 대화도 끝나거나 확인이 필요하면 알릴지(이슈 399). 기본은 끔
+    #[serde(default)]
+    pub alert: bool,
     /// 다음에 받을 글 번호(getUpdates offset)
     #[serde(default)]
     pub offset: i64,
@@ -70,6 +75,7 @@ pub struct View {
     /// 묶이기 전에만: 봇에게 보낼 코드와 남은 초
     pub code: Option<String>,
     pub code_left: i64,
+    pub alert: bool,
     /// 마지막으로 받지 못한 까닭(앱이 채운다). 다시 받으면 비운다
     pub problem: Option<String>,
 }
@@ -105,6 +111,8 @@ impl Config {
     pub fn new_code(&mut self, now: i64) {
         self.chat = None;
         self.user = None;
+        // 다른 사람이 묶을 수도 있으니 알림은 묶은 뒤에 다시 켜게 한다
+        self.alert = false;
         self.code = Some(new_code());
         self.code_until = now + CODE_TTL;
         self.misses.clear();
@@ -119,6 +127,7 @@ impl Config {
             paired: self.paired(),
             code: if live { self.code.clone() } else { None },
             code_left: if live { self.code_until - now } else { 0 },
+            alert: self.alert,
             problem: None,
         }
     }
@@ -266,6 +275,10 @@ pub fn decide(cfg: &Config, m: &Incoming, now: i64) -> Action {
     }
     if sent.trim().eq_ignore_ascii_case(code) {
         Action::Pair
+    } else if cfg.misses.len() >= CODE_PEOPLE && !cfg.misses.contains_key(&m.user) {
+        // 모르는 사람이 계속 몰려와도 목록이 끝없이 늘지 않게(이슈 303). 맞는 코드는 위에서 먼저 받아, 남이 자리를
+        // 다 채워도 주인은 묶을 수 있다
+        Action::Ignore
     } else {
         Action::Miss
     }
@@ -562,6 +575,22 @@ mod tests {
             Action::Pair
         );
         assert!(c.paired() && c.misses.is_empty());
+    }
+
+    /// 이슈 303: 모르는 사람이 몰려와도 세어 두는 목록이 끝없이 늘지 않는다
+    #[test]
+    fn strangers_do_not_grow_the_list_forever() {
+        let mut c = fresh();
+        for i in 0..200 {
+            take(&mut c, &msg(1000 + i, 5000 + i, "/start NOPE"), 1001);
+        }
+        assert_eq!(c.misses.len(), CODE_PEOPLE);
+        let code = c.code.clone().unwrap();
+        assert_eq!(
+            take(&mut c, &msg(9000, 7, &format!("/start {code}")), 1002),
+            Action::Pair,
+            "남이 자리를 다 채워도 주인은 묶는다"
+        );
     }
 
     #[test]

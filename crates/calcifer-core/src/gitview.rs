@@ -6,7 +6,6 @@
 //! AI 가 같은 폴더에서 일하는 중이어도 잠금 파일을 만들지 않게 GIT_OPTIONAL_LOCKS=0 으로 돈다.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -286,7 +285,7 @@ const NET_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// git 한 번. 실패하면 오류 글(끝 600자)을 돌려준다. 시간을 넘기면 "timeout".
 fn run_git_mode(exe: &Path, folder: &Path, args: &[&str], mode: Mode) -> Result<Vec<u8>, String> {
-    let mut cmd = Command::new(exe);
+    let mut cmd = crate::engine::std_command(exe);
     // 물려받은 git 환경 변수를 먼저 지운다. 아래에서 정하는 값(GIT_ALLOW_PROTOCOL)이 지워지지 않게 순서를 지킨다
     for k in INHERITED_GIT_ENV {
         cmd.env_remove(k);
@@ -344,60 +343,21 @@ fn run_git_mode(exe: &Path, folder: &Path, args: &[&str], mode: Mode) -> Result<
     .env("GIT_OPTIONAL_LOCKS", "0")
     .env("GIT_PAGER", "cat")
     // 부분 복제 저장소에서 읽는 중에 원격으로 받아 오지 않게(git 2.44+, 보안 리뷰 2회차)
-    .env("GIT_NO_LAZY_FETCH", "1")
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped());
-    // 묶음으로 띄워 시간을 넘기면 git 이 띄운 원격 도우미(ssh·git-remote-https)까지 끝낸다.
-    // 출시본은 콘솔이 없는 앱이라 윈도에서 창이 번쩍이지 않게 한다(이슈 418)
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let mut out = cmd.spawn().map_err(|e| e.to_string())?;
-    // 아주 큰 폴더에서 git 이 오래 걸려도 패널이 멈추지 않게 시간 제한을 둔다
-    let read_all = |pipe: Option<Box<dyn std::io::Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut buf = vec![];
-            if let Some(mut p) = pipe {
-                let _ = p.read_to_end(&mut buf);
-            }
-            buf
-        })
-    };
-    let out_reader = read_all(out.stdout.take().map(|p| Box::new(p) as _));
-    let err_reader = read_all(out.stderr.take().map(|p| Box::new(p) as _));
-    let mut child = out;
+    .env("GIT_NO_LAZY_FETCH", "1");
+    // 아주 큰 폴더에서 git 이 오래 걸려도 패널이 멈추지 않게 시간 제한을 둔다. 넘기면 git 이 띄운 원격 도우미
+    // (ssh·git-remote-https)까지 끝난다
     let limit = match mode {
         Mode::Read => GIT_TIMEOUT,
         Mode::Write => WRITE_TIMEOUT,
         Mode::Net => NET_TIMEOUT,
     };
-    let start = std::time::Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break st,
-            Ok(None) if start.elapsed() < limit => std::thread::sleep(Duration::from_millis(15)),
-            _ => {
-                crate::engine::kill_tree(child.id());
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("timeout".into());
-            }
-        }
-    };
-    let buf = out_reader.join().unwrap_or_default();
-    let err = err_reader.join().unwrap_or_default();
-    if status.success() {
-        return Ok(buf);
+    let out = crate::engine::std_output_within(&mut cmd, limit)
+        .map_err(|e| e.to_string())?
+        .ok_or("timeout")?;
+    if out.status.success() {
+        return Ok(out.stdout);
     }
-    let err = String::from_utf8_lossy(&err);
+    let err = String::from_utf8_lossy(&out.stderr);
     let tail: String = err
         .trim()
         .chars()
@@ -978,21 +938,15 @@ pub async fn issues(folder: &Path) -> Issues {
 }
 
 /// gh 를 부를 준비: 묻지 않게, 이 앱 밖 git 변수는 지우고, Finder 로 연 앱에서도 git 을 찾게.
-fn gh_cmd(exe: &Path, folder: &Path) -> tokio::process::Command {
-    let mut cmd = tokio::process::Command::new(exe);
+fn gh_cmd(exe: &Path, folder: &Path) -> crate::engine::Command {
+    let mut cmd = crate::engine::plain_command(exe);
     cmd.current_dir(folder)
         .env("GH_PROMPT_DISABLED", "1")
         .env("GH_NO_UPDATE_NOTIFIER", "1")
         .env("NO_COLOR", "1")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_NO_LAZY_FETCH", "1")
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    #[cfg(unix)]
-    cmd.process_group(0);
-    #[cfg(windows)]
-    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW(이슈 418)
+        .env("GIT_NO_LAZY_FETCH", "1");
     for k in INHERITED_GIT_ENV {
         cmd.env_remove(k);
     }
@@ -1025,14 +979,15 @@ mod tests {
     }
 
     fn sh(dir: &Path, args: &[&str]) {
-        let ok = Command::new("git")
-            .args(args)
+        let mut git = crate::engine::std_command("git");
+        git.args(args)
             .current_dir(dir)
             .env("GIT_AUTHOR_NAME", "가나")
             .env("GIT_AUTHOR_EMAIL", "a@example.com")
             .env("GIT_COMMITTER_NAME", "가나")
-            .env("GIT_COMMITTER_EMAIL", "a@example.com")
-            .output()
+            .env("GIT_COMMITTER_EMAIL", "a@example.com");
+        let ok = crate::engine::std_output_within(&mut git, std::time::Duration::from_secs(60))
+            .unwrap()
             .unwrap()
             .status
             .success();

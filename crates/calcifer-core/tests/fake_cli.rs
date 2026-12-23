@@ -74,6 +74,7 @@ else
       text='답이에요' ;;
     # 바깥 도구 시험(이슈 452): 계획에 연결한 도구로 할 일을 적는 경우와 적지 않는 경우
     *알리는도구인자*) [ -f "질문지시.txt" ] || printf '%s' "$prompt" > "질문지시.txt"; text='CALCIFER_EDIT\n안내문을 고치고 알릴게요\nCALCIFER_TOOLS\n- 공지 채널에 글 보내기\nCALCIFER_RUN\n- `npm test` — 확인' ;;
+    *도구뿐인자*) text='CALCIFER_EDIT\nCALCIFER_TOOLS\n- 공지 채널에 글 보내기' ;;
     *말없는도구인자*) text='CALCIFER_EDIT\n안내문을 고칠게요' ;;
     # 정리해: 옛 이름(Moru) 표식도 끝까지 읽히는지 본다(#183)
     *정리해*) text='MORU_EDIT\n옛 파일을 지울게요\nMORU_DELETE\n- 옛.txt' ;;
@@ -854,6 +855,134 @@ async fn codex_gets_write_links_only_after_the_question() {
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// 이슈 303: 붙일 쓰기 연결이 없는데 계획에 연결 도구로 할 일이 있으면, 그 일은 빼고 알리되 명령은 건너뛰지 않는다
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_with_tools_but_no_links_still_runs_commands() {
+    let (calcifer, root, dirs) = setup("no-links", &["가게"]);
+    let id = calcifer.create(&dirs[0]).unwrap();
+    calcifer
+        .submit(ask(&id, "알리는도구인자"), None, None)
+        .unwrap();
+    assert!(
+        until(Duration::from_secs(20), || calcifer
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await
+    );
+    assert!(calcifer.confirm(&id, true, false, true, false));
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+    let got = std::fs::read_to_string(dirs[0].join("인자.txt")).expect("쓰는 단계가 돌았어요");
+    assert!(got.contains("npm test"), "{got}");
+    let told = std::fs::read_to_string(dirs[0].join("받은지시.txt")).unwrap();
+    assert!(told.contains("쓸 수 있는 연결이 없어요"), "{told}");
+    let said: String = {
+        let st = calcifer.store.lock().unwrap();
+        let s = st.get(&id).unwrap();
+        s.messages.iter().map(|m| m.body.clone() + "\n").collect()
+    };
+    assert!(
+        said.contains("연결한 도구로 할 일 1개는 하지 않아요"),
+        "{said}"
+    );
+    // 확인받는 계획에는 할 수 없는 일이 남지 않는다
+    let plan = {
+        let st = calcifer.store.lock().unwrap();
+        let s = st.get(&id).unwrap();
+        s.messages
+            .iter()
+            .find(|m| m.title == calcifer_core::run::PLAN)
+            .map(|m| m.body.clone())
+            .unwrap()
+    };
+    assert!(!plan.contains("CALCIFER_TOOLS"), "{plan}");
+
+    // 할 일이 연결 도구뿐이면(이슈 303 리뷰) 믿고 맡기기여도 빈 계획으로 구현 단계를 돌리지 않는다
+    std::fs::remove_file(dirs[0].join("인자.txt")).unwrap();
+    let id = calcifer.create(&dirs[0]).unwrap();
+    let mut only = ask(&id, "도구뿐인자");
+    only.trust = true;
+    calcifer.submit(only, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    {
+        let st = calcifer.store.lock().unwrap();
+        let said = &st.get(&id).unwrap().messages;
+        assert!(said.iter().all(|m| m.title != calcifer_core::run::PLAN));
+        assert!(said.last().unwrap().body.contains("1개는 하지 않아요"));
+    }
+    assert!(
+        !dirs[0].join("인자.txt").exists(),
+        "쓰는 단계가 돌지 않아요"
+    );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 이슈 426: 요청을 처리하다 패닉이 나도 자리와 폴더 잠금이 풀리고, 실패로 남고, 바뀐 파일은 되돌릴 수 있다
+#[tokio::test(flavor = "multi_thread")]
+async fn a_panic_midway_frees_the_chat_and_the_folder() {
+    let (calcifer, root, dirs) = setup("panic", &["가게"]);
+    let mut calcifer = Arc::into_inner(calcifer).unwrap();
+    calcifer.take_notes = |a| {
+        assert!(!a.contains("답이에요"), "시험: 묻는 단계에서 패닉");
+        (a.to_string(), vec![])
+    };
+    let calcifer = Arc::new(calcifer);
+    let failed = |id: &str| {
+        let st = calcifer.store.lock().unwrap();
+        let s = st.get(id).unwrap();
+        assert_eq!(calcifer.status_of(s), Status::Failed);
+        s.messages
+            .iter()
+            .map(|m| m.title.clone())
+            .collect::<Vec<_>>()
+    };
+
+    // 묻는 단계에서: 맡겨 둔 다음 요청은 저절로 나가지 않는다
+    let id = calcifer.create(&dirs[0]).unwrap();
+    calcifer.submit(ask(&id, "질문"), None, None).unwrap();
+    assert_eq!(
+        calcifer.send_or_queue(ask(&id, "고쳐 줘"), None, None),
+        Ok(Sent::Queued)
+    );
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    assert!(
+        until(Duration::from_secs(5), || {
+            let st = calcifer.store.lock().unwrap();
+            calcifer.status_of(st.get(&id).unwrap()) == Status::Failed
+        })
+        .await
+    );
+    let titles = failed(&id);
+    assert!(titles.iter().any(|t| t == calcifer_core::run::FAILED));
+    assert!(!dirs[0].join("바뀜.txt").exists());
+
+    // 바꾼 뒤 폴더 잠금을 쥔 채: 다른 대화가 같은 폴더를 바꿀 수 있고, 되돌리기도 된다
+    let id = calcifer.create(&dirs[0]).unwrap();
+    let mut a = ask(&id, "고쳐 줘");
+    a.trust = true;
+    calcifer
+        .submit(a, None, Some(Arc::new(|_| panic!("시험: 바꾼 뒤 패닉"))))
+        .unwrap();
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+    assert!(
+        until(Duration::from_secs(5), || {
+            let st = calcifer.store.lock().unwrap();
+            calcifer.status_of(st.get(&id).unwrap()) == Status::Failed
+        })
+        .await
+    );
+    assert!(failed(&id).iter().any(|t| t == calcifer_core::run::SUMMARY));
+    assert!(dirs[0].join("바뀜.txt").exists());
+    calcifer.revert(&id, None).await.unwrap();
+    assert!(!dirs[0].join("바뀜.txt").exists());
+    let other = calcifer.create(&dirs[0]).unwrap();
+    let mut a = ask(&other, "고쳐 줘");
+    a.trust = true;
+    calcifer.submit(a, None, None).unwrap();
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&other)).await);
+    assert!(dirs[0].join("바뀜.txt").exists(), "폴더 잠금이 풀렸어요");
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// 이슈 124: 로그인 명령의 주소·코드 질문을 화면에 알리고, 붙여 넣은 코드를 넘겨 성공을 받는다(실계정 없이 가짜 claude).
 #[tokio::test(flavor = "multi_thread")]
 async fn login_reports_url_asks_again_on_wrong_code_and_succeeds() {
@@ -1428,7 +1557,7 @@ async fn queue_take_and_send_now() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// 휴대폰으로 확인하기(이슈 156): 확인을 기다리는 대화가 목록에 계획 글과 함께 보이고, 답하면 빠져요.
+/// 휴대폰에서 보기(이슈 156·399): 확인을 기다리는 대화가 목록에 계획 글과 함께 보이고, 답하면 빠져요.
 #[tokio::test(flavor = "multi_thread")]
 async fn phone_approver_lists_waiting_and_answers() {
     use calcifer_core::approve::Approver;
@@ -1445,11 +1574,38 @@ async fn phone_approver_lists_waiting_and_answers() {
             .is_some_and(|l| l.status == Status::Waiting))
         .await
     );
-    let got = Approver::asking(calcifer.as_ref());
+    let got = calcifer.asking();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].id, id);
-    assert_eq!(got[0].folder, "가게");
-    assert!(!got[0].plan.is_empty(), "계획 글이 함께 가요");
+    assert_eq!(got[0].note, "", "되돌릴 수 있으면 경고 없음");
+    // 목록과 대화 내용(이슈 399)
+    let chats = Approver::chats(calcifer.as_ref());
+    assert_eq!(chats.len(), 1);
+    assert_eq!(
+        (chats[0].folder.as_str(), &chats[0].status),
+        ("가게", &Status::Waiting)
+    );
+    let t = Approver::thread(calcifer.as_ref(), &id).unwrap();
+    assert_eq!(t.ask.as_ref(), Some(&got[0]));
+    let kinds: Vec<&str> = t.lines.iter().map(|l| l.kind).collect();
+    assert_eq!(kinds, ["mine", "plan"], "작업 내역은 빼고 요청과 계획만");
+    assert!(Approver::thread(calcifer.as_ref(), "없는 대화").is_none());
+    // 기록에 남기지 않는 대화는 휴대폰에 보이지도, 답을 받지도 않는다
+    let secret = |on| {
+        calcifer
+            .store
+            .lock()
+            .unwrap()
+            .get_mut(&id)
+            .unwrap()
+            .set_secret(on)
+    };
+    secret(true);
+    assert!(Approver::chats(calcifer.as_ref()).is_empty());
+    assert!(calcifer.asking().is_empty());
+    assert!(Approver::thread(calcifer.as_ref(), &id).is_none());
+    assert!(!Approver::answer(calcifer.as_ref(), &id, got[0].seq, true));
+    secret(false);
     assert!(
         !Approver::answer(calcifer.as_ref(), &id, got[0].seq + 1, false),
         "다른 확인 번호 답은 받지 않아요"

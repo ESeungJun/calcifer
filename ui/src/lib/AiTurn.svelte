@@ -308,7 +308,9 @@
               <div class="role"><Icon name="warn" size={16} />{v.fault ? v.fault.title : v.title === "요청 확인 실패" ? t("요청을 처리하지 못했어요") : t("{stage} 단계가 끝나지 않았어요", { stage: stageName(v.title) })}</div>
               {#if v.fault}<p>{v.fault.todo}</p>{:else if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
               <!-- i18n-ok: 요청 확인은 읽기만 하는 단계 -->
-              {#if v.title === "요청 확인 실패" && untouched}<p class="next">{t("파일은 바뀌지 않았어요.")}</p>
+              {#if v.title === "요청 확인 실패"}
+                <!-- 이 단계에는 이번 요청의 변경이 없다. 앞 요청의 변경을 되돌리라고 권하지 않는다 -->
+                {#if untouched}<p class="next">{t("파일은 바뀌지 않았어요.")}</p>{/if}
               {:else if canRevert}<p class="next">{t("바뀐 파일은 '변경 되돌리기'로 되돌릴 수 있어요.")}</p>{/if}
               {#if last && !live && (onresend || SETTING[v.fault?.cause ?? ""])}
                 {@const page = SETTING[v.fault?.cause ?? ""]}

@@ -134,7 +134,11 @@
   /** Esc 는 상자 안 어디에 포커스가 있어도(아래 링크·더 보기 포함) 같게 움직인다 */
   function onEsc(e: KeyboardEvent) {
     if (disabled || e.isComposing) return;
-    if (e.key === "Escape" && cancel >= 0) {
+    if (e.key === "Escape" && e.repeat && (cancel >= 0 || onclose)) {
+      // 입력창에서 Esc 로 넘어온 채 누르고 있으면 계획을 버리지 않는다(이슈 483)
+      e.preventDefault();
+      e.stopPropagation();
+    } else if (e.key === "Escape" && cancel >= 0) {
       e.preventDefault();
       e.stopPropagation();
       pick(cancel);

@@ -809,6 +809,8 @@ pub struct Activity {
 pub const THINK: &str = "생각";
 /// 하위 에이전트 종류(#132). 진행 중이면 진행 줄에 '일하는 중' 목록으로 보인다
 pub const AGENT: &str = "에이전트";
+/// 연결한 도구(MCP)를 부른 줄
+pub const LINK: &str = "연결";
 /// 도구 하나가 끝났다는 알림(#132). 작업 내역에 줄로 남지 않고 같은 `id` 의 줄을 끝남으로 바꾼다
 pub const DONE: &str = "끝남";
 // i18n-ok-end
@@ -1754,6 +1756,20 @@ pub fn codex_thread(line: &str) -> Option<String> {
         .flatten()
 }
 
+/// Codex 가 연결한 도구를 부른 줄
+fn codex_link(item: &serde_json::Value) -> Activity {
+    let mut a = Activity::new(
+        LINK,
+        format!(
+            "{} {}",
+            item["server"].as_str().unwrap_or(""),
+            item["tool"].as_str().unwrap_or("")
+        ),
+    );
+    a.call = item["id"].as_str().unwrap_or("").to_string();
+    a
+}
+
 pub fn codex_line(
     line: &str,
     folder: &Path,
@@ -1802,16 +1818,11 @@ pub fn codex_line(
                 "웹 검색", // i18n-ok: 작업 종류 이름
                 format!("'{}'", item["query"].as_str().unwrap_or("")),
             )),
-            Some("mcp_tool_call") => on(Activity::new(
-                "연결", // i18n-ok: 작업 종류 이름
-                format!(
-                    "{} {}",
-                    item["server"].as_str().unwrap_or(""),
-                    item["tool"].as_str().unwrap_or("")
-                ),
-            )),
+            Some("mcp_tool_call") => on(codex_link(item)),
             _ => {}
         },
+        // 부르던 중 끊겨도 내역에 남게 시작할 때도 알린다(이슈 483). 같은 호출의 끝남은 run 이 한 줄로 친다
+        Some("item.started") if item["type"] == "mcp_tool_call" => on(codex_link(item)),
         Some("turn.completed") => {
             let u = &e["usage"];
             usage.input += u["input_tokens"].as_u64().unwrap_or(0);
@@ -2768,6 +2779,19 @@ mod tests {
         assert_eq!(answer, "만들었어요");
         assert_eq!(usage.total(), 7);
         assert_eq!(seen[0], Activity::new("쓰기", "index.html"));
+        // 연결한 도구는 부르기 시작할 때부터 남긴다(도중에 끊겨도 '바뀌지 않았어요'라고 하지 않게, 이슈 483)
+        let mut seen = vec![];
+        codex_line(
+            r#"{"type":"item.started","item":{"id":"item_1","type":"mcp_tool_call","server":"notion","tool":"update"}}"#,
+            folder,
+            &mut answer,
+            &mut usage,
+            &mut |a| seen.push(a),
+        );
+        assert_eq!(
+            (seen[0].kind.as_str(), seen[0].call.as_str()),
+            (LINK, "item_1")
+        );
     }
 
     #[test]

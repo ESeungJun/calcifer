@@ -3,7 +3,7 @@
   // 말풍선 아래 단추(복사·듣기·저장·곁가지·새 대화·고치기·다시 보내기)는 두지 않는다(이슈 299, 2026-12-17 사용자: 단추가 너무 많음).
   import { untrack } from "svelte";
   import { escFree, escStops } from "./escstop";
-  import { api, errText, type Conversation, type Linked, toInput, type SendMeta } from "../app";
+  import { api, errText, type Conversation, type Linked, svcKind, toInput, type SendMeta } from "../app";
   import Icon from "./Icon.svelte";
   import LinkHelper from "./LinkHelper.svelte";
   import { tokenLike } from "./linkcards";
@@ -86,6 +86,14 @@
   }
   /** 검색에서 찾아 온 내 요청 자리(잠깐 테두리) */
   let flash = $state<number | null>(null);
+  /** 로그인 오류의 '로그인하기': 입력창에서 고른 AI 가 실패한 그 AI 일 때만 입력창 위에서 하고, 다르거나 계정이 여럿이면 설정에서 한다 */
+  function login(meta?: string) {
+    const failed = serviceOf(meta, ui.prefs.service ?? "Claude Code");
+    const now = composer?.picked();
+    if (now && svcKind(now) === failed && !ui.accountsOf(now).length) composer?.askLogin();
+    else ui.openSettings("general");
+  }
+
   /** 뒤에 바뀐 파일이 있어 되돌릴지 묻는 중인 다시 보내기(실패·중지 뒤 '다시 보내기') */
   let pending = $state<{ index: number; text: string; files: string[]; changes: number; changed: string[] } | null>(null);
   /** 그 자리에 지금 있는 요청 글(엔진이 맞는지 다시 본다) */
@@ -542,7 +550,7 @@
           <AiTurn {id} turn={tn.ai} live={i === turns.length - 1 ? conv.live : null} last={i === turns.length - 1}
             canRevert={conv.can_revert && !busy} {revertAt} onrevert={() => (reverting = true)} onchanges={(p) => ((viewFirst = p), (viewingChanges = true))}
             earlier={busy ? [] : (conv.earlier ?? [])} onrevertto={(msg: number) => (revertingTo = msg)}
-            onlogin={() => composer?.askLogin()} onresend={tn.mine && !busy ? () => tn.mine && resend(tn.mine.index, tn.mine.body, tn.mine.files.map((f) => f.path)) : undefined}
+            onlogin={() => login(tn.mine?.meta)} onresend={tn.mine && !busy ? () => tn.mine && resend(tn.mine.index, tn.mine.body, tn.mine.files.map((f) => f.path)) : undefined}
             onlater={tn.mine ? (at: number) => tn.mine && ui.resumeAt(id, at, { index: tn.mine.index, text: tn.mine.body, files: tn.mine.files.map((f) => f.path), body: tn.mine.body }) : undefined}
             onpick={busy || choosing ? undefined : choose}
             onsplit={busy || conv.workspace ? undefined : split}

@@ -78,6 +78,8 @@ class Ui {
   startFolder = $state<string | null>(null);
   /** 시작 화면의 '기록 남기지 않기'(이슈 136). ＋ 메뉴의 '기록 남기지 않는 대화'가 켠 채로 연다(이슈 432) */
   startSecret = $state(false);
+  /** 첫 요청과 함께 새 대화를 만드는 중(이슈 483) */
+  private creating = false;
   /** 새 대화 화면에 쓰던 글·첨부(이슈 483). 아직 대화가 없어 앱이 켜진 동안만 둔다 */
   startText = $state("");
   startFiles = $state<string[]>([]);
@@ -592,23 +594,33 @@ class Ui {
   /** 폴더를 골라(또는 받은 폴더로) 새 대화를 만들고 연다. 첫 요청(`ask`)이 있으면 여기서 바로 보낸다(이슈 483):
    *  대화 화면이 그려지기를 기다리지 않아 그사이 탭을 옮겨도 보내지고, 못 보내면 그 대화의 쓰던 글로 남는다 */
   async startIn(folder: string, secret = false, ask?: First) {
+    if (ask && this.creating) return null; // 만드는 사이 탭을 다녀와 또 보내도 대화가 둘 생기지 않게
     const from = this.active;
+    this.creating = !!ask;
     try {
-      const id = await api.create(folder, secret);
+      const id = await api.create(folder, secret).finally(() => (this.creating = false));
       if (ask) {
+        // 보내기를 기다리지 않고 비운다: 탭을 다녀왔을 때 안 간 줄 알고 다시 보내지 않게. 못 보내면 아래에서 그 대화에 남긴다
+        this.startText = "";
+        this.startFiles = [];
+        this.startFolder = null;
+        this.startSecret = false; // 다음 새 대화는 다시 꺼진 채로
         try {
           await api.send(toInput(id, ask.text, ask.files, ask.meta));
         } catch (e) {
           this.say(errText(e), true);
           await Promise.allSettled([api.saveDraft(id, ask.text), api.setAttaching(id, ask.files)]);
         }
-        this.startText = "";
-        this.startFiles = [];
-        this.startFolder = null;
-        this.startSecret = false; // 다음 새 대화는 다시 꺼진 채로
       } else this.dropSecret();
       await this.refresh();
       if (!ask || this.active === from) this.open(id); // 보내는 사이 다른 탭으로 갔으면 끌어오지 않는다
+      else if (secret) {
+        // 기록 남기지 않는 대화는 탭을 닫을 때 지워진다. 탭 없이 남지 않게 보던 화면은 두고 탭만 만든다
+        const closed = !this.tabs.includes(START);
+        this.tabs = [...this.tabs, id];
+        this.saveTabs();
+        if (closed) this.close(id); // 보내는 사이 새 대화 탭을 닫았으면 그 대화도 지운다
+      }
       return id;
     } catch (e) {
       this.say(errText(e), true);

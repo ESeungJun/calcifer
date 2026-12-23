@@ -1353,6 +1353,13 @@ impl Calcifer {
                     }
                     return;
                 }
+                // Codex 는 연결한 도구의 시작과 끝을 모두 알린다. 같은 호출은 한 줄만 남긴다(이슈 483)
+                if a.kind == engine::LINK
+                    && !a.call.is_empty()
+                    && items.iter().any(|x| x.kind == a.kind && x.call == a.call)
+                {
+                    return;
+                }
                 items.push(a.clone());
                 self.update_live(&id, |l| l.activities.push(a));
             };

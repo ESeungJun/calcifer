@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   // 오른쪽 패널 '저장 기록' 칸(이슈 111). git 을 모르는 사람도 읽게 쉬운 말로: 갈래, GitHub 과 같은지, 기록에 안 남긴 변경, 최근 기록.
   // 낱개는 '기록'(커밋)이라 부른다. '저장'이라 하면 파일이 디스크에 안 저장된 것처럼 읽힌다(2회차 리뷰).
   import { api, errText, type GitChange, type GitSummary } from "../app";
@@ -13,9 +14,8 @@
     { id: string; summary: GitSummary | null; error?: string | null; onchange?: () => void } = $props();
 
   let showChanged = $state(false);
-  let message = $state("");
-  let tryName = $state("");
-  let naming = $state(false);
+  /** 적던 글은 패널을 접어도 남는다(이슈 483) */
+  const draft = $derived(ui.draftOf(id));
   /** 지금 도는 쓰기(같은 것을 두 번 누르지 않게) */
   let working = $state<string | null>(null);
   /** 앱이 하지 않고 AI 에게 맡길 일(갈라진 기록 맞추기 등, 이슈 154): 알림 글과 입력창에 넣을 문장 */
@@ -30,9 +30,6 @@
     shownFor = id;
     showChanged = false;
     open = null;
-    message = "";
-    tryName = "";
-    naming = false;
     handoff = null;
   });
 
@@ -105,8 +102,8 @@
   function record(e: SubmitEvent) {
     e.preventDefault();
     run("record", async () => {
-      const said = await api.gitRecord(id, message);
-      message = "";
+      const said = await api.gitRecord(id, draft.message);
+      draft.message = "";
       showChanged = false;
       return said;
     });
@@ -135,12 +132,19 @@
     if (ok) run("restore", () => api.gitRestore(id, hash));
   }
 
+  let tryBox = $state<HTMLInputElement>();
+  // 누른 때만 초점을 옮긴다(적던 칸이 남은 대화를 열 때 초점을 가져가지 않게 autofocus 는 쓰지 않음)
+  async function nameTry() {
+    draft.naming = true;
+    await tick();
+    tryBox?.focus();
+  }
   function newTry(e: SubmitEvent) {
     e.preventDefault();
     run("new", async () => {
-      const said = await api.gitBranch(id, "new", tryName);
-      tryName = "";
-      naming = false;
+      const said = await api.gitBranch(id, "new", draft.tryName);
+      draft.tryName = "";
+      draft.naming = false;
       return said;
     });
   }
@@ -301,7 +305,7 @@
     {#if showChanged}{@render changeList(summary.changed)}{/if}
     {#if summary.changed.length && summary.branch}
       <form class="row rec" onsubmit={record}>
-        <input bind:value={message} maxlength="200" placeholder={t("바꾼 내용 (비워도 돼요)")} aria-label={t("기록 설명")} disabled={!!working} />
+        <input bind:value={draft.message} maxlength="200" placeholder={t("바꾼 내용 (비워도 돼요)")} aria-label={t("기록 설명")} disabled={!!working} />
         <button class="btn primary s" type="submit" disabled={!!working}>{working === "record" ? t("남기는 중") : t("기록 남기기")}</button>
       </form>
     {/if}
@@ -326,16 +330,15 @@
         {/each}
       </ul>
     {/if}
-    {#if naming}
+    {#if draft.naming}
       <form class="newtry" onsubmit={newTry}>
-        <!-- svelte-ignore a11y_autofocus -->
-        <input bind:value={tryName} maxlength="40" placeholder={t("시도 이름 (예: 새 메뉴판)")} aria-label={t("시도 이름")} autofocus disabled={!!working}
-          onkeydown={(e) => e.key === "Escape" && (naming = false)} />
-        <button class="btn primary s" type="submit" disabled={!!working || !tryName.trim()}>{t("시작")}</button>
-        <button class="btn s" type="button" onclick={() => (naming = false)}>{t("취소")}</button>
+        <input bind:this={tryBox} bind:value={draft.tryName} maxlength="40" placeholder={t("시도 이름 (예: 새 메뉴판)")} aria-label={t("시도 이름")} disabled={!!working}
+          onkeydown={(e) => e.key === "Escape" && (draft.naming = false)} />
+        <button class="btn primary s" type="submit" disabled={!!working || !draft.tryName.trim()}>{t("시작")}</button>
+        <button class="btn s" type="button" onclick={() => { draft.naming = false; draft.tryName = ""; }}>{t("취소")}</button>
       </form>
     {:else if summary.branch}
-      <button class="btn s newbtn" type="button" disabled={!!working} onclick={() => (naming = true)}><Icon name="plus" size={13} />{t("새 시도")}</button>
+      <button class="btn s newbtn" type="button" disabled={!!working} onclick={nameTry}><Icon name="plus" size={13} />{t("새 시도")}</button>
     {/if}
   {/if}
 

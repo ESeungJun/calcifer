@@ -9,7 +9,7 @@
   import Tabs from "./lib/Tabs.svelte";
   import { SETTINGS, START, ui } from "./lib/store.svelte";
   import { t } from "./i18n/index.svelte";
-  import { OVERLAY } from "./lib/escstop";
+  import { BLOCKS } from "./lib/escstop";
 
   ui.init();
 
@@ -17,7 +17,7 @@
     const mod = e.metaKey || e.ctrlKey;
     if (!mod || e.shiftKey || e.altKey) return;
     // 확인 상자·창 상자가 떠 있으면 그 아래 화면을 바꾸지 않는다(이슈 418: 창을 연 채 ⌘W 로 아래 탭이 닫혔다)
-    if (document.querySelector(OVERLAY)) return;
+    if (document.querySelector(BLOCKS)) return;
     // 글자(key)로 보고, 한글 입력처럼 영문 글자가 아닐 때만 글쇠 자리(code)로 대신한다.
     // 자리를 먼저 보면 AZERTY 의 ⌘Z 가 ⌘W 로 잡혀 탭이 닫힌다(이슈 418 2회차)
     const latin = /^[a-z,]$/i.test(e.key);
@@ -39,7 +39,7 @@
 
 <div class="win">
   <Sidebar />
-  <main class="main">
+  <main class="main" class:docked={ui.panelDocked}>
     <!-- 설정은 창 안 전체 페이지라 탭 줄을 숨긴다(이슈 322) -->
     {#if ui.active !== SETTINGS}<Tabs />{/if}
     <div class="pane">
@@ -131,7 +131,9 @@
 
 <style>
   .win { display: flex; height: 100%; }
-  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg); position: relative; }
+  /* 오른쪽 패널은 창 맨 위부터 선다(탭 줄과 나란히). 그만큼 자리를 비운다(이슈 483) */
+  .main.docked { padding-right: var(--panel-w); }
   .pane { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .toast {
     position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; max-width: min(560px, 90vw);

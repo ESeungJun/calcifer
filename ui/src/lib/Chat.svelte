@@ -138,11 +138,15 @@
     }
   });
 
+  /** 좁은 창에서 패널이 대화를 덮고 있으면 걷는다: 패널에서 넣은 글·보낸 요청이 바로 보이게(이슈 483) */
+  const uncover = () => { if (width < 1100) ui.panelNarrow = false; };
+
   // 미리보기 창에서 고른 곳을 이 대화 입력칸에 넣는다(이슈 141)
   $effect(() => {
     const p = ui.picked;
     if (!p || p.id !== id || !composer) return;
     ui.picked = null;
+    uncover();
     // 여러 곳을 고르면 첫 줄(머리말)은 한 번만 둔다(사용자 리뷰)
     const [head, ...rest] = p.text.split("\n");
     composer.fill(composer.typed().includes(head) ? rest.join("\n") : p.text);
@@ -317,6 +321,7 @@
     const f = ui.filling;
     if (f && f.id === id && composer) {
       ui.filling = null;
+      uncover();
       composer.fill(f.text);
     }
   });
@@ -327,6 +332,7 @@
     const s = ui.starting;
     if (!s || s.id !== id || !composer) return; // 입력창이 준비되면 받는다
     ui.starting = null;
+    uncover();
     untrack(() => void startTodo(s.item, s.text).then(s.done, () => s.done(false)));
   });
   /** 보냈으면 true. 못 보냈으면 진행 상황 칸이 할 일을 '하는 중'으로 옮기지 않는다(이슈 338) */
@@ -595,7 +601,7 @@
     {#if showFiles}
       <RightPanel {id} marks={conv.marks} {tick} {stat} last={lastChange} {undone} {undonePart} waiting={!!pendingPlan}
         canRevert={!!conv.can_revert && !busy && !!lastChange && lastChange.index === revertAt}
-        onchanges={() => ((viewFirst = undefined), (viewingChanges = true))} onrevert={() => (reverting = true)} onsummary={busy || choosing ? undefined : summarize} overlay={width < 1100} onclose={() => ui.setPanel(width, false, id)} />
+        onchanges={() => ((viewFirst = undefined), (viewingChanges = true))} onrevert={() => (reverting = true)} onsummary={busy || choosing ? undefined : () => { uncover(); summarize(); }} overlay={width < 1100} onclose={() => ui.setPanel(width, false, id)} />
     {/if}
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}
@@ -605,7 +611,7 @@
 {/if}
 
 <style>
-  .body { flex: 1; display: flex; min-height: 0; position: relative; }
+  .body { flex: 1; display: flex; min-height: 0; }
   /* 큰 화면에서 대화·입력창이 한쪽에 쏠리지 않게 가운데 기둥(최대 880px)에 둔다(이슈 389).
      --gutter 는 좌우 여백: 좁으면 28px, 넓으면 남는 폭의 반. 아래 칸과 입력창·알림 줄이 함께 쓴다 */
   .center { flex: 1; display: flex; flex-direction: column; min-width: 0; --wide: calc((100% - 880px) / 2); --gutter: max(28px, var(--wide)); }

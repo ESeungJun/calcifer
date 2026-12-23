@@ -724,7 +724,9 @@
             <!-- 고르기 전에 무엇이 되는지 보여 준다(이슈 149) -->
             <div class="sub" id="confirm-desc">
               <div class:picked={mode === "careful"}><b>{t("꼼꼼히")}</b>{t(": 바꾸기 전에 계획을 보여 드리고, '변경 시작'을 누르면 바꿔요.")}</div>
-              <div class:picked={mode === "trust"}><b>{t("믿고 맡기기")}</b>{t(": 계획 확인 없이 바로 바꿔요. 잘못 바뀌면 끝난 뒤 '변경 되돌리기'로 돌려요(마지막 변경만). 파일 지우기, 명령 실행, 연결한 도구로 글을 보내거나 고치는 일은 먼저 물어요('그냥 쓰기'로 둔 도구는 빼고요). 변경을 되돌릴 수 없을 때도 물어요.")}</div>
+              <div class:picked={mode === "trust"}><b>{t("믿고 맡기기")}</b>{t(": 계획 확인 없이 바로 바꿔요. 파일 지우기, 명령 실행, 밖으로 보내는 일, 되돌릴 수 없는 변경은 먼저 물어요. 잘못 바뀐 것은 변경 카드에서 되돌릴 수 있어요(최근 5개까지).")}</div>
+              <div>{t("Codex 를 쓰면 AI 가 명령을 실행해도 하나씩 묻지 못해요. 대신 폴더 밖 파일 바꾸기와 인터넷은 막아요.")}</div>
+              <div><More text={t("되돌리기는 다른 대화가 같은 폴더를 바꾸기 전까지 돼요. 연결한 도구를 '그냥 쓰기'로 두면 그 도구는 묻지 않아요.")} /></div>
             </div>
           </div>
           <div class="seg" role="radiogroup" aria-label={t("확인 방식")} aria-describedby="confirm-desc">
@@ -1194,13 +1196,15 @@
         {/each}
       </div>
       <div class="sec">
-        <div class="st"><h3>{t("연결 추가")}</h3><p>{t("서비스 안내에 있는 연결 설정(JSON)이나 명령 줄을 그대로 붙여 넣어 주세요.")}</p></div>
+        <div class="st"><h3>{t("다른 서비스 연결")}</h3><p>{t("위에 없는 서비스도 연결할 수 있어요.")}</p></div>
         <button class="btn" type="button" onclick={importLinks}><Icon name="download" />{t("Claude Code 에서 가져오기")}</button>
       </div>
-      <div class="card pad">
+      <details class="card pad other">
+        <summary>{t("연결 설정 붙여 넣기")}</summary>
+        <p class="sub">{t("서비스 안내에 있는 연결 설정(JSON)이나 명령 줄을 그대로 붙여 넣어 주세요.")}</p>
         <textarea bind:value={linkText} rows="3" placeholder={'{"mcpServers": { … }}'} aria-label={t("연결 설정")}></textarea>
         <div class="end"><button class="btn primary" type="button" disabled={!linkText.trim()} onclick={addLink}><Icon name="plus" />{t("연결 추가")}</button></div>
-      </div>
+      </details>
       <div class="sec"><div class="st"><h3>{t("연결한 도구")} <span class="count">{links.length}</span></h3><p>{t("바꾼 연결은 새 요청부터 써요.")}</p></div></div>
       <div class="card">
         {#each links as l (l.name)}
@@ -1545,6 +1549,9 @@
   .kgt { font-size: var(--fs-small); font-weight: 600; color: var(--text-1); }
   .card .txt p.kgbad { margin: 4px 0 0; font-size: var(--fs-small); color: var(--danger); text-wrap: pretty; }
   .modes { margin-top: 6px; font-size: var(--fs-small); }
+  .other { display: block; }
+  .other textarea { display: block; width: 100%; box-sizing: border-box; }
+  .other > :not(summary) { margin-top: 10px; }
   .modes summary { color: var(--text-2); }
   .mode { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
   .tname { flex: 1; min-width: 0; display: flex; flex-direction: column; }

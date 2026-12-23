@@ -8,9 +8,12 @@
 - 앱 조작 구조(#297): 조작 서버는 `Calcifer.app/Contents/Helpers/Calcifer Desktop.app` 이 돌리고, 손쉬운 사용·자동화 권한도 거기에만 붙는다. 본체 `src-tauri/Info.plist` 는 지웠다(다시 넣으면 시험 `main_app_never_asks_for_apple_events` 가 막음). 자세한 것은 설계서 「앱 조작 도우미 (이슈 297)」.
 
 ## 2026-12-24: 화면 고도화(이슈 483)
-- PR 을 셋으로 나눈다: 공통 부품(#485, 합침) → 대화 흐름(새 대화·계획 확인·진행·완료·실패) → 오른쪽 패널과 설정. 시안은 `docs/design/시안/2.3_화면고도화.html`.
+- PR 을 셋으로 나눈다: 공통 부품(#485) → 대화 흐름(#489) → 오른쪽 패널·클라우드·설정. 시안은 `docs/design/시안/2.3_화면고도화.html`.
 - 오류 문장(`engine::explain`)을 고치면 `engine::fault_of` 의 표도 같이 고친다. 화면은 이 표로 원인에 맞는 버튼을 고른다.
 - 활동 종류를 더하면 `ui/src/lib/doing.ts` 에 쉬운 말을 더한다. 없으면 '작업 중'으로 보인다.
+- 오른쪽 패널은 창 맨 위부터 선다. 넓은 창에서는 `App` 이 `--panel-w` 만큼 비우고, 1100px 미만에서는 `modal` 의 옆 칸 방식(셋째 값 `true`)으로 대화만 덮는다. 옆 칸은 초점이 안에 있을 때만 Esc·Tab 을 받는다.
+- 패널에 새 입력칸을 더하면 글을 `ui.draftOf(id)` 에 둔다(접거나 옮겨도 남음, 메모리에만). `autofocus` 대신 누른 순간에 초점을 옮긴다.
+- 닫으면 비는 값(`ui.clouding` 등)을 `id` 로 받는 창은 닫기 전에 `id` 를 담아 두고 쓴다.
 
 ## 2026-12-23: README 와 2.1.0 릴리스(이슈 477)
 - README 그림은 장면 `README-*`(`scripts/verify/scenes/readme.mjs`, 모두 지어낸 자료)를 `pnpm shots README --size 1200x750` 으로 찍어 만든다. 화면이 바뀌면 다시 찍어 `docs/images/`·`docs/video/` 를 바꾼다.

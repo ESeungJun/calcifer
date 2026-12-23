@@ -13,7 +13,8 @@
 
   let data = $state<ProgressView | null>(null);
   let error = $state<string | null>(null);
-  let text = $state("");
+  /** 적던 글은 패널을 접어도 남는다(이슈 483) */
+  const draft = $derived(ui.draftOf(id));
   let issues = $state<Issues | null>(null);
   let issuesBusy = $state(false);
 
@@ -48,9 +49,9 @@
 
   async function add(e: SubmitEvent) {
     e.preventDefault();
-    if (!text.trim()) return;
-    await act(api.progressAdd(id, text));
-    text = "";
+    if (!draft.todo.trim()) return;
+    await act(api.progressAdd(id, draft.todo));
+    draft.todo = "";
   }
 
   async function loadIssues() {
@@ -109,8 +110,8 @@
 <div class="pg">
   <ul class="sum" aria-label={t("요약")}>
     <li>{items.length ? t("할 일 {total}개 중 {done}개 완료", { total: items.length, done }) : t("할 일이 아직 없어요")}</li>
-    {#if changed}<li>{t("기록에 아직 안 남긴 변경 {n}개", { n: changed })}</li>{/if}
-    {#if openPrs}<li>{t("열린 검토 요청 {n}개", { n: openPrs })}</li>{/if}
+    {#if changed}<li><button class="link sub in" type="button" onclick={() => (ui.panelWant = { id, view: "history" })}>{t("기록에 아직 안 남긴 변경 {n}개", { n: changed })}</button></li>{/if}
+    {#if openPrs}<li><button class="link sub in" type="button" onclick={() => (ui.panelWant = { id, view: "reviews" })}>{t("열린 검토 요청 {n}개", { n: openPrs })}</button></li>{/if}
   </ul>
 
   {#if error}<p class="err" role="alert">{error}</p>{/if}
@@ -131,8 +132,8 @@
   </section>
 
   <form class="add" onsubmit={add}>
-    <input bind:value={text} placeholder={t("할 일 추가")} aria-label={t("새 할 일")} maxlength="300" />
-    <button class="btn s" type="submit" disabled={!text.trim()}>{t("추가")}</button>
+    <input bind:value={draft.todo} placeholder={t("할 일 추가")} aria-label={t("새 할 일")} maxlength="300" />
+    <button class="btn s" type="submit" disabled={!draft.todo.trim()}>{t("추가")}</button>
   </form>
 
   {#each GROUPS as g (g.state)}
@@ -193,20 +194,21 @@
 
 <style>
   .pg { display: flex; flex-direction: column; gap: 14px; word-break: keep-all; }
-  .sum { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; color: var(--text-1); }
+  /* 카드·입력칸은 칸 끝까지, 카드 밖 글은 칸 제목과 같은 선(4px 안쪽) */
+  .sum { list-style: none; margin: 0 4px; padding: 0; display: flex; flex-direction: column; gap: 2px; color: var(--text-1); }
   .sum li + li { color: var(--text-2); }
-  h4 { margin: 0 0 6px; font-size: var(--fs-small); color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+  h4 { margin: 0 4px 6px; font-size: var(--fs-small); color: var(--text-2); display: flex; align-items: center; gap: 6px; }
   h4 small { color: var(--text-3); font-size: var(--fs-tiny); font-weight: 400; }
   h4 .link { margin-left: auto; }
-  .hint { margin: 0 0 6px; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
-  .err { margin: 0; color: var(--danger); }
+  .hint { margin: 0 4px 6px; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
+  .err { margin: 0 4px; color: var(--danger); }
   ul { list-style: none; margin: 0; padding: 0; }
   .sug, .items, .issues { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
   .sug li, .items li { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); }
   .sug span, .items .t { flex: 1; min-width: 5em; overflow-wrap: anywhere; color: var(--text-1); }
   /* 할 일 카드: 왼쪽 동그라미(완료), 이름, 오른쪽 위 ×(지우기). 아래 줄은 맡기기나 상태 글 */
   .items { gap: 6px; }
-  .items li { position: relative; display: block; padding: 10px 12px 10px 38px; background: var(--surface); border-radius: var(--r-lg); }
+  .items li { position: relative; display: block; padding: 10px 12px 10px 38px; border-color: transparent; box-shadow: var(--shadow-card); background: var(--surface); border-radius: var(--r-lg); }
   .items li:hover { border-color: var(--border-strong); }
   .items .x { float: right; display: grid; place-items: center; margin: calc((1.5em - 24px) / 2) -7px 0 4px; font-size: inherit; }
   .items .t { display: block; margin: 0; min-width: 0; line-height: 1.5; text-wrap: pretty; }

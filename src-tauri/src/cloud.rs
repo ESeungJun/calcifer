@@ -10,6 +10,10 @@ use tauri::State;
 pub struct CloudState {
     /// 넘기기 전에 남은 준비(비었으면 넘길 수 있음)
     pub problems: Vec<String>,
+    /// 남은 준비를 저장 기록 칸에서 할 수 있는지(그 칸을 여는 버튼)
+    pub record: bool,
+    /// 로그인 방식이 남은 준비인지(설정을 여는 버튼)
+    pub login: bool,
     /// 지금 갈래
     pub branch: Option<String>,
     /// GitHub 저장소 주소
@@ -27,7 +31,7 @@ fn handoffs(core: &Core, id: &str) -> Vec<Handoff> {
         .unwrap_or_default()
 }
 
-async fn check(core: &Core, id: &str) -> Result<(gitview::Summary, Vec<String>), String> {
+async fn check(core: &Core, id: &str) -> Result<(gitview::Summary, cloud::Ready), String> {
     let f = folder_of(core, id)?;
     let summary = tauri::async_runtime::spawn_blocking(move || gitview::summary(&f))
         .await
@@ -36,16 +40,18 @@ async fn check(core: &Core, id: &str) -> Result<(gitview::Summary, Vec<String>),
         Some(exe) => cloud::auth_method(&exe).await,
         None => None,
     };
-    let problems = cloud::problems(&summary, auth.as_deref());
-    Ok((summary, problems))
+    let ready = cloud::ready(&summary, auth.as_deref());
+    Ok((summary, ready))
 }
 
 /// 넘기기 전에: 남은 준비와 지금까지 넘긴 기록
 #[tauri::command]
 pub async fn cloud_state(core: State<'_, Core>, id: String) -> Result<CloudState, String> {
-    let (s, problems) = check(&core, &id).await?;
+    let (s, ready) = check(&core, &id).await?;
     Ok(CloudState {
-        problems,
+        problems: ready.problems,
+        record: ready.record,
+        login: ready.login,
         branch: s.branch,
         web: s.web,
         list: handoffs(&core, &id),
@@ -59,8 +65,8 @@ pub async fn cloud_send(
     id: String,
     task: String,
 ) -> Result<Handoff, String> {
-    let (s, problems) = check(&core, &id).await?;
-    if let Some(p) = problems.first() {
+    let (s, ready) = check(&core, &id).await?;
+    if let Some(p) = ready.problems.first() {
         return Err(p.clone());
     }
     let exe = executable("claude").ok_or(calcifer_core::tr!(

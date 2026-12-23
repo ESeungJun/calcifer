@@ -76,7 +76,7 @@
     <p>{t("아래 코드를 GitHub 창에 입력하고, 다음 화면에서 'Authorize github'를 눌러 주세요. 끝나면 저절로 바뀌어요.")}</p>
     <div class="code" aria-label={t("GitHub 로그인 코드")}>{code}</div>
     <div class="acts">
-      <button class="btn primary" type="button" onclick={openPage}>{copied ? t("복사했어요") : t("코드 복사하고 로그인 창 열기")}</button>
+      <button class="btn primary s" type="button" onclick={openPage}>{copied ? t("복사했어요") : t("코드 복사하고 로그인 창 열기")}</button>
       <button class="link" type="button" onclick={() => api.ghLoginCancel().catch((e) => ui.say(errText(e), true))}>{t("취소")}</button>
     </div>
   {:else if phase === "waiting"}
@@ -84,7 +84,7 @@
     <div class="acts"><button class="link" type="button" onclick={() => api.ghLoginCancel().catch((e) => ui.say(errText(e), true))}>{t("취소")}</button></div>
   {:else}
     {#if msg}<p class:err={msg.err} role={msg.err ? "alert" : "status"}>{msg.text}</p>{/if}
-    <div class="acts"><button class="btn primary" type="button" onclick={start}>{t("GitHub 로그인")}</button></div>
+    <div class="acts"><button class="btn primary s" type="button" onclick={start}>{t("GitHub 로그인")}</button></div>
   {/if}
 </div>
 

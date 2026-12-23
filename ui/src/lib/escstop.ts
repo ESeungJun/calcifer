@@ -2,6 +2,8 @@
 // 다른 것이 Esc 를 먼저 쓴 경우(확인 상자·@ 목록은 전파를 막거나 preventDefault), 창·메뉴가 열려 있을 때,
 // 한글 조합 중, 다른 키와 함께 누른 경우에는 멈추지 않는다.
 export const OVERLAY = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]";
+/** 떠 있으면 창 단축키(⌘N·⌘W·⌘,)를 막는 것. 화면 일부만 덮는 옆 칸(data-side)은 빼서, 열어 둔 채로도 단축키가 듣는다(이슈 483) */
+export const BLOCKS = OVERLAY.replace("[role=dialog]", "[role=dialog]:not([data-side])");
 
 /** 키 입력이 시작될 때(capture) 묻는다: 이 Esc 를 달리 쓸 곳이 없는가(이슈 338).
  *  창·메뉴는 Esc 를 받자마자 닫혀 화면에서 사라지므로, 키가 window 까지 올라온 뒤에 찾으면 늦다.

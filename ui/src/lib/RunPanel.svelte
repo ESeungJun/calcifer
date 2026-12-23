@@ -15,7 +15,8 @@
   let command = $state("");
   let code = $state<number | null>(null);
   let stopped = $state(false);
-  let typed = $state("");
+  /** 적던 명령은 패널을 접어도 남는다(이슈 483) */
+  const draft = $derived(ui.draftOf(id));
   let busy = $state(false);
   let out: HTMLElement | undefined = $state();
   // 엔진이 알려 준 폴더 경로('run-out' 의 folder 와 같은 글). 처음엔 목록의 폴더
@@ -110,7 +111,7 @@
   const keep = (b: RunButton) => save([...(panel?.buttons ?? []), b], t("'{name}' 버튼을 두었어요.", { name: b.name }));
   const drop = (b: RunButton) => save((panel?.buttons ?? []).filter((x) => x.command !== b.command), t("'{name}' 버튼을 삭제했어요.", { name: b.name }));
   function keepTyped() {
-    const c = typed.trim();
+    const c = draft.command.trim();
     if (!c) return;
     keep({ name: c, command: c, prep: false });
   }
@@ -124,7 +125,7 @@
   function typedKey(e: KeyboardEvent) {
     if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
-    if (typed.trim()) run(typed);
+    if (draft.command.trim()) run(draft.command);
   }
 </script>
 
@@ -173,10 +174,10 @@
   <details class="cmd">
     <summary>{t("명령 창(고급)")}</summary>
     <p class="hint">{t("적은 명령을 이 폴더에서 바로 돌려요. AI 를 거치지 않고, 파일을 바꾸는 명령이면 실제로 바뀌어요.")}</p>
-    <input type="text" bind:value={typed} onkeydown={typedKey} placeholder={t("예: npm run build")} aria-label={t("돌릴 명령")} spellcheck="false" autocomplete="off" />
+    <input type="text" bind:value={draft.command} onkeydown={typedKey} placeholder={t("예: npm run build")} aria-label={t("돌릴 명령")} spellcheck="false" autocomplete="off" />
     <div class="row">
-      <button class="btn primary s" type="button" disabled={!typed.trim() || running || busy} onclick={() => run(typed)}>{t("돌리기")}</button>
-      <button class="link" type="button" disabled={!typed.trim()} onclick={keepTyped}>{t("버튼으로 두기")}</button>
+      <button class="btn primary s" type="button" disabled={!draft.command.trim() || running || busy} onclick={() => run(draft.command)}>{t("돌리기")}</button>
+      <button class="link" type="button" disabled={!draft.command.trim()} onclick={keepTyped}>{t("버튼으로 두기")}</button>
     </div>
   </details>
 

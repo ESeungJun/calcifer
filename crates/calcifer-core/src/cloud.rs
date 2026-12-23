@@ -51,6 +51,26 @@ pub fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// 넘기기 전 준비와, 그 준비를 어디서 하는지
+pub struct Ready {
+    pub problems: Vec<String>,
+    /// 저장 기록 칸에서 할 일이 있는지
+    pub record: bool,
+    /// claude.ai 계정으로 로그인해야 하는지(다른 방식으로 로그인된 때도). 창 안에서 바로 로그인한다
+    pub login: bool,
+}
+
+pub fn ready(s: &Summary, auth: Option<&str>) -> Ready {
+    const OK: &str = "claude.ai";
+    let folder = problems(s, Some(OK));
+    Ready {
+        problems: problems(s, auth),
+        // 위험한 git 설정은 그 칸에서 풀 수 없다
+        record: !folder.is_empty() && s.state != GitState::Unsafe,
+        login: auth != Some(OK),
+    }
+}
+
 /// 넘기기 전에 남은 준비. 비었으면 넘길 수 있다.
 /// auth 는 `claude auth status --json` 의 로그인 방식(로그인 안 했으면 None).
 pub fn problems(s: &Summary, auth: Option<&str>) -> Vec<String> {
@@ -67,6 +87,9 @@ pub fn problems(s: &Summary, auth: Option<&str>) -> Vec<String> {
         ),
     }
     if s.state == GitState::Ok {
+        let unsent = s.web.is_some() && s.branch.is_some() && (s.upstream.is_none() || s.ahead > 0);
+        // 남기기와 올리기가 둘 다 남았으면 한 줄로 알린다: 순서대로 하면 한 번만 올린다
+        let both = unsent && !s.changed.is_empty();
         if s.web.is_none() {
             p.push(crate::tr!("GitHub 저장소와 이어져 있지 않아요. 클라우드는 GitHub 에 올린 기록에서 일을 시작해요.").into());
         } else if s.branch.is_none() {
@@ -74,6 +97,12 @@ pub fn problems(s: &Summary, auth: Option<&str>) -> Vec<String> {
                 crate::tr!("지난 기록 하나를 꺼내 보는 중이에요. 브랜치로 돌아간 뒤 넘겨 주세요.")
                     .into(),
             );
+        } else if both {
+            let n = s.changed.len();
+            p.push(crate::tr!(
+                "기록에 안 남긴 변경이 {n}개 있고, GitHub 에 아직 올리지 않은 것도 있어요. 변경을 기록으로 남긴 뒤 '올리기'를 눌러 주세요.",
+                n
+            ));
         } else if s.upstream.is_none() {
             p.push(crate::tr!("이 브랜치를 아직 GitHub 에 올리지 않았어요. 저장 기록 칸에서 '올리기'를 먼저 해 주세요.").into());
         } else if s.ahead > 0 {
@@ -83,7 +112,7 @@ pub fn problems(s: &Summary, auth: Option<&str>) -> Vec<String> {
                 n
             ));
         }
-        if !s.changed.is_empty() {
+        if !s.changed.is_empty() && !both {
             let n = s.changed.len();
             p.push(crate::tr!(
                 "기록에 안 남긴 변경이 {n}개 있어요. 클라우드로 가져가지 않으니 기록을 남기고 올린 뒤 넘겨 주세요.",
@@ -94,10 +123,10 @@ pub fn problems(s: &Summary, auth: Option<&str>) -> Vec<String> {
     match auth {
         Some("claude.ai") => {}
         Some(_) => p.push(
-            crate::tr!("클라우드는 claude.ai 계정(Pro·Max·Team 등)으로 로그인했을 때만 써요. 지금은 다른 방식(API 키 등)으로 로그인돼 있어요.")
+            crate::tr!("클라우드는 claude.ai 계정(Pro·Max·Team 등)으로 로그인했을 때만 써요. 지금은 다른 방식(API 키 등)으로 로그인돼 있으니 claude.ai 계정으로 로그인해 주세요.")
                 .into(),
         ),
-        None => p.push(crate::tr!("Claude Code 에 로그인돼 있지 않아요. 설정 → AI 서비스에서 로그인해 주세요.").into()),
+        None => p.push(crate::tr!("Claude Code 에 로그인돼 있지 않아요. claude.ai 계정으로 로그인해 주세요.").into()),
     }
     p
 }
@@ -351,8 +380,11 @@ mod tests {
             path: "메뉴.md".into(),
         }];
         let p = problems(&s, None);
-        assert_eq!(p.len(), 3, "{p:?}");
-        assert!(p[0].contains("2개") && p[1].contains("1개") && p[2].contains("로그인"));
+        assert_eq!(p.len(), 2, "남기기와 올리기는 한 줄: {p:?}");
+        assert!(p[0].contains("1개") && p[0].contains("올리기") && p[1].contains("로그인"));
+        s.ahead = 0;
+        let p = problems(&s, Some("claude.ai"));
+        assert!(p.len() == 1 && p[0].contains("1개"), "{p:?}");
         let mut s = summary();
         s.web = None;
         assert!(problems(&s, Some("claude.ai"))[0].contains("GitHub 저장소"));
@@ -363,6 +395,21 @@ mod tests {
         let mut s = summary();
         s.state = GitState::NotRepo;
         assert_eq!(problems(&s, Some("claude.ai")).len(), 1);
+        // 남은 준비를 하는 곳(이슈 483)
+        let at = |s: &Summary, auth| {
+            let r = ready(s, auth);
+            (r.record, r.login)
+        };
+        assert_eq!(at(&s, Some("claude.ai")), (true, false));
+        assert_eq!(at(&summary(), None), (false, true));
+        assert_eq!(
+            at(&summary(), Some("api_key")),
+            (false, true),
+            "다른 방식 로그인"
+        );
+        assert_eq!(at(&summary(), Some("claude.ai")), (false, false));
+        s.state = GitState::Unsafe;
+        assert_eq!(at(&s, Some("claude.ai")), (false, false));
     }
 
     #[test]

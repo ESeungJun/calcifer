@@ -1,30 +1,54 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import Dialog from "./Dialog.svelte";
   import More from "./More.svelte";
+  import ServiceSetup from "./ServiceSetup.svelte";
   import { t } from "../i18n/index.svelte";
   // 클라우드로 넘기기(이슈 157): 이 폴더의 일을 Claude Code 클라우드로 넘기고, 끝나면 클라우드가 GitHub 에 올린 갈래를 가져온다.
   // 넘기기 전에 남은 준비를 쉬운 말로 보여 주고, 남았으면 넘기기 단추 대신 다시 확인 단추를 둔다.
-  import { api, errText, type CloudBranch, type CloudState } from "../app";
+  import { api, errText, type CloudBranch, type CloudState, type Readiness } from "../app";
   import { ago } from "./time";
   import { ui } from "./store.svelte";
 
   let { id, onclose }: { id: string; onclose: () => void } = $props();
   let st = $state<CloudState | null>(null);
+  /** 로그인이 남았을 때 Claude Code 가 깔려 있는지. 없으면 설치부터 */
+  let cli = $state<Readiness | null>(null);
   let task = $state("");
   let busy = $state<"" | "check" | "send" | "fetch" | "take">("");
   let branches = $state<CloudBranch[] | null>(null);
   const now = () => Math.floor(Date.now() / 1000);
 
+  // 로그인이 끝나 다시 읽는 일과 '다시 확인'이 겹치면 마지막에 시작한 것만 반영한다(늦게 온 옛 답이 덮지 않게)
+  let turn = 0;
   async function load() {
+    const mine = ++turn;
     busy = "check";
     try {
-      st = await api.cloudState(id);
+      const got = await api.cloudState(id);
+      const ready = got.login ? await api.readiness("Claude Code").catch(() => null) : null;
+      if (mine !== turn) return;
+      cli = ready;
+      st = got;
     } catch (e) {
+      if (mine !== turn) return;
       ui.say(errText(e), true);
       onclose();
     } finally {
-      busy = "";
+      if (mine === turn) busy = "";
     }
+  }
+  let taskBox = $state<HTMLTextAreaElement>();
+  // 로그인이 끝나면 로그인 버튼이 사라지니 초점을 다음 할 일로 옮긴다
+  async function signedIn() {
+    await load();
+    await tick();
+    taskBox?.focus();
+  }
+  function toRecord() {
+    const to = id; // 닫으면 id 를 주던 값(ui.clouding)이 비어 먼저 담아 둔다
+    onclose();
+    ui.openRecord(window.innerWidth, to);
   }
   $effect(() => {
     void load();
@@ -86,7 +110,7 @@
       <p><More text={t("클라우드는 GitHub 에 올린 '{branch}' 브랜치에서 시작해요. 끝나면 GitHub 에 새 브랜치로 올려요.", { branch: st.branch ?? "" })} /></p>
       <label class="field">
         <span>{t("클라우드에서 할 일")}</span>
-        <textarea rows="3" maxlength="4000" bind:value={task} placeholder={t("예: 메뉴판에 가격을 넣고 모바일에서도 보기 좋게 바꿔 줘")}></textarea>
+        <textarea rows="3" maxlength="4000" bind:this={taskBox} bind:value={task} placeholder={t("예: 메뉴판에 가격을 넣고 모바일에서도 보기 좋게 바꿔 줘")}></textarea>
       </label>
       {#if needGh}
         <p class="warn">{t("클라우드가 GitHub 저장소에 들어가지 못했어요. claude.ai/code 에서 GitHub 를 연결하고 이 저장소를 허용한 뒤 다시 넘겨 주세요.")}</p>
@@ -95,6 +119,10 @@
     {:else}
       <p class="warn">{t("넘기기 전에 해 주셔야 하는 것 {n}개", { n: st.problems.length })}</p>
       <ul class="todo">{#each st.problems as p (p)}<li>{p}</li>{/each}</ul>
+      <!-- 설정으로 나갔다 오지 않고 여기서 로그인한다(이슈 483) -->
+      {#if st.record}<p class="sub">{t("저장 기록에서 마친 뒤 이 창을 다시 열어 주세요. 대화 ⋯ 메뉴 › 공유…에 있어요.")}</p>{/if}
+      <!-- 다시 확인하는 동안에는 로그인을 또 시작하지 못하게 막는다 -->
+      {#if st.login}<div inert={busy === "check"}><ServiceSetup service="Claude Code" ready={cli === "missing" ? "missing" : "logged_out"} recheck={false} onready={signedIn} /></div>{/if}
     {/if}
 
     {#if st.list.length}
@@ -144,7 +172,11 @@
     {#if ready}
       <button class="btn primary" type="button" disabled={!!busy || !task.trim()} onclick={send}>{busy === "send" ? t("넘기는 중") : t("클라우드로 넘기기")}</button>
     {:else if st}
-      <button class="btn primary" type="button" disabled={!!busy} onclick={load}>{busy === "check" ? t("확인 중") : t("다시 확인")}</button>
+      <button class="btn" type="button" disabled={!!busy} onclick={load}>{busy === "check" ? t("확인 중") : t("다시 확인")}</button>
+      <!-- 저장 기록에서 할 일은 그 칸으로 바로 간다(이슈 483) -->
+      {#if st.record}
+        <button class="btn" class:primary={!st.login} type="button" onclick={toRecord}>{t("저장 기록 열기")}</button>
+      {/if}
     {/if}
   </div>
 </Dialog>

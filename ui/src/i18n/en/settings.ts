@@ -28,7 +28,6 @@ export default {
   "꼼꼼히": "Careful",
   ": 바꾸기 전에 계획을 보여 드리고, '변경 시작'을 누르면 바꿔요.": ": Shows you the plan first, and makes changes when you click 'Start changes'.",
   "믿고 맡기기": "Trust",
-  ": 계획 확인 없이 바로 바꿔요. 잘못 바뀌면 끝난 뒤 '변경 되돌리기'로 돌려요(마지막 변경만). 파일 지우기, 명령 실행, 연결한 도구로 글을 보내거나 고치는 일은 먼저 물어요('그냥 쓰기'로 둔 도구는 빼고요). 변경을 되돌릴 수 없을 때도 물어요.": ": Makes changes right away without a plan check. If something goes wrong, use 'Undo changes' afterward (last change only). Still asks before deleting files, running commands, or sending or editing things with connected tools (except tools set to just run). Also asks when a change can't be undone.",
   "알림": "Notifications",
   "답이 끝나면 알림": "Notify when an answer is done",
   "Calcifer 창을 보고 있지 않을 때 답이 오거나 실패하면 컴퓨터 알림으로 알려 드려요.": "When you're not looking at Calcifer, you get a notification if an answer arrives or fails.",
@@ -441,4 +440,10 @@ export default {
   "다른 앱의 대화": "Chats from other apps",
   "Claude 데스크톱 앱 대화 보이기": "Show Claude desktop app chats",
   "Claude 데스크톱 앱(Code)에서 쓰던 대화를 왼쪽 목록에 '데스크톱 앱' 표시와 함께 복사해 보여요. 여기서 보내면 복사본으로 이어 가고, 데스크톱 앱의 대화는 바꾸지 않아요. 끄면 아직 보내지 않은 복사본은 목록에서 빠져요.": "Copies chats from the Claude desktop app (Code) into the left list, marked 'Desktop app'. Sending here continues in the copy; the desktop app's chat isn't changed. Turning this off removes copies you haven't sent from.",
+  ": 계획 확인 없이 바로 바꿔요. 파일 지우기, 명령 실행, 밖으로 보내는 일, 되돌릴 수 없는 변경은 먼저 물어요. 잘못 바뀐 것은 변경 카드에서 되돌릴 수 있어요(최근 5개까지).": ": changes files right away, without a plan to confirm. It still asks before deleting files, running commands, sending anything out, or making changes that can't be undone. You can undo mistakes from the change card (up to the last 5).",
+  "Codex 를 쓰면 AI 가 명령을 실행해도 하나씩 묻지 못해요. 대신 폴더 밖 파일 바꾸기와 인터넷은 막아요.": "With Codex, the AI's commands can't be confirmed one by one. Changing files outside the folder and using the internet are blocked instead.",
+  "되돌리기는 다른 대화가 같은 폴더를 바꾸기 전까지 돼요. 연결한 도구를 '그냥 쓰기'로 두면 그 도구는 묻지 않아요.": "Undo works until another chat changes the same folder. Connected tools set to 'Just use it' don't ask.",
+  "다른 서비스 연결": "Connect another service",
+  "위에 없는 서비스도 연결할 수 있어요.": "You can connect services not listed above, too.",
+  "연결 설정 붙여 넣기": "Paste connection settings",
 } satisfies Dict;

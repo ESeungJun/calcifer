@@ -252,7 +252,7 @@
   }
 </script>
 
-<svelte:window bind:innerWidth={winW} onclick={() => (menu = null)} />
+<svelte:window bind:innerWidth={winW} onclick={() => (menu = null)} onkeydown={(e) => { if (menu && e.key === "Escape") { e.preventDefault(); menu = null; } }} />
 
 {#snippet folderRows(f: Folder)}
   {#each f.nodes as n (n.row.id)}

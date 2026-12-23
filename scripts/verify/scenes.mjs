@@ -192,19 +192,19 @@ const gitBase = {
   branches: [{ name: "main", current: true, only: 0 }, { name: "새-메뉴판", current: false, only: 2 }],
   remote: "origin", upstream: "origin/main", ahead: 2, behind: 1,
 };
-// 오른쪽 칸 열기. 좁은 창은 패널이 접혀 있어 먼저 열고, 이 폴더에 필요 없어 숨은 칸은 '더 보기'에서 연다(이슈 401)
-const TAB_NAMES = { history: "저장 기록(커밋)", reviews: "검토 요청(PR)", run: "실행 버튼·명령 창", phone: "폰 화면" };
+// 오른쪽 칸 열기. 좁은 창은 패널이 접혀 있어 먼저 열고, 변경·파일·할 일이 아닌 칸은 네 번째 자리의 메뉴에서 고른다(이슈 483)
+const TAB_NAMES = { history: "저장 기록|History", reviews: "검토 요청|Reviews", run: "실행|Run", status: "대화 상태|Chat status", phone: "폰 화면|Phone" };
 const openTab = async (page, id) => {
   await page.waitForTimeout(150);
   const tab = page.locator(`#rp-tab-${id}`);
   const opener = page.getByRole("button", { name: /^(오른쪽 패널 열기|Open right panel)$/ });
-  if (!(await tab.isVisible()) && (await opener.isVisible())) {
+  if (await opener.isVisible()) {
     await opener.click();
     await page.waitForTimeout(150);
   }
-  if (await tab.isVisible()) return tab.click();
-  await page.getByRole("button", { name: "더 보기" }).click();
-  await page.getByRole("menuitem", { name: new RegExp(TAB_NAMES[id].replace(/[()]/g, "\\$&")) }).click();
+  if (await tab.isVisible()) return TAB_NAMES[id] ? undefined : tab.click();
+  await page.locator(".rp .nav [aria-haspopup]").click();
+  await page.locator(".rp .menu [role=menuitem]", { has: page.locator("b", { hasText: new RegExp(`^(${TAB_NAMES[id]})$`) }) }).click();
 };
 const openHistory = async (page) => {
   await openTab(page, "history");
@@ -307,6 +307,8 @@ const openLan = async (page) => {
 };
 const cloudReady = {
   problems: [],
+  record: false,
+  login: false,
   branch: "main",
   web: "https://github.com/someone/cafe",
   list: [{ id: "session_01Ab3xY9", url: "https://claude.ai/code/session_01Ab3xY9", at: Date.now() - 40 * 60 * 1000, task: "메뉴판에 계절 음료 가격을 넣고 휴대폰에서도 보기 좋게 바꿔 줘", branch: "main" }],
@@ -390,9 +392,10 @@ export const scenes = [
     prefs: { theme, tabs: [ids[0]] },
     mocks: cloudMocks({
       problems: [
-        "GitHub 에 아직 올리지 않은 기록이 2개 있어요. 클라우드는 올린 기록까지만 봐요. '올리기'를 먼저 해 주세요.",
-        "기록에 안 남긴 변경이 3개 있어요. 클라우드로 가져가지 않으니 기록을 남기고 올린 뒤 넘겨 주세요.",
+        "기록에 안 남긴 변경이 3개 있고, GitHub 에 아직 올리지 않은 것도 있어요. 변경을 기록으로 남긴 뒤 '올리기'를 눌러 주세요.",
       ],
+      record: true,
+      login: false,
       branch: "main",
       web: "https://github.com/someone/cafe",
       list: [],
@@ -604,7 +607,7 @@ export const scenes = [
       await page.waitForTimeout(200);
       const opener = page.getByRole("button", { name: /^(오른쪽 패널 열기|Open right panel)$/ });
       if (await opener.isVisible()) await opener.click();
-      await page.getByRole("button", { name: "더 보기" }).click();
+      await page.locator(".rp .nav [aria-haspopup]").click();
       await page.waitForTimeout(150);
     },
   })),
@@ -1021,8 +1024,6 @@ export const scenes = [
       return t;
     })(),
     act: async (page) => {
-      // 이 칸이 없는 판(전 캡처)에서는 파일 칸 그대로 찍는다
-      if (!(await page.locator("#rp-tab-status").count())) return;
       await openTab(page, "status");
     },
   })),
@@ -1638,6 +1639,37 @@ export const scenes = [
   })),
 ];
 
+// 확인 방식의 두 설명(이슈 483)
+scenes.push({
+  ...scenes.find((s) => s.name === "설정-일반"),
+  name: "설정-확인방식",
+  act: async (page) => {
+    await page.locator("#confirm-mode").evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(200);
+  },
+});
+
+// 클라우드로 넘기기에서 로그인이 남은 때, 연결 설정을 펼친 모습(이슈 483)
+{
+  const cloud = scenes.find((s) => s.name === "클라우드-준비");
+  scenes.push({
+    ...cloud,
+    name: "클라우드-로그인",
+    mocks: { ...cloud.mocks, ...cloudMocks({ problems: ["클라우드는 claude.ai 계정(Pro·Max·Team 등)으로 로그인했을 때만 써요. 지금은 다른 방식(API 키 등)으로 로그인돼 있으니 claude.ai 계정으로 로그인해 주세요."], record: false, login: true, branch: "main", web: "https://github.com/someone/cafe", list: [] }) },
+  });
+  const links = scenes.find((s) => s.name === "설정-도구연결");
+  scenes.push({
+    ...links,
+    name: "설정-연결펼침",
+    act: async (page) => {
+      await links.act(page);
+      await page.locator("details.other summary").click();
+      await page.locator("details.other").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+    },
+  });
+}
+
 // 오른쪽 패널의 여덟 칸이 모두 뜬 때(이슈 442): 단추가 서로 겹치지 않아야 한다
 {
   const { act: _, ...many } = scenes.find((s) => s.name === "검토요청-신호등");
@@ -1647,7 +1679,80 @@ export const scenes = [
     mocks: { ...many.mocks, phone_list: [{ kind: "android", id: "e", name: "P" }], run_panel: { buttons: [{ name: "a", cmd: "b" }], suggested: [], needs_prep: false, status: { running: false } } },
     act: async (page) => {
       await openTab(page, "reviews");
+      // 네 번째 이름이 '…'로 잘리지 않는지(이슈 483). 이름 넷이 다 잘리지 않아야 한다
+      for (const at of Object.keys(TAB_NAMES)) {
+        await openTab(page, "changes");
+        await openTab(page, at);
+        const cut = await page.locator(".rp .vn").evaluate((el) => el.scrollWidth - el.clientWidth);
+        if (cut > 0) throw new Error(`${at} 이름이 ${cut}px 잘려요`);
+      }
+      await openTab(page, "reviews");
       await page.waitForTimeout(300);
+    },
+  });
+}
+
+// 오른쪽 패널의 '더 보기'(이슈 483): 남은 일 점, 메뉴 줄의 개수와 지금 칸
+{
+  const { act: _, ...many } = scenes.find((s) => s.name === "패널-여덟칸");
+  scenes.push(
+    { ...many, name: "패널-남은일", act: async (page) => { await openTab(page, "reviews"); await page.waitForTimeout(300); await openTab(page, "changes"); await page.waitForTimeout(300); } },
+    {
+      ...many,
+      name: "패널-메뉴",
+      act: async (page) => {
+        await openTab(page, "reviews");
+        await page.waitForTimeout(300);
+        await openTab(page, "changes");
+        await openTab(page, "history");
+        await page.locator(".rp .nav [aria-haspopup]").click();
+        await page.waitForTimeout(300);
+      },
+    },
+  );
+  // 같은 폴더의 대화 셋을 탭으로 연 채 패널을 열어도 지금 탭 이름은 읽혀야 한다
+  scenes.push({
+    ...many,
+    name: "패널-탭셋",
+    prefs: { ...many.prefs, tabs: ids.slice(0, 3) },
+    list: base.list.map((r) => ({ ...r, folder: base.list[0].folder, folder_name: base.list[0].folder_name })),
+    act: async (page) => {
+      await openTab(page, "changes");
+      await page.waitForTimeout(200);
+      const w = await page.locator(".tabs .tab.on").evaluate((e) => e.getBoundingClientRect().width);
+      if (w < 139) throw new Error(`지금 탭이 ${w}px 로 줄었어요`);
+    },
+  });
+  // 적던 글과 Esc(이슈 483): Esc 로 글 칸이 먼저 사라져도 패널은 남고, 접었다 열어도 글이 남는다.
+  // 키 처리 사이에 화면이 바뀌는 순서는 실제 브라우저에서만 보여 여기서 확인한다
+  const write = scenes.find((s) => s.name === "저장기록-쓰기");
+  scenes.push({
+    ...write,
+    name: "패널-적던글",
+    act: async (page) => {
+      const must = (ok, what) => { if (!ok) throw new Error(what); };
+      const panel = page.locator(".rp");
+      const note = page.getByLabel("기록 설명");
+      await openTab(page, "history");
+      await note.fill("가격표 고침");
+      await page.getByRole("button", { name: "새 시도" }).click();
+      await page.getByLabel("시도 이름").fill("새 메뉴");
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(150);
+      must(await panel.isVisible(), "글 칸의 Esc 에 패널까지 닫혔어요");
+      if (await page.locator(".veil").count()) {
+        // 덮개 밖 왼쪽 목록에서 누른 Esc 는 패널이 받지 않는다
+        await page.locator("input[type=search], .side input").first().focus();
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(100);
+        must(await panel.isVisible(), "왼쪽 목록의 Esc 에 패널이 닫혔어요");
+        await page.locator(".veil").click({ position: { x: 80, y: 300 } });
+      } else await page.getByRole("button", { name: "패널 접기" }).click();
+      await page.waitForTimeout(150);
+      must(!(await panel.count()), "패널이 닫히지 않았어요");
+      await openTab(page, "history");
+      await page.waitForTimeout(200);
+      must((await note.inputValue()) === "가격표 고침", "접었다 열었더니 적던 글이 사라졌어요");
     },
   });
 }

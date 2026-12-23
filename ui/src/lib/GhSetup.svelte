@@ -34,12 +34,12 @@
   {#if installable}
     {#if gh.busy}
       <p class="live" role="status"><span class="spin" aria-hidden="true"></span>{t("GitHub 공식 배포처에서 받고 있어요(1분 안팎).")}</p>
-      <div class="acts"><button class="btn" type="button" onclick={() => gh.cancel()}>{t("취소")}</button></div>
+      <div class="acts"><button class="btn s" type="button" onclick={() => gh.cancel()}>{t("취소")}</button></div>
     {:else}
       <p>{t("'설치하기'를 누르면 GitHub 공식 배포처에서 받아 내 폴더에 둬요. 관리자 암호는 필요 없어요.")}</p>
       {#if gh.msg?.err}<p class="err" role="alert">{gh.msg.text}</p>{/if}
       <div class="acts">
-        <button class="btn primary" type="button" onclick={() => gh.run()}>{t("설치하기")}</button>
+        <button class="btn primary s" type="button" onclick={() => gh.run()}>{t("설치하기")}</button>
         {#if gh.msg?.err}<button class="link" type="button" onclick={guide}>{t("설치 안내 보기")}<Icon name="external" size={12} /></button>{/if}
       </div>
     {/if}

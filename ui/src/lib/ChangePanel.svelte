@@ -69,7 +69,7 @@
 </div>
 
 <style>
-  .cp { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; word-break: keep-all; }
+  .cp { display: flex; flex-direction: column; gap: 10px; padding: 8px 4px; word-break: keep-all; }
   .state { margin: 0; color: var(--text-1); font-weight: 500; }
   .head { margin: 0; font-size: var(--fs-body); font-weight: 600; color: var(--text-1); text-wrap: pretty; }
   .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }

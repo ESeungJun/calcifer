@@ -31,6 +31,8 @@ const USAGE_STALE = 15 * 60;
 /** 로그인 전 서비스·계정은 이만큼(초) 사용량 자동 확인을 쉰다(이슈 252 코드 리뷰) */
 const NOT_READY_WAIT = 10 * 60;
 
+/** 오른쪽 패널의 글 칸에 적던 것: 기록 설명, 새 시도 이름, 검토 요청, 할 일, 명령 */
+export type PanelDraft = { message: string; naming: boolean; tryName: string; making: boolean; /** 어느 브랜치의 요청을 적던 것인지. 브랜치를 옮기면 옛 제목이 따라가지 않게 */ from: string; title: string; body: string; todo: string; command: string };
 type RunEvent = { id: string; kind: "live" | "messages" | "list" | "usage" };
 
 /** 대화가 속한 폴더: 딸린 대화(사본 폴더에서 일함)는 원래 폴더로 본다(이슈 327). 목록 묶음과 탭 줄이 같이 쓴다 */
@@ -125,8 +127,10 @@ class Ui {
   guiding = $state<string | null>(null);
   /** 좁은 창(1100px 미만)에서 덮어 연 오른쪽 패널. 넓은 창의 열림은 prefs.files_open 에 남긴다 */
   panelNarrow = $state(false);
+  /** 넓은 창에서 옆에 붙은 패널이 있는지. 창 배치가 그만큼 자리를 비운다(이슈 483) */
+  panelDocked = $state(false);
   /** 오른쪽 패널에 열어 달라는 칸(이슈 431: 변경이 끝나면 '이번 변경'으로). 패널이 받아 열고 비운다 */
-  panelWant = $state<{ id: string; view: "changes" } | null>(null);
+  panelWant = $state<{ id: string; view: "changes" | "history" | "reviews" } | null>(null);
 
   /** 변경이 끝나 저절로 연 대화(이슈 431). 설정(files_open)에는 남기지 않는다 */
   panelAuto = new SvelteSet<string>();
@@ -140,6 +144,25 @@ class Ui {
       this.panelAuto.add(id);
     }
     this.panelWant = { id, view: "changes" };
+  }
+
+  /** 그 대화를 열고 오른쪽 패널에 저장 기록을 보인다(클라우드로 넘기기 전 준비, 이슈 483) */
+  openRecord(width: number, id: string) {
+    this.open(id);
+    // 이 대화에서만 연다. 늘 열어 두는 설정(files_open)은 바꾸지 않는다
+    if (width < 1100) this.panelNarrow = true;
+    else if (!this.panelShown(width, id)) this.panelAuto.add(id);
+    this.panelWant = { id, view: "history" };
+  }
+
+  /** 오른쪽 패널에 적던 글(이슈 483). 접거나 칸·대화를 바꿔도 남고, 메모리에만 둔다 */
+  private drafts = new Map<string, PanelDraft>();
+  draftOf(id: string): PanelDraft {
+    const kept = this.drafts.get(id);
+    if (kept) return kept;
+    const made: PanelDraft = $state({ message: "", naming: false, tryName: "", making: false, from: "", title: "", body: "", todo: "", command: "" });
+    this.drafts.set(id, made);
+    return made;
   }
 
   share(id: string) {
@@ -477,6 +500,8 @@ class Ui {
   }
 
   select(key: string) {
+    // 좁은 창에서는 패널이 대화를 덮으니, 다른 대화로 옮기면 걷어 그 대화가 보이게 한다(이슈 483)
+    if (key !== this.active) this.panelNarrow = false;
     this.active = key;
     const isChat = key !== SETTINGS && key !== START;
     if (isChat) {
@@ -637,6 +662,7 @@ class Ui {
     this.removing.add(id);
     try {
       await api.remove(id);
+      this.drafts.delete(id);
       this.dropTab(id);
       await this.refresh();
     } catch (e) {

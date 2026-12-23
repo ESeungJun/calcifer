@@ -248,6 +248,26 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("그 할 일을 찾지 못했어요.", "Couldn't find that to-do."),
     // store.rs
     (
+        "켤 때 읽지 못한 파일이라 덮어쓰지 않았어요. 앱을 다시 켜 주세요.",
+        "This file couldn't be read at startup, so it wasn't overwritten. Please restart the app.",
+    ),
+    (
+        "대화 기록 파일을 지금 읽지 못했어요. 기록은 그대로 있어요. 다른 프로그램이 쓰고 있을 수 있으니 잠시 뒤 앱을 다시 켜 주세요. 그전까지 새 대화는 저장되지 않아요.",
+        "The chat history file can't be read right now. Your history is still there. Another program may be using it, so please restart the app in a moment. Until then, new chats won't be saved.",
+    ),
+    (
+        "\n원래 파일을 보관하지 못해 새 대화는 저장되지 않아요. 앱을 다시 켜 주세요.",
+        "\nThe original file couldn't be set aside, so new chats won't be saved. Please restart the app.",
+    ),
+    (
+        "설정 파일을 지금 읽지 못해 기본 설정으로 켰어요. 원래 설정은 그대로 있으니 앱을 다시 켜 주세요. 그전까지 바꾼 설정은 저장되지 않아요.",
+        "The settings file can't be read right now, so Calcifer started with default settings. Your settings are still there, so please restart the app. Until then, changes to settings won't be saved.",
+    ),
+    (
+        "폴더 안의 파일이 계속 바뀌고 있어요",
+        "Files in the folder keep changing",
+    ),
+    (
         "대화 기록 파일을 읽지 못해 새 기록으로 시작했어요.",
         "Couldn't read the chat history file, so Calcifer started with a fresh history.",
     ),

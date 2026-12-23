@@ -212,6 +212,12 @@ pub fn run() {
             calcifer.memory = Some(book);
             let core = Arc::new(calcifer);
             core.prune();
+            // 기록·설정을 읽지 못했으면 알린다(이슈 303). 창이 뜨는 것은 막지 않는다
+            let notice = core.store.lock().unwrap().notice.clone();
+            if !notice.is_empty() {
+                use tauri_plugin_dialog::DialogExt;
+                app.dialog().message(notice).title("Calcifer").show(|_| {});
+            }
             app.manage(core);
             keep::setup(app.handle());
             app.manage(setup::Setups::default());

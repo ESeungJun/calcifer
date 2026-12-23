@@ -263,13 +263,15 @@ pub fn decide(cfg: &Config, m: &Incoming, now: i64) -> Action {
     if sent.trim().is_empty()
         || now > cfg.code_until
         || cfg.misses.get(&m.user).copied().unwrap_or(0) >= CODE_TRIES
-        // 모르는 사람이 계속 몰려와도 목록과 시도가 끝없이 늘지 않게(이슈 303). 코드를 새로 만들면 비워진다
-        || (cfg.misses.len() >= CODE_PEOPLE && !cfg.misses.contains_key(&m.user))
     {
         return Action::Ignore;
     }
     if sent.trim().eq_ignore_ascii_case(code) {
         Action::Pair
+    } else if cfg.misses.len() >= CODE_PEOPLE && !cfg.misses.contains_key(&m.user) {
+        // 모르는 사람이 계속 몰려와도 목록이 끝없이 늘지 않게(이슈 303). 맞는 코드는 위에서 먼저 받아, 남이 자리를
+        // 다 채워도 주인은 묶을 수 있다
+        Action::Ignore
     } else {
         Action::Miss
     }
@@ -576,6 +578,12 @@ mod tests {
             take(&mut c, &msg(1000 + i, 5000 + i, "/start NOPE"), 1001);
         }
         assert_eq!(c.misses.len(), CODE_PEOPLE);
+        let code = c.code.clone().unwrap();
+        assert_eq!(
+            take(&mut c, &msg(9000, 7, &format!("/start {code}")), 1002),
+            Action::Pair,
+            "남이 자리를 다 채워도 주인은 묶는다"
+        );
     }
 
     #[test]

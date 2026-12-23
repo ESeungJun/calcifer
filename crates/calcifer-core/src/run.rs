@@ -572,8 +572,16 @@ pub struct StageLog {
 
 impl Calcifer {
     pub fn new(base: PathBuf, sink: Box<dyn Sink>, rt: tokio::runtime::Handle) -> Calcifer {
-        let store = Store::open(base.join("sessions.json"));
+        let mut store = Store::open(base.join("sessions.json"));
         let prefs = Prefs::open(base.join("ui.json"));
+        if crate::store::is_unread(&prefs.path) {
+            if !store.notice.is_empty() {
+                store.notice.push_str("\n\n");
+            }
+            store.notice += tr!(
+                "설정 파일을 지금 읽지 못해 기본 설정으로 켰어요. 원래 설정은 그대로 있으니 앱을 다시 켜 주세요. 그전까지 바꾼 설정은 저장되지 않아요."
+            );
+        }
         Calcifer {
             base,
             store: Mutex::new(store),
@@ -1411,6 +1419,18 @@ impl Calcifer {
         } else {
             (proposal, vec![])
         };
+        let unlinked_note = |n: usize| {
+            tr!(
+                "이 AI 에 붙일 수 있는 연결이 없어, 연결한 도구로 할 일 {n}개는 하지 않아요.",
+                n
+            )
+        };
+        // 할 일이 그것뿐이었으면 확인받을 것도 할 것도 없다. 빈 카드를 띄우거나 믿고 맡기기로 구현 단계를 돌리지 않는다
+        if !unlinked.is_empty() && proposal.trim().is_empty() {
+            self.push(&ask.id, Message::new(ANSWER, unlinked_note(unlinked.len())));
+            remembered(self);
+            return true;
+        }
         // 사본은 확인을 묻기 전에 떠 둔다(1.x 와 같음). 사용자 폴더 밖 앱 데이터 폴더에 둔다
         let stop = self.stop_of(&ask.id);
         self.update_live(&ask.id, |l| l.stage = tr!("사본 보관 중").into());
@@ -1458,17 +1478,7 @@ impl Calcifer {
             self.push(&ask.id, Message::new(NOTE, no_commands_note()));
         }
         if !unlinked.is_empty() {
-            let n = unlinked.len();
-            self.push(
-                &ask.id,
-                Message::new(
-                    NOTE,
-                    tr!(
-                        "이 AI 에 붙일 수 있는 연결이 없어, 연결한 도구로 할 일 {n}개는 하지 않아요.",
-                        n
-                    ),
-                ),
-            );
+            self.push(&ask.id, Message::new(NOTE, unlinked_note(unlinked.len())));
         }
         remembered(self);
         let answer = if stop.is_stopped() {

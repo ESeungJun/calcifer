@@ -559,15 +559,19 @@ fn stamp() -> String {
     chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
-/// 깨진 파일을 옆에 보관한다. 보관한 이름을 돌려준다.
-pub(crate) fn keep_broken(path: &Path) -> Option<String> {
+/// 깨진 파일을 옆에 보관한다. 보관한 이름을 돌려준다. 보관하지 못했으면(윈도에서 다른 앱이 잡고 있을 때 등)
+/// 다음 저장이 하나뿐인 원본을 덮지 않게 이 파일의 저장을 막는다(이슈 303 리뷰)
+fn keep_broken(path: &Path) -> Option<String> {
     let stem = path.file_stem()?.to_string_lossy().to_string();
     let ext = path
         .extension()
         .map(|e| format!(".{}", e.to_string_lossy()))
         .unwrap_or_default();
     let target = path.with_file_name(format!("{stem}.broken-{}{ext}", stamp()));
-    fs::rename(path, &target).ok()?;
+    if fs::rename(path, &target).is_err() {
+        unread().insert(path.to_path_buf());
+        return None;
+    }
     Some(target.file_name()?.to_string_lossy().to_string())
 }
 
@@ -580,7 +584,7 @@ fn unread() -> MutexGuard<'static, BTreeSet<PathBuf>> {
 }
 
 /// 글 파일을 읽는다. 백신·동기화 앱이 잠깐 잡고 있을 때(윈도 공유 위반)를 넘기려고 몇 번 다시 해 본다
-pub(crate) fn read_patient(path: &Path) -> std::io::Result<String> {
+fn read_patient(path: &Path) -> std::io::Result<String> {
     use std::io::ErrorKind::{InvalidData, NotFound};
     let mut left = 3;
     loop {
@@ -594,32 +598,58 @@ pub(crate) fn read_patient(path: &Path) -> std::io::Result<String> {
     }
 }
 
-/// 설정 파일 하나를 읽는다(이슈 418). 없으면 None. 내용이 깨졌으면 옆에 `<이름>.broken-<시각>` 으로 보관하고 None:
-/// 빈 값으로 열린 뒤 다음 저장이 깨진 파일(그 안의 연결·예약)을 덮어써 되살릴 길이 없어지지 않게.
-/// 읽기 자체가 실패하면(권한·공유 위반) 파일은 그대로 두고 None 이며, 다시 읽힐 때까지 저장도 막는다.
-pub(crate) fn read_json_or_keep<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+/// 앱 데이터 파일 하나를 읽은 결과
+pub(crate) enum Kept<T> {
+    Missing,
+    /// 있는데 지금 읽지 못함(권한·공유 위반). 파일은 그대로 두고, 다시 읽힐 때까지 저장을 막는다
+    Unreadable,
+    /// 내용이 깨짐. 옆에 `<이름>.broken-<시각>` 으로 보관한 이름(보관하지 못했으면 None 이고 저장을 막는다)
+    Broken(Option<String>),
+    Read(T),
+}
+
+/// 앱 데이터 파일을 읽는다. 대화 기록·기억·설정이 모두 이것을 쓴다: 읽지 못한 것과 깨진 것을 섞으면
+/// 멀쩡한 기록을 치우거나 빈 값으로 덮어쓴다(이슈 303·418). `ok` 는 형식이 맞는지 더 보는 조건
+pub(crate) fn read_kept<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    ok: impl Fn(&T) -> bool,
+) -> Kept<T> {
+    use std::io::ErrorKind::{InvalidData, NotFound};
     let text = match read_patient(path) {
-        Ok(t) => Some(t),
-        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => None,
-        Err(e) => {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                unread().remove(path);
-            } else {
-                unread().insert(path.to_path_buf());
-            }
-            return None;
+        Ok(t) => t,
+        Err(e) if e.kind() == InvalidData => String::new(), // UTF-8 이 아님: 깨진 것
+        Err(e) if e.kind() == NotFound => {
+            unread().remove(path);
+            return Kept::Missing;
+        }
+        Err(_) => {
+            unread().insert(path.to_path_buf());
+            return Kept::Unreadable;
         }
     };
     unread().remove(path);
-    let v = text.and_then(|t| serde_json::from_str(&t).ok());
-    if v.is_none() {
-        keep_broken(path);
+    match serde_json::from_str::<T>(&text).ok().filter(|v| ok(v)) {
+        Some(v) => Kept::Read(v),
+        None => Kept::Broken(keep_broken(path)),
     }
-    v
+}
+
+/// `read_kept` 에서 값만. 없거나 읽지 못했거나 깨졌으면 None
+pub(crate) fn read_json_or_keep<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
+    match read_kept(path, |_| true) {
+        Kept::Read(v) => Some(v),
+        _ => None,
+    }
+}
+
+/// 있는데 읽지 못해 저장을 막아 둔 파일인지
+pub(crate) fn is_unread(path: &Path) -> bool {
+    unread().contains(path)
 }
 
 /// 비정상 종료로 남은 임시 파일(`<이름>.tmp-<pid>-<uuid>`)을 치운다(이슈 303). 앱 데이터 폴더 바로 아래만 보고,
-/// 만든 프로세스가 살아 있으면 쓰는 중일 수 있어 둔다. 기록 잠금을 잡은 뒤에 부른다
+/// 만든 프로세스가 살아 있으면 쓰는 중일 수 있어 둔다. 기록 잠금을 잡은 뒤에 부른다: 윈도는 프로세스가 살아 있는지
+/// 보지 않고, 잠금을 잡았으니 이 앱이 만든 것이 아니면 끝난 실행이 남긴 것으로 본다
 pub fn sweep_temps(dir: &Path) -> usize {
     let Ok(entries) = fs::read_dir(dir) else {
         return 0;
@@ -638,7 +668,7 @@ pub fn sweep_temps(dir: &Path) -> usize {
             e.file_name()
                 .to_str()
                 .and_then(mine)
-                .is_some_and(|pid| !alive(pid))
+                .is_some_and(|pid| pid != std::process::id() && (cfg!(not(unix)) || !alive(pid)))
         })
         .filter(|e| fs::remove_file(e.path()).is_ok())
         .count()
@@ -647,8 +677,9 @@ pub fn sweep_temps(dir: &Path) -> usize {
 /// 임시 파일에 쓴 뒤 바꿔 끼운다. `private` 면 권한 600.
 pub fn write_atomic(path: &Path, text: &str, private: bool) -> std::io::Result<()> {
     if unread().contains(path) {
-        // i18n-ok: 부르는 쪽이 저장 실패 안내로 바꾼다
-        return Err(std::io::Error::other("읽지 못한 파일이라 덮어쓰지 않음"));
+        return Err(std::io::Error::other(tr!(
+            "켤 때 읽지 못한 파일이라 덮어쓰지 않았어요. 앱을 다시 켜 주세요."
+        )));
     }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -687,6 +718,15 @@ pub fn write_atomic(path: &Path, text: &str, private: bool) -> std::io::Result<(
     done
 }
 
+/// 깨진 대화 기록을 어디에 보관했는지. 보관하지 못했으면 원본을 지키려고 저장을 막았다는 안내
+fn kept_note(kept: Option<String>) -> String {
+    match kept {
+        Some(k) => tr!("\n원래 파일은 {k} 로 보관했어요.", k),
+        None => tr!("\n원래 파일을 보관하지 못해 새 대화는 저장되지 않아요. 앱을 다시 켜 주세요.")
+            .into(),
+    }
+}
+
 /// sessions.json. 목록 맨 앞이 가장 최근 대화.
 pub struct Store {
     pub path: PathBuf,
@@ -711,20 +751,21 @@ impl Store {
     }
 
     fn load(&mut self) {
-        if !self.path.exists() {
-            return;
-        }
-        let data = read_patient(&self.path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-        let Some(Value::Array(items)) = data else {
-            self.broken = true;
-            let kept = keep_broken(&self.path);
-            self.notice = tr!("대화 기록 파일을 읽지 못해 새 기록으로 시작했어요.").into();
-            if let Some(k) = kept {
-                self.notice += &tr!("\n원래 파일은 {k} 로 보관했어요.", k);
+        let items = match read_kept::<Vec<Value>>(&self.path, |_| true) {
+            Kept::Missing => return,
+            Kept::Read(v) => v,
+            Kept::Unreadable => {
+                // 원래 파일은 그대로 있다. 빈 목록으로 저장하거나 사본·첨부를 정리하지 않는다
+                self.broken = true;
+                self.notice = tr!("대화 기록 파일을 지금 읽지 못했어요. 기록은 그대로 있어요. 다른 프로그램이 쓰고 있을 수 있으니 잠시 뒤 앱을 다시 켜 주세요. 그전까지 새 대화는 저장되지 않아요.").into();
+                return;
             }
-            return;
+            Kept::Broken(kept) => {
+                self.broken = true;
+                self.notice = tr!("대화 기록 파일을 읽지 못해 새 기록으로 시작했어요.").into();
+                self.notice += &kept_note(kept);
+                return;
+            }
         };
         let total = items.len();
         let mut ids = std::collections::HashSet::new();
@@ -757,9 +798,7 @@ impl Store {
                     lost
                 )
             };
-            if let Some(k) = kept {
-                self.notice += &tr!("\n원래 파일은 {k} 로 보관했어요.", k);
-            }
+            self.notice += &kept_note(kept);
             let _ = self.save();
         }
     }
@@ -1172,6 +1211,52 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(read_json_or_keep::<Value>(&path).unwrap()["a"], 1);
         write_atomic(&path, r#"{"a":2}"#, true).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 이슈 303 리뷰: 읽지 못한 대화 기록은 치우지도 덮어쓰지도 않고, 다음에 켜면 그대로 열린다
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_chats_stay_in_place() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp("unread-chats");
+        let path = dir.join("sessions.json");
+        let mut first = Store::open(&path);
+        first.sessions.push(Session::new("/tmp/가게"));
+        first.save().unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::read(&path).is_ok() {
+            return; // 관리자 계정으로 돌면 권한이 막지 못한다
+        }
+        let store = Store::open(&path);
+        assert!(store.broken && store.sessions.is_empty());
+        assert!(store.notice.contains("다시 켜"), "{}", store.notice);
+        assert!(store.save().is_err());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "옮기지 않는다");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let again = Store::open(&path);
+        assert_eq!(again.sessions.len(), 1);
+        again.save().unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 이슈 303 리뷰: 깨진 파일을 옆에 보관하지 못하면 하나뿐인 원본을 덮어쓰지 않는다
+    #[cfg(unix)]
+    #[test]
+    fn broken_file_that_cannot_be_kept_is_not_overwritten() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp("keep-fails");
+        let path = dir.join("sessions.json");
+        fs::write(&path, "{깨짐").unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
+        let store = Store::open(&path);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        if !path.exists() {
+            return; // 관리자 계정
+        }
+        assert!(store.notice.contains("보관하지 못해"), "{}", store.notice);
+        assert!(store.save().is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{깨짐");
         fs::remove_dir_all(dir).unwrap();
     }
 

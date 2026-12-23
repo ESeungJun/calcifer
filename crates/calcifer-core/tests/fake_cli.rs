@@ -74,6 +74,7 @@ else
       text='답이에요' ;;
     # 바깥 도구 시험(이슈 452): 계획에 연결한 도구로 할 일을 적는 경우와 적지 않는 경우
     *알리는도구인자*) [ -f "질문지시.txt" ] || printf '%s' "$prompt" > "질문지시.txt"; text='CALCIFER_EDIT\n안내문을 고치고 알릴게요\nCALCIFER_TOOLS\n- 공지 채널에 글 보내기\nCALCIFER_RUN\n- `npm test` — 확인' ;;
+    *도구뿐인자*) text='CALCIFER_EDIT\nCALCIFER_TOOLS\n- 공지 채널에 글 보내기' ;;
     *말없는도구인자*) text='CALCIFER_EDIT\n안내문을 고칠게요' ;;
     # 정리해: 옛 이름(Moru) 표식도 끝까지 읽히는지 본다(#183)
     *정리해*) text='MORU_EDIT\n옛 파일을 지울게요\nMORU_DELETE\n- 옛.txt' ;;
@@ -894,6 +895,24 @@ async fn a_plan_with_tools_but_no_links_still_runs_commands() {
             .unwrap()
     };
     assert!(!plan.contains("CALCIFER_TOOLS"), "{plan}");
+
+    // 할 일이 연결 도구뿐이면(이슈 303 리뷰) 믿고 맡기기여도 빈 계획으로 구현 단계를 돌리지 않는다
+    std::fs::remove_file(dirs[0].join("인자.txt")).unwrap();
+    let id = calcifer.create(&dirs[0]).unwrap();
+    let mut only = ask(&id, "도구뿐인자");
+    only.trust = true;
+    calcifer.submit(only, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    {
+        let st = calcifer.store.lock().unwrap();
+        let said = &st.get(&id).unwrap().messages;
+        assert!(said.iter().all(|m| m.title != calcifer_core::run::PLAN));
+        assert!(said.last().unwrap().body.contains("1개는 하지 않아요"));
+    }
+    assert!(
+        !dirs[0].join("인자.txt").exists(),
+        "쓰는 단계가 돌지 않아요"
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 

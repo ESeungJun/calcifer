@@ -1266,6 +1266,9 @@ const WINDOWS_SECRET_DIRS: &[&str] = &[
     "~/AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine",
     "~/AppData/Roaming/Mozilla",
     "~/AppData/Local/Microsoft/Credentials",
+    "~/AppData/Local/Microsoft/Vault",
+    "~/AppData/Local/BraveSoftware",
+    "~/AppData/Local/Naver/Naver Whale",
     "~/AppData/Local/Microsoft/Edge/User Data",
     "~/AppData/Local/Google/Chrome/User Data",
 ];
@@ -1430,12 +1433,19 @@ pub fn secret_paths() -> Vec<PathBuf> {
         .collect()
 }
 
+/// 막는 곳의 고정 목록. 운영체제를 값으로 받아 어디서나 시험한다
+fn fixed_secrets(windows: bool) -> Vec<String> {
+    let more: &[&str] = if windows { WINDOWS_SECRET_DIRS } else { &[] };
+    SECRET_DIRS
+        .iter()
+        .chain(more)
+        .map(|s| s.to_string())
+        .collect()
+}
+
 /// 막는 곳 전부: 고정 목록과 Calcifer 데이터 폴더
 fn secret_dirs() -> Vec<String> {
-    let mut v: Vec<String> = SECRET_DIRS.iter().map(|s| s.to_string()).collect();
-    if cfg!(windows) {
-        v.extend(WINDOWS_SECRET_DIRS.iter().map(|s| s.to_string()));
-    }
+    let mut v = fixed_secrets(cfg!(windows));
     v.extend(app_data_dirs());
     v
 }
@@ -2320,6 +2330,29 @@ pub async fn run_stage(
 
 #[cfg(test)]
 mod tests {
+    /// 이슈 303: 윈도에서만 로그인 정보·브라우저 폴더를 더 막고, CLI 가 있는 `%APPDATA%` 전체는 막지 않는다
+    #[test]
+    fn windows_secrets_are_added_without_blocking_the_clis() {
+        let (win, mac) = (fixed_secrets(true), fixed_secrets(false));
+        assert!(
+            mac.iter()
+                .all(|p| win.contains(p) && !p.contains("AppData"))
+        );
+        for p in [
+            "Roaming/GitHub CLI",
+            "Local/Google/Chrome/User Data",
+            "Local/BraveSoftware",
+        ] {
+            assert!(win.contains(&format!("~/AppData/{p}")), "{p}");
+        }
+        for open in [
+            "~/AppData/Roaming/npm/claude.cmd",
+            "~/AppData/Local/Programs/x",
+        ] {
+            assert!(!win.iter().any(|p| open.starts_with(p.as_str())), "{open}");
+        }
+    }
+
     #[test]
     fn who_reads_mail_and_plan_only_when_logged_in() {
         let w = super::parse_who(

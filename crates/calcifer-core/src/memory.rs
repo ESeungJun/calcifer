@@ -345,16 +345,23 @@ impl Book {
             notice: String::new(),
             why: None,
         };
-        if !book.path.exists() {
-            return book;
-        }
-        let data = crate::store::read_patient(&book.path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .filter(|data| data.is_object() && data.get("items").is_none_or(Value::is_array));
-        let Some(data) = data else {
-            book.keep_broken();
-            return book;
+        let shape =
+            |data: &Value| data.is_object() && data.get("items").is_none_or(Value::is_array);
+        let data = match crate::store::read_kept(&book.path, shape) {
+            crate::store::Kept::Missing => return book,
+            crate::store::Kept::Read(data) => data,
+            crate::store::Kept::Broken(Some(_)) => {
+                book.notice = crate::tr!(
+                    "기억 파일을 읽지 못해 빈 기억으로 시작했어요. 원래 파일은 옆에 보관했어요."
+                )
+                .into();
+                return book;
+            }
+            // 원래 파일이 그대로 있다. 다시 읽힐 때까지 저장은 막힌다
+            _ => {
+                book.notice = crate::tr!("기억 파일을 읽지 못했어요.").into();
+                return book;
+            }
         };
         book.on = data.get("on") != Some(&Value::Bool(false));
         let items: Vec<Item> = data
@@ -380,27 +387,6 @@ impl Book {
             book.save(); // 뺀 것을 파일에서도 지워, 켤 때마다 같은 안내가 뜨지 않게
         }
         book
-    }
-
-    fn keep_broken(&mut self) {
-        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-        let name = self
-            .path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let aside = self.path.with_file_name(format!(
-            "{}.broken-{stamp}{}",
-            crate::share::stem(&name),
-            crate::share::suffix(&name)
-        ));
-        self.notice = match std::fs::rename(&self.path, aside) {
-            Ok(()) => crate::tr!(
-                "기억 파일을 읽지 못해 빈 기억으로 시작했어요. 원래 파일은 옆에 보관했어요."
-            )
-            .into(),
-            Err(_) => crate::tr!("기억 파일을 읽지 못했어요.").into(),
-        };
     }
 
     /// 임시 파일(600)에 쓴 뒤 바꿔 끼운다. 실패하면 false.

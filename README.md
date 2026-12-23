@@ -26,17 +26,20 @@ Calcifer takes care of that part. It runs Claude Code, Codex and Gemini CLI as t
 
 ## Why Calcifer
 
-**It asks before it changes anything** — By default you see a plan of what will change and how, and no file is touched until you choose. Deleting files, running commands and sending things through connected services each need a separate yes inside that plan. Even if you switch to "Trust", those three are still asked first.
+**It is for the moment when you are not a developer, but have to let an AI work on your real files.**
+The Claude app is built around Claude, and Orca is built around terminals and worktrees. Calcifer sits between them.
 
-**Undo without knowing git** — Calcifer copies the folder before changing it, so you can undo file by file even in an ordinary folder that is not a repository. You can also go back to an earlier change.
+### 1. You can always go back
 
-**Shows only what changed** — Instead of a code diff you see the changed text, one line each, like `$3.80 → $4.00`. The line-by-line view is one click away.
+Calcifer copies the folder before a change and compares the whole folder afterwards. So even in an ordinary folder without git, you can undo just the files you don't like, including files the AI changed by running a command.
 
-**No terminal to get started** — Installing and signing in to the AI happens with buttons in the app. Installers come from the official sources, and anything you already have is used as is.
+### 2. You are not tied to one AI
 
-**Pick your AI** — Choose Claude Code, Codex or Gemini CLI for each conversation, and keep work and personal accounts apart. The way you work stays the same.
+Checking and undoing work the same way with Claude Code, Codex and Gemini CLI. If one of them runs out of usage, switch to another in the message box and carry on with the same conversation.
 
-**Your history stays on your computer** — There is no Calcifer server. Conversations and memories are stored on this computer, and only your request and the file contents it needs go to the AI service you chose.
+### 3. You decide without reading code
+
+Before it starts you see a plan of what will change, and afterwards you see the changed text, like `$3.80 → $4.00`. Deleting files, running commands and sending things through connected services are asked first, even if you switch to "Trust".
 
 ## How it works
 
@@ -47,6 +50,12 @@ Calcifer takes care of that part. It runs Claude Code, Codex and Gemini CLI as t
 5. See what changed, open the result, and undo only the files you don't want.
 
 ## Features
+
+### Getting started
+
+- **No terminal**: Installing and signing in to the AI happens with buttons in the app. Installers come from the official sources, and anything you already have is used as is.
+- **Separate accounts**: Choose a work or personal account for each conversation.
+- **History on your computer**: There is no Calcifer server. Conversations and memories are stored on this computer, and only your request and the file contents it needs go to the AI service you chose.
 
 ### Handing over work
 
@@ -80,7 +89,7 @@ Calcifer takes care of that part. It runs Claude Code, Codex and Gemini CLI as t
 
 ## How it differs from other tools
 
-These are all good tools. They differ in who they were made for first. The table is based on each tool's official documentation as of December 23, 2026.
+These are all good tools. They differ in who they were made for first. The table is based on each tool's official documentation as of December 24, 2026.
 
 <table>
 <tr><th width="13%"></th><th width="25%">Calcifer</th><th width="22%">Claude desktop (Code tab)</th><th width="20%">ChatGPT desktop (Codex)</th><th width="20%">Orca</th></tr>
@@ -88,6 +97,7 @@ These are all good tools. They differ in who they were made for first. The table
 <tr><th align="left">Before changes</th><td>Shows the whole plan first by default. Deleting, commands and connected tools need a separate yes</td><td>You pick a permission mode. Manual asks before each edit, Plan proposes a plan first</td><td>By default asks only about things that look risky</td><td>You pick Manual, Auto or Yolo</td></tr>
 <tr><th align="left">What changed</th><td>Only the changed text, one line each, with a line view if you want it</td><td>Line diff, with comments on lines</td><td>Opens documents, spreadsheets and images in the app</td><td>Line diff, with notes on lines</td></tr>
 <tr><th align="left">Folders without git</th><td>Viewing changes and undoing by file both work</td><td>Can be opened. Branches and worktrees need git</td><td>Can be opened. Worktrees need git</td><td>Can be opened. Built around worktrees</td></tr>
+<tr><th align="left">Undo</th><td>File by file, without git, including files changed by commands</td><td>Not described in the Code tab docs. Claude Code in the terminal goes back to an earlier point, only for files changed with its edit tools</td><td>By file or by part of a file. Needs a Git repository</td><td>Pick a point in the conversation and restore the whole workspace (when a snapshot exists)</td></tr>
 <tr><th align="left">Phone</th><td>Browser on the same Wi-Fi, Telegram (read only)</td><td>Continue with Remote Control</td><td>Start, review and approve in the app</td><td>Its own app (beta)</td></tr>
 </table>
 
@@ -95,6 +105,7 @@ These are all good tools. They differ in who they were made for first. The table
 
 **When another tool fits better**
 
+- If you only use Claude and plan to stay with it, use the Claude app.
 - If you want to do everything from your phone while you are out, use the Claude or ChatGPT app.
 - If you are a developer running agents side by side on several branches, use Orca.
 - If you are on Linux, choose Claude desktop (beta), ChatGPT desktop or Orca. Calcifer supports only Mac and Windows.

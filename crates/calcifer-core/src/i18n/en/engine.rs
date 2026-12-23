@@ -63,7 +63,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "{title}. {action}\n\n자세한 내용\n{text}",
         "{title}. {action}\n\nDetails\n{text}",
     ),
-    ("실행 실패. {text}", "Run failed. {text}"),
+    (
+        "이유를 알 수 없어요. 다시 보내 보세요.",
+        "The reason is unknown. Try sending it again.",
+    ),
     (
         "Claude Code 응답을 확인하세요.",
         "Check the Claude Code response.",

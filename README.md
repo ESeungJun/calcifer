@@ -2,8 +2,8 @@
 
 <h1 align="center">Calcifer · 캘시퍼</h1>
 
-<p align="center">An AI workspace for people who have never opened a terminal.<br>
-Say what you want in plain words, look at the plan and choose, and undo only the parts you don't like.</p>
+<p align="center">An AI workspace you use by talking, no coding knowledge needed.<br>
+Say what you want in your own words. It explains what it will do and how, then does what you choose.</p>
 
 <p align="center">
   <a href="https://github.com/ESeungJun/calcifer/releases/latest/download/Calcifer-mac-apple-silicon.dmg"><b>⬇ Download for Mac (Apple silicon)</b></a> ·
@@ -19,27 +19,37 @@ Say what you want in plain words, look at the plan and choose, and undo only the
 
 ---
 
-AI coding tools can already build a small website or take over a weekly spreadsheet chore.
-The hard part is everything around the request: installing things in a terminal, model names, setup steps like "add this MCP server to your config", and not knowing what will happen to your files.
+AI can already build a small website or take over a weekly spreadsheet chore.
+But the moment you try it, you run into words like terminal, model, commit and permission. And when you can't tell what is happening, it is hard to hand over your own files.
 
-Calcifer takes care of that part. It runs Claude Code, Codex and Gemini CLI as they are, keeps the setup inside the app, and changes files after you have checked the plan.
+Calcifer is made so you don't need to know those words. Write what you want the way you would message a colleague. It explains in plain language what it will do and how, and then does what you choose. Claude Code, Codex and Gemini CLI do the work underneath, so you don't give up what they can do.
 
 ## Why Calcifer
 
-**It is for the moment when you are not a developer, but have to let an AI work on your real files.**
-The Claude app is built around Claude, and Orca is built around terminals and worktrees. Calcifer sits between them.
+**It was made first for people who are not developers.**
+If you work in planning, design or marketing, or run a shop, you can start with a conversation instead of a manual.
 
-### 1. You can always go back
+### 1. Just ask in your own words
 
-Calcifer copies the folder before a change and compares the whole folder afterwards. So even in an ordinary folder without git, you can undo just the files you don't like, including files the AI changed by running a command.
+Write "Make a menu page for my café" and that's it. There are no commands to memorize and no mode to pick first. If you are not sure how to ask, a rough sentence is fine. The AI offers options, and answering by number settles what you want.
 
-### 2. You are not tied to one AI
+### 2. It tells you what it is doing, in plain language
 
-Checking and undoing work the same way with Claude Code, Codex and Gemini CLI. If one of them runs out of usage, switch to another in the message box and carry on with the same conversation.
+- **Before it starts**: A plan explains what will be made, changed and deleted. Read it and choose by number.
+- **While it works**: You see which step it is on and what it is doing right now.
+- **When it is done**: You see the changed text, like `$3.80 → $4.00`, instead of code.
 
-### 3. You decide without reading code
+If an answer is hard to follow, switch the tone to "Simple". It explains things as if to a beginner and adds the meaning of technical terms.
 
-Before it starts you see a plan of what will change, and afterwards you see the changed text, like `$3.80 → $4.00`. Deleting files, running commands and sending things through connected services are asked first, even if you switch to "Trust".
+### 3. It helps with the setup too
+
+Installing and signing in to an AI happens with buttons in the app. When you connect a service like Notion, the AI tells you which screen to open and what to press, one step at a time. When something goes wrong, it says what happened and what to do next.
+
+### 4. You can hand things over without being an expert
+
+Deleting files, running commands and sending things through connected services are asked first, even if you switch to "Trust". If you don't like a result, undo just that file. Calcifer copies the folder before a change, so you don't need to know git.
+
+**Learn it once, and it stays the same when you change AI.** Asking, checking and undoing work the same way with Claude Code, Codex and Gemini CLI. If one of them runs out of usage, switch to another and carry on with the same conversation.
 
 ## How it works
 
@@ -89,7 +99,7 @@ Before it starts you see a plan of what will change, and afterwards you see the 
 
 ## How it differs from other tools
 
-These are all good tools. They differ in who they were made for first. The table is based on each tool's official documentation as of December 24, 2026.
+These are all good tools, and many of them can do the same work. They differ in who they were made for first. Calcifer is made so that someone who doesn't know developer terms can finish the job by reading an explanation and choosing. The table is based on each tool's official documentation as of December 24, 2026.
 
 <table>
 <tr><th width="13%"></th><th width="25%">Calcifer</th><th width="22%">Claude desktop (Code tab)</th><th width="20%">ChatGPT desktop (Codex)</th><th width="20%">Orca</th></tr>
@@ -101,7 +111,7 @@ These are all good tools. They differ in who they were made for first. The table
 <tr><th align="left">Phone</th><td>Browser on the same Wi-Fi, Telegram (read only)</td><td>Continue with Remote Control</td><td>Start, review and approve in the app</td><td>Its own app (beta)</td></tr>
 </table>
 
-**Claude Cowork** also works on files in a folder without a terminal, and asks before permanently deleting. It uses Claude on a paid Claude plan. Calcifer focuses on choosing your AI, checking the plan before changes, and undoing by file.
+**Claude Cowork** also works on files in a folder without a terminal, and asks before permanently deleting. It uses Claude on a paid Claude plan. With Calcifer you can choose your AI, check a plain-language plan before changes, and undo by file.
 
 **When another tool fits better**
 

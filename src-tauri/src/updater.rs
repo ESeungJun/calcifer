@@ -225,9 +225,25 @@ fn bad_file(e: &Fail) -> bool {
 /// `within` 안에 끝나지 않아도 버린다: 플러그인은 `check` 가 돌려준 `Update` 에 시간 한도를 넘기지 않아(2.14.1),
 /// 답을 멈춘 서버가 있으면 `gate` 를 쥔 채 영영 기다렸다(보안 점검).
 /// 플러그인의 받기는 조각 알림에서 멈출 수 없어, 넘은 것을 알려 받는 일(future)을 통째로 놓는다. 더 오는 것이 있으면 연결이
-/// 닫힌다(아무것도 안 오는 연결은 상대가 끊을 때까지 남지만 메모리를 쓰지 않는다). 놓는 때는 다음 조각을 기다리는 틈이라,
-/// 틈 없이 쏟아지면(같은 컴퓨터 안 서버) 그 틈이 날 때까지는 `max` 보다 더 받는다.
+/// 닫힌다(아무것도 안 오는 연결은 상대가 끊을 때까지 남지만 메모리를 쓰지 않는다).
+/// 놓는 때는 다음 조각을 기다리는 틈이다. 연결이 다른 스레드에서 돌면 조각이 늘 준비돼 있어 그 틈이 없었다(상한의 백 배
+/// 넘게 받기도 함). 그래서 받는 일과 연결을 한 스레드에서 번갈아 돌린다: 조각마다 틈이 난다.
 async fn fetch(
+    u: &Update,
+    max: u64,
+    within: Duration,
+    on: impl FnMut(u64, Option<u64>),
+) -> Result<Vec<u8>, Fail> {
+    tokio::task::block_in_place(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(Error::from)?
+            .block_on(fetch_here(u, max, within, on))
+    })
+}
+
+async fn fetch_here(
     u: &Update,
     max: u64,
     within: Duration,
@@ -563,7 +579,6 @@ mod tests {
     }
 
     /// 한 번만 답하는 가짜 배포처. `len` 이 있으면 Content-Length 로 알리고, `endless` 면 끊길 때까지 계속 보낸다.
-    /// 조각 사이에 1ms 를 쉰다(64KB 면 초당 약 60MB). 쉬지 않으면 받는 쪽이 멈출 틈이 없어 더 받는 양이 돌릴 때마다 달랐다
     /// 보낸 바이트 수를 돌려준다
     fn serve(
         len: Option<u64>,
@@ -588,7 +603,6 @@ mod tests {
                 if !endless {
                     return sent;
                 }
-                std::thread::sleep(Duration::from_millis(1));
             }
         });
         (url, t)

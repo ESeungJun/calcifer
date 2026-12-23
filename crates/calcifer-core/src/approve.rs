@@ -289,6 +289,7 @@ fn signed(r: &Request) -> Option<Signed<'_>> {
         method,
         target,
         body: &r.body,
+        host: &r.to,
     })
 }
 
@@ -350,13 +351,6 @@ fn respond(state: &Mutex<State>, approver: &dyn Approver, r: &Request) -> Reply 
 
 fn pair(state: &Mutex<State>, r: &Request) -> Reply {
     let mut st = state.lock().unwrap();
-    // 휴대폰이 비밀값을 저장하는 자리는 연 주소다. 지금 주소를 못 읽으면(와이파이가 막 끊김) 묶지 않는다
-    let Some(host) = st.host() else {
-        return Reply::text(
-            503,
-            crate::tr!("와이파이나 유선 네트워크에 연결돼 있지 않아요."),
-        );
-    };
     let agent = r.field("user-agent").unwrap_or("");
     let State {
         base,
@@ -366,7 +360,7 @@ fn pair(state: &Mutex<State>, r: &Request) -> Reply {
         ..
     } = &mut *st;
     let got = signed(r).map_or(Err(PairError::Code), |s| {
-        book.pair(base, code, &s, run, (agent, &host), now())
+        book.pair(base, code, &s, run, agent, now())
     });
     match got {
         Ok(()) => json(200, &serde_json::json!({ "ok": true })),
@@ -578,24 +572,19 @@ mod tests {
         Request {
             head: format!("{method} {target} HTTP/1.1\r\nHost: x\r\nUser-Agent: iPhone{mark}"),
             body: body.as_bytes().to_vec(),
+            to: "h".into(),
         }
     }
 
     /// 서버를 띄우지 않고 묶은 휴대폰 하나를 만든다. (상태, 비밀값, run)
     fn paired(base: &std::path::Path) -> (Mutex<State>, String, String) {
-        let (mut book, mut run) = (Book::default(), Run::new());
+        let (mut book, run) = (Book::default(), Run::new());
         let mut code = Some(Code::new(now()));
-        let secret = code.as_ref().unwrap().text.clone();
-        let r = request("POST", "/pair", Some((&secret, &run.id)), "");
-        book.pair(
-            base,
-            &mut code,
-            &signed(&r).unwrap(),
-            &mut run,
-            ("iPhone", "h"),
-            now(),
-        )
-        .unwrap();
+        let text = code.as_ref().unwrap().text.clone();
+        let (body, secret) = devices::salted(&text);
+        let r = request("POST", "/pair", Some((&text, &run.id)), &body);
+        book.pair(base, &mut code, &signed(&r).unwrap(), &run, "iPhone", now())
+            .unwrap();
         let id = run.id.clone();
         let st = State {
             base: base.to_path_buf(),
@@ -806,7 +795,8 @@ mod tests {
             "두 번 켜도 같은 주소"
         );
         let port = port_of(&v);
-        let secret = v.pair.unwrap().url.split_once('#').unwrap().1.to_string();
+        let text = v.pair.unwrap().url.split_once('#').unwrap().1.to_string();
+        let (body, secret) = devices::salted(&text);
         let run_of = |page: &str| page.split("let RUN=\"").nth(1).unwrap()[..32].to_string();
         let home = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
         let run = run_of(&http(port, home.into()).await);
@@ -815,8 +805,11 @@ mod tests {
             let body = String::from_utf8(r.body).unwrap();
             format!("{}\r\nContent-Length: {n}\r\n\r\n{body}", r.head)
         };
-        let post = raw(request("POST", "/pair", Some((&secret, &run)), ""));
-        assert!(!post.contains(&secret), "비밀값은 네트워크로 나가지 않음");
+        let post = raw(request("POST", "/pair", Some((&text, &run)), &body));
+        assert!(
+            !post.contains(&secret) && !post.contains(&text),
+            "비밀값은 네트워크로 나가지 않음"
+        );
         let out = http(port, post.clone()).await;
         assert!(out.starts_with("HTTP/1.1 200"), "{out}");
         assert!(!out.contains(&secret));
@@ -839,7 +832,11 @@ mod tests {
         // 앱을 다시 켠 것처럼
         let again = Approve::new(dir.clone());
         assert_eq!(again.view().phones.len(), 1);
+        // 이 시험은 127.0.0.1 로 묶었다. 안내하는 주소(와이파이)로 묶은 휴대폰이 있을 때도 본다
+        let host_is = |h: String| again.state.lock().unwrap().book.devices[0].host = h;
+        host_is(format!("{}:{port}", local_ip().unwrap()));
         let v = again.start(Arc::new(fake())).await.unwrap();
+        host_is(format!("127.0.0.1:{port}"));
         assert_eq!(port_of(&v), port, "같은 포트를 다시 씀");
         assert_eq!(v.pair, None, "묶인 휴대폰이 있으면 코드를 먼저 내놓지 않음");
         assert!(

@@ -14,12 +14,13 @@ const B = "b".repeat(32);
 /** fetch 와 저장소만 가짜로 바꾼 화면 코드 */
 function page(fetch) {
   const dropped = [];
+  let saved = "비밀";
   const make = new Function(
     "fetch",
     "ls",
     `"use strict";let RUN="${A}",key="비밀";${html.slice(from, to)}return {sha256,mac,call,get key(){return key},get run(){return RUN}}`,
   );
-  return Object.assign(make(fetch, { drop: () => dropped.push(1) }), { dropped });
+  return Object.assign(make(fetch, { get: () => saved, drop: () => ((saved = null), dropped.push(1)) }), { dropped });
 }
 const hmac = (k, m) => crypto.createHmac("sha256", k).update(m).digest("hex");
 const reply = (status, body) => ({ status, ok: status === 200, text: async () => JSON.stringify(body) });

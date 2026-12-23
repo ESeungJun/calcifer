@@ -115,7 +115,7 @@ const ICONS={waiting:()=>icon([RING,"M7.9 7.8a2.1 2.1 0 1 1 3 2c-.6.3-.9.7-.9 1.
 const STATE={waiting:[T.ask,"ask"],running:[T.running,""],queued:[T.queued,""],unread:[T.unread,""],failed:[T.failed,"bad"]};
 
 function show(id){for(const m of document.querySelectorAll("main"))m.hidden=m.id!==id}
-function pairScreen(h,p){show("pair");$("#pair h1").textContent=h;$("#pair p").textContent=p}
+function pairScreen(h,p){at=undefined;last="";show("pair");$("#pair h1").textContent=h;$("#pair p").textContent=p}
 function offline(on){for(const p of document.querySelectorAll(".offline"))if(p.hidden===on){p.hidden=!on;p.textContent=on?T.offline:""}}
 function ago(at){if(!at)return"";const m=Math.floor((Date.now()/1000-at)/60);if(m<1)return T.now;if(m<60)return T.minutes.replace("{n}",m);if(m<1440)return T.hours.replace("{n}",Math.floor(m/60));return T.days.replace("{n}",Math.floor(m/1440))}
 
@@ -133,11 +133,11 @@ function sha256(m){
   for(let i=0;i<64;i++){const t=(k+(rot(f,6)^rot(f,11)^rot(f,25))+((f&g)^(~f&j))+K[i]+w[i])|0,u=((rot(a,2)^rot(a,13)^rot(a,22))+((a&c)^(a&d)^(c&d)))|0;k=j;j=g;g=f;f=(e+t)|0;e=d;d=c;c=a;a=(t+u)|0}
   [a,c,d,e,f,g,j,k].forEach((x,i)=>{h[i]=(h[i]+x)|0})}
  const out=new Uint8Array(32),dv=new DataView(out.buffer);h.forEach((x,i)=>dv.setInt32(i*4,x));return out}
-const bytes=s=>new TextEncoder().encode(s);
+const bytes=s=>new TextEncoder().encode(s),hex=b=>[...b].map(x=>x.toString(16).padStart(2,"0")).join("");
 function mac(secret,msg){const k=new Uint8Array(64);k.set(bytes(secret));const m=bytes(msg);
  const inner=new Uint8Array(64+m.length);inner.set(k.map(x=>x^54));inner.set(m,64);
  const outer=new Uint8Array(96);outer.set(k.map(x=>x^92));outer.set(sha256(inner),64);
- return[...sha256(outer)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+ return hex(sha256(outer))}
 
 class Gone extends Error{}
 const RUN_OK=/^[0-9a-f]{32}$/;
@@ -151,7 +151,7 @@ function send(path,body,secret,run,stop){
  count=Math.max(count+1,Date.now());
  return ask(path,{method,headers:{"X-Calcifer":count+"."+mac(secret,`${run}\n${count}\n${method}\n${path}\n${text}`)},body:method==="POST"?text:undefined},stop)}
 async function call(path,body,stop){
- const secret=key;
+ let secret=key;
  for(let i=0;;i++){
   const used=RUN,r=await send(path,body,secret,used,stop);
   if(r.status===409&&i<3){count=Math.max(count,+JSON.parse(r.text).last||0);continue}
@@ -159,53 +159,71 @@ async function call(path,body,stop){
   const run=JSON.parse(r.text).run;
   /* 컴퓨터에서 껐다 켰으면 새 값으로 다시 보낸다. 겹쳐 보낸 다른 요청이 RUN 을 먼저 바꿨을 수 있어 이 요청이 쓴 값과 견준다 */
   if(run!==used&&RUN_OK.test(run)&&i<3){RUN=run;continue}
+  /* 다른 탭에서 다시 묶었으면 그 비밀값을 이어 쓴다. 여기서 지우면 새 묶음이 풀린다 */
+  const saved=ls.get();
+  if(saved&&saved!==secret&&i<3){key=secret=saved;continue}
   if(key===secret){key=null;ls.drop()}
   throw new Gone()}}
 
 /* 주소의 # 뒤: 묶기 코드(32자) 또는 연 대화(c=<id>) */
 const open=()=>location.hash.startsWith("#c=")?decodeURIComponent(location.hash.slice(3)):null;
+/* 묶지 못하면 까닭을 [제목, 글] 로 돌려준다 */
+async function join(code,old){
+ /* 나중에 QR 만 본 사람이 이 휴대폰인 척하지 못하게 난수를 섞은 값을 비밀값으로 쓴다(devices.rs device_secret) */
+ const salt=hex(crypto.getRandomValues(new Uint8Array(16))),next=mac(code,"device\n"+salt);
+ try{ls.set(old||next)}catch{return[T.pairFailed,T.noStore]} /* 묶은 뒤에 저장하지 못하면 코드만 버리게 되니 먼저 본다 */
+ let r;try{
+  /* 열어 두었던 화면이면 컴퓨터를 다시 켠 뒤일 수 있어 지금 값을 받는다 */
+  const run=JSON.parse((await ask("/chats")).text).run;if(RUN_OK.test(run))RUN=run;
+  try{r=await send("/pair",{salt},code,RUN)}
+  catch{r=await send("/chats",undefined,next,RUN)}} /* 답만 못 받았고 이미 묶였을 수 있다 */
+ catch{return[T.noPc,T.noPcHow]}
+ if(!r.ok)return[T.pairFailed,r.status===401?T.offline:r.text];
+ key=next;ls.set(key);tip=T.tip;
+ if(old)try{await send("/leave",{},old,RUN)}catch{} /* 같은 휴대폰이 목록에 두 줄로 남지 않게 */
+ return null}
 async function pair(code){
  const old=key;
+ now?.abort();now=null;pairing=true;
  pairScreen(T.loading,"");
  history.replaceState(null,"","/");
- try{ls.set(old||code)}catch{return pairScreen(T.pairFailed,T.noStore)} /* 묶은 뒤에 저장하지 못하면 코드만 버리게 되니 먼저 본다 */
- let r;try{
-  /* 열어 두었던 화면이면 컴퓨터를 다시 켠 뒤일 수 있어 지금 값을 받는다. 코드로 서명한 요청은 묶기 하나만 보낸다 */
-  const run=JSON.parse((await ask("/chats")).text).run;if(RUN_OK.test(run))RUN=run;
-  try{r=await send("/pair",{},code,RUN)}
-  catch{r=await send("/chats",undefined,code,RUN)}} /* 답만 못 받았고 이미 묶였을 수 있다 */
- catch{if(!old)ls.drop();return pairScreen(T.noPc,T.noPcHow)}
- if(!r.ok){if(old)return load(true);ls.drop();return pairScreen(T.pairFailed,r.status===401?T.offline:r.text)}
- key=code;ls.set(key);fresh=true;
- if(old&&old!==code)try{await send("/leave",{},old,RUN)}catch{} /* 같은 휴대폰이 목록에 두 줄로 남지 않게 */
+ const why=await join(code,old);
+ pairing=false;
+ if(why&&!old){ls.drop();return pairScreen(...why)}
+ if(why)tip=`${T.pairFailed}. ${why[1]}`; /* 앞서 묶은 것은 그대로이니 목록 위에 까닭만 */
  load(true)}
 
-/* last: 마지막에 그린 자료, shown: 보이는 자리(null 목록, 글자면 대화 id) */
-let last="",shown,titles={},waiting=0,busy=false,fresh=false,now=null;
+/* at: 보이는 자리(undefined 안내, null 목록, 글자면 대화 id), last: 거기 마지막에 그린 자료, tip: 목록 위 한 줄, sending: 답을 보내는 대화들 */
+let at,last="",titles={},waiting=0,tip="",pairing=false,now=null;
+const sending=new Set();
+/* 목록·대화로 옮긴다. 앞 화면에 그려 둔 것을 여기서 모두 비워, 옛 상태가 새 화면에 남지 않게 한다 */
+function move(id){
+ const from=at;last="";asked=null;$("#decide").hidden=true;$("#decide .in").replaceChildren();
+ if(id){show("thread");head(titles[id]||"","");$("#lines").replaceChildren(el("div","quiet",T.loading))}
+ else if(from!==undefined)show("chats");
+ else if($("#pair").hidden)pairScreen(T.loading,"");
+ at=id;
+ if(from!==undefined){scrollTo(0,0);$(id?"#thread h1":"#chats h1").focus({preventScroll:true})}}
 async function load(force){
+ if(pairing)return;
  if(!key)return pairScreen(T.pairTitle,T.pairHow);
  if(now&&!force)return; /* 3초마다 부르는 것은 겹치지 않게, 사용자가 옮겨 간 것은 앞의 것을 버리고 바로 */
  now?.abort();
  const mine=now=new AbortController(),id=open();
- if(shown!==id){last="";
-  if(id){show("thread");head(titles[id]||"","");$("#lines").replaceChildren(el("div","quiet",T.loading));decide(null)}
-  else if(shown===undefined)pairScreen(T.loading,"");
-  else show("chats");
-  if(shown!==undefined){scrollTo(0,0);$(id?"#thread h1":"#chats h1").focus({preventScroll:true})}
-  shown=id}
+ if(at!==id)move(id);
  try{
   const r=await call(id?"/chat?id="+encodeURIComponent(id):"/chats",undefined,mine.signal);
   if(now!==mine)return;
   if(!r.ok&&r.status!==404)throw new Error(r.status);
   offline(false);
   if(!r.ok){show("thread");$("#lines").replaceChildren(el("div","quiet",T.gone));decide(null);last="";return}
-  if(busy)return;
+  if(id&&sending.has(id))return;
   if(r.text===last){if(!id)times();return}
   const first=!last;last=r.text;
   id?thread(JSON.parse(r.text),first):chats(JSON.parse(r.text));
  }catch(e){
   if(now!==mine)return;
-  if(e instanceof Gone){shown=undefined;return pairScreen(T.cutTitle,T.cutHow)}
+  if(e instanceof Gone)return pairScreen(T.cutTitle,T.cutHow);
   if($("#chats").hidden&&$("#thread").hidden)pairScreen(T.noPc,T.noPcHow);
   offline(true)
  }finally{if(now===mine)now=null}
@@ -214,7 +232,7 @@ async function load(force){
 function times(){for(const w of document.querySelectorAll(".w"))w.textContent=ago(+w.dataset.at)}
 function chats(list){
  show("chats");$("#chats h1").textContent=T.chats;titles=Object.fromEntries(list.map(c=>[c.id,c.title]));
- $(".tip").hidden=!fresh;$(".tip").textContent=T.tip;
+ $(".tip").hidden=!tip;$(".tip").textContent=tip;
  const n=list.filter(c=>c.status==="waiting").length;
  if(n>waiting&&navigator.vibrate)navigator.vibrate(200);
  waiting=n;document.title=n?`(${n}) Calcifer`:"Calcifer";
@@ -226,7 +244,7 @@ function chats(list){
   const st=STATE[c.status];if(st){s.append(el("b",st[1],st[0]+(c.status==="running"&&c.steps>1?` (${c.step}/${c.steps})`:""))," ")}
   s.append(c.folder);mid.append(s);
   const w=el("span","w",ago(c.updated));w.dataset.at=c.updated;
-  b.append(mid,w);b.onclick=()=>{listed=true;location.hash="c="+encodeURIComponent(c.id)};
+  b.append(mid,w);b.onclick=()=>{listed=true;tip="";location.hash="c="+encodeURIComponent(c.id)};
   li.append(b);return li}))}
 
 function head(t,f){$(".bar h1").textContent=t;$(".bar .n span").textContent=f}
@@ -251,23 +269,24 @@ function thread(t,first){
  if(c.status==="running"||c.status==="queued")all.push(el("div","quiet",c.status==="queued"?T.queued:c.stage?`${T.working} (${c.stage})`:T.working));
  box.replaceChildren(...all);
  const newAsk=t.ask&&t.ask.seq!==asked;
- decide(t.ask,first);
+ decide(t.ask);
  if(!first&&!end)return;
  /* 확인할 계획은 처음부터 읽게 계획 제목으로, 나머지는 맨 끝으로 */
  const plan=[...box.querySelectorAll(".plan")].pop();
  if(t.ask&&plan){if(first||newAsk)plan.scrollIntoView()}
  else scrollTo(0,document.body.scrollHeight)}
 
-/* asked: 결정 자리에 그려 둔 확인 번호, flash: 앞 답이 받아들여지지 않은 이유 */
-let asked=null,flash="";
+/* asked: 결정 자리에 그려 둔 확인 번호, flash: 앞 답이 받아들여지지 않은 대화와 까닭 */
+let asked=null,flash=null;
 function names(list,line){const n=list.length;return line.replace("{names}",()=>list.slice(0,3).join(", ")+(n>3?" "+T.more.replace("{n}",n-3):""))}
-function decide(a,first){
- const d=$("#decide"),box=$("#decide .in");
- if(!a){asked=null;d.hidden=!flash;box.replaceChildren(...(flash?[el("div","bad",flash)]:[]));flash="";return}
+function decide(a){
+ const d=$("#decide"),box=$("#decide .in"),mine=flash?.id===at?flash.text:"";
+ if(mine)flash=null;
+ if(!a){const say=mine===T.stale;asked=null;d.hidden=!say;box.replaceChildren(...(say?[el("div","bad",mine)]:[]));return}
  d.hidden=false;
- if(a.seq===asked&&!flash)return; /* 누르는 중에 버튼을 다시 만들지 않는다 */
+ if(a.seq===asked)return; /* 누르는 중에 버튼을 다시 만들지 않는다 */
  asked=a.seq;d.setAttribute("aria-label",T.ask);box.replaceChildren();
- if(flash){box.append(el("div","bad",flash));flash=""}
+ if(mine)box.append(el("div","bad",mine));
  box.append(el("div","q",T.ask));
  const no=[a.deletes.length?names(a.deletes,T.deletes):"",a.runs.length?names(a.runs,T.runs):"",...a.outs.slice(0,3),a.outs.length>3?T.more.replace("{n}",a.outs.length-3):""].filter(Boolean);
  if(no.length){const n=el("div","no",T.notHere),u=el("ul");for(const x of no)u.append(el("li","",x));n.append(u);box.append(n)}
@@ -275,17 +294,19 @@ function decide(a,first){
  const go=el("button","btn go",no.length?T.goFiles:T.go),keep=el("button","btn",T.keep),bs=el("div","bs");
  go.type=keep.type="button";go.onclick=()=>answer(a,true,no.length>0);keep.onclick=()=>answer(a,false);
  bs.append(go,keep);box.append(bs);
- /* 읽던 중에 손가락 밑으로 올라온 버튼을 잘못 누르지 않게 */
- if(!first){go.disabled=true;setTimeout(()=>{go.disabled=false},800)}}
+ /* 방금 나타난 버튼은 잠깐 잠근다. 앞 계획의 버튼을 두 번 누르면 둘째가 같은 자리의 새 계획에 닿는다(이슈 475) */
+ go.disabled=true;setTimeout(()=>{if(!sending.has(a.id))go.disabled=false},800)}
 async function answer(a,yes,part){
- const box=$("#decide .in"),bs=[...box.querySelectorAll("button")];bs.forEach(b=>b.disabled=true);busy=true;
- let ok;
- try{const r=await call("/answer",{id:a.id,seq:a.seq,yes});if(!r.ok)throw new Error(r.status);ok=JSON.parse(r.text).ok}
- catch(e){busy=false;if(e instanceof Gone){shown=undefined;return pairScreen(T.cutTitle,T.cutHow)}
-  bs.forEach(b=>b.disabled=false);$(".sent",box)?.remove();const p=el("div","sent bad",T.notSent);p.setAttribute("role","alert");$(".bs",box).before(p);return}
- if(!ok){busy=false;flash=T.stale;asked=null;last="";return load(true)}
- const p=el("div","q",yes?(part?T.startedFiles:T.started):T.kept);p.setAttribute("role","status");box.replaceChildren(p);
- setTimeout(()=>{busy=false;asked=null;last="";load(true)},1500)}
+ const box=$("#decide .in"),bs=[...box.querySelectorAll("button")];bs.forEach(b=>b.disabled=true);sending.add(a.id);
+ let bad="";
+ try{const r=await call("/answer",{id:a.id,seq:a.seq,yes});if(!r.ok)throw new Error(r.status);if(!JSON.parse(r.text).ok)bad=T.stale}
+ catch(e){if(e instanceof Gone){sending.delete(a.id);return pairScreen(T.cutTitle,T.cutHow)}bad=T.notSent}
+ const here=bs[0].isConnected; /* 기다리는 사이 다른 대화로 옮겼으면 이 결정 자리는 남의 것이다 */
+ if(here&&!bad){const p=el("div","q",yes?(part?T.startedFiles:T.started):T.kept);p.setAttribute("role","status");box.replaceChildren(p);await new Promise(ok=>setTimeout(ok,1500))}
+ sending.delete(a.id);
+ if(here&&bad===T.notSent){bs.forEach(b=>b.disabled=false);$(".sent",box)?.remove();const p=el("div","sent bad",bad);p.setAttribute("role","alert");$(".bs",box).before(p);return}
+ if(bad)flash={id:a.id,text:bad};
+ if(at===a.id){last="";asked=null;load(true)}}
 
 let listed=false;
 $(".back").append(icon(["M12.5 4l-6 6l6 6"],"","--text-1"));$(".back").setAttribute("aria-label",T.back);

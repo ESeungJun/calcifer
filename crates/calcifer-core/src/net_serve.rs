@@ -4,8 +4,10 @@
 //! 올리지 않기, 확인한 파일과 실제로 연 파일이 같은지. 누구에게 무엇을 보여 줄지(열쇠·숨김·비밀값)는 부르는 쪽이 정한다.
 //! 요청마다 연결 하나만 쓴다(`Connection: close`).
 
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
@@ -14,6 +16,9 @@ use tokio::sync::{Notify, Semaphore};
 
 /// 한 번에 받는 연결 수(이슈 418: 빈 연결 수백 개로 파일 핸들을 다 쓰지 못하게). 차면 자리가 날 때까지 받지 않는다
 const MAX_CONN: usize = 32;
+/// 다른 기기 하나가 함께 여는 연결 수. 한 기기가 자리를 다 잡아 휴대폰을 막지 못하게(이슈 475). 브라우저는 6개까지 연다.
+/// 이 컴퓨터 안(미리보기)은 창이 여럿이라 세지 않는다
+const MAX_PEER: usize = 8;
 /// 머리(와 본문)를 다 받을 때까지의 기한. 조금씩 보내며 자리를 붙잡아 두지 못하게 전체에 건다(이슈 303)
 const HEAD_WAIT: Duration = Duration::from_secs(5);
 /// [`Rules::stall`] 의 보통 값. 전체 시간이 아니라서 큰 파일도 느린 와이파이로 끝까지 간다
@@ -35,6 +40,8 @@ pub struct Rules {
 pub struct Request {
     pub head: String,
     pub body: Vec<u8>,
+    /// 연결이 들어온 이 컴퓨터의 주소(`IP:포트`). 상대가 적어 보내는 Host 와 달리 꾸밀 수 없다
+    pub to: String,
 }
 
 impl Request {
@@ -160,6 +167,7 @@ pub async fn run(
 ) {
     let gate = Arc::new(Semaphore::new(MAX_CONN));
     let site = Arc::new((rules, answer));
+    let peers = Peers::default();
     let next = async || {
         let permit = Arc::clone(&gate).acquire_owned().await.ok()?;
         Some((permit, listener.accept().await))
@@ -170,11 +178,14 @@ pub async fn run(
             got = next() => got,
         };
         match got {
-            Some((permit, Ok((sock, _)))) => {
+            Some((permit, Ok((sock, from)))) => {
+                let Some(peer) = peers.enter(from.ip()) else {
+                    continue;
+                };
                 let site = Arc::clone(&site);
                 tokio::spawn(async move {
                     let _ = handle(sock, site).await;
-                    drop(permit);
+                    drop((permit, peer));
                 });
             }
             // 파일 핸들이 모자란 때 등. 바로 다시 받으면 헛돈다
@@ -182,6 +193,46 @@ pub async fn run(
             None => return,
         }
     }
+}
+
+/// 기기마다 지금 연 연결 수
+#[derive(Clone, Default)]
+struct Peers(Arc<Mutex<HashMap<IpAddr, usize>>>);
+
+/// 연결 하나의 자리. 버리면 자리가 난다
+struct Peer(Peers, IpAddr);
+
+impl Peers {
+    fn enter(&self, ip: IpAddr) -> Option<Peer> {
+        let mut open = self.0.lock().unwrap();
+        let n = open.entry(ip).or_default();
+        if *n >= MAX_PEER && !ip.is_loopback() {
+            return None;
+        }
+        *n += 1;
+        Some(Peer(self.clone(), ip))
+    }
+}
+
+impl Drop for Peer {
+    fn drop(&mut self) {
+        let mut open = self.0.0.lock().unwrap();
+        if let Some(n) = open.get_mut(&self.1) {
+            *n -= 1;
+            if *n == 0 {
+                open.remove(&self.1);
+            }
+        }
+    }
+}
+
+/// 상대가 이미 끊었는지. 바꾸는 요청은 끊긴 뒤에 처리하지 않는다: 휴대폰에는 '보내지 못했어요'가 보였는데
+/// 줄 서 있던 '변경 시작'이 나중에 시작되지 않게(이슈 475)
+async fn gone(sock: &TcpStream) -> bool {
+    let peek = tokio::time::timeout(Duration::from_millis(5), async {
+        sock.peek(&mut [0u8; 1]).await
+    });
+    matches!(peek.await, Ok(Ok(0) | Err(_)))
 }
 
 enum Got {
@@ -224,6 +275,7 @@ async fn read(sock: &mut TcpStream, max_body: usize) -> std::io::Result<Got> {
             return Ok(Got::Request(Request {
                 head: String::from_utf8_lossy(&buf[..i]).into_owned(),
                 body: buf[i + 4..i + 4 + len].to_vec(),
+                to: sock.local_addr()?.to_string(),
             }));
         }
     }
@@ -241,6 +293,9 @@ async fn handle(
         Got::TooBig => (Reply::text(413, crate::tr!("너무 커요.")), false),
         Got::Request(r) => {
             let head_only = r.line().0 == "HEAD";
+            if r.line().0 == "POST" && gone(&sock).await {
+                return Ok(());
+            }
             let site = Arc::clone(&site);
             let reply = tokio::task::spawn_blocking(move || (site.1)(&r))
                 .await
@@ -437,6 +492,50 @@ mod tests {
             stall: STALL,
             always: &[("X-All", "1")],
         }
+    }
+
+    #[test]
+    fn one_device_cannot_take_every_seat() {
+        let peers = Peers::default();
+        let ip: IpAddr = "192.168.0.9".parse().unwrap();
+        let mut held: Vec<Peer> = (0..MAX_PEER).map(|_| peers.enter(ip).unwrap()).collect();
+        assert!(peers.enter(ip).is_none());
+        assert!(peers.enter("192.168.0.10".parse().unwrap()).is_some());
+        held.pop();
+        assert!(peers.enter(ip).is_some(), "끊으면 자리가 난다");
+        drop(held);
+        assert!(peers.0.lock().unwrap().is_empty(), "다 끊으면 남기지 않음");
+        let own: IpAddr = "127.0.0.1".parse().unwrap();
+        let _own: Vec<Peer> = (0..MAX_PEER * 2)
+            .map(|_| peers.enter(own).unwrap())
+            .collect();
+    }
+
+    /// 휴대폰이 기다리다 끊은 답은 처리하지 않는다(이슈 475)
+    #[tokio::test]
+    async fn a_post_from_a_closed_connection_is_dropped() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = l.local_addr().unwrap();
+        let post = "POST / HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}";
+        // 서버가 받기 전에 보내고 끊은 것
+        let mut left = TcpStream::connect(at).await.unwrap();
+        left.write_all(post.as_bytes()).await.unwrap();
+        drop(left);
+        let mut stays = TcpStream::connect(at).await.unwrap();
+        stays.write_all(post.as_bytes()).await.unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let (seen, stop) = (Arc::clone(&hits), Arc::new(Notify::new()));
+        tokio::spawn(run(l, Arc::clone(&stop), rules(16), move |_| {
+            seen.fetch_add(1, Ordering::SeqCst);
+            Reply::text(200, "ok")
+        }));
+        let mut out = String::new();
+        stays.read_to_string(&mut out).await.unwrap();
+        assert!(out.starts_with("HTTP/1.1 200"), "{out}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        stop.notify_waiters();
     }
 
     async fn server(max_body: usize) -> (std::net::SocketAddr, Arc<Notify>) {

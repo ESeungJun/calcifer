@@ -622,9 +622,8 @@
      --gutter 는 좌우 여백: 좁으면 28px, 넓으면 남는 폭의 반. 아래 칸과 입력창·알림 줄이 함께 쓴다 */
   .center { flex: 1; display: flex; flex-direction: column; min-width: 0; --wide: calc((100% - 880px) / 2); --gutter: max(28px, var(--wide)); }
   .locked { margin: 0 var(--gutter, 28px) 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: var(--fs-small); color: var(--text-2); }
-  .locked .link { background: none; border: 0; padding: 0; color: var(--text-1); text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; text-decoration: underline; font-size: inherit; }
+  .locked .link { font-size: inherit; }
   .warn { margin: 12px var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--r-md); color: var(--danger); font-size: var(--fs-small); }
-  .link { border: 0; background: none; padding: 0; color: var(--text-1); text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
   /* 대화창은 스크롤 막대를 보이지 않는다(이슈 303). 위치는 '최신 메시지로' 단추가 알려 준다 */
   .thread { position: relative; flex: 1; overflow-y: auto; padding: 20px var(--gutter, 28px) 16px; display: flex; flex-direction: column; gap: 16px; min-height: 0; scrollbar-width: none; }
   .thread::-webkit-scrollbar { display: none; }
@@ -651,14 +650,12 @@
   .read.bad { color: var(--danger-text); }
   .macts { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
   .macts.small { gap: 12px; min-height: 20px; }
-  .link:hover { color: var(--text-1); text-decoration-color: currentColor; }
   .ver { display: inline-flex; align-items: center; gap: 2px; color: var(--text-3); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
   .arrow { border: 0; background: none; color: var(--text-2); cursor: pointer; font-size: var(--fs-section); padding: 0 6px; line-height: 1; }
   .arrow:disabled { color: var(--text-3); cursor: default; }
   .ehint { margin: 0; font-size: var(--fs-tiny); color: var(--text-3); text-align: right; word-break: keep-all; }
   /* 첨부 안내는 썸네일 아래 상태 글과 떨어뜨리고(간격 sm), 할 일을 알리니 한 단계 진하게 */
   .rhint { margin-top: 4px; color: var(--text-2); }
-  .btn { padding: 6px 12px; }
   .gone { margin: auto; color: var(--text-2); }
   .long { margin: 0 var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-md); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; font-size: var(--fs-small); color: var(--text-2); word-break: keep-all; text-wrap: pretty; }
   .long.over { border-color: transparent; background: var(--accent-soft); color: var(--accent-text); }
@@ -669,7 +666,6 @@
   .linked .lab { color: var(--text-3); }
   .linked .chip { display: inline-flex; gap: 4px; align-items: center; padding: 2px 4px 2px 9px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); overflow-wrap: anywhere; }
   .linked .chip button { background: none; border: 0; padding: 0 4px; color: var(--text-3); cursor: pointer; font-size: var(--fs-small); }
-  .linked .link { background: none; border: 0; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); font-size: var(--fs-small); cursor: pointer; }
   .secret { margin: 10px max(16px, var(--wide, 0px)) 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--surface-hover); color: var(--text-2); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
   .mine.flash .b { outline: 2px solid var(--focus); outline-offset: 2px; transition: outline-color .3s; }
   .examples { display: flex; flex-direction: column; width: min(520px, 100%); margin: 8px auto 0; }

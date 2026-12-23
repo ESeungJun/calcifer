@@ -66,8 +66,8 @@
     <p>{t("폴더를 고르면 AI 가 그 폴더 안에서만 읽고 써요.")} {trust ? t("파일을 바꿔야 하면 바로 바꾸고, 끝난 뒤 되돌릴 수 있어요.") : t("파일을 바꾸기 전에는 계획을 먼저 보여 드려요.")}</p>
   {/if}
   <div class="acts">
-    <button class="btn primary" type="button" disabled={busy} onclick={choose}>{t("폴더 고르기")}</button>
-    <button class="btn" type="button" disabled={busy} onclick={() => (naming = !naming)}>{t("새 폴더 만들기")}</button>
+    <button class="btn primary l" type="button" disabled={busy} onclick={choose}>{t("폴더 고르기")}</button>
+    <button class="btn l" type="button" disabled={busy} onclick={() => (naming = !naming)}>{t("새 폴더 만들기")}</button>
   </div>
   <div class="secret">
     <Switch label={t("기록 남기지 않기")} checked={secret} onchange={(v) => (ui.startSecret = v)} />
@@ -80,7 +80,7 @@
     <form class="name" onsubmit={(e) => { e.preventDefault(); make(); }}>
       <!-- svelte-ignore a11y_autofocus -->
       <input bind:value={name} placeholder={t("폴더 이름 (예: 가게 홈페이지)")} maxlength="40" autofocus aria-label={t("새 폴더 이름")} />
-      <button class="btn primary" type="submit" disabled={busy || !name.trim()}>{t("만들기")}</button>
+      <button class="btn primary l" type="submit" disabled={busy || !name.trim()}>{t("만들기")}</button>
       <span class="hint">{t("문서 폴더 안 Calcifer 폴더에 만들어요.")}</span>
     </form>
   {/if}
@@ -102,7 +102,6 @@
   h1 { margin: 4px 0 0; font-size: var(--fs-title); text-wrap: balance; }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .acts { display: flex; gap: 8px; margin-top: 8px; }
-  .btn { font-size: var(--fs-body); padding: 9px 16px; }
   .name { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: 100%; }
   .name input { flex: 1 1 220px; font: inherit; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); color: var(--text-1); }
   .hint { width: 100%; font-size: var(--fs-small); color: var(--text-3); }

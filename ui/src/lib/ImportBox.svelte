@@ -70,5 +70,5 @@
   .item b { font-weight: 500; overflow-wrap: anywhere; }
   .item small { color: var(--text-3); font-size: var(--fs-tiny); }
   .acts { display: flex; justify-content: flex-end; }
-  .btn { padding: 7px 11px; flex: none; }
+  .btn { flex: none; }
 </style>

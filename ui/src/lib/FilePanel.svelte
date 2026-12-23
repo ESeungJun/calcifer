@@ -117,8 +117,5 @@
   .ic.k-sheet { color: var(--success-text); }
   .ic.k-pdf { color: var(--danger-text); }
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; margin-right: 4px; }
-  .tag.new { background: var(--surface-selected); color: var(--text-1); }
-  .tag.mod { background: var(--surface-hover); color: var(--text-2); }
   .legend { color: var(--text-3); line-height: 1.6; padding: 8px 4px 0; border-top: 1px solid var(--border); }
 </style>

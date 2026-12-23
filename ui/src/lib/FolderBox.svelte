@@ -191,7 +191,7 @@
             <button class="link" type="button" onclick={() => (picking = false)}>{t("다 골랐어요")}</button>
           </div>
         {:else if refs.length < REFS_MAX}
-          <button class="btn small" type="button" onclick={openPicker}>{t("＋ 파일 고르기")}</button>
+          <button class="btn s" type="button" onclick={openPicker}>{t("＋ 파일 고르기")}</button>
         {:else}
           <p class="sub">{t("{n}개를 다 골랐어요. 더 넣으려면 하나를 빼 주세요.", { n: REFS_MAX })}</p>
         {/if}
@@ -242,14 +242,12 @@
   .list { max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; }
   .pick { text-align: left; background: none; border: 0; padding: 4px 6px; border-radius: var(--r-xs); cursor: pointer; color: var(--text-1); font-size: var(--fs-small); overflow-wrap: anywhere; }
   .pick:hover:not(:disabled) { background: var(--surface-hover); }
-  .opt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; cursor: pointer; padding: 3px 0; }
-  .opt input { accent-color: var(--primary); }
+  .opt { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; cursor: pointer; padding: 3px 0; }
   .opt.check b { font-weight: 600; }
-  .opt .sub { flex-basis: 100%; padding-left: 22px; }
+  .opt .sub { flex-basis: 100%; padding-left: 23px; }
   fieldset:disabled .opt { opacity: .5; cursor: default; }
-  .preview summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
+  .preview summary { color: var(--text-2); font-size: var(--fs-small); }
   .preview pre { white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; font-family: inherit; font-size: var(--fs-small); line-height: 1.5; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 10px; margin: 6px 0 0; color: var(--text-2); }
-  .link { background: none; border: 0; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font-size: var(--fs-small); align-self: flex-start; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-  .btn.small { align-self: flex-start; padding: 5px 10px; margin-top: 4px; }
+  .btn.s { align-self: flex-start; margin-top: 4px; }
 </style>

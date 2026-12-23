@@ -2,6 +2,8 @@
   // 공용 창 상자(이슈 427): 덮개·상자 모양·제목, 초점 가두기·Esc·바깥 누르기를 여기 한 곳에서 맡는다.
   // 새 창은 이것으로 감싸고 내용만 둔다. 처음 초점을 줄 버튼에는 data-first 를 붙인다(없으면 창 자체).
   import type { Snippet } from "svelte";
+  import { t } from "../i18n/index.svelte";
+  import Icon from "./Icon.svelte";
   import { modal } from "./modal";
 
   let { label, sub, ask = false, describedby, width = 560, height = 82, onclose, onesc, children }: {
@@ -36,19 +38,35 @@
   onclick={(e) => { if (down && e.target === e.currentTarget) onclose(); }}>
   <div class="box" role={ask ? "alertdialog" : "dialog"} aria-modal="true" aria-label={label} aria-describedby={describedby} tabindex="-1"
     style:width="min({width}px, 92vw)" style:max-height="{height}vh" use:modal={onesc ?? onclose}>
-    {#if !ask}<h2>{label}{#if sub}<small>{sub}</small>{/if}</h2>{/if}
+    {#if !ask}
+      <div class="head">
+        <h2>{label}{#if sub}<small>{sub}</small>{/if}</h2>
+        <button class="x" type="button" aria-label={t("창 닫기")} title={t("창 닫기")} onclick={onclose}><Icon name="close" size={16} /></button>
+      </div>
+    {/if}
     {@render children()}
   </div>
 </div>
 
 <style>
-  .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: color-mix(in srgb, var(--text-1) 35%, transparent); }
+  .veil { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: var(--veil); animation: veil .15s ease-out; }
   .veil.ask { z-index: 55; }
   .box {
     display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding: 18px 20px; word-break: keep-all;
-    background: var(--surface); border: 1px solid transparent; border-radius: var(--r-lg); box-shadow: var(--shadow-card);
+    background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-window); animation: rise .15s ease-out;
   }
   .box:focus { outline: none; }
-  h2 { margin: 0; font-size: var(--fs-section); }
-  h2 small { display: block; margin-top: 2px; font-size: var(--fs-small); font-weight: 400; color: var(--text-3); overflow-wrap: anywhere; }
+  .head { display: flex; align-items: flex-start; gap: 12px; }
+  h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-window); line-height: 1.4; letter-spacing: -.01em; }
+  h2 small { display: block; margin-top: 2px; font-size: var(--fs-small); font-weight: 400; letter-spacing: 0; color: var(--text-3); overflow-wrap: anywhere; }
+  .x { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -2px -6px 0 0; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-3); cursor: pointer; }
+  .x:hover { background: var(--surface-hover); color: var(--text-1); }
+  /* 마무리 버튼 줄(.acts 가 맨 끝에 있으면): 내용이 길어 스크롤해도 창 맨 아래에 붙어 있다 */
+  .box:not([role="alertdialog"]):has(> :global(.acts:last-child)), .box:has(> :global(form:last-child > .acts:last-child)) { padding-bottom: 0; }
+  .box:not([role="alertdialog"]) > :global(.acts:last-child), .box > :global(form:last-child > .acts:last-child) {
+    position: sticky; bottom: 0; z-index: 1; margin: 6px -20px 0; padding: 12px 20px; border-top: 1px solid var(--border); background: var(--surface);
+  }
+  @keyframes veil { from { opacity: 0; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  @media (prefers-reduced-motion: reduce) { .veil, .box { animation: none; } }
 </style>

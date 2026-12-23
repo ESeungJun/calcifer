@@ -94,7 +94,7 @@
 </script>
 
 <Dialog label={t("팀 꾸러미")} width={600} {onclose}>
-  <div class="tabs" role="tablist">
+  <div class="seg" role="tablist">
     <button type="button" role="tab" aria-selected={tab === "make"} class:on={tab === "make"} onclick={() => (tab = "make")}>{t("만들기")}</button>
     <button type="button" role="tab" aria-selected={tab === "get"} class:on={tab === "get"} onclick={() => (tab = "get")}>{t("받은 꾸러미 열기")}</button>
   </div>
@@ -160,11 +160,9 @@
   h3 { margin: 8px 0 2px; font-size: var(--fs-small); color: var(--text-2); }
   p { margin: 0; color: var(--text-2); text-wrap: pretty; }
   .none { font-size: var(--fs-small); color: var(--text-3); }
-  .tabs { display: flex; gap: 4px; }
-  .tabs button { font-size: var(--fs-small); color: var(--text-2); background: none; border: 1px solid var(--border); border-radius: var(--r-md); padding: 5px 10px; cursor: pointer; }
-  .tabs button.on { color: var(--text-1); border-color: var(--primary); font-weight: 600; }
   .list { overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
   .f { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; padding: 3px 0; }
+  .f input { margin-top: 2px; }
   .f span { display: flex; flex-direction: column; min-width: 0; }
   .f small { color: var(--text-3); font-size: var(--fs-tiny); }
   .peek { margin: 0 0 4px 24px; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); border-radius: var(--r-md); padding: 8px 10px; font: var(--fs-tiny)/1.5 "SF Mono", Menlo, Consolas, monospace; color: var(--text-2); }

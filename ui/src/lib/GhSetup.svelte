@@ -58,6 +58,5 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
-  .btn { display: inline-flex; align-items: center; padding: 6px 12px; white-space: nowrap; }
-  .link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; color: var(--text-1); text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; text-decoration: underline; font-size: var(--fs-small); }
+  .btn { white-space: nowrap; }
 </style>

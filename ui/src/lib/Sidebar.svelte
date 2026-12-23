@@ -453,7 +453,7 @@
   .grip:hover, .grip.on, .grip:focus-visible { background: var(--border-strong); }
   .brand { display: flex; align-items: center; gap: 8px; padding: 0 6px 12px; font-weight: 700; font-size: var(--fs-window); }
   .logo { width: 24px; height: 24px; }
-  .btn { padding: 9px 12px; text-align: center; }
+  .btn { text-align: center; }
   .btn.ghost { text-align: left; }
   .search {
     margin: 8px 0 14px; border: 1px solid transparent; border-radius: var(--r-md); padding: 8px 10px;

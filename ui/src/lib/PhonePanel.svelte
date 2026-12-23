@@ -57,7 +57,7 @@
     <p class="hint">{t("켜져 있는 기기를 찾는 중…")}</p>
   {:else if !devices.length}
     <p class="hint">{t("켜져 있는 안드로이드 에뮬레이터·폰이나 iOS 시뮬레이터가 없어요. 폰 앱을 만들 때 기기를 켜면 여기서 화면을 볼 수 있어요.")}</p>
-    <button class="btn" type="button" onclick={find}>{t("다시 찾기")}</button>
+    <button class="btn s" type="button" onclick={find}>{t("다시 찾기")}</button>
   {:else}
     {#if devices.length > 1}
       <select bind:value={pick} aria-label={t("볼 기기")}>
@@ -70,14 +70,14 @@
     {/if}
     {#if error}
       <p class="err" role="alert">{error}</p>
-      <button class="btn" type="button" onclick={find}>{t("다시 찾기")}</button>
+      <button class="btn s" type="button" onclick={find}>{t("다시 찾기")}</button>
     {:else if shot}
       <img src={shot} alt={t("{name} 화면", { name: current?.name ?? t("기기") })} />
     {:else}
       <p class="hint">{t("화면을 받는 중…")}</p>
     {/if}
     <div class="acts">
-      <button class="btn" type="button" onclick={() => (paused = !paused)}>{paused ? t("다시 보기") : t("멈추기")}</button>
+      <button class="btn s" type="button" onclick={() => (paused = !paused)}>{paused ? t("다시 보기") : t("멈추기")}</button>
       <span class="sub">{t("보기만 해요. 누르기는 기기 창에서 해 주세요.")}</span>
     </div>
   {/if}
@@ -91,5 +91,5 @@
   img { width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
   select { width: 100%; font: inherit; color: var(--text-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 5px 8px; }
   .acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .btn { align-self: flex-start; padding: 5px 10px; }
+  .btn { align-self: flex-start; }
 </style>

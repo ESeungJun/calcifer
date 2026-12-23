@@ -1440,7 +1440,7 @@
 </div>
 
 <style>
-  .settings { flex: 1; display: flex; min-height: 0; overflow-y: auto; }
+  .settings { flex: 1; display: flex; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
   /* align-self: 늘어나면(stretch) 높이가 창에 맞춰져 내용이 넘치고, 맨 아래 여백이 스크롤 끝에서 사라진다(이슈 303) */
   /* 큰 화면에서 왼쪽에 붙지 않게 남은 칸 가운데에 둔다(이슈 389). 자동 여백은 flex: 1 과 함께 쓰면 늘어나지 않아 폭을 직접 준다 */
   .body { box-sizing: border-box; width: 100%; margin-inline: auto; align-self: flex-start; padding: 36px 44px 56px; max-width: 820px; display: flex; flex-direction: column; gap: 12px; word-break: keep-all; }
@@ -1485,13 +1485,6 @@
 
   /* 카드 높이가 같아도 글 줄 수가 달라 단추 줄이 어긋난다: 아래로 붙인다 */
   .lacts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: auto; padding-top: 4px; }
-  .pill {
-    display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-tiny); font-weight: 600; line-height: 1;
-    padding: 4px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); background: var(--bg); white-space: nowrap;
-  }
-  /* 작은 글자는 대비가 맞는 글자·바탕 짝 토큰을 쓴다(DESIGN_SYSTEM: 화면 코드에서 color-mix 로 만들지 않기) */
-  .pill.ok { color: var(--success-text); background: var(--success-soft); border-color: transparent; }
-  .pill.bad { color: var(--danger-text); background: var(--danger-soft); border-color: transparent; }
 
   .meter { flex: none; display: flex; align-items: center; gap: 12px; }
   .meter b { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
@@ -1515,7 +1508,7 @@
   .site { overflow-wrap: anywhere; min-width: 5em; }
   /* 카메라가 읽게 어두운 테마에서도 밝은 바탕에 어두운 칸 */
   .qr svg { flex: none; width: 168px; height: 168px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--qr-bg); }
-  .help summary { cursor: pointer; color: var(--text-2); }
+  .help summary { color: var(--text-2); }
   .help ol { margin: 8px 0 0; padding-left: 20px; color: var(--text-2); }
   .help li + li { margin-top: 4px; }
   .qr path { fill: var(--qr-ink); }
@@ -1538,7 +1531,7 @@
   .report textarea { font: inherit; font-size: var(--fs-small); color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 7px 9px; resize: vertical; }
   .report .acts { justify-content: flex-end; }
   .report .sub { margin: 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
-  .peek summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
+  .peek summary { color: var(--text-2); font-size: var(--fs-small); }
   .peek pre { margin: 6px 0 0; padding: 8px 10px; max-height: 240px; overflow: auto; white-space: pre-wrap; border-radius: var(--r-sm); background: var(--surface-hover); font: var(--fs-tiny)/1.5 "SF Mono", Menlo, Consolas, monospace; color: var(--text-1); }
   .prep .txt { gap: 6px; }
   .prep-acts { display: flex; margin-bottom: 4px; }
@@ -1552,12 +1545,12 @@
   .lcard .btn { align-self: flex-start; }
   .kg { margin: 6px 0 8px; padding-left: 1.4em; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-small); color: var(--text-2); text-wrap: pretty; word-break: keep-all; overflow-wrap: anywhere; }
   /* 직접 넣는 길은 보조: 카드에서 가장 진한 것이 '연결하기'가 되게 회색으로(이슈 431 사용자 관점 리뷰) */
-  .kgd summary { cursor: pointer; font-size: var(--fs-small); color: var(--text-2); }
+  .kgd summary { font-size: var(--fs-small); color: var(--text-2); }
   .kgbox { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); }
   .kgt { font-size: var(--fs-small); font-weight: 600; color: var(--text-1); }
   .card .txt p.kgbad { margin: 4px 0 0; font-size: var(--fs-small); color: var(--danger); text-wrap: pretty; }
   .modes { margin-top: 6px; font-size: var(--fs-small); }
-  .modes summary { cursor: pointer; color: var(--text-2); }
+  .modes summary { color: var(--text-2); }
   .mode { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
   .tname { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .tname code { overflow-wrap: anywhere; }
@@ -1567,19 +1560,15 @@
   #confirm-desc > div { color: var(--text-3); }
   #confirm-desc > div.picked { color: var(--text-2); }
   #confirm-desc > div + div { margin-top: 4px; }
-  .seg { flex: none; display: flex; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
-  .seg button { border: 0; background: none; padding: 7px 12px; cursor: pointer; color: var(--text-2); font-size: var(--fs-small); }
-  .seg button + button { border-left: 1px solid var(--border); }
-  .seg button.on { background: var(--primary); color: var(--text-on-primary); }
 
-  .btn { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; white-space: nowrap; }
+  .btn { flex: none; white-space: nowrap; }
   .ib {
     flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: var(--r-md);
     background: none; color: var(--text-3); cursor: pointer;
   }
   .ib:hover { background: var(--surface-hover); color: var(--text-1); }
   .ib.danger:hover { color: var(--danger); }
-  .ib:focus-visible, .seg button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+  .ib:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
     outline: 2px solid var(--focus); outline-offset: 2px;
   }
   .keys { display: inline-flex; gap: 4px; }

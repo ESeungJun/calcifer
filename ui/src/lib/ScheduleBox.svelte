@@ -138,5 +138,5 @@
   textarea { resize: vertical; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; }
-  .btn { padding: 7px 11px; flex: none; }
+  .btn { flex: none; }
 </style>

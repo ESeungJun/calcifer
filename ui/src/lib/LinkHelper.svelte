@@ -207,10 +207,6 @@
   .sub.bad { color: var(--danger); }
   .note.empty { display: none; }
   .note:focus { outline: none; }
-  .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; white-space: nowrap; }
+  .btn { white-space: nowrap; }
   .btn.primary { min-width: 8em; justify-content: center; }
-  .pill { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-tiny); font-weight: 600; line-height: 1; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); background: var(--bg); white-space: nowrap; }
-  /* 작은 글자는 대비가 맞는 글자·바탕 짝 토큰을 쓴다 */
-  .pill.ok { color: var(--success-text); background: var(--success-soft); border-color: transparent; }
-  .pill.bad { color: var(--danger-text); background: var(--danger-soft); border-color: transparent; }
 </style>

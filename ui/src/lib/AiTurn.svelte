@@ -404,7 +404,6 @@
   .stage b { color: var(--text-1); font-weight: 600; }
   .meta { color: var(--text-3); }
   .report { border-left: 2px solid var(--border); padding: 6px 0 6px 10px; color: var(--text-1); font-size: var(--fs-body); }
-  .link { border: 0; background: none; padding: 0; color: var(--text-1); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; font-size: var(--fs-small); }
   /* 카드(이슈 431): 테두리 대신 고리 그림자로 면에서 띄운다 */
   /* 상자는 결과(변경 요약)에만(이슈 431 진단 P2): 계획·검토·오류·한도는 AI 말풍선과 같은 면으로 읽힌다 */
   .card { border: 1px solid transparent; border-radius: var(--r-xs) var(--r-xl) var(--r-xl) var(--r-xl); padding: 12px 16px 14px; background: var(--ai-bubble); }
@@ -415,7 +414,6 @@
   .card.plan.done .role { color: var(--text-2); }
   .card.error .role { color: var(--danger); }
   .raw { margin-top: 10px; font-size: var(--fs-small); color: var(--text-3); }
-  .raw summary { cursor: pointer; }
   .when { margin: 0; font-weight: 500; word-break: keep-all; }
   .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }
   .card.review .fixes { margin: 6px 0 0; padding-left: 20px; }
@@ -442,8 +440,8 @@
   .first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 46ch; display: inline-block; vertical-align: bottom; }
   .it.think { display: block; }
   .think[open] .first { display: none; }
-  .think summary { display: flex; gap: 8px; align-items: baseline; cursor: pointer; list-style: none; }
-  .think summary::-webkit-details-marker { display: none; }
+  .think summary { gap: 8px; align-items: baseline; width: auto; }
+  .think summary::before { display: none; }
   .think .first { flex: 1; max-width: none; color: var(--text-2); }
   .think p { margin: -1.4em 0 2px 72px; white-space: pre-line; color: var(--text-2); word-break: keep-all; overflow-wrap: anywhere; }
   .agents { font-size: var(--fs-small); color: var(--text-2); padding-left: 24px; }

@@ -57,10 +57,10 @@
     {/if}
     <div class="acts">
       {#each gone ? [] : pages as f, k (f.path)}
-        <button class="btn" class:primary={k === 0} type="button" onclick={() => openPage(f.path)}>{t("{name} 미리보기", { name: f.name })}</button>
+        <button class="btn s" class:primary={k === 0} type="button" onclick={() => openPage(f.path)}>{t("{name} 미리보기", { name: f.name })}</button>
       {/each}
-      {#if canRevert && onchanges}<button class="btn" type="button" onclick={onchanges}>{t("바뀐 내용 보기")}</button>{/if}
-      {#if canRevert && onrevert}<button class="btn" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>{/if}
+      {#if canRevert && onchanges}<button class="btn s" type="button" onclick={onchanges}>{t("바뀐 내용 보기")}</button>{/if}
+      {#if canRevert && onrevert}<button class="btn s" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>{/if}
     </div>
     {#if !gone}<button class="share" type="button" onclick={() => ui.share(id)}>{t("결과 공유")}</button>{/if}
   {:else}
@@ -76,10 +76,6 @@
   .list li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   .list code { min-width: 5em; overflow-wrap: anywhere; font: var(--fs-small)/1.5 "SF Mono", Menlo, Consolas, monospace; color: var(--text-1); }
   .list .more { color: var(--text-3); }
-  .tag { flex: none; font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; }
-  .tag.new { background: var(--surface-selected); color: var(--text-1); }
-  .tag.mod { background: var(--surface-hover); color: var(--text-2); }
-  .tag.del { background: var(--surface-hover); color: var(--danger); }
   .thumbs { display: flex; gap: 8px; flex-wrap: wrap; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; }
   .share { align-self: flex-start; border: 0; background: none; padding: 4px 0; color: var(--text-2); font: inherit; font-size: var(--fs-small); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); cursor: pointer; }

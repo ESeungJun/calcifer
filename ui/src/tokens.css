@@ -36,6 +36,11 @@
   --shadow-raise:0 4px 16px rgba(28,28,27,.08), 0 0 0 1px rgba(28,28,27,.07);
   /* 떠서 열리는 메뉴·팝오버 */
   --shadow-pop:0 8px 24px rgba(28,28,27,.12), 0 2px 6px rgba(28,28,27,.06);
+  /* 화면을 덮는 창(이슈 483): 덮개는 두 테마 모두 어둡게, 창은 가장 깊은 그림자 */
+  --veil:rgba(20,20,19,.42);
+  --shadow-window:0 24px 64px rgba(28,28,27,.24), 0 0 0 1px rgba(28,28,27,.08);
+  /* 나눔 버튼(.seg)에서 고른 칸 */
+  --seg-on:#FFFFFF;
   --accent:#F26B3A;
   --accent-text:#B4441A;
   --accent-soft:#FDF1EC;
@@ -108,6 +113,9 @@
   --shadow-card:0 1px 3px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.12);
   --shadow-raise:0 4px 16px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.14);
   --shadow-pop:0 8px 24px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.3);
+  --veil:rgba(0,0,0,.62);
+  --shadow-window:0 24px 64px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.12);
+  --seg-on:#3A3A37;
   --accent:#F26B3A;
   --accent-text:#F5895F;
   --accent-soft:#3A2419;
@@ -158,6 +166,9 @@
     --shadow-card:0 1px 3px rgba(0,0,0,.4), 0 0 0 1px rgba(255,255,255,.12);
     --shadow-raise:0 4px 16px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.14);
     --shadow-pop:0 8px 24px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.3);
+    --veil:rgba(0,0,0,.62);
+    --shadow-window:0 24px 64px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.12);
+    --seg-on:#3A3A37;
     --accent:#F26B3A;
     --accent-text:#F5895F;
     --accent-soft:#3A2419;

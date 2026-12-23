@@ -208,7 +208,7 @@ let count = 0;
 const broken = [];
 try {
   const queue = scenes.filter((s) => !pick || s.name.includes(pick));
-  // --align 은 수치만 재니 여러 장면을 함께 돌리고, 깨진 장면은 모아서 끝에 알린다
+  // 장면마다 따로 연 페이지라 서로 영향이 없어 함께 돌리고, 깨진 장면은 모아서 끝에 알린다(이슈 483: 한 장면씩이면 전체에 10분)
   const run = async (scene) => {
     for (const [w, h] of align ? [sizes[0]] : sizes) {
       // 처음 켠 장면은 컴퓨터 언어를 따르므로 한국어로 고정한다(영어 장면은 prefs.lang 으로, 이슈 246)
@@ -250,12 +250,11 @@ try {
       try {
         await run(scene);
       } catch (e) {
-        if (!align) throw e;
         broken.push(`${scene.name}: ${e.message.split("\n").slice(0, 4).join(" ")}`);
       }
     }
   };
-  await Promise.all(Array.from({ length: align ? 4 : 1 }, worker));
+  await Promise.all(Array.from({ length: 6 }, worker));
 } finally {
   await browser.close();
   await server.close();

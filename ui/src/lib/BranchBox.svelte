@@ -56,9 +56,11 @@
     <textarea data-first bind:value={text} rows="3" placeholder={t("예: 소개 페이지를 더 따뜻한 말투로 바꿔 줘")} aria-label={t("맡길 일")}></textarea>
     <fieldset class="row">
       <legend>{t("몇 개를 받을까요?")}</legend>
-      {#each [2, 3] as n (n)}
-        <label class="pick"><input type="radio" name="count" value={n} bind:group={count} /> {t("{n}개", { n })}</label>
-      {/each}
+      <div class="seg">
+        {#each [2, 3] as n (n)}
+          <label class:on={count === n}><input type="radio" name="count" value={n} bind:group={count} />{t("{n}개", { n })}</label>
+        {/each}
+      </div>
     </fieldset>
     <div class="acts">
       <button class="btn" type="button" onclick={onclose} disabled={busy}>{t("닫기")}</button>
@@ -74,7 +76,6 @@
   textarea { font: inherit; font-size: var(--fs-small); color: var(--text-1); background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); padding: 7px 9px; resize: vertical; }
   .row { display: flex; gap: 14px; flex-wrap: wrap; border: 0; padding: 0; margin: 0; font-size: var(--fs-small); }
   legend { color: var(--text-2); margin-bottom: 4px; }
-  .pick { display: flex; gap: 4px; align-items: center; }
   .acts { display: flex; justify-content: flex-end; gap: 8px; }
-  .btn { padding: 7px 11px; flex: none; }
+  .btn { flex: none; }
 </style>

@@ -32,7 +32,7 @@
         <p class="note" class:over={stat.level === 2}>{stat.level === 2
           ? t("앞부분을 AI 가 못 보고 있어요. 지금까지를 요약해 두면 그 요약부터 이어가요.")
           : t("대화가 길어지고 있어요. 지금까지를 요약해 두면 그 요약부터 이어가요.")}</p>
-        {#if onsummary}<button class="btn wide" type="button" onclick={onsummary}>{t("요약하고 이어가기")}</button>{/if}
+        {#if onsummary}<button class="btn s wide" type="button" onclick={onsummary}>{t("요약하고 이어가기")}</button>{/if}
       {/if}
     </section>
     {/if}
@@ -65,6 +65,5 @@
   .use div { display: flex; justify-content: space-between; gap: 8px; }
   .use dt { color: var(--text-2); }
   .use dd { margin: 0; color: var(--text-1); font-variant-numeric: tabular-nums; }
-  .btn { padding: 6px 9px; }
   .btn.wide { width: 100%; }
 </style>

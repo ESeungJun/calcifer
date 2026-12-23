@@ -135,7 +135,7 @@
   .who { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   .who small { color: var(--text-3); font-size: var(--fs-tiny); }
   .chat { border: 1px solid var(--border); border-radius: var(--r-md); padding: 6px 10px; }
-  .chat summary { cursor: pointer; font-size: var(--fs-small); color: var(--text-1); }
+  .chat summary { font-size: var(--fs-small); color: var(--text-1); }
   .said { margin-top: 6px; }
   .said small { color: var(--text-3); font-size: var(--fs-tiny); }
   .said.mine small { color: var(--primary); }

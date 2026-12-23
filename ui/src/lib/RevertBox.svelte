@@ -83,9 +83,5 @@
   .see:hover { background: var(--surface-hover); }
   .diff { padding: 2px 0 8px 24px; }
   .name { font-weight: 600; overflow-wrap: anywhere; }
-  .tag { font-size: var(--fs-tiny); font-weight: 600; border-radius: var(--r-xs); padding: 1px 6px; flex: none; }
-  .tag.new { background: var(--surface-selected); color: var(--text-1); }
-  .tag.mod { background: var(--surface-hover); color: var(--text-2); }
-  .tag.del { background: var(--surface-hover); color: var(--danger); }
   .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 </style>

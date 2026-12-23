@@ -54,7 +54,7 @@ Before it starts you see a plan of what will change, and afterwards you see the 
 ### Getting started
 
 - **No terminal**: Installing and signing in to the AI happens with buttons in the app. Installers come from the official sources, and anything you already have is used as is.
-- **Separate accounts**: Choose a work or personal account for each conversation.
+- **Separate accounts**: Keep a work and a personal account, and choose one in the message box.
 - **History on your computer**: There is no Calcifer server. Conversations and memories are stored on this computer, and only your request and the file contents it needs go to the AI service you chose.
 
 ### Handing over work

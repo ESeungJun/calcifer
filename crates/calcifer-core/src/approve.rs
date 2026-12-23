@@ -602,7 +602,8 @@ mod tests {
         let dir = base("refused");
         let (state, secret, run) = paired(&dir);
         let f = fake();
-        let hidden = ["메뉴", "카페", "c1"];
+        // 거절 응답에는 이번에 켠 번호(run)만 있다. run 은 무작위라 "c1" 같은 짧은 글자가 우연히 들 수 있어 통째로 비교한다
+        let refused = serde_json::json!({ "run": run }).to_string();
         let wrong = "0".repeat(32);
         for k in [
             None,
@@ -621,7 +622,7 @@ mod tests {
                 let r = respond(&state, &f, &request(m, t, k, b));
                 assert_eq!(r.status, 401, "{m} {t} {k:?}");
                 let body = String::from_utf8(r.bytes()).unwrap();
-                assert!(hidden.iter().all(|s| !body.contains(s)), "{body}");
+                assert_eq!(body, refused, "{m} {t} {k:?}");
             }
         }
         // 서명 없이 받는 화면에는 대화가 없다

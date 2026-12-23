@@ -724,7 +724,7 @@
             <!-- 고르기 전에 무엇이 되는지 보여 준다(이슈 149) -->
             <div class="sub" id="confirm-desc">
               <div class:picked={mode === "careful"}><b>{t("꼼꼼히")}</b>{t(": 바꾸기 전에 계획을 보여 드리고, '변경 시작'을 누르면 바꿔요.")}</div>
-              <div class:picked={mode === "trust"}><b>{t("믿고 맡기기")}</b>{t(": 계획 확인 없이 바로 바꿔요. 파일 지우기, 명령 실행, 연결한 도구로 글을 보내거나 고치는 일은 먼저 물어요('그냥 쓰기'로 둔 도구는 빼고요). 잘못 바뀐 것은 대화의 변경 카드에서 되돌리고, 되돌릴 수 없는 변경은 시작하기 전에 물어요.")}</div>
+              <div class:picked={mode === "trust"}><b>{t("믿고 맡기기")}</b>{t(": 계획 확인 없이 바로 바꿔요. 파일 지우기, 명령 실행, 연결한 도구로 글을 보내거나 고치는 일은 먼저 물어요('그냥 쓰기'로 둔 도구는 빼고요). 잘못 바뀐 것은 대화의 변경 카드에서 되돌려요(최근 변경 5개까지, 같은 폴더를 다른 대화가 바꾸기 전까지). Codex 는 명령을 하나하나 막지 못해요(폴더 밖 파일 바꾸기와 인터넷은 막혀요).")}</div>
             </div>
           </div>
           <div class="seg" role="radiogroup" aria-label={t("확인 방식")} aria-describedby="confirm-desc">
@@ -1194,7 +1194,7 @@
         {/each}
       </div>
       <div class="sec">
-        <div class="st"><h3>{t("다른 서비스 연결")}</h3><p>{t("위에 없는 서비스는 그 서비스의 안내에 있는 연결 설정을 붙여 넣어 이어요.")}</p></div>
+        <div class="st"><h3>{t("다른 서비스 연결")}</h3><p>{t("위에 없는 서비스도 연결할 수 있어요.")}</p></div>
         <button class="btn" type="button" onclick={importLinks}><Icon name="download" />{t("Claude Code 에서 가져오기")}</button>
       </div>
       <details class="card pad other">
@@ -1547,6 +1547,8 @@
   .kgt { font-size: var(--fs-small); font-weight: 600; color: var(--text-1); }
   .card .txt p.kgbad { margin: 4px 0 0; font-size: var(--fs-small); color: var(--danger); text-wrap: pretty; }
   .modes { margin-top: 6px; font-size: var(--fs-small); }
+  .other { display: block; }
+  .other textarea { display: block; width: 100%; box-sizing: border-box; }
   .other > :not(summary) { margin-top: 10px; }
   .modes summary { color: var(--text-2); }
   .mode { display: flex; gap: 8px; align-items: center; padding: 4px 0; }

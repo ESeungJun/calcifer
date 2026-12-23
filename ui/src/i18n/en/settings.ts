@@ -440,8 +440,8 @@ export default {
   "다른 앱의 대화": "Chats from other apps",
   "Claude 데스크톱 앱 대화 보이기": "Show Claude desktop app chats",
   "Claude 데스크톱 앱(Code)에서 쓰던 대화를 왼쪽 목록에 '데스크톱 앱' 표시와 함께 복사해 보여요. 여기서 보내면 복사본으로 이어 가고, 데스크톱 앱의 대화는 바꾸지 않아요. 끄면 아직 보내지 않은 복사본은 목록에서 빠져요.": "Copies chats from the Claude desktop app (Code) into the left list, marked 'Desktop app'. Sending here continues in the copy; the desktop app's chat isn't changed. Turning this off removes copies you haven't sent from.",
-  ": 계획 확인 없이 바로 바꿔요. 파일 지우기, 명령 실행, 연결한 도구로 글을 보내거나 고치는 일은 먼저 물어요('그냥 쓰기'로 둔 도구는 빼고요). 잘못 바뀐 것은 대화의 변경 카드에서 되돌리고, 되돌릴 수 없는 변경은 시작하기 전에 물어요.": ": Makes changes right away without a plan check. Still asks before deleting files, running commands, or sending or editing things with connected tools (except tools set to just run). Undo a bad change from its change card in the chat; changes that can't be undone are asked about before they start.",
+  ": 계획 확인 없이 바로 바꿔요. 파일 지우기, 명령 실행, 연결한 도구로 글을 보내거나 고치는 일은 먼저 물어요('그냥 쓰기'로 둔 도구는 빼고요). 잘못 바뀐 것은 대화의 변경 카드에서 되돌려요(최근 변경 5개까지, 같은 폴더를 다른 대화가 바꾸기 전까지). Codex 는 명령을 하나하나 막지 못해요(폴더 밖 파일 바꾸기와 인터넷은 막혀요).": ": Makes changes right away without a plan check. Still asks before deleting files, running commands, or sending or editing things with connected tools (except tools set to just run). Undo a bad change from its change card in the chat (the last 5 changes, until another chat changes the same folder). Codex can't block commands one by one (changing files outside the folder and the internet stay blocked).",
   "다른 서비스 연결": "Connect another service",
-  "위에 없는 서비스는 그 서비스의 안내에 있는 연결 설정을 붙여 넣어 이어요.": "For a service not listed above, paste the connection settings from its guide.",
+  "위에 없는 서비스도 연결할 수 있어요.": "You can connect services not listed above, too.",
   "연결 설정 붙여 넣기": "Paste connection settings",
 } satisfies Dict;

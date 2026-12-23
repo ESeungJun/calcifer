@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { covered, modal, onTop } from "./modal";
+import { BLOCKS, OVERLAY } from "./escstop";
 
 const made: { destroy: () => void }[] = [];
 afterEach(() => {
@@ -79,4 +80,68 @@ test("아래 창이 먼저 닫혀도 처음 연 버튼으로 돌아가고, 닫�
   document.getElementById("chat")!.focus();
   one.close();
   expect(at()).toBe("chat");
+});
+
+/** 좁은 창의 오른쪽 패널처럼 화면 일부만 덮는 칸(이슈 483) */
+function side(html: string) {
+  const el = document.body.appendChild(document.createElement("aside"));
+  el.setAttribute("role", "dialog");
+  el.dataset.side = "true";
+  el.tabIndex = -1;
+  el.innerHTML = html;
+  const esc = vi.fn();
+  made.push(modal(el, esc, true));
+  return { el, esc };
+}
+
+test("옆 칸: 초점이 칸 밖(왼쪽 목록)에 있거나 다른 메뉴가 떠 있으면 Esc·Tab 을 받지 않는다", () => {
+  const out = document.body.appendChild(document.createElement("input"));
+  const { el, esc } = side(`<button id="p"></button>`);
+  out.focus();
+  expect(key("Escape").defaultPrevented).toBe(false);
+  expect(key("Tab").defaultPrevented).toBe(false);
+  expect(esc).not.toHaveBeenCalled();
+  out.blur();
+  const menu = document.body.appendChild(document.createElement("div"));
+  menu.setAttribute("role", "menu");
+  key("Escape");
+  expect(esc, "메뉴의 Esc").not.toHaveBeenCalled();
+  menu.remove();
+  key("Escape");
+  expect(esc, "맥 WebKit 은 눌린 버튼에 초점을 주지 않아 body 일 때도 받는다").toHaveBeenCalledTimes(1);
+  el.focus();
+  key("Escape");
+  expect(esc).toHaveBeenCalledTimes(2);
+});
+
+test("옆 칸: 글 칸의 첫 Esc 는 칸에서 나오기만 한다. 그 Esc 로 글 칸이 먼저 사라져도 같다", () => {
+  const { el, esc } = side(`<input id="a"><input id="b">`);
+  document.getElementById("a")!.focus();
+  key("Escape");
+  expect(document.activeElement).toBe(el);
+  const b = document.getElementById("b")!;
+  b.addEventListener("keydown", () => b.remove());
+  b.focus();
+  key("Escape");
+  expect(esc, "새 시도 이름 칸처럼 Esc 로 사라지는 칸").not.toHaveBeenCalled();
+  key("Escape");
+  expect(esc).toHaveBeenCalledTimes(1);
+});
+
+test("옆 칸은 늘 다른 창 아래다: 창이 떠 있을 때 생겨도 초점과 Esc 를 빼앗지 않고, 창 단축키는 막지 않는다", () => {
+  const top = box(`<button id="t" data-first></button>`);
+  const { esc } = side(`<button id="p"></button>`);
+  expect(at()).toBe("t");
+  key("Escape");
+  expect(top.esc).toHaveBeenCalledTimes(1);
+  expect(esc).not.toHaveBeenCalled();
+  expect(document.querySelector(BLOCKS)).toBe(top.el);
+  top.close();
+  expect(document.querySelector(BLOCKS)).toBeNull();
+  expect(document.querySelector(OVERLAY)).not.toBeNull();
+});
+
+test("Tab 은 화살표로 옮기는 묶음에서 지금 것 하나만 지난다", () => {
+  box(`<button role="tab" id="t1" tabindex="0"></button><button role="tab" id="t2" tabindex="-1"></button><button id="c"></button>`);
+  expect([1, 2, 3].map(() => (key("Tab"), at()))).toEqual(["t1", "c", "t1"]);
 });

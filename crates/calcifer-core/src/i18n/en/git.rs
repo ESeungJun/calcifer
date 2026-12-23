@@ -117,7 +117,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "그때 상태로 바꾸다 멈췄어요. 폴더 일부가 바뀌었을 수 있어요. 저장 기록 칸을 다시 불러와 확인해 주세요.",
-        "Stopped while changing to that state. Some files in the folder may have changed. Reload the history panel to check.",
+        "Stopped while changing to that state. Some files in the folder may have changed. Reload the History panel to check.",
     ),
     (
         "돌아가기: {short_hash} ({subject}) 상태로",
@@ -161,7 +161,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("'{n}' 시도를 합침", "Merged the '{n}' try"),
     (
         "합치지 못하고 멈췄어요. 저장 기록 칸을 다시 불러와 확인해 주세요.",
-        "The merge stopped without finishing. Reload the history panel to check.",
+        "The merge stopped without finishing. Reload the History panel to check.",
     ),
     (
         "두 브랜치가 같은 곳을 서로 다르게 바꿔서 합치지 못했어요. 아무것도 바꾸지 않았어요. AI 에게 \"'{n}' 브랜치를 '{into}' 에 합쳐 줘\"라고 하면 하나씩 맞춰 줘요.",
@@ -252,11 +252,11 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "GitHub 연결 프로그램(gh)이 필요해요. 검토 요청 칸의 안내대로 설치해 주세요.",
-        "The GitHub connector (gh) is needed. Install it by following the instructions in the review requests panel.",
+        "The GitHub connector (gh) is needed. Install it by following the instructions in the Reviews panel.",
     ),
     (
         "GitHub 에 로그인해 주세요. 검토 요청 칸의 안내를 따라 주세요.",
-        "Sign in to GitHub. Follow the instructions in the review requests panel.",
+        "Sign in to GitHub. Follow the instructions in the Reviews panel.",
     ),
     (
         "이 브랜치의 검토 요청이 이미 있어요. 목록을 다시 불러와 주세요.",
@@ -312,7 +312,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "클라우드 브랜치로 옮기지 못했어요. 저장 기록 칸을 다시 불러와 확인해 주세요.",
-        "Could not move to the cloud branch. Reload the history panel to check.",
+        "Could not move to the cloud branch. Reload the History panel to check.",
     ),
     (
         "클라우드 브랜치 '{name}' 로 옮겼어요. 폴더 파일이 클라우드가 한 일 상태로 바뀌었어요. 원래 '{f}' 브랜치는 그대로예요.",

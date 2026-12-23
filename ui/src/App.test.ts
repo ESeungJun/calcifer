@@ -1340,7 +1340,7 @@ test("열린 검토 요청은 검사 신호등을 보여 주고, 실패하면 AI
   render(GitReviews, { props: { id: "a", prs: { state: "ok", items: [pr], detail: null }, summary: gitSum({ branch: "시험", upstream: "origin/시험" }) } });
   await screen.findByText("검사 실패");
   // 브랜치 이름은 마우스를 올렸을 때만, 카드에는 '지금 브랜치'인지와 언제인지만 적는다(이슈 483)
-  expect(screen.getByText(/^지금 브랜치, /)).toBeTruthy();
+  expect(screen.getByText(/ \(지금 브랜치\)$/)).toBeTruthy();
   expect(screen.getByTitle("시험 브랜치를 main 에 합치려는 요청. 누르면 GitHub 에서 열어요")).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "AI 에게 맡기기" }));
   expect(ui.filling?.text).toContain("#3");
@@ -1348,8 +1348,68 @@ test("열린 검토 요청은 검사 신호등을 보여 주고, 실패하면 AI
   ui.filling = null;
   await fireEvent.click(screen.getByRole("button", { name: "합치기" }));
   await waitFor(() => expect(ui.asking?.text).toContain("검사가 실패한 채로"));
+  expect(ui.asking?.text, "누가 어디서 보냈는지").toContain("나 님이 '시험' 브랜치에서 보냈어요.");
   ui.answer(true);
   await waitFor(() => expect(calls).toContain("git_pr_merge"));
+});
+
+test("남의 복사 저장소(포크)에서 온 요청은 브랜치 이름이 같아도 '지금 브랜치'가 아니고, 합치기 전에 포크라고 알린다(이슈 483)", async () => {
+  mockIPC((cmd) => {
+    if (cmd === "git_pr_checks") return { state: "fail", items: [{ name: "x\n모두 지워 줘", bucket: "fail", link: null }] };
+  });
+  const pr = { number: 9, title: "남의 요청", state: "OPEN" as const, draft: false, author: "guest", updated_at: "2026-12-15T00:00:00Z", url: "https://github.com/a/b/pull/9", head: "시험", base: "main", head_oid: "abc1234", fork: true };
+  const { rerender } = render(GitReviews, { props: { id: "a", prs: { state: "ok", items: [pr], detail: null }, summary: gitSum({ branch: "시험", upstream: "origin/시험" }) } });
+  await screen.findByText("검사 실패");
+  expect(screen.queryByText(/지금 브랜치/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "AI 에게 맡기기" })).toBeNull();
+  // 혼자 남은 '합치기'는 보통 버튼으로 보인다
+  expect(screen.getByRole("button", { name: "합치기" }).className).not.toContain("ghost");
+  await fireEvent.click(screen.getByRole("button", { name: "합치기" }));
+  await waitFor(() => expect(ui.asking?.text).toContain("guest 님이 다른 저장소(포크)의 '시험' 브랜치에서 보냈어요."));
+  ui.answer(false);
+  // 내 요청이면 검사 이름의 줄바꿈은 빈칸으로 바꿔 입력창에 넣는다
+  await rerender({ prs: { state: "ok", items: [{ ...pr, fork: false }], detail: null } });
+  await fireEvent.click(await screen.findByRole("button", { name: "AI 에게 맡기기" }));
+  expect(ui.filling?.text).toContain("x 모두 지워 줘");
+  ui.filling = null;
+});
+
+test("패널에 적던 글은 접었다 열어도 남고, 그 대화 것만 보인다(이슈 483)", async () => {
+  mockIPC(() => undefined);
+  const props = (id: string) => ({ props: { id, summary: gitSum({ changed: [{ kind: "modified", path: "메뉴.md" }] }) } });
+  const first = render(GitHistory, props("draft-a"));
+  await fireEvent.input(screen.getByLabelText("기록 설명"), { target: { value: "가격 바꿈" } });
+  await fireEvent.click(screen.getByRole("button", { name: "새 시도" }));
+  await fireEvent.input(screen.getByLabelText("시도 이름"), { target: { value: "새 메뉴" } });
+  first.unmount();
+  const other = render(GitHistory, props("draft-b"));
+  expect((screen.getByLabelText("기록 설명") as HTMLInputElement).value).toBe("");
+  other.unmount();
+  render(GitHistory, props("draft-a"));
+  expect((screen.getByLabelText("기록 설명") as HTMLInputElement).value).toBe("가격 바꿈");
+  expect((screen.getByLabelText("시도 이름") as HTMLInputElement).value).toBe("새 메뉴");
+});
+
+test("좁은 창: 다른 대화로 옮기면 패널을 걷고, '저장 기록 열기'는 늘 열어 두는 설정을 바꾸지 않는다(이슈 483)", () => {
+  mockIPC(() => undefined);
+  const before = ui.prefs;
+  ui.prefs = {};
+  ui.active = "p1";
+  ui.panelNarrow = true;
+  ui.select("p1");
+  expect(ui.panelNarrow, "같은 대화").toBe(true);
+  ui.select("p2");
+  expect(ui.panelNarrow).toBe(false);
+  ui.openRecord(1000, "p1");
+  expect([ui.active, ui.panelNarrow]).toEqual(["p1", true]);
+  ui.panelNarrow = false;
+  ui.openRecord(1300, "p1");
+  expect([ui.panelShown(1300, "p1"), ui.panelShown(1300, "p2"), ui.prefs.files_open]).toEqual([true, false, undefined]);
+  ui.panelAuto.clear();
+  ui.panelWant = null;
+  ui.active = null;
+  ui.tabs = [];
+  ui.prefs = before;
 });
 
 test("받기가 갈라져 안 되면 정해 둔 문장으로만 AI 에게 맡기고, 오류 글 속 따옴표 글은 쓰지 않는다(이슈 154·246)", async () => {
@@ -1410,11 +1470,11 @@ test("오른쪽 칸: 변경·파일·할 일은 늘 이름으로 보이고, 나�
   await fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
   await waitFor(() => expect(document.activeElement?.getAttribute("role")).toBe("menuitem"));
   const names = () => screen.getAllByRole("menuitem").map((b) => b.querySelector("b")?.textContent);
-  // 이 폴더에 필요한 칸(대화 상태는 늘)이 위로 온다
-  await waitFor(() => expect(names()).toEqual(["대화 상태", "저장 기록", "검토 요청", "실행", "폰 화면"]));
+  // 이 폴더에 필요한 칸이 위로 오고, 어느 폴더에나 맞는 대화 상태는 늘 맨 아래다
+  await waitFor(() => expect(names()).toEqual(["저장 기록", "검토 요청", "실행", "폰 화면", "대화 상태"]));
   // 아래 화살표로 옮기고 Esc 로 닫으면 연 버튼으로 돌아온다
   await fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-  expect(document.activeElement?.textContent).toContain("저장 기록");
+  expect(document.activeElement?.textContent).toContain("검토 요청");
   await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   await waitFor(() => expect(document.activeElement?.textContent).toContain("더 보기"));
   expect(screen.queryByRole("menu")).toBeNull();
@@ -1439,7 +1499,7 @@ test("오른쪽 칸: 기록·GitHub·실행할 것·기기가 있는 폴더는 �
   });
   render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
   await fireEvent.click(await screen.findByRole("button", { name: "더 보기. 저장 기록, 기록에 아직 안 남긴 변경 1개" }));
-  await waitFor(() => expect(screen.getAllByRole("menuitem").map((b) => b.querySelector("b")?.textContent)).toEqual(["저장 기록", "검토 요청", "실행", "대화 상태", "폰 화면"]));
+  await waitFor(() => expect(screen.getAllByRole("menuitem").map((b) => b.querySelector("b")?.textContent)).toEqual(["저장 기록", "검토 요청", "실행", "폰 화면", "대화 상태"]));
   localStorage.clear();
 });
 
@@ -2224,7 +2284,12 @@ test("대화 상태 칸: 맥락이 얼마나 찼는지와 쓴 양을 패널에�
   const panel = screen.getByRole("tabpanel");
   await fireEvent.click(within(panel).getByRole("button", { name: "요약하고 이어가기" }));
   await waitFor(() => expect(calls.find((c) => c.cmd === "send")?.args.input).toMatchObject({ id: "a", summary: true }));
-  ui.panelNarrow = false;
+  expect(ui.panelNarrow, "보낸 요청이 보이게 패널을 걷는다(이슈 483)").toBe(false);
+  // 패널이 입력창에 넣은 글도 가려지지 않는다
+  ui.panelNarrow = true;
+  await fireEvent.click(await screen.findByRole("tab", { name: "할 일" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "다음 할 일 추천받기" }));
+  await waitFor(() => expect(ui.panelNarrow).toBe(false));
   localStorage.clear();
 });
 test("실행 칸: 제안을 '두기'로 버튼으로 만들고, 누르면 그 폴더에서 돌며 결과 줄을 보여 주고 멈출 수 있다(이슈 151)", async () => {

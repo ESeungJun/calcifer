@@ -392,8 +392,7 @@ export const scenes = [
     prefs: { theme, tabs: [ids[0]] },
     mocks: cloudMocks({
       problems: [
-        "GitHub 에 아직 올리지 않은 기록이 2개 있어요. 클라우드는 올린 기록까지만 봐요. '올리기'를 먼저 해 주세요.",
-        "기록에 안 남긴 변경이 3개 있어요. 클라우드로 가져가지 않으니 기록을 남기고 올린 뒤 넘겨 주세요.",
+        "기록에 안 남긴 변경이 3개 있고, GitHub 에 아직 올리지 않은 것도 있어요. 변경을 기록으로 남긴 뒤 '올리기'를 눌러 주세요.",
       ],
       record: true,
       login: false,
@@ -1640,6 +1639,27 @@ export const scenes = [
   })),
 ];
 
+// 클라우드로 넘기기에서 로그인이 남은 때, 연결 설정을 펼친 모습(이슈 483)
+{
+  const cloud = scenes.find((s) => s.name === "클라우드-준비");
+  scenes.push({
+    ...cloud,
+    name: "클라우드-로그인",
+    mocks: { ...cloud.mocks, ...cloudMocks({ problems: ["클라우드는 claude.ai 계정(Pro·Max·Team 등)으로 로그인했을 때만 써요. 지금은 다른 방식(API 키 등)으로 로그인돼 있으니 claude.ai 계정으로 로그인해 주세요."], record: false, login: true, branch: "main", web: "https://github.com/someone/cafe", list: [] }) },
+  });
+  const links = scenes.find((s) => s.name === "설정-도구연결");
+  scenes.push({
+    ...links,
+    name: "설정-연결펼침",
+    act: async (page) => {
+      await links.act(page);
+      await page.locator("details.other summary").click();
+      await page.locator("details.other").scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+    },
+  });
+}
+
 // 오른쪽 패널의 여덟 칸이 모두 뜬 때(이슈 442): 단추가 서로 겹치지 않아야 한다
 {
   const { act: _, ...many } = scenes.find((s) => s.name === "검토요청-신호등");
@@ -1658,6 +1678,58 @@ export const scenes = [
       }
       await openTab(page, "reviews");
       await page.waitForTimeout(300);
+    },
+  });
+}
+
+// 오른쪽 패널의 '더 보기'(이슈 483): 남은 일 점, 메뉴 줄의 개수와 지금 칸
+{
+  const { act: _, ...many } = scenes.find((s) => s.name === "패널-여덟칸");
+  scenes.push(
+    { ...many, name: "패널-남은일", act: async (page) => { await openTab(page, "reviews"); await page.waitForTimeout(300); await openTab(page, "changes"); await page.waitForTimeout(300); } },
+    {
+      ...many,
+      name: "패널-메뉴",
+      act: async (page) => {
+        await openTab(page, "reviews");
+        await page.waitForTimeout(300);
+        await openTab(page, "changes");
+        await openTab(page, "history");
+        await page.locator(".rp .nav [aria-haspopup]").click();
+        await page.waitForTimeout(300);
+      },
+    },
+  );
+  // 적던 글과 Esc(이슈 483): Esc 로 글 칸이 먼저 사라져도 패널은 남고, 접었다 열어도 글이 남는다.
+  // 키 처리 사이에 화면이 바뀌는 순서는 실제 브라우저에서만 보여 여기서 확인한다
+  const write = scenes.find((s) => s.name === "저장기록-쓰기");
+  scenes.push({
+    ...write,
+    name: "패널-적던글",
+    act: async (page) => {
+      const must = (ok, what) => { if (!ok) throw new Error(what); };
+      const panel = page.locator(".rp");
+      const note = page.getByLabel("기록 설명");
+      await openTab(page, "history");
+      await note.fill("가격표 고침");
+      await page.getByRole("button", { name: "새 시도" }).click();
+      await page.getByLabel("시도 이름").fill("새 메뉴");
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(150);
+      must(await panel.isVisible(), "글 칸의 Esc 에 패널까지 닫혔어요");
+      if (await page.locator(".veil").count()) {
+        // 덮개 밖 왼쪽 목록에서 누른 Esc 는 패널이 받지 않는다
+        await page.locator("input[type=search], .side input").first().focus();
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(100);
+        must(await panel.isVisible(), "왼쪽 목록의 Esc 에 패널이 닫혔어요");
+        await page.locator(".veil").click({ position: { x: 80, y: 300 } });
+      } else await page.getByRole("button", { name: "패널 접기" }).click();
+      await page.waitForTimeout(150);
+      must(!(await panel.count()), "패널이 닫히지 않았어요");
+      await openTab(page, "history");
+      await page.waitForTimeout(200);
+      must((await note.inputValue()) === "가격표 고침", "접었다 열었더니 적던 글이 사라졌어요");
     },
   });
 }

@@ -1,15 +1,18 @@
 <script lang="ts">
   import Dialog from "./Dialog.svelte";
   import More from "./More.svelte";
+  import ServiceSetup from "./ServiceSetup.svelte";
   import { t } from "../i18n/index.svelte";
   // 클라우드로 넘기기(이슈 157): 이 폴더의 일을 Claude Code 클라우드로 넘기고, 끝나면 클라우드가 GitHub 에 올린 갈래를 가져온다.
   // 넘기기 전에 남은 준비를 쉬운 말로 보여 주고, 남았으면 넘기기 단추 대신 다시 확인 단추를 둔다.
-  import { api, errText, type CloudBranch, type CloudState } from "../app";
+  import { api, errText, type CloudBranch, type CloudState, type Readiness } from "../app";
   import { ago } from "./time";
   import { ui } from "./store.svelte";
 
   let { id, onclose }: { id: string; onclose: () => void } = $props();
   let st = $state<CloudState | null>(null);
+  /** 로그인이 남았을 때 Claude Code 가 깔려 있는지. 없으면 설치부터 */
+  let cli = $state<Readiness | null>(null);
   let task = $state("");
   let busy = $state<"" | "check" | "send" | "fetch" | "take">("");
   let branches = $state<CloudBranch[] | null>(null);
@@ -18,7 +21,9 @@
   async function load() {
     busy = "check";
     try {
-      st = await api.cloudState(id);
+      const got = await api.cloudState(id);
+      cli = got.login ? await api.readiness("Claude Code").catch(() => null) : null;
+      st = got;
     } catch (e) {
       ui.say(errText(e), true);
       onclose();
@@ -95,6 +100,8 @@
     {:else}
       <p class="warn">{t("넘기기 전에 해 주셔야 하는 것 {n}개", { n: st.problems.length })}</p>
       <ul class="todo">{#each st.problems as p (p)}<li>{p}</li>{/each}</ul>
+      <!-- 설정으로 나갔다 오지 않고 여기서 로그인한다(이슈 483) -->
+      {#if st.login}<ServiceSetup service="Claude Code" ready={cli === "missing" ? "missing" : "logged_out"} recheck={false} onready={() => load()} />{/if}
     {/if}
 
     {#if st.list.length}
@@ -139,17 +146,16 @@
       {/if}
     {/if}
   {/if}
+  {#if st && !ready && st.record}<p class="sub">{t("끝나면 대화 ⋯ 메뉴 › 공유…에서 다시 열어 주세요.")}</p>{/if}
   <div class="acts">
     <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
     {#if ready}
       <button class="btn primary" type="button" disabled={!!busy || !task.trim()} onclick={send}>{busy === "send" ? t("넘기는 중") : t("클라우드로 넘기기")}</button>
     {:else if st}
       <button class="btn" type="button" disabled={!!busy} onclick={load}>{busy === "check" ? t("확인 중") : t("다시 확인")}</button>
-      <!-- 남은 준비를 하는 곳으로 바로 간다(이슈 483) -->
+      <!-- 저장 기록에서 할 일은 그 칸으로 바로 간다(이슈 483) -->
       {#if st.record}
-        <button class="btn primary" type="button" onclick={() => { onclose(); ui.openRecord(window.innerWidth, id); }}>{t("저장 기록 열기")}</button>
-      {:else if st.login}
-        <button class="btn primary" type="button" onclick={() => { onclose(); ui.openSettings("general"); }}>{t("AI 서비스 설정")}</button>
+        <button class="btn" class:primary={!st.login} type="button" onclick={() => { onclose(); ui.openRecord(window.innerWidth, id); }}>{t("저장 기록 열기")}</button>
       {/if}
     {/if}
   </div>

@@ -13,9 +13,8 @@
     { id: string; summary: GitSummary | null; error?: string | null; onchange?: () => void } = $props();
 
   let showChanged = $state(false);
-  let message = $state("");
-  let tryName = $state("");
-  let naming = $state(false);
+  /** 적던 글은 패널을 접어도 남는다(이슈 483) */
+  const draft = $derived(ui.draftOf(id));
   /** 지금 도는 쓰기(같은 것을 두 번 누르지 않게) */
   let working = $state<string | null>(null);
   /** 앱이 하지 않고 AI 에게 맡길 일(갈라진 기록 맞추기 등, 이슈 154): 알림 글과 입력창에 넣을 문장 */
@@ -30,9 +29,6 @@
     shownFor = id;
     showChanged = false;
     open = null;
-    message = "";
-    tryName = "";
-    naming = false;
     handoff = null;
   });
 
@@ -105,8 +101,8 @@
   function record(e: SubmitEvent) {
     e.preventDefault();
     run("record", async () => {
-      const said = await api.gitRecord(id, message);
-      message = "";
+      const said = await api.gitRecord(id, draft.message);
+      draft.message = "";
       showChanged = false;
       return said;
     });
@@ -138,9 +134,9 @@
   function newTry(e: SubmitEvent) {
     e.preventDefault();
     run("new", async () => {
-      const said = await api.gitBranch(id, "new", tryName);
-      tryName = "";
-      naming = false;
+      const said = await api.gitBranch(id, "new", draft.tryName);
+      draft.tryName = "";
+      draft.naming = false;
       return said;
     });
   }
@@ -301,7 +297,7 @@
     {#if showChanged}{@render changeList(summary.changed)}{/if}
     {#if summary.changed.length && summary.branch}
       <form class="row rec" onsubmit={record}>
-        <input bind:value={message} maxlength="200" placeholder={t("바꾼 내용 (비워도 돼요)")} aria-label={t("기록 설명")} disabled={!!working} />
+        <input bind:value={draft.message} maxlength="200" placeholder={t("바꾼 내용 (비워도 돼요)")} aria-label={t("기록 설명")} disabled={!!working} />
         <button class="btn primary s" type="submit" disabled={!!working}>{working === "record" ? t("남기는 중") : t("기록 남기기")}</button>
       </form>
     {/if}
@@ -326,16 +322,16 @@
         {/each}
       </ul>
     {/if}
-    {#if naming}
+    {#if draft.naming}
       <form class="newtry" onsubmit={newTry}>
         <!-- svelte-ignore a11y_autofocus -->
-        <input bind:value={tryName} maxlength="40" placeholder={t("시도 이름 (예: 새 메뉴판)")} aria-label={t("시도 이름")} autofocus disabled={!!working}
-          onkeydown={(e) => e.key === "Escape" && (naming = false)} />
-        <button class="btn primary s" type="submit" disabled={!!working || !tryName.trim()}>{t("시작")}</button>
-        <button class="btn s" type="button" onclick={() => (naming = false)}>{t("취소")}</button>
+        <input bind:value={draft.tryName} maxlength="40" placeholder={t("시도 이름 (예: 새 메뉴판)")} aria-label={t("시도 이름")} autofocus disabled={!!working}
+          onkeydown={(e) => e.key === "Escape" && (draft.naming = false)} />
+        <button class="btn primary s" type="submit" disabled={!!working || !draft.tryName.trim()}>{t("시작")}</button>
+        <button class="btn s" type="button" onclick={() => { draft.naming = false; draft.tryName = ""; }}>{t("취소")}</button>
       </form>
     {:else if summary.branch}
-      <button class="btn s newbtn" type="button" disabled={!!working} onclick={() => (naming = true)}><Icon name="plus" size={13} />{t("새 시도")}</button>
+      <button class="btn s newbtn" type="button" disabled={!!working} onclick={() => (draft.naming = true)}><Icon name="plus" size={13} />{t("새 시도")}</button>
     {/if}
   {/if}
 

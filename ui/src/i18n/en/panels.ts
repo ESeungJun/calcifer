@@ -12,7 +12,6 @@ export default {
   "변경을 시작할지 입력창 위에서 골라 주세요.": "Choose above the message box whether to start the change.",
   "아직 바꾼 파일이 없어요. 변경이 끝나면 여기에서 바뀐 파일과 미리보기를 볼 수 있어요.": "No files changed yet. When a change finishes, you'll see the changed files and previews here.",
   "폰 화면": "Phone",
-  "진행 상황": "Progress",
   "저장 기록": "History",
   "검토 요청": "Reviews",
   "실행": "Run",
@@ -223,7 +222,7 @@ export default {
   "검토 요청을 불러오지 못했어요": "Couldn't load review requests",
   "자세히": "Details",
   "'{branch}' 브랜치로 검토 요청을 만들려면 먼저 저장 기록 칸에서 GitHub 에 올려 주세요.":
-    "To make a review request from the '{branch}' branch, upload it to GitHub in the History tab first.",
+    "To make a review request from the '{branch}' branch, upload it to GitHub in the History panel first.",
   "'{branch}' 브랜치로 검토 요청 만들기": "Make a review request from '{branch}'",
   "제목": "Title",
   "검토 요청 제목": "Review request title",
@@ -253,10 +252,8 @@ export default {
   "검사 결과를 읽지 못했어요.": "Couldn't read the check results.",
   "검사가 실패한 채로 합쳐요.": "Checks failed, but it will be merged anyway.",
   "검사가 아직 끝나지 않았어요.": "Checks haven't finished yet.",
-  "#{num} '{title}' 을 '{base}' 브랜치에 합칠까요?\n{warn}\n바꾼 기록이 한 기록으로 묶여 들어가요.":
-    "Merge #{num} '{title}' into the '{base}' branch?\n{warn}\nIts checkpoints will be combined into one.",
-  "#{num} '{title}' 을 '{base}' 브랜치에 합칠까요?\n바꾼 기록이 한 기록으로 묶여 들어가요.":
-    "Merge #{num} '{title}' into the '{base}' branch?\nIts checkpoints will be combined into one.",
+  "#{num} '{title}' 을 '{base}' 브랜치에 합칠까요?": "Merge #{num} '{title}' into the '{base}' branch?",
+  "바꾼 기록이 한 기록으로 묶여 들어가요.": "Its checkpoints will be combined into one.",
   "검토 요청 #{num} 의 검사가 실패했어요({failed}). 실패 원인을 찾아 수정하고, 기록으로 남겨 줘.":
     "Checks failed on review request #{num} ({failed}). Find the cause, fix it, and save a checkpoint.",
   "검토 요청 #{num} 의 검사가 실패했어요. 실패 원인을 찾아 수정하고, 기록으로 남겨 줘.":
@@ -371,12 +368,15 @@ export default {
   "데스크톱 앱": "Desktop app",
   "Claude 데스크톱 앱에서 쓰던 대화를 복사해 왔어요. 여기서 보내면 이 복사본으로 이어 가요.": "Copied from a chat in the Claude desktop app. Sending here continues in this copy.",
   "{head} 브랜치를 {base} 에 합치려는 요청. 누르면 GitHub 에서 열어요": "Request to merge {head} into {base}. Click to open on GitHub",
-  "지금 브랜치, {ago}": "Current branch, {ago}",
+  "{ago} (지금 브랜치)": "{ago} (current branch)",
+  "알 수 없는 사람": "Someone",
+  "{author} 님이 '{head}' 브랜치에서 보냈어요.": "Sent by {author} from the '{head}' branch.",
+  "{author} 님이 다른 저장소(포크)의 '{head}' 브랜치에서 보냈어요.": "Sent by {author} from the '{head}' branch of another repository (a fork).",
   "다른 칸 고르기": "Choose another panel",
   "더 보기. {what}": "More. {what}",
   "다른 칸": "Other panels",
-  "남긴 기록(커밋) 보기와 되돌아가기": "See saved commits and go back to one",
-  "GitHub 에서 확인받는 요청(PR)": "Pull requests (PRs) on GitHub",
+  "지금 상태를 남기고 되돌아가기(커밋)": "Save the current state and go back to it (commits)",
+  "합치기 전에 다른 사람에게 확인받기(PR)": "Ask others to review before merging (PRs)",
   "만든 것을 켜 보는 버튼과 명령 창": "Buttons and a command box to run what you made",
   "AI 가 기억하는 양과 쓴 양": "How much the AI remembers and has used",
   "연결한 폰이나 에뮬레이터 보기": "See a connected phone or emulator",

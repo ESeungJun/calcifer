@@ -88,7 +88,7 @@
     <Icon name="plus" size={15} />
   </button>
   {#if canOpenPanel}
-    <button class="panel" type="button" title={t("오른쪽 패널 열기")} aria-label={t("오른쪽 패널 열기")} onclick={() => ui.setPanel(width, true)}>
+    <button class="panel" type="button" data-open-panel title={t("오른쪽 패널 열기")} aria-label={t("오른쪽 패널 열기")} onclick={() => ui.setPanel(width, true)}>
       <Icon name="panel" size={16} />
     </button>
   {/if}

@@ -2,7 +2,7 @@
 pub const ENTRIES: &[(&str, &str)] = &[
     (
         "git 이 없어요. 저장 기록 칸의 안내대로 설치해 주세요.",
-        "git is not installed. Install it by following the steps in the history panel.",
+        "git is not installed. Install it by following the steps in the History panel.",
     ),
     (
         "와이파이나 유선 네트워크에 연결돼 있지 않아요.",
@@ -146,7 +146,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "이 폴더는 아직 저장 기록을 남기지 않았어요. 저장 기록 칸에서 기록을 시작하고 GitHub 에 올려 주세요.",
-        "This folder has no history yet. Start a history in the history panel and upload it to GitHub.",
+        "This folder has no history yet. Start a history in the History panel and upload it to GitHub.",
     ),
     (
         "이 폴더의 git 설정에 명령을 실행하는 항목이 있어 넘기지 않아요.",
@@ -162,23 +162,27 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     (
         "이 브랜치를 아직 GitHub 에 올리지 않았어요. 저장 기록 칸에서 '올리기'를 먼저 해 주세요.",
-        "This branch has not been uploaded to GitHub yet. Use 'Upload' in the history panel first.",
+        "This branch has not been uploaded to GitHub yet. Use 'Upload' in the History panel first.",
     ),
     (
         "GitHub 에 아직 올리지 않은 기록이 {n}개 있어요. 클라우드는 올린 기록까지만 봐요. '올리기'를 먼저 해 주세요.",
         "{n} checkpoint has not been uploaded to GitHub yet. The cloud only sees what is uploaded. Use 'Upload' first.\u{1f}{n} checkpoints have not been uploaded to GitHub yet. The cloud only sees what is uploaded. Use 'Upload' first.",
     ),
     (
+        "기록에 안 남긴 변경이 {n}개 있고, GitHub 에 아직 올리지 않은 것도 있어요. 변경을 기록으로 남긴 뒤 '올리기'를 눌러 주세요.",
+        "{n} change is not saved in the history, and some history is not uploaded to GitHub yet. Save the change to the history, then use 'Upload'.\u{1f}{n} changes are not saved in the history, and some history is not uploaded to GitHub yet. Save the changes to the history, then use 'Upload'.",
+    ),
+    (
         "기록에 안 남긴 변경이 {n}개 있어요. 클라우드로 가져가지 않으니 기록을 남기고 올린 뒤 넘겨 주세요.",
         "{n} change is not saved in the history. The cloud will not take it, so save it to the history, upload, then hand off.\u{1f}{n} changes are not saved in the history. The cloud will not take them, so save them to the history, upload, then hand off.",
     ),
     (
-        "클라우드는 claude.ai 계정(Pro·Max·Team 등)으로 로그인했을 때만 써요. 지금은 다른 방식(API 키 등)으로 로그인돼 있어요.",
-        "The cloud works only when you are signed in with a claude.ai account (Pro, Max, Team, and so on). You are currently signed in another way (such as an API key).",
+        "클라우드는 claude.ai 계정(Pro·Max·Team 등)으로 로그인했을 때만 써요. 지금은 다른 방식(API 키 등)으로 로그인돼 있으니 claude.ai 계정으로 로그인해 주세요.",
+        "The cloud works only when you are signed in with a claude.ai account (Pro, Max, Team, and so on). You are currently signed in another way (such as an API key), so sign in with a claude.ai account.",
     ),
     (
-        "Claude Code 에 로그인돼 있지 않아요. 설정 → AI 서비스에서 로그인해 주세요.",
-        "You are not signed in to Claude Code. Sign in under Settings → AI services.",
+        "Claude Code 에 로그인돼 있지 않아요. claude.ai 계정으로 로그인해 주세요.",
+        "You are not signed in to Claude Code. Sign in with a claude.ai account.",
     ),
     (
         "클라우드에서 할 일을 적어 주세요.",

@@ -722,6 +722,9 @@ pub struct Pr {
     pub base: String,
     /// 요청 갈래의 맨 끝 기록. 합칠 때 이 기록일 때만 합친다(검사를 본 뒤 새 기록이 올라오면 막음, 이슈 154)
     pub head_oid: String,
+    /// 남의 복사 저장소(포크)에서 온 요청. 브랜치 이름이 같아도 이 폴더의 것이 아니다(이슈 483)
+    #[serde(default)]
+    pub fork: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -750,6 +753,8 @@ struct RawPr {
     base: String,
     #[serde(rename = "headRefOid", default)]
     head_oid: String,
+    #[serde(rename = "isCrossRepository", default)]
+    fork: bool,
 }
 
 #[derive(Deserialize)]
@@ -774,6 +779,7 @@ fn parse_prs(json: &str) -> Result<Vec<Pr>, String> {
             head: p.head,
             base: p.base,
             head_oid: p.head_oid,
+            fork: p.fork,
         })
         .collect())
 }
@@ -842,7 +848,7 @@ pub async fn prs(folder: &Path) -> Prs {
         "--limit",
         "20",
         "--json",
-        "number,title,state,isDraft,author,updatedAt,url,headRefName,baseRefName,headRefOid",
+        "number,title,state,isDraft,author,updatedAt,url,headRefName,baseRefName,headRefOid,isCrossRepository",
     ];
     let json = match gh_list(folder, &args).await {
         Ok(j) => j,
@@ -1227,11 +1233,11 @@ mod tests {
     #[test]
     fn gh_output_and_errors() {
         let json = r#"[{"number":7,"title":"기능","state":"MERGED","isDraft":false,"author":{"login":"me"},
-            "updatedAt":"2026-12-14T01:00:00Z","url":"https://github.com/a/b/pull/7","headRefName":"feat/x","baseRefName":"main"},
+            "updatedAt":"2026-12-14T01:00:00Z","url":"https://github.com/a/b/pull/7","headRefName":"feat/x","baseRefName":"main","isCrossRepository":true},
             {"number":8,"title":"나쁜 주소","state":"OPEN","isDraft":true,"author":null,"updatedAt":"","url":"file:///etc","headRefName":"","baseRefName":""}]"#;
         let prs = parse_prs(json).unwrap();
         assert_eq!(prs.len(), 1, "https 가 아닌 주소는 버린다");
-        assert_eq!(prs[0].author, "me");
+        assert_eq!((prs[0].author.as_str(), prs[0].fork), ("me", true));
         assert_eq!(
             classify_gh_error("To get started with GitHub CLI, please run:  gh auth login").0,
             PrState::LoggedOut

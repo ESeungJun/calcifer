@@ -58,11 +58,12 @@ button { font: inherit; color: inherit; }
 
 /* 꼬리표: 파일·검토 요청의 상태. .new 새것, .del 지움, .ok 잘됨, .no 안됨 */
 .tag {
-  flex: none; padding: 1px 6px; border-radius: var(--r-xs); background: var(--surface-hover); color: var(--text-2);
+  flex: none; padding: 1px 6px; border-radius: var(--r-xs); background: var(--surface-selected); color: var(--text-2);
   font-size: var(--fs-tiny); font-weight: 600; white-space: nowrap;
 }
-.tag.new { background: var(--surface-selected); color: var(--text-1); }
-.tag.del { color: var(--danger-text); }
+.tag.new { color: var(--text-1); }
+/* 어두운 테마에서 빨간 글자가 읽히는 바탕(대비 4.5 이상) */
+.tag.del { background: var(--surface-hover); color: var(--danger-text); }
 .tag.ok { background: var(--success-soft); color: var(--success-text); }
 .tag.no { background: var(--danger-soft); color: var(--danger-text); }
 /* 목록 줄 앞에 글자로만 쓰는 꼬리표(변경 요약의 새 파일·바뀐 파일). 뒤의 이름이 한 줄에 서게 폭을 맞춘다 */

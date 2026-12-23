@@ -121,8 +121,9 @@
       <div class="acts">
         <!-- 처음 초점은 '예'에 두지 않는다: 글을 쓰던 중이면 이어 친 Enter·빈칸이 그대로 허락이 된다(이슈 427).
              되돌릴 수 없는 확인(danger)은 '아니오', 나머지는 창 자체 -->
-        <button class="btn" type="button" data-first={ui.asking.mode === "danger" || undefined} onclick={() => ui.answer(false)}>{ui.asking.no}</button>
-        <button class="btn primary" class:danger={ui.asking.mode === "danger"} type="button" onclick={() => ui.answer(true)}>{ui.asking.yes}</button>
+        <!-- 이어서 뜬 창(이슈 397)은 같은 자리에 단추가 있다: 앞 창을 두 번 누른 둘째 클릭은 답으로 치지 않는다 -->
+        <button class="btn" type="button" data-first={ui.asking.mode === "danger" || undefined} onclick={(e) => e.detail < 2 && ui.answer(false)}>{ui.asking.no}</button>
+        <button class="btn primary" class:danger={ui.asking.mode === "danger"} type="button" onclick={(e) => e.detail < 2 && ui.answer(true)}>{ui.asking.yes}</button>
       </div>
     </Dialog>
   {/if}

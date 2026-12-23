@@ -38,6 +38,7 @@ import { lang, setLang } from "./i18n/index.svelte";
 import { api, IDLE_SETUP, type GitSummary, type SetupState } from "./app";
 
 afterEach(() => {
+  while (ui.asking) ui.answer(false); // 줄 서 있는 물음까지 비운다(이슈 397)
   cleanup();
   clearMocks();
   // 화면 상태 저장소는 모듈 하나라 앞 시험에서 연 탭·설정이 다음 시험에 남는다
@@ -1529,8 +1530,10 @@ test("확인 상자: 창 위에 떠도 맨 위만 Esc 를 받고, 처음 초점�
   void ui.ask("새 버전으로 바꿀까요?", "다시 켜기", "나중에");
   const asked = await screen.findByRole("alertdialog");
   expect(document.activeElement, "이어 친 Enter·빈칸이 답이 되지 않게").toBe(asked);
-  // 떠 있는 채 다른 물음으로 바뀌면 초점도 새 물음의 규칙을 따른다
+  // 앞 물음이 끝나고 이어서 뜬 물음(이슈 397)은 초점도 새 물음의 규칙을 따른다
   void ui.ask("지울까요?", "지우기", "취소", "danger");
+  expect(screen.getByRole("alertdialog").textContent).toContain("새 버전으로 바꿀까요?");
+  ui.answer(false);
   await waitFor(() => expect(document.activeElement?.textContent).toBe("취소"));
   ui.answer(false);
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -3112,13 +3115,56 @@ test("새 버전 미리 받아 두기(2회차 리뷰): 받는 동안 스위치�
   ui.prefs = {};
 });
 
-test("묻는 창을 다른 창이 덮으면 앞 창은 '아니오'로 끝나요(코드 리뷰)", async () => {
+test("묻는 창 줄 세우기(이슈 397): 떠 있는 창은 덮지 않고 답한 뒤 다음 물음이 이어서 보여요", async () => {
+  mockIPC((cmd) => (cmd === "list" ? [] : undefined));
+  render(App);
   const first = ui.ask("앞 물음");
-  const second = ui.ask("뒤 물음");
-  expect(await first).toBe(false);
-  expect(ui.asking?.text).toBe("뒤 물음");
+  const second = ui.ask("지울까요?", "지우기", "취소", "danger");
+  const gone = ui.ask("이제 물을 까닭이 없는 물음", "예", "아니오", "normal", () => false);
+  const third = ui.ask("끝 물음");
+  const box = async (text: string) => {
+    await waitFor(() => expect(screen.getByRole("alertdialog").textContent).toContain(text));
+    return within(screen.getByRole("alertdialog"));
+  };
+  let b = await box("앞 물음");
+  await fireEvent.click(b.getByRole("button", { name: "확인" }), { detail: 1 });
+  expect(await first).toBe(true);
+  b = await box("지울까요?");
+  // 앞 창을 두 번 누른 둘째 클릭이 같은 자리의 '지우기'를 누르지 않아요
+  await fireEvent.click(b.getByRole("button", { name: "지우기" }), { detail: 2 });
+  b = await box("지울까요?");
+  await waitFor(() => expect(document.activeElement, "이어서 뜬 되돌릴 수 없는 확인도 처음 초점은 '취소'").toBe(b.getByRole("button", { name: "취소" })));
+  await fireEvent.click(b.getByRole("button", { name: "취소" }), { detail: 1 });
+  expect(await second).toBe(false);
+  expect(await gone, "기다리는 사이 물을 까닭이 없어지면 보이지 않고 '아니오'").toBe(false);
+  b = await box("끝 물음");
   ui.answer(true);
-  expect(await second).toBe(true);
+  expect(await third).toBe(true);
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+});
+
+test("업데이트 물음이 다른 확인 창 뒤에서 기다리는 사이 일이 시작되면 묻지 않고, 끝난 뒤 다시 확인할 때 물어요(이슈 397)", async () => {
+  mockIPC((cmd) => (cmd === "update_prepare" ? "2.5.0" : null));
+  ui.update = { version: "2.5.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v2.5.0" };
+  ui.canInstall = true;
+  ui.prefsOk = true;
+  const front = ui.ask("앞 물음");
+  const p = ui.prepareUpdate();
+  await waitFor(() => expect(ui.updateReady).toBe("2.5.0"));
+  expect(ui.asking?.text).toBe("앞 물음");
+  ui.rows = [{ id: "a", folder: "/f", folder_name: "f", title: "t", status: "running" } as never];
+  ui.answer(false);
+  await Promise.all([front, p]);
+  expect(ui.asking).toBeNull();
+  ui.rows = [];
+  const again = ui.prepareUpdate();
+  await waitFor(() => expect(ui.asking?.text).toContain("2.5.0"));
+  ui.answer(false);
+  await again;
+  ui.update = null;
+  ui.updateReady = null;
+  ui.canInstall = false;
+  ui.prefsOk = false;
 });
 
 test("새 버전 받기: 앱 안 업데이트를 쓸 수 있으면 받아 설치하고, 아니면 릴리스 페이지를 연다(이슈 251)", async () => {

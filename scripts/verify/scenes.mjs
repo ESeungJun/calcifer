@@ -2,6 +2,7 @@
 // 대화 자료는 scenes/base.json(진짜 엔진이 만든 list·conversation 답, examples/scene_dump.rs)을 쓰고,
 // 장면마다 필요한 상태만 덧씌운다. 나머지 명령의 답은 defaults 에 엔진과 같은 모양으로 둔다.
 import { readFileSync } from "node:fs";
+import { readmeScenes } from "./scenes/readme.mjs";
 
 const base = JSON.parse(readFileSync(new URL("./scenes/base.json", import.meta.url), "utf8"));
 const ids = base.list.map((r) => r.id);
@@ -44,7 +45,7 @@ const ACCOUNT_LIMITS = () => {
 };
 
 export const defaults = {
-  app_info: { version: "2.0.0", data_dir: "/Users/me/Library/Application Support/Calcifer" },
+  app_info: { version: "2.1.0", data_dir: "/Users/me/Library/Application Support/Calcifer" },
   services: [
     { id: "Claude Code", name: "Claude Code", login: "claude auth login", guide: "https://docs.claude.com/claude-code" },
     { id: "Codex", name: "Codex", login: "codex login", guide: "https://developers.openai.com/codex" },
@@ -1577,6 +1578,8 @@ for (const name of ["설정-화면", "설정-일반", "시작-처음", "대화-�
   const base = scenes.find((s) => s.name === name);
   if (base) scenes.push({ ...base, name: `${name}-영어`, prefs: { ...base.prefs, lang: "en" } });
 }
+
+scenes.push(...readmeScenes({ base, view }));
 
 export function dataFor(scene) {
   return {

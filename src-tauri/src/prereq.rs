@@ -126,6 +126,22 @@ pub fn gh_install_cancel(st: State<'_, GhInstall>) {
     }
 }
 
+/// 지금 받는 중인 것. 화면이 새로 불러와져 진행을 잊었을 때 이어 보이게 한다(이슈 428)
+#[derive(serde::Serialize)]
+pub struct Running {
+    gh: bool,
+    node: bool,
+}
+
+#[tauri::command]
+pub fn installs_running(gh: State<'_, GhInstall>, node: State<'_, NodeInstall>) -> Running {
+    let on = |m: &Mutex<Option<Arc<AtomicBool>>>| m.lock().is_ok_and(|g| g.is_some());
+    Running {
+        gh: on(&gh.0),
+        node: on(&node.0),
+    }
+}
+
 fn busy_text() -> String {
     calcifer_core::tr!("설치를 시작하지 못했어요. 다시 눌러 주세요.").into()
 }

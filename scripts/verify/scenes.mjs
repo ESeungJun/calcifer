@@ -889,7 +889,7 @@ export const scenes = [
   {
     name: "대화-실패",
     prefs: { theme: "light", tabs: [ids[0]] },
-    conversations: thread(view("error", "요청 확인 실패", "실행 실패. 연결이 끊겼어요.")),
+    conversations: thread(view("error", "요청 확인 실패", "연결이 끊겼어요.")),
   },
   {
     name: "대화-한도",
@@ -1029,7 +1029,7 @@ export const scenes = [
     prefs: { theme: theme === "dark" ? "dark" : "light", tabs: [ids[0]] },
     conversations: (() => {
       if (theme === "held") {
-        const t = thread(view("error", "요청 확인", "실행 실패. 로그인과 모델 설정을 확인하세요."));
+        const t = thread(view("error", "요청 확인", "로그인과 모델 설정을 확인하세요."));
         t[ids[0]].queued = { items: [{ text: "메뉴판에 가격표도 넣어 줘", files: 0 }, { text: "사진은 가로로 두 장씩 놓아 줘", files: 2 }], held: true };
         return t;
       }
@@ -1083,7 +1083,7 @@ export const scenes = [
     ["다시보내기", (page) => page.getByRole("button", { name: "같은 요청 다시 보내기" }).click(), {}, (() => {
       const c = thread(
         view("summary", "변경 요약", "", { head: "바뀐 파일 1개", changes: [{ tag: "mod", path: "메뉴.md" }], files: [{ name: "메뉴.md", path: "/x/메뉴.md", image: false }] }),
-        view("error", "요청 확인 실패", "실행 실패. 연결이 끊겼어요."),
+        view("error", "요청 확인 실패", "연결이 끊겼어요."),
       );
       c[ids[0]].can_revert = true;
       return c;

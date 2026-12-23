@@ -123,7 +123,7 @@ export default {
   "결과 확인하기": "Check the result",
   "바꿀 땐 계획 확인": "Check the plan before changes",
   "마음에 안 들면 '변경 되돌리기'로 돌려요.": "Don't like it? Use 'Undo changes' to roll back.",
-  "'변경 시작'을 눌러야 바꿔요.": "Nothing changes until you press 'Start changes'.",
+  "계획을 보고 '시작'을 골라야 바꿔요.": "Nothing changes until you choose to start.",
   "파일을 바꿔야 하면 바로 바꾸고, 끝난 뒤 되돌릴 수 있어요.": "If files need changing, it changes them right away, and you can undo afterward.",
   "파일을 바꾸기 전에는 계획을 먼저 보여 드려요.": "Before changing files, it shows you the plan first.",
   "새 폴더 만들기": "New folder",

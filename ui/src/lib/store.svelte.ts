@@ -36,6 +36,7 @@ export const homeOf = (r: Row | undefined): string | undefined => (r ? (r.origin
 
 /** 확인 창 형식(이슈 431): normal · danger(되돌릴 수 없는 확인) */
 export type AskMode = "normal" | "danger";
+type Asking = { text: string; yes: string; no: string; mode: AskMode; still?: () => boolean; resolve: (v: boolean) => void };
 
 class Ui {
   rows = $state<Row[]>([]);
@@ -154,7 +155,9 @@ class Ui {
     this.setPref("files_open", open);
   }
   /** 창 안 확인 상자(웹뷰 confirm 대신) */
-  asking = $state<{ text: string; yes: string; no: string; mode: AskMode; resolve: (v: boolean) => void } | null>(null);
+  asking = $state<Asking | null>(null);
+  /** 떠 있는 확인 창이 끝난 뒤 이어서 보일 물음(이슈 397) */
+  private askQueue: Asking[] = [];
   /** 오른쪽 패널 등에서 그 대화 입력창에 넣어 달라는 글(보내지는 않음, 이슈 154 'AI 에게 맡기기') */
   filling = $state<{ id: string; text: string } | null>(null);
 
@@ -601,16 +604,27 @@ class Ui {
   }
 
   /** 처음 초점은 '예'에 두지 않는다(이슈 427). mode "danger" 는 되돌릴 수 없는 확인(기본 포커스 '아니오', 빨간 확인 단추, 이슈 431) */
-  ask(text: string, yes = t("확인"), no = t("취소"), mode: AskMode = "normal"): Promise<boolean> {
-    // 떠 있던 창을 덮을 때 앞 창은 '아니오'로 끝낸다: 기다리던 쪽이 영영 멈추지 않게(코드 리뷰, 원래 있던 것)
-    this.asking?.resolve(false);
-    return new Promise((resolve) => (this.asking = { text, yes, no, mode, resolve }));
+  ask(text: string, yes = t("확인"), no = t("취소"), mode: AskMode = "normal", still?: () => boolean): Promise<boolean> {
+    // 떠 있는 창을 덮지 않고 그 답 뒤에 이어서 보인다(이슈 397). 기다리는 사이 물을 까닭이 없어졌으면(still 이 거짓) '아니오'로 끝낸다
+    return new Promise((resolve) => {
+      this.askQueue.push({ text, yes, no, mode, still, resolve });
+      if (!this.asking) this.nextAsk();
+    });
   }
 
   answer(v: boolean) {
     const a = this.asking;
     this.asking = null;
     a?.resolve(v);
+    this.nextAsk();
+  }
+
+  private nextAsk() {
+    while (!this.asking && this.askQueue.length) {
+      const a = this.askQueue.shift()!;
+      if (a.still && !a.still()) a.resolve(false);
+      else this.asking = a;
+    }
   }
 
   /** 설정을 닫고 보던 대화(없으면 시작 화면)로 돌아간다 */
@@ -648,11 +662,15 @@ class Ui {
     // 엔진 확인(하루 한 번 저장)보다 받아 둔 것이 새것이면 그 버전을 보여 준다: 창·단추의 번호가 둘로 갈리지 않게(코드 리뷰)
     if (this.update.version !== v) this.update = { version: v, url: `${REPO_PAGE}/releases/latest` };
     this.updateReady = v;
-    if (this.asked === v || this.asking) return;
-    // 일하는 중이면 다시 켜면 멈추므로 묻지 않는다. 끝난 뒤 목록 아래 단추로 바꾼다
-    if (this.rows.some((r) => r.live || r.status === "running" || r.status === "queued")) return;
-    this.asked = v;
-    const go = await this.ask(t("새 버전 {v} 을 받아 두었어요. 지금 다시 켜서 바꿀까요?\n대화 기록은 그대로 남아요.", { v }), t("다시 켜기"), t("나중에"));
+    // 일하는 중이면 다시 켜면 멈추므로 묻지 않는다. 끝난 뒤 목록 아래 단추로 바꾼다.
+    // 다른 확인 창 뒤에서 기다렸을 수 있어 보이기 직전에 본다
+    const still = () => {
+      if (this.asked === v || this.updateReady !== v || this.installing !== null) return false;
+      if (this.rows.some((r) => r.live || r.status === "running" || r.status === "queued")) return false;
+      this.asked = v;
+      return true;
+    };
+    const go = await this.ask(t("새 버전 {v} 을 받아 두었어요. 지금 다시 켜서 바꿀까요?\n대화 기록은 그대로 남아요.", { v }), t("다시 켜기"), t("나중에"), "normal", still);
     if (go) await this.openUpdate();
   }
 

@@ -930,7 +930,9 @@ pub fn explain(text: &str) -> String {
             action,
             text
         ),
-        None => tr!("실행 실패. {text}", text),
+        // 카드 제목이 이미 실패를 알린다. 같은 뜻을 두 번 쓰지 않는다(이슈 303)
+        None if text.trim().is_empty() => tr!("이유를 알 수 없어요. 다시 보내 보세요.").into(),
+        None => text.trim().into(),
     }
 }
 
@@ -3032,7 +3034,8 @@ mod tests {
             "크레딧 소진은 시간이 지나도 안 풀림"
         );
         assert!(explain("getaddrinfo ENOTFOUND").starts_with("인터넷 연결"));
-        assert!(explain("뭔가 이상해요").starts_with("실행 실패."));
+        assert_eq!(explain("뭔가 이상해요"), "뭔가 이상해요");
+        assert!(explain(" ").starts_with("이유를 알 수 없어요."));
         assert!(explain(STOPPED).starts_with("중지했어요"));
     }
 

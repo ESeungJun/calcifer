@@ -864,6 +864,16 @@ impl Store {
         Some(u)
     }
 
+    /// 앱을 끝낼 때: 아직 파일에 없는 변경이 있으면 바로 쓴다. 뒤에서 쓰는 중인 글(`take_dirty`)은 끝까지 갈지 알 수
+    /// 없으니 그것도 아직 없는 것으로 본다
+    pub fn finish(&self) -> std::io::Result<()> {
+        let last = self.written.lock().unwrap_or_else(|e| e.into_inner()).last;
+        if self.dirty.get() || last != self.made.get() {
+            return self.save();
+        }
+        Ok(())
+    }
+
     fn unwritten(&self) -> std::io::Result<Unwritten> {
         // 기록을 남기지 않는 대화는 파일에 쓰지 않는다(이슈 136)
         let kept: Vec<&Session> = self.sessions.iter().filter(|s| !s.secret()).collect();
@@ -1302,13 +1312,22 @@ mod tests {
         old.write().unwrap();
         assert_eq!(Store::open(&path).sessions.len(), 2);
         assert_eq!(store.writes(), 1);
+        // 뒤에서 쓰는 중에 앱을 끝내면 그 글까지 바로 쓰고, 다 썼으면 다시 쓰지 않는다
+        store.sessions.push(Session::new("/tmp/셋"));
+        store.mark();
+        let writing = store.take_dirty().unwrap();
+        store.finish().unwrap();
+        assert_eq!(Store::open(&path).sessions.len(), 3);
+        writing.write().unwrap();
+        store.finish().unwrap();
+        assert_eq!(store.writes(), 2);
         // 폴더가 사라진 자리에 파일이 있으면 쓰지 못한다
         fs::remove_dir_all(&dir).unwrap();
         fs::write(&dir, "").unwrap();
         assert!(store.save().is_err());
         fs::remove_file(&dir).unwrap();
         store.take_dirty().expect("못 쓴 변경").write().unwrap();
-        assert_eq!(Store::open(&path).sessions.len(), 2);
+        assert_eq!(Store::open(&path).sessions.len(), 3);
         fs::remove_dir_all(dir).unwrap();
     }
 

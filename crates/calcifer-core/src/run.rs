@@ -907,7 +907,7 @@ impl Calcifer {
         }
         #[cfg(not(unix))]
         let _ = groups;
-        flush(&self.store); // 미뤄 둔 저장(이슈 429)
+        let _ = self.store.lock().unwrap().finish(); // 미뤄 둔 저장(이슈 429)
     }
 
     pub fn is_running(&self, id: &str) -> bool {

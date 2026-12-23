@@ -19,6 +19,14 @@ fi
 cargo build -q -p calcifer-core --example stage_qa
 APP="$PWD/$OUT/Calcifer.app"
 HELPER="$APP/Contents/Helpers/Calcifer Desktop.app"
+# 끝나면 묶음을 지운다. 아무 단계나 등록해 주는 시험용 본체가 정식 서명을 단 채 남으면, 다른 프로그램이 그것을 띄워
+# 진짜 앱의 도우미에 등록할 수 있다. 서명하기 전에 걸어 중간에 멈춰도 지운다(결과 글 *.txt 는 남김)
+cleanup() {
+  pkill -f "$PWD/$OUT/" 2>/dev/null || true
+  rm -rf "$APP" "$PWD/$OUT/copy" "$PWD/$OUT/alone"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 mkdir -p "$APP/Contents/MacOS" "$HELPER/Contents/MacOS"
 cp target/debug/examples/stage_qa "$APP/Contents/MacOS/calcifer-app"
 cp "$BUILT" "$HELPER/Contents/MacOS/calcifer-desktop"
@@ -45,8 +53,6 @@ TOKEN=$(printf 'q%.0s' $(seq 1 64))
 APPS='["com.example.nothing"]'
 KEY='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"desktop_key","arguments":{"app":"com.example.nothing","key":"enter"}}}'
 ask() { echo "$KEY" | "$RELAY" --desktop-mcp "$APPS" "$@" 2>/dev/null || true; }
-cleanup() { pkill -f "$PWD/$OUT/" 2>/dev/null || true; }
-trap cleanup EXIT
 
 mkfifo "$OUT/hold"
 "$APP/Contents/MacOS/calcifer-app" "$TOKEN" "$APPS" < "$OUT/hold" > "$OUT/main.txt" &

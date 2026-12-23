@@ -207,13 +207,15 @@
             {:else}
               <span class="tag">{t("검사 확인 중")}</span>
             {/if}
-            <span class="sp"></span>
-            {#if c && c !== "error" && c.state === "fail" && p.head === branch}
-              <button class="btn s" type="button" onclick={() => askFix(p)}>{t("AI 에게 맡기기")}</button>
-            {/if}
-            {#if !p.draft}
-              <button class="btn s" class:ghost={c && c !== "error" && c.state === "fail"} type="button" disabled={!!working} onclick={() => merge(p)}>{working === "merge" + p.number ? t("합치는 중") : t("합치기")}</button>
-            {/if}
+            <!-- 좁으면 버튼 묶음이 통째로 아래 줄 오른쪽으로 내려간다 -->
+            <span class="btns">
+              {#if c && c !== "error" && c.state === "fail" && p.head === branch}
+                <button class="btn s" type="button" onclick={() => askFix(p)}>{t("AI 에게 맡기기")}</button>
+              {/if}
+              {#if !p.draft}
+                <button class="btn s" class:ghost={c && c !== "error" && c.state === "fail"} type="button" disabled={!!working} onclick={() => merge(p)}>{working === "merge" + p.number ? t("합치는 중") : t("합치기")}</button>
+              {/if}
+            </span>
           </div>
         {/if}
       </li>
@@ -246,6 +248,7 @@
   .make { display: flex; flex-direction: column; gap: 6px; margin: 0 4px 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
   .make b { font-size: var(--fs-small); overflow-wrap: anywhere; }
   .macts { display: flex; gap: 6px; }
+  .btns { margin-left: auto; display: flex; gap: 6px; }
   .ops { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 12px; border-top: 1px solid var(--border); }
   .sp { flex: 1; }
 </style>

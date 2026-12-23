@@ -1547,6 +1547,7 @@
   .kgt { font-size: var(--fs-small); font-weight: 600; color: var(--text-1); }
   .card .txt p.kgbad { margin: 4px 0 0; font-size: var(--fs-small); color: var(--danger); text-wrap: pretty; }
   .modes { margin-top: 6px; font-size: var(--fs-small); }
+  .other > :not(summary) { margin-top: 10px; }
   .modes summary { color: var(--text-2); }
   .mode { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
   .tname { flex: 1; min-width: 0; display: flex; flex-direction: column; }

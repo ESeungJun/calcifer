@@ -193,7 +193,7 @@ const gitBase = {
   remote: "origin", upstream: "origin/main", ahead: 2, behind: 1,
 };
 // 오른쪽 칸 열기. 좁은 창은 패널이 접혀 있어 먼저 열고, 변경·파일·할 일이 아닌 칸은 네 번째 자리의 메뉴에서 고른다(이슈 483)
-const TAB_NAMES = { history: "저장 기록|History", reviews: "검토 요청|Review requests", run: "실행|Run", status: "대화 상태|Chat status", phone: "폰 화면|Phone screen" };
+const TAB_NAMES = { history: "저장 기록|History", reviews: "검토 요청|Reviews", run: "실행|Run", status: "대화 상태|Chat status", phone: "폰 화면|Phone" };
 const openTab = async (page, id) => {
   await page.waitForTimeout(150);
   const tab = page.locator(`#rp-tab-${id}`);

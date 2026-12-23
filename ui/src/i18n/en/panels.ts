@@ -11,10 +11,10 @@ export default {
   "이번 변경": "This change",
   "변경을 시작할지 입력창 위에서 골라 주세요.": "Choose above the message box whether to start the change.",
   "아직 바꾼 파일이 없어요. 변경이 끝나면 여기에서 바뀐 파일과 미리보기를 볼 수 있어요.": "No files changed yet. When a change finishes, you'll see the changed files and previews here.",
-  "폰 화면": "Phone screen",
+  "폰 화면": "Phone",
   "진행 상황": "Progress",
   "저장 기록": "History",
-  "검토 요청": "Review requests",
+  "검토 요청": "Reviews",
   "실행": "Run",
   "이 폴더는 AI 가 파일을 바꾸지 않아요. 눌러서 폴더 지침에서 바꿔요.":
     "AI won't change files in this folder. Click to change it in the folder instructions.",

@@ -18,7 +18,7 @@ use tauri_plugin_updater::{Error, Update, Updater, UpdaterExt};
 const PUBKEY: &str = include_str!("../updater.pub");
 
 /// 받는 크기 상한(이슈 396). 받을 주소를 적은 목록은 서명되지 않아, 목록이 바뀌면 끝없는 응답으로 메모리를 채울 수 있다.
-/// 지금 앱 파일은 수십 MB 다.
+/// 지금 앱 파일은 5MB 가 안 된다(2.0.0).
 const MAX_BYTES: u64 = 300 * 1024 * 1024;
 
 /// 뒤에서 받아 서명·버전까지 확인해 둔 새 버전(이슈 390). 디스크에 쓰지 않아 앱을 끄면 사라진다
@@ -45,8 +45,20 @@ enum State<T> {
     Idle,
     /// 받아서 확인까지 마친 새 버전
     Ready(T),
-    /// 받기·확인·설치에 한 번 실패함. 이번 실행 동안은 릴리스 페이지로 안내한다(같은 실패를 되풀이하지 않게)
-    Failed,
+    /// 받기·확인·설치에 한 번 실패함. 이번 실행 동안은 더 받지 않고 릴리스 페이지로 안내한다(같은 실패를
+    /// 되풀이하지 않게). 먼저 받아 확인해 둔 것이 있으면 그것은 여전히 설치할 수 있다(코드 리뷰)
+    Failed(Option<T>),
+}
+
+/// 설치할 차례에 할 일
+#[derive(Debug, PartialEq)]
+enum Turn<T> {
+    /// 받아 둔 것을 설치한다
+    Kept(T),
+    /// 새로 받는다
+    Fetch,
+    /// 이번 실행에서 이미 실패했다: 받지 않고 릴리스 페이지로 안내한다
+    Stop,
 }
 
 /// 미리 받기에서 나온 것
@@ -83,32 +95,58 @@ impl<T> Slot<T> {
     }
 
     fn is_failed(&self) -> bool {
-        matches!(*self.state(), State::Failed)
+        matches!(*self.state(), State::Failed(_))
+    }
+
+    /// 받아 둔 것을 꺼낸다. 실패 표시는 남는다
+    fn take(&self) -> Option<T> {
+        let mut st = self.state();
+        match std::mem::replace(&mut *st, State::Idle) {
+            State::Ready(t) => Some(t),
+            State::Failed(t) => {
+                *st = State::Failed(None);
+                t
+            }
+            State::Idle => None,
+        }
     }
 
     /// 받아 둔 것만 버린다. 실패 표시는 남긴다
     fn discard(&self) {
+        self.take();
+    }
+
+    /// 꺼낸 것을 다시 둔다. 실패 표시는 남긴다
+    fn put_back(&self, t: T) {
         let mut st = self.state();
-        if matches!(*st, State::Ready(_)) {
-            *st = State::Idle;
-        }
+        *st = match *st {
+            State::Failed(_) => State::Failed(Some(t)),
+            _ => State::Ready(t),
+        };
+    }
+
+    /// 실패를 표시한다. 받아 둔 것은 남긴다
+    fn fail(&self) {
+        let kept = self.take();
+        self.set(State::Failed(kept));
     }
 }
 
 impl<T: Versioned> Slot<T> {
     fn version(&self) -> Option<String> {
         match &*self.state() {
-            State::Ready(t) => Some(t.version().to_string()),
+            State::Ready(t) | State::Failed(Some(t)) => Some(t.version().to_string()),
             _ => None,
         }
     }
 
     /// 뒤에서 미리 받는다. 이미 받거나 설치하는 중이거나 이번 실행에서 실패했으면 하지 않는다.
-    /// `fetch` 는 받아 둔 버전을 받아, 그보다 새것이 있을 때만 받는다
+    /// `fetch` 는 받아 둔 것(`version`)보다 새것이 있을 때만 받는다. 비교는 목록을 확인한 뒤에 한다:
+    /// 확인하는 사이 받아 둔 것이 버려질 수 있다(코드 리뷰)
     async fn prepare<E, F: Future<Output = Result<Got<T>, E>>>(
         &self,
         bad: impl Fn(&E) -> bool,
-        fetch: impl FnOnce(Option<String>) -> F,
+        fetch: impl FnOnce() -> F,
     ) -> Result<Option<String>, E> {
         let Ok(_gate) = self.gate.try_lock() else {
             return Ok(None);
@@ -116,7 +154,7 @@ impl<T: Versioned> Slot<T> {
         if self.is_failed() {
             return Ok(None);
         }
-        match fetch(self.version()).await {
+        match fetch().await {
             Ok(Got::Nothing) => Ok(None),
             Ok(Got::Kept) => Ok(self.version()),
             Ok(Got::New(t)) => {
@@ -127,7 +165,7 @@ impl<T: Versioned> Slot<T> {
             Err(e) => {
                 // 네트워크 오류는 조용히 넘기고, 잘못된 파일이면 이번 실행 동안 다시 받지 않는다(보안 리뷰)
                 if bad(&e) {
-                    self.set(State::Failed);
+                    self.fail();
                 }
                 Err(e)
             }
@@ -136,19 +174,14 @@ impl<T: Versioned> Slot<T> {
 
     /// 설치할 차례를 잡는다. 도는 받기가 있으면 끝나기를 기다리고, 받아 둔 것이 화면의 버전과 같으면 함께 준다.
     /// 다르면 옛 버전이니 버린다. 돌려준 열쇠를 쥔 동안 다른 받기·설치는 시작하지 않는다
-    async fn begin(&self, expected: Option<&str>) -> (tokio::sync::MutexGuard<'_, ()>, Option<T>) {
+    async fn begin(&self, expected: Option<&str>) -> (tokio::sync::MutexGuard<'_, ()>, Turn<T>) {
         let gate = self.gate.lock().await;
-        let mut st = self.state();
-        let kept = match std::mem::replace(&mut *st, State::Idle) {
-            State::Ready(t) => fits(t.version(), expected).then_some(t),
-            State::Failed => {
-                *st = State::Failed;
-                None
-            }
-            State::Idle => None,
+        let turn = match self.take().filter(|t| fits(t.version(), expected)) {
+            Some(t) => Turn::Kept(t),
+            None if self.is_failed() => Turn::Stop,
+            None => Turn::Fetch,
         };
-        drop(st);
-        (gate, kept)
+        (gate, turn)
     }
 }
 
@@ -158,6 +191,8 @@ enum Fail {
     Up(Error),
     /// 받는 크기가 상한을 넘었다
     TooBig,
+    /// 시간 한도 안에 다 받지 못했다
+    Slow,
 }
 impl From<Error> for Fail {
     fn from(e: Error) -> Self {
@@ -187,10 +222,14 @@ fn bad_file(e: &Fail) -> bool {
 }
 
 /// 새 버전 파일을 받아 서명·버전을 확인한다. `max` 를 넘으면 받기를 그 자리에서 버린다(이슈 396).
-/// 플러그인의 받기는 조각 알림에서 멈출 수 없어, 넘은 것을 알려 받는 일(future)을 통째로 놓는다: 연결도 함께 닫힌다.
+/// `within` 안에 끝나지 않아도 버린다: 플러그인은 `check` 가 돌려준 `Update` 에 시간 한도를 넘기지 않아(2.14.1),
+/// 답을 멈춘 서버가 있으면 `gate` 를 쥔 채 영영 기다렸다(보안 점검).
+/// 플러그인의 받기는 조각 알림에서 멈출 수 없어, 넘은 것을 알려 받는 일(future)을 통째로 놓는다. 더 오는 것이 있으면 연결이
+/// 닫힌다(아무것도 안 오는 연결은 상대가 끊을 때까지 남지만 메모리를 쓰지 않는다).
 async fn fetch(
     u: &Update,
     max: u64,
+    within: Duration,
     mut on: impl FnMut(u64, Option<u64>),
 ) -> Result<Vec<u8>, Fail> {
     let over = tokio::sync::Notify::new();
@@ -211,6 +250,7 @@ async fn fetch(
     tokio::select! {
         biased;
         () = over.notified() => Err(Fail::TooBig),
+        () = tokio::time::sleep(within) => Err(Fail::Slow),
         // 넘은 바로 그때 받기가 끝나거나 끊기면 이쪽이 먼저 온다
         r = down => if big.load(Ordering::Relaxed) { Err(Fail::TooBig) } else { Ok(r?) },
     }
@@ -242,6 +282,12 @@ struct Progress {
 fn plain(e: &Fail) -> String {
     let e = match e {
         Fail::Up(e) => e,
+        Fail::Slow => {
+            return calcifer_core::tr!(
+                "새 버전을 받지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요."
+            )
+            .into();
+        }
         Fail::TooBig => {
             return calcifer_core::tr!(
                 "받는 파일이 너무 커서 그만뒀어요. 릴리스 페이지에서 직접 받아 주세요."
@@ -280,13 +326,18 @@ pub fn update_can_install() -> bool {
 
 /// 받기·확인·설치 실패: 쉬운 말로 바꾸고, 화면이 다시 물으면 릴리스 페이지로 안내하게 한다
 fn failed(e: impl Into<Fail>) -> String {
-    SLOT.set(State::Failed);
+    SLOT.fail();
     plain(&e.into())
 }
 
-/// 받기 한 번에 쓰는 시간 한도. 느린 연결에서도 앱 파일(수십 MB)을 받을 만큼 넉넉히 두되, 연결이 멈추면
+/// 받기 한 번에 쓰는 시간 한도. 느린 연결에서도 앱 파일(수 MB)을 받을 만큼 넉넉히 두되, 연결이 멈추면
 /// 화면이 '받는 중'에 영영 머물지 않게 한다(코드 리뷰).
 const LIMIT: Duration = Duration::from_secs(15 * 60);
+
+fn not_here() -> String {
+    calcifer_core::tr!("앱 안에서 받을 새 버전을 찾지 못했어요. 릴리스 페이지에서 받아 주세요.")
+        .into()
+}
 
 fn busy_note(n: usize) -> String {
     calcifer_core::tr!(
@@ -331,7 +382,7 @@ pub async fn update_prepare(app: AppHandle) -> Result<Option<String>, String> {
     if pubkey().is_none() {
         return Ok(None);
     }
-    SLOT.prepare(bad_file, |kept| prepare(&app, kept))
+    SLOT.prepare(bad_file, || prepare(&app))
         .await
         .map_err(|e| plain(&e))
 }
@@ -348,15 +399,15 @@ pub fn update_discard() {
     SLOT.discard();
 }
 
-async fn prepare(app: &AppHandle, kept: Option<String>) -> Result<Got<Ready>, Fail> {
+async fn prepare(app: &AppHandle) -> Result<Got<Ready>, Fail> {
     let (up, cleaned) = updater(app)?;
     let Some(u) = up.check().await? else {
         return Ok(Got::Nothing);
     };
-    if kept.as_deref() == Some(u.version.as_str()) {
+    if SLOT.version().as_deref() == Some(u.version.as_str()) {
         return Ok(Got::Kept);
     }
-    let bytes = fetch(&u, MAX_BYTES, |_, _| {}).await?;
+    let bytes = fetch(&u, MAX_BYTES, LIMIT, |_, _| {}).await?;
     Ok(Got::New(Ready {
         update: u,
         bytes,
@@ -378,21 +429,20 @@ pub async fn update_install(app: AppHandle, expected: Option<String>) -> Result<
     }
     // 뒤에서 받는 중이면 끝나기를 기다려 이어서 쓴다: 같은 파일을 두 번 받지 않게(코드 리뷰).
     // 미리 받아 둔 것이 화면의 버전과 같으면 받기를 건너뛴다(이슈 390)
-    let (_gate, kept) = SLOT.begin(expected.as_deref()).await;
-    if let Some(r) = kept {
-        return finish(&app, r);
+    let (_gate, turn) = SLOT.begin(expected.as_deref()).await;
+    match turn {
+        Turn::Kept(r) => return finish(&app, r),
+        Turn::Stop => return Err(not_here()),
+        Turn::Fetch => {}
     }
     let (up, cleaned) = updater(&app).map_err(failed)?;
     let Some(u) = up.check().await.map_err(failed)? else {
         // 새 버전이 있다고 알렸는데 목록이 아니라고 하면 이번 실행에서는 릴리스 페이지로 넘긴다
-        SLOT.set(State::Failed);
-        return Err(calcifer_core::tr!(
-            "앱 안에서 받을 새 버전을 찾지 못했어요. 릴리스 페이지에서 받아 주세요."
-        )
-        .into());
+        SLOT.fail();
+        return Err(not_here());
     };
     let mut last = u64::MAX;
-    let bytes = fetch(&u, MAX_BYTES, |got, total| {
+    let bytes = fetch(&u, MAX_BYTES, LIMIT, |got, total| {
         let now = step(got, total);
         if now != last {
             last = now;
@@ -416,7 +466,7 @@ fn finish(app: &AppHandle, r: Ready) -> Result<(), String> {
     let busy = app.state::<Core>().running();
     if busy > 0 {
         // 받은 파일은 버리지 않고 다시 둔다: 일이 끝나면 받지 않고 바로 설치한다
-        SLOT.set(State::Ready(r));
+        SLOT.put_back(r);
         return Err(busy_note(busy));
     }
     if let Err(e) = r.update.install(&r.bytes) {
@@ -505,6 +555,12 @@ mod tests {
             .expect("시험 버전이 지금 버전보다 새것이어야 해요")
     }
 
+    /// 플러그인(2.14.1)이 쓰는 제공자와 같게 둔다. 시험은 http 라 실제 암호화는 하지 않는다
+    #[allow(deprecated)]
+    fn rustls_provider() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+
     /// 한 번만 답하는 가짜 배포처. `len` 이 있으면 Content-Length 로 알리고, `endless` 면 끊길 때까지 계속 보낸다.
     /// 보낸 바이트 수를 돌려준다
     fn serve(
@@ -513,9 +569,7 @@ mod tests {
         endless: bool,
     ) -> (String, std::thread::JoinHandle<u64>) {
         use std::io::{Read, Write};
-        // 플러그인(2.14.1)이 쓰는 제공자와 같게 둔다. 시험은 http 라 실제 암호화는 하지 않는다
-        #[allow(deprecated)]
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        rustls_provider();
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/x", l.local_addr().unwrap());
         let t = std::thread::spawn(move || {
@@ -542,10 +596,12 @@ mod tests {
     fn too_big_download_is_stopped() {
         static CHUNK: [u8; 64 * 1024] = [7; 64 * 1024];
         const MAX: u64 = 1024 * 1024;
+        // 상한이 깨지면 끝없이 받지 않고 여기서 실패로 끝난다
+        const SOON: Duration = Duration::from_secs(20);
         let (url, sent) = serve(None, &CHUNK, true);
         let u = update_from("99.0.0", &url);
         let mut seen = 0;
-        let r = tauri::async_runtime::block_on(fetch(&u, MAX, |got, _| seen = got));
+        let r = tauri::async_runtime::block_on(fetch(&u, MAX, SOON, |got, _| seen = got));
         assert!(matches!(r, Err(Fail::TooBig)), "{r:?}");
         assert!(seen <= MAX);
         // 연결이 닫혀 보내는 쪽도 멈춘다(소켓 완충만큼은 더 나갈 수 있다)
@@ -553,13 +609,41 @@ mod tests {
 
         let (url, sent) = serve(Some(MAX * 10), &CHUNK, false);
         let mut told = false;
-        let r = tauri::async_runtime::block_on(fetch(&update_from("99.0.0", &url), MAX, |_, _| {
-            told = true
-        }));
+        let r = tauri::async_runtime::block_on(fetch(
+            &update_from("99.0.0", &url),
+            MAX,
+            SOON,
+            |_, _| told = true,
+        ));
         assert!(matches!(r, Err(Fail::TooBig)), "{r:?}");
         assert!(!told, "크다고 알린 파일은 첫 조각에서 그만둬요");
         sent.join().unwrap();
         assert!(plain(&Fail::TooBig).contains("너무 커서"));
+    }
+
+    /// 머리만 보내고 멈춘 서버는 시간 한도에서 버린다(보안 점검). 네트워크 문제라 이번 실행을 멈추지는 않는다
+    #[test]
+    fn stalled_download_is_dropped() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/x", l.local_addr().unwrap());
+        let (done, hold) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut c, _) = l.accept().unwrap();
+            let _ = c.read(&mut [0; 4096]);
+            let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc");
+            // 받기가 끝날 때까지 아무것도 보내지 않고 연결을 쥐고 있는다
+            let _ = hold.recv_timeout(Duration::from_secs(20));
+        });
+        rustls_provider();
+        let wait = Duration::from_secs(3);
+        let u = update_from("99.0.0", &url);
+        let mut seen = 0;
+        let r = tauri::async_runtime::block_on(fetch(&u, MAX_BYTES, wait, |got, _| seen = got));
+        assert!(matches!(r, Err(Fail::Slow)), "{r:?}");
+        assert_eq!(seen, 3, "받다가 멈춘 것이어야 해요");
+        assert!(!bad_file(&Fail::Slow));
+        drop(done);
     }
 
     /// 정상 파일 받기(이슈 396): 상한 안이면 진행을 알리고 서명까지 확인해 돌려준다. 바뀐 파일은 거절한다
@@ -568,10 +652,12 @@ mod tests {
         let n = FIXTURE.len() as u64;
         let (url, sent) = serve(Some(n), FIXTURE, false);
         let mut last = (0, None);
-        let r =
-            tauri::async_runtime::block_on(fetch(&update_from("99.0.0", &url), n, |got, total| {
-                last = (got, total)
-            }));
+        let r = tauri::async_runtime::block_on(fetch(
+            &update_from("99.0.0", &url),
+            n,
+            LIMIT,
+            |got, total| last = (got, total),
+        ));
         assert_eq!(r.unwrap(), FIXTURE);
         assert_eq!(last, (n, Some(n)));
         sent.join().unwrap();
@@ -580,6 +666,7 @@ mod tests {
         let r = tauri::async_runtime::block_on(fetch(
             &update_from("99.0.0", &url),
             MAX_BYTES,
+            LIMIT,
             |_, _| {},
         ));
         assert!(matches!(r, Err(Fail::Up(Error::Minisign(_)))), "{r:?}");
@@ -601,15 +688,14 @@ mod tests {
         tauri::async_runtime::block_on(async {
             let slot: Slot<&'static str> = Slot::new();
             let (go, wait) = tokio::sync::oneshot::channel::<()>();
-            let download = slot.prepare(never, |kept| async move {
-                assert_eq!(kept, None);
+            let download = slot.prepare(never, || async move {
                 wait.await.unwrap();
                 Ok(Got::New("1.3.0"))
             });
             let install = async {
                 tokio::task::yield_now().await;
                 assert_eq!(
-                    slot.prepare(never, |_| async { panic!("겹쳐 받아요") })
+                    slot.prepare(never, || async { panic!("겹쳐 받아요") })
                         .await,
                     Ok(None)
                 );
@@ -622,11 +708,11 @@ mod tests {
                     () = tokio::task::yield_now() => {}
                 }
                 go.send(()).unwrap();
-                let (_gate, kept) = begin.await;
-                assert_eq!(kept, Some("1.3.0"));
+                let (_gate, turn) = begin.await;
+                assert_eq!(turn, Turn::Kept("1.3.0"));
                 assert_eq!(slot.version(), None, "꺼내 갔으면 남지 않아요");
                 assert_eq!(
-                    slot.prepare(never, |_| async { panic!("설치 중에 받아요") })
+                    slot.prepare(never, || async { panic!("설치 중에 받아요") })
                         .await,
                     Ok(None)
                 );
@@ -643,33 +729,75 @@ mod tests {
             let slot: Slot<&'static str> = Slot::new();
             slot.set(State::Ready("1.2.0"));
             // 네트워크 오류여도 받아 둔 것은 그대로다
-            assert_eq!(slot.prepare(never, |_| async { Err(()) }).await, Err(()));
+            assert_eq!(slot.prepare(never, || async { Err(()) }).await, Err(()));
             assert_eq!(slot.version().as_deref(), Some("1.2.0"));
-            let same = slot.prepare(never, |kept| async move {
-                assert_eq!(kept.as_deref(), Some("1.2.0"));
-                Ok(Got::Kept)
-            });
+            let same = slot.prepare(never, || async { Ok(Got::Kept) });
             assert_eq!(same.await, Ok(Some("1.2.0".into())));
             // 화면이 1.3.0 을 보여 줬으면 1.2.0 은 버린다
-            let (gate, kept) = slot.begin(Some("1.3.0")).await;
-            assert_eq!(kept, None);
+            let (gate, turn) = slot.begin(Some("1.3.0")).await;
+            assert_eq!(turn, Turn::Fetch);
             assert_eq!(slot.version(), None);
             drop(gate);
             slot.set(State::Ready("1.3.0"));
             slot.discard();
             assert_eq!(slot.version(), None);
             // 잘못된 파일이면 다시 받지 않는다. 버리기는 실패 표시를 지우지 않는다
-            assert_eq!(
-                slot.prepare(|()| true, |_| async { Err(()) }).await,
-                Err(())
-            );
+            assert_eq!(slot.prepare(|()| true, || async { Err(()) }).await, Err(()));
             slot.discard();
             assert!(slot.is_failed());
             assert_eq!(
-                slot.prepare(never, |_| async { panic!("다시 받아요") })
+                slot.prepare(never, || async { panic!("다시 받아요") })
                     .await,
                 Ok(None)
             );
+        });
+    }
+
+    /// 받기가 잘못된 파일로 끝나면 기다리던 설치도 다시 받지 않는다(코드 리뷰)
+    #[test]
+    fn install_does_not_refetch_a_bad_file() {
+        tauri::async_runtime::block_on(async {
+            let slot: Slot<&'static str> = Slot::new();
+            let (go, wait) = tokio::sync::oneshot::channel::<()>();
+            let download = slot.prepare(
+                |()| true,
+                || async move {
+                    wait.await.unwrap();
+                    Err(())
+                },
+            );
+            let install = async {
+                let mut begin = std::pin::pin!(slot.begin(Some("1.3.0")));
+                tokio::select! {
+                    biased;
+                    _ = &mut begin => panic!("받기가 끝나기 전에 시작했어요"),
+                    () = tokio::task::yield_now() => {}
+                }
+                go.send(()).unwrap();
+                assert_eq!(begin.await.1, Turn::Stop);
+            };
+            let (got, ()) = tokio::join!(download, install);
+            assert_eq!(got, Err(()));
+        });
+    }
+
+    /// 새 버전 파일이 잘못됐어도 먼저 확인해 둔 버전은 설치할 수 있다. 일하는 중이라 물러나도 실패 표시는 남는다
+    #[test]
+    fn a_bad_newer_file_keeps_the_verified_one() {
+        tauri::async_runtime::block_on(async {
+            let slot: Slot<&'static str> = Slot::new();
+            slot.set(State::Ready("1.2.0"));
+            let bad = slot.prepare(|()| true, || async { Err(()) }).await;
+            assert_eq!(bad, Err(()));
+            assert!(slot.is_failed());
+            assert_eq!(slot.version().as_deref(), Some("1.2.0"));
+            let (gate, turn) = slot.begin(Some("1.2.0")).await;
+            assert_eq!(turn, Turn::Kept("1.2.0"));
+            slot.put_back("1.2.0");
+            drop(gate);
+            assert!(slot.is_failed());
+            assert_eq!(slot.begin(Some("1.3.0")).await.1, Turn::Stop);
+            assert_eq!(slot.version(), None);
         });
     }
 

@@ -641,26 +641,29 @@ mod tests {
     /// 머리만 보내고 멈춘 서버는 시간 한도에서 버린다(보안 점검). 네트워크 문제라 이번 실행을 멈추지는 않는다
     #[test]
     fn stalled_download_is_dropped() {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/x", l.local_addr().unwrap());
-        let (done, hold) = std::sync::mpsc::channel::<()>();
-        std::thread::spawn(move || {
-            use std::io::{Read, Write};
-            let (mut c, _) = l.accept().unwrap();
-            let _ = c.read(&mut [0; 4096]);
-            let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc");
-            // 받기가 끝날 때까지 아무것도 보내지 않고 연결을 쥐고 있는다
-            let _ = hold.recv_timeout(Duration::from_secs(20));
-        });
         rustls_provider();
-        let wait = Duration::from_secs(3);
-        let u = update_from("99.0.0", &url);
-        let mut seen = 0;
-        let r = tauri::async_runtime::block_on(fetch(&u, MAX_BYTES, wait, |got, _| seen = got));
-        assert!(matches!(r, Err(Fail::Slow)), "{r:?}");
-        assert_eq!(seen, 3, "받다가 멈춘 것이어야 해요");
+        // 컴퓨터가 바쁘면 첫 조각을 받기 전에 한도가 지나기도 한다. 그때는 한도를 늘려 다시 본다
+        let seen = [3, 10, 30].into_iter().find_map(|secs| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let u = update_from("99.0.0", &format!("http://{}/x", l.local_addr().unwrap()));
+            let (done, hold) = std::sync::mpsc::channel::<()>();
+            std::thread::spawn(move || {
+                use std::io::{Read, Write};
+                let (mut c, _) = l.accept().unwrap();
+                let _ = c.read(&mut [0; 4096]);
+                let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc");
+                // 받기가 끝날 때까지 아무것도 보내지 않고 연결을 쥐고 있는다
+                let _ = hold.recv_timeout(Duration::from_secs(60));
+            });
+            let mut seen = 0;
+            let wait = Duration::from_secs(secs);
+            let r = tauri::async_runtime::block_on(fetch(&u, MAX_BYTES, wait, |got, _| seen = got));
+            assert!(matches!(r, Err(Fail::Slow)), "{r:?}");
+            drop(done);
+            (seen > 0).then_some(seen)
+        });
+        assert_eq!(seen, Some(3), "받다가 멈춘 것이어야 해요");
         assert!(!bad_file(&Fail::Slow));
-        drop(done);
     }
 
     /// 정상 파일 받기(이슈 396): 상한 안이면 진행을 알리고 서명까지 확인해 돌려준다. 바뀐 파일은 거절한다

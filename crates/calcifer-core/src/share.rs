@@ -237,6 +237,11 @@ fn scannable(rel: &str, size: u64) -> bool {
 
 /// 글 파일 앞부분에 비밀값처럼 보이는 글이 있는지. 읽지 못하면 false.
 pub fn secret_text(path: &Path, size: u64) -> bool {
+    fs::File::open(path).is_ok_and(|f| secret_text_in(path, size, f))
+}
+
+/// [`secret_text`] 와 같고, 이미 연 파일에서 읽는다(확인한 파일과 내주는 파일이 같게, 이슈 430)
+pub fn secret_text_in(path: &Path, size: u64, from: impl Read) -> bool {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy())
@@ -245,8 +250,7 @@ pub fn secret_text(path: &Path, size: u64) -> bool {
         return false;
     }
     let mut bytes = Vec::new();
-    let read = fs::File::open(path).and_then(|f| f.take(SCAN_BYTES).read_to_end(&mut bytes));
-    if read.is_err() {
+    if from.take(SCAN_BYTES).read_to_end(&mut bytes).is_err() {
         return false;
     }
     // 1.x `decode("utf8", "ignore")`: 깨진 바이트는 버린다(끝에서 잘린 글자 포함).

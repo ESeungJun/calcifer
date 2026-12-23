@@ -486,11 +486,8 @@ pub enum GhEvent {
 /// `gh auth setup-git`: git 이 github.com 에 gh 로그인을 쓰게 한다(대화형 로그인이 묻고 하는 일). 실패해도 로그인은 된 것이라 넘어간다
 async fn setup_git(gh: &Path) {
     let mut cmd = engine::command(gh);
-    cmd.args(["auth", "setup-git", "--hostname", "github.com"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let _ = tokio::time::timeout(Duration::from_secs(20), cmd.status()).await;
+    cmd.args(["auth", "setup-git", "--hostname", "github.com"]);
+    let _ = engine::output_within(&mut cmd, Duration::from_secs(20)).await;
 }
 
 /// gh 출력에서 기기 코드(ABCD-1234)와 로그인 주소를 찾는다. 주소는 정해진 GitHub 주소만 받는다
@@ -555,7 +552,7 @@ async fn gh_login_with(
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::piped());
-    let Ok(mut child) = cmd.spawn() else {
+    let Ok(mut child) = engine::spawn(&mut cmd) else {
         return done(
             false,
             false,

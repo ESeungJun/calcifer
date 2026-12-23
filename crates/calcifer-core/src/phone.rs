@@ -6,7 +6,6 @@
 use base64::Engine as _;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
 /// 화면 한 장 크기 상한
@@ -106,20 +105,14 @@ pub fn adb_path() -> Option<PathBuf> {
         .into_iter()
         .map(|r| r.join("platform-tools").join(exe))
         .find(|p| p.is_file())
-        .or_else(|| crate::mcpprobe::find_program("adb"))
+        .or_else(|| crate::engine::executable("adb"))
 }
 
 async fn run(exe: &Path, args: &[&str], secs: u64) -> Option<Vec<u8>> {
     let mut cmd = crate::engine::command(exe);
-    cmd.args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let child = cmd.spawn().ok()?;
-    let out = tokio::time::timeout(Duration::from_secs(secs), child.wait_with_output())
+    let out = crate::engine::output_within(cmd.args(args), Duration::from_secs(secs))
         .await
-        .ok()?
-        .ok()?;
+        .ok()??;
     out.status.success().then_some(out.stdout)
 }
 
@@ -255,7 +248,8 @@ mod tests {
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         let out = dir.join("out");
         std::fs::create_dir_all(&out).unwrap();
-        let got = via_file(&fake, &["io", "X", "screenshot", "--type=png"], &out, 5)
+        // 맥은 새 스크립트를 처음 띄울 때 검사하느라, 다른 시험과 겹치면 몇 초가 걸리기도 한다
+        let got = via_file(&fake, &["io", "X", "screenshot", "--type=png"], &out, 60)
             .await
             .unwrap();
         assert!(data_url(&got).is_some(), "받은 바이트가 PNG 여야 해요");

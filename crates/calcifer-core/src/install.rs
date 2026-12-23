@@ -726,7 +726,7 @@ async fn gemini_login(
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
-    let Ok(mut child) = cmd.spawn() else {
+    let Ok(mut child) = engine::spawn(&mut cmd) else {
         return done(
             false,
             false,

@@ -414,11 +414,10 @@ async fn gh(folder: &Path, args: &[&str]) -> Result<std::process::Output, String
     }
     let mut cmd = gh_cmd(&exe, folder);
     cmd.args(args);
-    match tokio::time::timeout(GH_TIMEOUT, cmd.output()).await {
-        Err(_) => Err(net_error("timeout")),
-        Ok(Err(e)) => Err(e.to_string()),
-        Ok(Ok(o)) => Ok(o),
-    }
+    crate::engine::output_within(&mut cmd, GH_TIMEOUT)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| net_error("timeout"))
 }
 
 fn gh_error(out: &std::process::Output) -> String {
@@ -694,10 +693,10 @@ mod tests {
     }
 
     fn plain_git(dir: &Path, args: &[&str]) {
-        let ok = std::process::Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .output()
+        let mut git = crate::engine::std_command("git");
+        git.args(args).current_dir(dir);
+        let ok = crate::engine::std_output_within(&mut git, std::time::Duration::from_secs(60))
+            .unwrap()
             .unwrap()
             .status
             .success();

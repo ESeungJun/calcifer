@@ -109,11 +109,9 @@ async fn run(exe: &Path, args: &[String], cwd: &Path, limit: Duration, stop: &No
     let mut cmd = engine::command(exe);
     cmd.args(args)
         .current_dir(cwd)
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    let Ok(mut child) = cmd.spawn() else {
+        .stderr(Stdio::piped());
+    let Ok(mut child) = engine::spawn(&mut cmd) else {
         return Ran::Failed(crate::tr!("로그인을 시작하지 못했어요.").into());
     };
     let mut out = child.stdout.take();

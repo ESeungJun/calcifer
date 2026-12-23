@@ -82,13 +82,14 @@ Calcifer 는 그 바깥의 일을 맡습니다. Claude Code·Codex·Gemini CLI �
 
 모두 좋은 도구이고, 누구를 먼저 생각했는지가 다릅니다. 아래는 2026년 12월 23일에 각 도구의 공식 문서로 확인한 내용입니다.
 
-| | Calcifer | Claude 데스크톱 (Code 탭) | ChatGPT 데스크톱 (Codex) | Orca |
-|---|---|---|---|---|
-| 쓰는 AI | Claude Code, Codex, Gemini CLI | Claude | Codex | 터미널에서 도는 AI CLI 약 40종 |
-| 바꾸기 전 확인 | 계획 전체를 먼저 보여 주는 것이 기본. 지우기·명령·연결 도구는 따로 허락 | 권한 모드로 고름. Manual 은 고칠 때마다 묻고, Plan 은 계획부터 제안 | 기본은 위험해 보이는 일만 물음 | Manual, Auto, Yolo 중에서 고름 |
-| 바뀐 내용 | 바뀐 글만 한 줄씩, 필요하면 줄 단위 | 줄 단위 비교(diff), 줄에 의견 남기기 | 문서·표·그림을 앱 안에서 열어 봄 | 줄 단위 비교(diff), 줄에 메모 남기기 |
-| git 이 없는 폴더 | 바뀐 내용 보기와 파일별 되돌리기가 됨 | 열 수 있음. 브랜치·워크트리는 git 필요 | 열 수 있음. 워크트리는 git 필요 | 열 수 있음. 워크트리 작업이 중심 |
-| 휴대폰 | 같은 와이파이의 브라우저, 텔레그램(읽기만) | Remote Control 로 이어서 조작 | 앱에서 시작·검토·승인 | 전용 앱(베타) |
+<table>
+<tr><th width="13%"></th><th width="25%">Calcifer</th><th width="22%">Claude 데스크톱 (Code 탭)</th><th width="20%">ChatGPT 데스크톱 (Codex)</th><th width="20%">Orca</th></tr>
+<tr><th align="left">쓰는 AI</th><td>Claude Code, Codex, Gemini CLI</td><td>Claude</td><td>Codex</td><td>터미널에서 도는 AI CLI 약 40종</td></tr>
+<tr><th align="left">변경 전 확인</th><td>계획 전체를 먼저 보여 주는 것이 기본. 지우기·명령·연결 도구는 따로 허락</td><td>권한 모드로 고름. Manual 은 고칠 때마다 묻고, Plan 은 계획부터 제안</td><td>기본은 위험해 보이는 일만 물음</td><td>Manual, Auto, Yolo 중에서 고름</td></tr>
+<tr><th align="left">바뀐 내용</th><td>바뀐 글만 한 줄씩, 필요하면 줄 단위</td><td>줄 단위 비교(diff), 줄에 의견 남기기</td><td>문서·표·그림을 앱 안에서 열어 봄</td><td>줄 단위 비교(diff), 줄에 메모 남기기</td></tr>
+<tr><th align="left">git 이 없는 폴더</th><td>바뀐 내용 보기와 파일별 되돌리기가 됨</td><td>열 수 있음. 브랜치·워크트리는 git 필요</td><td>열 수 있음. 워크트리는 git 필요</td><td>열 수 있음. 워크트리 작업이 중심</td></tr>
+<tr><th align="left">휴대폰</th><td>같은 와이파이의 브라우저, 텔레그램(읽기만)</td><td>Remote Control 로 이어서 조작</td><td>앱에서 시작·검토·승인</td><td>전용 앱(베타)</td></tr>
+</table>
 
 **Claude Cowork** 도 터미널 없이 폴더의 파일을 다루고, 완전히 지우기 전에 허락을 받습니다. Claude 유료 요금제에서 Claude 로 씁니다. Calcifer 는 AI 를 골라 쓰고, 바꾸기 전에 계획을 확인하고, 파일별로 되돌리는 데 힘을 씁니다.
 

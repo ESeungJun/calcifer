@@ -82,13 +82,14 @@ Calcifer takes care of that part. It runs Claude Code, Codex and Gemini CLI as t
 
 These are all good tools. They differ in who they were made for first. The table is based on each tool's official documentation as of December 23, 2026.
 
-| | Calcifer | Claude desktop (Code tab) | ChatGPT desktop (Codex) | Orca |
-|---|---|---|---|---|
-| AI | Claude Code, Codex, Gemini CLI | Claude | Codex | About 40 AI CLIs that run in a terminal |
-| Before changes | Shows the whole plan first by default. Deleting, commands and connected tools need a separate yes | You pick a permission mode. Manual asks before each edit, Plan proposes a plan first | By default asks only about things that look risky | You pick Manual, Auto or Yolo |
-| What changed | Only the changed text, one line each, with a line view if you want it | Line diff, with comments on lines | Opens documents, spreadsheets and images in the app | Line diff, with notes on lines |
-| Folders without git | Viewing changes and undoing by file both work | Can be opened. Branches and worktrees need git | Can be opened. Worktrees need git | Can be opened. Built around worktrees |
-| Phone | Browser on the same Wi-Fi, Telegram (read only) | Continue with Remote Control | Start, review and approve in the app | Its own app (beta) |
+<table>
+<tr><th width="13%"></th><th width="25%">Calcifer</th><th width="22%">Claude desktop (Code tab)</th><th width="20%">ChatGPT desktop (Codex)</th><th width="20%">Orca</th></tr>
+<tr><th align="left">AI</th><td>Claude Code, Codex, Gemini CLI</td><td>Claude</td><td>Codex</td><td>About 40 AI CLIs that run in a terminal</td></tr>
+<tr><th align="left">Before changes</th><td>Shows the whole plan first by default. Deleting, commands and connected tools need a separate yes</td><td>You pick a permission mode. Manual asks before each edit, Plan proposes a plan first</td><td>By default asks only about things that look risky</td><td>You pick Manual, Auto or Yolo</td></tr>
+<tr><th align="left">What changed</th><td>Only the changed text, one line each, with a line view if you want it</td><td>Line diff, with comments on lines</td><td>Opens documents, spreadsheets and images in the app</td><td>Line diff, with notes on lines</td></tr>
+<tr><th align="left">Folders without git</th><td>Viewing changes and undoing by file both work</td><td>Can be opened. Branches and worktrees need git</td><td>Can be opened. Worktrees need git</td><td>Can be opened. Built around worktrees</td></tr>
+<tr><th align="left">Phone</th><td>Browser on the same Wi-Fi, Telegram (read only)</td><td>Continue with Remote Control</td><td>Start, review and approve in the app</td><td>Its own app (beta)</td></tr>
+</table>
 
 **Claude Cowork** also works on files in a folder without a terminal, and asks before permanently deleting. It uses Claude on a paid Claude plan. Calcifer focuses on choosing your AI, checking the plan before changes, and undoing by file.
 

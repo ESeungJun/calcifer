@@ -84,7 +84,7 @@ export const defaults = {
   folders_get: [],
   policy_get: null,
   lan_get: null,
-  approve_get: null,
+  remote_get: { on: false, url: null, pair: null, phones: [] },
   route_list: {},
   links_get: [],
   ext_list: { items: [], unread: [] },
@@ -242,6 +242,20 @@ const kindTree = (() => {
 
 // 2.0 뒤 기능 묶음 QA(2026-12-16): 대기열·확인 상자·와이파이·휴대폰 확인·웹 조작·폰 화면·함께 쓰는 폴더
 const now0 = () => Math.floor(Date.now() / 1000);
+// 휴대폰에서 보기(이슈 399). QR 칸은 자리만 채운 그림이라 카메라로 읽히지 않는다(진짜는 엔진이 만듦)
+const REMOTE_URL = "http://192.168.0.12:52411/";
+const fakeQr = (n) => {
+  const eye = (x, y, a, b) => { const i = x - a, j = y - b; return i >= 0 && j >= 0 && i < 7 && j < 7 && (i % 6 === 0 || j % 6 === 0 || (i > 1 && i < 5 && j > 1 && j < 5)); };
+  const near = (x, y) => (x < 8 && y < 8) || (x >= n - 8 && y < 8) || (x < 8 && y >= n - 8);
+  let d = "";
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (eye(x, y, 0, 0) || eye(x, y, n - 7, 0) || eye(x, y, 0, n - 7) || (!near(x, y) && (x * 7 + y * 13 + x * y) % 5 < 2)) d += `M${x} ${y}h1v1h-1z`;
+  return d;
+};
+const REMOTE_PAIR = { on: true, url: REMOTE_URL, pair: { url: `${REMOTE_URL}#demo`, left: 580, size: 33, path: fakeQr(33) }, phones: [] };
+const REMOTE_ON = { on: true, url: REMOTE_URL, pair: null, phones: [
+  { id: "p1", name: "iPhone", added: now0() - 86400, seen: now0() - 200, moved: false },
+  { id: "p2", name: "안드로이드 휴대폰", added: now0() - 864000, seen: now0() - 500000, moved: true },
+] };
 const runningLive = (activities = []) => ({ status: "running", stage: "구현", step: 1, steps: 3, activities, note: "", plan: ["구현", "보안 검토"], started: now0() - 75 });
 function queueThread() {
   const t = thread(view("answer", "답변", "소개 글을 다듬는 중이에요.", { html: "<p>소개 글을 다듬는 중이에요.</p>" }));
@@ -454,11 +468,17 @@ export const scenes = [
       await page.waitForTimeout(300);
     },
   },
-  ...["light", "dark"].map((theme) => ({
-    name: theme === "light" ? "설정-휴대폰확인" : "설정-휴대폰확인-다크",
-    prefs: { theme, tabs: ["settings"], browse_sites: ["https://booking.example.com", "https://www.instagram.com"] },
-    mocks: { approve_get: { url: "http://192.168.0.12:52411/a/0c9e7d55a1b84f7b9a2e6d3c1f0b8a47/" } },
-    // 설정 › 모바일 연동(이슈 402)
+  // 설정 › 모바일 연동 '휴대폰에서 보기'(이슈 156·399): 꺼짐, QR 로 묶기, 묶은 휴대폰
+  ...[
+    ["설정-휴대폰-꺼짐", "light", { on: false, url: null, pair: null, phones: [] }],
+    ["설정-휴대폰-묶기", "light", REMOTE_PAIR],
+    ["설정-휴대폰-묶기-다크", "dark", REMOTE_PAIR],
+    ["설정-휴대폰확인", "light", REMOTE_ON],
+    ["설정-휴대폰확인-다크", "dark", REMOTE_ON],
+  ].map(([name, theme, view]) => ({
+    name,
+    prefs: { theme, tabs: ["settings"] },
+    mocks: { remote_get: view, messenger_get: { connected: true, bot: "calci_shop_bot", folder: "/Users/me/Documents/가게 운영", paired: true, code: null, code_left: 0, alert: true, problem: null } },
     act: async (page) => {
       await page.getByRole("button", { name: "모바일 연동" }).evaluate((b) => b.click());
       await page.waitForTimeout(300);
@@ -501,7 +521,7 @@ export const scenes = [
   ].map(([name, theme, view]) => ({
     name,
     prefs: { theme, tabs: ["settings"] },
-    mocks: { approve_get: null, messenger_get: view ?? { connected: false, bot: "", folder: null, paired: false, code: null, code_left: 0, problem: null } },
+    mocks: { remote_get: { on: false, url: null, pair: null, phones: [] }, messenger_get: view ?? { connected: false, bot: "", folder: null, paired: false, code: null, code_left: 0, problem: null } },
     act: async (page) => {
       await page.getByRole("button", { name: "모바일 연동" }).click();
       await page.waitForTimeout(150);

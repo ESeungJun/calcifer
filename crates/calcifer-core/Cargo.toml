@@ -25,6 +25,7 @@ unicode-normalization = "0.1"
 similar = "3.3.0"
 encoding_rs = "0.8"
 qrcodegen = "1.8"
+ring = "0.17"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

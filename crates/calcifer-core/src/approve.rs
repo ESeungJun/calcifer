@@ -2,12 +2,13 @@
 //! 변경 계획에 '변경 시작'·'그대로 두기'를 고른다.
 //!
 //! - 사용자가 켠 동안에만, 폴더 보여 주기(lan)와 다른 포트에서 듣는다.
-//! - 묶은 휴대폰만 본다. 한 번 쓰는 코드(QR)로 묶으면 휴대폰마다 다른 열쇠를 주고, 컴퓨터에는 해시만 둔다([`devices`]).
-//!   열쇠 없이 받을 수 있는 것은 대화가 들어 있지 않은 빈 화면뿐이다.
-//! - 열쇠는 쿠키가 아니라 `Authorization` 칸으로 받는다. 쿠키는 포트를 가리지 않아서, 같은 컴퓨터의 다른 포트에 뜬
-//!   서버(AI 가 만든 페이지·개발 서버)에도 넘어가고 그 페이지가 대신 부를 수도 있다.
+//! - 묶은 휴대폰만 본다. 한 번 쓰는 QR 로 휴대폰마다 다른 비밀값을 건네고, 휴대폰은 요청마다 그 값으로 서명한다
+//!   ([`devices`]). 서명 없이 받을 수 있는 것은 대화가 들어 있지 않은 빈 화면뿐이다.
+//! - 쿠키를 쓰지 않는다. 쿠키는 포트를 가리지 않아서, 같은 컴퓨터의 다른 포트에 뜬 서버(AI 가 만든 페이지·개발 서버)에도
+//!   넘어가고 그 페이지가 대신 부를 수도 있다.
 //! - 휴대폰에서는 지우기·명령 허락을 주지 않는다. '변경 시작'은 파일 바꾸기만 허락한다(컴퓨터에서와 같은 기본값).
-//! - HTTP(암호화 없음)라 같은 와이파이에서 오가는 내용을 엿볼 수 있다. 화면에 그대로 알린다.
+//! - HTTP(암호화 없음)라 같은 와이파이에서 오가는 내용을 엿보거나, 작정하면 휴대폰이 받는 화면을 바꿔치기할 수 있다.
+//!   그래서 모르는 사람과 함께 쓰는 와이파이에서는 켜지 말라고 화면에 알린다.
 
 mod chats;
 mod devices;
@@ -18,7 +19,7 @@ pub use devices::Shown;
 
 use crate::lan::local_ip;
 use crate::net_serve::{self, Reply, Request, Rules};
-use devices::{Book, Code, PairError};
+use devices::{Admit, Book, Code, PairError, Run, Signed};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -90,6 +91,7 @@ struct State {
     code: Option<Code>,
     /// 듣고 있는 포트와 멈추는 신호
     on: Option<(u16, Arc<Notify>)>,
+    run: Run,
 }
 
 impl State {
@@ -121,6 +123,7 @@ impl Approve {
                 base,
                 code: None,
                 on: None,
+                run: Run::new(),
             })),
             opening: Arc::default(),
         }
@@ -181,6 +184,8 @@ impl Approve {
         let stop = Arc::new(Notify::new());
         {
             let mut st = self.state.lock().unwrap();
+            st.run = Run::new();
+            st.book.sweep(now());
             if st.book.port != Some(port) {
                 st.book.port = Some(port);
                 let base = st.base.clone();
@@ -274,9 +279,17 @@ struct AnswerIn {
     yes: bool,
 }
 
-#[derive(Deserialize)]
-struct PairIn {
-    code: String,
+/// 요청의 서명(`X-Calcifer: <번호>.<hex>`)
+fn signed(r: &Request) -> Option<Signed<'_>> {
+    let (n, mac) = r.field("x-calcifer")?.split_once('.')?;
+    let (method, target) = r.line();
+    Some(Signed {
+        n: n.parse().ok()?,
+        mac,
+        method,
+        target,
+        body: &r.body,
+    })
 }
 
 /// 요청 하나에 답한다
@@ -285,20 +298,22 @@ fn respond(state: &Mutex<State>, approver: &dyn Approver, r: &Request) -> Reply 
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     // 묶지 않은 기기가 부를 수 있는 것은 이 둘뿐: 빈 화면과 묶기
     match (method, path) {
-        ("GET", "/") => return page(),
+        ("GET", "/") => return page(&state.lock().unwrap().run.id),
         ("POST", "/pair") => return pair(state, r),
         _ => {}
     }
-    let admitted = r
-        .field("authorization")
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .is_some_and(|key| {
-            let mut st = state.lock().unwrap();
-            let base = st.base.clone();
-            st.book.admit(&base, key, now())
-        });
-    if !admitted {
-        return Reply::text(401, crate::tr!("묶지 않은 기기예요."));
+    {
+        let mut st = state.lock().unwrap();
+        let State {
+            base, book, run, ..
+        } = &mut *st;
+        let admit = signed(r).map_or(Admit::No, |s| book.admit(base, &s, run, now()));
+        // `run` 은 비밀이 아니다. 서버가 다시 켜진 뒤 열려 있던 화면이 새 값으로 다시 서명하게 알려 준다
+        match admit {
+            Admit::Yes => {}
+            Admit::No => return json(401, &serde_json::json!({ "run": run.id })),
+            Admit::Used(last) => return json(409, &serde_json::json!({ "last": last })),
+        }
     }
     match (method, path) {
         ("GET", "/chats") => json(200, &approver.chats()),
@@ -322,23 +337,27 @@ fn respond(state: &Mutex<State>, approver: &dyn Approver, r: &Request) -> Reply 
 }
 
 fn pair(state: &Mutex<State>, r: &Request) -> Reply {
-    let Ok(given) = serde_json::from_slice::<PairIn>(&r.body) else {
-        return Reply::text(400, crate::tr!("답을 읽지 못했어요."));
-    };
     let mut st = state.lock().unwrap();
-    // 휴대폰이 열쇠를 저장하는 자리는 연 주소다. 켜 둔 주소를 못 읽으면(와이파이가 막 끊김) 묶지 않는다
+    // 휴대폰이 비밀값을 저장하는 자리는 연 주소다. 지금 주소를 못 읽으면(와이파이가 막 끊김) 묶지 않는다
     let Some(host) = st.host() else {
         return Reply::text(
             503,
             crate::tr!("와이파이나 유선 네트워크에 연결돼 있지 않아요."),
         );
     };
-    let agent = r.field("user-agent").unwrap_or("").to_string();
+    let agent = r.field("user-agent").unwrap_or("");
     let State {
-        base, book, code, ..
+        base,
+        book,
+        code,
+        run,
+        ..
     } = &mut *st;
-    match book.pair(base, code, &given.code, &agent, &host, now()) {
-        Ok(key) => json(200, &serde_json::json!({ "key": key })),
+    let got = signed(r).map_or(Err(PairError::Code), |s| {
+        book.pair(base, code, &s, run, (agent, &host), now())
+    });
+    match got {
+        Ok(()) => json(200, &serde_json::json!({ "ok": true })),
         Err(PairError::Code) => Reply::text(
             403,
             crate::tr!("코드가 지났거나 이미 썼어요. 컴퓨터에서 새 코드를 받아 주세요."),
@@ -363,7 +382,7 @@ fn page_texts() -> serde_json::Value {
         "pairFailed": tr!("묶지 못했어요"),
         "noStore": tr!("개인 정보 보호 창에서는 연결을 기억하지 못해요. 보통 창에서 열어 주세요."),
         "offline": tr!("컴퓨터와 연결이 끊겼어요. 같은 와이파이인지, 컴퓨터에서 '휴대폰에서 보기'가 켜져 있는지 봐 주세요."),
-        "chats": tr!("대화"),
+        "chats": tr!("대화 목록"),
         "empty": tr!("아직 대화가 없어요. 컴퓨터에서 시작하면 여기에 보여요."),
         "back": tr!("뒤로"),
         "ask": tr!("확인해 주세요"),
@@ -378,7 +397,7 @@ fn page_texts() -> serde_json::Value {
         "plan": tr!("변경 계획"),
         "earlier": tr!("앞의 글은 컴퓨터에서 볼 수 있어요."),
         "limit": tr!("사용량 한도에 닿아 멈췄어요. 자세한 것은 컴퓨터에서 봐 주세요."),
-        "working": tr!("일하는 중이에요"),
+        "working": tr!("일하고 있어요"),
         "more": tr!("외 {n}개"),
         "gone": tr!("이 대화는 지금 볼 수 없어요."),
         "notHere": tr!("휴대폰에서는 아래 일을 허용하지 않아요. 필요하면 컴퓨터에서 골라 주세요."),
@@ -395,20 +414,21 @@ fn page_texts() -> serde_json::Value {
 }
 
 /// 휴대폰 화면. 대화는 들어 있지 않다. 스크립트는 이 응답에만 맞는 번호(nonce)가 붙은 것만 돈다
-fn page() -> Reply {
+fn page(run: &str) -> Reply {
     let nonce = uuid::Uuid::new_v4().simple().to_string();
     let csp = format!(
         "default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
-    Reply::new(200, "text/html; charset=utf-8", page_html(&nonce))
+    Reply::new(200, "text/html; charset=utf-8", page_html(&nonce, run))
         .with("Content-Security-Policy", csp)
 }
 
-fn page_html(nonce: &str) -> String {
+fn page_html(nonce: &str, run: &str) -> String {
     // 스크립트 안에 그대로 들어가므로 태그를 닫지 못하게 `<` 를 바꿔 둔다
     let texts = page_texts().to_string().replace('<', "\\u003c");
     let mut html = PAGE
         .replace("@@nonce@@", nonce)
+        .replace("@@run@@", run)
         .replace("@@tokens@@", TOKENS)
         .replace("@@texts@@", &texts);
     if crate::i18n::lang() == crate::i18n::Lang::En {
@@ -422,5 +442,325 @@ const PAGE: &str = include_str!("approve/page.html");
 const TOKENS: &str = include_str!("../../../ui/src/tokens.css");
 
 #[cfg(test)]
-#[path = "approve/tests.rs"]
-mod tests;
+mod tests {
+    use super::*;
+    use crate::run::Status;
+    use std::sync::Mutex as M;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
+
+    struct Fake {
+        waiting: Vec<Asking>,
+        answered: M<Vec<(String, bool)>>,
+    }
+
+    impl Approver for Fake {
+        fn chats(&self) -> Vec<Chat> {
+            vec![Chat {
+                id: "c1".into(),
+                title: "메뉴판".into(),
+                folder: "카페".into(),
+                status: Status::Waiting,
+                stage: None,
+                step: 0,
+                steps: 0,
+                updated: 1,
+            }]
+        }
+        fn thread(&self, id: &str) -> Option<Thread> {
+            (id == "c1").then(|| Thread {
+                chat: self.chats().remove(0),
+                lines: vec![],
+                more: 0,
+                ask: self.waiting.first().cloned(),
+            })
+        }
+        fn asking(&self) -> Vec<Asking> {
+            self.waiting.clone()
+        }
+        fn answer(&self, id: &str, seq: u64, yes: bool) -> bool {
+            if !self.waiting.iter().any(|x| x.id == id && x.seq == seq) {
+                return false;
+            }
+            self.answered.lock().unwrap().push((id.into(), yes));
+            true
+        }
+    }
+
+    fn fake() -> Fake {
+        Fake {
+            waiting: vec![Asking {
+                id: "c1".into(),
+                title: "메뉴판".into(),
+                folder: "카페".into(),
+                plan: "<b>메뉴판</b>을 고칠게요".into(),
+                deletes: 1,
+                runs: 0,
+                outs: vec![],
+                seq: 4,
+            }],
+            answered: M::default(),
+        }
+    }
+
+    fn base(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("calcifer-approve-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// 휴대폰이 보내는 요청. 번호는 부를 때마다 커진다
+    fn request(method: &str, target: &str, by: Option<(&str, &str)>, body: &str) -> Request {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static N: AtomicU64 = AtomicU64::new(1);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let mark = by.map_or(String::new(), |(secret, run)| {
+            let mac = devices::sign(secret, run, n, method, target, body);
+            format!("\r\nX-Calcifer: {n}.{mac}")
+        });
+        Request {
+            head: format!("{method} {target} HTTP/1.1\r\nHost: x\r\nUser-Agent: iPhone{mark}"),
+            body: body.as_bytes().to_vec(),
+        }
+    }
+
+    /// 서버를 띄우지 않고 묶은 휴대폰 하나를 만든다. (상태, 비밀값, run)
+    fn paired(base: &std::path::Path) -> (Mutex<State>, String, String) {
+        let (mut book, run) = (Book::default(), Run::new());
+        let mut code = Some(Code::new(now()));
+        let secret = code.as_ref().unwrap().text.clone();
+        let r = request("POST", "/pair", Some((&secret, &run.id)), "");
+        book.pair(
+            base,
+            &mut code,
+            &signed(&r).unwrap(),
+            &run,
+            ("iPhone", "h"),
+            now(),
+        )
+        .unwrap();
+        let id = run.id.clone();
+        let st = State {
+            base: base.to_path_buf(),
+            book,
+            code: None,
+            on: None,
+            run,
+        };
+        (Mutex::new(st), secret, id)
+    }
+
+    /// 이슈 399 완료 기준: 묶지 않은 기기는 아무것도 못 본다
+    #[test]
+    fn unpaired_devices_are_refused() {
+        let dir = base("refused");
+        let (state, secret, run) = paired(&dir);
+        let f = fake();
+        let hidden = ["메뉴판", "카페", "c1"];
+        let wrong = "0".repeat(32);
+        for k in [
+            None,
+            Some(("", run.as_str())),
+            Some((wrong.as_str(), run.as_str())),
+            Some((&secret[..31], run.as_str())),
+            Some((secret.as_str(), "옛 run")),
+        ] {
+            for (m, t, b) in [
+                ("GET", "/chats", ""),
+                ("GET", "/chat?id=c1", ""),
+                ("GET", "/nope", ""),
+                ("POST", "/answer", r#"{"id":"c1","seq":4,"yes":true}"#),
+            ] {
+                let r = respond(&state, &f, &request(m, t, k, b));
+                assert_eq!(r.status, 401, "{m} {t} {k:?}");
+                let body = String::from_utf8(r.bytes()).unwrap();
+                assert!(hidden.iter().all(|s| !body.contains(s)), "{body}");
+            }
+        }
+        // 서명 없이 받는 화면에는 대화가 없다
+        let page = respond(&state, &f, &request("GET", "/", None, ""));
+        assert_eq!(page.status, 200);
+        let body = String::from_utf8(page.bytes()).unwrap();
+        assert!(!body.contains("메뉴판") && !body.contains("카페"));
+        assert!(f.answered.lock().unwrap().is_empty());
+        // 끊으면 같은 휴대폰도 바로 거절
+        let id = state.lock().unwrap().book.devices[0].id.clone();
+        assert_eq!(
+            respond(
+                &state,
+                &f,
+                &request("GET", "/chats", Some((&secret, &run)), "")
+            )
+            .status,
+            200
+        );
+        state.lock().unwrap().book.forget(&dir, &id).unwrap();
+        assert_eq!(
+            respond(
+                &state,
+                &f,
+                &request("GET", "/chats", Some((&secret, &run)), "")
+            )
+            .status,
+            401
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_paired_phone_reads_and_answers() {
+        let dir = base("answers");
+        let (state, secret, run) = paired(&dir);
+        let f = fake();
+        let ask = |m: &str, t: &str, b: &str| {
+            respond(&state, &f, &request(m, t, Some((&secret, &run)), b))
+        };
+        let list: Vec<serde_json::Value> =
+            serde_json::from_slice(&ask("GET", "/chats", "").bytes()).unwrap();
+        assert_eq!(list[0]["status"], "waiting");
+        let t: serde_json::Value =
+            serde_json::from_slice(&ask("GET", "/chat?id=c1", "").bytes()).unwrap();
+        assert_eq!(t["ask"]["seq"], 4);
+        assert_eq!(ask("GET", "/chat?id=c2", "").status, 404);
+        assert_eq!(ask("DELETE", "/chats", "").status, 405);
+        assert_eq!(ask("POST", "/answer", "not json").status, 400);
+        let said = |b: &str| String::from_utf8(ask("POST", "/answer", b).bytes()).unwrap();
+        assert!(
+            said(r#"{"id":"nope","seq":4,"yes":true}"#).contains("false"),
+            "기다리지 않는 대화에는 답하지 않음"
+        );
+        assert!(
+            said(r#"{"id":"c1","seq":2,"yes":true}"#).contains("false"),
+            "화면에 보인 계획이 지금 기다리는 계획과 다르면 답하지 않음(이슈 418)"
+        );
+        assert!(said(r#"{"id":"c1","seq":4,"yes":false}"#).contains("true"));
+        assert_eq!(*f.answered.lock().unwrap(), vec![("c1".to_string(), false)]);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn page_runs_only_its_own_script_in_both_languages() {
+        let ko = page_html("n1", "r1");
+        let en = crate::i18n::with_lang(crate::i18n::Lang::En, || page_html("n1", "r1"));
+        for p in [&ko, &en] {
+            assert!(!p.contains("@@"), "채우지 않은 자리");
+            assert_eq!(p.matches("<script").count(), 1);
+            assert_eq!(p.matches("</script").count(), 1);
+        }
+        assert!(en.contains("lang=\"en\"") && ko.contains("lang=\"ko\""));
+        // 화면이 읽는 글 이름이 모두 있어야 한다(없으면 undefined 가 보인다)
+        let texts = page_texts();
+        let used: std::collections::BTreeSet<&str> = PAGE
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '_'))
+            .filter_map(|w| w.strip_prefix("T."))
+            .map(|w| w.split('.').next().unwrap())
+            .collect();
+        let have: std::collections::BTreeSet<&str> = texts
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(used, have);
+        let (a, b) = (page("r"), page("r"));
+        let csp = a.field("Content-Security-Policy").unwrap().to_string();
+        assert!(csp.contains("script-src 'nonce-") && !csp.contains("script-src 'unsafe"));
+        assert_ne!(
+            Some(csp.as_str()),
+            b.field("Content-Security-Policy"),
+            "응답마다 다른 번호"
+        );
+    }
+
+    #[test]
+    fn qr_draws_the_address() {
+        let (n, path) = qr("http://192.168.0.12:52411/#0c9e7d55a1b84f7b9a2e6d3c1f0b8a47").unwrap();
+        assert!((25..60).contains(&n));
+        assert!(path.starts_with("M0 0h1v1h-1z"), "왼쪽 위 자리 표시");
+    }
+
+    async fn http(port: u16, text: String) -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        s.write_all(text.as_bytes()).await.unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).await.unwrap();
+        out
+    }
+
+    fn port_of(v: &View) -> u16 {
+        v.url
+            .as_ref()
+            .unwrap()
+            .trim_end_matches('/')
+            .rsplit(':')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+
+    /// 실제 소켓으로: 켜기 → 묶기 → 보기 → 끄기 → 다시 켜도 같은 주소로 묶여 있음
+    #[tokio::test]
+    async fn pairs_over_the_network_and_stays_paired() {
+        if local_ip().is_none() {
+            return; // 네트워크가 없는 기계(시험 서버 일부)에서는 건너뛴다
+        }
+        let dir = base("net");
+        let a = Approve::new(dir.clone());
+        assert_eq!(a.new_code().pair, None, "꺼져 있으면 코드를 만들지 않음");
+        let v = a.start(Arc::new(fake())).await.unwrap();
+        assert_eq!(
+            a.start(Arc::new(fake())).await.unwrap().url,
+            v.url,
+            "두 번 켜도 같은 주소"
+        );
+        let port = port_of(&v);
+        let secret = v.pair.unwrap().url.split_once('#').unwrap().1.to_string();
+        let run_of = |page: &str| page.split("let RUN=\"").nth(1).unwrap()[..32].to_string();
+        let home = "GET / HTTP/1.1\r\nHost: x\r\n\r\n";
+        let run = run_of(&http(port, home.into()).await);
+        let raw = |r: Request| {
+            let n = r.body.len();
+            let body = String::from_utf8(r.body).unwrap();
+            format!("{}\r\nContent-Length: {n}\r\n\r\n{body}", r.head)
+        };
+        let post = raw(request("POST", "/pair", Some((&secret, &run)), ""));
+        assert!(!post.contains(&secret), "비밀값은 네트워크로 나가지 않음");
+        let out = http(port, post.clone()).await;
+        assert!(out.starts_with("HTTP/1.1 200"), "{out}");
+        assert!(!out.contains(&secret));
+        assert!(
+            http(port, post).await.starts_with("HTTP/1.1 403"),
+            "코드는 한 번만"
+        );
+        let get = raw(request("GET", "/chats", Some((&secret, &run)), ""));
+        assert!(http(port, get.clone()).await.contains("메뉴판"));
+        assert!(http(port, get.clone()).await.starts_with("HTTP/1.1 409"));
+        assert!(
+            http(port, "GET /chats HTTP/1.1\r\nHost: x\r\n\r\n".into())
+                .await
+                .starts_with("HTTP/1.1 401")
+        );
+        assert_eq!(a.view().pair, None, "묶고 나면 코드가 사라짐");
+        a.stop();
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
+        // 앱을 다시 켠 것처럼
+        let again = Approve::new(dir.clone());
+        assert_eq!(again.view().phones.len(), 1);
+        let v = again.start(Arc::new(fake())).await.unwrap();
+        assert_eq!(port_of(&v), port, "같은 포트를 다시 씀");
+        assert_eq!(v.pair, None, "묶인 휴대폰이 있으면 코드를 먼저 내놓지 않음");
+        assert!(
+            http(port, get).await.starts_with("HTTP/1.1 401"),
+            "다시 켜기 전에 엿본 요청은 안 됨"
+        );
+        let run = run_of(&http(port, home.into()).await);
+        let get = raw(request("GET", "/chats", Some((&secret, &run)), ""));
+        assert!(http(port, get).await.contains("메뉴판"));
+        again.stop();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

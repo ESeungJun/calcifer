@@ -8,6 +8,7 @@
     api, errText, hasLimits, limitKey, multiAccount, svcKind, type Account, type AppInfo, type Limits, type Choice, type ExtItem, type ShopShelf, type LinkView, type MemoryView, type Readiness, type ServiceId,
     type Who,
     type MessengerView,
+    type RemoteView,
     type ToolMode,
     type DesktopApp,
     type GhUpdate,
@@ -137,30 +138,33 @@
     if (desktopApps.length >= MAX_APPS) return ui.say(t("앱은 {n}개까지 허용할 수 있어요.", { n: MAX_APPS }), true);
     ui.setPref("desktop_apps", [...desktopApps, a]);
   }
-  // 휴대폰으로 확인하기(이슈 156): 켜 둔 주소. 앱을 끄면 함께 꺼진다
-  let phoneUrl = $state<string | null>(null);
-  let phoneBusy = $state(false);
-  $effect(() => {
-    api.approveGet().then((l) => (phoneUrl = l?.url ?? null)).catch(() => {});
-  });
-  async function phoneOn() {
-    phoneBusy = true;
+  // 휴대폰에서 보기(이슈 156·399). 앱을 끄면 함께 꺼진다
+  let remote = $state<RemoteView | null>(null);
+  let remoteBusy = $state(false);
+  // 늦게 온 응답이 방금 한 조작 결과를 덮지 않게 마지막 요청만 반영한다
+  let remoteSeq = 0;
+  async function remoteDo(f: () => Promise<RemoteView>, quiet = false) {
+    const n = ++remoteSeq;
+    if (!quiet) remoteBusy = true;
     try {
-      phoneUrl = (await api.approveStart()).url;
+      const v = await f();
+      if (n === remoteSeq) remote = v;
     } catch (e) {
-      ui.say(errText(e), true);
+      if (!quiet) ui.say(errText(e), true);
     } finally {
-      phoneBusy = false;
+      if (!quiet) remoteBusy = false;
     }
   }
-  async function phoneOff() {
-    try {
-      await api.approveStop();
-      phoneUrl = null;
-    } catch (e) {
-      ui.say(errText(e), true);
-    }
-  }
+  $effect(() => {
+    remoteDo(api.remoteGet, true);
+  });
+  // QR 을 띄워 둔 동안만 3초마다 살펴, 묶이면 바로 목록에 보인다
+  const remoteWaiting = $derived(ui.settingsPage === "remote" && !!remote?.pair);
+  $effect(() => {
+    if (!remoteWaiting) return;
+    const id = setInterval(() => !remoteBusy && remoteDo(api.remoteGet, true), 3000);
+    return () => clearInterval(id);
+  });
   /** 메신저로 일 맡기기(이슈 247) */
   let msgr = $state<MessengerView | null>(null);
   let botToken = $state("");
@@ -892,24 +896,53 @@
       </div>
 
     {:else if ui.settingsPage === "remote"}
-      <div class="sec"><div class="st"><h3>{t("휴대폰으로 확인하기")}</h3></div></div>
-      <div class="card" id="phone-approve">
+      <div class="sec"><div class="st"><h3>{t("휴대폰에서 보기")}</h3><p>{t("같은 와이파이에 있는 휴대폰에서 대화 목록과 답을 보고, 변경 계획에 답해요. 지울 파일, 명령 실행, 연결한 도구로 할 일은 컴퓨터에서만 허용할 수 있어요.")}</p></div></div>
+      <div class="card" id="phone">
         <div class="r">
           <div class="txt">
-            <div class="name">{t("자리를 비워도 휴대폰에서 변경 시작·그대로 두기")}</div>
-            <div class="sub">{t("켜면 같은 와이파이의 휴대폰 브라우저로 여는 주소가 생겨요. 확인을 기다리는 계획이 보이고, 열어 둔 동안 새 요청이 오면 진동으로 알려요. 지울 파일, 명령 실행, 연결한 도구로 할 일은 컴퓨터에서만 허용할 수 있어요.")}</div>
-            {#if phoneUrl}
-              <code class="site">{phoneUrl}</code>
-              <div class="sub warn">{t("같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요. 다 쓰셨으면 꺼 주세요. 앱을 끄면 함께 꺼져요.")}</div>
-            {/if}
+            <div class="name">{remote?.on ? t("켜져 있어요") : t("꺼져 있어요")}</div>
+            <div class="sub">{t("모르는 사람과 함께 쓰는 와이파이에서는 켜지 마세요. 오가는 내용을 누가 엿볼 수 있어요. 앱을 끄면 함께 꺼져요.")}</div>
           </div>
-          {#if phoneUrl}
-            <button class="btn" type="button" onclick={() => phoneUrl && copyText(phoneUrl, t("주소를 복사했어요. 휴대폰으로 보내 열어 주세요."))}>{t("주소 복사")}</button>
-            <button class="btn ghost" type="button" onclick={phoneOff}>{t("끄기")}</button>
+          {#if remote?.on}
+            <button class="btn ghost" type="button" disabled={remoteBusy} onclick={() => remoteDo(api.remoteStop)}>{t("끄기")}</button>
           {:else}
-            <button class="btn" type="button" disabled={phoneBusy} onclick={phoneOn}>{phoneBusy ? t("켜는 중") : t("켜기")}</button>
+            <button class="btn" type="button" disabled={remoteBusy} onclick={() => remoteDo(api.remoteStart)}>{remoteBusy ? t("켜는 중") : t("켜기")}</button>
           {/if}
         </div>
+        {#if remote?.on}
+          {#if remote.pair}
+            {@const pair = remote.pair}
+            <div class="r qr">
+              <svg viewBox="-3 -3 {pair.size + 6} {pair.size + 6}" role="img" aria-label={t("휴대폰을 묶는 QR 코드")} shape-rendering="crispEdges"><path d={pair.path} /></svg>
+              <div class="txt">
+                <div class="name">{t("휴대폰 카메라로 찍어 주세요")}</div>
+                <div class="sub">{t("코드는 {n}분 안에 한 번만 쓸 수 있어요.", { n: Math.max(1, Math.ceil(pair.left / 60)) })}</div>
+              </div>
+              <button class="btn ghost" type="button" onclick={() => copyText(pair.url, t("주소를 복사했어요. 내 휴대폰으로만 보내 주세요."))}>{t("주소 복사")}</button>
+            </div>
+          {:else}
+            <div class="r">
+              <div class="txt">
+                <div class="name">{remote.url ? t("묶은 휴대폰에서 여는 주소") : t("와이파이에 연결돼 있지 않아요")}</div>
+                {#if remote.url}<code class="site">{remote.url}</code>{/if}
+              </div>
+              <button class="btn" type="button" disabled={remoteBusy || !remote.url} onclick={() => remoteDo(api.remoteCode)}>{t("휴대폰 추가")}</button>
+            </div>
+          {/if}
+        {/if}
+        {#each remote?.phones ?? [] as p (p.id)}
+          <div class="r">
+            <div class="txt">
+              <div class="name">{p.name}</div>
+              {#if p.moved}
+                <div class="sub warn">{t("컴퓨터 주소가 바뀌었어요. 이 휴대폰을 다시 추가해 주세요.")}</div>
+              {:else}
+                <div class="sub">{t("마지막으로 본 때: {when}", { when: ago(p.seen, now) })}</div>
+              {/if}
+            </div>
+            <button class="btn ghost" type="button" disabled={remoteBusy} aria-label={t("{name} 끊기", { name: p.name })} onclick={() => remoteDo(() => api.remoteForget(p.id))}>{t("끊기")}</button>
+          </div>
+        {/each}
       </div>
 
       <div class="sec"><div class="st"><h3>{t("메신저로 일 맡기기")}</h3><p>{t("밖에서 텔레그램으로 일을 맡기고 답을 받아요. 맡긴 일은 정해 둔 폴더에서 읽기만 하고 파일은 바꾸지 않아요. 맡긴 글과 답은 텔레그램 서버를 거쳐 가요.")}</p></div></div>
@@ -959,6 +992,15 @@
             </div>
             <button class="btn" type="button" disabled={msgrBusy} onclick={msgrPick}>{t("폴더 고르기")}</button>
           </div>
+          {#if msgr.paired}
+            <div class="r">
+              <div class="txt">
+                <div class="name">{t("텔레그램으로 알림 받기")}</div>
+                <div class="sub">{t("컴퓨터에서 하던 대화도 끝나거나 확인이 필요하면 알려요. 휴대폰이 잠겨 있어도 와요. 대화 이름이 텔레그램 서버를 거쳐 가요.")}</div>
+              </div>
+              <Switch label={t("텔레그램으로 알림 받기")} checked={msgr.alert} onchange={(on) => msgrDo(() => api.messengerAlert(on))} />
+            </div>
+          {/if}
           <div class="r">
             <div class="txt"><div class="sub">{t("끊으면 토큰과 묶인 텔레그램을 이 컴퓨터에서 지워요.")}</div></div>
             <button class="btn ghost" type="button" disabled={msgrBusy} onclick={() => msgrDo(api.messengerDisconnect)}>{t("연결 끊기")}</button>
@@ -1450,6 +1492,9 @@
   textarea { resize: vertical; font: var(--fs-small)/1.5 "SF Mono", Menlo, monospace; }
   .add input, .r .grow { flex: 1 1 auto; }
   .site { overflow-wrap: anywhere; min-width: 5em; }
+  /* 카메라가 읽게 어두운 테마에서도 밝은 바탕에 어두운 칸 */
+  .qr svg { flex: none; width: 168px; height: 168px; border-radius: var(--r-md); background: var(--qr-bg); }
+  .qr path { fill: var(--qr-ink); }
   .bundle { display: block; color: var(--text-3); font-size: var(--fs-tiny); overflow-wrap: anywhere; }
   .picks { list-style: none; margin: 0 0 12px; padding: 4px; max-height: 280px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); }
   .picks li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--r-sm); }

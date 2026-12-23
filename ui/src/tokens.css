@@ -26,6 +26,9 @@
   --action-hover:#2F2F2D;
   --text-on-action:#FFFFFF;
   --text-on-danger:#FFFFFF;
+  /* QR: 카메라가 읽어야 해서 어두운 테마에서도 바꾸지 않는다 */
+  --qr-bg:#FFFFFF;
+  --qr-ink:#1C1C1B;
   /* 단추·카드를 면에서 띄우는 그림자(이슈 431). 카드는 테두리 대신 1px 고리 그림자 */
   --shadow-btn:0 1px 2px rgba(28,28,27,.08), inset 0 -1px 0 rgba(28,28,27,.05);
   --shadow-action:0 1px 2px rgba(28,28,27,.18);

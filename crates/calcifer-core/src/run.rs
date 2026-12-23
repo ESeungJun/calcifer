@@ -3579,10 +3579,13 @@ mod tests {
             .join("run-test")
             .join(uuid::Uuid::new_v4().to_string());
         let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let id = calcifer.create(&folder).unwrap();
         let wait = |c: &Calcifer| {
             let (tx, rx) = oneshot::channel();
             let mut runs = c.runs.lock().unwrap();
-            let r = runs.entry("c1".into()).or_insert_with(Run::new);
+            let r = runs.entry(id.clone()).or_insert_with(Run::new);
             r.confirm = Some(tx);
             r.ticket = TICKETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             (r.ticket, rx)
@@ -3591,14 +3594,11 @@ mod tests {
         // 첫 확인이 끝나지 않은 채 같은 대화에 새 확인이 생긴 경우(고쳐 보내기)
         let (new, mut rx) = wait(&calcifer);
         assert_ne!(old, new);
-        assert!(
-            !calcifer.answer("c1", old, true),
-            "옛 번호 답은 받지 않는다"
-        );
+        assert!(!calcifer.answer(&id, old, true), "옛 번호 답은 받지 않는다");
         assert!(rx.try_recv().is_err());
-        assert!(calcifer.answer("c1", new, true));
+        assert!(calcifer.answer(&id, new, true));
         assert!(rx.try_recv().unwrap().yes);
-        assert!(!calcifer.answer("c1", new, true), "한 번만 받는다");
+        assert!(!calcifer.answer(&id, new, true), "한 번만 받는다");
         std::fs::remove_dir_all(&base).ok();
     }
 

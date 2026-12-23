@@ -21,16 +21,19 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:
 #chats ul{list-style:none;margin:0;padding:0}
 #chats li+li{border-top:1px solid var(--border)}
 .row{display:grid;grid-template-columns:20px minmax(0,1fr) auto;column-gap:12px;align-items:start;width:100%;min-height:64px;padding:12px 0}
+.row.plain{grid-template-columns:minmax(0,1fr) auto}
 .row:active{background:var(--surface-hover)}
 .row .ic{height:25px;display:flex;align-items:center}
 .row .t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
 .row .s{font-size:var(--m-small);color:var(--text-3)}
-.row .s b{font-weight:600;color:var(--text-2)}
+.row .s b{font-weight:600;color:var(--text-2);margin-right:8px}
 .row .s b.ask{color:var(--accent-text)}
 .row .s b.bad{color:var(--danger-text)}
 .row .w{font-size:var(--m-tiny);line-height:25px;color:var(--text-3);white-space:nowrap}
 .empty{color:var(--text-3);margin:0;padding:12px 0}
 
+#thread{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+#thread>.wrap{flex:1;width:100%}
 .bar{position:sticky;top:0;z-index:1;background:var(--bg);border-bottom:1px solid var(--border)}
 .bar .in{max-width:640px;margin:0 auto;display:flex;align-items:center;gap:4px;padding:calc(6px + env(safe-area-inset-top)) 16px 6px 4px}
 .back{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
@@ -87,6 +90,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:
 const T=@@texts@@;
 const $=(q,at=document)=>at.querySelector(q);
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+let RUN="@@run@@";
 const KEY="calcifer-key";
 const ls={get(){try{return localStorage.getItem(KEY)}catch{return null}},set(v){localStorage.setItem(KEY,v)},drop(){try{localStorage.removeItem(KEY)}catch{}}};
 let key=ls.get();
@@ -103,22 +107,55 @@ function pairScreen(h,p){show("pair");$("#pair h1").textContent=h;$("#pair p").t
 function offline(on){for(const p of document.querySelectorAll(".offline")){p.hidden=!on;p.textContent=on?T.offline:""}}
 function ago(at){if(!at)return"";const m=Math.floor((Date.now()/1000-at)/60);if(m<1)return T.now;if(m<60)return T.minutes.replace("{n}",m);if(m<1440)return T.hours.replace("{n}",Math.floor(m/60));return T.days.replace("{n}",Math.floor(m/1440))}
 
+/* 서명(HMAC-SHA256). http 주소에서는 브라우저의 암호 기능(crypto.subtle)을 쓸 수 없어 직접 센다. 받는 쪽은 approve/devices.rs */
+const K=[],H0=[];
+for(let n=2;K.length<64;n++){let prime=true;for(let i=2;i*i<=n;i++)if(n%i===0){prime=false;break}if(!prime)continue;
+ const frac=x=>((x-Math.floor(x))*4294967296)|0;if(H0.length<8)H0.push(frac(Math.sqrt(n)));K.push(frac(Math.cbrt(n)))}
+function sha256(m){
+ const len=m.length,b=new Uint8Array(((len+72)>>6)<<6);b.set(m);b[len]=128;const v=new DataView(b.buffer);v.setUint32(b.length-8,Math.floor(len/536870912));v.setUint32(b.length-4,(len*8)>>>0);
+ const h=[...H0],w=new Int32Array(64),rot=(x,n)=>(x>>>n)|(x<<(32-n));
+ for(let o=0;o<b.length;o+=64){
+  for(let i=0;i<16;i++)w[i]=v.getInt32(o+i*4);
+  for(let i=16;i<64;i++){const p=w[i-15],q=w[i-2];w[i]=(w[i-16]+(rot(p,7)^rot(p,18)^(p>>>3))+w[i-7]+(rot(q,17)^rot(q,19)^(q>>>10)))|0}
+  let [a,c,d,e,f,g,j,k]=h;
+  for(let i=0;i<64;i++){const t=(k+(rot(f,6)^rot(f,11)^rot(f,25))+((f&g)^(~f&j))+K[i]+w[i])|0,u=((rot(a,2)^rot(a,13)^rot(a,22))+((a&c)^(a&d)^(c&d)))|0;k=j;j=g;g=f;f=(e+t)|0;e=d;d=c;c=a;a=(t+u)|0}
+  [a,c,d,e,f,g,j,k].forEach((x,i)=>{h[i]=(h[i]+x)|0})}
+ const out=new Uint8Array(32),dv=new DataView(out.buffer);h.forEach((x,i)=>dv.setInt32(i*4,x));return out}
+const bytes=s=>new TextEncoder().encode(s);
+function mac(secret,msg){const k=new Uint8Array(64);k.set(bytes(secret));const m=bytes(msg);
+ const inner=new Uint8Array(64+m.length);inner.set(k.map(x=>x^54));inner.set(m,64);
+ const outer=new Uint8Array(96);outer.set(k.map(x=>x^92));outer.set(sha256(inner),64);
+ return[...sha256(outer)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+
 class Gone extends Error{}
+let count=0;
+/* 비밀값은 보내지 않고, 한 번 쓰는 번호와 서명만 보낸다 */
+async function send(path,body,secret){
+ const method=body===undefined?"GET":"POST",text=body===undefined?"":JSON.stringify(body);
+ count=Math.max(count+1,Date.now());
+ return fetch(path,{method,cache:"no-store",headers:{"X-Calcifer":count+"."+mac(secret,`${RUN}\n${count}\n${method}\n${path}\n${text}`)},body:method==="POST"?text:undefined})}
 async function call(path,body){
- const r=await fetch(path,{method:body?"POST":"GET",cache:"no-store",headers:{Authorization:"Bearer "+key,...(body?{"Content-Type":"application/json"}:{})},body:body&&JSON.stringify(body)});
- if(r.status===401){key=null;ls.drop();throw new Gone()}
- return r}
+ for(let i=0;;i++){
+  const r=await send(path,body,key);
+  if(r.status===409&&i<3){count=Math.max(count,(await r.json()).last);continue}
+  if(r.status!==401)return r;
+  const run=(await r.json()).run;
+  if(run!==RUN&&i<3){RUN=run;continue} /* 컴퓨터에서 껐다 켰다 */
+  key=null;ls.drop();throw new Gone()}}
 
 /* 주소의 # 뒤: 묶기 코드(32자) 또는 연 대화(c=<id>) */
 const open=()=>location.hash.startsWith("#c=")?decodeURIComponent(location.hash.slice(3)):null;
 async function pair(code){
  pairScreen(T.loading,"");
  history.replaceState(null,"","/");
- let r;try{r=await fetch("/pair",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})})}catch{return pairScreen(T.pairFailed,T.offline)}
- if(!r.ok){if(key)return load();return pairScreen(T.pairFailed,await r.text())}
- key=(await r.json()).key;
- try{ls.set(key)}catch{return pairScreen(T.pairFailed,T.noStore)}
- load()}
+ try{ls.set(key||code)}catch{return pairScreen(T.pairFailed,T.noStore)} /* 묶은 뒤에 저장하지 못하면 코드만 버리게 되니 먼저 본다 */
+ let r;try{
+  /* 열어 두었던 화면이면 컴퓨터를 다시 켠 뒤일 수 있어 지금 값을 먼저 받는다 */
+  const now=await send("/chats",undefined,code);if(now.status===401)RUN=(await now.json()).run;
+  r=await send("/pair",{},code)}
+ catch{if(!key)ls.drop();return pairScreen(T.pairFailed,T.offline)}
+ if(!r.ok){if(key)return load();ls.drop();return pairScreen(T.pairFailed,await r.text())}
+ key=code;ls.set(key);load()}
 
 let last="",waiting=0,busy=false;
 async function load(){
@@ -149,13 +186,13 @@ function chats(list){
  waiting=n;document.title=n?`(${n}) Calcifer`:"Calcifer";
  $("#chats .empty").textContent=list.length?"":T.empty;
  $("#chats ul").replaceChildren(...list.map(c=>{
-  const li=el("li"),b=el("button","row");b.type="button";
-  const ic=el("span","ic"),g=ICONS[c.status]();if(g)ic.append(g);
+  const g=ICONS[c.status](),li=el("li"),b=el("button",g?"row":"row plain");b.type="button";
+  if(g){const ic=el("span","ic");ic.append(g);b.append(ic)}
   const mid=el("span"),s=el("span","s");mid.append(el("span","t",c.title));
-  const st=STATE[c.status];if(st){s.append(el("b",st[1],c.status==="running"&&c.stage?c.stage+(c.steps>1?` (${c.step}/${c.steps})`:""):st[0]),"  ")}
+  const st=STATE[c.status];if(st){s.append(el("b",st[1],c.status==="running"&&c.stage?c.stage+(c.steps>1?` (${c.step}/${c.steps})`:""):st[0]))}
   s.append(c.folder);mid.append(s);
   const w=el("span","w",ago(c.updated));w.dataset.at=c.updated;
-  b.append(ic,mid,w);b.onclick=()=>{location.hash="c="+encodeURIComponent(c.id)};
+  b.append(mid,w);b.onclick=()=>{location.hash="c="+encodeURIComponent(c.id)};
   li.append(b);return li}))}
 
 function head(t,f){$(".bar strong").textContent=t;$(".bar .n span").textContent=f}

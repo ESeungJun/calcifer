@@ -118,6 +118,9 @@
 | 여러 줄 입력·목록 틀 | `QPlainTextEdit`, `QTextEdit`, `QListWidget`, `QTreeWidget`, `QTreeView` 공통 | surface 바탕, `border` 테두리, 모서리 md 8. 여러 줄 입력 포커스는 `focus`. 목록 포커스는 `border-strong` 으로만 살짝 진해지고(창을 열자마자 큰 상자에 진한 선이 생기지 않게), 체크 목록(`#shareList`·`#revertList`·`#linkList`)은 지금 있는 줄에 surface-hover 배경을 깔아요. 목록에서 고른 줄의 점선 포커스 사각형은 없앰(`QAbstractItemView {outline:0}`). 대화 목록 `#chats`·파일 트리 `#fileTree` 는 틀 없음. 주 화면 입력창 `#composer` 는 늘 포커스가 있어서 포커스 테두리를 따로 두지 않고 기본 틀(border, 모서리 xl) 그대로예요 | 견본 "여러 줄 입력" |
 | 설정 창 | `settingsbox.SettingsBox`(`#dialogTitle`, `#sectionTitle`, `#muted`, 구분선 `#divider`, 기억 목록 `#memoryList`(칸 사이 선, 두 번 눌러 고치기)) | 화면 테마 세 가지(고르면 바로 바뀜) · 기억 없음 안내·기억 있음·고치기 거절 안내(`#muted`) | `~/Documents/검토요청/calcifer/2026-12-13_테마/`, `~/Documents/검토요청/calcifer/2026-12-13_기억/` |
 
+- QR(`--qr-bg`·`--qr-ink`)은 카메라가 읽어야 해서 어두운 테마에서도 밝은 바탕에 어두운 칸 그대로다(이슈 399).
+- 휴대폰 화면(`crates/calcifer-core/src/approve/page.html`)도 `tokens.css` 를 그대로 넣어 쓴다. 색은 확인·실패·새 답 상태에만 쓴다.
+
 ## 글자
 
 | 토큰 | 크기 / 굵기 | 쓰는 곳 |

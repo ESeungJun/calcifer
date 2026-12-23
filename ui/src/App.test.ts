@@ -2656,7 +2656,7 @@ test("일반 페이지 절 수: 일반은 꼭 보는 설정 6절이고, 웹·앱
   // '계정'은 서비스가 잡혔을 때만 보이는 절이라 최대 6절
   await waitFor(() => expect(heads()).toEqual(expect.arrayContaining(["AI 서비스", "새 요청의 기본값", "확인 방식", "알림", "창을 닫을 때"])));
   expect(heads().length).toBeLessThanOrEqual(6);
-  for (const gone of ["스킬·에이전트", "웹 검색", "웹사이트 대신 조작", "컴퓨터 앱 대신 조작", "휴대폰으로 확인하기", "메신저로 일 맡기기"]) expect(heads()).not.toContain(gone);
+  for (const gone of ["스킬·에이전트", "웹 검색", "웹사이트 대신 조작", "컴퓨터 앱 대신 조작", "휴대폰에서 보기", "메신저로 일 맡기기"]) expect(heads()).not.toContain(gone);
   view.unmount();
   ui.settingsPage = "control";
   view = render(Settings);
@@ -2664,7 +2664,7 @@ test("일반 페이지 절 수: 일반은 꼭 보는 설정 6절이고, 웹·앱
   view.unmount();
   ui.settingsPage = "remote";
   view = render(Settings);
-  await waitFor(() => expect(heads()).toEqual(["휴대폰으로 확인하기", "메신저로 일 맡기기"]));
+  await waitFor(() => expect(heads()).toEqual(["휴대폰에서 보기", "메신저로 일 맡기기"]));
   view.unmount();
   ui.settingsPage = "extensions";
   view = render(Settings);
@@ -3287,27 +3287,69 @@ test("클라우드로 넘기기: 준비가 남았으면 할 일 목록과 다시
   expect(await screen.findByText("지금 브랜치")).toBeTruthy();
 });
 
-test("설정 › 모바일 연동 '휴대폰으로 확인하기': 켜면 주소와 경고가 보이고 끌 수 있다(이슈 156)", async () => {
-  const calls: string[] = [];
-  mockIPC((cmd) => {
-    calls.push(cmd);
+test("설정 › 모바일 연동 '휴대폰에서 보기': 켜면 QR 이 보이고, 묶은 휴대폰을 끊고, 끌 수 있다(이슈 156·399)", async () => {
+  const calls: [string, unknown][] = [];
+  const phone = { id: "p1", name: "iPhone", added: 1, seen: 1, moved: false };
+  const off = { on: false, url: null, pair: null, phones: [] };
+  const url = "http://192.168.0.5:52000/";
+  const waiting = { on: true, url, pair: { url: `${url}#abc`, left: 590, size: 25, path: "M0 0h1v1h-1z" }, phones: [] };
+  mockIPC((cmd, args) => {
+    calls.push([cmd, args]);
     if (cmd === "list") return [];
-    if (cmd === "approve_get") return null;
-    if (cmd === "approve_start") return { url: "http://192.168.0.5:52000/a/key/" };
+    if (cmd === "remote_get" || cmd === "remote_stop") return off;
+    if (cmd === "remote_start") return waiting;
+    if (cmd === "remote_code") return { ...waiting, phones: [phone, { ...phone, id: "p2", name: "iPad", moved: true }] };
+    if (cmd === "remote_forget") return { ...waiting, pair: null, phones: [phone] };
     return undefined;
   });
   render(App);
   await waitFor(() => expect(ui.active).toBe("start"));
   await fireEvent.click(screen.getByRole("button", { name: "설정" }));
   await fireEvent.click(await screen.findByRole("button", { name: "모바일 연동" })); // 이슈 402 로 옮긴 자리
-  const card = (await screen.findByText("자리를 비워도 휴대폰에서 변경 시작·그대로 두기")).closest(".card") as HTMLElement;
-  expect(within(card).getByText(/지울 파일, 명령 실행, 연결한 도구로 할 일은 컴퓨터에서만/)).toBeTruthy();
+  const card = (await screen.findByText("꺼져 있어요")).closest(".card") as HTMLElement;
+  expect(within(card).getByText(/모르는 사람과 함께 쓰는 와이파이에서는 켜지 마세요/)).toBeTruthy();
+  expect(within(card).queryByRole("img")).toBeNull();
   await fireEvent.click(within(card).getByRole("button", { name: "켜기" }));
-  expect(await within(card).findByText("http://192.168.0.5:52000/a/key/")).toBeTruthy();
-  expect(within(card).getByText(/이 주소를 아는 사람도 누를 수 있어요/)).toBeTruthy();
+  expect(await within(card).findByRole("img", { name: "휴대폰을 묶는 QR 코드" })).toBeTruthy();
+  expect(within(card).getByText("코드는 10분 안에 한 번만 쓸 수 있어요.")).toBeTruthy();
   await fireEvent.click(within(card).getByRole("button", { name: "끄기" }));
-  await waitFor(() => expect(calls).toContain("approve_stop"));
   await waitFor(() => expect(within(card).getByRole("button", { name: "켜기" })).toBeTruthy());
+  expect(within(card).queryByRole("img")).toBeNull();
+});
+
+test("설정 › 모바일 연동: 묶은 휴대폰이 있으면 주소와 '휴대폰 추가'가 보이고, 주소가 바뀐 휴대폰을 알려 준다(이슈 399)", async () => {
+  const calls: [string, unknown][] = [];
+  const phones = [
+    { id: "p1", name: "iPhone", added: 1, seen: 1, moved: false },
+    { id: "p2", name: "iPad", added: 1, seen: 1, moved: true },
+  ];
+  const on = { on: true, url: "http://192.168.0.5:52000/", pair: null, phones };
+  const msgr = { connected: true, bot: "b", folder: null, paired: true, code: null, code_left: 0, alert: false, problem: null };
+  mockIPC((cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd === "list") return [];
+    if (cmd === "remote_get") return on;
+    if (cmd === "remote_forget") return { ...on, phones: phones.slice(0, 1) };
+    if (cmd === "messenger_get") return msgr;
+    if (cmd === "messenger_alert") return { ...msgr, alert: true };
+    return undefined;
+  });
+  render(App);
+  await waitFor(() => expect(ui.active).toBe("start"));
+  await fireEvent.click(screen.getByRole("button", { name: "설정" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "모바일 연동" }));
+  expect(await screen.findByText("http://192.168.0.5:52000/")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "휴대폰 추가" })).toBeTruthy();
+  expect(screen.getAllByText(/컴퓨터 주소가 바뀌었어요/)).toHaveLength(1);
+  await fireEvent.click(screen.getByRole("button", { name: "iPad 끊기" }));
+  await waitFor(() => expect(calls).toContainEqual(["remote_forget", { id: "p2" }]));
+  await waitFor(() => expect(screen.queryByText(/컴퓨터 주소가 바뀌었어요/)).toBeNull());
+  // 텔레그램 알림은 묶은 뒤에만, 기본 꺼짐
+  const alert = screen.getByRole("switch", { name: "텔레그램으로 알림 받기" });
+  expect(alert.getAttribute("aria-checked")).toBe("false");
+  await fireEvent.click(alert);
+  await waitFor(() => expect(calls).toContainEqual(["messenger_alert", { on: true }]));
+  await waitFor(() => expect(alert.getAttribute("aria-checked")).toBe("true"));
 });
 
 test("설정 › 모바일 연동 '메신저로 일 맡기기': 토큰으로 연결하면 묶기 코드가 보이고, 묶인 뒤 폴더를 고르고 끊을 수 있다(이슈 247)", async () => {

@@ -410,6 +410,7 @@ dependencies = [
  "qrcodegen",
  "quick-xml",
  "regex",
+ "ring",
  "security-framework",
  "serde",
  "serde_json",

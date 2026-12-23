@@ -164,9 +164,9 @@ async fn main() {
     std::fs::write(dir.join(".git/config"), "[core]\n").unwrap();
     let lan = Lan::default();
     let share = lan.start("qa-chat", &dir).await.expect("폴더 보여 주기");
-    let phone = Approve::new(dir.join(".phones"));
     std::fs::create_dir_all(dir.join(".phones")).unwrap();
     let _ = std::fs::remove_file(dir.join(".phones/phones.json"));
+    let phone = Approve::new(dir.join(".phones"));
     let approve = phone
         .start(Arc::new(Fake::default()))
         .await

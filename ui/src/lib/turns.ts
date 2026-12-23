@@ -99,7 +99,7 @@ export function summary(stages: Stage[]): string {
   if (read) parts.push(t("읽은 파일 {n}개", { n: read }));
   if (wrote) parts.push(t("쓴 파일 {n}개", { n: wrote }));
   if (skills) parts.push(t("스킬 {n}개", { n: skills }));
-  if (agents) parts.push(t("에이전트 {n}번", { n: agents }));
+  if (agents) parts.push(t("도우미 {n}번", { n: agents }));
   // i18n-ok: 엔진 단계 이름과 비교
   const steps = names.some((n) => STAGE_NAMES.includes(n)) ? names.filter((n) => n !== "요청 확인").map(stageName).join(" → ") : "";
   const failed = logs.some((l) => l.failed);

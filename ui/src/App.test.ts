@@ -1339,6 +1339,9 @@ test("열린 검토 요청은 검사 신호등을 보여 주고, 실패하면 AI
   const pr = { number: 3, title: "메뉴", state: "OPEN" as const, draft: false, author: "나", updated_at: "2026-12-15T00:00:00Z", url: "https://github.com/a/b/pull/3", head: "시험", base: "main", head_oid: "abc1234" };
   render(GitReviews, { props: { id: "a", prs: { state: "ok", items: [pr], detail: null }, summary: gitSum({ branch: "시험", upstream: "origin/시험" }) } });
   await screen.findByText("검사 실패");
+  // 브랜치 이름은 마우스를 올렸을 때만, 카드에는 '지금 브랜치'인지와 언제인지만 적는다(이슈 483)
+  expect(screen.getByText(/^지금 브랜치, /)).toBeTruthy();
+  expect(screen.getByTitle("시험 브랜치를 main 에 합치려는 요청. 누르면 GitHub 에서 열어요")).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "AI 에게 맡기기" }));
   expect(ui.filling?.text).toContain("#3");
   expect(ui.filling?.text).toContain("rust");
@@ -1381,7 +1384,7 @@ test("오른쪽 패널: 앱 이름이 Moru 이던 때 저장한 칸도 기억하
   localStorage.setItem("moru.panel", "history");
   mockIPC((cmd) => (cmd === "tree" ? [] : null));
   render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
-  const tab = await screen.findByRole("tab", { name: "저장 기록(커밋)" });
+  const tab = await screen.findByRole("tab", { name: "저장 기록" });
   expect(tab.getAttribute("aria-selected")).toBe("true");
   await fireEvent.click(screen.getByRole("tab", { name: "파일" }));
   expect(localStorage.getItem("calcifer.panel")).toBe("files");
@@ -1396,45 +1399,73 @@ const plainFolder = (cmd: string) => {
   if (cmd === "phone_list") return [];
   return null;
 };
-const tabNames = () => screen.getAllByRole("tab").map((b) => b.getAttribute("aria-label"));
+const tabNames = () => screen.getAllByRole("tab").map((b) => b.textContent?.trim());
 
-test("빈 폴더 오른쪽 칸: 기록·GitHub·실행할 것·기기가 없으면 이번 변경·파일·진행·대화 상태 칸만 보이고 나머지는 '더 보기'에(이슈 401)", async () => {
+test("오른쪽 칸: 변경·파일·할 일은 늘 이름으로 보이고, 나머지는 '더 보기'에서 골라 네 번째 자리에 둔다(이슈 401·483)", async () => {
   localStorage.clear();
   forgetPhones();
   mockIPC(plainFolder);
   render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
-  await waitFor(() => expect(tabNames()).toEqual(["이번 변경", "파일", "진행 상황·할 일", "대화 상태(맥락·토큰)"]));
-  // 고른 칸만 이름이 글자로 보인다(이슈 442)
-  expect([...document.querySelectorAll(".vb .vn")].map((x) => x.textContent)).toEqual([({ "이번 변경": "변경", 파일: "파일", "진행 상황·할 일": "할 일" } as Record<string, string>)[document.querySelector('.vb[aria-selected="true"]')!.getAttribute("aria-label")!]]);
-  await fireEvent.click(await screen.findByRole("button", { name: "더 보기" }));
-  const items = screen.getAllByRole("menuitem").map((b) => b.textContent?.trim());
-  expect(items).toEqual([
-    "저장 기록(커밋)기록을 시작한 폴더에서는 늘 보여요",
-    "검토 요청(PR)GitHub 과 이은 폴더에서는 늘 보여요",
-    "실행 버튼·명령 창실행할 파일이 있는 폴더에서는 늘 보여요",
-    "폰 화면폰이나 에뮬레이터가 연결되면 늘 보여요",
-  ]);
-  // 숨은 칸도 열 수 있고, 연 칸은 이 대화에서 그대로 둔다
-  await fireEvent.click(screen.getByRole("menuitem", { name: /저장 기록\(커밋\)/ }));
-  const tab = screen.getByRole("tab", { name: "저장 기록(커밋)" });
-  expect(tab.getAttribute("aria-selected")).toBe("true");
+  expect(tabNames()).toEqual(["변경", "파일", "할 일"]);
+  await fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
+  await waitFor(() => expect(document.activeElement?.getAttribute("role")).toBe("menuitem"));
+  const names = () => screen.getAllByRole("menuitem").map((b) => b.querySelector("b")?.textContent);
+  // 이 폴더에 필요한 칸(대화 상태는 늘)이 위로 온다
+  await waitFor(() => expect(names()).toEqual(["대화 상태", "저장 기록", "검토 요청", "실행", "폰 화면"]));
+  // 아래 화살표로 옮기고 Esc 로 닫으면 연 버튼으로 돌아온다
+  await fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+  expect(document.activeElement?.textContent).toContain("저장 기록");
+  await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await waitFor(() => expect(document.activeElement?.textContent).toContain("더 보기"));
   expect(screen.queryByRole("menu")).toBeNull();
+  // 필요 없어 보이는 칸도 직접 고르면 이 대화에서는 둔다. 고른 이름이 '더 보기' 자리에 선다
+  await fireEvent.click(screen.getByRole("button", { name: "더 보기" }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: /저장 기록/ }));
+  expect(tabNames()).toEqual(["변경", "파일", "할 일", "저장 기록"]);
+  expect(screen.getByRole("tab", { selected: true }).textContent?.trim()).toBe("저장 기록");
+  expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
   expect(localStorage.getItem("calcifer.panel")).toBe("history");
   localStorage.clear();
 });
 
-test("조건 맞으면 칸이 생김: 기록·GitHub·실행할 것·기기가 있는 폴더는 여덟 칸이 다 보이고 '더 보기'는 없다(이슈 401)", async () => {
+test("오른쪽 칸: 기록·GitHub·실행할 것·기기가 있는 폴더는 그 칸이 먼저 오고, 남은 일이 있으면 '더 보기'에 표시한다(이슈 401·483)", async () => {
   localStorage.clear();
   forgetPhones();
   mockIPC((cmd) => {
-    if (cmd === "git_summary") return { state: "ok", branch: "main", upstream: "origin/main", ahead: 0, behind: 0, changed: [], commits: [], web: "https://github.com/a/b", branches: [], remote: "origin" };
+    if (cmd === "git_summary") return { state: "ok", branch: "main", upstream: "origin/main", ahead: 0, behind: 0, changed: [{ kind: "modified", path: "메뉴.html" }], commits: [], web: "https://github.com/a/b", branches: [], remote: "origin" };
     if (cmd === "run_panel") return { buttons: [], suggested: [{ name: "시험 돌리기", command: "npm test", prep: false }], needs_prep: false, status: { command: "", running: false, code: null, lines: [] } };
     if (cmd === "phone_list") return [{ kind: "android", id: "emulator-5554", name: "Pixel 8" }];
     return plainFolder(cmd);
   });
   render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
-  await waitFor(() => expect(tabNames()).toEqual(["이번 변경", "파일", "진행 상황·할 일", "대화 상태(맥락·토큰)", "저장 기록(커밋)", "검토 요청(PR)", "실행 버튼·명령 창", "폰 화면"]));
-  expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
+  await fireEvent.click(await screen.findByRole("button", { name: "더 보기. 저장 기록, 기록에 아직 안 남긴 변경 1개" }));
+  await waitFor(() => expect(screen.getAllByRole("menuitem").map((b) => b.querySelector("b")?.textContent)).toEqual(["저장 기록", "검토 요청", "실행", "대화 상태", "폰 화면"]));
+  localStorage.clear();
+});
+
+test("좁은 창에서 대화를 덮은 오른쪽 패널: 초점이 안으로 가고, 바깥을 누르거나 Esc 로 닫는다. 적던 칸의 Esc 는 칸에서 나오기만 한다(이슈 483)", async () => {
+  localStorage.clear();
+  localStorage.setItem("calcifer.panel", "progress");
+  mockIPC(plainFolder);
+  let closed = 0;
+  const props = { id: "a", marks: [[], []] as [string[], string[]], tick: 0, overlay: true, onclose: () => closed++ };
+  const { rerender } = render(RightPanel, { props });
+  const panel = screen.getByRole("dialog", { name: "오른쪽 패널" });
+  expect(document.activeElement).toBe(panel);
+  const input = await within(panel).findByRole("textbox");
+  input.focus();
+  await fireEvent.keyDown(input, { key: "Escape" });
+  expect([closed, document.activeElement === panel]).toEqual([0, true]);
+  await fireEvent.keyDown(panel, { key: "Escape" });
+  expect(closed).toBe(1);
+  await fireEvent.click(document.querySelector(".veil")!);
+  expect(closed).toBe(2);
+  // 창을 넓히면 옆에 붙은 칸이 되고 Esc 로 닫히지 않는다
+  await rerender({ overlay: false });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(document.querySelector(".veil")).toBeNull();
+  await fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(closed).toBe(2);
   localStorage.clear();
 });
 
@@ -1445,7 +1476,7 @@ test("열려 있던 칸이 이 폴더에 필요 없으면 파일 칸으로 돌�
   mockIPC(plainFolder);
   render(RightPanel, { props: { id: "a", marks: [[], []], tick: 0, onclose: () => {} } });
   await waitFor(() => expect(screen.getByRole("tab", { name: "파일" }).getAttribute("aria-selected")).toBe("true"));
-  expect(screen.queryByRole("tab", { name: "저장 기록(커밋)" })).toBeNull();
+  expect(screen.queryByRole("tab", { name: "저장 기록" })).toBeNull();
   expect(localStorage.getItem("calcifer.panel")).toBe("history");
   localStorage.clear();
 });
@@ -1606,7 +1637,7 @@ test("창 상자는 모두 열리면 초점이 안으로 가고, Tab 은 안에�
     if (cmd === "change_diff") return { kind: "other", reason: "없음" };
     if (/^(share_list)$/.test(cmd)) return { files: [], cut: false, partial: false };
     if (cmd === "lan_preview") return { shown: 1, sample: [], secret: [], app: false };
-    if (cmd === "cloud_state") return { problems: ["준비"], branch: null, web: null, list: [] };
+    if (cmd === "cloud_state") return { problems: ["준비"], record: true, login: false, branch: null, web: null, list: [] };
     if (cmd === "pack_choices") return { guide: true, skills: [], links: [] };
     if (cmd === "workspace_plan") return { files: [], origin_name: "x" };
     if (/_list$/.test(cmd)) return [];
@@ -2180,7 +2211,8 @@ test("대화 상태 칸: 맥락이 얼마나 찼는지와 쓴 양을 패널에�
   await screen.findByText("만들었어요");
   expect(screen.queryByText(/이 대화에서 쓴 양: 토큰/), "대화 끝 줄은 없어요").toBeNull();
   ui.panelNarrow = true; // jsdom 은 창 폭이 0 이라 좁은 창 패널로 연다
-  await fireEvent.click(await screen.findByRole("tab", { name: "대화 상태(맥락·토큰)" }));
+  await fireEvent.click(await screen.findByRole("button", { name: /^더 보기/ }));
+  await fireEvent.click(screen.getByRole("menuitem", { name: /대화 상태/ }));
   const meter = screen.getByRole("meter", { name: "AI 가 기억하는 대화" });
   expect(meter.getAttribute("aria-valuenow")).toBe("65");
   expect(screen.getByText("65% 찼어요")).toBeTruthy();
@@ -3422,7 +3454,7 @@ test("클라우드로 넘기기: 준비가 남았으면 할 일 목록과 다시
   let took = false;
   mockIPC((cmd, args) => {
     calls.push([cmd, args]);
-    if (cmd === "cloud_state") return { problems, branch: "main", web: "https://github.com/someone/cafe", list };
+    if (cmd === "cloud_state") return { problems, record: problems.length > 0, login: false, branch: "main", web: "https://github.com/someone/cafe", list };
     if (cmd === "cloud_send") {
       const h = { id: "session_abc12345", url: "https://claude.ai/code/session_abc12345", at: Date.now(), task: (args as { task: string }).task, branch: "main" };
       list = [h];
@@ -3438,6 +3470,11 @@ test("클라우드로 넘기기: 준비가 남았으면 할 일 목록과 다시
   render(CloudBox, { props: { id: "a", onclose: () => {} } });
   expect(await screen.findByText("넘기기 전에 해 주셔야 하는 것 1개")).toBeTruthy();
   expect(screen.getByText(/올리지 않은 기록이 2개/)).toBeTruthy();
+  // 남은 준비를 하는 곳으로 바로 간다(이슈 483)
+  await fireEvent.click(screen.getByRole("button", { name: "저장 기록 열기" }));
+  expect([ui.panelWant, ui.active]).toEqual([{ id: "a", view: "history" }, "a"]);
+  ui.panelWant = null;
+  ui.panelNarrow = false;
   expect(screen.queryByRole("button", { name: "클라우드로 넘기기" })).toBeNull();
 
   problems = [];

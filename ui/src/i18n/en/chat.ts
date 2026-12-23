@@ -225,7 +225,6 @@ export default {
   "읽은 파일 {n}개": ["read {n} file", "read {n} files"],
   "쓴 파일 {n}개": ["wrote {n} file", "wrote {n} files"],
   "스킬 {n}개": ["{n} skill", "{n} skills"],
-  "에이전트 {n}번": ["used an agent once", "used agents {n} times"],
   "{steps} 중 실패": "{steps} failed",
   "{steps} 끝": "{steps} done",
   "요청 확인 실패": "Couldn't check the request",
@@ -376,4 +375,5 @@ export default {
   "명령 실행함": "Ran a command",
   "도우미 {n}명에게 나눠 맡김": "Handed work to {n} helpers",
   "도우미에게 나눠 맡김": "Handed work to a helper",
+  "도우미 {n}번": ["used a helper once", "used helpers {n} times"],
 } satisfies Dict;

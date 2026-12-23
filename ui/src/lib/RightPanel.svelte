@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-  // 오른쪽 패널(이슈 111): 위쪽 아이콘 줄로 칸을 바꾼다(파일, 진행 상황, 대화 상태, 저장 기록, 검토 요청, 실행, 폰 화면). 칸마다 제목 줄과 아이콘 버튼.
+  // 오른쪽 패널(이슈 111): 위쪽 이름 줄로 칸을 바꾼다. 변경·파일·할 일은 늘 보이고, 나머지(저장 기록, 검토 요청, 실행, 대화 상태, 폰 화면)는 네 번째 자리에서 고른다(이슈 483). 칸마다 제목 줄과 아이콘 버튼.
   // 패널은 대화마다 새로 만들어진다(App 의 {#key}). 저장 기록은 대화 내용이 바뀔 때(msgTicks)만 다시 읽고(활동마다 읽지 않음),
   // 읽는 중에 또 오면 끝난 뒤 한 번만 더 읽는다. 검토 요청은 네트워크를 쓰니 받아 둔 것을 1분 동안 쓴다(ui.prsCache).
   import { untrack } from "svelte";
@@ -23,6 +23,8 @@
   import PhonePanel from "./PhonePanel.svelte";
   import ChangePanel from "./ChangePanel.svelte";
   import type { View as Msg } from "../app";
+  import Caret from "./Caret.svelte";
+  import { modal } from "./modal";
   import Icon, { type IconName } from "./Icon.svelte";
   import { ui } from "./store.svelte";
   import { t, tk } from "../i18n/index.svelte";
@@ -67,29 +69,23 @@
   let summaryError = $state<string | null>(null);
   let loading = $state(false);
 
-  const VIEWS: { id: View; icon: IconName; name: string }[] = [
-    { id: "changes", icon: "diff", name: tk("이번 변경") },
-    { id: "files", icon: "files", name: tk("파일") },
-    { id: "progress", icon: "tasks", name: tk("진행 상황·할 일") },
-    { id: "status", icon: "usage", name: tk("대화 상태(맥락·토큰)") },
-    { id: "history", icon: "commit", name: tk("저장 기록(커밋)") },
-    { id: "reviews", icon: "pr", name: tk("검토 요청(PR)") },
-    { id: "run", icon: "terminal", name: tk("실행 버튼·명령 창") },
-    { id: "phone", icon: "phone", name: tk("폰 화면") },
+  /** 늘 이름으로 보이는 칸 셋(이슈 483). 나머지는 네 번째 자리에서 고른다 */
+  const MAIN: { id: View; name: string }[] = [
+    { id: "changes", name: tk("변경") },
+    { id: "files", name: tk("파일") },
+    { id: "progress", name: tk("할 일") },
   ];
-  /** 고른 칸 단추에 함께 보이는 짧은 이름(이슈 442). 292px 한 줄에 들어가게 짧게 두고, 일곱 칸부터는 자리가 없어 아이콘만 보인다(아래 제목이 이름을 알려 준다) */
-  const SHORT: Record<View, string> = { changes: tk("변경"), files: tk("파일"), progress: tk("할 일"), status: tk("상태"), history: tk("기록"), reviews: tk("검토"), run: tk("실행"), phone: tk("폰") };
+  const REST: { id: View; icon: IconName; name: string; what: string }[] = [
+    { id: "history", icon: "commit", name: tk("저장 기록"), what: tk("남긴 기록(커밋) 보기와 되돌아가기") },
+    { id: "reviews", icon: "pr", name: tk("검토 요청"), what: tk("GitHub 에서 확인받는 요청(PR)") },
+    { id: "run", icon: "terminal", name: tk("실행"), what: tk("만든 것을 켜 보는 버튼과 명령 창") },
+    { id: "status", icon: "usage", name: tk("대화 상태"), what: tk("AI 가 기억하는 양과 쓴 양") },
+    { id: "phone", icon: "phone", name: tk("폰 화면"), what: tk("연결한 폰이나 에뮬레이터 보기") },
+  ];
   const TITLE: Record<View, string> = { changes: tk("이번 변경"), files: "", progress: tk("진행 상황"), status: tk("대화 상태"), history: tk("저장 기록"), reviews: tk("검토 요청"), run: tk("실행"), phone: tk("폰 화면") };
-  /** 숨은 칸을 '더 보기'에서 고를 때 보이는 풀이: 언제 늘 보이게 되는지(이슈 401) */
-  const WHEN: Partial<Record<View, string>> = {
-    history: tk("기록을 시작한 폴더에서는 늘 보여요"),
-    reviews: tk("GitHub 과 이은 폴더에서는 늘 보여요"),
-    run: tk("실행할 파일이 있는 폴더에서는 늘 보여요"),
-    phone: tk("폰이나 에뮬레이터가 연결되면 늘 보여요"),
-  };
 
-  // 칸마다 보일지(이슈 401). 파일·진행·대화 상태는 늘, 나머지는 그 폴더에 필요할 때만.
-  // null 은 아직 모름: 칸을 내놓지도, 열려 있던 칸을 닫지도 않는다
+  // 이 폴더에 필요한 칸인지(이슈 401). 네 번째 자리에서 고를 때 필요한 것을 위에 둔다.
+  // null 은 아직 모름: 열려 있던 칸을 닫지 않는다
   let runInfo = $state<RunInfo | null>(null);
   let phones = $state<boolean | null>(phoneSeen && Date.now() - phoneSeen.at < 30_000 ? phoneSeen.has : null);
   function need(v: View): boolean | null {
@@ -99,10 +95,11 @@
     if (v === "phone") return phones;
     return true;
   }
-  /** '더 보기'에서 연 칸. 조건이 맞지 않아도 이 대화에서는 둔다 */
+  /** 직접 고른 칸. 이 폴더에 필요 없어 보여도 이 대화에서는 둔다 */
   let opened = $state<View | null>(null);
-  const shown = $derived(VIEWS.filter((v) => need(v.id) === true || v.id === view));
-  const hidden = $derived(VIEWS.filter((v) => !shown.includes(v)));
+  const rest = $derived([...REST].sort((a, b) => Number(need(b.id) === true) - Number(need(a.id) === true)));
+  /** 네 번째 자리에 보이는 칸. 이름 셋 가운데 하나를 보고 있으면 없음 */
+  const other = $derived(REST.find((v) => v.id === view) ?? null);
   let more = $state(false);
   let moreBox: HTMLElement | undefined = $state();
 
@@ -132,6 +129,7 @@
     const w = ui.panelWant;
     if (w && w.id === id) {
       ui.panelWant = null;
+      if (w.view === "history") opened = w.view;
       view = w.view; // 저절로 연 것이라 즐겨 보던 칸(KEY)은 바꾸지 않는다
     }
   });
@@ -140,17 +138,38 @@
     view = v;
     localStorage.setItem(KEY, v);
   }
-  function openHidden(v: View) {
+  function openRest(v: View) {
     more = false;
     opened = v;
     pick(v);
     queueMicrotask(() => tablist?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
   }
-  function moreKey(e: KeyboardEvent) {
-    if (e.key !== "Escape" || !more) return;
-    e.stopPropagation();
-    more = false;
+  const items = () => [...(moreBox?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+  function toggle() {
+    more = !more;
+    if (more) queueMicrotask(() => items()[0]?.focus());
   }
+  function menuKey(e: KeyboardEvent) {
+    if (!more) return;
+    const all = items();
+    const at = all.indexOf(document.activeElement as HTMLElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (e.key === "Escape") {
+      more = false;
+      queueMicrotask(() => moreBox?.querySelector<HTMLElement>("[aria-haspopup]")?.focus());
+    } else if (to !== undefined) all[(to + all.length) % all.length]?.focus();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+  let panel: HTMLElement | undefined = $state();
+  // 좁은 창에서 대화를 덮고 있을 때만 초점과 Esc 를 창처럼 다룬다(공용 처리, RULES 21). 넓은 창에서는 옆에 붙은 칸이다
+  $effect(() => {
+    if (!overlay || !panel) return;
+    const box = panel;
+    // 글을 적는 칸의 첫 Esc 는 그 칸에서 나오기만 한다(적던 글이 패널과 함께 사라지지 않게)
+    return untrack(() => modal(box, () => (document.activeElement?.closest("input, textarea, select") ? box.focus() : onclose())).destroy);
+  });
 
   let summaryBusy = false;
   let summaryAgain = false;
@@ -221,56 +240,62 @@
   const changed = $derived(summary?.changed.length ?? 0);
   const openPrs = $derived(prs?.items.filter((p) => p.state === "OPEN").length ?? 0);
   const badge = (v: View) => (v === "history" ? changed : v === "reviews" ? openPrs : 0);
-  /** 배지가 있는 칸의 이름표(칸 이름까지 한 문장). 배지는 저장 기록·검토 요청에만 붙는다 */
+  /** 숫자가 붙은 칸을 말로 풀어 쓴 이름표 */
   const badgeLabel = (v: View, n: number) =>
-    v === "history" ? t("저장 기록(커밋), 기록에 아직 안 남긴 변경 {n}개", { n }) : t("검토 요청(PR), 열린 요청 {n}개", { n });
+    v === "history" ? t("저장 기록, 기록에 아직 안 남긴 변경 {n}개", { n }) : t("검토 요청, 열린 요청 {n}개", { n });
+  const waitingNote = $derived(REST.filter((v) => badge(v.id)).map((v) => badgeLabel(v.id, badge(v.id))).join(". "));
   const folderName = $derived(ui.row(id)?.folder_name ?? t("파일"));
 
   function barKey(e: KeyboardEvent) {
-    const list = shown;
-    const i = list.findIndex((v) => v.id === view);
+    if (more) return;
+    const list: View[] = [...MAIN.map((v) => v.id), ...(other ? [other.id] : [])];
+    const i = list.indexOf(view);
     const at = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: list.length - 1 }[e.key];
     if (at === undefined) return;
     e.preventDefault();
-    const next = list[(at + list.length) % list.length].id;
+    const next = list[(at + list.length) % list.length];
     pick(next);
     // Svelte 는 keydown 을 위에서 한꺼번에 받아 e.currentTarget 이 이 줄이 아닐 수 있다. 묶어 둔 요소를 쓴다(2회차 리뷰)
     queueMicrotask(() => tablist?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus());
   }
 </script>
 
-<aside class="rp" class:overlay aria-label={t("오른쪽 패널")}>
+{#if overlay}<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions --><div class="veil" aria-hidden="true" onclick={onclose}></div>{/if}
+<aside class="rp" class:overlay bind:this={panel} role={overlay ? "dialog" : undefined} tabindex="-1" aria-label={t("오른쪽 패널")}>
   <div class="bar">
-    <div class="views" bind:this={tablist} role="tablist" aria-label={t("패널 칸")} tabindex="-1" onkeydown={barKey}>
-      {#each shown as v (v.id)}
-        {@const n = badge(v.id)}
-        {@const label = n ? badgeLabel(v.id, n) : t(v.name)}
-        <button class="vb" class:on={view === v.id} type="button" role="tab" id="rp-tab-{v.id}" aria-controls="rp-panel" aria-selected={view === v.id}
-          tabindex={view === v.id ? 0 : -1} title={label} aria-label={label} onclick={() => pick(v.id)}>
-          <Icon name={v.icon} size={17} />
-          {#if view === v.id && shown.length < 7}<span class="vn">{t(SHORT[v.id])}</span>{/if}
-          {#if n}<span class="badge">{n > 9 ? "9+" : n}</span>{/if}
-        </button>
-      {/each}
-    </div>
-    <!-- 이 폴더에 필요 없어 숨긴 칸은 '더 보기'에서 연다(이슈 401) -->
-    {#if hidden.length}
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <span class="more" bind:this={moreBox} onkeydown={moreKey} onfocusout={(e) => { if (!moreBox?.contains(e.relatedTarget as Node | null)) more = false; }}>
-        <button class="mb" type="button" aria-haspopup="menu" aria-expanded={more} aria-label={t("더 보기")} title={t("더 보기")} onclick={() => (more = !more)}>{#if shown.length > 4}<Icon name="dots" size={15} />{:else}{t("더 보기")}{/if}</button>
-        {#if more}
-          <div class="menu" role="menu" aria-label={t("숨은 칸")}>
-            {#each hidden as v (v.id)}
-              <button type="button" role="menuitem" onclick={() => openHidden(v.id)}>
-                <Icon name={v.icon} size={15} />
-                <span class="mt"><b>{t(v.name)}</b>{#if WHEN[v.id]}<span>{t(WHEN[v.id]!)}</span>{/if}</span>
-              </button>
-            {/each}
-          </div>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="nav" bind:this={moreBox} onkeydown={menuKey} onfocusout={(e) => { if (!moreBox?.contains(e.relatedTarget as Node | null)) more = false; }}>
+      <div class="views" bind:this={tablist} role="tablist" aria-label={t("패널 칸")} tabindex="-1" onkeydown={barKey}>
+        {#each MAIN as v (v.id)}
+          <button class="vb" class:on={view === v.id} type="button" role="tab" id="rp-tab-{v.id}" aria-controls="rp-panel" aria-selected={view === v.id}
+            tabindex={view === v.id ? 0 : -1} onclick={() => pick(v.id)}>{t(v.name)}</button>
+        {/each}
+        {#if other}
+          {@const n = badge(other.id)}
+          <button class="vb on" type="button" role="tab" id="rp-tab-{other.id}" aria-controls="rp-panel" aria-selected="true" aria-haspopup="menu" aria-expanded={more}
+            title={t("다른 칸 고르기")} aria-label={n ? badgeLabel(other.id, n) : undefined} onclick={toggle}>
+            <span class="vn">{t(other.name)}</span>{#if n}<span class="badge">{n > 9 ? "9+" : n}</span>{/if}<Caret open />
+          </button>
         {/if}
-      </span>
-    {/if}
-    <button class="vb" type="button" title={t("패널 접기")} aria-label={t("패널 접기")} onclick={onclose}><Icon name="panel" size={17} /></button>
+      </div>
+      {#if !other}
+        <button class="vb" class:open={more} type="button" aria-haspopup="menu" aria-expanded={more} aria-label={waitingNote ? t("더 보기. {what}", { what: waitingNote }) : undefined}
+          title={waitingNote || undefined} onclick={toggle}>{t("더 보기")}{#if waitingNote}<span class="dot"></span>{/if}<Caret open /></button>
+      {/if}
+      {#if more}
+        <div class="menu" role="menu" aria-label={t("다른 칸")}>
+          {#each rest as v (v.id)}
+            {@const n = badge(v.id)}
+            <button type="button" role="menuitem" tabindex="-1" aria-current={view === v.id || undefined} onclick={() => openRest(v.id)}>
+              <Icon name={v.icon} size={15} />
+              <span class="mt"><b>{t(v.name)}</b><span>{t(v.what)}</span></span>
+              {#if n}<span class="badge" aria-label={badgeLabel(v.id, n)}>{n > 9 ? "9+" : n}</span>{/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+    <button class="ib" type="button" title={t("패널 접기")} aria-label={t("패널 접기")} onclick={onclose}><Icon name="panel" size={17} /></button>
   </div>
 
   <div class="head">
@@ -314,32 +339,25 @@
 <style>
   .rp { width: 292px; flex: none; border-left: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; font-size: var(--fs-small); background: var(--bg); }
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-  .views { flex: 1; min-width: 0; display: flex; gap: 1px; outline: none; }
+  .nav { position: relative; flex: 1; min-width: 0; display: flex; gap: 1px; }
+  .views { min-width: 0; display: flex; gap: 1px; outline: none; }
   .vb {
-    position: relative; flex: none; width: 32px; height: 30px; display: flex; align-items: center; justify-content: center; border: 0; background: none;
-    color: var(--text-3); border-radius: var(--r-md); cursor: pointer;
+    flex: none; height: 30px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; background: none;
+    color: var(--text-2); border-radius: var(--r-md); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer;
   }
-  .vb:hover { background: var(--surface-hover); color: var(--text-1); }
-  .views .vb { flex: 0 100 32px; min-width: 24px; }
+  .vb:hover, .vb.open { background: var(--surface-hover); color: var(--text-1); }
   .vb.on { background: var(--surface-selected); color: var(--text-1); }
-  /* 고른 칸은 이름까지. 숫자는 이름을 가리지 않게 옆에 놓는다 */
-  .views .vb.on:has(.vn) { flex: 0 1 auto; width: auto; gap: 4px; padding: 0 6px; }
-  .vn { min-width: 0; overflow: hidden; font-size: var(--fs-small); font-weight: 600; white-space: nowrap; }
-  .vb.on:has(.vn) .badge { flex: none; position: static; }
+  .views .vb[aria-haspopup] { flex: 0 1 auto; min-width: 0; }
+  .vb :global(svg) { color: var(--text-3); }
+  .vn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .vb:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .badge {
-    position: absolute; top: 2px; right: 1px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: var(--r-md);
-    background: var(--badge); color: var(--text-on-badge); font-size: var(--fs-tiny); font-weight: 600; line-height: 15px; text-align: center;
+    flex: none; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-md);
+    background: var(--badge); color: var(--text-on-badge); font-size: var(--fs-tiny); font-weight: 600; line-height: 16px; text-align: center;
   }
-  .more { position: relative; margin-left: auto; }
-  .mb {
-    display: flex; align-items: center; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: none;
-    color: var(--text-2); font: inherit; font-size: var(--fs-tiny); white-space: nowrap; cursor: pointer;
-  }
-  .mb:hover, .mb[aria-expanded="true"] { background: var(--surface-hover); color: var(--text-1); }
-  .mb:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--badge); }
   .menu {
-    position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; width: 268px; padding: 4px;
+    position: absolute; top: calc(100% + 6px); left: 0; z-index: 6; width: 268px; padding: 4px;
     border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); display: flex; flex-direction: column; box-shadow: var(--shadow-pop);
   }
   .menu button {
@@ -348,7 +366,8 @@
   }
   /* 아이콘(15px)은 첫 줄 가운데에: 줄 높이에서 아이콘 높이를 뺀 절반(글자 단계가 바뀌어도 맞음, 이슈 431) */
   .menu button :global(svg) { flex: none; margin-top: calc((1lh - 15px) / 2); color: var(--text-3); }
-  .menu button:hover, .menu button:focus-visible { background: var(--surface-hover); }
+  .menu button:hover, .menu button:focus-visible, .menu button[aria-current] { background: var(--surface-hover); }
+  .menu .badge { margin-left: auto; }
   .mt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .mt span { color: var(--text-2); }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 10px 8px 14px; }
@@ -363,7 +382,9 @@
   .ib.spin :global(svg) { animation: rp-spin .8s linear infinite; }
   @keyframes rp-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .ib.spin :global(svg) { animation: none; } }
-  /* 좁은 창: 대화 위에 덮어서 연다 */
-  .rp.overlay { position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; border-left: 1px solid var(--border-strong); }
+  /* 좁은 창: 대화 위에 덮어서 열고 뒤를 어둡게 한다. 바깥을 누르면 닫힌다(이슈 483) */
+  .rp:focus { outline: none; }
+  .rp.overlay { position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; box-shadow: var(--shadow-pop); }
+  .veil { position: absolute; inset: 0; z-index: 4; background: var(--veil); }
   .content { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 10px 24px; display: flex; flex-direction: column; }
 </style>

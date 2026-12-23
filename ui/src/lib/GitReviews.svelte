@@ -189,15 +189,13 @@
   <ul class="list">
     {#each sorted as p (p.number)}
       <li>
-        <button class="pr" type="button" title={t("GitHub 에서 열기")} onclick={() => go(p.url)}>
+        <button class="pr" type="button" title={t("{head} 브랜치를 {base} 에 합치려는 요청. 누르면 GitHub 에서 열어요", { head: p.head, base: p.base })} onclick={() => go(p.url)}>
           <span class="top">
             <span class="tag" class:ok={p.state === "MERGED"}>{p.draft && p.state === "OPEN" ? t("초안") : t(STATE[p.state])}</span>
             <span class="num">#{p.number}</span>
-            <span class="when">{ago(isoSec(p.updated_at), ui.now)}</span>
           </span>
           <span class="title">{p.title}</span>
-          <span class="flow" title={t("{head} 브랜치를 {base} 에 합치려는 요청", { head: p.head, base: p.base })}><code>{p.head}</code><Icon name="up" size={11} /><code>{p.base}</code></span>
-          {#if branch !== null && p.head === branch}<span class="here">{t("지금 브랜치의 요청")}</span>{/if}
+          <span class="when">{branch !== null && p.head === branch ? t("지금 브랜치, {ago}", { ago: ago(isoSec(p.updated_at), ui.now) }) : ago(isoSec(p.updated_at), ui.now)}</span>
         </button>
         {#if p.state === "OPEN"}
           {@const c = checks[p.number]}
@@ -229,7 +227,7 @@
   .empty b { color: var(--text-1); display: block; margin-bottom: 4px; }
   .empty p { margin: 0 0 6px; text-wrap: pretty; line-height: 1.55; overflow-wrap: anywhere; }
   .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-  .list li { border-radius: var(--r-md); box-shadow: var(--shadow-card); background: var(--surface); overflow: hidden; }
+  .list li { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); overflow: hidden; }
   .pr {
     width: 100%; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 0; background: none;
     text-align: left; color: inherit; font: inherit; cursor: pointer;
@@ -238,12 +236,8 @@
   .pr:focus-visible { outline-offset: -2px; border-radius: var(--r-md); }
   .top { display: flex; align-items: center; gap: 6px; }
   .num { color: var(--text-3); font-size: var(--fs-tiny); }
-  .when { margin-left: auto; color: var(--text-3); font-size: var(--fs-tiny); flex: none; }
-  .title { color: var(--text-1); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-  .flow { display: flex; align-items: center; gap: 4px; color: var(--text-3); font-size: var(--fs-tiny); min-width: 0; }
-  .flow :global(svg) { transform: rotate(90deg); flex: none; }
-  .flow code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .here { color: var(--text-2); font-size: var(--fs-tiny); }
+  .when { color: var(--text-3); font-size: var(--fs-tiny); }
+  .title { color: var(--text-1); font-weight: 600; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
   details summary { color: var(--text-3); font-size: var(--fs-tiny); }
   .raw { font-size: var(--fs-tiny); color: var(--text-3); margin-top: 4px; }
   /* 이슈 154: 만들기·신호등·합치기 */

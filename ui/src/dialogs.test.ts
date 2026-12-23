@@ -3,7 +3,8 @@ import { expect, test } from "vitest";
 
 const files = import.meta.glob("./**/*.svelte", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 /** 화면을 덮는 창을 직접 그려도 되는 곳 */
-const OK = ["./lib/Dialog.svelte", "./lib/Thumb.svelte"]; // 사진 크게 보기는 상자 없는 덮개. 초점은 같은 modal 을 쓴다
+// 사진 크게 보기는 상자 없는 덮개, 오른쪽 패널은 넓은 창에서는 옆에 붙고 좁은 창에서만 덮는 칸(이슈 483). 초점은 같은 modal 을 쓴다
+const OK = ["./lib/Dialog.svelte", "./lib/RightPanel.svelte", "./lib/Thumb.svelte"];
 /** 화면을 덮지 않고 버튼 옆에 뜨는 작은 상자 */
 const SMALL = ["./lib/ComposerOptions.svelte", "./lib/StartPane.svelte", "./lib/UsageBar.svelte"];
 
@@ -13,7 +14,7 @@ test("화면을 덮는 창은 Dialog.svelte 로만 만들고, 직접 그린 곳�
   expect(Object.keys(files).length).toBeGreaterThan(30);
   expect(own(/aria-modal|role="alertdialog"|class="veil"|position:\s*fixed;\s*inset:\s*0/), "Dialog.svelte 로 감싸 주세요").toEqual([]);
   expect(own(/role="dialog"/), "화면을 덮으면 Dialog.svelte 로 감싸 주세요").toEqual(SMALL);
-  for (const f of OK) expect(files[f], f).toContain("use:modal=");
+  for (const f of OK) expect(files[f], f).toMatch(/use:modal=|\bmodal\(/);
 });
 
 test("확인 상자의 '예'에는 처음 초점을 두지 않는다: 이어 친 Enter 가 허락이 된다", () => {

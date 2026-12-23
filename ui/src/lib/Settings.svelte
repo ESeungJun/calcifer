@@ -724,7 +724,7 @@
             <!-- 고르기 전에 무엇이 되는지 보여 준다(이슈 149) -->
             <div class="sub" id="confirm-desc">
               <div class:picked={mode === "careful"}><b>{t("꼼꼼히")}</b>{t(": 바꾸기 전에 계획을 보여 드리고, '변경 시작'을 누르면 바꿔요.")}</div>
-              <div class:picked={mode === "trust"}><b>{t("믿고 맡기기")}</b>{t(": 계획 확인 없이 바로 바꿔요. 잘못 바뀌면 끝난 뒤 '변경 되돌리기'로 돌려요(마지막 변경만). 파일 지우기, 명령 실행, 연결한 도구로 글을 보내거나 고치는 일은 먼저 물어요('그냥 쓰기'로 둔 도구는 빼고요). 변경을 되돌릴 수 없을 때도 물어요.")}</div>
+              <div class:picked={mode === "trust"}><b>{t("믿고 맡기기")}</b>{t(": 계획 확인 없이 바로 바꿔요. 파일 지우기, 명령 실행, 연결한 도구로 글을 보내거나 고치는 일은 먼저 물어요('그냥 쓰기'로 둔 도구는 빼고요). 잘못 바뀐 것은 대화의 변경 카드에서 되돌리고, 되돌릴 수 없는 변경은 시작하기 전에 물어요.")}</div>
             </div>
           </div>
           <div class="seg" role="radiogroup" aria-label={t("확인 방식")} aria-describedby="confirm-desc">
@@ -1194,13 +1194,15 @@
         {/each}
       </div>
       <div class="sec">
-        <div class="st"><h3>{t("연결 추가")}</h3><p>{t("서비스 안내에 있는 연결 설정(JSON)이나 명령 줄을 그대로 붙여 넣어 주세요.")}</p></div>
+        <div class="st"><h3>{t("다른 서비스 연결")}</h3><p>{t("위에 없는 서비스는 그 서비스의 안내에 있는 연결 설정을 붙여 넣어 이어요.")}</p></div>
         <button class="btn" type="button" onclick={importLinks}><Icon name="download" />{t("Claude Code 에서 가져오기")}</button>
       </div>
-      <div class="card pad">
+      <details class="card pad other">
+        <summary>{t("연결 설정 붙여 넣기")}</summary>
+        <p class="sub">{t("서비스 안내에 있는 연결 설정(JSON)이나 명령 줄을 그대로 붙여 넣어 주세요.")}</p>
         <textarea bind:value={linkText} rows="3" placeholder={'{"mcpServers": { … }}'} aria-label={t("연결 설정")}></textarea>
         <div class="end"><button class="btn primary" type="button" disabled={!linkText.trim()} onclick={addLink}><Icon name="plus" />{t("연결 추가")}</button></div>
-      </div>
+      </details>
       <div class="sec"><div class="st"><h3>{t("연결한 도구")} <span class="count">{links.length}</span></h3><p>{t("바꾼 연결은 새 요청부터 써요.")}</p></div></div>
       <div class="card">
         {#each links as l (l.name)}

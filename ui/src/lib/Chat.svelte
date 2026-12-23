@@ -317,6 +317,7 @@
     const f = ui.filling;
     if (f && f.id === id && composer) {
       ui.filling = null;
+      if (width < 1100) ui.panelNarrow = false; // 패널이 입력창을 덮고 있으면 걷어, 넣은 글이 보이게 한다
       composer.fill(f.text);
     }
   });

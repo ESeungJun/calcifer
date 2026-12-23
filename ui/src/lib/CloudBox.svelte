@@ -144,7 +144,13 @@
     {#if ready}
       <button class="btn primary" type="button" disabled={!!busy || !task.trim()} onclick={send}>{busy === "send" ? t("넘기는 중") : t("클라우드로 넘기기")}</button>
     {:else if st}
-      <button class="btn primary" type="button" disabled={!!busy} onclick={load}>{busy === "check" ? t("확인 중") : t("다시 확인")}</button>
+      <button class="btn" type="button" disabled={!!busy} onclick={load}>{busy === "check" ? t("확인 중") : t("다시 확인")}</button>
+      <!-- 남은 준비를 하는 곳으로 바로 간다(이슈 483) -->
+      {#if st.record}
+        <button class="btn primary" type="button" onclick={() => { onclose(); ui.openRecord(window.innerWidth, id); }}>{t("저장 기록 열기")}</button>
+      {:else if st.login}
+        <button class="btn primary" type="button" onclick={() => { onclose(); ui.openSettings("general"); }}>{t("AI 서비스 설정")}</button>
+      {/if}
     {/if}
   </div>
 </Dialog>

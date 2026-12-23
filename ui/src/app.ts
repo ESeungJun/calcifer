@@ -156,7 +156,7 @@ export type ImportFound = { key: string; tool: ServiceId; title: string; when: n
 export type Linked = { path: string; name: string };
 /** 클라우드로 넘긴 일 하나(이슈 157). url 은 엔진이 ID 로 만든 claude.ai 주소 */
 export type Handoff = { id: string; url: string; at: number; task: string; branch: string };
-export type CloudState = { problems: string[]; branch: string | null; web: string | null; list: Handoff[] };
+export type CloudState = { problems: string[]; record: boolean; login: boolean; branch: string | null; web: string | null; list: Handoff[] };
 /** 클라우드가 GitHub 에 올린 갈래(claude/…). at 은 초 */
 export type CloudBranch = { name: string; at: number; subject: string; current: boolean };
 /** 폴더마다 맡긴 일과 그 대화(이슈 178) */

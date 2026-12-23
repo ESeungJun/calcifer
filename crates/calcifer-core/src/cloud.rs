@@ -51,6 +51,26 @@ pub fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// 넘기기 전 준비와, 그 준비를 어디서 하는지
+pub struct Ready {
+    pub problems: Vec<String>,
+    /// 저장 기록 칸에서 할 일이 있는지
+    pub record: bool,
+    /// AI 서비스 설정에서 할 일이 있는지
+    pub login: bool,
+}
+
+pub fn ready(s: &Summary, auth: Option<&str>) -> Ready {
+    const OK: &str = "claude.ai";
+    let folder = problems(s, Some(OK));
+    Ready {
+        problems: problems(s, auth),
+        // 위험한 git 설정은 그 칸에서 풀 수 없다
+        record: !folder.is_empty() && s.state != GitState::Unsafe,
+        login: auth != Some(OK),
+    }
+}
+
 /// 넘기기 전에 남은 준비. 비었으면 넘길 수 있다.
 /// auth 는 `claude auth status --json` 의 로그인 방식(로그인 안 했으면 None).
 pub fn problems(s: &Summary, auth: Option<&str>) -> Vec<String> {
@@ -363,6 +383,16 @@ mod tests {
         let mut s = summary();
         s.state = GitState::NotRepo;
         assert_eq!(problems(&s, Some("claude.ai")).len(), 1);
+        // 남은 준비를 하는 곳(이슈 483)
+        let at = |s: &Summary, auth| {
+            let r = ready(s, auth);
+            (r.record, r.login)
+        };
+        assert_eq!(at(&s, Some("claude.ai")), (true, false));
+        assert_eq!(at(&summary(), None), (false, true));
+        assert_eq!(at(&summary(), Some("claude.ai")), (false, false));
+        s.state = GitState::Unsafe;
+        assert_eq!(at(&s, Some("claude.ai")), (false, false));
     }
 
     #[test]

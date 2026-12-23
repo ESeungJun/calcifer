@@ -192,19 +192,19 @@ const gitBase = {
   branches: [{ name: "main", current: true, only: 0 }, { name: "새-메뉴판", current: false, only: 2 }],
   remote: "origin", upstream: "origin/main", ahead: 2, behind: 1,
 };
-// 오른쪽 칸 열기. 좁은 창은 패널이 접혀 있어 먼저 열고, 이 폴더에 필요 없어 숨은 칸은 '더 보기'에서 연다(이슈 401)
-const TAB_NAMES = { history: "저장 기록(커밋)", reviews: "검토 요청(PR)", run: "실행 버튼·명령 창", phone: "폰 화면" };
+// 오른쪽 칸 열기. 좁은 창은 패널이 접혀 있어 먼저 열고, 변경·파일·할 일이 아닌 칸은 네 번째 자리의 메뉴에서 고른다(이슈 483)
+const TAB_NAMES = { history: "저장 기록|History", reviews: "검토 요청|Review requests", run: "실행|Run", status: "대화 상태|Chat status", phone: "폰 화면|Phone screen" };
 const openTab = async (page, id) => {
   await page.waitForTimeout(150);
   const tab = page.locator(`#rp-tab-${id}`);
   const opener = page.getByRole("button", { name: /^(오른쪽 패널 열기|Open right panel)$/ });
-  if (!(await tab.isVisible()) && (await opener.isVisible())) {
+  if (await opener.isVisible()) {
     await opener.click();
     await page.waitForTimeout(150);
   }
-  if (await tab.isVisible()) return tab.click();
-  await page.getByRole("button", { name: "더 보기" }).click();
-  await page.getByRole("menuitem", { name: new RegExp(TAB_NAMES[id].replace(/[()]/g, "\\$&")) }).click();
+  if (await tab.isVisible()) return TAB_NAMES[id] ? undefined : tab.click();
+  await page.locator(".rp .nav [aria-haspopup]").click();
+  await page.locator(".rp .menu [role=menuitem]", { has: page.locator("b", { hasText: new RegExp(`^(${TAB_NAMES[id]})$`) }) }).click();
 };
 const openHistory = async (page) => {
   await openTab(page, "history");
@@ -307,6 +307,8 @@ const openLan = async (page) => {
 };
 const cloudReady = {
   problems: [],
+  record: false,
+  login: false,
   branch: "main",
   web: "https://github.com/someone/cafe",
   list: [{ id: "session_01Ab3xY9", url: "https://claude.ai/code/session_01Ab3xY9", at: Date.now() - 40 * 60 * 1000, task: "메뉴판에 계절 음료 가격을 넣고 휴대폰에서도 보기 좋게 바꿔 줘", branch: "main" }],
@@ -393,6 +395,8 @@ export const scenes = [
         "GitHub 에 아직 올리지 않은 기록이 2개 있어요. 클라우드는 올린 기록까지만 봐요. '올리기'를 먼저 해 주세요.",
         "기록에 안 남긴 변경이 3개 있어요. 클라우드로 가져가지 않으니 기록을 남기고 올린 뒤 넘겨 주세요.",
       ],
+      record: true,
+      login: false,
       branch: "main",
       web: "https://github.com/someone/cafe",
       list: [],
@@ -604,7 +608,7 @@ export const scenes = [
       await page.waitForTimeout(200);
       const opener = page.getByRole("button", { name: /^(오른쪽 패널 열기|Open right panel)$/ });
       if (await opener.isVisible()) await opener.click();
-      await page.getByRole("button", { name: "더 보기" }).click();
+      await page.locator(".rp .nav [aria-haspopup]").click();
       await page.waitForTimeout(150);
     },
   })),
@@ -1021,8 +1025,6 @@ export const scenes = [
       return t;
     })(),
     act: async (page) => {
-      // 이 칸이 없는 판(전 캡처)에서는 파일 칸 그대로 찍는다
-      if (!(await page.locator("#rp-tab-status").count())) return;
       await openTab(page, "status");
     },
   })),

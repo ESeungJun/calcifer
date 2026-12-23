@@ -318,4 +318,6 @@ export default {
   "바꾼 것": "Changes",
   "{name} 님이 지금 이 폴더를 바꾸는 중이에요. 나누기를 켜야 서로 기다려요.": "{name} is changing this folder right now. Turn on sharing so you wait for each other.",
   "나누기를 끊을까요? 이 폴더를 함께 쓰는 사람들에게 내 대화가 더는 보이지 않아요. 내 컴퓨터의 대화는 그대로예요. 폴더를 맞추는 서비스의 지난 기록에는 남을 수 있어요.": "Stop sharing? People using this folder will no longer see your chats. Your chats on this computer stay as they are. The sync service's version history may still keep them.",
+  "저장 기록 열기": "Open history",
+  "AI 서비스 설정": "AI service settings",
 } satisfies Dict;

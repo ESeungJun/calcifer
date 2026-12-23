@@ -126,7 +126,7 @@ class Ui {
   /** 좁은 창(1100px 미만)에서 덮어 연 오른쪽 패널. 넓은 창의 열림은 prefs.files_open 에 남긴다 */
   panelNarrow = $state(false);
   /** 오른쪽 패널에 열어 달라는 칸(이슈 431: 변경이 끝나면 '이번 변경'으로). 패널이 받아 열고 비운다 */
-  panelWant = $state<{ id: string; view: "changes" } | null>(null);
+  panelWant = $state<{ id: string; view: "changes" | "history" } | null>(null);
 
   /** 변경이 끝나 저절로 연 대화(이슈 431). 설정(files_open)에는 남기지 않는다 */
   panelAuto = new SvelteSet<string>();
@@ -140,6 +140,13 @@ class Ui {
       this.panelAuto.add(id);
     }
     this.panelWant = { id, view: "changes" };
+  }
+
+  /** 그 대화를 열고 오른쪽 패널에 저장 기록을 보인다(클라우드로 넘기기 전 준비, 이슈 483) */
+  openRecord(width: number, id: string) {
+    this.open(id);
+    this.setPanel(width, true, id);
+    this.panelWant = { id, view: "history" };
   }
 
   share(id: string) {

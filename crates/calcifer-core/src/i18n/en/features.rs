@@ -573,6 +573,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Couldn't start the app control helper (Calcifer Desktop).",
     ),
     (
+        "앱 조작 도우미의 서명을 확인하지 못했어요.",
+        "Couldn't verify the app control helper's signature.",
+    ),
+    (
         "앱 조작 도우미는 Calcifer 앱 안에서만 돌아요.",
         "The app control helper runs only inside the Calcifer app.",
     ),

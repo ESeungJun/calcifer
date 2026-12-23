@@ -69,6 +69,28 @@ pub struct View {
     pub fixes_left: usize,
     /// 참고한 지난 대화 (id, 제목)(이슈 138, kind "recalled")
     pub recalled: Vec<(String, String)>,
+    /// 아는 오류의 까닭과 할 일(이슈 483, kind "error"·실패한 단계). 모르는 오류면 None
+    pub fault: Option<Fault>,
+}
+
+/// 오류 카드가 원인을 제목으로, 원인에 맞는 버튼을 보이게 나눈 것(이슈 483)
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Fault {
+    /// login · network · model · credit · busy · old
+    pub cause: &'static str,
+    pub title: &'static str,
+    pub todo: String,
+    /// AI 프로그램이 낸 원문
+    pub raw: String,
+}
+
+fn fault(body: &str) -> Option<Fault> {
+    crate::engine::fault_of(body).map(|(cause, title, todo, raw)| Fault {
+        cause,
+        title,
+        todo,
+        raw,
+    })
 }
 
 /// 답 끝 보기 목록의 표식(engine::CHOICE_GUIDE 가 쓰게 한다)
@@ -689,6 +711,7 @@ fn base(kind: &'static str, m: &Message) -> View {
         outs: vec![],
         outs_left: 0,
         recalled: vec![],
+        fault: None,
     }
 }
 
@@ -796,12 +819,14 @@ pub fn view(m: &Message) -> View {
         // i18n-ok-begin: 대화 기록 제목 비교
         run::FAILED | "오류" => {
             let mut v = base("error", m);
+            v.fault = fault(&m.body);
             v.html = Some(markdown::render(&m.body));
             v
         }
         // i18n-ok-end
         _ if Role::from_name(t).is_some() => {
             let mut v = base("report", m);
+            v.fault = fault(&m.body);
             if Role::from_name(t) == Some(Role::Check) {
                 let (body, fixes, left) = take_fixes(&m.body);
                 v.html = Some(markdown::render(&body));

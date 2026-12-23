@@ -2,6 +2,7 @@
   // 입력창 아래 줄의 요청 설정(이슈 290): 단추 하나에 지금 고른 것을 보이고, 누르면 위로 팝업이 떠서
   // AI 서비스·계정(이슈 252)·모델·생각할 시간·답 말투를 한 장에서 보고 바로 바꾼다.
   // 칸마다 실제 라디오 단추라 Tab 으로 칸을 옮기고 화살표로 고른다. Esc·바깥 누르기로 닫으면 단추로 돌아온다.
+  import { outside, popSide, type Side } from "./popside";
   import { svcKind, type Account, type Choice, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
@@ -43,10 +44,12 @@
   // 입력창이 여러 개 떠도 라디오 묶음이 섞이지 않게 입력창마다 이름을 따로 붙인다
   const uid = $props.id();
   let open = $state(false);
+  let side = $state<Side>({ down: false, max: 520 });
   let trigger: HTMLButtonElement | undefined = $state();
   let panel: HTMLDivElement | undefined = $state();
 
   async function show() {
+    side = popSide(trigger);
     open = true;
     await Promise.resolve();
     // 첫 칸의 고른 항목으로 초점을 옮긴다(화살표로 바로 바꿀 수 있게)
@@ -66,7 +69,7 @@
 </script>
 
 <svelte:window
-  onclick={(e) => { if (open && !(e.target as Element | null)?.closest?.(".opts-wrap")) hide(false); }}
+  onclick={(e) => { if (open && outside(e, ".opts-wrap")) hide(false); }}
 />
 
 <div class="opts-wrap">
@@ -84,7 +87,7 @@
 
   {#if open}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-    <div bind:this={panel} class="pop" role="dialog" aria-label={t("요청 설정")} tabindex="-1"
+    <div bind:this={panel} class="pop" class:down={side.down} style:max-height="{side.max}px" role="dialog" aria-label={t("요청 설정")} tabindex="-1"
       onkeydown={(e) => { if (e.key === "Escape") { e.stopPropagation(); hide(); } }}
       onfocusout={(e) => { if (!(e.relatedTarget as Element | null)?.closest?.(".opts-wrap")) hide(false); }}>
       <fieldset>
@@ -160,7 +163,6 @@
 
 <style>
   .opts-wrap { position: relative; margin: 0 var(--gutter, 28px) 4px; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .trigger {
     display: inline-flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; max-width: 100%;
     padding: 4px 10px; border: 1px solid transparent; border-radius: var(--r-md); background: none;
@@ -171,10 +173,11 @@
   .trigger .strong { color: var(--text-1); }
   .pop {
     position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 6; width: min(640px, 100%);
-    max-height: min(60vh, 520px); overflow-y: auto; padding: 12px;
+    overflow-y: auto; padding: 12px;
     display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 16px; align-items: start;
     border: 1px solid var(--border-strong); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-pop);
   }
+  .pop.down { bottom: auto; top: calc(100% + 6px); }
   fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   legend, .cap { padding: 0 0 6px; font-size: var(--fs-tiny); font-weight: 600; color: var(--text-3); }
   .sub { display: flex; flex-direction: column; gap: 2px; margin-top: 10px; }

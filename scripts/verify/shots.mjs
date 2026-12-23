@@ -4,7 +4,7 @@
 //   pnpm shots [장면 이름 일부] [--out 폴더]   기본 폴더: .work/shots/<날짜-시각>
 //   --css 파일: 그 CSS 를 화면 위에 덧입혀 찍는다(디자인 시안 비교, 이슈 431)
 import { createServer } from "vite";
-import { webkit } from "playwright";
+import { chromium, webkit } from "playwright";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { scenes, defaults, dataFor } from "./scenes.mjs";
@@ -202,7 +202,8 @@ function measureAlign() {
 const server = await createServer({ logLevel: "error", server: { port: 0, strictPort: false } });
 await server.listen();
 const url = server.resolvedUrls.local[0];
-const browser = await webkit.launch();
+// 맥 화면이 잠겨 있으면 WebKit 에는 누르기가 전달되지 않는다. 그때는 SHOTS_BROWSER=chrome 으로 깔려 있는 Chrome 을 창 없이 띄워 누르는 장면을 확인한다(글자 모양은 앱과 조금 다름)
+const browser = await (process.env.SHOTS_BROWSER === "chrome" ? chromium.launch({ channel: "chrome" }) : webkit.launch());
 mkdirSync(out, { recursive: true });
 let count = 0;
 const broken = [];

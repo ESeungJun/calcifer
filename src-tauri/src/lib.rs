@@ -298,6 +298,7 @@ pub fn run() {
             commands::conversation,
             commands::set_open,
             commands::pick_folder,
+            commands::check_folder,
             commands::make_folder,
             commands::create,
             commands::dictate,

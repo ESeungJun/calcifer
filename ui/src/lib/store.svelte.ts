@@ -3,10 +3,12 @@ import { SvelteSet } from "svelte/reactivity";
 import { listen } from "@tauri-apps/api/event";
 import { isLang, setLang, systemLang, t, tk } from "../i18n/index.svelte";
 import { REPO_PAGE } from "./report";
-import { api, errText, hasLimits, limitKey, multiAccount, setupKey, type Account, type Limits, type Live, type Policy, type Prefs, type Row, type Prs, type ServiceId, type ServiceInfo, type SetupState } from "../app";
+import { api, errText, hasLimits, limitKey, multiAccount, setupKey, toInput, type Account, type Limits, type Live, type Policy, type Prefs, type Row, type Prs, type SendMeta, type ServiceId, type ServiceInfo, type SetupState } from "../app";
 
 export const SETTINGS = "settings";
 export const START = "start";
+/** 새 대화 화면에서 보낸 첫 요청(이슈 483) */
+export type First = { text: string; files: string[]; meta: SendMeta };
 /** ＋ 메뉴 폭(이슈 432). 화면 끝에서 넘치지 않게 자리를 잡을 때도 쓴다 */
 export const NEW_MENU_W = 248;
 
@@ -76,6 +78,13 @@ class Ui {
   startFolder = $state<string | null>(null);
   /** 시작 화면의 '기록 남기지 않기'(이슈 136). ＋ 메뉴의 '기록 남기지 않는 대화'가 켠 채로 연다(이슈 432) */
   startSecret = $state(false);
+  /** 첫 요청과 함께 새 대화를 만드는 중(이슈 483) */
+  private creating = false;
+  /** 새 대화 화면에 쓰던 글·첨부(이슈 483). 아직 대화가 없어 앱이 켜진 동안만 둔다 */
+  startText = $state("");
+  startFiles = $state<string[]>([]);
+  /** 새 대화 화면의 입력창을 새로 그리게 한다(보이는 채로 비울 때) */
+  startKey = $state(0);
   /** 열린 ＋ 메뉴의 자리와 연 단추(이슈 432). 닫히면 null */
   newMenu = $state<{ top: number; left: number; from: HTMLElement } | null>(null);
   /** 설정 페이지에서 고른 칸 */
@@ -506,7 +515,17 @@ class Ui {
     this.select(id);
   }
 
+  /** 기록 남기지 않는 대화로 적던 글·첨부를 버린다(이슈 483): 탭을 닫거나 보통 새 대화로 바꿀 때 거기 섞여 기록에 남지 않게 */
+  private dropSecret() {
+    if (!this.startSecret) return;
+    this.startSecret = false;
+    this.startText = "";
+    this.startFiles = [];
+    this.startKey++;
+  }
+
   openStart(folder: string | null = null, opts: { secret?: boolean } = {}) {
+    if (opts.secret === false) this.dropSecret();
     this.startFolder = folder;
     // 받았을 때만 바꾼다: 처음 읽기를 마치며 시작 화면을 다시 열어도 사용자가 켠 값은 그대로(이슈 136 시험)
     if (opts.secret !== undefined) this.startSecret = opts.secret;
@@ -541,6 +560,7 @@ class Ui {
     if (key === SETTINGS) return this.leaveSettings(); // ⌘W: 설정 페이지를 닫는다
     const i = this.tabs.indexOf(key);
     if (i < 0) return;
+    if (key === START) this.dropSecret();
     // 기록을 남기지 않는 대화는 탭을 닫으면 지운다(이슈 136). 지우지 못하면(일하는 중) 탭을 남긴다
     if (this.row(key)?.secret) {
       void this.remove(key);
@@ -571,13 +591,36 @@ class Ui {
     }
   }
 
-  /** 폴더를 골라(또는 받은 폴더로) 새 대화를 만들고 연다 */
-  async startIn(folder: string, secret = false) {
+  /** 폴더를 골라(또는 받은 폴더로) 새 대화를 만들고 연다. 첫 요청(`ask`)이 있으면 여기서 바로 보낸다(이슈 483):
+   *  대화 화면이 그려지기를 기다리지 않아 그사이 탭을 옮겨도 보내지고, 못 보내면 그 대화의 쓰던 글로 남는다 */
+  async startIn(folder: string, secret = false, ask?: First) {
+    if (ask && this.creating) return null; // 만드는 사이 탭을 다녀와 또 보내도 대화가 둘 생기지 않게
+    const from = this.active;
+    this.creating = !!ask;
     try {
-      const id = await api.create(folder, secret);
-      this.startSecret = false; // 다음 새 대화는 다시 꺼진 채로(예전 시작 화면이 새로 그려질 때와 같다)
+      const id = await api.create(folder, secret).finally(() => (this.creating = false));
+      if (ask) {
+        // 보내기를 기다리지 않고 비운다: 탭을 다녀왔을 때 안 간 줄 알고 다시 보내지 않게. 못 보내면 아래에서 그 대화에 남긴다
+        this.startText = "";
+        this.startFiles = [];
+        this.startFolder = null;
+        this.startSecret = false; // 다음 새 대화는 다시 꺼진 채로
+        try {
+          await api.send(toInput(id, ask.text, ask.files, ask.meta));
+        } catch (e) {
+          this.say(errText(e), true);
+          await Promise.allSettled([api.saveDraft(id, ask.text), api.setAttaching(id, ask.files)]);
+        }
+      } else this.dropSecret();
       await this.refresh();
-      this.open(id);
+      if (!ask || this.active === from) this.open(id); // 보내는 사이 다른 탭으로 갔으면 끌어오지 않는다
+      else if (secret) {
+        // 기록 남기지 않는 대화는 탭을 닫을 때 지워진다. 탭 없이 남지 않게 보던 화면은 두고 탭만 만든다
+        const closed = !this.tabs.includes(START);
+        this.tabs = [...this.tabs, id];
+        this.saveTabs();
+        if (closed) this.close(id); // 보내는 사이 새 대화 탭을 닫았으면 그 대화도 지운다
+      }
       return id;
     } catch (e) {
       this.say(errText(e), true);

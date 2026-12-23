@@ -18,6 +18,8 @@ pub(super) struct Queued {
     ask: Ask,
     remember: Option<Remember>,
     after: Option<AfterChange>,
+    /// 계획 수정(이슈 483): 대기열이 멈춰 있어도 이 요청은 바로 이어 보낸다
+    revise: bool,
 }
 
 /// 대화 하나의 대기열. `held` 면 앞 일이 실패·중지돼 저절로 보내지 않는다
@@ -86,6 +88,7 @@ impl Calcifer {
                     ask,
                     remember,
                     after,
+                    revise: false,
                 });
                 drop(queue);
                 drop(runs);
@@ -94,6 +97,49 @@ impl Calcifer {
             }
         }
         self.submit(ask, remember, after).map(|()| Sent::Now)
+    }
+
+    /// 계획 수정(이슈 483): 변경 확인을 기다리는 중에 적은 글이다. 지금 계획은 바꾸지 않고 접고, 그 글을
+    /// 맡겨 둔 다른 요청보다 먼저 이어 보낸다. 그사이 답이 정해졌으면 보통 보내기와 같다(대기열로).
+    /// 멈춰 둔 대기열은 멈춘 채로 둔다. '믿고 맡기기'여도 고친 계획은 다시 보여 준다: 고쳤는지 보려고 적은 글이다.
+    pub fn revise(
+        self: &Arc<Self>,
+        mut ask: Ask,
+        remember: Option<Remember>,
+        after: Option<AfterChange>,
+    ) -> Result<Sent, String> {
+        let id = ask.id.clone();
+        let tx = {
+            let mut runs = self.runs.lock().unwrap();
+            match runs.get_mut(&id).and_then(|r| r.confirm.take()) {
+                Some(tx) => {
+                    let mut queue = self.queue.lock().unwrap();
+                    let w = queue.entry(id.clone()).or_default();
+                    ask.trust = false;
+                    ask.guide = [ask.guide.as_str(), crate::engine::REVISE_GUIDE]
+                        .join("\n")
+                        .trim()
+                        .into();
+                    w.items.push_front(Queued {
+                        ask,
+                        remember,
+                        after,
+                        revise: true,
+                    });
+                    tx
+                }
+                None => {
+                    drop(runs);
+                    return self.send_or_queue(ask, remember, after);
+                }
+            }
+        };
+        let _ = tx.send(super::Answer {
+            revise: true,
+            ..Default::default()
+        });
+        self.emit(&id, "messages");
+        Ok(Sent::Now)
     }
 
     /// 화면에 보일 대기열. 없으면 빈 것
@@ -224,11 +270,17 @@ impl Calcifer {
         };
         // '바로 보내기'로 멈춘 것이면 대기열을 세우지 않고 이어 보낸다
         let jump = std::mem::take(&mut w.jump);
-        if !jump && (!ok || stopped || w.held) {
+        // 계획 수정(이슈 483)은 대기열이 멈춰 있어도 그 요청만 보내고, 나머지는 멈춘 채로 둔다
+        let revise = w
+            .items
+            .front_mut()
+            .is_some_and(|q| std::mem::take(&mut q.revise));
+        let only = revise && ok && !stopped;
+        if !jump && !only && (!ok || stopped || w.held) {
             w.held = true;
             return (stopped, None);
         }
-        w.held = false;
+        w.held &= only;
         let next = w.items.pop_front();
         if w.items.is_empty() {
             queue.remove(id);
@@ -291,6 +343,7 @@ impl Calcifer {
             ask,
             remember,
             after,
+            revise: _,
         } = next;
         let ask = self.narrow_queued(ask);
         // 스킬·에이전트를 껐으면 답이 만든 것을 설치하지도 않는다
@@ -306,6 +359,7 @@ impl Calcifer {
                     ask: back,
                     remember: r2,
                     after: a2,
+                    revise: false,
                 });
                 w.held = true;
                 drop(queue);

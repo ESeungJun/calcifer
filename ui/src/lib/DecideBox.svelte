@@ -21,7 +21,6 @@
     cancel = -1,
     start = 0,
     body,
-    footer,
   }: {
     title: string;
     options: Option[];
@@ -42,8 +41,6 @@
     start?: number;
     /** 제목과 선택지 사이에 둘 내용(계획 확인의 지울 파일·명령 목록, 이슈 431) */
     body?: Snippet;
-    /** 선택지 아래 오른쪽에 둘 것(계획 확인의 '계획 수정' 링크) */
-    footer?: Snippet;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -104,6 +101,12 @@
     }
   }
 
+  /** 바깥(입력창의 Esc)에서 그 선택지로 포커스를 돌려준다(이슈 483) */
+  export function focus(i: number) {
+    sel = i;
+    box?.querySelectorAll<HTMLButtonElement>("button.opt")[i]?.focus({ preventScroll: true });
+  }
+
   function editing(t: EventTarget | null): boolean {
     const el = t as HTMLElement | null;
     return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
@@ -131,7 +134,11 @@
   /** Esc 는 상자 안 어디에 포커스가 있어도(아래 링크·더 보기 포함) 같게 움직인다 */
   function onEsc(e: KeyboardEvent) {
     if (disabled || e.isComposing) return;
-    if (e.key === "Escape" && cancel >= 0) {
+    if (e.key === "Escape" && e.repeat && (cancel >= 0 || onclose)) {
+      // 입력창에서 Esc 로 넘어온 채 누르고 있으면 계획을 버리지 않는다(이슈 483)
+      e.preventDefault();
+      e.stopPropagation();
+    } else if (e.key === "Escape" && cancel >= 0) {
       e.preventDefault();
       e.stopPropagation();
       pick(cancel);
@@ -189,7 +196,6 @@
       {/if}
     {/each}
   </div>
-  {#if footer}<div class="foot">{@render footer()}</div>{/if}
 </div>
 
 <style>
@@ -209,6 +215,8 @@
   }
   .opts > :first-child { border-top: 0; }
   .opt.on:not(:disabled) { background: var(--surface-hover); }
+  /* 고른 줄은 그대로 두고 눌리는 줄인지만 알린다(고른 줄이 마우스를 따라가지 않는 상자도 있다) */
+  .opt:hover:not(.on, .write, :disabled) { background: var(--surface-hover); }
   .opt.write { cursor: default; }
   .row { display: flex; gap: 6px; min-width: 0; }
   .row input { flex: 1; min-height: 30px; padding: 0 8px; border-radius: var(--r-sm); font-size: inherit; }
@@ -226,5 +234,4 @@
   .l { font-weight: 600; }
   .d { flex: 1 1 14em; min-width: 0; color: var(--text-3); font-size: var(--fs-small); text-wrap: pretty; }
   .opt.write .row, .opt.write .d { flex: 1 1 100%; padding-left: 30px; }
-  .foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; }
 </style>

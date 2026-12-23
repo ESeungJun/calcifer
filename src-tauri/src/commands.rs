@@ -341,6 +341,17 @@ pub async fn pick_folder(app: AppHandle) -> Option<String> {
         .map(|p| p.display().to_string())
 }
 
+/// 고른 폴더를 대화 폴더로 쓸 수 있는지 미리 본다(이슈 483): 보낸 뒤가 아니라 고른 자리에서 알리려고.
+/// 막는 일은 대화를 만들 때(`create_with`)와 보낼 때 다시 한다
+#[tauri::command]
+pub async fn check_folder(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        calcifer_core::scope::check_new(std::path::Path::new(&path))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// 문서/Calcifer/<이름> 에 새 폴더를 만든다. 같은 이름이 있으면 뒤에 번호.
 #[tauri::command]
 pub fn make_folder(name: String) -> Result<String, String> {
@@ -497,6 +508,9 @@ pub struct SendInput {
     /// '요약하고 이어가기'(이슈 131): 글은 엔진의 요약 요청으로 바꾸고 읽기만 한다
     #[serde(default)]
     summary: bool,
+    /// 변경 확인을 기다리는 중에 적은 글(이슈 483): 지금 계획을 접고 이 글대로 계획을 다시 받는다
+    #[serde(default)]
+    revise: bool,
     /// 고른 계정 id(#252). 비어 있으면 기본 계정
     #[serde(default)]
     account: Option<String>,
@@ -544,6 +558,7 @@ impl SendInput {
             research: false,
             plain: false,
             summary: false,
+            revise: false,
             account: None,
             remote: false,
         }
@@ -673,6 +688,7 @@ pub(crate) async fn send_with(
         )
     };
     let remote = input.remote;
+    let revise = input.revise;
     // 도우미 대화는 안내만 한다: 웹 검색·스킬·다른 연결 도구를 주지 않는다(연결 실패 글처럼 밖에서 온 글이 섞여도 할 수 있는 일이 없게)
     if remote || helping {
         extensions = false;
@@ -729,7 +745,11 @@ pub(crate) async fn send_with(
     if research {
         ask.tone = format!("{}\n{}", ask.tone, engine::RESEARCH_GUIDE);
     }
-    core.send_or_queue(ask, remember, after)
+    if revise {
+        core.revise(ask, remember, after)
+    } else {
+        core.send_or_queue(ask, remember, after)
+    }
 }
 
 /// 맡겨 둔 요청 하나 빼기(이슈 208).

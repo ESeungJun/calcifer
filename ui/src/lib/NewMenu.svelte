@@ -7,6 +7,7 @@
   import { svcKind, type ServiceId } from "../app";
   import { ui, NEW_MENU_W } from "./store.svelte";
   import Icon from "./Icon.svelte";
+  import { outside } from "./popside";
   import ServiceIcon from "./ServiceIcon.svelte";
 
   let menuEl = $state<HTMLDivElement>();
@@ -43,12 +44,12 @@
       ui.setPref("service", service);
       ui.setPref("model", null);
     }
-    ui.openStart();
+    ui.openStart(null, { secret: false });
   }
 </script>
 
 <svelte:window
-  onclick={(e) => { if (m && !(e.target as Element | null)?.closest?.(".newmenu, [data-newmenu]")) ui.closeNewMenu(false); }}
+  onclick={(e) => { if (m && outside(e, ".newmenu, [data-newmenu]")) ui.closeNewMenu(false); }}
   onresize={() => ui.closeNewMenu(false)}
 />
 

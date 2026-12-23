@@ -111,6 +111,8 @@ pub struct Answer {
     pub delete: bool,
     pub run: bool,
     pub tools: bool,
+    /// 계획을 고쳐 달라는 글이 뒤따른다(이슈 483): 바꾸지 않고 끝내며 그렇게 남긴다
+    pub revise: bool,
 }
 
 struct Run {
@@ -980,6 +982,7 @@ impl Calcifer {
             delete,
             run,
             tools,
+            revise: false,
         };
         tx.map(|t| t.send(answer).is_ok()).unwrap_or(false)
     }
@@ -1350,6 +1353,13 @@ impl Calcifer {
                     }
                     return;
                 }
+                // Codex 는 연결한 도구의 시작과 끝을 모두 알린다. 같은 호출은 한 줄만 남긴다(이슈 483)
+                if a.kind == engine::LINK
+                    && !a.call.is_empty()
+                    && items.iter().any(|x| x.kind == a.kind && x.call == a.call)
+                {
+                    return;
+                }
                 items.push(a.clone());
                 self.update_live(&id, |l| l.activities.push(a));
             };
@@ -1598,6 +1608,7 @@ impl Calcifer {
                 delete: false,
                 run: false,
                 tools: false,
+                revise: false,
             }
         } else {
             let (tx, rx) = oneshot::channel();
@@ -1623,6 +1634,8 @@ impl Calcifer {
             }
             let said = if stop.is_stopped() {
                 tr!("중지했어요. 파일은 바꾸지 않았어요.")
+            } else if answer.revise {
+                tr!("계획 수정을 부탁하셔서 파일은 아직 바꾸지 않았어요.")
             } else {
                 tr!("파일을 바꾸지 않았어요.")
             };
@@ -3030,6 +3043,7 @@ impl crate::approve::Approver for Calcifer {
                 delete: false,
                 run: false,
                 tools: false,
+                revise: false,
             })
             .is_ok()
         })

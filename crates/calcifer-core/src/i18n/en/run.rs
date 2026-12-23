@@ -75,6 +75,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     ("파일을 바꾸지 않았어요.", "No files were changed."),
     (
+        "계획 수정을 부탁하셔서 파일은 아직 바꾸지 않았어요.",
+        "You asked for changes to the plan, so no files were changed yet.",
+    ),
+    (
         "그사이 다른 대화가 이 폴더를 바꿔 사본을 다시 만들려 했는데 실패했어요. 되돌릴 수 없어서 파일을 바꾸지 않았어요. 다시 보내 주세요.",
         "Another chat changed this folder in the meantime, and saving a new backup failed. Since it couldn't be undone, no files were changed. Please send again.",
     ),

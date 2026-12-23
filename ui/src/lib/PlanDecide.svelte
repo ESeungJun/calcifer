@@ -6,14 +6,13 @@
   import DecideBox, { type Option } from "./DecideBox.svelte";
   import Icon from "./Icon.svelte";
   import More from "./More.svelte";
-  import StatusIcon from "./StatusIcon.svelte";
   import { ui } from "./store.svelte";
   import { stageName } from "./turns";
   import { t } from "../i18n/index.svelte";
 
   let { id, plan, live, folderName, service = "claude", onwrite }: {
     id: string; plan: View; live: Live; folderName: string; service?: ServiceKind;
-    /** '계획 수정': 그대로 둔 뒤 입력창으로 */
+    /** '계획 수정': 답을 보내지 않고 입력창으로. 거기 적어 보내면 계획을 고쳐 다시 보여 준다(이슈 483) */
     onwrite?: () => void;
   } = $props();
 
@@ -26,7 +25,7 @@
   const skipped = $derived(outs.length ? (plan.runs ?? []) : []);
   /** 시작을 고르면 연결한 도구까지 여는지. 카드에 보인 때만 연다: 할 일 목록이 있거나, 꼼꼼히라서 아래에 알린 때(이슈 452) */
   const tools = $derived(outs.length > 0 || !!live.tools);
-  /** 보낸 선택지 자리(계획 수정은 -1). 고른 줄만 '시작 중'으로 바꾼다 */
+  /** 보낸 선택지 자리. 고른 줄만 '시작 중'으로 바꾼다 */
   let answering = $state<number | null>(null);
   /** 지울 파일은 허락하기 전에 이름을 모두 볼 수 있어야 한다 */
   let allDels = $state(false);
@@ -49,8 +48,9 @@
     const r = runs.length > 0;
     const o = outs.length > 0;
     const keep: Pick = { opt: { label: t("그대로 두기"), desc: o ? t("아무것도 하지 않아요.") : t("아무 파일도 바꾸지 않아요.") }, go: (at) => answer(at, false, false, false) };
+    const edit: Pick = { opt: { label: t("계획 수정"), desc: t("아래에 바꿀 점을 적어 주세요.") }, go: () => onwrite?.() };
     if (!d && !r && !o) {
-      return [{ opt: { label: t("변경 시작"), desc: live.note ? t("계획대로 파일을 바꿔요.") : t("계획대로 파일을 바꿔요. 끝난 뒤 되돌릴 수 있어요.") }, go: (at) => answer(at, true, false, false, tools) }, keep];
+      return [{ opt: { label: t("변경 시작"), desc: live.note ? t("계획대로 파일을 바꿔요.") : t("계획대로 파일을 바꿔요. 끝난 뒤 되돌릴 수 있어요.") }, go: (at) => answer(at, true, false, false, tools) }, edit, keep];
     }
     const all = d && o ? t("지우기와 연결한 도구까지 하고 시작") : d && r ? t("계획대로 시작") : o ? t("연결한 도구까지 쓰고 시작") : d ? t("지우기까지 하고 시작") : t("명령까지 실행하고 시작");
     const files = t("{n}개", { n: dels.length });
@@ -75,9 +75,15 @@
     return [
       { opt: { label: all, desc: allDesc }, go: (at) => answer(at, true, d, r, tools) },
       { opt: { label: t("파일만 바꾸고 시작"), desc: onlyDesc }, go: (at) => answer(at, true, false, false) },
+      edit,
       keep,
     ];
   });
+  let box = $state<ReturnType<typeof DecideBox>>();
+  /** 입력창에서 Esc: '계획 수정' 줄로 돌아온다. 그대로 두기 바로 앞이다 */
+  export function focus() {
+    box?.focus(picks.length - 2);
+  }
   /** 그대로 두기는 늘 마지막 */
   const keepAt = $derived(picks.length - 1);
   const opts = $derived(picks.map((p, k) => (k === answering && k !== keepAt ? { ...p.opt, label: t("시작 중") } : p.opt)));
@@ -89,16 +95,13 @@
 </script>
 
 <section class="dock" aria-label={t("변경 계획 확인")}>
-  <DecideBox title={outs.length ? t("이대로 진행할까요?") : t("이대로 바꿀까요?")} cancel={keepAt} start={dels.length || runs.length || outs.length ? 1 : 0} disabled={answering !== null}
+  <DecideBox bind:this={box} title={outs.length ? t("이대로 진행할까요?") : t("이대로 바꿀까요?")} cancel={keepAt} start={dels.length || runs.length || outs.length ? 1 : 0} disabled={answering !== null}
     options={opts} onpick={(k) => picks[k]?.go(k)}>
-    {#snippet footer()}
-      <button class="link sub" type="button" disabled={answering !== null} onclick={() => answer(-1, false, false, false).then(() => onwrite?.())}>{t("계획 수정")}</button>
-    {/snippet}
     {#snippet body()}
       <!-- 넘치면 스크롤되는 칸이라 키보드로도 내려 볼 수 있게 포커스를 받는다 -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div class="body" role="group" aria-label={t("계획 내용")} tabindex="0">
-        <p class="sum" class:steps={live.plan.length > 1}><StatusIcon status="waiting" /><span>{#if live.plan.length > 1}<More text={`${where} ${steps}`} />{:else}{where}{/if}</span></p>
+        <p class="sum" class:steps={live.plan.length > 1}><Icon name="folder" size={15} /><span>{#if live.plan.length > 1}<More text={`${where} ${steps}`} />{:else}{where}{/if}</span></p>
         {#if dels.length || runs.length || outs.length}
           <ul class="plan">
             <!-- 바깥에 하는 일은 되돌릴 수 없어 맨 앞에, 줄이지 않고 모두 보인다(이슈 452) -->
@@ -118,6 +121,8 @@
         {#if hinted}<div class="hint">
           {#if plan.outs_left}<p>{t("목록이 길어서 나머지 {n}개는 하지 않아요.", { n: plan.outs_left })}</p>{/if}
           {#if skipped.length}<p>{t("명령은 연결한 도구와 함께 쓸 수 없어 이번에는 실행하지 않아요: {list}", { list: skipped.map((r) => r.why || r.cmd).join(", ") })}</p>{/if}
+          {#if plan.runs_dropped}<p>{t("계획에 있던 명령 {n}개는 안전을 위해 실행하지 않아요(지우기·전역 설치·서버 띄우기·이어 붙인 명령 등).", { n: plan.runs_dropped })}</p>{/if}
+          {#if plan.deletes?.length && live.note}<p>{t("변경 전 사본이 없어서 이번에는 파일을 지우지 않아요. 필요하면 끝난 뒤 직접 지워 주세요.")}</p>{/if}
           {#if live.tools && !outs.length && !runs.length}<p>{t("이 변경에서는 연결한 도구도 쓸 수 있어요.")}</p>{/if}
           {#if runs.length}
             {#if service === "codex"}
@@ -126,9 +131,7 @@
               <More text={t("명령까지 실행하면 AI 가 만든 것을 직접 돌려 보며 확인해요(이 폴더 밖 파일은 못 바꾸고, 인터넷은 쓸 수 있어요). 목록에 없는 명령은 막고, 명령을 돌리는 동안에는 연결한 도구를 쓰지 않아요.")} />
             {/if}
           {/if}
-          {#if plan.deletes?.length && live.note}<p>{t("변경 전 사본이 없어서 이번에는 파일을 지우지 않아요. 필요하면 끝난 뒤 직접 지워 주세요.")}</p>{/if}
           {#if plan.runs?.length && service === "gemini" && !outs.length}<p>{t("Gemini CLI 에서는 명령을 실행하지 않아요. 파일만 바꿔요. 명령까지 돌리려면 Claude Code 나 Codex 를 골라 주세요.")}</p>{/if}
-          {#if plan.runs_dropped}<p>{t("계획에 있던 명령 {n}개는 안전을 위해 실행하지 않아요(지우기·전역 설치·서버 띄우기·이어 붙인 명령 등).", { n: plan.runs_dropped })}</p>{/if}
           {#if ui.prefs.confirm === "trust" && (dels.length || runs.length || outs.length)}<p>{outs.length ? t("믿고 맡기기여도 되돌릴 수 없는 일은 먼저 여쭤봐요.") : dels.length && runs.length ? t("믿고 맡기기여도 지우기·명령은 꼭 여쭤봐요.") : dels.length ? t("믿고 맡기기여도 파일을 지울 때는 꼭 여쭤봐요.") : t("믿고 맡기기여도 명령을 실행할 때는 꼭 여쭤봐요.")}</p>{/if}
           {#if live.note}<p>{live.note}</p>{/if}
         </div>{/if}
@@ -140,9 +143,14 @@
 <style>
   .dock { margin: 0 var(--gutter, 28px) 10px; }
   .dock :global(.decide) { box-shadow: var(--shadow-raise); }
-  .body { display: flex; flex-direction: column; gap: 8px; max-height: 34vh; overflow: auto; }
+  .body { display: flex; flex-direction: column; gap: 8px; max-height: 34vh; overflow: auto;
+    /* 넘치면 아래(위) 끝에 옅은 선이 보인다: 다 내리면 글과 함께 움직이는 바탕이 선을 가린다 */
+    background: linear-gradient(var(--surface), var(--surface)) top / 100% 6px no-repeat local, linear-gradient(var(--surface), var(--surface)) bottom / 100% 6px no-repeat local,
+      linear-gradient(var(--border-strong), var(--border-strong)) top / 100% 1px no-repeat scroll, linear-gradient(var(--border-strong), var(--border-strong)) bottom / 100% 1px no-repeat scroll;
+  }
   .body:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-  .sum { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-2); font-size: var(--fs-small); }
+  .sum { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--text-1); font-size: var(--fs-small); }
+  .sum :global(svg) { flex: none; margin-top: 3px; color: var(--text-3); }
   .plan { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .plan li { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-small); color: var(--text-1); min-width: 0; }
   .plan li :global(svg) { flex: none; margin-top: 3px; color: var(--text-3); }
@@ -158,7 +166,7 @@
   @media (max-height: 680px) {
     /* 단계 안내(시간·사용량)는 고르기 전에 알아야 해서 낮은 창에도 남긴다 */
     .sum:not(.steps) { display: none; }
-    .body { max-height: 24vh; }
+    .body { max-height: 28vh; }
     .hint { font-size: var(--fs-tiny); }
     .dock :global(.decide) { gap: 6px; padding: 10px 14px 8px; }
     .dock :global(.opt) { padding-block: 4px; }

@@ -3,11 +3,13 @@
   // 말풍선 아래 단추(복사·듣기·저장·곁가지·새 대화·고치기·다시 보내기)는 두지 않는다(이슈 299, 2026-12-17 사용자: 단추가 너무 많음).
   import { untrack } from "svelte";
   import { escFree, escStops } from "./escstop";
-  import { api, errText, type Conversation, type Linked, type ServiceId } from "../app";
+  import { api, errText, type Conversation, type Linked, svcKind, toInput, type SendMeta } from "../app";
   import Icon from "./Icon.svelte";
   import LinkHelper from "./LinkHelper.svelte";
   import { tokenLike } from "./linkcards";
   import AiTurn from "./AiTurn.svelte";
+  import Examples from "./Examples.svelte";
+  import { onFileDrop } from "./filedrop";
   import Composer from "./Composer.svelte";
   import RightPanel from "./RightPanel.svelte";
   import RevertBox from "./RevertBox.svelte";
@@ -20,6 +22,7 @@
   import { ui } from "./store.svelte";
   import { chatStat, group } from "./turns";
   import PlanDecide from "./PlanDecide.svelte";
+  import Privacy from "./Privacy.svelte";
   import { t, tk } from "../i18n/index.svelte";
 
   let { id }: { id: string } = $props();
@@ -40,6 +43,7 @@
   /** 앞선 변경 시점으로 되돌릴 요약 자리(이슈 210) */
   let revertingTo = $state<number | null>(null);
   let viewingChanges = $state(false);
+  let viewFirst = $state<string>();
   let width = $state(1280);
   let composer: Composer | undefined = $state();
   let stick = true;
@@ -82,7 +86,15 @@
   }
   /** 검색에서 찾아 온 내 요청 자리(잠깐 테두리) */
   let flash = $state<number | null>(null);
-  /** 뒤에 바뀐 파일이 있어 되돌릴지 묻는 중인 다시 보내기(실패·중지 뒤 '같은 요청 다시 보내기') */
+  /** 로그인 오류의 '로그인하기': 입력창에서 고른 AI 가 실패한 그 AI 일 때만 입력창 위에서 하고, 다르거나 계정이 여럿이면 설정에서 한다 */
+  function login(meta?: string) {
+    const failed = serviceOf(meta, ui.prefs.service ?? "Claude Code");
+    const now = composer?.picked();
+    if (now && svcKind(now) === failed && !ui.accountsOf(now).length) composer?.askLogin();
+    else ui.openSettings("general");
+  }
+
+  /** 뒤에 바뀐 파일이 있어 되돌릴지 묻는 중인 다시 보내기(실패·중지 뒤 '다시 보내기') */
   let pending = $state<{ index: number; text: string; files: string[]; changes: number; changed: string[] } | null>(null);
   /** 그 자리에 지금 있는 요청 글(엔진이 맞는지 다시 본다) */
   const bodyAt = (index: number) => conv?.messages.find((m) => m.index === index)?.body ?? "";
@@ -103,6 +115,8 @@
     conv?.last_card !== undefined ? conv.last_card : (conv?.messages.findLast((m) => m.kind === "summary")?.index ?? null),
   );
   const busy = $derived(!!conv?.live);
+  /** 아직 아무 말도 없는 대화(이슈 483) */
+  const blank = $derived(!!conv && !conv.messages.length && !conv.live);
   const showFiles = $derived(ui.panelShown(width, id));
   /** 이 대화의 마지막 변경 요약('이번 변경' 칸, 이슈 431) */
   const lastChange = $derived(conv?.messages.findLast((m) => m.kind === "summary") ?? null);
@@ -202,22 +216,7 @@
   });
 
   // 끌어다 놓은 파일은 지금 보는 대화의 첨부로(F16)
-  $effect(() => {
-    let off: (() => void) | undefined;
-    let gone = false;
-    import("@tauri-apps/api/webview")
-      .then(({ getCurrentWebview }) =>
-        getCurrentWebview().onDragDropEvent((e) => {
-          if (e.payload.type === "drop" && ui.active === id) composer?.add(e.payload.paths);
-        }),
-      )
-      .then((u) => (gone ? u() : (off = u)))
-      .catch(() => {});
-    return () => {
-      gone = true;
-      off?.();
-    };
-  });
+  $effect(() => onFileDrop((paths) => { if (ui.active === id) composer?.add(paths); }));
 
   /** 나눈 계획의 일마다 따로 된 작업 공간에 맡긴다(이슈 145): 입력창에서 고른 AI 로 */
   async function split(at: number, parts: { title: string; task: string }[]) {
@@ -290,7 +289,7 @@
     return null;
   });
 
-  async function send(text: string, files: string[], meta: { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean; plain?: boolean }) {
+  async function send(text: string, files: string[], meta: SendMeta, revise = false) {
     // 도우미 대화에 토큰을 적어 보내면 AI 서비스로 전송되고 기록에도 남는다: 보내지 않고 입력창·초안을 비운 뒤 연결 칸으로 안내한다(이슈 348).
     // 엔진(send_with)도 같은 검사로 막는다. 여기는 초안까지 지우는 빠른 안내다
     if (conv?.helper && tokenLike(text)) {
@@ -301,7 +300,7 @@
     // 새 요청을 보내면 한도 예약은 지운다. 남겨 두면 나중에 옛 요청이 다시 가며 지금 대화를 앞 판으로 밀어낸다
     ui.cancelResume(id, true);
     try {
-      const how = await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files, research: meta.research || undefined, plain: meta.plain || undefined });
+      const how = await api.send({ ...toInput(id, text, files, meta), revise: revise || undefined });
       if (how === "now") chase();
       return how ?? "now";
     } catch (e) {
@@ -312,6 +311,7 @@
 
   // 보기 단추(#120 P1-3): 고른 말을 입력창의 서비스·모델로 그대로 보낸다. 입력창 초안·첨부는 둔다
   let choosing = $state(false);
+  let decide = $state<ReturnType<typeof PlanDecide>>();
   // 오른쪽 패널의 'AI 에게 맡기기'(이슈 154): 이 대화 입력창에 글을 넣는다
   $effect(() => {
     const f = ui.filling;
@@ -440,14 +440,6 @@
     }
   }
 
-  // 빈 대화의 예시 요청(이슈 172): 누르면 입력창에 들어가고, 고쳐서 보낸다
-  const EXAMPLES = [
-    // 빈 폴더에서도 말이 되는 것만(사용자 리뷰): 다듬기는 글을 붙여 넣게 끝에 줄을 비운다
-    { kind: tk("묻기"), text: tk("이 폴더로 무엇을 할 수 있는지 알려 줘") },
-    { kind: tk("만들기"), text: tk("가게 소개 페이지를 만들어 줘. 영업시간과 대표 메뉴를 넣어 줘") },
-    { kind: tk("다듬기"), text: tk("아래 글을 읽기 쉬운 말로 다듬어 줘:\n") },
-  ];
-
   async function chooseFolder() {
     const f = await api.pickFolder().catch(() => null);
     if (f) ui.startIn(f);
@@ -460,7 +452,7 @@
   <div class="gone"><p>{t("이 대화를 찾지 못했어요. 목록에서 지워졌을 수 있어요.")}</p></div>
 {:else if conv}
   <div class="body">
-    <div class="center">
+    <div class="center" class:blank>
       {#if !conv.folder_ok}
         <div class="warn" role="alert">
           {t("폴더를 찾지 못했어요. 옮겼거나 지웠다면 폴더를 다시 골라 새 대화를 시작해 주세요.")}
@@ -491,7 +483,7 @@
             : operating === "desktop-look"
               ? t("AI 가 허용한 앱의 창을 살펴보는 중이에요.")
               : t("AI 가 허용한 사이트에서 브라우저를 조작 중이에요.")}</span>
-          <button class="link" type="button" onclick={() => api.stop(id)}>{t("멈추기")}</button>
+          <button class="link" type="button" onclick={() => api.stop(id)}>{t("조작 멈추기")}</button>
         </div>
       {/if}
       {#if ui.lanLinks[id]}
@@ -508,18 +500,12 @@
       {/if}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="thread" bind:this={thread} onscroll={onScroll}>
-        {#if !conv.messages.length && !conv.live}
+        {#if blank}
           <div class="hello">
-            <h2>{t("'{folder}' 폴더에서 무엇을 할까요?", { folder: conv.folder_name })}</h2>
+            <h1>{t("무엇을 해 볼까요?")}</h1>
             <p>{ui.prefs.confirm === "trust"
-              ? t("질문엔 바로 답하고, 파일도 바로 바꿔요. '변경 되돌리기'로 돌릴 수 있어요.")
-              : t("질문엔 바로 답하고, 파일을 바꿀 땐 계획을 먼저 보여 드려요.")}</p>
-            <p id="ex-hint" hidden>{t("예시를 누르면 입력창에 들어가요. 수정해서 보내도, 그대로 보내도 돼요.")}</p>
-            <div class="examples" role="group" aria-label={t("예시 요청")}>
-              {#each EXAMPLES as ex}
-                <button class="ex" type="button" aria-describedby="ex-hint" onclick={() => composer?.fill(t(ex.text))}><b>{t(ex.kind)}</b><span>{t(ex.text).trim()}</span></button>
-              {/each}
-            </div>
+              ? t("'{folder}'에서 일해요. 파일은 바로 바꾸고, 끝난 뒤 되돌릴 수 있어요.", { folder: conv.folder_name })
+              : t("'{folder}'에서 일해요. 바꾸기 전에 계획을 먼저 보여 드려요.", { folder: conv.folder_name })}</p>
           </div>
         {/if}
         {#each turns as tn, i}
@@ -562,9 +548,9 @@
             </div>
           {/if}
           <AiTurn {id} turn={tn.ai} live={i === turns.length - 1 ? conv.live : null} last={i === turns.length - 1}
-            canRevert={conv.can_revert && !busy} {revertAt} onrevert={() => (reverting = true)} onchanges={() => (viewingChanges = true)}
+            canRevert={conv.can_revert && !busy} {revertAt} onrevert={() => (reverting = true)} onchanges={(p) => ((viewFirst = p), (viewingChanges = true))}
             earlier={busy ? [] : (conv.earlier ?? [])} onrevertto={(msg: number) => (revertingTo = msg)}
-            onresend={tn.mine && !busy ? () => tn.mine && resend(tn.mine.index, tn.mine.body, tn.mine.files.map((f) => f.path)) : undefined}
+            onlogin={() => login(tn.mine?.meta)} onresend={tn.mine && !busy ? () => tn.mine && resend(tn.mine.index, tn.mine.body, tn.mine.files.map((f) => f.path)) : undefined}
             onlater={tn.mine ? (at: number) => tn.mine && ui.resumeAt(id, at, { index: tn.mine.index, text: tn.mine.body, files: tn.mine.files.map((f) => f.path), body: tn.mine.body }) : undefined}
             onpick={busy || choosing ? undefined : choose}
             onsplit={busy || conv.workspace ? undefined : split}
@@ -598,21 +584,23 @@
       {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} onedit={(text, f) => composer?.restore(text, f)} />{/if}
       {#if pendingPlan && conv.live}
         {#key pendingPlan.plan.index}
-          <PlanDecide {id} plan={pendingPlan.plan} live={conv.live} folderName={conv.folder_name} service={pendingPlan.service} onwrite={() => composer?.focus()} />
+          <PlanDecide bind:this={decide} {id} plan={pendingPlan.plan} live={conv.live} folderName={conv.folder_name} service={pendingPlan.service} onwrite={() => composer?.focus()} />
         {/key}
       {/if}
-      <Composer bind:this={composer} {id} {busy} first={!conv.messages.length} waiting={!!pendingPlan} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
-        onsend={send} onstop={() => api.stop(id)} onfolder={conv.workspace || conv.helper ? undefined : addFolder} />
+      <Composer bind:this={composer} {id} {busy} waiting={!!pendingPlan} onback={() => decide?.focus()} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
+        onsend={(text, files, meta) => send(text, files, meta, !!pendingPlan)} onstop={() => api.stop(id)} onfolder={conv.workspace || conv.helper ? undefined : addFolder} />
+      {#if blank && !conv.helper}<div class="ex"><Examples onpick={(text) => composer?.fill(text)} /></div>{/if}
+      {#if !conv.messages.length}<Privacy secret={!!conv.secret} />{/if}
     </div>
     {#if showFiles}
       <RightPanel {id} marks={conv.marks} {tick} {stat} last={lastChange} {undone} {undonePart} waiting={!!pendingPlan}
         canRevert={!!conv.can_revert && !busy && !!lastChange && lastChange.index === revertAt}
-        onchanges={() => (viewingChanges = true)} onrevert={() => (reverting = true)} onsummary={busy || choosing ? undefined : summarize} overlay={width < 1100} onclose={() => ui.setPanel(width, false, id)} />
+        onchanges={() => ((viewFirst = undefined), (viewingChanges = true))} onrevert={() => (reverting = true)} onsummary={busy || choosing ? undefined : summarize} overlay={width < 1100} onclose={() => ui.setPanel(width, false, id)} />
     {/if}
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}
   {#if revertingTo !== null}<RevertToBox {id} msg={revertingTo} onclose={() => (revertingTo = null)} />{/if}
-  {#if viewingChanges}<ChangesBox {id} page={lastChange?.files.find((f) => f.page)?.path} onclose={() => (viewingChanges = false)} onrevert={() => ((viewingChanges = false), (reverting = true))} />{/if}
+  {#if viewingChanges}<ChangesBox {id} first={viewFirst} page={lastChange?.files.find((f) => f.page)?.path} onclose={() => (viewingChanges = false)} onrevert={() => ((viewingChanges = false), (reverting = true))} />{/if}
   {#if pending}<ResendBox changes={pending.changes} files={pending.changed} canRevert={!!conv.can_revert} onpick={pick} />{/if}
 {/if}
 
@@ -634,9 +622,14 @@
   }
   .jump button:hover { background: var(--surface-hover); }
   .jump button.fresh { background: var(--primary); border-color: var(--primary); color: var(--text-on-primary); }
-  .hello { margin: auto; max-width: 460px; text-align: center; color: var(--text-2); }
-  .hello h2 { margin: 0 0 8px; font-size: var(--fs-window); color: var(--text-1); text-wrap: balance; }
-  .hello p { margin: 0; text-wrap: pretty; }
+  /* 빈 대화(이슈 483): 새 대화 화면처럼 입력창을 가운데에. 대화가 시작되면 아래로 내려간다 */
+  .center.blank { overflow-y: auto; --wide: calc((100% - 680px) / 2); }
+  .blank .thread { flex: 0 0 auto; margin-top: auto; padding-bottom: 20px; overflow: visible; }
+  .blank .ex { margin: 10px var(--gutter) 0; }
+  .center.blank > :global(.privacy) { margin-bottom: auto; }
+  .hello { text-align: center; color: var(--text-2); word-break: keep-all; }
+  .hello h1 { margin: 0; font-size: var(--fs-title); line-height: 1.3; letter-spacing: -.02em; color: var(--text-1); text-wrap: balance; }
+  .hello p { margin: 6px 0 0; text-wrap: pretty; overflow-wrap: anywhere; }
   .mine { align-self: flex-end; max-width: 560px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
   .mine .b {
     background: var(--bubble); border-radius: var(--r-xl) var(--r-xl) var(--r-xs) var(--r-xl); padding: 10px 14px;
@@ -667,9 +660,4 @@
   .linked .chip button { background: none; border: 0; padding: 0 4px; color: var(--text-3); cursor: pointer; font-size: var(--fs-small); }
   .secret { margin: 10px max(16px, var(--wide, 0px)) 0; padding: 8px 12px; border-radius: var(--r-md); background: var(--surface-hover); color: var(--text-2); font-size: var(--fs-small); word-break: keep-all; text-wrap: pretty; }
   .mine.flash .b { outline: 2px solid var(--focus); outline-offset: 2px; transition: outline-color .3s; }
-  .examples { display: flex; flex-direction: column; width: min(520px, 100%); margin: 8px auto 0; }
-  .ex { display: flex; gap: 10px; align-items: baseline; text-align: left; padding: 11px 15px; border: 0; border-radius: var(--r-md); background: none; color: var(--text-1); font: inherit; cursor: pointer; word-break: keep-all; }
-  .ex:hover { background: var(--surface-hover); }
-  .ex b { flex: none; min-width: 3.5em; font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
-  .ex span { text-wrap: pretty; }
 </style>

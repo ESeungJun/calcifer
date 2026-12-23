@@ -13,12 +13,13 @@ use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::ser::{SerializeSeq, Serializer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// 메시지 한 줄. 1.x 와 같이 JSON 배열로 저장한다.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -735,6 +736,40 @@ pub struct Store {
     pub notice: String,
     /// 읽지 못한 기록이 있었다(보관 파일이 쓰던 사본·첨부를 지우면 안 됨).
     pub broken: bool,
+    /// 파일에 아직 쓰지 않은 변경이 있다(이슈 429)
+    dirty: Cell<bool>,
+    /// 글로 만든 횟수. 파일에는 늘 더 나중 것이 남게 한다
+    made: Cell<u64>,
+    written: Arc<Mutex<Written>>,
+}
+
+/// 파일에 쓴 것: 마지막으로 쓴 글의 번호와 쓴 횟수
+#[derive(Default)]
+struct Written {
+    last: u64,
+    times: usize,
+}
+
+/// 파일에 쓸 글. 기록 잠금을 놓고 쓸 수 있게 따로 든다(fsync 를 기다리는 동안 보내기·진행 알림이 멈추지 않게)
+pub struct Unwritten {
+    path: PathBuf,
+    text: String,
+    number: u64,
+    written: Arc<Mutex<Written>>,
+}
+
+impl Unwritten {
+    /// 그사이 더 나중 글이 파일에 있으면 쓰지 않는다
+    pub fn write(self) -> std::io::Result<()> {
+        let mut w = self.written.lock().unwrap_or_else(|e| e.into_inner());
+        if self.number <= w.last {
+            return Ok(());
+        }
+        write_atomic(&self.path, &self.text, false)?;
+        w.last = self.number;
+        w.times += 1;
+        Ok(())
+    }
 }
 
 impl Store {
@@ -745,6 +780,9 @@ impl Store {
             sessions: vec![],
             notice: String::new(),
             broken: false,
+            dirty: Cell::new(false),
+            made: Cell::new(0),
+            written: Arc::default(),
         };
         store.load();
         store
@@ -803,11 +841,56 @@ impl Store {
         }
     }
 
+    /// 지금 바로 파일에 쓴다. 미뤄 둔 변경도 함께 나간다
     pub fn save(&self) -> std::io::Result<()> {
+        let done = self.unwritten().and_then(Unwritten::write);
+        // 못 썼으면 다음 저장이나 앱을 끌 때 다시 쓴다
+        self.dirty.set(done.is_err());
+        done
+    }
+
+    /// 바뀌었다고만 적는다. 곧 `take_dirty` 로 모아서 쓴다(이슈 429)
+    pub fn mark(&self) {
+        self.dirty.set(true);
+    }
+
+    /// 아직 쓰지 않은 변경이 있으면 쓸 글을 돌려준다
+    pub fn take_dirty(&self) -> Option<Unwritten> {
+        if !self.dirty.get() {
+            return None;
+        }
+        let u = self.unwritten().ok()?;
+        self.dirty.set(false);
+        Some(u)
+    }
+
+    /// 앱을 끝낼 때: 아직 파일에 없는 변경이 있으면 바로 쓴다. 뒤에서 쓰는 중인 글(`take_dirty`)은 끝까지 갈지 알 수
+    /// 없으니 그것도 아직 없는 것으로 본다
+    pub fn finish(&self) -> std::io::Result<()> {
+        let last = self.written.lock().unwrap_or_else(|e| e.into_inner()).last;
+        if self.dirty.get() || last != self.made.get() {
+            return self.save();
+        }
+        Ok(())
+    }
+
+    fn unwritten(&self) -> std::io::Result<Unwritten> {
         // 기록을 남기지 않는 대화는 파일에 쓰지 않는다(이슈 136)
         let kept: Vec<&Session> = self.sessions.iter().filter(|s| !s.secret()).collect();
         let text = serde_json::to_string(&kept).map_err(std::io::Error::other)?;
-        write_atomic(&self.path, &text, false)
+        self.made.set(self.made.get() + 1);
+        Ok(Unwritten {
+            path: self.path.clone(),
+            text,
+            number: self.made.get(),
+            written: Arc::clone(&self.written),
+        })
+    }
+
+    /// 파일에 쓴 횟수(시험용)
+    #[cfg(test)]
+    pub(crate) fn writes(&self) -> usize {
+        self.written.lock().unwrap().times
     }
 
     pub fn get(&self, id: &str) -> Option<&Session> {
@@ -1211,6 +1294,40 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(read_json_or_keep::<Value>(&path).unwrap()["a"], 1);
         write_atomic(&path, r#"{"a":2}"#, true).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 이슈 429: 미룬 글보다 나중에 바로 쓴 것이 있으면 미룬 글이 덮지 않고, 못 쓴 변경은 남아 다시 쓴다
+    #[test]
+    fn late_writes_never_replace_newer_ones() {
+        let dir = temp("order");
+        let path = dir.join("sessions.json");
+        let mut store = Store::open(&path);
+        assert!(store.take_dirty().is_none());
+        store.sessions.push(Session::new("/tmp/하나"));
+        store.mark();
+        let old = store.take_dirty().unwrap();
+        store.sessions.push(Session::new("/tmp/둘"));
+        store.save().unwrap();
+        old.write().unwrap();
+        assert_eq!(Store::open(&path).sessions.len(), 2);
+        assert_eq!(store.writes(), 1);
+        // 뒤에서 쓰는 중에 앱을 끝내면 그 글까지 바로 쓰고, 다 썼으면 다시 쓰지 않는다
+        store.sessions.push(Session::new("/tmp/셋"));
+        store.mark();
+        let writing = store.take_dirty().unwrap();
+        store.finish().unwrap();
+        assert_eq!(Store::open(&path).sessions.len(), 3);
+        writing.write().unwrap();
+        store.finish().unwrap();
+        assert_eq!(store.writes(), 2);
+        // 폴더가 사라진 자리에 파일이 있으면 쓰지 못한다
+        fs::remove_dir_all(&dir).unwrap();
+        fs::write(&dir, "").unwrap();
+        assert!(store.save().is_err());
+        fs::remove_file(&dir).unwrap();
+        store.take_dirty().expect("못 쓴 변경").write().unwrap();
+        assert_eq!(Store::open(&path).sessions.len(), 3);
         fs::remove_dir_all(dir).unwrap();
     }
 

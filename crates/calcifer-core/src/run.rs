@@ -306,6 +306,19 @@ impl Drop for Held<'_> {
     }
 }
 
+/// 잇따른 변경을 모아 한 번 쓰는 간격(이슈 429)
+const SAVE_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// 미뤄 둔 저장을 지금 쓴다. 파일을 쓰는 동안에는 기록 잠금을 쥐지 않는다
+fn flush(store: &Mutex<Store>) {
+    let Some(text) = store.lock().unwrap().take_dirty() else {
+        return;
+    };
+    if text.write().is_err() {
+        store.lock().unwrap().mark();
+    }
+}
+
 /// 도는 요청 하나의 끝맺음을 맡는다(이슈 426). 잘 끝나면 `finish`, 도중에 끊기면(패닉) Drop 이 자리(`runs`)와 폴더 잠금을
 /// 놓아 그 대화와 폴더가 '작업 중'으로 남지 않게 한다. 출시판은 패닉이면 앱이 꺼지므로(`panic = "abort"`) 이 길은 개발판에서만 돈다
 struct RunGuard {
@@ -354,7 +367,9 @@ impl Drop for RunGuard {
 /// 엔진 전체 상태. 앱은 이것 하나를 들고 명령에서 부른다.
 pub struct Calcifer {
     pub base: PathBuf,
-    pub store: Mutex<Store>,
+    pub store: Arc<Mutex<Store>>,
+    /// 미뤄 둔 저장이 예약돼 있는지(이슈 429)
+    saving: Arc<std::sync::atomic::AtomicBool>,
     pub prefs: Mutex<Prefs>,
     runs: Mutex<HashMap<String, Run>>,
     /// 일하는 중에 맡겨 둔 다음 요청(이슈 208). 잠글 때는 runs 다음에
@@ -650,7 +665,8 @@ impl Calcifer {
         }
         Calcifer {
             base,
-            store: Mutex::new(store),
+            store: Arc::new(Mutex::new(store)),
+            saving: Arc::default(),
             prefs: Mutex::new(prefs),
             runs: Mutex::new(HashMap::new()),
             queue: Mutex::new(HashMap::new()),
@@ -690,7 +706,7 @@ impl Calcifer {
                 && s.status().is_some()
             {
                 s.set_status(None);
-                let _ = st.save();
+                self.save_soon(&st);
                 drop(st);
                 self.emit(i, "list");
             }
@@ -891,6 +907,7 @@ impl Calcifer {
         }
         #[cfg(not(unix))]
         let _ = groups;
+        let _ = self.store.lock().unwrap().finish(); // 미뤄 둔 저장(이슈 429)
     }
 
     pub fn is_running(&self, id: &str) -> bool {
@@ -909,9 +926,26 @@ impl Calcifer {
         if let Some(s) = st.get_mut(id) {
             s.messages.push(msg);
         }
-        let _ = st.save();
+        self.save_soon(&st);
         drop(st);
         self.emit(id, "messages");
+    }
+
+    /// 곧 저장한다(이슈 429). 기록 전체를 다시 쓰는 일이라, 잇따른 변경(진행 안내·쓰던 글·첨부)은 `SAVE_WAIT` 동안
+    /// 모아 한 번 쓴다. 사본 자리·승인·되돌리기·지우기·요청의 시작과 끝은 이것 대신 `Store::save` 로 바로 쓴다
+    pub fn save_soon(&self, st: &Store) {
+        use std::sync::atomic::Ordering::SeqCst;
+        st.mark();
+        if self.saving.swap(true, SeqCst) {
+            return;
+        }
+        let (store, saving) = (Arc::clone(&self.store), Arc::clone(&self.saving));
+        self.rt.spawn(async move {
+            tokio::time::sleep(SAVE_WAIT).await;
+            // 쓰기 전에 내린다: 이 뒤의 변경은 새로 예약한다
+            saving.store(false, SeqCst);
+            let _ = tokio::task::spawn_blocking(move || flush(&store)).await;
+        });
     }
 
     fn with_session<T>(&self, id: &str, f: impl FnOnce(&mut Session) -> T) -> Option<T> {
@@ -2651,7 +2685,11 @@ impl Calcifer {
     }
 
     pub fn save_draft(&self, id: &str, draft: &str) {
-        self.with_session(id, |s| s.draft = draft.to_string());
+        let mut st = self.store.lock().unwrap();
+        if let Some(s) = st.get_mut(id) {
+            s.draft = draft.to_string();
+        }
+        self.save_soon(&st);
     }
 
     /// 앱을 켤 때: 남은 사본 정리(기록을 다 읽었을 때만).
@@ -3013,6 +3051,47 @@ mod kid_title_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 이슈 429: 잇따른 변경은 한 번만 쓰고, 바로 저장과 앱 끝내기는 미뤄 둔 것까지 쓴다
+    #[test]
+    fn bursts_of_changes_are_written_once() {
+        let base = std::env::temp_dir().join(format!("calcifer-burst-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let id = calcifer.create(&base).unwrap();
+        let writes = || calcifer.store.lock().unwrap().writes();
+        let on_disk = || Store::open(base.join("sessions.json")).sessions[0].clone();
+        let before = writes();
+        for i in 0..50 {
+            calcifer.save_draft(&id, &format!("쓰던 글 {i}"));
+            calcifer.push(&id, Message::new(NOTE, i.to_string()));
+        }
+        assert_eq!(writes(), before, "바로 쓰지 않는다");
+        let end = Instant::now() + SAVE_WAIT * 10;
+        while writes() == before && Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        std::thread::sleep(SAVE_WAIT * 2);
+        assert_eq!(writes(), before + 1, "100번 바뀌어도 한 번 쓴다");
+        assert_eq!(
+            (on_disk().draft.as_str(), on_disk().messages.len()),
+            ("쓰던 글 49", 50)
+        );
+
+        // 바로 저장이 미뤄 둔 것까지 쓰고, 예약된 저장은 쓸 것이 없어 지나간다
+        calcifer.save_draft(&id, "하나 더");
+        calcifer.with_session(&id, |s| s.title = "가게".into());
+        assert_eq!(on_disk().draft, "하나 더");
+        std::thread::sleep(SAVE_WAIT * 2);
+        assert_eq!(writes(), before + 2);
+
+        calcifer.save_draft(&id, "끄기 직전");
+        calcifer.shutdown(std::time::Duration::ZERO);
+        assert_eq!(on_disk().draft, "끄기 직전");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn made_note_lists_made_and_failed_documents() {

@@ -226,7 +226,24 @@ fn bad_file(e: &Fail) -> bool {
 /// 답을 멈춘 서버가 있으면 `gate` 를 쥔 채 영영 기다렸다(보안 점검).
 /// 플러그인의 받기는 조각 알림에서 멈출 수 없어, 넘은 것을 알려 받는 일(future)을 통째로 놓는다. 더 오는 것이 있으면 연결이
 /// 닫힌다(아무것도 안 오는 연결은 상대가 끊을 때까지 남지만 메모리를 쓰지 않는다).
+/// 놓는 때는 다음 조각을 기다리는 틈이다. 연결이 다른 스레드에서 돌면 조각이 늘 준비돼 있어 그 틈이 없었다(상한의 백 배
+/// 넘게 받기도 함). 그래서 받는 일과 연결을 한 스레드에서 번갈아 돌린다: 조각마다 틈이 난다.
 async fn fetch(
+    u: &Update,
+    max: u64,
+    within: Duration,
+    on: impl FnMut(u64, Option<u64>),
+) -> Result<Vec<u8>, Fail> {
+    tokio::task::block_in_place(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(Error::from)?
+            .block_on(fetch_here(u, max, within, on))
+    })
+}
+
+async fn fetch_here(
     u: &Update,
     max: u64,
     within: Duration,

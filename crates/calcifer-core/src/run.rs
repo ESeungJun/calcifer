@@ -819,7 +819,7 @@ impl Calcifer {
         self.runs.lock().unwrap().len()
     }
 
-    /// 변경 확인을 기다리는 대화들(휴대폰으로 확인하기, 이슈 156): 제목·폴더·마지막 계획 글
+    /// 변경 확인을 기다리는 대화들(휴대폰에서 보기, 이슈 156): 제목·폴더·마지막 계획 글
     pub fn asking(&self) -> Vec<crate::approve::Asking> {
         let ids: Vec<(String, u64)> = self
             .runs
@@ -834,17 +834,14 @@ impl Calcifer {
             .iter()
             .filter_map(|(id, seq)| {
                 let seq = *seq;
-                let s = st.get(id)?;
+                // 기록에 남기지 않는 대화는 휴대폰에 보이지 않는다
+                let s = st.get(id).filter(|s| !s.secret())?;
                 let plan = s.messages.iter().rev().find(|m| m.title == PLAN)?;
                 let v = view::view(plan);
-                let folder = Path::new(&s.folder)
-                    .file_name()
-                    .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_else(|| s.folder.clone());
                 Some(crate::approve::Asking {
                     id: id.clone(),
                     title: s.title.clone(),
-                    folder,
+                    folder: crate::approve::folder_label(&s.folder),
                     plan: v.body.chars().take(crate::approve::PLAN_CHARS).collect(),
                     deletes: v.deletes.len(),
                     runs: v.runs.len(),
@@ -3003,12 +3000,28 @@ pub fn usage_total(u: &Usage) -> u64 {
     u.total()
 }
 
-/// 휴대폰으로 확인하기(이슈 156): 지우기·명령 허락은 주지 않는다
+/// 휴대폰에서 보기(이슈 156·399): 지우기·명령 허락은 주지 않는다
 impl crate::approve::Approver for Calcifer {
+    fn chats(&self) -> Vec<crate::approve::Chat> {
+        crate::approve::chats_of(self)
+    }
+    fn thread(&self, id: &str) -> Option<crate::approve::Thread> {
+        crate::approve::thread_of(self, id)
+    }
     fn asking(&self) -> Vec<crate::approve::Asking> {
         Calcifer::asking(self)
     }
     fn answer(&self, id: &str, seq: u64, yes: bool) -> bool {
+        // 휴대폰에 보이지 않는 대화에는 답도 받지 않는다
+        if self
+            .store
+            .lock()
+            .unwrap()
+            .get(id)
+            .is_none_or(|s| s.secret())
+        {
+            return false;
+        }
         // 번호 비교와 답 꺼내기를 한 잠금 안에서: 그사이 새 확인으로 바뀌면 답하지 않는다
         let tx = self
             .runs

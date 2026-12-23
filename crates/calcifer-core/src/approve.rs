@@ -1,15 +1,26 @@
-//! 휴대폰으로 확인하기(이슈 156): 같은 와이파이의 휴대폰 브라우저에서 확인을 기다리는 변경 계획을 보고
-//! '변경 시작'·'그대로 두기'를 고른다.
+//! 휴대폰에서 보기(이슈 156·399): 같은 와이파이의 휴대폰 브라우저에서 대화 목록·상태·답을 보고, 확인을 기다리는
+//! 변경 계획에 '변경 시작'·'그대로 두기'를 고른다.
 //!
-//! - 사용자가 켠 동안에만, 폴더 보여 주기(lan)와 다른 포트에서 듣는다. 보여 주는 폴더의 페이지(AI 가 만든 html)가
-//!   같은 출처에서 이 주소를 부르지 못하게 하려는 것이다.
-//! - 주소에 추측할 수 없는 열쇠(UUID v4)가 붙는다. 열쇠가 맞는 요청만 받는다.
+//! - 사용자가 켠 동안에만, 폴더 보여 주기(lan)와 다른 포트에서 듣는다.
+//! - 묶은 휴대폰만 본다. 한 번 쓰는 코드(QR)로 묶으면 휴대폰마다 다른 열쇠를 주고, 컴퓨터에는 해시만 둔다([`devices`]).
+//!   열쇠 없이 받을 수 있는 것은 대화가 들어 있지 않은 빈 화면뿐이다.
+//! - 열쇠는 쿠키가 아니라 `Authorization` 칸으로 받는다. 쿠키는 포트를 가리지 않아서, 같은 컴퓨터의 다른 포트에 뜬
+//!   서버(AI 가 만든 페이지·개발 서버)에도 넘어가고 그 페이지가 대신 부를 수도 있다.
 //! - 휴대폰에서는 지우기·명령 허락을 주지 않는다. '변경 시작'은 파일 바꾸기만 허락한다(컴퓨터에서와 같은 기본값).
-//! - HTTP(암호화 없음)라 같은 와이파이에서 주소를 엿본 사람도 누를 수 있다. 화면에 그대로 알린다.
+//! - HTTP(암호화 없음)라 같은 와이파이에서 오가는 내용을 엿볼 수 있다. 화면에 그대로 알린다.
 
-use crate::lan::{Link, local_ip};
-use crate::net_serve::{self, Reply, Rules};
+mod chats;
+mod devices;
+
+pub(crate) use chats::folder_label;
+pub use chats::{Chat, Line, Thread};
+pub use devices::Shown;
+
+use crate::lan::local_ip;
+use crate::net_serve::{self, Reply, Request, Rules};
+use devices::{Book, Code, PairError};
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
@@ -34,81 +45,203 @@ pub struct Asking {
     pub seq: u64,
 }
 
-/// 확인을 기다리는 것을 알려 주고 답을 받는 쪽(Calcifer)
+/// 대화를 보여 주고 답을 받는 쪽(Calcifer)
 pub trait Approver: Send + Sync {
+    fn chats(&self) -> Vec<Chat>;
+    fn thread(&self, id: &str) -> Option<Thread>;
     fn asking(&self) -> Vec<Asking>;
     /// 답. `seq` 가 지금 기다리는 확인의 번호와 같을 때만 넘긴다. 지우기·명령은 허락하지 않는다
     fn answer(&self, id: &str, seq: u64, yes: bool) -> bool;
 }
 
-#[derive(Default)]
-struct State {
-    port: Option<u16>,
-    token: Option<String>,
-    stop: Option<Arc<Notify>>,
+pub(crate) fn chats_of(core: &crate::run::Calcifer) -> Vec<Chat> {
+    chats::list(core)
 }
 
-/// 켜 둔 확인 주소
-#[derive(Clone, Default)]
+pub(crate) fn thread_of(core: &crate::run::Calcifer, id: &str) -> Option<Thread> {
+    chats::thread(core, id)
+}
+
+/// 설정 화면에 보일 상태
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct View {
+    pub on: bool,
+    /// 켜 둔 주소(코드 없음). 이미 묶은 휴대폰이 여는 주소
+    pub url: Option<String>,
+    /// 묶기 코드가 살아 있을 때만
+    pub pair: Option<Pair>,
+    pub phones: Vec<Shown>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Pair {
+    /// 코드가 붙은 주소. 코드는 `#` 뒤에 있어 요청·기록에 실리지 않는다
+    pub url: String,
+    /// 남은 초
+    pub left: i64,
+    /// QR 한 변의 칸 수와, 어두운 칸을 그린 SVG path
+    pub size: i32,
+    pub path: String,
+}
+
+struct State {
+    base: PathBuf,
+    book: Book,
+    code: Option<Code>,
+    /// 듣고 있는 포트와 멈추는 신호
+    on: Option<(u16, Arc<Notify>)>,
+}
+
+impl State {
+    /// 지금 주소(`IP:포트`). 와이파이가 바뀌면 이것도 바뀐다
+    fn host(&self) -> Option<String> {
+        let (port, _) = self.on.as_ref()?;
+        Some(format!("{}:{port}", local_ip()?))
+    }
+}
+
+/// 켜 둔 서버와 묶은 휴대폰
+#[derive(Clone)]
 pub struct Approve {
     state: Arc<Mutex<State>>,
     /// 켜기는 한 번에 하나만
     opening: Arc<tokio::sync::Mutex<()>>,
 }
 
+fn now() -> i64 {
+    crate::messenger::now()
+}
+
 impl Approve {
-    pub fn get(&self) -> Option<Link> {
-        let st = self.state.lock().unwrap();
-        let (port, token) = (st.port?, st.token.as_ref()?);
-        let ip = local_ip()?;
-        Some(Link {
-            url: format!("http://{ip}:{port}/a/{token}/"),
-        })
+    /// `base` 는 앱 자료 폴더(묶은 휴대폰을 적는 곳)
+    pub fn new(base: PathBuf) -> Approve {
+        Approve {
+            state: Arc::new(Mutex::new(State {
+                book: Book::open(&base),
+                base,
+                code: None,
+                on: None,
+            })),
+            opening: Arc::default(),
+        }
     }
 
-    /// 켠다(이미 켰으면 그 주소)
-    pub async fn start(&self, approver: Arc<dyn Approver>) -> Result<Link, String> {
+    pub fn view(&self) -> View {
+        let st = self.state.lock().unwrap();
+        let host = st.host();
+        View {
+            on: st.on.is_some(),
+            url: host.as_ref().map(|h| format!("http://{h}/")),
+            pair: host.as_ref().and_then(|h| {
+                let code = st.code.as_ref().filter(|c| now() <= c.until)?;
+                let url = format!("http://{h}/#{}", code.text);
+                let (size, path) = qr(&url)?;
+                Some(Pair {
+                    left: code.until - now(),
+                    url,
+                    size,
+                    path,
+                })
+            }),
+            // 꺼져 있으면 주소를 모르니 '다시 묶기'를 말하지 않는다
+            phones: match &host {
+                Some(h) => st.book.shown(h),
+                None => {
+                    let mut all = st.book.shown("");
+                    all.iter_mut().for_each(|p| p.moved = false);
+                    all
+                }
+            },
+        }
+    }
+
+    /// 켠다(이미 켰으면 그대로). 이 주소로 묶은 휴대폰이 하나도 없으면 묶기 코드도 함께 만든다
+    pub async fn start(&self, approver: Arc<dyn Approver>) -> Result<View, String> {
+        // 동시에 두 번 켜면 먼저 뜬 서버를 끌 길이 없어진다(보안 리뷰)
+        let _opening = self.opening.lock().await;
+        if self.view().on {
+            return Ok(self.view());
+        }
         if local_ip().is_none() {
             return Err(crate::tr!("와이파이나 유선 네트워크에 연결돼 있지 않아요.").into());
         }
-        if let Some(l) = self.get() {
-            return Ok(l);
-        }
-        // 동시에 두 번 켜면 먼저 뜬 서버를 끌 길이 없어진다(보안 리뷰)
-        let _opening = self.opening.lock().await;
-        if let Some(l) = self.get() {
-            return Ok(l);
-        }
-        let listener = TcpListener::bind("0.0.0.0:0")
-            .await
-            .map_err(|e| crate::tr!("주소를 열지 못했어요: {e}", e = e))?;
+        // 지난번 포트를 먼저 잡아야 묶어 둔 휴대폰이 같은 주소로 다시 들어온다
+        let last = self.state.lock().unwrap().book.port;
+        let listener = match last {
+            Some(p) => TcpListener::bind(("0.0.0.0", p)).await.ok(),
+            None => None,
+        };
+        let listener = match listener {
+            Some(l) => l,
+            None => TcpListener::bind("0.0.0.0:0")
+                .await
+                .map_err(|e| crate::tr!("주소를 열지 못했어요: {e}", e = e))?,
+        };
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let stop = Arc::new(Notify::new());
-        let token = uuid::Uuid::new_v4().simple().to_string();
         {
             let mut st = self.state.lock().unwrap();
-            st.port = Some(port);
-            st.token = Some(token.clone());
-            st.stop = Some(Arc::clone(&stop));
+            if st.book.port != Some(port) {
+                st.book.port = Some(port);
+                let base = st.base.clone();
+                st.book.save(&base)?;
+            }
+            st.on = Some((port, Arc::clone(&stop)));
+            let host = st.host().unwrap_or_default();
+            if st.book.shown(&host).iter().all(|p| p.moved) {
+                st.code = Some(Code::new(now()));
+            }
         }
-        tokio::spawn(serve(listener, token, approver, stop));
-        self.get()
-            .ok_or_else(|| crate::tr!("주소를 만들지 못했어요.").into())
+        tokio::spawn(serve(listener, Arc::clone(&self.state), approver, stop));
+        Ok(self.view())
     }
 
     pub fn stop(&self) {
         let mut st = self.state.lock().unwrap();
-        if let Some(n) = st.stop.take() {
+        if let Some((_, n)) = st.on.take() {
             n.notify_one();
         }
-        st.port = None;
-        st.token = None;
+        st.code = None;
     }
+
+    /// 휴대폰을 더 묶을 새 코드. 앞의 코드는 못 쓰게 된다
+    pub fn new_code(&self) -> View {
+        {
+            let mut st = self.state.lock().unwrap();
+            if st.on.is_some() {
+                st.code = Some(Code::new(now()));
+            }
+        }
+        self.view()
+    }
+
+    /// 휴대폰 하나를 끊는다. 다음 요청부터 바로 거절한다
+    pub fn forget(&self, id: &str) -> Result<View, String> {
+        {
+            let mut st = self.state.lock().unwrap();
+            let base = st.base.clone();
+            st.book.forget(&base, id)?;
+        }
+        Ok(self.view())
+    }
+}
+
+/// 주소를 QR 로. (한 변의 칸 수, 어두운 칸들의 SVG path)
+fn qr(text: &str) -> Option<(i32, String)> {
+    let code = qrcodegen::QrCode::encode_text(text, qrcodegen::QrCodeEcc::Medium).ok()?;
+    let n = code.size();
+    let mut path = String::new();
+    for y in 0..n {
+        for x in (0..n).filter(|x| code.get_module(*x, y)) {
+            path.push_str(&format!("M{x} {y}h1v1h-1z"));
+        }
+    }
+    Some((n, path))
 }
 
 async fn serve(
     listener: TcpListener,
-    token: String,
+    state: Arc<Mutex<State>>,
     approver: Arc<dyn Approver>,
     stop: Arc<Notify>,
 ) {
@@ -118,22 +251,17 @@ async fn serve(
         always: &[
             ("Referrer-Policy", "no-referrer"),
             ("X-Frame-Options", "DENY"),
-            ("Content-Security-Policy", CSP),
         ],
     };
     net_serve::run(listener, stop, rules, move |r| {
-        let (method, target) = r.line();
-        respond(&token, approver.as_ref(), method, target, &r.body)
+        respond(&state, approver.as_ref(), r)
     })
     .await;
 }
 
-/// 이 화면은 제 안에 든 스크립트만 돌리고 이 주소하고만 주고받는다
-const CSP: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'";
-
-fn json(v: &impl Serialize) -> Reply {
+fn json(status: u16, v: &impl Serialize) -> Reply {
     Reply::new(
-        200,
+        status,
         "application/json",
         serde_json::to_vec(v).unwrap_or_default(),
     )
@@ -146,266 +274,153 @@ struct AnswerIn {
     yes: bool,
 }
 
+#[derive(Deserialize)]
+struct PairIn {
+    code: String,
+}
+
 /// 요청 하나에 답한다
-fn respond(token: &str, approver: &dyn Approver, method: &str, target: &str, body: &[u8]) -> Reply {
-    let path = target.split(['?', '#']).next().unwrap_or("");
-    let Some(rest) = path.strip_prefix("/a/").and_then(|r| r.strip_prefix(token)) else {
-        return Reply::text(404, crate::tr!("없는 주소예요."));
-    };
-    match (method, rest) {
-        ("GET", "/") => Reply::new(200, "text/html; charset=utf-8", page()),
-        ("GET", "/list") => json(&approver.asking()),
+fn respond(state: &Mutex<State>, approver: &dyn Approver, r: &Request) -> Reply {
+    let (method, target) = r.line();
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    // 묶지 않은 기기가 부를 수 있는 것은 이 둘뿐: 빈 화면과 묶기
+    match (method, path) {
+        ("GET", "/") => return page(),
+        ("POST", "/pair") => return pair(state, r),
+        _ => {}
+    }
+    let admitted = r
+        .field("authorization")
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .is_some_and(|key| {
+            let mut st = state.lock().unwrap();
+            let base = st.base.clone();
+            st.book.admit(&base, key, now())
+        });
+    if !admitted {
+        return Reply::text(401, crate::tr!("묶지 않은 기기예요."));
+    }
+    match (method, path) {
+        ("GET", "/chats") => json(200, &approver.chats()),
+        ("GET", "/chat") => match query.strip_prefix("id=").and_then(|id| approver.thread(id)) {
+            Some(t) => json(200, &t),
+            None => Reply::text(404, crate::tr!("없는 대화예요.")),
+        },
         ("POST", "/answer") => {
-            let Ok(a) = serde_json::from_slice::<AnswerIn>(body) else {
+            let Ok(a) = serde_json::from_slice::<AnswerIn>(&r.body) else {
                 return Reply::text(400, crate::tr!("답을 읽지 못했어요."));
             };
             // 지금 확인을 기다리는 대화의, 화면에 보인 그 계획에만 답한다(번호 비교는 answer 가 잠금 안에서)
-            json(&serde_json::json!({ "ok": approver.answer(&a.id, a.seq, a.yes) }))
+            json(
+                200,
+                &serde_json::json!({ "ok": approver.answer(&a.id, a.seq, a.yes) }),
+            )
         }
         ("GET", _) => Reply::text(404, crate::tr!("없는 주소예요.")),
         _ => Reply::text(405, crate::tr!("할 수 없는 요청이에요.")),
     }
 }
 
-/// 휴대폰 화면(지금 언어로). 틀(`PAGE`)의 `@@번호@@` 자리에 보이는 글을 끼운다
-/// 휴대폰 화면에 끼울 글(지금 언어). `PAGE` 의 `@@번호@@` 자리와 순서가 같다
-fn page_texts() -> [&'static str; 18] {
-    use crate::tr;
-    [
-        tr!("Calcifer 확인"),
-        tr!("확인해 주세요"),
-        tr!("불러오는 중이에요."),
-        tr!(
-            "지울 파일, 명령 실행, 연결한 도구로 할 일은 여기서 허용하지 않아요. 필요하면 컴퓨터에서 골라 주세요. 같은 와이파이에서 이 주소를 아는 사람도 누를 수 있어요."
+fn pair(state: &Mutex<State>, r: &Request) -> Reply {
+    let Ok(given) = serde_json::from_slice::<PairIn>(&r.body) else {
+        return Reply::text(400, crate::tr!("답을 읽지 못했어요."));
+    };
+    let mut st = state.lock().unwrap();
+    // 휴대폰이 열쇠를 저장하는 자리는 연 주소다. 켜 둔 주소를 못 읽으면(와이파이가 막 끊김) 묶지 않는다
+    let Some(host) = st.host() else {
+        return Reply::text(
+            503,
+            crate::tr!("와이파이나 유선 네트워크에 연결돼 있지 않아요."),
+        );
+    };
+    let agent = r.field("user-agent").unwrap_or("").to_string();
+    let State {
+        base, book, code, ..
+    } = &mut *st;
+    match book.pair(base, code, &given.code, &agent, &host, now()) {
+        Ok(key) => json(200, &serde_json::json!({ "key": key })),
+        Err(PairError::Code) => Reply::text(
+            403,
+            crate::tr!("코드가 지났거나 이미 썼어요. 컴퓨터에서 새 코드를 받아 주세요."),
         ),
-        tr!("시작했어요. 컴퓨터에서 진행을 볼 수 있어요."),
-        tr!("그대로 두었어요."),
-        tr!("이미 답했거나 끝난 요청이에요."),
-        tr!("보내지 못했어요. 다시 눌러 주세요."),
-        tr!("지금 확인을 기다리는 일이 없어요. 이 화면을 열어 두면 새 요청이 오면 바로 보여요."),
-        tr!("'${i.folder}' 폴더의 파일을 바꿀게요."),
-        tr!("지울 파일 ${i.deletes}개"),
-        tr!("실행할 명령 ${i.runs}개"),
-        tr!("는 하지 않고 시작해요."),
-        tr!("1. 변경 시작"),
-        tr!("2. 그대로 두기"),
-        tr!(
-            "컴퓨터와 연결이 끊겼어요. 같은 와이파이인지, 컴퓨터에서 '휴대폰으로 확인하기'가 켜져 있는지 봐 주세요."
+        Err(PairError::Full) => Reply::text(
+            409,
+            crate::tr!("묶을 수 있는 휴대폰이 꽉 찼어요. 컴퓨터에서 하나를 끊어 주세요."),
         ),
-        tr!("연결한 도구로 할 일 ${i.outs.length}개"),
-        tr!("1. 파일만 바꾸고 시작"),
-    ]
+        Err(PairError::Save(e)) => Reply::text(500, &e),
+    }
 }
 
-fn page() -> String {
-    let mut html = PAGE.to_string();
-    for (i, shown) in page_texts().iter().enumerate() {
-        html = html.replace(&format!("@@{i}@@"), shown);
-    }
+/// 휴대폰 화면에 쓰는 글(지금 언어). `page.html` 이 `T.<이름>` 으로 읽는다
+fn page_texts() -> serde_json::Value {
+    use crate::tr;
+    serde_json::json!({
+        "loading": tr!("불러오는 중이에요."),
+        "pairTitle": tr!("휴대폰을 묶어 주세요"),
+        "pairHow": tr!("컴퓨터의 Calcifer 에서 설정, 모바일 연동을 열고 QR 코드를 이 휴대폰의 카메라로 찍어 주세요."),
+        "cutTitle": tr!("이 휴대폰의 연결이 끊겼어요"),
+        "cutHow": tr!("다시 보려면 컴퓨터에서 '휴대폰 추가'를 누르고 QR 코드를 찍어 주세요."),
+        "pairFailed": tr!("묶지 못했어요"),
+        "noStore": tr!("개인 정보 보호 창에서는 연결을 기억하지 못해요. 보통 창에서 열어 주세요."),
+        "offline": tr!("컴퓨터와 연결이 끊겼어요. 같은 와이파이인지, 컴퓨터에서 '휴대폰에서 보기'가 켜져 있는지 봐 주세요."),
+        "chats": tr!("대화"),
+        "empty": tr!("아직 대화가 없어요. 컴퓨터에서 시작하면 여기에 보여요."),
+        "back": tr!("뒤로"),
+        "ask": tr!("확인해 주세요"),
+        "running": tr!("진행 중"),
+        "queued": tr!("순서를 기다려요"),
+        "unread": tr!("새 답"),
+        "failed": tr!("실패"),
+        "now": tr!("방금"),
+        "minutes": tr!("{n}분 전"),
+        "hours": tr!("{n}시간 전"),
+        "days": tr!("{n}일 전"),
+        "plan": tr!("변경 계획"),
+        "earlier": tr!("앞의 글은 컴퓨터에서 볼 수 있어요."),
+        "limit": tr!("사용량 한도에 닿아 멈췄어요. 자세한 것은 컴퓨터에서 봐 주세요."),
+        "working": tr!("일하는 중이에요"),
+        "more": tr!("외 {n}개"),
+        "gone": tr!("이 대화는 지금 볼 수 없어요."),
+        "notHere": tr!("휴대폰에서는 아래 일을 허용하지 않아요. 필요하면 컴퓨터에서 골라 주세요."),
+        "deletes": tr!("지울 파일 {n}개"),
+        "runs": tr!("실행할 명령 {n}개"),
+        "go": tr!("변경 시작"),
+        "goFiles": tr!("파일만 바꾸고 시작"),
+        "keep": tr!("그대로 두기"),
+        "started": tr!("시작했어요."),
+        "kept": tr!("그대로 두었어요."),
+        "stale": tr!("이미 답했거나 계획이 바뀌었어요. 다시 확인해 주세요."),
+        "notSent": tr!("보내지 못했어요. 다시 눌러 주세요."),
+    })
+}
+
+/// 휴대폰 화면. 대화는 들어 있지 않다. 스크립트는 이 응답에만 맞는 번호(nonce)가 붙은 것만 돈다
+fn page() -> Reply {
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let csp = format!(
+        "default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    );
+    Reply::new(200, "text/html; charset=utf-8", page_html(&nonce))
+        .with("Content-Security-Policy", csp)
+}
+
+fn page_html(nonce: &str) -> String {
+    // 스크립트 안에 그대로 들어가므로 태그를 닫지 못하게 `<` 를 바꿔 둔다
+    let texts = page_texts().to_string().replace('<', "\\u003c");
+    let mut html = PAGE
+        .replace("@@nonce@@", nonce)
+        .replace("@@tokens@@", TOKENS)
+        .replace("@@texts@@", &texts);
     if crate::i18n::lang() == crate::i18n::Lang::En {
         html = html.replace("lang=\"ko\"", "lang=\"en\"");
     }
     html
 }
 
-/// 휴대폰 화면. 글은 모두 textContent 로 넣는다(계획 글은 AI 가 쓴 것이라 html 로 넣지 않음)
-const PAGE: &str = r#"<!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>@@0@@</title>
-<style>
-:root{color-scheme:light dark;--bg:#fafaf8;--card:#fff;--line:#e4e4e0;--text:#1f1f1d;--sub:#6b6b66;--accent:#d9572b}
-@media (prefers-color-scheme:dark){:root{--bg:#1c1c1a;--card:#262624;--line:#3a3a37;--text:#ededea;--sub:#a3a39e;--accent:#f0784a}}
-body{margin:0;font:16px/1.5 -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--text);word-break:keep-all}
-main{max-width:560px;margin:0 auto;padding:16px}
-h1{font-size:18px;margin:4px 0 12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
-.t{font-weight:600}.f,.note,.empty{color:var(--sub);font-size:14px}
-.plan{white-space:pre-wrap;margin:8px 0;max-height:240px;overflow:auto}
-.acts{display:flex;flex-direction:column;gap:8px;margin-top:10px}
-button{font:inherit;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text)}
-button.go{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
-button:disabled{opacity:.5}
-</style></head><body><main>
-<h1>@@1@@</h1>
-<div id="list"><p class="empty">@@2@@</p></div>
-<p class="note">@@3@@</p>
-</main><script>
-const list=document.getElementById("list");let seen="";
-function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
-async function answer(id,seq,yes,card){for(const b of card.querySelectorAll("button"))b.disabled=true;
- try{const r=await fetch("answer",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,seq,yes})});const j=await r.json();
- card.replaceChildren(el("p","f",j.ok?(yes?"@@4@@":"@@5@@"):"@@6@@"))}catch(e){card.append(el("p","f","@@7@@"));for(const b of card.querySelectorAll("button"))b.disabled=false}}
-async function load(){try{const r=await fetch("list",{cache:"no-store"});const items=await r.json();
- const key=items.map(i=>i.id+":"+i.seq).join(",");if(key===seen)return;
- if(items.length>seen.split(",").filter(Boolean).length&&navigator.vibrate)navigator.vibrate(200);seen=key;
- document.title=items.length?`(${items.length}) @@0@@`:"@@0@@";list.replaceChildren();
- if(!items.length){list.append(el("p","empty","@@8@@"));return}
- for(const i of items){const c=el("div","card");c.append(el("div","t",i.title),el("div","f",`@@9@@`),el("div","plan",i.plan));
-  for(const o of i.outs)c.append(el("div","f","- "+o));
-  const less=i.deletes||i.runs||i.outs.length;if(less)c.append(el("div","f",[i.deletes?`@@10@@`:"",i.runs?`@@11@@`:"",i.outs.length?`@@16@@`:""].filter(Boolean).join(", ")+"@@12@@"));
-  const a=el("div","acts");const go=el("button","go",less?"@@17@@":"@@13@@");const no=el("button","","@@14@@");
-  go.onclick=()=>answer(i.id,i.seq,true,c);no.onclick=()=>answer(i.id,i.seq,false,c);a.append(go,no);c.append(a);list.append(c)}}
- catch(e){list.replaceChildren(el("p","empty","@@15@@"));seen=""}}
-load();setInterval(load,3000);
-</script></body></html>"#;
+const PAGE: &str = include_str!("approve/page.html");
+/// 색은 앱과 같은 토큰을 쓴다(어두운 값은 휴대폰 설정을 따라감)
+const TOKENS: &str = include_str!("../../../ui/src/tokens.css");
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn english_page_fills_every_slot_safely() {
-        // 사전 글은 html·JS 문자열 리터럴에 그대로 끼운다. 영어판에 자리가 남거나 리터럴을 깨는 글자가 없어야 한다(이슈 246)
-        let ko = page();
-        let en = crate::i18n::with_lang(crate::i18n::Lang::En, page);
-        for p in [&ko, &en] {
-            assert!(!p.contains("@@"), "채우지 않은 자리");
-        }
-        assert!(en.contains("lang=\"en\""));
-        let texts = crate::i18n::with_lang(crate::i18n::Lang::En, page_texts);
-        for t in texts {
-            assert!(!t.contains(['"', '`', '\\', '<', '>']), "{t}");
-        }
-    }
-
-    use super::*;
-    use std::sync::Mutex as M;
-    use std::time::Duration;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpStream;
-
-    struct Fake {
-        waiting: Vec<Asking>,
-        answered: M<Vec<(String, bool)>>,
-    }
-
-    impl Approver for Fake {
-        fn asking(&self) -> Vec<Asking> {
-            self.waiting.clone()
-        }
-        fn answer(&self, id: &str, seq: u64, yes: bool) -> bool {
-            if !self.waiting.iter().any(|x| x.id == id && x.seq == seq) {
-                return false;
-            }
-            self.answered.lock().unwrap().push((id.into(), yes));
-            true
-        }
-    }
-
-    fn fake() -> Fake {
-        Fake {
-            waiting: vec![Asking {
-                id: "c1".into(),
-                title: "메뉴판".into(),
-                folder: "카페".into(),
-                plan: "<b>메뉴판</b>을 고칠게요".into(),
-                deletes: 1,
-                runs: 0,
-                outs: vec![],
-                seq: 4,
-            }],
-            answered: M::new(vec![]),
-        }
-    }
-
-    #[test]
-    fn answers_only_with_the_key_and_only_waiting_chats() {
-        let f = fake();
-        let t = "abc123";
-        assert_eq!(
-            respond(t, &f, "GET", "/a/wrong/", b"").status,
-            404,
-            "열쇠가 틀리면 없는 주소"
-        );
-        assert_eq!(
-            respond(t, &f, "GET", "/a/abc/", b"").status,
-            404,
-            "열쇠 앞부분만으로는 안 됨"
-        );
-        let page = respond(t, &f, "GET", "/a/abc123/", b"");
-        assert_eq!(page.status, 200);
-        assert!(String::from_utf8_lossy(&page.bytes()).contains("textContent"));
-        let list = respond(t, &f, "GET", "/a/abc123/list", b"");
-        let got: Vec<serde_json::Value> = serde_json::from_slice(&list.bytes()).unwrap();
-        assert_eq!(got[0]["id"], "c1");
-        assert_eq!(respond(t, &f, "DELETE", "/a/abc123/list", b"").status, 405);
-        assert_eq!(
-            respond(t, &f, "POST", "/a/abc123/answer", b"not json").status,
-            400
-        );
-        let other = respond(
-            t,
-            &f,
-            "POST",
-            "/a/abc123/answer",
-            br#"{"id":"nope","seq":4,"yes":true}"#,
-        );
-        assert!(
-            String::from_utf8_lossy(&other.bytes()).contains("false"),
-            "기다리지 않는 대화에는 답하지 않음"
-        );
-        let stale = respond(
-            t,
-            &f,
-            "POST",
-            "/a/abc123/answer",
-            br#"{"id":"c1","seq":2,"yes":true}"#,
-        );
-        assert!(
-            String::from_utf8_lossy(&stale.bytes()).contains("false"),
-            "화면에 보인 계획이 지금 기다리는 계획과 다르면 답하지 않음(이슈 418)"
-        );
-        let ok = respond(
-            t,
-            &f,
-            "POST",
-            "/a/abc123/answer",
-            br#"{"id":"c1","seq":4,"yes":false}"#,
-        );
-        assert!(String::from_utf8_lossy(&ok.bytes()).contains("true"));
-        assert_eq!(*f.answered.lock().unwrap(), vec![("c1".to_string(), false)]);
-    }
-
-    #[tokio::test]
-    async fn listens_only_while_on() {
-        if local_ip().is_none() {
-            return; // 네트워크가 없는 기계(시험 서버 일부)에서는 건너뛴다
-        }
-        let a = Approve::default();
-        let link = a.start(Arc::new(fake())).await.unwrap();
-        assert!(link.url.contains("/a/"));
-        assert_eq!(
-            a.start(Arc::new(fake())).await.unwrap(),
-            link,
-            "두 번 켜도 같은 주소"
-        );
-        let port: u16 = link
-            .url
-            .rsplit(':')
-            .next()
-            .unwrap()
-            .split('/')
-            .next()
-            .unwrap()
-            .parse()
-            .unwrap();
-        let path = link
-            .url
-            .split_once(&format!(":{port}"))
-            .unwrap()
-            .1
-            .to_string();
-        let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-        let body = r#"{"id":"c1","seq":4,"yes":true}"#;
-        s.write_all(format!("POST {path}answer HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
-        let mut out = String::new();
-        s.read_to_string(&mut out).await.unwrap();
-        assert!(out.starts_with("HTTP/1.1 200"), "{out}");
-        assert!(out.contains("Content-Security-Policy"));
-        a.stop();
-        assert!(a.get().is_none());
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(
-            TcpStream::connect(("127.0.0.1", port)).await.is_err(),
-            "끄면 듣지 않음"
-        );
-    }
-}
+#[path = "approve/tests.rs"]
+mod tests;

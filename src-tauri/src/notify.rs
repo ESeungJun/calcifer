@@ -40,19 +40,31 @@ fn show(app: &AppHandle, title: &str, body: &str) -> bool {
         .is_ok()
 }
 
-/// 엔진이 알린 끝남("done")·확인 필요("ask").
-pub fn on_event(app: &AppHandle, id: &str, kind: &str) {
+/// 엔진이 알린 끝남("done")·확인 필요("ask"). `replied` 는 그 답을 이미 텔레그램으로 보냈는지
+pub fn on_event(app: &AppHandle, id: &str, kind: &str, replied: bool) {
     let Some(core) = app.try_state::<Core>() else {
         return;
     };
-    let (title, status) = {
+    let (title, status, secret) = {
         let st = core.store.lock().unwrap();
         let Some(s) = st.get(id) else {
             return;
         };
-        (s.title.clone(), core.status_of(s))
+        (s.title.clone(), core.status_of(s), s.secret())
     };
-    let Some(n) = notice::notice(kind, &title, status, window_focused(app), prefs(&core)) else {
+    let (focused, prefs) = (window_focused(app), prefs(&core));
+    // 텔레그램 알림(이슈 399)은 컴퓨터 알림 스위치와 따로 켜고 끈다. 기록에 남기지 않는 대화는 밖으로 보내지 않는다
+    if !replied && !secret {
+        let all = NoticePrefs {
+            done: true,
+            ask: true,
+            ..prefs
+        };
+        if let Some(n) = notice::notice(kind, &title, status.clone(), focused, all) {
+            crate::messenger::alert(app, &n);
+        }
+    }
+    let Some(n) = notice::notice(kind, &title, status, focused, prefs) else {
         return;
     };
     if show(app, &n.title, &n.body)

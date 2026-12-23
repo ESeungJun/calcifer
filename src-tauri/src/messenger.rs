@@ -194,22 +194,22 @@ fn last_mine(core: &Core, id: &str) -> Option<usize> {
         .rposition(|x| calcifer_core::view::view(x).kind == "mine")
 }
 
-/// 대화 하나가 끝났을 때(엔진 "done"). 메신저가 맡긴 요청의 답이면 보낸다
-pub fn on_done(app: &AppHandle, id: &str) {
+/// 대화 하나가 끝났을 때(엔진 "done"). 메신저가 맡긴 요청의 답이면 보내고 true(이때는 끝남 알림을 또 보내지 않는다)
+pub fn on_done(app: &AppHandle, id: &str) -> bool {
     let Some(waiting) = app.try_state::<Waiting>() else {
-        return;
+        return false;
     };
     let Some((chat, at)) = waiting.0.lock().unwrap().remove(id) else {
-        return;
+        return false;
     };
     let core = app.state::<Core>().inner().clone();
     let now = last_mine(&core, id);
     // 멈춘 뒤 컴퓨터에서 같은 대화에 보낸 요청의 답은 보내지 않는다
     let Some(at) = at.or(now) else {
-        return;
+        return false;
     };
     if now != Some(at) {
-        return;
+        return false;
     }
     let text = {
         let st = core.store.lock().unwrap();
@@ -245,6 +245,7 @@ pub fn on_done(app: &AppHandle, id: &str) {
         }
         reply(&cfg, chat, m::summary(&text)).await;
     });
+    true
 }
 
 // ── 화면 명령 ─────────────────────────────────────────
@@ -337,6 +338,34 @@ pub fn messenger_folder(core: State<Core>, folder: String) -> Result<View, Strin
     cfg.folder = Some(folder);
     cfg.save(&core.base)?;
     Ok(cfg.view(m::now()))
+}
+
+/// 끝남·확인 필요 알림을 텔레그램으로도 보낼지(이슈 399)
+#[tauri::command]
+pub fn messenger_alert(core: State<Core>, on: bool) -> Result<View, String> {
+    let _held = m::lock();
+    let mut cfg = Config::open(&core.base);
+    if !cfg.paired() {
+        return Err(tr!("먼저 텔레그램을 묶어 주세요.").to_string());
+    }
+    cfg.alert = on;
+    cfg.save(&core.base)?;
+    Ok(cfg.view(m::now()))
+}
+
+/// 끝남·확인 필요를 묶인 텔레그램으로 알린다. 켜 두었을 때만
+pub fn alert(app: &AppHandle, n: &calcifer_core::notice::Notice) {
+    let dir = base(app);
+    let text = format!("{}\n{}", n.title, n.body);
+    tauri::async_runtime::spawn(async move {
+        let cfg = {
+            let _held = m::lock();
+            Config::open(&dir)
+        };
+        if let Some(chat) = cfg.chat.filter(|_| cfg.alert && cfg.connected()) {
+            reply(&cfg, chat, text).await;
+        }
+    });
 }
 
 /// 연결 끊기: 토큰·묶인 채팅을 지운다

@@ -1,5 +1,6 @@
 //! 같은 와이파이로 보여 주기(이슈 142): 화면이 부르는 명령. 서버는 calcifer_core::lan
 use crate::commands::Core;
+use calcifer_core::approve::{Approve, View};
 use calcifer_core::lan::{self, Lan, Link, Preview};
 use std::path::PathBuf;
 use tauri::State;
@@ -45,24 +46,36 @@ pub fn lan_stop(lan: State<'_, Lan>, id: String) {
     lan.stop(&id);
 }
 
-/// 휴대폰으로 확인하기(이슈 156): 켜 둔 주소(없으면 null)
+/// 휴대폰에서 보기(이슈 156·399): 켜 둔 주소·묶기 코드·묶은 휴대폰
 #[tauri::command]
-pub fn approve_get(phone: State<'_, calcifer_core::approve::Approve>) -> Option<Link> {
-    phone.get()
+pub fn remote_get(phone: State<'_, Approve>) -> View {
+    phone.view()
 }
 
-/// 휴대폰으로 확인하기 켜기(이미 켰으면 그 주소)
+/// 켜기(이미 켰으면 그대로)
 #[tauri::command]
-pub async fn approve_start(
+pub async fn remote_start(
     core: State<'_, Core>,
-    phone: State<'_, calcifer_core::approve::Approve>,
-) -> Result<Link, String> {
+    phone: State<'_, Approve>,
+) -> Result<View, String> {
     let approver: std::sync::Arc<dyn calcifer_core::approve::Approver> = core.inner().clone();
     phone.start(approver).await
 }
 
-/// 휴대폰으로 확인하기 끄기
 #[tauri::command]
-pub fn approve_stop(phone: State<'_, calcifer_core::approve::Approve>) {
+pub fn remote_stop(phone: State<'_, Approve>) -> View {
     phone.stop();
+    phone.view()
+}
+
+/// 휴대폰을 묶을 새 코드(QR)
+#[tauri::command]
+pub fn remote_code(phone: State<'_, Approve>) -> View {
+    phone.new_code()
+}
+
+/// 묶은 휴대폰 끊기
+#[tauri::command]
+pub fn remote_forget(phone: State<'_, Approve>, id: String) -> Result<View, String> {
+    phone.forget(&id)
 }

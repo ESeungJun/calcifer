@@ -460,7 +460,7 @@ export const scenes = [
     mocks: { approve_get: { url: "http://192.168.0.12:52411/a/0c9e7d55a1b84f7b9a2e6d3c1f0b8a47/" } },
     // 설정 › 모바일 연동(이슈 402)
     act: async (page) => {
-      await page.getByRole("button", { name: "모바일 연동" }).click();
+      await page.getByRole("button", { name: "모바일 연동" }).evaluate((b) => b.click());
       await page.waitForTimeout(300);
     },
   })),

@@ -218,6 +218,7 @@ pub fn run() {
                 use tauri_plugin_dialog::DialogExt;
                 app.dialog().message(notice).title("Calcifer").show(|_| {});
             }
+            let phone = calcifer_core::approve::Approve::new(core.base.clone());
             app.manage(core);
             keep::setup(app.handle());
             app.manage(setup::Setups::default());
@@ -225,7 +226,7 @@ pub fn run() {
             app.manage(prereq::NodeInstall::default());
             app.manage(prereq::GhInstall::default());
             app.manage(calcifer_core::lan::Lan::default());
-            app.manage(calcifer_core::approve::Approve::default());
+            app.manage(phone);
             app.manage(teampack::Opened::default());
             app.manage(calcifer_core::preview::Previews::default());
             app.manage(preview::Owner::default());
@@ -413,9 +414,11 @@ pub fn run() {
             lan::lan_get,
             lan::lan_start,
             lan::lan_stop,
-            lan::approve_get,
-            lan::approve_start,
-            lan::approve_stop,
+            lan::remote_get,
+            lan::remote_start,
+            lan::remote_stop,
+            lan::remote_code,
+            lan::remote_forget,
             deeplink::link_pending,
             importer::import_list,
             importer::import_chat,
@@ -456,6 +459,7 @@ pub fn run() {
             messenger::messenger_connect,
             messenger::messenger_code,
             messenger::messenger_folder,
+            messenger::messenger_alert,
             messenger::messenger_disconnect,
             team::team_get,
             team::team_join,

@@ -1557,7 +1557,7 @@ async fn queue_take_and_send_now() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// 휴대폰으로 확인하기(이슈 156): 확인을 기다리는 대화가 목록에 계획 글과 함께 보이고, 답하면 빠져요.
+/// 휴대폰에서 보기(이슈 156·399): 확인을 기다리는 대화가 목록에 계획 글과 함께 보이고, 답하면 빠져요.
 #[tokio::test(flavor = "multi_thread")]
 async fn phone_approver_lists_waiting_and_answers() {
     use calcifer_core::approve::Approver;
@@ -1579,6 +1579,34 @@ async fn phone_approver_lists_waiting_and_answers() {
     assert_eq!(got[0].id, id);
     assert_eq!(got[0].folder, "가게");
     assert!(!got[0].plan.is_empty(), "계획 글이 함께 가요");
+    // 목록과 대화 내용(이슈 399)
+    let chats = Approver::chats(calcifer.as_ref());
+    assert_eq!(chats.len(), 1);
+    assert_eq!(
+        (chats[0].folder.as_str(), &chats[0].status),
+        ("가게", &Status::Waiting)
+    );
+    let t = Approver::thread(calcifer.as_ref(), &id).unwrap();
+    assert_eq!(t.ask.as_ref(), Some(&got[0]));
+    let kinds: Vec<&str> = t.lines.iter().map(|l| l.kind).collect();
+    assert_eq!(kinds, ["mine", "plan"], "작업 내역은 빼고 요청과 계획만");
+    assert!(Approver::thread(calcifer.as_ref(), "없는 대화").is_none());
+    // 기록에 남기지 않는 대화는 휴대폰에 보이지도, 답을 받지도 않는다
+    let secret = |on| {
+        calcifer
+            .store
+            .lock()
+            .unwrap()
+            .get_mut(&id)
+            .unwrap()
+            .set_secret(on)
+    };
+    secret(true);
+    assert!(Approver::chats(calcifer.as_ref()).is_empty());
+    assert!(Approver::asking(calcifer.as_ref()).is_empty());
+    assert!(Approver::thread(calcifer.as_ref(), &id).is_none());
+    assert!(!Approver::answer(calcifer.as_ref(), &id, got[0].seq, true));
+    secret(false);
     assert!(
         !Approver::answer(calcifer.as_ref(), &id, got[0].seq + 1, false),
         "다른 확인 번호 답은 받지 않아요"

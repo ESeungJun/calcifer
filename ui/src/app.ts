@@ -398,6 +398,13 @@ export type TeamView = {
 };
 
 /** 메신저 연결 상태(토큰은 오지 않는다, 이슈 247) */
+/** 휴대폰에서 보기(이슈 399). 엔진 `approve::View` */
+export type RemoteView = {
+  on: boolean;
+  url: string | null;
+  pair: { url: string; left: number; size: number; path: string } | null;
+  phones: { id: string; name: string; added: number; seen: number; moved: boolean }[];
+};
 export type MessengerView = {
   connected: boolean;
   bot: string;
@@ -408,6 +415,8 @@ export type MessengerView = {
   code_left: number;
   /** 마지막으로 받지 못한 까닭(다시 받으면 비움) */
   problem: string | null;
+  /** 컴퓨터에서 하던 대화의 끝남·확인 필요도 알릴지(이슈 399) */
+  alert: boolean;
 };
 
 /** 창 스레드 밖에서 도는 저장은 순서가 바뀔 수 있다. 순서가 뜻을 갖는 것(연 대화·초안·첨부)은 앞 것이 끝난 뒤 보낸다(이슈 421) */
@@ -641,10 +650,13 @@ export const api = {
   cloudSend: (id: string, task: string) => invoke<Handoff>("cloud_send", { id, task }),
   cloudBranches: (id: string) => invoke<CloudBranch[]>("cloud_branches", { id }),
   cloudTake: (id: string, name: string) => invoke<string>("cloud_take", { id, name }),
-  /** 휴대폰으로 확인하기(이슈 156) */
-  approveGet: () => invoke<{ url: string } | null>("approve_get"),
-  approveStart: () => invoke<{ url: string }>("approve_start"),
-  approveStop: () => invoke<void>("approve_stop"),
+  /** 휴대폰에서 보기(이슈 156·399) */
+  remoteGet: () => invoke<RemoteView>("remote_get"),
+  remoteStart: () => invoke<RemoteView>("remote_start"),
+  remoteStop: () => invoke<RemoteView>("remote_stop"),
+  /** QR 띄우기(true)·거두기(false) */
+  remoteCode: (on: boolean) => invoke<RemoteView>("remote_code", { on }),
+  remoteForget: (id: string) => invoke<RemoteView>("remote_forget", { id }),
   /** 함께 쓰는 작업 공간(이슈 248) */
   teamGet: (id: string) => invoke<TeamView>("team_get", { id }),
   teamJoin: (id: string, name: string) => invoke<TeamView>("team_join", { id, name }),
@@ -652,6 +664,7 @@ export const api = {
   /** 메신저로 일 맡기기(이슈 247) */
   messengerGet: () => invoke<MessengerView>("messenger_get"),
   messengerConnect: (token: string) => invoke<MessengerView>("messenger_connect", { token }),
+  messengerAlert: (on: boolean) => invoke<MessengerView>("messenger_alert", { on }),
   messengerCode: () => invoke<MessengerView>("messenger_code"),
   messengerFolder: (folder: string) => invoke<MessengerView>("messenger_folder", { folder }),
   messengerDisconnect: () => invoke<void>("messenger_disconnect"),

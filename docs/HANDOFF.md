@@ -4,6 +4,11 @@
 - main 이 원격과 같고 열린 PR 은 없다(저녁 피드백 처리분은 아래 절). 오늘(2026-12-17) 머지: #314(#312 화면 시험 localStorage), #315(#311 도우미에 못 붙을 때 이유 답하기), #317. 닫음: #100·#311·#312·#189·#310. 오늘 머지에 #318·#319 추가.
 - 앱 조작 구조(#297): 조작 서버는 `Calcifer.app/Contents/Helpers/Calcifer Desktop.app` 이 돌리고, 손쉬운 사용·자동화 권한도 거기에만 붙는다. 본체 `src-tauri/Info.plist` 는 지웠다(다시 넣으면 시험 `main_app_never_asks_for_apple_events` 가 막음). 자세한 것은 설계서 「앱 조작 도우미 (이슈 297)」.
 
+## 2026-12-23: 휴대폰에서 보기(이슈 399)
+- 휴대폰 화면은 `crates/calcifer-core/src/approve/page.html` 한 파일이다. 고친 뒤에는 `node scripts/verify/phone-shots.mjs <폴더>` 로 진짜 서버에 묶기부터 끊김까지 돌려 본다(CI 에서는 돌지 않음).
+- 휴대폰으로 보내는 주소를 더할 때는 `approve.rs` 의 서명 확인 뒤에 넣는다. 서명 없이 되는 것은 `GET /` 와 `POST /pair` 뿐이다.
+- 진짜 휴대폰으로는 아직 보지 못했다. 이 맥의 방화벽이 들어오는 연결을 모두 막아서다(SC-70).
+
 ## 2026-12-23: 앱 조작 도우미의 본체 서명 확인(이슈 320)
 - 도우미와 본체는 같은 인증서로 서명해야 한다. 본체 번들 ID 를 바꾸면 `codesign.rs` `HOST_ID` 도 바꾼다(시험이 `tauri.conf.json` 과 비교).
 - 서명 묶음 확인은 CI 에서 돌지 않는다. 도우미를 고치면 이 맥에서 `SIGN_IDENTITY="Developer ID Application: …" scripts/verify/stage-gate.sh` 를 돌린다.

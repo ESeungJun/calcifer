@@ -54,6 +54,9 @@ pub struct Config {
     /// 사람(텔레그램 사용자 id)별 틀린 횟수
     #[serde(default)]
     pub misses: std::collections::BTreeMap<i64, u32>,
+    /// 이 컴퓨터의 다른 대화도 끝나거나 확인이 필요하면 알릴지(이슈 399). 기본은 끔
+    #[serde(default)]
+    pub alert: bool,
     /// 다음에 받을 글 번호(getUpdates offset)
     #[serde(default)]
     pub offset: i64,
@@ -72,6 +75,7 @@ pub struct View {
     /// 묶이기 전에만: 봇에게 보낼 코드와 남은 초
     pub code: Option<String>,
     pub code_left: i64,
+    pub alert: bool,
     /// 마지막으로 받지 못한 까닭(앱이 채운다). 다시 받으면 비운다
     pub problem: Option<String>,
 }
@@ -107,6 +111,8 @@ impl Config {
     pub fn new_code(&mut self, now: i64) {
         self.chat = None;
         self.user = None;
+        // 다른 사람이 묶을 수도 있으니 알림은 묶은 뒤에 다시 켜게 한다
+        self.alert = false;
         self.code = Some(new_code());
         self.code_until = now + CODE_TTL;
         self.misses.clear();
@@ -121,6 +127,7 @@ impl Config {
             paired: self.paired(),
             code: if live { self.code.clone() } else { None },
             code_left: if live { self.code_until - now } else { 0 },
+            alert: self.alert,
             problem: None,
         }
     }

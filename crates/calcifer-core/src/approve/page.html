@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Calcifer</title>
+<style>
+@@tokens@@
+/* 휴대폰 화면(이슈 399). 색은 위의 앱 토큰만 쓴다. 글자는 손에 들고 읽는 거리라 앱보다 한 단계 크다 */
+:root{--m-body:16px;--m-small:14px;--m-tiny:13px;--m-title:20px}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font:var(--m-body)/1.55 var(--font);background:var(--bg);color:var(--text-1);word-break:keep-all;overflow-wrap:anywhere}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;text-align:inherit;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.wrap{max-width:640px;margin:0 auto;padding:0 max(16px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+h1:focus{outline:none}
+.offline{margin:0;padding:10px 0;font-size:var(--m-small);line-height:1.45;color:var(--danger-text);background:var(--bg)}
+#chats .offline{position:sticky;top:0;z-index:1;border-bottom:1px solid var(--border)}
+.bar .offline{max-width:640px;margin:0 auto;padding:0 16px 10px}
+.tip{margin:0;padding:0 0 12px;font-size:var(--m-small);color:var(--text-2)}
+
+#chats h1{font-size:var(--m-title);line-height:1.3;margin:0;padding:20px 0 12px}
+#chats ul{list-style:none;margin:0;padding:0}
+#chats li+li{border-top:1px solid var(--border)}
+.row{display:grid;grid-template-columns:20px minmax(0,1fr) auto;column-gap:12px;align-items:start;width:100%;min-height:64px;padding:12px 0}
+.row.plain{grid-template-columns:minmax(0,1fr) auto}
+.row:active{background:var(--surface-hover)}
+.row .ic{height:25px;display:flex;align-items:center}
+.row .t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:500}
+.row.hot .t{font-weight:700}
+.row .s{font-size:var(--m-small);color:var(--text-3)}
+.row .s b{font-weight:600;color:var(--text-2);margin-right:4px}
+.row .s b.ask{color:var(--accent-text)}
+.row .s b.bad{color:var(--danger-text)}
+.row .w{font-size:var(--m-tiny);line-height:25px;color:var(--text-3);white-space:nowrap}
+.empty{color:var(--text-3);margin:0;padding:12px 0}
+
+#thread{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+#thread>.wrap{flex:1;width:100%}
+.bar{position:sticky;top:0;z-index:1;background:var(--bg);border-bottom:1px solid var(--border)}
+.bar .in{max-width:640px;margin:0 auto;display:flex;align-items:center;gap:4px;padding:calc(6px + env(safe-area-inset-top)) 16px 6px 4px}
+.back{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+.bar .n{min-width:0}
+.bar .n h1{display:block;margin:0;font-size:var(--m-body);font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .n span{display:block;font-size:var(--m-tiny);line-height:1.35;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lines{padding-top:16px;display:flex;flex-direction:column;gap:12px}
+.mine{align-self:flex-end;max-width:85%;background:var(--bubble);border-radius:var(--r-xl);padding:10px 14px;white-space:pre-wrap;text-wrap:pretty}
+.ai{background:var(--ai-bubble);border-radius:var(--r-xl);padding:12px 14px;text-wrap:pretty;scroll-margin-top:72px}
+.sum{background:var(--surface);box-shadow:var(--shadow-card);border-radius:var(--r-lg);padding:12px 14px;font-weight:600}
+.sum ul{margin:4px 0 0;padding-left:18px;font-size:var(--m-small);font-weight:400;color:var(--text-2)}
+.quiet{font-size:var(--m-small);color:var(--text-3)}
+.ai h1,.ai h2,.ai h3,.ai h4{font-size:var(--m-body);line-height:1.45;margin:16px 0 4px}
+.ai p,.ai ul,.ai ol,.ai pre,.ai table,.ai blockquote{margin:0 0 10px}
+.ai ul,.ai ol{padding-left:22px}
+.ai>:first-child{margin-top:0}
+.ai>:last-child{margin-bottom:0}
+.ai pre{overflow-x:auto;background:var(--surface-hover);border-radius:var(--r-md);padding:10px;white-space:pre}
+.ai code{font:.88em ui-monospace,Menlo,monospace}
+.ai .tb{overflow-x:auto}
+.ai table{border-collapse:collapse;font-size:var(--m-small)}
+.ai th,.ai td{text-align:left;padding:6px 12px 6px 0;border-bottom:1px solid var(--border);min-width:7em;vertical-align:top}
+.ai blockquote{padding:0 0 0 14px;color:var(--text-2);border-left:1px solid var(--border-strong)}
+.ai a{color:inherit}
+.ai .h{font-weight:600;margin-bottom:8px}
+
+.decide{position:sticky;bottom:0;background:var(--surface);box-shadow:var(--shadow-raise)}
+.decide .in{max-width:640px;margin:0 auto;padding:14px 16px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px}
+.decide .q{font-weight:600}
+.decide .no{font-size:var(--m-small);color:var(--text-2)}
+.decide .bad{font-size:var(--m-small);color:var(--danger-text)}
+.decide .bs{display:flex;flex-direction:column;gap:8px}
+.decide .no ul{margin:4px 0 0;padding-left:18px}
+.btn{min-height:48px;padding:0 16px;border-radius:var(--r-lg);text-align:center;font-weight:600;background:var(--surface);box-shadow:var(--shadow-btn);border:1px solid var(--border-strong)}
+.btn.go{background:var(--action);border-color:var(--action);color:var(--text-on-action);box-shadow:var(--shadow-action)}
+.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.5}
+.btn.go:disabled{opacity:1;background:var(--surface-hover);border-color:var(--border);color:var(--text-3);box-shadow:none}
+.btn:focus-visible{outline-offset:2px}
+/* 가로로 든 휴대폰: 결정 자리가 화면을 덮지 않게 계획 뒤에 이어 놓는다 */
+@media (max-height:480px){.decide{position:static}.decide .bs{flex-direction:row}.decide .bs .btn{flex:1}}
+
+#pair{padding-top:20vh}
+#pair h1{font-size:var(--m-title);line-height:1.35;margin:0 0 8px;text-wrap:balance}
+#pair p{margin:0;color:var(--text-2);text-wrap:pretty}
+.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}.btn:active{transform:none}}
+</style>
+</head>
+<body>
+<main id="pair" class="wrap" hidden><h1 role="status"></h1><p></p></main>
+<main id="chats" class="wrap" hidden><p class="offline" role="status" hidden></p><h1 tabindex="-1"></h1><p class="tip" hidden></p><ul></ul><p class="empty"></p></main>
+<main id="thread" hidden>
+  <div class="bar"><div class="in"><button class="back" type="button"></button><div class="n"><h1 tabindex="-1"></h1><span></span></div></div><p class="offline" role="status" hidden></p></div>
+  <div class="wrap"><div id="lines"></div></div>
+  <div id="decide" class="decide" role="group" hidden><div class="in"></div></div>
+</main>
+<script nonce="@@nonce@@">
+"use strict";
+const T=@@texts@@;
+const $=(q,at=document)=>at.querySelector(q);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+let RUN="@@run@@";
+const KEY="calcifer-key";
+const ls={get(){try{return localStorage.getItem(KEY)}catch{return null}},set(v){localStorage.setItem(KEY,v)},drop(){try{localStorage.removeItem(KEY)}catch{}}};
+let key=ls.get();
+
+const NS="http://www.w3.org/2000/svg";
+function icon(d,cls,color){const s=document.createElementNS(NS,"svg");s.setAttribute("viewBox","0 0 20 20");s.setAttribute("width","20");s.setAttribute("height","20");s.setAttribute("aria-hidden","true");if(cls)s.setAttribute("class",cls);s.style.color=`var(${color||"--text-3"})`;
+ for(const x of d){const p=document.createElementNS(NS,"path");p.setAttribute("d",x);p.setAttribute("fill","none");p.setAttribute("stroke","currentColor");p.setAttribute("stroke-width","1.75");p.setAttribute("stroke-linecap","round");p.setAttribute("stroke-linejoin","round");s.append(p)}return s}
+const RING="M10 2.5a7.5 7.5 0 1 1 0 15a7.5 7.5 0 0 1 0-15";
+const ICONS={waiting:()=>icon([RING,"M7.9 7.8a2.1 2.1 0 1 1 3 2c-.6.3-.9.7-.9 1.4","M10 13.9v.01"],"","--accent-text"),running:()=>icon(["M10 2.5a7.5 7.5 0 1 1-7.5 7.5"],"spin","--text-2"),queued:()=>icon([RING,"M10 6v4l2.5 1.5"]),unread:()=>icon([RING,"M6.9 10.2l2.1 2.1l4.1-4.4"],"","--success-text"),failed:()=>icon([RING,"M10 6.2v4.4","M10 13.7v.01"],"","--danger-text"),idle:()=>null};
+const STATE={waiting:[T.ask,"ask"],running:[T.running,""],queued:[T.queued,""],unread:[T.unread,""],failed:[T.failed,"bad"]};
+
+function show(id){for(const m of document.querySelectorAll("main"))m.hidden=m.id!==id}
+function pairScreen(h,p){show("pair");$("#pair h1").textContent=h;$("#pair p").textContent=p}
+function offline(on){for(const p of document.querySelectorAll(".offline"))if(p.hidden===on){p.hidden=!on;p.textContent=on?T.offline:""}}
+function ago(at){if(!at)return"";const m=Math.floor((Date.now()/1000-at)/60);if(m<1)return T.now;if(m<60)return T.minutes.replace("{n}",m);if(m<1440)return T.hours.replace("{n}",Math.floor(m/60));return T.days.replace("{n}",Math.floor(m/1440))}
+
+/* 서명(HMAC-SHA256). http 주소에서는 브라우저의 암호 기능(crypto.subtle)을 쓸 수 없어 직접 센다. 받는 쪽은 approve/devices.rs */
+const K=[],H0=[];
+for(let n=2;K.length<64;n++){let prime=true;for(let i=2;i*i<=n;i++)if(n%i===0){prime=false;break}if(!prime)continue;
+ const frac=x=>((x-Math.floor(x))*4294967296)|0;if(H0.length<8)H0.push(frac(Math.sqrt(n)));K.push(frac(Math.cbrt(n)))}
+function sha256(m){
+ const len=m.length,b=new Uint8Array(((len+72)>>6)<<6);b.set(m);b[len]=128;const v=new DataView(b.buffer);v.setUint32(b.length-8,Math.floor(len/536870912));v.setUint32(b.length-4,(len*8)>>>0);
+ const h=[...H0],w=new Int32Array(64),rot=(x,n)=>(x>>>n)|(x<<(32-n));
+ for(let o=0;o<b.length;o+=64){
+  for(let i=0;i<16;i++)w[i]=v.getInt32(o+i*4);
+  for(let i=16;i<64;i++){const p=w[i-15],q=w[i-2];w[i]=(w[i-16]+(rot(p,7)^rot(p,18)^(p>>>3))+w[i-7]+(rot(q,17)^rot(q,19)^(q>>>10)))|0}
+  let [a,c,d,e,f,g,j,k]=h;
+  for(let i=0;i<64;i++){const t=(k+(rot(f,6)^rot(f,11)^rot(f,25))+((f&g)^(~f&j))+K[i]+w[i])|0,u=((rot(a,2)^rot(a,13)^rot(a,22))+((a&c)^(a&d)^(c&d)))|0;k=j;j=g;g=f;f=(e+t)|0;e=d;d=c;c=a;a=(t+u)|0}
+  [a,c,d,e,f,g,j,k].forEach((x,i)=>{h[i]=(h[i]+x)|0})}
+ const out=new Uint8Array(32),dv=new DataView(out.buffer);h.forEach((x,i)=>dv.setInt32(i*4,x));return out}
+const bytes=s=>new TextEncoder().encode(s);
+function mac(secret,msg){const k=new Uint8Array(64);k.set(bytes(secret));const m=bytes(msg);
+ const inner=new Uint8Array(64+m.length);inner.set(k.map(x=>x^54));inner.set(m,64);
+ const outer=new Uint8Array(96);outer.set(k.map(x=>x^92));outer.set(sha256(inner),64);
+ return[...sha256(outer)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+
+class Gone extends Error{}
+const RUN_OK=/^[0-9a-f]{32}$/;
+let count=0;
+/* 응답이 없는 컴퓨터(잠자기)를 하염없이 기다리지 않게 8초에 끊는다 */
+async function ask(path,opt,stop){const c=new AbortController(),t=setTimeout(()=>c.abort(),8000),end=()=>c.abort();stop?.addEventListener("abort",end);
+ try{const r=await fetch(path,{cache:"no-store",...opt,signal:c.signal});return{status:r.status,ok:r.ok,text:await r.text()}}finally{clearTimeout(t);stop?.removeEventListener("abort",end)}}
+/* 비밀값은 보내지 않고, 한 번 쓰는 번호와 서명만 보낸다 */
+function send(path,body,secret,run,stop){
+ const method=body===undefined?"GET":"POST",text=body===undefined?"":JSON.stringify(body);
+ count=Math.max(count+1,Date.now());
+ return ask(path,{method,headers:{"X-Calcifer":count+"."+mac(secret,`${run}\n${count}\n${method}\n${path}\n${text}`)},body:method==="POST"?text:undefined},stop)}
+async function call(path,body,stop){
+ const secret=key;
+ for(let i=0;;i++){
+  const used=RUN,r=await send(path,body,secret,used,stop);
+  if(r.status===409&&i<3){count=Math.max(count,+JSON.parse(r.text).last||0);continue}
+  if(r.status!==401)return r;
+  const run=JSON.parse(r.text).run;
+  /* 컴퓨터에서 껐다 켰으면 새 값으로 다시 보낸다. 겹쳐 보낸 다른 요청이 RUN 을 먼저 바꿨을 수 있어 이 요청이 쓴 값과 견준다 */
+  if(run!==used&&RUN_OK.test(run)&&i<3){RUN=run;continue}
+  if(key===secret){key=null;ls.drop()}
+  throw new Gone()}}
+
+/* 주소의 # 뒤: 묶기 코드(32자) 또는 연 대화(c=<id>) */
+const open=()=>location.hash.startsWith("#c=")?decodeURIComponent(location.hash.slice(3)):null;
+async function pair(code){
+ const old=key;
+ pairScreen(T.loading,"");
+ history.replaceState(null,"","/");
+ try{ls.set(old||code)}catch{return pairScreen(T.pairFailed,T.noStore)} /* 묶은 뒤에 저장하지 못하면 코드만 버리게 되니 먼저 본다 */
+ let r;try{
+  /* 열어 두었던 화면이면 컴퓨터를 다시 켠 뒤일 수 있어 지금 값을 받는다. 코드로 서명한 요청은 묶기 하나만 보낸다 */
+  const run=JSON.parse((await ask("/chats")).text).run;if(RUN_OK.test(run))RUN=run;
+  try{r=await send("/pair",{},code,RUN)}
+  catch{r=await send("/chats",undefined,code,RUN)}} /* 답만 못 받았고 이미 묶였을 수 있다 */
+ catch{if(!old)ls.drop();return pairScreen(T.noPc,T.noPcHow)}
+ if(!r.ok){if(old)return load(true);ls.drop();return pairScreen(T.pairFailed,r.status===401?T.offline:r.text)}
+ key=code;ls.set(key);fresh=true;
+ if(old&&old!==code)try{await send("/leave",{},old,RUN)}catch{} /* 같은 휴대폰이 목록에 두 줄로 남지 않게 */
+ load(true)}
+
+/* last: 마지막에 그린 자료, shown: 보이는 자리(null 목록, 글자면 대화 id) */
+let last="",shown,titles={},waiting=0,busy=false,fresh=false,now=null;
+async function load(force){
+ if(!key)return pairScreen(T.pairTitle,T.pairHow);
+ if(now&&!force)return; /* 3초마다 부르는 것은 겹치지 않게, 사용자가 옮겨 간 것은 앞의 것을 버리고 바로 */
+ now?.abort();
+ const mine=now=new AbortController(),id=open();
+ if(shown!==id){last="";
+  if(id){show("thread");head(titles[id]||"","");$("#lines").replaceChildren(el("div","quiet",T.loading));decide(null)}
+  else if(shown===undefined)pairScreen(T.loading,"");
+  else show("chats");
+  if(shown!==undefined){scrollTo(0,0);$(id?"#thread h1":"#chats h1").focus({preventScroll:true})}
+  shown=id}
+ try{
+  const r=await call(id?"/chat?id="+encodeURIComponent(id):"/chats",undefined,mine.signal);
+  if(now!==mine)return;
+  if(!r.ok&&r.status!==404)throw new Error(r.status);
+  offline(false);
+  if(!r.ok){show("thread");$("#lines").replaceChildren(el("div","quiet",T.gone));decide(null);last="";return}
+  if(busy)return;
+  if(r.text===last){if(!id)times();return}
+  const first=!last;last=r.text;
+  id?thread(JSON.parse(r.text),first):chats(JSON.parse(r.text));
+ }catch(e){
+  if(now!==mine)return;
+  if(e instanceof Gone){shown=undefined;return pairScreen(T.cutTitle,T.cutHow)}
+  if($("#chats").hidden&&$("#thread").hidden)pairScreen(T.noPc,T.noPcHow);
+  offline(true)
+ }finally{if(now===mine)now=null}
+}
+
+function times(){for(const w of document.querySelectorAll(".w"))w.textContent=ago(+w.dataset.at)}
+function chats(list){
+ show("chats");$("#chats h1").textContent=T.chats;titles=Object.fromEntries(list.map(c=>[c.id,c.title]));
+ $(".tip").hidden=!fresh;$(".tip").textContent=T.tip;
+ const n=list.filter(c=>c.status==="waiting").length;
+ if(n>waiting&&navigator.vibrate)navigator.vibrate(200);
+ waiting=n;document.title=n?`(${n}) Calcifer`:"Calcifer";
+ $("#chats .empty").textContent=!list.length?T.empty:list.length>=T.max?T.older:"";
+ $("#chats ul").replaceChildren(...list.map(c=>{
+  const g=ICONS[c.status](),li=el("li"),b=el("button","row"+(g?"":" plain")+(c.status==="waiting"||c.status==="unread"?" hot":""));b.type="button";
+  if(g){const ic=el("span","ic");ic.append(g);b.append(ic)}
+  const mid=el("span"),s=el("span","s");mid.append(el("span","t",c.title));
+  const st=STATE[c.status];if(st){s.append(el("b",st[1],st[0]+(c.status==="running"&&c.steps>1?` (${c.step}/${c.steps})`:""))," ")}
+  s.append(c.folder);mid.append(s);
+  const w=el("span","w",ago(c.updated));w.dataset.at=c.updated;
+  b.append(mid,w);b.onclick=()=>{listed=true;location.hash="c="+encodeURIComponent(c.id)};
+  li.append(b);return li}))}
+
+function head(t,f){$(".bar h1").textContent=t;$(".bar .n span").textContent=f}
+const named=(e,name)=>{e.setAttribute("role","group");e.setAttribute("aria-label",name);return e};
+function bubble(l){
+ if(l.kind==="mine"){const m=named(el("div","mine",l.text),T.mine);if(l.files.length)m.append(el("div","quiet",l.files.join(", ")));return m}
+ if(l.kind==="summary"){const q=el("div","sum",l.text);if(l.files.length){const u=el("ul");for(const f of l.files.slice(0,8))u.append(el("li","",f));if(l.files.length>8)u.append(el("li","",T.more.replace("{n}",l.files.length-8)));q.append(u)}return q}
+ if(l.kind==="limit")return el("div","quiet",T.limit);
+ const a=named(el("div","ai"),l.kind==="plan"?T.plan:T.answer);
+ a.innerHTML=l.html||""; /* 엔진이 마크다운에서 만든 html. 원문 태그는 글자로 바뀌어 있고, 이 화면은 번호 없는 스크립트를 돌리지 않는다 */
+ for(const x of a.querySelectorAll("[class]"))x.removeAttribute("class"); /* 답이 정한 이름이 이 화면의 모양·찾기와 섞이지 않게 */
+ for(const t of a.querySelectorAll("table")){const w=el("div","tb");t.replaceWith(w);w.append(t)}
+ for(const x of a.querySelectorAll("a")){x.target="_blank";x.rel="noreferrer"}
+ if(l.kind==="plan"||l.kind==="error"){a.prepend(el("div","h",l.kind==="plan"?T.plan:T.error));a.classList.add(l.kind)}
+ return a}
+function thread(t,first){
+ show("thread");
+ const c=t.chat,box=$("#lines"),end=innerHeight+scrollY>=document.body.scrollHeight-80;
+ document.title=c.title;head(c.title,c.folder);
+ const all=t.lines.map(bubble);
+ if(t.more)all.unshift(el("div","quiet",T.earlier));
+ if(c.status==="running"||c.status==="queued")all.push(el("div","quiet",c.status==="queued"?T.queued:c.stage?`${T.working} (${c.stage})`:T.working));
+ box.replaceChildren(...all);
+ const newAsk=t.ask&&t.ask.seq!==asked;
+ decide(t.ask,first);
+ if(!first&&!end)return;
+ /* 확인할 계획은 처음부터 읽게 계획 제목으로, 나머지는 맨 끝으로 */
+ const plan=[...box.querySelectorAll(".plan")].pop();
+ if(t.ask&&plan){if(first||newAsk)plan.scrollIntoView()}
+ else scrollTo(0,document.body.scrollHeight)}
+
+/* asked: 결정 자리에 그려 둔 확인 번호, flash: 앞 답이 받아들여지지 않은 이유 */
+let asked=null,flash="";
+function names(list,line){const n=list.length;return line.replace("{names}",()=>list.slice(0,3).join(", ")+(n>3?" "+T.more.replace("{n}",n-3):""))}
+function decide(a,first){
+ const d=$("#decide"),box=$("#decide .in");
+ if(!a){asked=null;d.hidden=!flash;box.replaceChildren(...(flash?[el("div","bad",flash)]:[]));flash="";return}
+ d.hidden=false;
+ if(a.seq===asked&&!flash)return; /* 누르는 중에 버튼을 다시 만들지 않는다 */
+ asked=a.seq;d.setAttribute("aria-label",T.ask);box.replaceChildren();
+ if(flash){box.append(el("div","bad",flash));flash=""}
+ box.append(el("div","q",T.ask));
+ const no=[a.deletes.length?names(a.deletes,T.deletes):"",a.runs.length?names(a.runs,T.runs):"",...a.outs.slice(0,3),a.outs.length>3?T.more.replace("{n}",a.outs.length-3):""].filter(Boolean);
+ if(no.length){const n=el("div","no",T.notHere),u=el("ul");for(const x of no)u.append(el("li","",x));n.append(u);box.append(n)}
+ box.append(a.note?el("div","bad",a.note):el("div","no",T.undo));
+ const go=el("button","btn go",no.length?T.goFiles:T.go),keep=el("button","btn",T.keep),bs=el("div","bs");
+ go.type=keep.type="button";go.onclick=()=>answer(a,true,no.length>0);keep.onclick=()=>answer(a,false);
+ bs.append(go,keep);box.append(bs);
+ /* 읽던 중에 손가락 밑으로 올라온 버튼을 잘못 누르지 않게 */
+ if(!first){go.disabled=true;setTimeout(()=>{go.disabled=false},800)}}
+async function answer(a,yes,part){
+ const box=$("#decide .in"),bs=[...box.querySelectorAll("button")];bs.forEach(b=>b.disabled=true);busy=true;
+ let ok;
+ try{const r=await call("/answer",{id:a.id,seq:a.seq,yes});if(!r.ok)throw new Error(r.status);ok=JSON.parse(r.text).ok}
+ catch(e){busy=false;if(e instanceof Gone){shown=undefined;return pairScreen(T.cutTitle,T.cutHow)}
+  bs.forEach(b=>b.disabled=false);$(".sent",box)?.remove();const p=el("div","sent bad",T.notSent);p.setAttribute("role","alert");$(".bs",box).before(p);return}
+ if(!ok){busy=false;flash=T.stale;asked=null;last="";return load(true)}
+ const p=el("div","q",yes?(part?T.startedFiles:T.started):T.kept);p.setAttribute("role","status");box.replaceChildren(p);
+ setTimeout(()=>{busy=false;asked=null;last="";load(true)},1500)}
+
+let listed=false;
+$(".back").append(icon(["M12.5 4l-6 6l6 6"],"","--text-1"));$(".back").setAttribute("aria-label",T.back);
+$(".back").onclick=()=>{if(listed)history.back();else location.hash=""}; /* 목록에서 왔으면 방문 기록을 더 쌓지 않는다 */
+addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(/^[0-9a-f]{32}$/.test(h))return pair(h);if(!open())listed=false;load(true)});
+addEventListener("visibilitychange",()=>{if(!document.hidden)load(true)});
+{const h=location.hash.slice(1);if(/^[0-9a-f]{32}$/.test(h))pair(h);else load(true)}
+setInterval(()=>{if(!document.hidden&&key)load()},3000);
+</script>
+</body>
+</html>

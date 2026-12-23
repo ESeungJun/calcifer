@@ -26,11 +26,12 @@ impl Sink for AppSink {
             "done" | "ask" => {
                 let app = self.0.clone();
                 tauri::async_runtime::spawn(async move {
+                    let mut replied = false;
                     if event.kind == "done" {
-                        crate::messenger::on_done(&app, &event.id);
+                        replied = crate::messenger::on_done(&app, &event.id);
                         crate::team::on_done(&app, &event.id);
                     }
-                    crate::notify::on_event(&app, &event.id, event.kind)
+                    crate::notify::on_event(&app, &event.id, event.kind, replied)
                 });
             }
             kind => {

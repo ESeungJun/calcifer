@@ -16,6 +16,61 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("답을 읽지 못했어요.", "Could not read the answer."),
     ("할 수 없는 요청이에요.", "This request is not supported."),
     ("너무 커요.", "This is too large."),
+    (
+        "코드가 지났거나 이미 썼어요. 컴퓨터에서 '휴대폰 추가'를 누르고 다시 찍어 주세요.",
+        "This code has expired or was already used. Choose 'Add phone' on your computer and scan again.",
+    ),
+    (
+        "컴퓨터와 연결이 끊겼어요. 컴퓨터가 켜져 있고 같은 와이파이인지 봐 주세요.",
+        "Lost connection to your computer. Check that it is on and on the same Wi-Fi.",
+    ),
+    (
+        "컴퓨터에 연결하지 못했어요",
+        "Could not reach your computer",
+    ),
+    (
+        "컴퓨터가 켜져 있고 같은 와이파이인지 봐 주세요. 그래도 안 되면 컴퓨터에서 설정, 모바일 연동을 열어 주세요.",
+        "Check that your computer is on and on the same Wi-Fi. If it still fails, open Settings, then Mobile on your computer.",
+    ),
+    (
+        "다음에도 보려면 이 페이지를 즐겨찾기에 넣어 주세요.",
+        "Bookmark this page to open it again later.",
+    ),
+    (
+        "더 오래된 대화는 컴퓨터에서 볼 수 있어요.",
+        "Older chats are on your computer.",
+    ),
+    ("내 요청", "Your request"),
+    ("답", "Answer"),
+    ("끝내지 못했어요", "Could not finish"),
+    (
+        "여기서 시작하면 아래 일은 하지 않아요. 함께 하려면 컴퓨터에서 답해 주세요.",
+        "If you start here, the following will be skipped. To include them, answer on your computer.",
+    ),
+    ("지울 파일: {names}", "Files to delete: {names}"),
+    ("실행할 명령: {names}", "Commands to run: {names}"),
+    (
+        "끝난 뒤 컴퓨터에서 되돌릴 수 있어요.",
+        "You can undo this later on your computer.",
+    ),
+    (
+        "시작했어요. 파일만 바꿔요.",
+        "Started. Only files will be changed.",
+    ),
+    (
+        "컴퓨터에서 이미 답했거나 계획이 바뀌었어요.",
+        "This was already answered on your computer, or the plan has changed.",
+    ),
+    ("꺼져 있어요.", "This is turned off."),
+    (
+        "끊었지만 저장하지 못했어요. 앱을 다시 켜면 되살아날 수 있어요. ({e})",
+        "Disconnected, but could not save it. It may come back when you restart the app. ({e})",
+    ),
+    (
+        "컴퓨터나 같은 와이파이의 휴대폰 화면에서 답해 주세요.",
+        "Answer on your computer, or on your phone if it is on the same Wi-Fi.",
+    ),
+    ("컴퓨터에서 답해 주세요.", "Answer on your computer."),
     ("확인해 주세요", "Please review"),
     ("불러오는 중이에요.", "Loading..."),
     ("그대로 두었어요.", "Left as it is."),
@@ -28,10 +83,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Could not read the list of what will be done",
     ),
     ("없는 대화예요.", "This chat does not exist."),
-    (
-        "코드가 지났거나 이미 썼어요. 컴퓨터에서 새 코드를 받아 주세요.",
-        "This code has expired or was already used. Get a new code on your computer.",
-    ),
     (
         "묶을 수 있는 휴대폰이 꽉 찼어요. 컴퓨터에서 하나를 끊어 주세요.",
         "You have reached the limit of paired phones. Disconnect one on your computer.",
@@ -56,10 +107,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
     (
         "개인 정보 보호 창에서는 연결을 기억하지 못해요. 보통 창에서 열어 주세요.",
         "Private windows cannot remember the connection. Please open this in a regular window.",
-    ),
-    (
-        "컴퓨터와 연결이 끊겼어요. 같은 와이파이인지, 컴퓨터에서 '휴대폰에서 보기'가 켜져 있는지 봐 주세요.",
-        "Lost connection to your computer. Check that you are on the same Wi-Fi and that 'View on your phone' is turned on in Calcifer.",
     ),
     ("대화 목록", "Chats"),
     (
@@ -89,20 +136,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "이 대화는 지금 볼 수 없어요.",
         "This chat is not available right now.",
     ),
-    (
-        "휴대폰에서는 아래 일을 허용하지 않아요. 필요하면 컴퓨터에서 골라 주세요.",
-        "These cannot be allowed from your phone. If needed, choose on your computer.",
-    ),
-    ("지울 파일 {n}개", "{n} file(s) to delete"),
-    ("실행할 명령 {n}개", "{n} command(s) to run"),
     ("변경 시작", "Start changes"),
     ("파일만 바꾸고 시작", "Change files only"),
     ("그대로 두기", "Leave as is"),
     ("시작했어요.", "Started."),
-    (
-        "이미 답했거나 계획이 바뀌었어요. 다시 확인해 주세요.",
-        "This was already answered or the plan has changed. Please check again.",
-    ),
     (
         "먼저 텔레그램을 묶어 주세요.",
         "Please pair Telegram first.",

@@ -1574,11 +1574,10 @@ async fn phone_approver_lists_waiting_and_answers() {
             .is_some_and(|l| l.status == Status::Waiting))
         .await
     );
-    let got = Approver::asking(calcifer.as_ref());
+    let got = calcifer.asking();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].id, id);
-    assert_eq!(got[0].folder, "가게");
-    assert!(!got[0].plan.is_empty(), "계획 글이 함께 가요");
+    assert_eq!(got[0].note, "", "되돌릴 수 있으면 경고 없음");
     // 목록과 대화 내용(이슈 399)
     let chats = Approver::chats(calcifer.as_ref());
     assert_eq!(chats.len(), 1);
@@ -1603,7 +1602,7 @@ async fn phone_approver_lists_waiting_and_answers() {
     };
     secret(true);
     assert!(Approver::chats(calcifer.as_ref()).is_empty());
-    assert!(Approver::asking(calcifer.as_ref()).is_empty());
+    assert!(calcifer.asking().is_empty());
     assert!(Approver::thread(calcifer.as_ref(), &id).is_none());
     assert!(!Approver::answer(calcifer.as_ref(), &id, got[0].seq, true));
     secret(false);

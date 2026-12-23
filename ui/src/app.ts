@@ -654,7 +654,8 @@ export const api = {
   remoteGet: () => invoke<RemoteView>("remote_get"),
   remoteStart: () => invoke<RemoteView>("remote_start"),
   remoteStop: () => invoke<RemoteView>("remote_stop"),
-  remoteCode: () => invoke<RemoteView>("remote_code"),
+  /** QR 띄우기(true)·거두기(false) */
+  remoteCode: (on: boolean) => invoke<RemoteView>("remote_code", { on }),
   remoteForget: (id: string) => invoke<RemoteView>("remote_forget", { id }),
   /** 함께 쓰는 작업 공간(이슈 248) */
   teamGet: (id: string) => invoke<TeamView>("team_get", { id }),

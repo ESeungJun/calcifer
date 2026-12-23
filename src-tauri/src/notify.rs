@@ -53,14 +53,19 @@ pub fn on_event(app: &AppHandle, id: &str, kind: &str, replied: bool) {
         (s.title.clone(), core.status_of(s), s.secret())
     };
     let (focused, prefs) = (window_focused(app), prefs(&core));
-    // 텔레그램 알림(이슈 399)은 컴퓨터 알림 스위치와 따로 켜고 끈다. 기록에 남기지 않는 대화는 밖으로 보내지 않는다
+    // 텔레그램 알림(이슈 399)은 컴퓨터 알림 스위치와 따로 켜고 끈다. 창을 앞에 둔 채 자리를 비웠을 수 있어 창과 상관없이 보낸다.
+    // 기록에 남기지 않는 대화는 밖으로 보내지 않는다
     if !replied && !secret {
         let all = NoticePrefs {
             done: true,
             ask: true,
             ..prefs
         };
-        if let Some(n) = notice::notice(kind, &title, status.clone(), focused, all) {
+        if let Some(mut n) = notice::notice(kind, &title, status.clone(), false, all) {
+            // 텔레그램에 답장하면 새 일이 되므로 답할 곳을 적는다
+            if kind == "ask" {
+                n.body = format!("{} {}", n.body, crate::lan::where_to_answer(app));
+            }
             crate::messenger::alert(app, &n);
         }
     }

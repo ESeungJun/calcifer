@@ -46,10 +46,21 @@ pub fn lan_stop(lan: State<'_, Lan>, id: String) {
     lan.stop(&id);
 }
 
+/// 묶은 휴대폰을 적는 동안 잠금을 쥘 수 있어 화면 스레드 밖에서 기다린다(이슈 421)
+async fn remote<T: Send + 'static>(
+    phone: &State<'_, Approve>,
+    f: impl FnOnce(Approve) -> T + Send + 'static,
+) -> Result<T, String> {
+    let p = phone.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || f(p))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// 휴대폰에서 보기(이슈 156·399): 켜 둔 주소·묶기 코드·묶은 휴대폰
 #[tauri::command]
-pub fn remote_get(phone: State<'_, Approve>) -> View {
-    phone.view()
+pub async fn remote_get(phone: State<'_, Approve>) -> Result<View, String> {
+    remote(&phone, |p| p.view()).await
 }
 
 /// 켜기(이미 켰으면 그대로)
@@ -63,19 +74,33 @@ pub async fn remote_start(
 }
 
 #[tauri::command]
-pub fn remote_stop(phone: State<'_, Approve>) -> View {
-    phone.stop();
-    phone.view()
+pub async fn remote_stop(phone: State<'_, Approve>) -> Result<View, String> {
+    remote(&phone, |p| {
+        p.stop();
+        p.view()
+    })
+    .await
 }
 
-/// 휴대폰을 묶을 새 코드(QR)
+/// 휴대폰을 묶을 새 코드(QR) 띄우기·거두기
 #[tauri::command]
-pub fn remote_code(phone: State<'_, Approve>) -> View {
-    phone.new_code()
+pub async fn remote_code(phone: State<'_, Approve>, on: bool) -> Result<View, String> {
+    remote(&phone, move |p| p.code(on)).await
 }
 
 /// 묶은 휴대폰 끊기
 #[tauri::command]
-pub fn remote_forget(phone: State<'_, Approve>, id: String) -> Result<View, String> {
-    phone.forget(&id)
+pub async fn remote_forget(phone: State<'_, Approve>, id: String) -> Result<View, String> {
+    remote(&phone, move |p| p.forget(&id)).await?
+}
+
+/// 텔레그램 확인 알림에 붙이는, 답할 수 있는 곳
+pub fn where_to_answer(app: &tauri::AppHandle) -> &'static str {
+    use tauri::Manager;
+    let phone = app.try_state::<Approve>().is_some_and(|p| p.has_phone());
+    if phone {
+        calcifer_core::tr!("컴퓨터나 같은 와이파이의 휴대폰 화면에서 답해 주세요.")
+    } else {
+        calcifer_core::tr!("컴퓨터에서 답해 주세요.")
+    }
 }

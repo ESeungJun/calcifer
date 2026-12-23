@@ -3298,8 +3298,7 @@ test("설정 › 모바일 연동 '휴대폰에서 보기': 켜면 QR 이 보이
     if (cmd === "list") return [];
     if (cmd === "remote_get" || cmd === "remote_stop") return off;
     if (cmd === "remote_start") return waiting;
-    if (cmd === "remote_code") return { ...waiting, phones: [phone, { ...phone, id: "p2", name: "iPad", moved: true }] };
-    if (cmd === "remote_forget") return { ...waiting, pair: null, phones: [phone] };
+    if (cmd === "remote_code") return { ...waiting, pair: null, phones: [phone, { ...phone, id: "p2", added: 86400 * 40 }] };
     return undefined;
   });
   render(App);
@@ -3312,6 +3311,12 @@ test("설정 › 모바일 연동 '휴대폰에서 보기': 켜면 QR 이 보이
   await fireEvent.click(within(card).getByRole("button", { name: "켜기" }));
   expect(await within(card).findByRole("img", { name: "휴대폰을 묶는 QR 코드" })).toBeTruthy();
   expect(within(card).getByText("코드는 10분 안에 한 번만 쓸 수 있어요.")).toBeTruthy();
+  // 열리지 않을 때 볼 곳, QR 거두기, 이름이 같은 휴대폰은 추가한 날로 가린다(리뷰)
+  expect(within(card).getByText("휴대폰에서 안 열리나요?")).toBeTruthy();
+  await fireEvent.click(within(card).getByRole("button", { name: "닫기" }));
+  await waitFor(() => expect(calls).toContainEqual(["remote_code", { on: false }]));
+  await waitFor(() => expect(within(card).queryByRole("img")).toBeNull());
+  expect(within(card).getAllByText(/^iPhone \(.+ 추가\)$/)).toHaveLength(2);
   await fireEvent.click(within(card).getByRole("button", { name: "끄기" }));
   await waitFor(() => expect(within(card).getByRole("button", { name: "켜기" })).toBeTruthy());
   expect(within(card).queryByRole("img")).toBeNull();

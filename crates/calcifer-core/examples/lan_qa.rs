@@ -35,6 +35,22 @@ fn line(kind: &'static str, text: &str, md: &str, files: &[&str]) -> Line {
     }
 }
 
+impl Fake {
+    fn asking(&self) -> Vec<Asking> {
+        if self.0.load(Ordering::Relaxed) {
+            return vec![];
+        }
+        vec![Asking {
+            id: "qa-chat".into(),
+            deletes: vec!["옛메뉴.html".into()],
+            runs: vec![],
+            note: String::new(),
+            outs: vec!["공지 채널에 새 가격 알리는 글 보내기".into()],
+            seq: 1,
+        }]
+    }
+}
+
 impl Approver for Fake {
     fn chats(&self) -> Vec<Chat> {
         let first = if self.0.load(Ordering::Relaxed) {
@@ -123,24 +139,9 @@ impl Approver for Fake {
         Some(Thread {
             chat,
             lines,
-            more: 0,
+            more: false,
             ask,
         })
-    }
-    fn asking(&self) -> Vec<Asking> {
-        if self.0.load(Ordering::Relaxed) {
-            return vec![];
-        }
-        vec![Asking {
-            id: "qa-chat".into(),
-            title: "가게 소개 페이지에 겨울 메뉴 넣고 가격을 표로 정리하기".into(),
-            folder: "카페".into(),
-            plan: String::new(),
-            deletes: 1,
-            runs: 0,
-            outs: vec!["공지 채널에 새 가격 알리는 글 보내기".into()],
-            seq: 1,
-        }]
     }
     fn answer(&self, id: &str, seq: u64, yes: bool) -> bool {
         println!("answer {id} {seq} {yes}");

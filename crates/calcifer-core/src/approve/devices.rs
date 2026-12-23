@@ -32,6 +32,9 @@ pub struct Device {
     host: String,
     pub added: i64,
     pub seen: i64,
+    /// 파일에 마지막으로 적은 때
+    #[serde(skip)]
+    saved: i64,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -117,7 +120,15 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 #[derive(Debug)]
 pub struct Run {
     pub id: String,
-    used: HashMap<String, BTreeSet<u64>>,
+    used: HashMap<String, Used>,
+}
+
+/// 휴대폰 하나가 쓴 번호
+#[derive(Debug, Default)]
+struct Used {
+    /// 이 번호까지는 모두 쓴 것으로 본다
+    floor: u64,
+    recent: BTreeSet<u64>,
 }
 
 impl Run {
@@ -131,12 +142,11 @@ impl Run {
     /// 처음 보는 번호면 적고 Ok, 이미 썼거나 너무 옛 번호면 Err(이보다 큰 번호를 써야 함)
     fn spend(&mut self, device: &str, n: u64) -> Result<(), u64> {
         let used = self.used.entry(device.to_string()).or_default();
-        let old = used.len() >= USED && used.first().is_some_and(|least| n < *least);
-        if old || !used.insert(n) {
-            return Err(used.last().copied().unwrap_or(0));
+        if n <= used.floor || !used.recent.insert(n) {
+            return Err(used.recent.last().copied().unwrap_or(used.floor));
         }
-        if used.len() > USED {
-            used.pop_first();
+        if used.recent.len() > USED {
+            used.floor = used.recent.pop_first().unwrap_or(used.floor);
         }
         Ok(())
     }
@@ -186,7 +196,7 @@ impl Book {
         base: &Path,
         code: &mut Option<Code>,
         signed: &Signed,
-        run: &Run,
+        run: &mut Run,
         from: (&str, &str),
         now: i64,
     ) -> Result<(), PairError> {
@@ -209,9 +219,21 @@ impl Book {
             host: host.to_string(),
             added: now,
             seen: now,
+            saved: now,
         });
         next.save(base).map_err(PairError::Save)?;
         *self = next;
+        // 묶기 전에 같은 비밀값으로 서명한 요청을 엿봐 두었다가 이제 보내는 것을 막는다(보안 점검)
+        if let Some(d) = self.devices.last() {
+            let floor = signed.n;
+            run.used.insert(
+                d.id.clone(),
+                Used {
+                    floor,
+                    ..Used::default()
+                },
+            );
+        }
         *code = None;
         Ok(())
     }
@@ -228,18 +250,32 @@ impl Book {
         if let Err(last) = run.spend(&d.id, signed.n) {
             return Admit::Used(last);
         }
-        if now - d.seen >= SEEN_EVERY {
-            d.seen = now;
+        d.seen = now;
+        if now - d.saved >= SEEN_EVERY {
+            d.saved = now;
             // 못 적어도 보여 주는 데는 문제가 없다
             let _ = self.save(base);
         }
         Admit::Yes
     }
 
+    /// 이 요청에 서명한 휴대폰(그 휴대폰이 스스로 끊을 때)
+    pub fn who(&self, signed: &Signed, run: &Run) -> Option<String> {
+        self.devices
+            .iter()
+            .find(|d| signed.by(&d.secret, &run.id))
+            .map(|d| d.id.clone())
+    }
+
     /// 휴대폰 끊기. 파일에 적지 못하면 다시 켤 때 되살아나므로 오류로 알리되, 지금부터는 받지 않는다
     pub fn forget(&mut self, base: &Path, id: &str) -> Result<(), String> {
         self.devices.retain(|d| d.id != id);
-        self.save(base)
+        self.save(base).map_err(|e| {
+            crate::tr!(
+                "끊었지만 저장하지 못했어요. 앱을 다시 켜면 되살아날 수 있어요. ({e})",
+                e = e
+            )
+        })
     }
 }
 
@@ -296,7 +332,7 @@ mod tests {
         dir: &Path,
         code: &mut Option<Code>,
         secret: &str,
-        run: &Run,
+        run: &mut Run,
         now: i64,
     ) -> Result<(), PairError> {
         let mac = sign(secret, &run.id, 1, "POST", "/pair", "");
@@ -320,10 +356,10 @@ mod tests {
     #[test]
     fn a_code_pairs_one_phone_once() {
         let dir = base("once");
-        let (mut book, run) = (Book::default(), Run::new());
+        let (mut book, mut run) = (Book::default(), Run::new());
         let mut code = Some(Code::new(100));
         let text = code.as_ref().unwrap().text.clone();
-        let mut pair = |secret: &str, now| join(&mut book, &dir, &mut code, secret, &run, now);
+        let mut pair = |secret: &str, now| join(&mut book, &dir, &mut code, secret, &mut run, now);
         assert_eq!(pair("틀린 코드", 101), Err(PairError::Code));
         assert_eq!(pair("", 101), Err(PairError::Code));
         assert_eq!(
@@ -349,7 +385,14 @@ mod tests {
         let (mut book, mut run) = (Book::default(), Run::new());
         let mut code = Some(Code::new(0));
         let secret = code.as_ref().unwrap().text.clone();
-        join(&mut book, &dir, &mut code, &secret, &run, 1).unwrap();
+        // 묶기 전에 같은 비밀값으로 서명해 둔 요청(묶기 요청의 번호는 1)
+        let early = sign(&secret, &run.id, 0, "GET", "/chats", "");
+        join(&mut book, &dir, &mut code, &secret, &mut run, 1).unwrap();
+        assert_eq!(
+            book.admit(&dir, &get(&early, 0), &mut run, 2),
+            Admit::Used(1),
+            "묶기 전에 엿본 요청"
+        );
         let mac = sign(&secret, &run.id, 500, "GET", "/chats", "");
         assert_eq!(book.admit(&dir, &get(&mac, 500), &mut run, 2), Admit::Yes);
         assert_eq!(
@@ -402,7 +445,7 @@ mod tests {
         let (mut book, mut run) = (Book::default(), Run::new());
         let mut code = Some(Code::new(0));
         let secret = code.as_ref().unwrap().text.clone();
-        join(&mut book, &dir, &mut code, &secret, &run, 1).unwrap();
+        join(&mut book, &dir, &mut code, &secret, &mut run, 1).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -422,13 +465,13 @@ mod tests {
         let mut again = Book::open(&dir);
         again.sweep(IDLE_MAX);
         assert_eq!(
-            again.admit(&dir, &get(&mac(1), 1), &mut run, 2),
+            again.admit(&dir, &get(&mac(2), 2), &mut run, 2),
             Admit::Yes,
             "앱을 다시 켜도 묶여 있음"
         );
         let phone = again.devices[0].id.clone();
         again.forget(&dir, &phone).unwrap();
-        assert_eq!(again.admit(&dir, &get(&mac(2), 2), &mut run, 3), Admit::No);
+        assert_eq!(again.admit(&dir, &get(&mac(3), 3), &mut run, 3), Admit::No);
         assert!(Book::open(&dir).devices.is_empty());
         book.sweep(IDLE_MAX + 2);
         assert!(book.devices.is_empty(), "오래 안 쓰면 끊김");
@@ -438,11 +481,11 @@ mod tests {
     #[test]
     fn no_more_than_ten_phones() {
         let dir = base("full");
-        let (mut book, run) = (Book::default(), Run::new());
+        let (mut book, mut run) = (Book::default(), Run::new());
         for i in 0..=MAX {
             let mut code = Some(Code::new(0));
             let text = code.as_ref().unwrap().text.clone();
-            let got = join(&mut book, &dir, &mut code, &text, &run, 1);
+            let got = join(&mut book, &dir, &mut code, &text, &mut run, 1);
             assert_eq!(got.is_ok(), i < MAX, "{i}");
         }
         std::fs::remove_dir_all(&dir).ok();

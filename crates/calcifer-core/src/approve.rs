@@ -13,7 +13,6 @@
 mod chats;
 mod devices;
 
-pub(crate) use chats::folder_label;
 pub use chats::{Chat, Line, Thread};
 pub use devices::Shown;
 
@@ -27,20 +26,16 @@ use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
 const MAX_BODY: usize = 1024;
-/// 휴대폰에 보여 줄 계획 글 상한(글자)
-pub const PLAN_CHARS: usize = 600;
-
 /// 확인을 기다리는 대화 하나
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Asking {
     pub id: String,
-    pub title: String,
-    pub folder: String,
-    pub plan: String,
-    pub deletes: usize,
-    pub runs: usize,
-    /// 연결한 도구로 할 일(이슈 452). 휴대폰에서는 보이기만 하고 허락하지 않는다
+    /// 휴대폰에서는 허락하지 않아 보이기만 하는 것: 지울 파일, 돌릴 명령, 연결한 도구로 할 일(이슈 452)
+    pub deletes: Vec<String>,
+    pub runs: Vec<String>,
     pub outs: Vec<String>,
+    /// 이번 변경을 되돌릴 수 없으면 그 이유(되돌릴 수 있으면 빈 글)
+    pub note: String,
     /// 어느 확인인지(확인을 기다리기 시작할 때마다 새로 매기는 번호). 답은 이 번호가 지금 기다리는 확인과 같을 때만 받는다
     /// (이슈 418: 휴대폰이 옛 계획을 보이는 동안 같은 대화가 새 계획으로 바뀌면, 보지 않은 계획을 승인할 수 있었다)
     pub seq: u64,
@@ -50,7 +45,6 @@ pub struct Asking {
 pub trait Approver: Send + Sync {
     fn chats(&self) -> Vec<Chat>;
     fn thread(&self, id: &str) -> Option<Thread>;
-    fn asking(&self) -> Vec<Asking>;
     /// 답. `seq` 가 지금 기다리는 확인의 번호와 같을 때만 넘긴다. 지우기·명령은 허락하지 않는다
     fn answer(&self, id: &str, seq: u64, yes: bool) -> bool;
 }
@@ -129,6 +123,12 @@ impl Approve {
         }
     }
 
+    /// 켜져 있고 묶은 휴대폰이 있는지
+    pub fn has_phone(&self) -> bool {
+        let st = self.state.lock().unwrap();
+        st.on.is_some() && !st.book.devices.is_empty()
+    }
+
     pub fn view(&self) -> View {
         let st = self.state.lock().unwrap();
         let host = st.host();
@@ -184,13 +184,15 @@ impl Approve {
         let stop = Arc::new(Notify::new());
         {
             let mut st = self.state.lock().unwrap();
-            st.run = Run::new();
-            st.book.sweep(now());
-            if st.book.port != Some(port) {
-                st.book.port = Some(port);
-                let base = st.base.clone();
-                st.book.save(&base)?;
+            // 적은 다음에만 바꾼다. 먼저 바꾸면 저장하지 못한 채 다음 켜기가 되는 것처럼 보인다(코드 리뷰)
+            let mut next = st.book.clone();
+            next.sweep(now());
+            next.port = Some(port);
+            if next.port != st.book.port || next.devices.len() != st.book.devices.len() {
+                next.save(&st.base)?;
+                st.book = next;
             }
+            st.run = Run::new();
             st.on = Some((port, Arc::clone(&stop)));
             let host = st.host().unwrap_or_default();
             if st.book.shown(&host).iter().all(|p| p.moved) {
@@ -209,13 +211,11 @@ impl Approve {
         st.code = None;
     }
 
-    /// 휴대폰을 더 묶을 새 코드. 앞의 코드는 못 쓰게 된다
-    pub fn new_code(&self) -> View {
+    /// 휴대폰을 더 묶을 새 코드(`on`), 또는 띄운 코드 거두기. 앞의 코드는 못 쓰게 된다
+    pub fn code(&self, on: bool) -> View {
         {
             let mut st = self.state.lock().unwrap();
-            if st.on.is_some() {
-                st.code = Some(Code::new(now()));
-            }
+            st.code = (on && st.on.is_some()).then(|| Code::new(now()));
         }
         self.view()
     }
@@ -296,6 +296,10 @@ fn signed(r: &Request) -> Option<Signed<'_>> {
 fn respond(state: &Mutex<State>, approver: &dyn Approver, r: &Request) -> Reply {
     let (method, target) = r.line();
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    // 끈 뒤에 남은 연결로 온 요청
+    if state.lock().unwrap().on.is_none() {
+        return Reply::text(503, crate::tr!("꺼져 있어요."));
+    }
     // 묶지 않은 기기가 부를 수 있는 것은 이 둘뿐: 빈 화면과 묶기
     match (method, path) {
         ("GET", "/") => return page(&state.lock().unwrap().run.id),
@@ -321,6 +325,14 @@ fn respond(state: &Mutex<State>, approver: &dyn Approver, r: &Request) -> Reply 
             Some(t) => json(200, &t),
             None => Reply::text(404, crate::tr!("없는 대화예요.")),
         },
+        // 같은 휴대폰이 새 코드로 다시 묶은 뒤 옛 줄을 스스로 지운다
+        ("POST", "/leave") => {
+            let mut st = state.lock().unwrap();
+            let base = st.base.clone();
+            let id = signed(r).and_then(|s| st.book.who(&s, &st.run));
+            let ok = id.is_some_and(|id| st.book.forget(&base, &id).is_ok());
+            json(200, &serde_json::json!({ "ok": ok }))
+        }
         ("POST", "/answer") => {
             let Ok(a) = serde_json::from_slice::<AnswerIn>(&r.body) else {
                 return Reply::text(400, crate::tr!("답을 읽지 못했어요."));
@@ -360,7 +372,9 @@ fn pair(state: &Mutex<State>, r: &Request) -> Reply {
         Ok(()) => json(200, &serde_json::json!({ "ok": true })),
         Err(PairError::Code) => Reply::text(
             403,
-            crate::tr!("코드가 지났거나 이미 썼어요. 컴퓨터에서 새 코드를 받아 주세요."),
+            crate::tr!(
+                "코드가 지났거나 이미 썼어요. 컴퓨터에서 '휴대폰 추가'를 누르고 다시 찍어 주세요."
+            ),
         ),
         Err(PairError::Full) => Reply::text(
             409,
@@ -373,44 +387,90 @@ fn pair(state: &Mutex<State>, r: &Request) -> Reply {
 /// 휴대폰 화면에 쓰는 글(지금 언어). `page.html` 이 `T.<이름>` 으로 읽는다
 fn page_texts() -> serde_json::Value {
     use crate::tr;
-    serde_json::json!({
-        "loading": tr!("불러오는 중이에요."),
-        "pairTitle": tr!("휴대폰을 묶어 주세요"),
-        "pairHow": tr!("컴퓨터의 Calcifer 에서 설정, 모바일 연동을 열고 QR 코드를 이 휴대폰의 카메라로 찍어 주세요."),
-        "cutTitle": tr!("이 휴대폰의 연결이 끊겼어요"),
-        "cutHow": tr!("다시 보려면 컴퓨터에서 '휴대폰 추가'를 누르고 QR 코드를 찍어 주세요."),
-        "pairFailed": tr!("묶지 못했어요"),
-        "noStore": tr!("개인 정보 보호 창에서는 연결을 기억하지 못해요. 보통 창에서 열어 주세요."),
-        "offline": tr!("컴퓨터와 연결이 끊겼어요. 같은 와이파이인지, 컴퓨터에서 '휴대폰에서 보기'가 켜져 있는지 봐 주세요."),
-        "chats": tr!("대화 목록"),
-        "empty": tr!("아직 대화가 없어요. 컴퓨터에서 시작하면 여기에 보여요."),
-        "back": tr!("뒤로"),
-        "ask": tr!("확인해 주세요"),
-        "running": tr!("진행 중"),
-        "queued": tr!("순서를 기다려요"),
-        "unread": tr!("새 답"),
-        "failed": tr!("실패"),
-        "now": tr!("방금"),
-        "minutes": tr!("{n}분 전"),
-        "hours": tr!("{n}시간 전"),
-        "days": tr!("{n}일 전"),
-        "plan": tr!("변경 계획"),
-        "earlier": tr!("앞의 글은 컴퓨터에서 볼 수 있어요."),
-        "limit": tr!("사용량 한도에 닿아 멈췄어요. 자세한 것은 컴퓨터에서 봐 주세요."),
-        "working": tr!("일하고 있어요"),
-        "more": tr!("외 {n}개"),
-        "gone": tr!("이 대화는 지금 볼 수 없어요."),
-        "notHere": tr!("휴대폰에서는 아래 일을 허용하지 않아요. 필요하면 컴퓨터에서 골라 주세요."),
-        "deletes": tr!("지울 파일 {n}개"),
-        "runs": tr!("실행할 명령 {n}개"),
-        "go": tr!("변경 시작"),
-        "goFiles": tr!("파일만 바꾸고 시작"),
-        "keep": tr!("그대로 두기"),
-        "started": tr!("시작했어요."),
-        "kept": tr!("그대로 두었어요."),
-        "stale": tr!("이미 답했거나 계획이 바뀌었어요. 다시 확인해 주세요."),
-        "notSent": tr!("보내지 못했어요. 다시 눌러 주세요."),
-    })
+    let texts = [
+        ("loading", tr!("불러오는 중이에요.")),
+        ("pairTitle", tr!("휴대폰을 묶어 주세요")),
+        (
+            "pairHow",
+            tr!(
+                "컴퓨터의 Calcifer 에서 설정, 모바일 연동을 열고 QR 코드를 이 휴대폰의 카메라로 찍어 주세요."
+            ),
+        ),
+        ("cutTitle", tr!("이 휴대폰의 연결이 끊겼어요")),
+        (
+            "cutHow",
+            tr!("다시 보려면 컴퓨터에서 '휴대폰 추가'를 누르고 QR 코드를 찍어 주세요."),
+        ),
+        ("pairFailed", tr!("묶지 못했어요")),
+        (
+            "noStore",
+            tr!("개인 정보 보호 창에서는 연결을 기억하지 못해요. 보통 창에서 열어 주세요."),
+        ),
+        (
+            "offline",
+            tr!("컴퓨터와 연결이 끊겼어요. 컴퓨터가 켜져 있고 같은 와이파이인지 봐 주세요."),
+        ),
+        ("noPc", tr!("컴퓨터에 연결하지 못했어요")),
+        (
+            "noPcHow",
+            tr!(
+                "컴퓨터가 켜져 있고 같은 와이파이인지 봐 주세요. 그래도 안 되면 컴퓨터에서 설정, 모바일 연동을 열어 주세요."
+            ),
+        ),
+        (
+            "tip",
+            tr!("다음에도 보려면 이 페이지를 즐겨찾기에 넣어 주세요."),
+        ),
+        ("chats", tr!("대화 목록")),
+        (
+            "empty",
+            tr!("아직 대화가 없어요. 컴퓨터에서 시작하면 여기에 보여요."),
+        ),
+        ("older", tr!("더 오래된 대화는 컴퓨터에서 볼 수 있어요.")),
+        ("back", tr!("뒤로")),
+        ("ask", tr!("확인해 주세요")),
+        ("running", tr!("진행 중")),
+        ("queued", tr!("순서를 기다려요")),
+        ("unread", tr!("새 답")),
+        ("failed", tr!("실패")),
+        ("now", tr!("방금")),
+        ("minutes", tr!("{n}분 전")),
+        ("hours", tr!("{n}시간 전")),
+        ("days", tr!("{n}일 전")),
+        ("mine", tr!("내 요청")),
+        ("answer", tr!("답")),
+        ("plan", tr!("변경 계획")),
+        ("error", tr!("끝내지 못했어요")),
+        ("earlier", tr!("앞의 글은 컴퓨터에서 볼 수 있어요.")),
+        (
+            "limit",
+            tr!("사용량 한도에 닿아 멈췄어요. 자세한 것은 컴퓨터에서 봐 주세요."),
+        ),
+        ("working", tr!("일하고 있어요")),
+        ("more", tr!("외 {n}개")),
+        ("gone", tr!("이 대화는 지금 볼 수 없어요.")),
+        (
+            "notHere",
+            tr!("여기서 시작하면 아래 일은 하지 않아요. 함께 하려면 컴퓨터에서 답해 주세요."),
+        ),
+        ("deletes", tr!("지울 파일: {names}")),
+        ("runs", tr!("실행할 명령: {names}")),
+        ("undo", tr!("끝난 뒤 컴퓨터에서 되돌릴 수 있어요.")),
+        ("go", tr!("변경 시작")),
+        ("goFiles", tr!("파일만 바꾸고 시작")),
+        ("keep", tr!("그대로 두기")),
+        ("started", tr!("시작했어요.")),
+        ("startedFiles", tr!("시작했어요. 파일만 바꿔요.")),
+        ("kept", tr!("그대로 두었어요.")),
+        ("stale", tr!("컴퓨터에서 이미 답했거나 계획이 바뀌었어요.")),
+        ("notSent", tr!("보내지 못했어요. 다시 눌러 주세요.")),
+    ];
+    let mut all: serde_json::Map<_, _> = texts
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.into()))
+        .collect();
+    all.insert("max".into(), chats::CHATS.into());
+    all.into()
 }
 
 /// 휴대폰 화면. 대화는 들어 있지 않다. 스크립트는 이 응답에만 맞는 번호(nonce)가 붙은 것만 돈다
@@ -471,12 +531,9 @@ mod tests {
             (id == "c1").then(|| Thread {
                 chat: self.chats().remove(0),
                 lines: vec![],
-                more: 0,
+                more: false,
                 ask: self.waiting.first().cloned(),
             })
-        }
-        fn asking(&self) -> Vec<Asking> {
-            self.waiting.clone()
         }
         fn answer(&self, id: &str, seq: u64, yes: bool) -> bool {
             if !self.waiting.iter().any(|x| x.id == id && x.seq == seq) {
@@ -491,12 +548,10 @@ mod tests {
         Fake {
             waiting: vec![Asking {
                 id: "c1".into(),
-                title: "메뉴판".into(),
-                folder: "카페".into(),
-                plan: "<b>메뉴판</b>을 고칠게요".into(),
-                deletes: 1,
-                runs: 0,
+                deletes: vec!["옛메뉴.html".into()],
+                runs: vec![],
                 outs: vec![],
+                note: String::new(),
                 seq: 4,
             }],
             answered: M::default(),
@@ -528,7 +583,7 @@ mod tests {
 
     /// 서버를 띄우지 않고 묶은 휴대폰 하나를 만든다. (상태, 비밀값, run)
     fn paired(base: &std::path::Path) -> (Mutex<State>, String, String) {
-        let (mut book, run) = (Book::default(), Run::new());
+        let (mut book, mut run) = (Book::default(), Run::new());
         let mut code = Some(Code::new(now()));
         let secret = code.as_ref().unwrap().text.clone();
         let r = request("POST", "/pair", Some((&secret, &run.id)), "");
@@ -536,7 +591,7 @@ mod tests {
             base,
             &mut code,
             &signed(&r).unwrap(),
-            &run,
+            &mut run,
             ("iPhone", "h"),
             now(),
         )
@@ -546,7 +601,7 @@ mod tests {
             base: base.to_path_buf(),
             book,
             code: None,
-            on: None,
+            on: Some((1, Arc::default())),
             run,
         };
         (Mutex::new(st), secret, id)
@@ -558,7 +613,7 @@ mod tests {
         let dir = base("refused");
         let (state, secret, run) = paired(&dir);
         let f = fake();
-        let hidden = ["메뉴판", "카페", "c1"];
+        let hidden = ["메뉴", "카페", "c1"];
         let wrong = "0".repeat(32);
         for k in [
             None,
@@ -571,6 +626,7 @@ mod tests {
                 ("GET", "/chats", ""),
                 ("GET", "/chat?id=c1", ""),
                 ("GET", "/nope", ""),
+                ("POST", "/leave", "{}"),
                 ("POST", "/answer", r#"{"id":"c1","seq":4,"yes":true}"#),
             ] {
                 let r = respond(&state, &f, &request(m, t, k, b));
@@ -637,6 +693,16 @@ mod tests {
         );
         assert!(said(r#"{"id":"c1","seq":4,"yes":false}"#).contains("true"));
         assert_eq!(*f.answered.lock().unwrap(), vec![("c1".to_string(), false)]);
+        // 다시 묶은 휴대폰은 옛 줄을 스스로 끊는다
+        assert_eq!(ask("POST", "/leave", "{}").status, 200);
+        assert!(state.lock().unwrap().book.devices.is_empty());
+        assert_eq!(ask("GET", "/chats", "").status, 401);
+        // 끈 뒤에 남은 연결로 온 요청에는 아무것도 주지 않는다
+        state.lock().unwrap().on = None;
+        assert_eq!(
+            respond(&state, &f, &request("GET", "/", None, "")).status,
+            503
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -674,6 +740,29 @@ mod tests {
         );
     }
 
+    /// 묶은 휴대폰 파일을 읽지 못하면 몇 번을 눌러도 켜지지 않는다(켜진 척하고 묶기만 실패하지 않게, 코드 리뷰)
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unreadable_book_never_half_starts() {
+        use std::os::unix::fs::PermissionsExt;
+        if local_ip().is_none() {
+            return;
+        }
+        let dir = base("unread");
+        let file = dir.join("phones.json");
+        std::fs::write(&file, "{}").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&file).is_ok() {
+            return; // root 로 도는 시험 기계
+        }
+        let a = Approve::new(dir.clone());
+        for _ in 0..2 {
+            assert!(a.start(Arc::new(fake())).await.is_err());
+            assert!(!a.view().on);
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     #[test]
     fn qr_draws_the_address() {
         let (n, path) = qr("http://192.168.0.12:52411/#0c9e7d55a1b84f7b9a2e6d3c1f0b8a47").unwrap();
@@ -709,7 +798,7 @@ mod tests {
         }
         let dir = base("net");
         let a = Approve::new(dir.clone());
-        assert_eq!(a.new_code().pair, None, "꺼져 있으면 코드를 만들지 않음");
+        assert_eq!(a.code(true).pair, None, "꺼져 있으면 코드를 만들지 않음");
         let v = a.start(Arc::new(fake())).await.unwrap();
         assert_eq!(
             a.start(Arc::new(fake())).await.unwrap().url,

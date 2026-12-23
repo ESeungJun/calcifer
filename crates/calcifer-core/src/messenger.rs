@@ -111,6 +111,8 @@ impl Config {
     pub fn new_code(&mut self, now: i64) {
         self.chat = None;
         self.user = None;
+        // 다른 사람이 묶을 수도 있으니 알림은 묶은 뒤에 다시 켜게 한다
+        self.alert = false;
         self.code = Some(new_code());
         self.code_until = now + CODE_TTL;
         self.misses.clear();

@@ -40,9 +40,12 @@ for (const colorScheme of ["light", "dark"]) {
     await page.waitForTimeout(300);
     await shot("3확인");
     if (await page.locator(".ai b").count()) bad.push("답의 태그가 글자로 보이지 않아요");
+    await page.setViewportSize({ width: 740, height: 360 });
+    await shot("3확인-가로");
+    await page.setViewportSize({ width: 375, height: 740 });
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     if (wide > 0) bad.push(`가로로 ${wide}px 넘쳐요`);
-    await page.locator(".btn.go").evaluate((b) => b.click());
+    await page.locator(".btn.go:enabled").evaluate((b) => b.click());
     await page.waitForTimeout(400);
     await shot("4시작함");
     await page.waitForTimeout(1800);

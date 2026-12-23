@@ -150,7 +150,11 @@
       const v = await f();
       if (n === remoteSeq) remote = v;
     } catch (e) {
-      if (!quiet) ui.say(errText(e), true);
+      if (!quiet) {
+        ui.say(errText(e), true);
+        // 끊기는 됐는데 저장만 못 한 경우처럼 화면과 실제가 다를 수 있다
+        remoteDo(api.remoteGet, true);
+      }
     } finally {
       if (!quiet) remoteBusy = false;
     }
@@ -158,8 +162,14 @@
   $effect(() => {
     remoteDo(api.remoteGet, true);
   });
-  // QR 을 띄워 둔 동안만 3초마다 살펴, 묶이면 바로 목록에 보인다
-  const remoteWaiting = $derived(ui.settingsPage === "remote" && !!remote?.pair);
+  /** 이름이 같은 휴대폰이 여럿이면 추가한 날로 가린다 */
+  function phoneName(p: RemoteView["phones"][number]): string {
+    const same = (remote?.phones ?? []).filter((x) => x.name === p.name).length > 1;
+    const day = new Date(p.added * 1000).toLocaleDateString(lang(), { month: "long", day: "numeric" });
+    return same ? t("{name} ({day} 추가)", { name: p.name, day }) : p.name;
+  }
+  // 이 페이지를 보는 동안 3초마다 살펴, 묶인 휴대폰·바뀐 주소가 바로 보인다
+  const remoteWaiting = $derived(ui.settingsPage === "remote" && !!remote?.on);
   $effect(() => {
     if (!remoteWaiting) return;
     const id = setInterval(() => !remoteBusy && remoteDo(api.remoteGet, true), 3000);
@@ -896,12 +906,12 @@
       </div>
 
     {:else if ui.settingsPage === "remote"}
-      <div class="sec"><div class="st"><h3>{t("휴대폰에서 보기")}</h3><p>{t("같은 와이파이에 있는 휴대폰에서 대화 목록과 답을 보고, 변경 계획에 답해요. 지울 파일, 명령 실행, 연결한 도구로 할 일은 컴퓨터에서만 허용할 수 있어요.")}</p></div></div>
+      <div class="sec"><div class="st"><h3>{t("휴대폰에서 보기")}</h3><p>{t("같은 공유기(와이파이)에 연결된 휴대폰에서 대화 목록과 답을 보고, 변경 계획에 답해요. 지울 파일, 명령 실행, 연결한 도구로 할 일은 컴퓨터에서만 허용할 수 있어요.")}</p></div></div>
       <div class="card" id="phone">
         <div class="r">
           <div class="txt">
             <div class="name">{remote?.on ? t("켜져 있어요") : t("꺼져 있어요")}</div>
-            <div class="sub">{t("모르는 사람과 함께 쓰는 와이파이에서는 켜지 마세요. 오가는 내용을 누가 엿볼 수 있어요. 앱을 끄면 함께 꺼져요.")}</div>
+            <div class="sub">{t("모르는 사람과 함께 쓰는 와이파이에서는 켜지 마세요. 오가는 내용을 누가 엿볼 수 있어요. 앱을 끄거나 컴퓨터가 잠들면 휴대폰에서 볼 수 없어요.")}</div>
           </div>
           {#if remote?.on}
             <button class="btn ghost" type="button" disabled={remoteBusy} onclick={() => remoteDo(api.remoteStop)}>{t("끄기")}</button>
@@ -913,34 +923,45 @@
           {#if remote.pair}
             {@const pair = remote.pair}
             <div class="r qr">
-              <svg viewBox="-3 -3 {pair.size + 6} {pair.size + 6}" role="img" aria-label={t("휴대폰을 묶는 QR 코드")} shape-rendering="crispEdges"><path d={pair.path} /></svg>
+              <svg viewBox="-4 -4 {pair.size + 8} {pair.size + 8}" role="img" aria-label={t("휴대폰을 묶는 QR 코드")} shape-rendering="crispEdges"><path d={pair.path} /></svg>
               <div class="txt">
                 <div class="name">{t("휴대폰 카메라로 찍어 주세요")}</div>
                 <div class="sub">{t("코드는 {n}분 안에 한 번만 쓸 수 있어요.", { n: Math.max(1, Math.ceil(pair.left / 60)) })}</div>
               </div>
-              <button class="btn ghost" type="button" onclick={() => copyText(pair.url, t("주소를 복사했어요. 내 휴대폰으로만 보내 주세요."))}>{t("주소 복사")}</button>
+              <button class="btn ghost" type="button" onclick={() => copyText(pair.url, t("주소를 복사했어요. 내 휴대폰의 Safari 나 Chrome 에 붙여 넣어 주세요."))}>{t("주소 복사")}</button>
+              <button class="btn ghost" type="button" disabled={remoteBusy} onclick={() => remoteDo(() => api.remoteCode(false))}>{t("닫기")}</button>
+            </div>
+            <div class="r">
+              <details class="txt help">
+                <summary>{t("휴대폰에서 안 열리나요?")}</summary>
+                <ol>
+                  <li>{t("휴대폰을 이 컴퓨터와 같은 와이파이에 연결해 주세요. 손님용 와이파이에서는 열리지 않아요.")}</li>
+                  <li>{isMac ? t("시스템 설정, 네트워크, 방화벽의 옵션에서 Calcifer 를 '들어오는 연결 허용'으로 바꿔 주세요.") : t("Windows 방화벽이 물으면 Calcifer 의 '개인 네트워크' 연결을 허용해 주세요.")}</li>
+                  <li>{t("VPN 을 쓰고 있으면 잠시 꺼 주세요.")}</li>
+                </ol>
+              </details>
             </div>
           {:else}
             <div class="r">
               <div class="txt">
-                <div class="name">{remote.url ? t("묶은 휴대폰에서 여는 주소") : t("와이파이에 연결돼 있지 않아요")}</div>
+                <div class="name">{remote.url ? t("묶은 휴대폰에서 여는 주소") : t("네트워크에 연결돼 있지 않아요")}</div>
                 {#if remote.url}<code class="site">{remote.url}</code>{/if}
               </div>
-              <button class="btn" type="button" disabled={remoteBusy || !remote.url} onclick={() => remoteDo(api.remoteCode)}>{t("휴대폰 추가")}</button>
+              <button class="btn" type="button" disabled={remoteBusy || !remote.url} onclick={() => remoteDo(() => api.remoteCode(true))}>{t("휴대폰 추가")}</button>
             </div>
           {/if}
         {/if}
         {#each remote?.phones ?? [] as p (p.id)}
           <div class="r">
             <div class="txt">
-              <div class="name">{p.name}</div>
+              <div class="name">{phoneName(p)}</div>
               {#if p.moved}
                 <div class="sub warn">{t("컴퓨터 주소가 바뀌었어요. 이 휴대폰을 다시 추가해 주세요.")}</div>
               {:else}
-                <div class="sub">{t("마지막으로 본 때: {when}", { when: ago(p.seen, now) })}</div>
+                <div class="sub">{t("마지막 접속: {when}", { when: ago(p.seen, now) })}</div>
               {/if}
             </div>
-            <button class="btn ghost" type="button" disabled={remoteBusy} aria-label={t("{name} 끊기", { name: p.name })} onclick={() => remoteDo(() => api.remoteForget(p.id))}>{t("끊기")}</button>
+            <button class="btn ghost" type="button" disabled={remoteBusy} aria-label={t("{name} 끊기", { name: phoneName(p) })} onclick={() => remoteDo(() => api.remoteForget(p.id))}>{t("끊기")}</button>
           </div>
         {/each}
       </div>
@@ -996,7 +1017,7 @@
             <div class="r">
               <div class="txt">
                 <div class="name">{t("텔레그램으로 알림 받기")}</div>
-                <div class="sub">{t("컴퓨터에서 하던 대화도 끝나거나 확인이 필요하면 알려요. 휴대폰이 잠겨 있어도 와요. 대화 이름이 텔레그램 서버를 거쳐 가요.")}</div>
+                <div class="sub">{t("컴퓨터에서 하던 대화도 끝나거나 확인이 필요하면 알려요. 휴대폰이 잠겨 있어도 와요. 대화 이름이 텔레그램 서버를 거쳐 가요. 기록에 남기지 않는 대화는 알리지 않아요.")}</div>
               </div>
               <Switch label={t("텔레그램으로 알림 받기")} checked={msgr.alert} onchange={(on) => msgrDo(() => api.messengerAlert(on))} />
             </div>
@@ -1493,7 +1514,10 @@
   .add input, .r .grow { flex: 1 1 auto; }
   .site { overflow-wrap: anywhere; min-width: 5em; }
   /* 카메라가 읽게 어두운 테마에서도 밝은 바탕에 어두운 칸 */
-  .qr svg { flex: none; width: 168px; height: 168px; border-radius: var(--r-md); background: var(--qr-bg); }
+  .qr svg { flex: none; width: 168px; height: 168px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--qr-bg); }
+  .help summary { cursor: pointer; color: var(--text-2); }
+  .help ol { margin: 8px 0 0; padding-left: 20px; color: var(--text-2); }
+  .help li + li { margin-top: 4px; }
   .qr path { fill: var(--qr-ink); }
   .bundle { display: block; color: var(--text-3); font-size: var(--fs-tiny); overflow-wrap: anywhere; }
   .picks { list-style: none; margin: 0 0 12px; padding: 4px; max-height: 280px; overflow: auto; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); }

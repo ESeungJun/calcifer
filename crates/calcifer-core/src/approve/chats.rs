@@ -8,7 +8,7 @@ use serde::Serialize;
 use super::Asking;
 
 /// 목록에 싣는 대화 수(최근 것부터)
-const CHATS: usize = 50;
+pub const CHATS: usize = 50;
 /// 대화 하나에 싣는 글 수(마지막 것부터)
 const LINES: usize = 40;
 
@@ -41,8 +41,8 @@ pub struct Line {
 pub struct Thread {
     pub chat: Chat,
     pub lines: Vec<Line>,
-    /// 앞에 더 있는 글 수
-    pub more: usize,
+    /// 앞에 더 있는지
+    pub more: bool,
     /// 지금 기다리는 확인
     pub ask: Option<Asking>,
 }
@@ -93,9 +93,11 @@ pub fn thread(core: &Calcifer, id: &str) -> Option<Thread> {
     let ask = core.asking().into_iter().find(|a| a.id == id);
     let st = core.store.lock().unwrap();
     let s = st.get(id).filter(|s| !s.secret())?;
-    let mut lines: Vec<Line> = s.messages.iter().filter_map(line).collect();
-    let more = lines.len().saturating_sub(LINES);
-    lines.drain(..more);
+    // 뒤에서부터 보낼 만큼만 바꾼다. 휴대폰마다 3초에 한 번 부르고 그동안 기록 잠금을 쥔다(코드 리뷰)
+    let mut found = s.messages.iter().rev().filter_map(line);
+    let mut lines: Vec<Line> = found.by_ref().take(LINES).collect();
+    let more = found.next().is_some();
+    lines.reverse();
     Some(Thread {
         chat: chat(core, s),
         lines,

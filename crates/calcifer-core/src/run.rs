@@ -819,33 +819,30 @@ impl Calcifer {
         self.runs.lock().unwrap().len()
     }
 
-    /// 변경 확인을 기다리는 대화들(휴대폰에서 보기, 이슈 156): 제목·폴더·마지막 계획 글
+    /// 변경 확인을 기다리는 대화들(휴대폰에서 보기, 이슈 156): 계획에 든 되돌릴 수 없는 일과 확인 번호
     pub fn asking(&self) -> Vec<crate::approve::Asking> {
-        let ids: Vec<(String, u64)> = self
+        let waiting: Vec<(String, u64, String)> = self
             .runs
             .lock()
             .unwrap()
             .iter()
             .filter(|(_, r)| r.confirm.is_some())
-            .map(|(id, r)| (id.clone(), r.ticket))
+            .map(|(id, r)| (id.clone(), r.ticket, r.live.note.clone()))
             .collect();
         let st = self.store.lock().unwrap();
-        let mut out: Vec<crate::approve::Asking> = ids
-            .iter()
-            .filter_map(|(id, seq)| {
-                let seq = *seq;
+        let mut out: Vec<crate::approve::Asking> = waiting
+            .into_iter()
+            .filter_map(|(id, seq, note)| {
                 // 기록에 남기지 않는 대화는 휴대폰에 보이지 않는다
-                let s = st.get(id).filter(|s| !s.secret())?;
+                let s = st.get(&id).filter(|s| !s.secret())?;
                 let plan = s.messages.iter().rev().find(|m| m.title == PLAN)?;
                 let v = view::view(plan);
                 Some(crate::approve::Asking {
-                    id: id.clone(),
-                    title: s.title.clone(),
-                    folder: crate::approve::folder_label(&s.folder),
-                    plan: v.body.chars().take(crate::approve::PLAN_CHARS).collect(),
-                    deletes: v.deletes.len(),
-                    runs: v.runs.len(),
+                    deletes: v.deletes,
+                    runs: v.runs.into_iter().map(|c| c.cmd).collect(),
                     outs: v.outs,
+                    note,
+                    id,
                     seq,
                 })
             })
@@ -3007,9 +3004,6 @@ impl crate::approve::Approver for Calcifer {
     }
     fn thread(&self, id: &str) -> Option<crate::approve::Thread> {
         crate::approve::thread_of(self, id)
-    }
-    fn asking(&self) -> Vec<crate::approve::Asking> {
-        Calcifer::asking(self)
     }
     fn answer(&self, id: &str, seq: u64, yes: bool) -> bool {
         // 휴대폰에 보이지 않는 대화에는 답도 받지 않는다

@@ -119,7 +119,7 @@
 | 설정 창 | `settingsbox.SettingsBox`(`#dialogTitle`, `#sectionTitle`, `#muted`, 구분선 `#divider`, 기억 목록 `#memoryList`(칸 사이 선, 두 번 눌러 고치기)) | 화면 테마 세 가지(고르면 바로 바뀜) · 기억 없음 안내·기억 있음·고치기 거절 안내(`#muted`) | `~/Documents/검토요청/calcifer/2026-12-13_테마/`, `~/Documents/검토요청/calcifer/2026-12-13_기억/` |
 
 - QR(`--qr-bg`·`--qr-ink`)은 카메라가 읽어야 해서 어두운 테마에서도 밝은 바탕에 어두운 칸 그대로다(이슈 399).
-- 휴대폰 화면(`crates/calcifer-core/src/approve/page.html`)도 `tokens.css` 를 그대로 넣어 쓴다. 색은 확인·실패·새 답 상태에만 쓴다.
+- 휴대폰 화면(`crates/calcifer-core/src/approve/page.html`)도 `tokens.css` 를 그대로 넣어 쓴다. 색은 확인·실패·새 답 상태에만 쓴다. 글자는 20·16·14·13px(손에 들고 읽는 거리라 앱보다 한 단계 큼), 버튼 높이 48px, 높이 480px 이하(가로로 든 때)에서는 결정 자리를 붙박지 않고 계획 뒤에 이어 놓는다.
 
 ## 글자
 

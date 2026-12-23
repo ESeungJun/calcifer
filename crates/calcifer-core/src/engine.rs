@@ -90,7 +90,6 @@ pub const COMMON: &str = "한국어로 초보자에게 쉽게 설명하세요. �
 
 /// 단계 하나의 최대 실행 시간. 넘으면 프로세스 묶음을 끝내고 실패로 본다.
 pub const LIMIT: Duration = Duration::from_secs(20 * 60);
-pub const STOPPED: &str = "사용자가 중지했어요.";
 
 /// 생각할 시간(화면 이름 → CLI 값).
 pub const EFFORTS: [(&str, Option<&str>); 4] = [
@@ -914,8 +913,56 @@ fn word(text: &str, w: &str) -> bool {
     })
 }
 
-/// 사용량 한도에 걸린 오류인지(한도 카드를 띄울지, #120 P1-5).
-pub fn is_limit(text: &str) -> bool {
+/// 단계가 끝까지 가지 못한 까닭(이슈 426). 글을 낱말로 분류하는 것은 CLI 가 낸 글(`Cli`)뿐이다: AI 답이나 우리 안내에
+/// '로그인'·'한도' 같은 낱말이 있어도 오류 종류가 바뀌지 않는다
+#[derive(Clone, Debug, PartialEq)]
+pub enum StageError {
+    /// 사용자가 중지함
+    Stopped,
+    /// 시간 안에 끝나지 않음(보일 안내)
+    Timeout(String),
+    /// CLI 가 낸 오류나 CLI 를 띄우지 못한 까닭
+    Cli(String),
+    /// 쓰는 단계에서 일부 변경이 거부됨: 우리 안내와 AI 답 전문
+    Denied { note: String, said: String },
+}
+
+impl From<String> for StageError {
+    fn from(text: String) -> Self {
+        StageError::Cli(text)
+    }
+}
+
+impl From<&str> for StageError {
+    fn from(text: &str) -> Self {
+        StageError::Cli(text.into())
+    }
+}
+
+/// 화면에 보일 글
+impl std::fmt::Display for StageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StageError::Stopped => f.write_str(tr!("중지했어요. 이 단계는 끝까지 하지 않았어요.")),
+            StageError::Timeout(note) => f.write_str(note),
+            StageError::Cli(text) => f.write_str(&explain(text)),
+            StageError::Denied { note, said } => write!(f, "{note}\n\n{said}"),
+        }
+    }
+}
+
+impl StageError {
+    /// 사용량 한도에 걸린 것이면 그 오류 원문(한도 카드를 띄울지, #120 P1-5)
+    pub fn limit(&self) -> Option<&str> {
+        match self {
+            StageError::Cli(text) if is_limit(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
+/// CLI 오류 글이 사용량 한도인지
+fn is_limit(text: &str) -> bool {
     matches!(diagnose(text), Some((t, _)) if t == limit_title())
 }
 
@@ -923,11 +970,8 @@ fn limit_title() -> &'static str {
     tr!("사용량 한도에 걸렸어요")
 }
 
-/// 오류를 화면에 보일 글로. 아는 오류면 쉬운 설명을 먼저, 원문은 아래에 둔다.
-pub fn explain(text: &str) -> String {
-    if text == STOPPED {
-        return tr!("중지했어요. 이 단계는 끝까지 하지 않았어요.").into();
-    }
+/// CLI 오류 글을 화면에 보일 글로. 아는 오류면 쉬운 설명을 먼저, 원문은 아래에 둔다.
+fn explain(text: &str) -> String {
     match diagnose(text) {
         Some((title, action)) => tr!(
             "{title}. {action}\n\n자세한 내용\n{text}",
@@ -956,6 +1000,10 @@ impl Stop {
     pub fn cancel(&self) {
         self.stopped.store(true, Ordering::SeqCst);
         self.notify.notify_waiters();
+        self.kill();
+    }
+    /// 돌고 있는 프로세스 묶음만 끝낸다. 사용자가 멈춘 것으로 적지 않는다
+    pub(crate) fn kill(&self) {
         let pid = self.pid.load(Ordering::SeqCst);
         if pid != 0 {
             kill_tree(pid);
@@ -2033,7 +2081,9 @@ pub async fn probe_limits(
         data: None,
         account,
     };
-    let r = run_stage(&req, &Stop::new(), &mut |_| {}).await?;
+    let r = run_stage(&req, &Stop::new(), &mut |_| {})
+        .await
+        .map_err(|e| e.to_string())?;
     if r.limits.is_empty() {
         Err(tr!(
             "{name} 가 한도 값을 알려 주지 않았어요. 요금제 로그인으로 쓰는지 확인해 주세요.",
@@ -2128,14 +2178,14 @@ pub fn codex_line(
     }
 }
 
-/// 단계 하나를 실행한다. 중지되면 Err(STOPPED).
+/// 단계 하나를 실행한다. 중지되면 Err(StageError::Stopped).
 pub async fn run_stage(
     req: &StageRequest,
     stop: &Stop,
     on: &mut (dyn FnMut(Activity) + Send),
-) -> Result<StageResult, String> {
+) -> Result<StageResult, StageError> {
     if stop.is_stopped() {
-        return Err(STOPPED.into());
+        return Err(StageError::Stopped);
     }
     let s = service(req.service);
     let exe = executable(s.exe)
@@ -2149,7 +2199,7 @@ pub async fn run_stage(
                 probe.arg("--version").stdin(Stdio::null());
                 let out = tokio::select! {
                     o = output_within(&mut probe, Duration::from_secs(10)) => o.ok().flatten(),
-                    _ = stop.wait() => return Err(STOPPED.into()),
+                    _ = stop.wait() => return Err(StageError::Stopped),
                 };
                 let version = out
                     .filter(|o| o.status.success())
@@ -2298,17 +2348,17 @@ pub async fn run_stage(
     stop.untrack();
     let errors = err_task.await.unwrap_or_default();
     if stop.is_stopped() {
-        return Err(STOPPED.into());
+        return Err(StageError::Stopped);
     }
     if timed_out {
-        return Err(tr!(
+        return Err(StageError::Timeout(tr!(
             "{minutes}분이 지나도 끝나지 않아 멈췄어요. 요청을 작게 나눠 다시 보내 주세요.",
             minutes = LIMIT.as_secs() / 60
-        ));
+        )));
     }
     match outcome.flatten() {
         Some(Ok(r)) => Ok(r),
-        Some(Err(msg)) => Err(msg),
+        Some(Err(msg)) => Err(msg.into()),
         None => {
             let code = status
                 .and_then(|s| s.code())
@@ -2323,7 +2373,8 @@ pub async fn run_stage(
                 "로그인과 모델 설정을 확인하세요{code}. {detail}",
                 code,
                 detail
-            ))
+            )
+            .into())
         }
     }
 }
@@ -3090,7 +3141,25 @@ mod tests {
         assert!(explain("getaddrinfo ENOTFOUND").starts_with("인터넷 연결"));
         assert_eq!(explain("뭔가 이상해요"), "뭔가 이상해요");
         assert!(explain(" ").starts_with("이유를 알 수 없어요."));
-        assert!(explain(STOPPED).starts_with("중지했어요"));
+    }
+
+    /// 이슈 426: 낱말 분류는 CLI 가 낸 글에만 한다. AI 답·우리 안내에 같은 낱말이 있어도 종류가 바뀌지 않는다
+    #[test]
+    fn only_cli_text_is_classified() {
+        let cli = StageError::from("HTTP 429 rate limit reached");
+        assert_eq!(cli.limit(), Some("HTTP 429 rate limit reached"));
+        assert!(cli.to_string().starts_with("사용량 한도"));
+        let denied = StageError::Denied {
+            note: "일부 변경이 거부됐어요(Edit).".into(),
+            said: "로그인 화면에 usage limit reached, not logged in 안내를 넣었어요".into(),
+        };
+        assert_eq!(denied.limit(), None);
+        assert!(denied.to_string().starts_with("일부 변경이 거부됐어요"));
+        assert!(!denied.to_string().contains("로그인이 필요해요"));
+        assert!(StageError::Stopped.to_string().starts_with("중지했어요"));
+        assert_eq!(StageError::Stopped.limit(), None);
+        let slow = StageError::Timeout("60분이 지나도 끝나지 않아 멈췄어요.".into());
+        assert_eq!(slow.to_string(), "60분이 지나도 끝나지 않아 멈췄어요.");
     }
 
     #[test]

@@ -139,10 +139,13 @@ impl Grants {
                 ServiceId::Gemini => (vec![], vec![]),
             };
             LinkSet {
-                asks: if write && !args.is_empty() {
-                    usable.iter().filter_map(Connection::asks).collect()
-                } else {
-                    vec![]
+                asks: match service {
+                    _ if !write || args.is_empty() => vec![],
+                    ServiceId::Codex => connections::codex_links(&usable, write)
+                        .into_iter()
+                        .filter_map(Connection::asks)
+                        .collect(),
+                    _ => usable.iter().filter_map(Connection::asks).collect(),
                 },
                 args,
                 env,

@@ -39,6 +39,8 @@ form-action 'self'; base-uri 'self'; object-src 'none'";
 #[derive(Default)]
 pub struct Previews {
     sites: Mutex<HashMap<PathBuf, Arc<Site>>>,
+    /// 서버 시작은 한 번에 하나만(이슈 303: 같은 폴더를 동시에 열면 쓰이지 않는 서버가 하나 더 떠 남았다)
+    opening: tokio::sync::Mutex<()>,
 }
 
 /// 폴더 하나의 파일을 내주는 작은 웹 서버.
@@ -136,20 +138,15 @@ impl Previews {
         secrets: Vec<PathBuf>,
         spa: bool,
     ) -> Result<Arc<Site>, String> {
+        let _opening = self.opening.lock().await;
         if let Some(s) = self.sites.lock().unwrap().get(&root) {
             return Ok(s.clone());
         }
         let site = Site::start(root.clone(), secrets, spa)
             .await
             .map_err(|e| crate::tr!("미리보기를 준비하지 못했어요: {e}", e = e))?;
-        // 동시에 둘이 만들었으면 먼저 넣은 것을 쓴다(나중 것은 연결이 없어 그대로 둔다)
-        Ok(self
-            .sites
-            .lock()
-            .unwrap()
-            .entry(root)
-            .or_insert(site)
-            .clone())
+        self.sites.lock().unwrap().insert(root, Arc::clone(&site));
+        Ok(site)
     }
 }
 
@@ -1159,6 +1156,12 @@ mod tests {
         std::fs::write(d.join("run.command"), "echo hi").unwrap();
         assert_eq!(p.file_of(&format!("{base}/run.command")), None);
         assert!(browser_safe(Path::new("a/B.HTML")) && !browser_safe(Path::new("a/x.sh")));
+
+        // 같은 폴더를 동시에 열어도 서버는 하나다(이슈 303)
+        let q = Previews::default();
+        let page = d.join("소개 페이지.html");
+        let (a, b) = tokio::join!(q.page_url(&d, &page), q.page_url(&d, &page));
+        assert_eq!(a.unwrap(), b.unwrap());
 
         let rest = url.trim_start_matches("http://");
         let (host, path) = rest.split_once('/').unwrap();

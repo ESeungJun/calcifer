@@ -74,6 +74,7 @@ else
       text='답이에요' ;;
     # 바깥 도구 시험(이슈 452): 계획에 연결한 도구로 할 일을 적는 경우와 적지 않는 경우
     *알리는도구인자*) [ -f "질문지시.txt" ] || printf '%s' "$prompt" > "질문지시.txt"; text='CALCIFER_EDIT\n안내문을 고치고 알릴게요\nCALCIFER_TOOLS\n- 공지 채널에 글 보내기\nCALCIFER_RUN\n- `npm test` — 확인' ;;
+    *도구뿐인자*) text='CALCIFER_EDIT\nCALCIFER_TOOLS\n- 공지 채널에 글 보내기' ;;
     *말없는도구인자*) text='CALCIFER_EDIT\n안내문을 고칠게요' ;;
     # 정리해: 옛 이름(Moru) 표식도 끝까지 읽히는지 본다(#183)
     *정리해*) text='MORU_EDIT\n옛 파일을 지울게요\nMORU_DELETE\n- 옛.txt' ;;
@@ -851,6 +852,67 @@ async fn codex_gets_write_links_only_after_the_question() {
         assert_eq!(got.contains("읽기연결"), trust, "{got}");
         assert_eq!(got.contains("쓰기연결"), !trust, "{got}");
     }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 이슈 303: 붙일 쓰기 연결이 없는데 계획에 연결 도구로 할 일이 있으면, 그 일은 빼고 알리되 명령은 건너뛰지 않는다
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_with_tools_but_no_links_still_runs_commands() {
+    let (calcifer, root, dirs) = setup("no-links", &["가게"]);
+    let id = calcifer.create(&dirs[0]).unwrap();
+    calcifer
+        .submit(ask(&id, "알리는도구인자"), None, None)
+        .unwrap();
+    assert!(
+        until(Duration::from_secs(20), || calcifer
+            .live(&id)
+            .is_some_and(|l| l.status == Status::Waiting))
+        .await
+    );
+    assert!(calcifer.confirm(&id, true, false, true, false));
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+    let got = std::fs::read_to_string(dirs[0].join("인자.txt")).expect("쓰는 단계가 돌았어요");
+    assert!(got.contains("npm test"), "{got}");
+    let told = std::fs::read_to_string(dirs[0].join("받은지시.txt")).unwrap();
+    assert!(told.contains("쓸 수 있는 연결이 없어요"), "{told}");
+    let said: String = {
+        let st = calcifer.store.lock().unwrap();
+        let s = st.get(&id).unwrap();
+        s.messages.iter().map(|m| m.body.clone() + "\n").collect()
+    };
+    assert!(
+        said.contains("연결한 도구로 할 일 1개는 하지 않아요"),
+        "{said}"
+    );
+    // 확인받는 계획에는 할 수 없는 일이 남지 않는다
+    let plan = {
+        let st = calcifer.store.lock().unwrap();
+        let s = st.get(&id).unwrap();
+        s.messages
+            .iter()
+            .find(|m| m.title == calcifer_core::run::PLAN)
+            .map(|m| m.body.clone())
+            .unwrap()
+    };
+    assert!(!plan.contains("CALCIFER_TOOLS"), "{plan}");
+
+    // 할 일이 연결 도구뿐이면(이슈 303 리뷰) 믿고 맡기기여도 빈 계획으로 구현 단계를 돌리지 않는다
+    std::fs::remove_file(dirs[0].join("인자.txt")).unwrap();
+    let id = calcifer.create(&dirs[0]).unwrap();
+    let mut only = ask(&id, "도구뿐인자");
+    only.trust = true;
+    calcifer.submit(only, None, None).unwrap();
+    assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+    {
+        let st = calcifer.store.lock().unwrap();
+        let said = &st.get(&id).unwrap().messages;
+        assert!(said.iter().all(|m| m.title != calcifer_core::run::PLAN));
+        assert!(said.last().unwrap().body.contains("1개는 하지 않아요"));
+    }
+    assert!(
+        !dirs[0].join("인자.txt").exists(),
+        "쓰는 단계가 돌지 않아요"
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 

@@ -80,20 +80,36 @@ impl From<io::Error> for SnapError {
 /// 비교 대상 파일의 상대 경로(`/` 로 이음, 정렬). 제외 폴더 안과 링크는 보지 않는다.
 /// 폴더를 읽지 못하면 빈 목록. 사본·비교는 읽기 실패를 오류로 돌려받는 `walk` 를 쓴다.
 pub fn files(folder: &Path) -> Vec<String> {
-    walk(folder).unwrap_or_default()
+    walk(folder).map(|w| w.0).unwrap_or_default()
 }
 
 /// `files` 와 같지만 읽지 못한 폴더가 있으면 오류. UTF-8 이 아닌 이름은 manifest(JSON)에 담을 수 없어 뺀다.
-fn walk(folder: &Path) -> io::Result<Vec<String>> {
+/// 훑는 사이 사라진 파일·폴더(다른 앱의 임시 파일 등)는 빼고, 뺀 것이 있었는지를 함께 돌려준다(이슈 303).
+fn walk(folder: &Path) -> io::Result<(Vec<String>, bool)> {
+    let mut missed = false;
     let mut found = Vec::new();
     let mut stack = vec![(folder.to_path_buf(), String::new())];
     while let Some((here, prefix)) = stack.pop() {
-        for entry in fs::read_dir(&here)? {
+        let entries = match fs::read_dir(&here) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !prefix.is_empty() => {
+                missed = true;
+                continue;
+            }
+            r => r?,
+        };
+        for entry in entries {
             let entry = entry?;
             let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
                 continue;
             };
-            let kind = entry.file_type()?; // 링크를 따라가지 않는다
+            // 링크를 따라가지 않는다
+            let kind = match entry.file_type() {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    missed = true;
+                    continue;
+                }
+                r => r?,
+            };
             if kind.is_symlink() {
                 continue;
             }
@@ -112,7 +128,12 @@ fn walk(folder: &Path) -> io::Result<Vec<String>> {
         }
     }
     found.sort();
-    Ok(found)
+    Ok((found, missed))
+}
+
+/// 그사이 사라졌는지. 읽기 오류가 사라진 탓인지 다른 문제(권한·디스크)인지 가른다
+fn vanished(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
 }
 
 /// 파일 내용의 sha256(16진수).
@@ -497,7 +518,7 @@ impl Snapshot {
     /// 사본 때와 지금 폴더를 비교한다.
     pub fn diff(&self) -> io::Result<Changes> {
         let before = self.manifest()?;
-        let now = walk(&self.folder)?;
+        let (now, _) = walk(&self.folder)?;
         let known: std::collections::HashMap<&str, &Entry> =
             before.iter().map(|(k, v)| (k.as_str(), v)).collect();
         let mut changes = Changes::default();
@@ -727,6 +748,9 @@ pub fn take_after(
     take_within(folder, base, cancelled, MAX_FILES, MAX_BYTES, prev)
 }
 
+/// 사본을 뜨는 사이 사라진 파일이 있을 때 다시 훑는 횟수
+const ROUNDS: u32 = 4;
+
 fn take_within(
     folder: &Path,
     base: &Path,
@@ -742,59 +766,106 @@ fn take_within(
         .into_iter()
         .filter_map(|(k, e)| Some((k, (e.hash?, e.stamp?))))
         .collect();
-    let names = walk(folder)?;
-    if names.len() > max_files {
-        return Err(SnapError::TooBig({
-            let n = commas(names.len() as u64);
-            crate::tr!("파일이 {n}개예요", n)
-        }));
-    }
-    let mut size = 0u64;
-    for p in &names {
-        size += fs::metadata(folder.join(p))?.len();
-    }
-    if size > max_bytes {
-        return Err(SnapError::TooBig({
-            let n = commas(size / (1024 * 1024));
-            crate::tr!("폴더가 {n}MB예요", n)
-        }));
-    }
+    let small_enough = |names: &[String]| -> Result<(), SnapError> {
+        if names.len() > max_files {
+            return Err(SnapError::TooBig({
+                let n = commas(names.len() as u64);
+                crate::tr!("파일이 {n}개예요", n)
+            }));
+        }
+        let mut size = 0u64;
+        for p in names {
+            size += match fs::metadata(folder.join(p)) {
+                Ok(m) => m.len(),
+                Err(_) if vanished(&folder.join(p)) => 0,
+                Err(e) => return Err(e.into()),
+            };
+        }
+        if size > max_bytes {
+            return Err(SnapError::TooBig({
+                let n = commas(size / (1024 * 1024));
+                crate::tr!("폴더가 {n}MB예요", n)
+            }));
+        }
+        Ok(())
+    };
+    let (mut names, mut missed) = walk(folder)?;
+    small_enough(&names)?;
     let snap = Snapshot::new(folder, base.join(uuid::Uuid::new_v4().simple().to_string()));
     let result = (|| -> Result<(), SnapError> {
         fs::create_dir_all(&snap.place)?; // 빈 폴더여도 manifest 를 쓸 자리가 있어야 한다
         let mut manifest = Map::new();
-        for p in &names {
-            if cancelled() {
-                return Err(SnapError::Cancelled);
-            }
-            let source = folder.join(p);
-            let target = snap.place.join("files").join(p);
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            // 사본 파일은 만든 뒤 고치지 않는다. 대소문자만 다른 두 이름이 한 자리로 겹치면(폴더는 가리고 사본 자리는 가리지 않을 때)
-            // 이미 있는 자리가 앞 사본과 하드 링크일 수 있으니, 덮어쓰지 않고 링크를 끊은 뒤 새로 만든다(#211 보안 리뷰).
-            if fs::symlink_metadata(&target).is_ok() {
-                fs::remove_file(&target)?;
-            }
-            let meta = fs::metadata(&source)?;
-            let stamp = (meta.len(), mtime_ns(&meta)?);
-            let linked = match (prev, before.get(p)) {
-                (Some(old), Some((hash, was))) if *was == stamp => {
-                    fs::hard_link(old.place.join("files").join(p), &target)
-                        .is_ok()
-                        .then(|| hash.clone())
+        let mut rounds = 0;
+        loop {
+            for p in names
+                .iter()
+                .filter(|p| !manifest.contains_key(*p))
+                .cloned()
+                .collect::<Vec<_>>()
+            {
+                let p = &p;
+                if cancelled() {
+                    return Err(SnapError::Cancelled);
                 }
-                _ => None,
-            };
-            let hash = match linked {
-                Some(h) => h,
-                None => {
-                    copy2(&source, &target)?;
-                    digest(&target)?
+                let source = folder.join(p);
+                let target = snap.place.join("files").join(p);
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent)?;
                 }
-            };
-            manifest.insert(p.clone(), serde_json::json!([hash, stamp.0, stamp.1]));
+                // 사본 파일은 만든 뒤 고치지 않는다. 대소문자만 다른 두 이름이 한 자리로 겹치면(폴더는 가리고 사본 자리는 가리지 않을 때)
+                // 이미 있는 자리가 앞 사본과 하드 링크일 수 있으니, 덮어쓰지 않고 링크를 끊은 뒤 새로 만든다(#211 보안 리뷰).
+                if fs::symlink_metadata(&target).is_ok() {
+                    fs::remove_file(&target)?;
+                }
+                let meta = match fs::metadata(&source) {
+                    Err(_) if vanished(&source) => {
+                        missed = true;
+                        continue;
+                    }
+                    r => r?,
+                };
+                let stamp = (meta.len(), mtime_ns(&meta)?);
+                let linked = match (prev, before.get(p)) {
+                    (Some(old), Some((hash, was))) if *was == stamp => {
+                        fs::hard_link(old.place.join("files").join(p), &target)
+                            .is_ok()
+                            .then(|| hash.clone())
+                    }
+                    _ => None,
+                };
+                let hash = match linked {
+                    Some(h) => h,
+                    None => {
+                        if let Err(e) = copy2(&source, &target) {
+                            if vanished(&source) {
+                                // 복사하다 사라졌다: 반쯤 쓴 사본을 남기지 않는다
+                                let _ = fs::remove_file(&target);
+                                missed = true;
+                                continue;
+                            }
+                            return Err(e.into());
+                        }
+                        digest(&target)?
+                    }
+                };
+                manifest.insert(p.clone(), serde_json::json!([hash, stamp.0, stamp.1]));
+            }
+            // 빠진 것이 있으면 다시 훑는다. '지우고 다시 쓰기'로 저장 중이었거나 폴더 이름이 바뀐 것이면 돌아와 있다.
+            // 빠진 채로 두면 되돌릴 때 AI 가 만든 새 파일로 보고 폴더에서 빼낸다(이슈 303 리뷰)
+            if !missed {
+                break;
+            }
+            (names, missed) = walk(folder)?;
+            if !missed && names.iter().all(|p| manifest.contains_key(p)) {
+                break;
+            }
+            rounds += 1;
+            if rounds == ROUNDS {
+                return Err(SnapError::Io(
+                    crate::tr!("폴더 안의 파일이 계속 바뀌고 있어요").into(),
+                ));
+            }
+            small_enough(&names)?;
         }
         let text = serde_json::to_string(&manifest).map_err(|e| SnapError::Io(e.to_string()))?;
         crate::store::write_atomic(&snap.place.join("manifest.json"), &text, false)?;
@@ -816,6 +887,82 @@ mod tests {
 
     /// 시험마다 따로 쓰는 임시 폴더. 끝나면(실패해도) 지운다.
     struct Temp(PathBuf);
+
+    /// 이슈 303: 사본을 뜨는 사이 파일이 사라져도 나머지로 사본을 만든다
+    #[test]
+    fn a_file_vanishing_midway_is_skipped() {
+        let tmp = Temp::new("vanish");
+        let folder = tmp.0.join("가게");
+        fs::create_dir_all(&folder).unwrap();
+        for n in ["a.txt", "b.txt", "c.txt"] {
+            fs::write(folder.join(n), n).unwrap();
+        }
+        let gone = folder.join("b.txt");
+        let stop = || {
+            let _ = fs::remove_file(&gone);
+            false
+        };
+        let snap = take_after(&folder, &tmp.0.join("사본"), &stop, None).unwrap();
+        let names: Vec<String> = snap
+            .manifest()
+            .unwrap()
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(names.len(), 2, "{names:?}");
+        assert!(!names.contains(&"b.txt".to_string()));
+        assert!(snap.diff().unwrap().removed.is_empty());
+    }
+    /// 이슈 303 리뷰: 잠깐 사라졌다 돌아온 파일('지우고 다시 쓰기' 저장)과 이름이 바뀐 폴더도 사본에 든다.
+    /// 빠지면 되돌릴 때 새로 생긴 파일로 보고 폴더에서 빼낸다
+    #[test]
+    fn a_file_that_comes_back_is_kept() {
+        let tmp = Temp::new("comeback");
+        let folder = tmp.0.join("가게");
+        fs::create_dir_all(folder.join("옛이름")).unwrap();
+        for n in ["a.txt", "b.txt", "c.txt", "옛이름/d.txt"] {
+            fs::write(folder.join(n), n).unwrap();
+        }
+        let calls = Cell::new(0);
+        let stop = || {
+            match calls.replace(calls.get() + 1) {
+                0 => {
+                    fs::remove_file(folder.join("b.txt")).unwrap();
+                    fs::rename(folder.join("옛이름"), folder.join("새이름")).unwrap();
+                }
+                2 => fs::write(folder.join("b.txt"), "다시 씀").unwrap(),
+                _ => {}
+            }
+            false
+        };
+        let snap = take_after(&folder, &tmp.0.join("사본"), &stop, None).unwrap();
+        let d = snap.diff().unwrap();
+        assert!(d.added.is_empty() && d.removed.is_empty(), "{:?}", d.added);
+        assert_eq!(snap.manifest().unwrap().len(), 4);
+    }
+
+    /// 새 파일이 끝없이 생겼다 사라지면 불완전한 사본을 정상으로 넘기지 않는다
+    #[test]
+    fn a_folder_that_never_settles_is_an_error() {
+        let tmp = Temp::new("unsettled");
+        let folder = tmp.0.join("가게");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("0"), "").unwrap();
+        let n = Cell::new(0);
+        let stop = || {
+            fs::remove_file(folder.join(n.get().to_string())).unwrap();
+            n.set(n.get() + 1);
+            fs::write(folder.join(n.get().to_string()), "").unwrap();
+            false
+        };
+        let base = tmp.0.join("사본");
+        assert!(matches!(
+            take_after(&folder, &base, &stop, None),
+            Err(SnapError::Io(_))
+        ));
+        assert_eq!(fs::read_dir(&base).unwrap().count(), 0);
+    }
+
     impl Temp {
         fn new(name: &str) -> Temp {
             let dir = std::env::temp_dir()

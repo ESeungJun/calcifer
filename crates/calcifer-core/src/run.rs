@@ -572,8 +572,16 @@ pub struct StageLog {
 
 impl Calcifer {
     pub fn new(base: PathBuf, sink: Box<dyn Sink>, rt: tokio::runtime::Handle) -> Calcifer {
-        let store = Store::open(base.join("sessions.json"));
+        let mut store = Store::open(base.join("sessions.json"));
         let prefs = Prefs::open(base.join("ui.json"));
+        if crate::store::is_unread(&prefs.path) {
+            if !store.notice.is_empty() {
+                store.notice.push_str("\n\n");
+            }
+            store.notice += tr!(
+                "설정 파일을 지금 읽지 못해 기본 설정으로 켰어요. 원래 설정은 그대로 있으니 앱을 다시 켜 주세요. 그전까지 바꾼 설정은 저장되지 않아요."
+            );
+        }
         Calcifer {
             base,
             store: Mutex::new(store),
@@ -1403,6 +1411,26 @@ impl Calcifer {
         } else {
             rest.trim().to_string()
         };
+        // 붙일 쓰기 연결이 없는데 AI 가 연결 도구로 할 일을 적었으면(이슈 303) 카드에서 빼고 하지 않는다고 알린다.
+        // 그대로 두면 허락해도 할 수 없고, 함께 적힌 명령까지 건너뛴다
+        let (proposal, unlinked) = if ask.write_links.args.is_empty() {
+            let (rest, outs, _) = view::take_outs(&proposal);
+            (rest, outs)
+        } else {
+            (proposal, vec![])
+        };
+        let unlinked_note = |n: usize| {
+            tr!(
+                "이 AI 에 붙일 수 있는 연결이 없어, 연결한 도구로 할 일 {n}개는 하지 않아요.",
+                n
+            )
+        };
+        // 할 일이 그것뿐이었으면 확인받을 것도 할 것도 없다. 빈 카드를 띄우거나 믿고 맡기기로 구현 단계를 돌리지 않는다
+        if !unlinked.is_empty() && proposal.trim().is_empty() {
+            self.push(&ask.id, Message::new(ANSWER, unlinked_note(unlinked.len())));
+            remembered(self);
+            return true;
+        }
         // 사본은 확인을 묻기 전에 떠 둔다(1.x 와 같음). 사용자 폴더 밖 앱 데이터 폴더에 둔다
         let stop = self.stop_of(&ask.id);
         self.update_live(&ask.id, |l| l.stage = tr!("사본 보관 중").into());
@@ -1448,6 +1476,9 @@ impl Calcifer {
         self.push(&ask.id, Message::new(PLAN, proposal.clone()));
         if !engine::COMMANDS_OK && dropped > 0 {
             self.push(&ask.id, Message::new(NOTE, no_commands_note()));
+        }
+        if !unlinked.is_empty() {
+            self.push(&ask.id, Message::new(NOTE, unlinked_note(unlinked.len())));
         }
         remembered(self);
         let answer = if stop.is_stopped() {
@@ -1690,6 +1721,11 @@ impl Calcifer {
             format!(
                 "{rule}\n사용자가 허락한, 연결 도구로 할 일이에요(외부 게시 금지의 예외). 여기 적힌 것만, 구현 단계에서 한 번만 하세요. 앞 단계 보고서에 했다고 적혀 있으면 다시 하지 말고, 한 일과 못 한 일을 보고서에 적으세요:\n- {}",
                 outs.join("\n- ")
+            )
+        } else if !unlinked.is_empty() {
+            format!(
+                "{rule}\n연결 도구로 하기로 한 일({})은 쓸 수 있는 연결이 없어요. 하지 말고, 하지 않았다고 알려 주세요.",
+                unlinked.join(", ")
             )
         } else if !outs.is_empty() {
             format!(

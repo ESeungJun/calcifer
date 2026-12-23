@@ -21,11 +21,7 @@ fn key(s: ServiceId) -> &'static str {
 }
 
 fn read(base: &Path) -> Map<String, Value> {
-    std::fs::read_to_string(base.join("usage.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
+    crate::store::read_json_or_keep(&base.join("usage.json")).unwrap_or_default()
 }
 
 /// 오늘 칸에 더한다. 실패해도 대화는 이어진다.
@@ -223,6 +219,16 @@ pub fn windows_in(service: ServiceId, line: &str) -> Vec<Window> {
     }
 }
 
+/// 한 단계에서 온 한도 값을 모은다. 창(5시간·주간)마다 따로 알려 오기도 해서, 같은 창만 새 값으로 바꾼다(이슈 303)
+pub fn merge(into: &mut Vec<Window>, new: Vec<Window>) {
+    for w in new {
+        match into.iter_mut().find(|o| o.name == w.name) {
+            Some(o) => *o = w,
+            None => into.push(w),
+        }
+    }
+}
+
 /// 한도에 걸렸을 때 풀리는 시각(유닉스 초). 오류 글에 `…|1797243000` 꼴 시각이 있으면 그것,
 /// 없으면 그 서비스의 마지막 한도 값 중 다 쓴 창(99.5% 이상)의 가장 늦은 초기화 시각. 모르면 빈칸.
 /// `account` 는 고른 계정 id(#252). 한도는 계정마다 따로 남는다
@@ -260,15 +266,20 @@ pub fn save_limits(base: &Path, service: ServiceId, account: Option<&str>, windo
     let name = crate::accounts::usage_key(key(service), account);
     let _g = WRITE.lock().unwrap();
     let path = base.join("limits.json");
-    let mut all: Map<String, Value> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .and_then(|v| v.as_object().cloned())
+    let mut all: Map<String, Value> = crate::store::read_json_or_keep(&path).unwrap_or_default();
+    let now = chrono::Utc::now().timestamp();
+    // 이번에 온 창만 바꾸고, 앞에 남긴 다른 창은 초기화 시각이 지나지 않았으면 둔다(이슈 303 리뷰)
+    let mut kept: Vec<Window> = all
+        .get(&name)
+        .and_then(|v| serde_json::from_value::<Limits>(v.clone()).ok())
+        .map(|l| l.windows)
         .unwrap_or_default();
+    kept.retain(|w| w.resets_at.is_some_and(|t| t > now));
+    merge(&mut kept, windows.to_vec());
     let item = Limits {
         service: name.clone(),
-        at: chrono::Utc::now().timestamp(),
-        windows: windows.to_vec(),
+        at: now,
+        windows: kept,
     };
     all.insert(name, serde_json::to_value(item).unwrap_or_default());
     let _ = crate::store::write_atomic(&path, &Value::Object(all).to_string(), false);
@@ -382,6 +393,22 @@ mod tests {
         std::fs::remove_dir_all(&base).ok();
     }
 
+    /// 이슈 303: 창마다 따로 온 한도 값을 모두 남기고, 같은 창은 새 값으로 바꾼다
+    #[test]
+    fn limit_events_are_merged_by_window() {
+        let w = |name: &str, used: f64| Window {
+            name: name.into(),
+            used,
+            resets_at: None,
+        };
+        let mut all = vec![];
+        merge(&mut all, vec![w("5시간", 10.0)]);
+        merge(&mut all, vec![w("주간", 40.0)]);
+        merge(&mut all, vec![w("5시간", 12.0)]);
+        assert_eq!(all.len(), 2);
+        assert_eq!((all[0].used, all[1].used), (12.0, 40.0));
+    }
+
     #[test]
     fn reads_claude_rate_limit_event() {
         // 2026-12-14 실계정(Claude Code 2.1.346) 출력 꼴 그대로
@@ -447,6 +474,40 @@ mod tests {
         let all = limits(&dir);
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].service, "claude");
+    }
+
+    /// 이슈 303 리뷰: 한 창만 온 단계가 끝나도 앞에 남긴 다른 창은 남고, 초기화가 지난 창은 빠진다
+    #[test]
+    fn saved_windows_survive_a_partial_update() {
+        let dir = std::env::temp_dir().join(format!("calcifer-limits-part-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let now = chrono::Utc::now().timestamp();
+        let w = |name: &str, used, at| Window {
+            name: name.into(),
+            used,
+            resets_at: Some(at),
+        };
+        let first = [
+            w("5시간", 10.0, now + 100),
+            w("주간", 99.9, now + 900),
+            w("옛것", 1.0, now - 1),
+        ];
+        save_limits(&dir, ServiceId::Claude, None, &first);
+        save_limits(
+            &dir,
+            ServiceId::Claude,
+            None,
+            &[w("5시간", 20.0, now + 200)],
+        );
+        let got = &limits(&dir)[0].windows;
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert!(got.iter().any(|x| x.name == "5시간" && x.used == 20.0));
+        assert_eq!(
+            reset_time(&dir, ServiceId::Claude, None, "rate limit", now),
+            Some(now + 900)
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

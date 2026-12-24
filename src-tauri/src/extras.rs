@@ -18,7 +18,7 @@ pub struct Kept {
 }
 
 /// 첨부를 앱 데이터 폴더(attachments/<id>/)에 보관한다(원본이 옮겨져도 대화에서 보이게).
-pub fn keep_files(core: &Core, files: &[String]) -> Result<Kept, String> {
+pub fn keep_files(core: &Core, id: &str, files: &[String]) -> Result<Kept, String> {
     if files.is_empty() {
         return Ok(Kept {
             files: vec![],
@@ -30,7 +30,8 @@ pub fn keep_files(core: &Core, files: &[String]) -> Result<Kept, String> {
     if let Some(p) = problems.first() {
         return Err(p.clone());
     }
-    let kept = attach::keep(&ok, &core.base.join(attach::FOLDER))
+    let kept = core
+        .keep_files(id, &ok)
         .map_err(|e| calcifer_core::tr!("첨부를 보관하지 못해 보내지 않았어요. ({e})", e = e))?;
     Ok(Kept {
         files: kept

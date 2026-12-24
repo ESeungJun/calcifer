@@ -687,7 +687,7 @@ impl Snapshot {
 
     /// 사본을 지운다. 실패해도 조용히 넘어간다.
     pub fn discard(&self) {
-        let _ = fs::remove_dir_all(&self.place);
+        let _ = crate::paths::remove_tree(&self.place);
     }
 }
 
@@ -700,7 +700,10 @@ pub fn prune(base: &Path, keep: &[PathBuf]) -> usize {
     let mut gone = 0;
     for entry in entries.flatten() {
         let place = entry.path();
-        if place.is_dir() && !keep.contains(&resolve(&place)) && remove_any(&place).is_ok() {
+        if place.is_dir()
+            && !keep.contains(&resolve(&place))
+            && crate::paths::remove_tree(&place).is_ok()
+        {
             gone += 1;
         }
     }

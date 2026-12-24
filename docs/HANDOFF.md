@@ -15,8 +15,13 @@
 - 패널에 새 입력칸을 더하면 글을 `ui.draftOf(id)` 에 둔다(접거나 옮겨도 남음, 메모리에만). `autofocus` 대신 누른 순간에 초점을 옮긴다.
 - 닫으면 비는 값(`ui.clouding` 등)을 `id` 로 받는 창은 닫기 전에 `id` 를 담아 두고 쓴다.
 
+## 2026-12-24: 2.2.0 릴리스(이슈 493)
+- README 그림·영상은 `bash scripts/release/readme-media.sh` 한 번으로 다시 만든다(ffmpeg 필요, 맥 화면이 잠겨 있으면 앞에 `SHOTS_BROWSER=chrome`). 버전을 올린 뒤에 돌려야 설정 화면의 버전이 맞는다.
+- 앱 안 업데이트를 처음 실제로 쓰는 릴리스다. 2.1.0 설치본에서 업데이트되는지(SC-54)는 사용자가 쓰는 설치본이라 직접 눌러 보지 않는다.
+- 기록 남기지 않는 대화의 첨부는 `attachments/temp-<대화 id>-…` 에 있고 대화와 함께 지워진다(이슈 487).
+
 ## 2026-12-23: README 와 2.1.0 릴리스(이슈 477)
-- README 그림은 장면 `README-*`(`scripts/verify/scenes/readme.mjs`, 모두 지어낸 자료)를 `pnpm shots README --size 1200x750` 으로 찍어 만든다. 화면이 바뀌면 다시 찍어 `docs/images/`·`docs/video/` 를 바꾼다.
+- README 그림은 장면 `README-*`(`scripts/verify/scenes/readme.mjs`, 모두 지어낸 자료)으로 만든다(만드는 법은 위 2.2.0 절).
 - 다른 도구와 비교한 표는 2026-12-23 에 공식 문서로 확인한 내용이다. 고칠 때는 다시 확인하고 README 두 벌의 날짜도 바꾼다.
 - 2.0.0(Moru)에는 업데이트 공개 키가 없어 2.1.0 은 직접 받아 깔아야 한다. 앱 안 업데이트는 2.1.0 다음 버전부터 되고, 그때 SC-54 를 실제로 확인한다.
 

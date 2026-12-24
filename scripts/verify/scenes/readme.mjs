@@ -11,7 +11,7 @@ const TEXT = {
     from: "라테는 5천 원이에요.", to: "라테 5,000원", add: ["생강차 6,000원", "군고구마 라테 6,500원"],
     rest: [["카페 홈페이지", "예약 안내 글 다듬기", "unread"], ["매출 정리", "12월 매출을 표로 모으기", "running"], ["매출 정리", "지난달과 비교하기", "idle"], ["인스타 글", "주말 이벤트 소개 글 세 가지", "idle"]],
     see: "바뀐 내용 보기", tools: "도구 연결",
-    links: [["Notion", "노션 페이지를 읽고 써요", ["페이지 찾기", "페이지 읽기", "새 페이지 만들기"], "붙여 넣은 설정"], ["Google Drive", "드라이브 파일을 찾고 읽어요", [], "붙여 넣은 설정"]], key: "열쇠",
+    links: [["Notion", "npx -y @notionhq/notion-mcp-server", ["페이지 찾기", "페이지 읽기", "새 페이지 만들기"], "붙여 넣은 설정"], ["Google Drive", "드라이브 파일을 찾고 읽어요", [], "붙여 넣은 설정"]], key: "열쇠",
   },
   en: {
     folder: "Cafe website", title: "Add winter menu",
@@ -22,7 +22,7 @@ const TEXT = {
     from: "A latte is five dollars.", to: "Latte $5.00", add: ["Ginger tea $5.50", "Sweet potato latte $6.00"],
     rest: [["Cafe website", "Polish the booking note", "unread"], ["Sales", "Put December sales in a table", "running"], ["Sales", "Compare with last month", "idle"], ["Instagram", "Three posts for the weekend event", "idle"]],
     see: "See what changed", tools: "Connected tools",
-    links: [["Notion", "Reads and writes Notion pages", ["Find pages", "Read a page", "Create a page"], "Pasted setup"], ["Google Drive", "Finds and reads Drive files", [], "Pasted setup"]], key: "Key",
+    links: [["Notion", "npx -y @notionhq/notion-mcp-server", ["Find pages", "Read a page", "Create a page"], "Pasted setup"], ["Google Drive", "Finds and reads Drive files", [], "Pasted setup"]], key: "Key",
   },
 };
 

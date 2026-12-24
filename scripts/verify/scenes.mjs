@@ -4,6 +4,9 @@
 import { readFileSync } from "node:fs";
 import { readmeScenes } from "./scenes/readme.mjs";
 
+// 설정 아래에 보이는 버전. 릴리스마다 고치지 않게 package.json 에서 읽는다
+const APP_VERSION = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
+
 const base = JSON.parse(readFileSync(new URL("./scenes/base.json", import.meta.url), "utf8"));
 const ids = base.list.map((r) => r.id);
 // base.json 은 #129 전에 만들어 자리·판 칸이 없다: 엔진과 같은 기본값을 채운다
@@ -45,7 +48,7 @@ const ACCOUNT_LIMITS = () => {
 };
 
 export const defaults = {
-  app_info: { version: "2.1.0", data_dir: "/Users/me/Library/Application Support/Calcifer" },
+  app_info: { version: APP_VERSION, data_dir: "/Users/me/Library/Application Support/Calcifer" },
   services: [
     { id: "Claude Code", name: "Claude Code", login: "claude auth login", guide: "https://docs.claude.com/claude-code" },
     { id: "Codex", name: "Codex", login: "codex login", guide: "https://developers.openai.com/codex" },
@@ -1580,7 +1583,7 @@ export const scenes = [
   ].map(([name, can, theme]) => ({
     name,
     prefs: { theme, tabs: ["settings"] },
-    mocks: { update_check: { version: "2.1.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v2.1.0" }, update_can_install: can },
+    mocks: { update_check: { version: "9.0.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v9.0.0" }, update_can_install: can },
     act: async (page) => {
       await page.getByRole("button", { name: "정보", exact: true }).click();
       await page.waitForTimeout(300);
@@ -1603,7 +1606,7 @@ export const scenes = [
     name: "업데이트-물음",
     prefs: { theme: "light", tabs: [ids[0]] },
     list: base.list.map((r) => ({ ...r, status: r.status === "running" ? "idle" : r.status, live: null })),
-    mocks: { update_check: { version: "2.1.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v2.1.0" }, update_can_install: true, update_prepare: "2.1.0" },
+    mocks: { update_check: { version: "9.0.0", url: "https://github.com/ESeungJun/calcifer/releases/tag/v9.0.0" }, update_can_install: true, update_prepare: "9.0.0" },
     act: (page) => page.getByText("다시 켜서 바꿀까요").waitFor(),
   },
   // 새 대화 화면(이슈 483): 다른 대화가 있을 때

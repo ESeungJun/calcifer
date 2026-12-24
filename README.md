@@ -86,7 +86,7 @@ Deleting files, running commands and sending things through connected services a
 
 - **Tool connections**: The AI guides you step by step through Notion, GitHub and Linear. For other tools, paste the setup the site gives you. For each tool, choose use freely, only after I confirm, or block.
 
-<p align="center"><img src="docs/images/connect.png" width="760" alt="Connected tools in Settings: cards for Notion, GitHub and Linear, and a box to paste a connection setup"></p>
+<p align="center"><img src="docs/images/connect.png" width="760" alt="Connected tools in Settings: cards for Notion, GitHub and Linear, and the list of tools already connected"></p>
 
 - **On your phone**: Scan a QR code, then read answers and respond to plans in your phone's browser on the same Wi-Fi. Things like deleting files can only be allowed on the computer. Don't turn it on when you share the Wi-Fi with people you don't know.
 - **Telegram**: Hand over work and get answers while you are out. In this mode the AI only reads the folder.

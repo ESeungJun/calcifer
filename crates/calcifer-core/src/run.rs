@@ -18,7 +18,7 @@ pub use queue::{QUEUE_MAX, QueueView, QueuedItem, Sent, Taken};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 use tokio::sync::{Notify, oneshot};
 
@@ -2433,19 +2433,30 @@ impl Calcifer {
 
     /// `secret` 이면 기록을 남기지 않는 대화(이슈 136): 기록 파일·기억에 쓰지 않는다.
     pub fn create_with(&self, folder: &Path, secret: bool) -> Result<String, String> {
+        let mut s = Self::new_session(folder)?;
+        s.set_secret(secret);
+        self.add(self.store.lock().unwrap(), s)
+    }
+
+    /// 이 폴더의 빈 대화. 쓸 수 없는 폴더면 까닭을 돌려준다
+    fn new_session(folder: &Path) -> Result<Session, String> {
         // 왼쪽 목록의 ＋ 는 대화에 남은 경로로 부른다: 그사이 옮기거나 이름을 바꾼 폴더면 무엇을 하면 되는지까지 알린다(이슈 367)
         if !folder.is_dir() {
             return Err(tr!("폴더를 찾지 못했어요. 옮겼거나 이름을 바꿨다면 '새 대화'에서 폴더를 다시 골라 주세요.").into());
         }
         // 홈·맨 위·비밀 폴더를 품은 폴더와 비밀 폴더 안은 대화 폴더로 쓰지 않는다(이슈 423)
         crate::scope::check_new(folder)?;
-        let mut s = Session::new(folder.display().to_string());
-        s.set_secret(secret);
+        Ok(Session::new(folder.display().to_string()))
+    }
+
+    /// 대화를 목록 맨 앞에 넣고 저장한다. 저장하지 못하면 넣지 않은 것으로 되돌린다
+    fn add(&self, mut st: MutexGuard<'_, Store>, s: Session) -> Result<String, String> {
         let id = s.id.clone();
-        let mut st = self.store.lock().unwrap();
         st.sessions.insert(0, s);
-        st.save()
-            .map_err(|e| tr!("대화 기록을 저장하지 못했어요: {e}", e))?;
+        if let Err(e) = st.save() {
+            st.sessions.retain(|s| s.id != id);
+            return Err(tr!("대화 기록을 저장하지 못했어요: {e}", e));
+        }
         drop(st);
         self.emit(&id, "list");
         Ok(id)
@@ -2495,34 +2506,23 @@ impl Calcifer {
         workspace: &str,
         label: &str,
     ) -> Result<String, String> {
-        let (title, mut messages, secret, origin) = {
-            let st = self.store.lock().unwrap();
-            let s = st.get(id).ok_or(tr!("대화를 찾지 못했어요."))?;
-            (
-                s.title.clone(),
-                s.messages.clone(),
-                s.secret(),
-                s.folder.clone(),
-            )
-        };
-        for m in &mut messages {
+        let mut new = Self::new_session(work)?;
+        // 읽기부터 넣기까지 잠금 하나로 한다: 그 틈에 원래 대화를 닫으면 함께 쓰는 첨부 사본이 지워진다(이슈 487)
+        let st = self.store.lock().unwrap();
+        let from = st.get(id).ok_or(tr!("대화를 찾지 못했어요."))?;
+        // 제목이 길면 앞(원래 대화 제목)만 줄여 꼬리 " (안 1)" 을 남긴다. 목록이 이 꼬리로 이름표를 알아본다(이슈 327)
+        new.title = kid_title(&from.title, label);
+        new.messages = from.messages.clone();
+        for m in &mut new.messages {
             m.versions.clear();
             m.at = 0;
         }
-        let new = self.create_with(work, secret)?;
-        // 제목이 길면 앞(부모 제목)만 줄여 꼬리 " (안 1)" 을 남긴다. 목록이 이 꼬리로 이름표를 알아본다(이슈 327)
-        let name = kid_title(&title, label);
-        self.with_session(&new, |s| {
-            s.title = name;
-            s.messages = messages;
-            s.extra.insert(
-                "workspace".into(),
-                serde_json::json!({ "id": workspace, "origin": origin, "label": label, "parent": id }),
-            );
-        })
-        .ok_or(tr!("새 대화를 만들지 못했어요."))?;
-        self.emit(&new, "list");
-        Ok(new)
+        new.set_secret(from.secret());
+        new.extra.insert(
+            "workspace".into(),
+            serde_json::json!({ "id": workspace, "origin": from.folder, "label": label, "parent": id }),
+        );
+        self.add(st, new)
     }
 
     /// 대화의 그 밖의 칸(`extra`)을 고치고 저장한 뒤 화면에 알린다(나눠 맡긴 계획 적기 등, 이슈 145)
@@ -2662,11 +2662,25 @@ impl Calcifer {
     /// 보낼 첨부를 앱 데이터 폴더에 보관하고 사본 경로를 돌려준다.
     /// 기록을 남기지 않는 대화의 사본은 대화와 함께 지울 수 있게 따로 표시해 둔다(이슈 487)
     pub fn keep_files(&self, id: &str, files: &[String]) -> std::io::Result<Vec<String>> {
-        if self.is_secret(id) {
-            crate::attach::keep_temp(files, &self.attachments(), id)
-        } else {
-            crate::attach::keep(files, &self.attachments())
+        let secret = self.store.lock().unwrap().get(id).map(Session::secret);
+        // 이미 닫힌 대화면 보관하지 않는다: 어느 대화 것인지 몰라 보통 첨부로 남는다
+        let closed = || std::io::Error::other(tr!("대화를 찾지 못했어요."));
+        if !secret.ok_or_else(closed)? {
+            return crate::attach::keep(files, &self.attachments());
         }
+        let kept = crate::attach::keep_temp(files, &self.attachments(), id)?;
+        // 복사하는 사이 탭을 닫았으면 `remove` 가 못 본 사본이 있을 수 있다. 예전 첨부는 갈래 대화가 아직 쓸 수 있다
+        let used = {
+            let st = self.store.lock().unwrap();
+            if st.get(id).is_some() {
+                return Ok(kept);
+            }
+            serde_json::to_string(&st.sessions)
+        };
+        if let Ok(used) = used {
+            crate::attach::drop_temps(&self.attachments(), Some((id, "")), &used);
+        }
+        Err(closed())
     }
 
     /// 기록을 남기지 않는 대화의 첨부 사본을 모두 지운다(앱을 켜고 끌 때, 이슈 487). 이때 그런 대화는 남지 않으므로
@@ -2706,11 +2720,13 @@ impl Calcifer {
             let used = serde_json::to_string(&st.sessions).ok()?;
             Some((closed, used))
         });
-        st.save().map_err(|e| e.to_string())?;
+        let saved = st.save();
         drop(st);
+        // 이 대화는 기록 파일에 없으므로 저장하지 못했어도 사본은 지운다
         if let Some((closed, used)) = temps {
             crate::attach::drop_temps(&self.attachments(), Some((id, &closed)), &used);
         }
+        saved.map_err(|e| e.to_string())?;
         // 동기 명령이라 사본 폴더는 뒤에서 지운다(파일이 많으면 오래 걸림, #211 리뷰)
         if !gone.is_empty() {
             self.rt.spawn_blocking(move || discard_all(gone));
@@ -3589,6 +3605,83 @@ mod tests {
         // 보통 대화는 지워도 예전처럼 다음에 켤 때 정리한다
         again.remove(&open).unwrap();
         assert!(normal.exists());
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 닫히는 순간과 겹쳐도(이슈 487 리뷰): 닫힌 대화의 첨부는 보관하지 않고, 갓 만든 갈래의 첨부는 지우지 않고,
+    /// 기록을 저장하지 못해도 첨부 사본은 지운다
+    #[test]
+    fn secret_attachments_when_closing_overlaps() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let mine = folder.join("메뉴.txt");
+        std::fs::write(&mine, "라떼").unwrap();
+        let mine = [mine.display().to_string()];
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let places = || std::fs::read_dir(calcifer.attachments()).map_or(0, |d| d.count());
+
+        // 1) 보내자마자 닫혔으면 보통 첨부로 남기지 않는다
+        let a = calcifer.create_with(&folder, true).unwrap();
+        calcifer.remove(&a).unwrap();
+        assert!(calcifer.keep_files(&a, &mine).is_err());
+        assert_eq!(places(), 0);
+
+        // 2) 갈래를 만드는 순간 원래 대화를 닫아도 갈래의 첨부는 남는다
+        for i in 0..30u64 {
+            let from = calcifer.create_with(&folder, true).unwrap();
+            let kept = calcifer.keep_files(&from, &mine).unwrap();
+            calcifer.with_session(&from, |s| {
+                let mut m = Message::new(MINE, "봐 줘");
+                m.files = kept.clone();
+                s.messages.push(m);
+            });
+            let twin = std::thread::scope(|t| {
+                let twin = t.spawn(|| calcifer.branch_into(&from, &folder, "w1", "안 1"));
+                std::thread::sleep(std::time::Duration::from_micros(i * 30));
+                calcifer.remove(&from).unwrap();
+                twin.join().unwrap()
+            });
+            // 닫기가 먼저 끝났으면 갈래도 없다
+            assert_eq!(Path::new(&kept[0]).exists(), twin.is_ok(), "{i}");
+            if let Ok(twin) = twin {
+                calcifer.remove(&twin).unwrap();
+            }
+        }
+        assert_eq!(places(), 0);
+
+        // 3) 기록을 저장하지 못해도 사본은 지운다. 저장하지 못한 갈래가 숨어 남아 사본을 붙잡지도 않는다
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let c = calcifer.create_with(&folder, true).unwrap();
+            let kept = calcifer.keep_files(&c, &mine).unwrap();
+            calcifer.with_session(&c, |s| {
+                let mut m = Message::new(MINE, "봐 줘");
+                m.files = kept;
+                s.messages.push(m);
+            });
+            let data = calcifer.store.lock().unwrap().path.clone();
+            let data = data.parent().unwrap();
+            let mode = |m| std::fs::set_permissions(data, std::fs::Permissions::from_mode(m));
+            mode(0o500).unwrap();
+            let twin = calcifer.branch_into(&c, &folder, "w1", "안 1");
+            let chats = calcifer.store.lock().unwrap().sessions.len();
+            let closed = calcifer.remove(&c);
+            mode(0o700).unwrap();
+            assert_eq!(chats, if twin.is_ok() { 2 } else { 1 });
+            if let Ok(twin) = twin {
+                calcifer.remove(&twin).unwrap();
+            }
+            // 관리자 계정으로 돌리면 저장이 되어 버린다
+            println!("닫기 결과: {closed:?}");
+            assert_eq!(places(), 0);
+        }
         std::fs::remove_dir_all(&base).ok();
     }
 

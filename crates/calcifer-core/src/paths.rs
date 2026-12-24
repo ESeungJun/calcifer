@@ -23,6 +23,59 @@ fn real_dir(p: &Path) -> bool {
     std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
 }
 
+/// 앱이 만든 사본 폴더를 지운다. 사본에는 원본의 잠금(Finder '잠금', 읽기 전용)이 따라와서 그냥은 지워지지 않을 때가
+/// 있다. 그때는 이 폴더 안의 잠금만 풀고 한 번 더 지운다(이슈 487). 링크는 따라가지 않는다.
+pub(crate) fn remove_tree(dir: &Path) -> std::io::Result<()> {
+    std::fs::remove_dir_all(dir).or_else(|_| {
+        unlock_tree(dir);
+        std::fs::remove_dir_all(dir)
+    })
+}
+
+/// 못 푼 것은 넘어간다: 다시 지울 때 그 오류가 나온다
+fn unlock_tree(path: &Path) {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::{macos::fs::MetadataExt, unix::ffi::OsStrExt, unix::fs::MetadataExt as _};
+        let locks = libc::UF_IMMUTABLE | libc::UF_APPEND;
+        // 되돌리기는 사용자의 파일을 그대로 옮겨 둔다: 다른 곳에도 이름이 있으면(하드 링크) 그쪽 잠금까지 풀린다
+        let only_here = meta.is_dir() || meta.nlink() == 1;
+        if only_here
+            && meta.st_flags() & locks != 0
+            && let Ok(name) = std::ffi::CString::new(path.as_os_str().as_bytes())
+        {
+            // SAFETY: name 은 이 호출 동안 살아 있는, 0 으로 끝나는 글이다
+            unsafe { libc::chflags(name.as_ptr(), meta.st_flags() & !locks) };
+        }
+    }
+    #[cfg(unix)]
+    if meta.is_dir() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = meta.permissions().mode() | 0o700;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+    }
+    #[cfg(windows)]
+    if meta.permissions().readonly() {
+        let mut open = meta.permissions();
+        #[allow(clippy::permissions_set_readonly_false)] // Windows 에서는 읽기 전용 표시만 뗀다
+        open.set_readonly(false);
+        let _ = std::fs::set_permissions(path, open);
+    }
+    if meta.is_dir()
+        && let Ok(entries) = std::fs::read_dir(path)
+    {
+        for entry in entries.flatten() {
+            unlock_tree(&entry.path());
+        }
+    }
+}
+
 /// 새 폴더가 없고 예전 폴더만 있으면 가장 최근 예전 폴더를 새 이름으로 옮긴다. 앱을 켤 때 한 번만 부른다.
 /// 예전 이름에 링크는 남기지 않는다. 링크를 따라가지 않는 샌드박스에서 AI 읽기 막기가 어긋날 수 있어서다
 /// (자동 보안 검사, #179). 그래서 지우지 않은 예전 앱(Moru 2.0.0)은 빈 기록으로 열린다.
@@ -144,5 +197,27 @@ mod tests {
         assert!(!base.join("Calcifer").exists());
         assert!(base.join("elsewhere").exists());
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    /// 사본 폴더 밖에도 이름이 있는 파일(하드 링크)은 사용자의 파일이라 잠금을 풀지 않는다(이슈 487 리뷰)
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn remove_tree_keeps_locks_outside() {
+        let root = std::env::temp_dir().join(format!("calcifer-tree-{}", uuid::Uuid::new_v4()));
+        let place = root.join("사본");
+        std::fs::create_dir_all(&place).unwrap();
+        let mine = root.join("내 파일");
+        std::fs::write(&mine, "x").unwrap();
+        std::fs::hard_link(&mine, place.join("같은 파일")).unwrap();
+        let name = std::ffi::CString::new(mine.to_str().unwrap()).unwrap();
+        // SAFETY: name 은 이 시험 동안 살아 있는, 0 으로 끝나는 글이다
+        let lock = |flag| assert_eq!(unsafe { libc::chflags(name.as_ptr(), flag) }, 0);
+        lock(libc::UF_IMMUTABLE);
+        let kept = remove_tree(&place).is_err();
+        let still = std::fs::write(&mine, "y").is_err();
+        lock(0);
+        let gone = remove_tree(&place).is_ok();
+        std::fs::remove_dir_all(&root).ok();
+        assert!(kept && still && gone);
     }
 }

@@ -83,9 +83,18 @@ pub fn check(paths: &[String], already: usize) -> (Vec<String>, Vec<String>) {
 /// 어느 대화 것인지 폴더 이름에 있어서, 기록 파일에 없는 대화의 사본도 그 대화와 함께 지울 수 있다
 const TEMP: &str = "temp-";
 
+/// 대화·자리 id 형식(uuid 32자 16진)인지
+fn is_id(t: &str) -> bool {
+    t.len() == 32 && t.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// 새 보관 자리 `base/<id>/` 를 만든다. `owner` 는 기록을 남기지 않는 대화의 id.
 fn new_place(base: &Path, owner: Option<&str>) -> io::Result<PathBuf> {
     let id = uuid::Uuid::new_v4().simple();
+    // 폴더 이름에 그대로 들어간다: 형식이 다르면 보관함 밖으로 나가거나 `drop_temps` 가 알아보지 못한다
+    if owner.is_some_and(|chat| !is_id(chat)) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let place = base.join(match owner {
         Some(chat) => format!("{TEMP}{chat}-{id}"),
         None => id.to_string(),
@@ -113,7 +122,7 @@ fn keep_in(paths: &[String], base: &Path, owner: Option<&str>) -> io::Result<Vec
     let place = new_place(base, owner)?;
     let copied = copy_all(paths, base, &place);
     if copied.is_err() {
-        let _ = fs::remove_dir_all(&place);
+        let _ = crate::paths::remove_tree(&place);
         return copied;
     }
     if fs::read_dir(&place)?.next().is_none() {
@@ -241,10 +250,9 @@ pub fn prune(base: &Path, record: &str, min_age: std::time::Duration) -> usize {
         let real_dir = entry.file_type().is_ok_and(|t| t.is_dir());
         if real_dir
             && old
-            && name.len() == 32
-            && name.bytes().all(|b| b.is_ascii_hexdigit())
+            && is_id(&name)
             && !seen.contains(name.as_str())
-            && fs::remove_dir_all(entry.path()).is_ok()
+            && crate::paths::remove_tree(&entry.path()).is_ok()
         {
             gone += 1;
         }
@@ -260,19 +268,18 @@ pub fn drop_temps(base: &Path, closed: Option<(&str, &str)>, used: &str) -> usiz
     let Ok(entries) = fs::read_dir(base) else {
         return 0;
     };
-    let hex = |t: &str| t.len() == 32 && t.bytes().all(|b| b.is_ascii_hexdigit());
     let mut gone = 0;
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some((chat, id)) = name.strip_prefix(TEMP).and_then(|t| t.split_once('-')) else {
             continue;
         };
-        if hex(chat)
-            && hex(id)
+        if is_id(chat)
+            && is_id(id)
             && closed.is_none_or(|(c, record)| c == chat || record.contains(&name))
             && !used.contains(&name)
             && entry.file_type().is_ok_and(|t| t.is_dir())
-            && fs::remove_dir_all(entry.path()).is_ok()
+            && crate::paths::remove_tree(&entry.path()).is_ok()
         {
             gone += 1;
         }
@@ -506,6 +513,51 @@ mod tests {
         #[cfg(unix)]
         assert!(link.is_symlink() && t.root.join("원본/b.png").exists());
         assert_eq!(drop_temps(&t.root.join("없는 보관함"), None, ""), 0);
+    }
+
+    /// Finder 에서 '잠금'한 파일은 사본도 잠겨서 그냥은 지워지지 않는다(이슈 487). 사본은 지우고 원본 잠금은 그대로 둔다
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn locked_files_leave_no_copy() {
+        let lock = |on: bool, p: &str| {
+            let name = std::ffi::CString::new(p).unwrap();
+            let flag = if on { libc::UF_IMMUTABLE } else { 0 };
+            // SAFETY: name 은 이 호출 동안 살아 있는, 0 으로 끝나는 글이다
+            assert_eq!(unsafe { libc::chflags(name.as_ptr(), flag) }, 0);
+        };
+        let t = setup("locked");
+        let mine = t.make("계약서.pdf", b"x");
+        lock(true, &mine);
+        let chat = "a".repeat(32);
+        let temp = keep_temp(std::slice::from_ref(&mine), &t.base, &chat).unwrap();
+        let normal = keep(std::slice::from_ref(&mine), &t.base).unwrap();
+        let gone = drop_temps(&t.base, Some((&chat, "")), "");
+        let pruned = prune(&t.base, "", std::time::Duration::ZERO);
+        let left = [&temp[0], &normal[0]].map(|p| Path::new(p).exists());
+        let still = fs::remove_file(&mine).is_err();
+        // 실패해도 시험 폴더가 남지 않게 먼저 푼다
+        lock(false, &mine);
+        for p in [&temp[0], &normal[0]] {
+            if Path::new(p).exists() {
+                lock(false, p);
+            }
+        }
+        assert_eq!((gone, pruned, left), (1, 1, [false, false]));
+        assert!(still, "원본은 잠긴 그대로예요");
+    }
+
+    #[test]
+    fn owner_must_be_a_chat_id() {
+        // 폴더 이름에 그대로 들어가므로 id 형식이 아니면 보관함 밖으로 나갈 수 있어요
+        let t = setup("owner");
+        let a = t.make("a.png", b"x");
+        for bad in ["/../../밖/x", "", "abc"] {
+            assert!(
+                keep_temp(std::slice::from_ref(&a), &t.base, bad).is_err(),
+                "{bad}"
+            );
+        }
+        assert!(!t.root.join("밖").exists() && !t.base.exists());
     }
 
     #[test]

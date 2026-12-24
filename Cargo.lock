@@ -372,7 +372,7 @@ dependencies = [
 
 [[package]]
 name = "calcifer-app"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "block2",
  "calcifer-core",
@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "calcifer-core"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "calcifer-desktop"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "calcifer-core",
 ]

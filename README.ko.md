@@ -86,7 +86,7 @@ AI 설치와 로그인은 앱 안의 버튼으로 합니다. Notion 같은 서�
 
 - **도구 연결**: Notion·GitHub·Linear 는 AI 가 한 단계씩 안내합니다. 다른 도구는 사이트가 준 설정을 그대로 붙여 넣습니다. 도구마다 그냥 쓰기, 확인한 뒤에만, 막기를 고릅니다.
 
-<p align="center"><img src="docs/images/connect-ko.png" width="760" alt="설정의 도구 연결 화면. Notion·GitHub·Linear 카드와 연결 설정을 붙여 넣는 칸"></p>
+<p align="center"><img src="docs/images/connect-ko.png" width="760" alt="설정의 도구 연결 화면. Notion·GitHub·Linear 카드와 연결한 도구 목록"></p>
 
 - **휴대폰에서 보기**: QR 을 찍으면 같은 와이파이의 휴대폰 브라우저에서 답을 읽고 계획에 답합니다. 파일 지우기 같은 일은 컴퓨터에서만 허락합니다. 모르는 사람과 함께 쓰는 와이파이에서는 켜지 마세요.
 - **텔레그램**: 밖에서 일을 맡기고 답을 받습니다. 이때 AI 는 폴더를 읽기만 합니다.

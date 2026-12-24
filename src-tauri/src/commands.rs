@@ -694,7 +694,7 @@ pub(crate) async fn send_with(
         extensions = false;
         web = false;
     }
-    let kept = crate::extras::keep_files(core, &input.files)?;
+    let kept = crate::extras::keep_files(core, &input.id, &input.files)?;
     let ask = Ask {
         id: input.id,
         text,

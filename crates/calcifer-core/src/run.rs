@@ -904,6 +904,7 @@ impl Calcifer {
         #[cfg(not(unix))]
         let _ = groups;
         let _ = self.store.lock().unwrap().finish(); // 미뤄 둔 저장(이슈 429)
+        self.drop_temps();
     }
 
     pub fn is_running(&self, id: &str) -> bool {
@@ -2654,6 +2655,34 @@ impl Calcifer {
             .is_some_and(Session::secret)
     }
 
+    fn attachments(&self) -> PathBuf {
+        self.base.join(crate::attach::FOLDER)
+    }
+
+    /// 보낼 첨부를 앱 데이터 폴더에 보관하고 사본 경로를 돌려준다.
+    /// 기록을 남기지 않는 대화의 사본은 대화와 함께 지울 수 있게 따로 표시해 둔다(이슈 487)
+    pub fn keep_files(&self, id: &str, files: &[String]) -> std::io::Result<Vec<String>> {
+        if self.is_secret(id) {
+            crate::attach::keep_temp(files, &self.attachments(), id)
+        } else {
+            crate::attach::keep(files, &self.attachments())
+        }
+    }
+
+    /// 기록을 남기지 않는 대화의 첨부 사본을 모두 지운다(앱을 켜고 끌 때, 이슈 487). 이때 그런 대화는 남지 않으므로
+    /// 기록에 남는 대화가 쓰는 것만 남긴다
+    fn drop_temps(&self) {
+        let used = {
+            let st = self.store.lock().unwrap();
+            let kept: Vec<&Session> = st.sessions.iter().filter(|s| !s.secret()).collect();
+            serde_json::to_string(&kept)
+        };
+        // 기록을 글로 못 만들면 지우지 않는다(다음에 켤 때 다시 본다)
+        if let Ok(used) = used {
+            crate::attach::drop_temps(&self.attachments(), None, &used);
+        }
+    }
+
     /// 대화 지우기(도는 중이면 거절). 그 대화의 사본도 지운다.
     pub fn remove(&self, id: &str) -> Result<(), String> {
         if self.is_running(id) {
@@ -2669,9 +2698,19 @@ impl Calcifer {
         self.queue.lock().unwrap().remove(id);
         let mut st = self.store.lock().unwrap();
         let gone = st.get_mut(id).map(discard_points).unwrap_or_default();
+        let secret = st.get(id).filter(|s| s.secret()).cloned();
         st.sessions.retain(|s| s.id != id);
+        // 기록을 남기지 않는 대화면 첨부 사본도 함께 지운다. 갈래 대화가 아직 쓰는 것은 남긴다(이슈 487)
+        let temps = secret.and_then(|s| {
+            let closed = serde_json::to_string(&s).ok()?;
+            let used = serde_json::to_string(&st.sessions).ok()?;
+            Some((closed, used))
+        });
         st.save().map_err(|e| e.to_string())?;
         drop(st);
+        if let Some((closed, used)) = temps {
+            crate::attach::drop_temps(&self.attachments(), Some((id, &closed)), &used);
+        }
         // 동기 명령이라 사본 폴더는 뒤에서 지운다(파일이 많으면 오래 걸림, #211 리뷰)
         if !gone.is_empty() {
             self.rt.spawn_blocking(move || discard_all(gone));
@@ -2701,6 +2740,8 @@ impl Calcifer {
 
     /// 앱을 켤 때: 남은 사본 정리(기록을 다 읽었을 때만).
     pub fn prune(&self) {
+        // 갑자기 꺼져 남은, 기록을 남기지 않는 대화의 첨부(이슈 487). 기록 파일에 없는 대화의 것이라 기록이 깨져도 지운다
+        self.drop_temps();
         let st = self.store.lock().unwrap();
         if st.broken {
             return;
@@ -2717,7 +2758,7 @@ impl Calcifer {
         // 쓰지 않는 첨부 사본(이슈 418: 지우는 길이 없어 계속 쌓였다). 기록을 글로 못 만들면 지우지 않는다
         if !record.is_empty() {
             crate::attach::prune(
-                &self.base.join(crate::attach::FOLDER),
+                &self.attachments(),
                 &record,
                 std::time::Duration::from_secs(24 * 3600),
             );
@@ -3477,6 +3518,77 @@ mod tests {
         assert!(st.get(&kept).is_some());
         assert!(st.get(&gone).is_none(), "다시 켜면 사라져요");
         drop(st);
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// 기록을 남기지 않는 대화의 첨부 사본(이슈 487): 탭을 닫거나, 앱을 끄거나, 갑자기 꺼진 뒤 다시 켜면 없다.
+    /// 보통 대화의 사본과 사용자의 원본은 그대로다
+    #[test]
+    fn secret_chat_attachments_go_with_it() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        let mine = folder.join("메뉴.txt");
+        std::fs::write(&mine, "라떼").unwrap();
+        let mine = mine.display().to_string();
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        // 보관한 사본을 그 대화의 말에 붙인다(보낸 뒤 모양)
+        let send = |c: &Calcifer, id: &str| {
+            let kept = c.keep_files(id, std::slice::from_ref(&mine)).unwrap();
+            c.with_session(id, |s| {
+                let mut m = Message::new(MINE, "봐 줘");
+                m.files = kept.clone();
+                s.messages.push(m);
+            });
+            PathBuf::from(&kept[0])
+        };
+        let open = calcifer.create(&folder).unwrap();
+        let normal = send(&calcifer, &open);
+
+        // 1) 탭을 닫으면 없다. 보내지 못해 기록에 안 남은 사본도 함께 지운다
+        let a = calcifer.create_with(&folder, true).unwrap();
+        let other = calcifer.create_with(&folder, true).unwrap();
+        let sent = send(&calcifer, &a);
+        let unsent = calcifer
+            .keep_files(&a, std::slice::from_ref(&mine))
+            .unwrap();
+        let theirs = send(&calcifer, &other);
+        calcifer.remove(&a).unwrap();
+        assert!(!sent.exists() && !Path::new(&unsent[0]).exists());
+        assert!(!sent.parent().unwrap().exists(), "빈 폴더도 남기지 않아요");
+        assert!(theirs.exists(), "열려 있는 다른 대화 것은 그대로");
+
+        // 2) 갈래 대화가 아직 쓰는 사본은 남기고, 마지막 대화를 닫을 때 지운다
+        let twin = calcifer.branch_into(&other, &folder, "w1", "안 1").unwrap();
+        calcifer.remove(&other).unwrap();
+        assert!(theirs.exists(), "갈래 대화가 아직 보여 줘요");
+        calcifer.remove(&twin).unwrap();
+        assert!(!theirs.exists());
+
+        // 3) 앱을 끄면 없다
+        let b = calcifer.create_with(&folder, true).unwrap();
+        let quit = send(&calcifer, &b);
+        calcifer.shutdown(std::time::Duration::ZERO);
+        assert!(!quit.exists());
+
+        // 4) 갑자기 꺼지면(정리 없이) 다음에 켤 때 막 만든 것도 지운다
+        let c = calcifer.create_with(&folder, true).unwrap();
+        let crashed = send(&calcifer, &c);
+        assert!(crashed.exists());
+        let again = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        again.prune();
+        assert!(!crashed.exists());
+
+        assert!(normal.exists(), "보통 대화의 사본은 그대로");
+        assert_eq!(std::fs::read_to_string(&mine).unwrap(), "라떼");
+        // 보통 대화는 지워도 예전처럼 다음에 켤 때 정리한다
+        again.remove(&open).unwrap();
+        assert!(normal.exists());
         std::fs::remove_dir_all(&base).ok();
     }
 

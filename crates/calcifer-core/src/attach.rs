@@ -79,9 +79,17 @@ pub fn check(paths: &[String], already: usize) -> (Vec<String>, Vec<String>) {
     (ok, notes)
 }
 
-/// 새 보관 자리 `base/<id>/` 를 만든다.
-fn new_place(base: &Path) -> io::Result<PathBuf> {
-    let place = base.join(uuid::Uuid::new_v4().simple().to_string());
+/// 기록을 남기지 않는 대화의 보관 자리 앞 이름(이슈 487). 자리는 `temp-<대화 id>-<자리 id>` 다.
+/// 어느 대화 것인지 폴더 이름에 있어서, 기록 파일에 없는 대화의 사본도 그 대화와 함께 지울 수 있다
+const TEMP: &str = "temp-";
+
+/// 새 보관 자리 `base/<id>/` 를 만든다. `owner` 는 기록을 남기지 않는 대화의 id.
+fn new_place(base: &Path, owner: Option<&str>) -> io::Result<PathBuf> {
+    let id = uuid::Uuid::new_v4().simple();
+    let place = base.join(match owner {
+        Some(chat) => format!("{TEMP}{chat}-{id}"),
+        None => id.to_string(),
+    });
     fs::create_dir_all(&place)?;
     Ok(place)
 }
@@ -90,10 +98,19 @@ fn new_place(base: &Path) -> io::Result<PathBuf> {
 /// 붙여넣은 사진처럼 이미 보관함에 있는 것(`base/<id>/파일`)은 다시 복사하지 않는다.
 /// 복사하다 실패하면 이번에 만든 폴더를 지우고 오류를 돌려준다.
 pub fn keep(paths: &[String], base: &Path) -> io::Result<Vec<String>> {
+    keep_in(paths, base, None)
+}
+
+/// 기록을 남기지 않는 대화 `chat` 의 첨부를 보관한다. 사본은 `drop_temps` 가 지운다(이슈 487).
+pub fn keep_temp(paths: &[String], base: &Path, chat: &str) -> io::Result<Vec<String>> {
+    keep_in(paths, base, Some(chat))
+}
+
+fn keep_in(paths: &[String], base: &Path, owner: Option<&str>) -> io::Result<Vec<String>> {
     if paths.is_empty() {
         return Ok(vec![]);
     }
-    let place = new_place(base)?;
+    let place = new_place(base, owner)?;
     let copied = copy_all(paths, base, &place);
     if copied.is_err() {
         let _ = fs::remove_dir_all(&place);
@@ -144,7 +161,7 @@ fn copy_all(paths: &[String], base: &Path, place: &Path) -> io::Result<Vec<Strin
 
 /// 붙여넣은 사진을 둘 새 자리(`base/<id>/`). 보낼 때 `keep` 이 그대로 쓴다.
 pub fn holding(base: &Path) -> io::Result<PathBuf> {
-    new_place(base)
+    new_place(base, None)
 }
 
 /// AI 에게 넘길 첨부 안내. 경로는 사용자 폴더 밖 사본이다. 없으면 빈 글.
@@ -227,6 +244,34 @@ pub fn prune(base: &Path, record: &str, min_age: std::time::Duration) -> usize {
             && name.len() == 32
             && name.bytes().all(|b| b.is_ascii_hexdigit())
             && !seen.contains(name.as_str())
+            && fs::remove_dir_all(entry.path()).is_ok()
+        {
+            gone += 1;
+        }
+    }
+    gone
+}
+
+/// 기록을 남기지 않는 대화의 첨부 폴더를 지운다(이슈 487). 지운 폴더 수를 돌려준다.
+/// `closed` 가 있으면 그 대화(id, 그 대화의 기록 글)의 것만, 없으면 모두(앱을 켜고 끌 때).
+/// 남은 대화의 기록 글 `used` 에 보이는 폴더는 남긴다: 갈래 대화는 원래 대화의 사본을 함께 가리킨다.
+/// `temp-<대화 id>-<자리 id>` 형식이 아닌 폴더와 링크는 건드리지 않는다
+pub fn drop_temps(base: &Path, closed: Option<(&str, &str)>, used: &str) -> usize {
+    let Ok(entries) = fs::read_dir(base) else {
+        return 0;
+    };
+    let hex = |t: &str| t.len() == 32 && t.bytes().all(|b| b.is_ascii_hexdigit());
+    let mut gone = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some((chat, id)) = name.strip_prefix(TEMP).and_then(|t| t.split_once('-')) else {
+            continue;
+        };
+        if hex(chat)
+            && hex(id)
+            && closed.is_none_or(|(c, record)| c == chat || record.contains(&name))
+            && !used.contains(&name)
+            && entry.file_type().is_ok_and(|t| t.is_dir())
             && fs::remove_dir_all(entry.path()).is_ok()
         {
             gone += 1;
@@ -429,6 +474,38 @@ mod tests {
             ),
             0
         ); // 보관함이 없어도 그냥 넘어가요
+    }
+
+    #[test]
+    fn drop_temps_only_touches_its_own() {
+        // 기록을 남기지 않는 대화의 자리만 지우고, 보통 첨부·직접 만든 폴더·링크는 그대로 둬요(이슈 487).
+        let t = setup("temps");
+        let chat = "a".repeat(32);
+        let normal = keep(&[t.make("a.png", b"x")], &t.base).unwrap();
+        let temp = keep_temp(&[t.make("b.png", b"x")], &t.base, &chat).unwrap();
+        // 이미 보관한 것은 다시 복사하지 않아요(다시 보내기)
+        assert_eq!(keep_temp(&temp, &t.base, &chat).unwrap(), temp);
+        let own = t.base.join("temp-내 자료");
+        fs::create_dir_all(&own).unwrap();
+        #[cfg(unix)]
+        let link = {
+            let link = t.base.join(format!("temp-{chat}-{}", "b".repeat(32)));
+            std::os::unix::fs::symlink(t.root.join("원본"), &link).unwrap();
+            link
+        };
+        let record = serde_json::json!([{ "messages": [["나", "봐", temp]] }]).to_string();
+        assert_eq!(
+            drop_temps(&t.base, None, &record),
+            0,
+            "쓰는 곳이 있으면 남겨요"
+        );
+        assert_eq!(drop_temps(&t.base, Some((&"c".repeat(32), "")), ""), 0);
+        assert_eq!(drop_temps(&t.base, Some((&chat, "")), ""), 1);
+        assert!(!Path::new(&temp[0]).exists());
+        assert!(Path::new(&normal[0]).exists() && own.exists());
+        #[cfg(unix)]
+        assert!(link.is_symlink() && t.root.join("원본/b.png").exists());
+        assert_eq!(drop_temps(&t.root.join("없는 보관함"), None, ""), 0);
     }
 
     #[test]

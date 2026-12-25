@@ -233,8 +233,15 @@ impl Runner {
         }
     }
 
-    /// 명령을 띄운다. 이 폴더에서 이미 돌고 있으면 거절한다.
-    pub fn start(&self, folder: &Path, command: &str, notify: Notify) -> Result<(), String> {
+    /// 명령을 `place`(확인한 실제 경로)에서 띄운다. `folder` 는 화면·목록이 쓰는 경로다.
+    /// 이 폴더에서 이미 돌고 있으면 거절한다.
+    pub fn start(
+        &self,
+        folder: &Path,
+        place: &Path,
+        command: &str,
+        notify: Notify,
+    ) -> Result<(), String> {
         let command = command.trim();
         if command.is_empty() {
             return Err(crate::tr!("돌릴 명령을 적어 주세요.").into());
@@ -245,7 +252,7 @@ impl Runner {
                 COMMAND_CHARS
             ));
         }
-        if !folder.is_dir() {
+        if !place.is_dir() {
             return Err(crate::tr!("폴더를 찾지 못했어요. 옮기거나 지웠을 수 있어요.").into());
         }
         let key = folder.display().to_string();
@@ -264,7 +271,7 @@ impl Runner {
             jobs.insert(key.clone(), job.clone());
             job
         };
-        let mut child = match crate::engine::spawn_user_command(folder, command) {
+        let mut child = match crate::engine::spawn_user_command(place, command) {
             Ok(c) => c,
             Err(e) => {
                 let mut j = job.lock().unwrap();
@@ -482,7 +489,7 @@ mod tests {
         let seen = Arc::new(Mutex::new(vec![]));
         let s2 = seen.clone();
         let notify: Notify = Arc::new(move |_, l| s2.lock().unwrap().push(l.map(str::to_string)));
-        r.start(&d, "ls && echo 끝 1>&2 && exit 3", notify.clone())
+        r.start(&d, &d, "ls && echo 끝 1>&2 && exit 3", notify.clone())
             .unwrap();
         let key = d.display().to_string();
         let until = Instant::now() + Duration::from_secs(10);
@@ -493,9 +500,9 @@ mod tests {
         assert_eq!(st.code, Some(3));
         assert!(st.lines.contains(&"a.txt".to_string()) && st.lines.contains(&"끝".to_string()));
 
-        r.start(&d, "sleep 30", notify.clone()).unwrap();
+        r.start(&d, &d, "sleep 30", notify.clone()).unwrap();
         assert!(
-            r.start(&d, "ls", notify).is_err(),
+            r.start(&d, &d, "ls", notify).is_err(),
             "도는 중엔 두 번째를 거절"
         );
         r.stop(&key);

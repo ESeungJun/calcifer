@@ -691,7 +691,7 @@ pub async fn share_zip(
     id: String,
     rels: Vec<String>,
 ) -> Result<Option<String>, String> {
-    let folder = crate::commands::work_folder(&core, &id)?;
+    let folder = crate::commands::folder_of(&core, &id)?;
     let name = format!(
         "{}.zip",
         folder
@@ -713,6 +713,8 @@ pub async fn share_zip(
     .and_then(|p| p.into_path().ok());
     let Some(t) = target else { return Ok(None) };
     let out = t.clone();
+    // 저장할 곳을 고르는 동안 바뀌었을 수 있어 고른 뒤에 본다
+    let folder = crate::commands::work_folder(&core, &id)?;
     tauri::async_runtime::spawn_blocking(move || share::make_zip(&folder, &rels, &t))
         .await
         .map_err(|e| e.to_string())??;

@@ -82,7 +82,7 @@ pub fn run_start(
     id: String,
     command: String,
 ) -> Result<String, String> {
-    let folder = work_folder(&core, &id)?;
+    let (folder, place) = (folder_of(&core, &id)?, work_folder(&core, &id)?);
     let pending = runs.pending.clone();
     let notify: Notify = Arc::new(move |folder: &str, line: Option<&str>| {
         let Some(line) = line else {
@@ -124,7 +124,7 @@ pub fn run_start(
             });
         }
     });
-    runs.runner.start(&folder, &command, notify)?;
+    runs.runner.start(&folder, &place, &command, notify)?;
     Ok(folder.display().to_string())
 }
 

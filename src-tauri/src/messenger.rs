@@ -58,6 +58,21 @@ pub fn start(app: AppHandle) {
     });
 }
 
+/// 예전 설정에 맡길 폴더의 실제 경로를 적는다. 앱을 켤 때 한 번(이슈 502)
+pub fn pin(core: &Core) {
+    let _held = m::lock();
+    let mut cfg = Config::open(&core.base);
+    if cfg.real.is_none()
+        && let Some(real) = cfg
+            .folder
+            .as_ref()
+            .and_then(|f| Path::new(f).canonicalize().ok())
+    {
+        cfg.real = real.to_str().map(str::to_string);
+        let _ = cfg.save(&core.base);
+    }
+}
+
 fn base(app: &AppHandle) -> std::path::PathBuf {
     app.state::<Core>().base.clone()
 }
@@ -145,9 +160,11 @@ async fn begin(app: &AppHandle, cfg: &Config, chat: i64, text: String) -> Result
                 .to_string(),
         );
     };
-    if let Some(real) = &cfg.real {
-        calcifer_core::store::still(Path::new(&folder), Path::new(real))?;
-    }
+    // 앱을 켤 때 적지 못한 예전 설정이면(그때 폴더가 없었음) 지금 가리키는 곳을 믿지 않고 다시 고르게 한다(이슈 502)
+    let real = cfg.real.as_deref().ok_or(tr!(
+        "맡길 폴더를 확인하지 못했어요. Calcifer 설정 › 모바일 연동 › 메신저에서 일할 폴더를 다시 골라 주세요."
+    ))?;
+    calcifer_core::store::still(Path::new(&folder), Path::new(real))?;
     let core = app.state::<Core>().inner().clone();
     let memory = app.state::<crate::extras::Memory>().inner().clone();
     let (service, model, label, effort) = crate::schedules::choice(&core);

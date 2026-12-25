@@ -1155,14 +1155,13 @@ pub(crate) fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| calcifer_core::tr!("대화를 찾지 못했어요.").into())
 }
 
-/// 폴더의 파일을 바꾸거나, 거기서 명령을 돌리거나, 밖에 내보내기 전에: 처음 정한 곳이 아니면 까닭을 돌려준다(이슈 502)
+/// 폴더의 파일을 바꾸거나, 거기서 명령을 돌리거나, 밖에 내보낼 때 쓸 실제 경로. 처음 정한 곳이 아니면 까닭을 돌려준다(이슈 502)
 pub(crate) fn work_folder(core: &Core, id: &str) -> Result<PathBuf, String> {
     let st = core.store.lock().unwrap();
     let s = st
         .get(id)
         .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
-    s.place()?;
-    Ok(PathBuf::from(&s.folder))
+    s.place()
 }
 
 fn roots(core: &Core, id: &str) -> Vec<PathBuf> {
@@ -1343,7 +1342,7 @@ pub async fn git_pr_checks(
     id: String,
     number: u32,
 ) -> Result<gitview::sync::Checks, String> {
-    let f = folder_of(&core, &id)?;
+    let f = work_folder(&core, &id)?;
     gitview::sync::pr_checks(&f, number).await
 }
 
@@ -1355,14 +1354,14 @@ pub async fn git_pr_merge(
     number: u32,
     head: String,
 ) -> Result<String, String> {
-    let f = folder_of(&core, &id)?;
+    let f = work_folder(&core, &id)?;
     gitview::sync::pr_merge(&f, number, &head).await
 }
 
 /// 검토 요청(PR) 목록. gh 가 없거나 로그인 전이면 그 상태를 돌려준다.
 #[tauri::command]
 pub async fn git_prs(core: State<'_, Core>, id: String) -> Result<gitview::Prs, String> {
-    let f = folder_of(&core, &id)?;
+    let f = work_folder(&core, &id)?;
     Ok(gitview::prs(&f).await)
 }
 

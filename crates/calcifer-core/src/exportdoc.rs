@@ -52,13 +52,16 @@ fn parts(s: &Session) -> Vec<Part> {
                 return None;
             }
             let mine = v.kind == "mine";
+            // 단계 보고서는 이름을 남긴다. 어느 단계를 못 했는지 알 수 있어야 한다
+            let stopped = v.fault.as_ref();
+            let stopped = stopped.filter(|f| v.kind == "error" && f.cause == "stop");
             let head = if mine {
                 if v.meta.is_empty() {
                     tr!("나").to_string()
                 } else {
                     tr!("나 ({meta})", meta = v.meta)
                 }
-            } else if let Some(f) = v.fault.as_ref().filter(|f| f.cause == "stop") {
+            } else if let Some(f) = stopped {
                 f.title.to_string() // 직접 멈춘 것을 '실패'로 내보내지 않는다(이슈 469)
             } else {
                 shown_title(&m.title)
@@ -214,7 +217,14 @@ mod tests {
         let mut s = Session::new("/x/카페");
         let said = crate::engine::StageError::Stopped.to_string();
         s.messages.push(Message::new(crate::run::FAILED, &said));
+        for stage in ["구현", "보안 검토"] {
+            s.messages.push(Message::new(stage, &said));
+        }
         let md = markdown(&s);
+        assert!(
+            md.contains("## 만들기") && md.contains("## 안전 점검"),
+            "{md}"
+        );
         assert!(
             md.contains("여기서 멈췄어요") && !md.contains("실패"),
             "{md}"

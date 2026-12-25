@@ -91,8 +91,8 @@
   const broken = $derived(turn.stages.some((x) => x.log?.failed && !x.stopped) || turn.shown.some((x) => x.kind === "error" && x.fault?.cause !== "stop"));
   /** 사용자가 직접 멈춤: 실패로 보이지 않게 색 없이 알린다(이슈 469) */
   const halted = $derived(!broken && turn.shown.some((x) => x.fault?.cause === "stop"));
-  /** 바뀐 파일이 있는데 안전 점검은 멈춤 때문에 끝까지 못 함 */
-  const unchecked = $derived(turn.shown.some((x) => x.changes.length > 0) && turn.stages.some((x) => x.report?.title === "보안 검토" && x.report.fault?.cause === "stop")); // i18n-ok: 엔진 단계 이름과 비교
+  /** 멈춤 때문에 안전 점검을 끝까지 못 함. 바뀐 파일 목록을 못 만든 때도 알린다 */
+  const unchecked = $derived(turn.stages.some((x) => x.report?.title === "보안 검토" && x.report.fault?.cause === "stop")); // i18n-ok: 엔진 단계 이름과 비교
   /** 안전 점검이 찾은 수정할 것 수: 남았으면 '다 됐어요'라고만 말하지 않는다 */
   const toFix = $derived(turn.shown.reduce((n, x) => n + (x.kind === "review" ? (x.fixes?.length ?? 0) + (x.fixes_left ?? 0) : 0), 0));
   /** 파일이 그대로라고 말해도 되는지: 바꾼 것이 없고, 파일을 쓸 수도 있는 연결한 도구를 쓰지 않았다 */

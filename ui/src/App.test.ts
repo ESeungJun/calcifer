@@ -4683,6 +4683,10 @@ test("직접 멈춘 요청은 빨간 실패 카드가 아니라 멈춤으로 보
   expect(screen.getByText("안전 점검은 끝까지 하지 않았어요.")).toBeTruthy();
   expect(screen.getByText("바뀐 파일은 '변경 되돌리기'로 되돌릴 수 있어요.")).toBeTruthy();
   cut.unmount();
+  // 변경 전 사본이 없어 목록을 못 만든 때도 알린다
+  const blind = show(failed("구현"), report("구현"), report("보안 검토"), view("summary", "변경 전 사본이 없어서 바뀐 파일 목록을 보여 드릴 수 없어요."));
+  expect(screen.getByText("안전 점검은 끝까지 하지 않았어요.")).toBeTruthy();
+  blind.unmount();
   // 되돌릴 변경이 이 차례의 것이 아니면 권하지 않는다
   const old = show(failed("구현"), report("구현"));
   expect(screen.queryByText(/되돌릴 수 있어요/)).toBeNull();

@@ -596,6 +596,9 @@ fn file_ref(p: &str) -> FileRef {
 
 /// 되돌리거나 지워서 이제 없는 파일은 변경 요약에서 미리보기·사진을 내놓지 않게 뺀다(이슈 469). 바뀐 목록에는 없다는 표시만 한다
 pub fn drop_missing(views: &mut [View], folder: &Path) {
+    if !folder.is_dir() {
+        return; // 폴더째 안 보이면(외장 디스크를 뺌, 이름을 바꿈) 파일마다 없어진 것으로 말하지 않는다
+    }
     for v in views.iter_mut().filter(|v| v.kind == "summary") {
         v.files.retain(|f| folder.join(&f.path).exists());
         for c in v.changes.iter_mut().filter(|c| c.tag == "new") {
@@ -1252,6 +1255,9 @@ mod tests {
         assert_eq!(views[0].files.len(), 2);
         drop_missing(&mut views, &dir);
         std::fs::remove_dir_all(&dir).ok();
+        let mut away = [view(&m)];
+        drop_missing(&mut away, &dir);
+        assert!(away[0].files.len() == 2 && !away[0].changes[0].gone);
         assert_eq!(views[0].files.len(), 1);
         assert_eq!(views[0].files[0].name, "a.html");
         let gone: Vec<_> = views[0].changes.iter().map(|c| c.gone).collect();

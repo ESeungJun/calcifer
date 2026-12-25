@@ -194,6 +194,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "이 대화 폴더 밖의 파일은 열 수 없어요.",
         "Files outside this chat's folder can't be opened.",
     ),
+    (
+        "파일이 없어요. 되돌렸거나 지웠을 수 있어요.",
+        "This file no longer exists. Its change was undone, or it was deleted.",
+    ),
     ("열 수 없는 주소예요.", "This address can't be opened."),
     ("마크다운", "Markdown"),
     ("웹페이지", "Web page"),

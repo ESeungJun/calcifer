@@ -58,6 +58,8 @@ fn parts(s: &Session) -> Vec<Part> {
                 } else {
                     tr!("나 ({meta})", meta = v.meta)
                 }
+            } else if let Some(f) = v.fault.as_ref().filter(|f| f.cause == "stop") {
+                f.title.to_string() // 직접 멈춘 것을 '실패'로 내보내지 않는다(이슈 469)
             } else {
                 shown_title(&m.title)
             };
@@ -204,6 +206,18 @@ mod tests {
         let md = markdown(&s);
         assert!(
             md.starts_with("# 가격 <정리>") && md.contains("## 답변") && !md.contains("작업 내역")
+        );
+    }
+
+    #[test]
+    fn stopped_request_is_not_exported_as_failed() {
+        let mut s = Session::new("/x/카페");
+        let said = crate::engine::StageError::Stopped.to_string();
+        s.messages.push(Message::new(crate::run::FAILED, &said));
+        let md = markdown(&s);
+        assert!(
+            md.contains("여기서 멈췄어요") && !md.contains("실패"),
+            "{md}"
         );
     }
 

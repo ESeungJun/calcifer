@@ -28,6 +28,8 @@ pub struct Change {
     /// "new" | "mod" | "del"
     pub tag: &'static str,
     pub path: String,
+    /// 새로 만든 파일인데 되돌리거나 지워서 지금은 없다(이슈 469)
+    pub gone: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -76,7 +78,7 @@ pub struct View {
 /// 오류 카드가 원인을 제목으로, 원인에 맞는 버튼을 보이게 나눈 것(이슈 483)
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Fault {
-    /// login · network · model · credit · busy · old
+    /// login · network · model · credit · busy · old · stop(직접 멈춤)
     pub cause: &'static str,
     pub title: &'static str,
     pub todo: String,
@@ -592,6 +594,16 @@ fn file_ref(p: &str) -> FileRef {
     }
 }
 
+/// 되돌리거나 지워서 이제 없는 파일은 변경 요약에서 미리보기·사진을 내놓지 않게 뺀다(이슈 469). 바뀐 목록에는 없다는 표시만 한다
+pub fn drop_missing(views: &mut [View], folder: &Path) {
+    for v in views.iter_mut().filter(|v| v.kind == "summary") {
+        v.files.retain(|f| folder.join(&f.path).exists());
+        for c in v.changes.iter_mut().filter(|c| c.tag == "new") {
+            c.gone = !folder.join(&c.path).exists();
+        }
+    }
+}
+
 /// 도구 입력 원문(`raw`: 읽은 파일 경로나 명령 원문)이 첨부 `file` 의 내용을 읽는지(이슈 139).
 /// 글 사본이 있는 오피스 파일은 사본을 읽어야 친다(원본은 AI 가 못 읽는다). AI 가 못 읽는 형식은 늘 거짓이다.
 /// 전체 경로가 나오거나, 첨부 폴더 경로와 파일 이름이 함께 나오면(폴더로 옮겨 가서 이름만 쓴 명령) 읽은 것으로 본다.
@@ -789,6 +801,7 @@ pub fn view(m: &Message) -> View {
                 v.changes.push(Change {
                     tag,
                     path: rest.trim().to_string(),
+                    gone: false,
                 });
             }
             v
@@ -813,7 +826,12 @@ pub fn view(m: &Message) -> View {
                 .collect();
             v
         }
-        run::NOTE => base("note", m),
+        run::NOTE => {
+            // '바로 보내기'로 멈춘 요청 확인은 안내로 남는다(이슈 326). 작업 내역이 실패로 보이지 않게(이슈 469)
+            let mut v = base("note", m);
+            v.fault = fault(&m.body).filter(|f| f.cause == "stop");
+            v
+        }
         run::REVERT => base("revert", m),
         run::LIMIT => base("limit", m),
         // i18n-ok-begin: 대화 기록 제목 비교
@@ -1216,6 +1234,35 @@ mod tests {
         assert_eq!(view(&m).body, "기억했어요: 짧게 쓰기");
         let en = crate::i18n::with_lang(crate::i18n::Lang::En, || view(&m));
         assert_eq!(en.body, "Remembered: 짧게 쓰기");
+    }
+
+    #[test]
+    fn missing_files_have_no_preview() {
+        let dir = std::env::temp_dir().join(format!("calcifer-gone-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.html"), "x").unwrap();
+        let mut m = Message::new(
+            "변경 요약",
+            "2개를 만들었어요.\n새 파일  a.html\n새 파일  b.html",
+        );
+        m.files = ["a.html", "b.html"]
+            .map(|n| dir.join(n).display().to_string())
+            .into();
+        let mut views = [view(&m)];
+        assert_eq!(views[0].files.len(), 2);
+        drop_missing(&mut views, &dir);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(views[0].files.len(), 1);
+        assert_eq!(views[0].files[0].name, "a.html");
+        let gone: Vec<_> = views[0].changes.iter().map(|c| c.gone).collect();
+        assert_eq!(gone, [false, true], "바뀐 목록은 그대로 두고 표시만");
+        // '바로 보내기'로 멈춘 안내도 멈춤으로 알아본다. 다른 안내는 오류처럼 보이지 않는다
+        let cause = |t: &str| view(&Message::new(run::NOTE, t)).fault.map(|f| f.cause);
+        assert_eq!(
+            cause("새 요청을 먼저 하려고 여기서 멈췄어요."),
+            Some("stop")
+        );
+        assert_eq!(cause("로그인이 필요해요. 로그인해 주세요."), None);
     }
 
     #[test]

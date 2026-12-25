@@ -19,9 +19,10 @@
   const at = $derived(names.length && names[0] !== plan ? live.step : Math.max(1, live.step - 1));
   /** 지나온 단계가 정말 끝났는지. 앞에서 실패하면 뒤 단계는 건너뛰어 기록이 없다 */
   const bad = $derived(logs.some((x) => x.log?.failed));
-  function stateOf(name: string): "done" | "failed" | "skipped" {
-    const log = logs.map((x) => x.log).findLast((l) => l && stageName(l.stage) === name);
-    return log?.failed ? "failed" : bad && !log && name !== plan ? "skipped" : "done";
+  function stateOf(name: string): "done" | "failed" | "stopped" | "skipped" {
+    const run = logs.findLast((x) => x.log && stageName(x.log.stage) === name);
+    const log = run?.log;
+    return log?.failed ? (run?.stopped ? "stopped" : "failed") : bad && !log && name !== plan ? "skipped" : "done";
   }
   /** 아직 아무 활동이 없을 때의 한 줄 */
   const opening = $derived(
@@ -48,7 +49,7 @@
             {@const st = i < at ? stateOf(s) : null}
             <li class={st} class:now={i === at} aria-current={i === at ? "step" : undefined}>
               <span class="dot" aria-hidden="true">{#if st === "done"}<Icon name="check" size={11} />{:else if st === "failed"}!{/if}</span><span class="nm">{s}</span>
-              {#if st}<span class="sr">{st === "done" ? t("(완료)") : st === "failed" ? t("(실패)") : t("(건너뜀)")}</span>{/if}
+              {#if st}<span class="sr">{st === "done" ? t("(완료)") : st === "failed" ? t("(실패)") : st === "stopped" ? t("(멈춤)") : t("(건너뜀)")}</span>{/if}
             </li>
           {/each}
         </ol>

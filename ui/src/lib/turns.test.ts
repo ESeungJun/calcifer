@@ -86,3 +86,20 @@ test("엔진 단계 이름은 화면 언어로 보이고 모르는 이름은 그
   setLang("ko");
   expect(stageName("보안 검토")).toBe("안전 점검");
 });
+
+test("직접 멈춘 단계는 실패가 아니라 멈춤으로 적고, 멈춤 카드는 하나만 둔다(이슈 469)", () => {
+  const stop = { fault: { cause: "stop" as const, title: "여기서 멈췄어요", todo: "", raw: "" } };
+  const [cut] = group([v("mine", "요청"), log("구현", true), { ...v("report", "구현"), ...stop }, { ...v("report", "보안 검토"), ...stop }]);
+  expect(cut.ai.shown.map((x) => x.title)).toEqual(["구현"]);
+  expect(cut.ai.stages.map((x) => !!x.stopped)).toEqual([true, false]);
+  expect(summary(cut.ai.stages)).toContain("만들기 중 멈춤");
+  const [asked] = group([v("mine", "요청"), log("요청 확인", true), { ...v("error", "요청 확인 실패"), ...stop }]);
+  expect(summary(asked.ai.stages)).toContain("요청 확인 중 멈춤");
+  // '바로 보내기'로 멈춘 요청 확인은 안내 한 줄로 온다
+  const [jumped] = group([v("mine", "요청"), log("요청 확인", true), { ...v("note", "안내"), ...stop }]);
+  expect(summary(jumped.ai.stages)).toContain("요청 확인 중 멈춤");
+  // 실패한 뒤에 멈췄으면 실패는 실패로 남는다
+  const [both] = group([v("mine", "요청"), log("구현", true), v("report", "구현"), { ...v("report", "보안 검토"), ...stop }]);
+  expect(summary(both.ai.stages)).toContain("만들기 중 실패");
+  expect(both.ai.shown.map((x) => x.title)).toEqual(["구현", "보안 검토"]);
+});

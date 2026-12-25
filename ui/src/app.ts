@@ -68,7 +68,7 @@ export type StageLog = {
 export type FileRef = { path: string; name: string; image: boolean; page: boolean; read?: boolean; unreadable?: boolean };
 /** AI 가 내용을 못 읽는 문서 형식(crates/calcifer-core/src/office.rs UNREADABLE 과 같게, cargo 시험이 맞춰 봐요) */
 export const UNREADABLE = ["hwp", "hwpx", "xls", "doc", "ppt", "key", "numbers", "pages", "odt", "ods", "odp"];
-export type Change = { tag: "new" | "mod" | "del"; path: string };
+export type Change = { tag: "new" | "mod" | "del"; path: string; /** 새로 만들었지만 되돌리거나 지워서 지금은 없음(이슈 469) */ gone?: boolean };
 export type View = {
   kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert" | "limit" | "review" | "recalled";
   title: string;
@@ -104,7 +104,7 @@ export type View = {
   /** 참고한 지난 대화 [id, 제목](이슈 138, kind "recalled") */
   recalled?: [string, string][];
   /** 아는 오류의 까닭과 할 일(이슈 483). 예전 장면 자료에는 없을 수 있다 */
-  fault?: { cause: "login" | "network" | "model" | "credit" | "busy" | "old"; title: string; todo: string; raw: string } | null;
+  fault?: { cause: "login" | "network" | "model" | "credit" | "busy" | "old" | "stop"; title: string; todo: string; raw: string } | null;
 };
 export type Live = {
   status: Status;

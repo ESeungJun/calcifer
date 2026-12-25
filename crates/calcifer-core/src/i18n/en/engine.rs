@@ -56,6 +56,11 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "중지했어요. 이 단계는 끝까지 하지 않았어요.",
         "Stopped. This step wasn't finished.",
     ),
+    ("여기서 멈췄어요", "Stopped here"),
+    (
+        "새 요청을 먼저 하려고 멈췄어요",
+        "Stopped to do your new request first",
+    ),
     (
         "{title}. {action}\n\n자세한 내용\n{text}",
         "{title}. {action}\n\nDetails\n{text}",

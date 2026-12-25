@@ -55,10 +55,10 @@
     margin: 0 var(--gutter, 28px) 8px; padding: 8px 12px; border: 1px solid transparent; box-shadow: var(--shadow-card); border-radius: var(--r-lg);
     background: var(--surface); font-size: var(--fs-small); display: flex; flex-direction: column; gap: 6px;
   }
-  .qs.held { border-color: var(--danger); }
+  .qs.held { border-color: var(--border-strong); }
   .hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--text-2); word-break: keep-all; }
   .hd span { flex: 1; min-width: 12em; }
-  .held .hd span { color: var(--danger-text); }
+  .held .hd span { color: var(--text-1); }
   ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
   li { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-1); }
   li::before { content: "↳"; color: var(--text-3); flex: none; }

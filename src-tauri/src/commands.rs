@@ -288,6 +288,7 @@ pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
         })
         .collect();
     view::mark_reads(&mut messages, live.is_some());
+    view::drop_missing(&mut messages, Path::new(&s.folder));
     Ok(Conversation {
         id: s.id.clone(),
         folder_ok: Path::new(&s.folder).is_dir(),
@@ -1427,8 +1428,9 @@ pub(crate) fn resolve(core: &Core, id: &str, path: &str) -> Result<PathBuf, Stri
     } else {
         folder.join(path)
     };
-    if !files::inside(&p, &roots(core, id)) {
-        return Err(calcifer_core::tr!("이 대화 폴더 밖의 파일은 열 수 없어요.").into());
+    let roots = roots(core, id);
+    if !files::inside(&p, &roots) {
+        return Err(files::refused(&p, &roots).into());
     }
     Ok(p)
 }

@@ -116,8 +116,10 @@ fn line(m: &crate::store::Message) -> Option<Line> {
         "limit" => (String::new(), vec![]),
         _ => return None,
     };
+    // 직접 멈춘 것에 '끝내지 못했어요' 제목을 붙이지 않는다(이슈 469)
+    let stopped = v.fault.as_ref().is_some_and(|f| f.cause == "stop");
     Some(Line {
-        kind: v.kind,
+        kind: if stopped { "answer" } else { v.kind },
         text,
         html: v.html,
         files,

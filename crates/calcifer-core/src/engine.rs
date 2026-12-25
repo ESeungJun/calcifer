@@ -643,6 +643,18 @@ fn limit_title() -> &'static str {
 pub fn fault_of(body: &str) -> Option<(&'static str, &'static str, String, String)> {
     let english = crate::i18n::english;
     let (first, raw) = body.split_once("\n\n").unwrap_or((body, ""));
+    // 사용자가 직접 멈춘 것은 실패가 아니다(이슈 469)
+    let same = |ko: &'static str| [ko, english(ko)].contains(&body.trim());
+    let cut = same("중지했어요. 이 단계는 끝까지 하지 않았어요."); // i18n-ok: 사전 키
+    let jumped = same("새 요청을 먼저 하려고 여기서 멈췄어요."); // i18n-ok: 사전 키
+    let stopped = if cut {
+        Some(tr!("여기서 멈췄어요"))
+    } else {
+        jumped.then(|| tr!("새 요청을 먼저 하려고 멈췄어요"))
+    };
+    if let Some(title) = stopped {
+        return Some(("stop", title, String::new(), String::new()));
+    }
     // i18n-ok-begin: 사전 키(원문)로 두 언어를 함께 찾는다
     const CAUSES: &[(&str, &str)] = &[
         ("old", "AI 프로그램을 업데이트해 주세요"),
@@ -2842,6 +2854,12 @@ mod tests {
             let (cause, title, ..) = fault_of(&format!("{old}. 다시 보내 주세요.")).unwrap();
             assert_eq!((cause, title), ("network", "연결이 끊겨서 멈췄어요"));
         }
+        // 직접 멈춘 것은 두 언어 모두 실패와 구분한다(이슈 469)
+        for lang in [crate::i18n::Lang::Ko, crate::i18n::Lang::En] {
+            let said = crate::i18n::with_lang(lang, || StageError::Stopped.to_string());
+            assert_eq!(fault_of(&said).unwrap().1, "여기서 멈췄어요");
+        }
+        assert_eq!(fault_of("중지했어요."), None);
         assert!(fault_of(&explain("이상한 오류")).is_none());
         assert!(fault_of("로그인이 필요해요라고 적었어요").is_none());
         assert!(explain("model claude-x not found").starts_with("이 계정에서 쓸 수 없는 모델"));

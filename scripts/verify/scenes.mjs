@@ -924,6 +924,37 @@ export const scenes = [
     prefs: { theme: "light", tabs: [ids[0]] },
     conversations: thread(view("error", "요청 확인 실패", "연결이 끊겨서 멈췄어요. 인터넷 연결을 확인하고 다시 보내 주세요.", { fault: { cause: "network", title: "연결이 끊겨서 멈췄어요", todo: "인터넷 연결을 확인하고 다시 보내 주세요.", raw: "getaddrinfo ENOTFOUND api.anthropic.com" } })),
   },
+  // 새로 만든 파일을 골라 되돌린 뒤(이슈 469): 없어진 파일은 엔진이 빼고 준다
+  {
+    name: "대화-되돌린파일",
+    prefs: { theme: "light", tabs: [ids[0]] },
+    conversations: (() => {
+      const c = thread(
+        view("answer", "답변", "", { html: "<p>가게 소개 페이지를 만들고 가격을 고쳤어요.</p>" }),
+        view("summary", "변경 요약", "", { head: "1개를 만들고, 1개를 수정했어요.", changes: [{ tag: "new", path: "index.html", gone: true }, { tag: "mod", path: "메뉴.md" }], files: [] }),
+        view("revert", "되돌리기", "고른 파일 1개를 되돌렸어요."),
+      );
+      return { [ids[0]]: { ...c[ids[0]], can_revert: true, last_card: 2 } };
+    })(),
+  },
+  // 직접 멈춘 요청(이슈 469): 확인하는 중에 멈춤 / 파일을 바꾸다가 멈춤 / 멈춘 단계가 든 작업 내역
+  ...["요청", "요청-다크", "바꾸는중"].map((kind) => ({
+    name: `대화-멈춤-${kind}`,
+    prefs: { theme: kind.endsWith("다크") ? "dark" : "light", tabs: [ids[0]] },
+    conversations: (() => {
+      const stopped = "중지했어요. 이 단계는 끝까지 하지 않았어요.";
+      const log = (stage) => ({ ...view("log", "작업 내역"), log: { stage, model: "기본 모델", seconds: 12, failed: true, items: [], tokens: 0 } });
+      const fault = { cause: "stop", title: "여기서 멈췄어요", todo: "", raw: "" };
+      if (kind !== "바꾸는중") return thread(log("요청 확인"), view("error", "요청 확인 실패", stopped, { fault }));
+      const c = thread(
+        { ...log("구현") }, view("report", "구현", stopped, { fault }),
+        view("report", "보안 검토", stopped, { fault }),
+        view("summary", "변경 요약", "", { head: "1개를 수정했어요.", changes: [{ tag: "mod", path: "메뉴.md" }], files: [] }),
+      );
+      c[ids[0]].can_revert = true;
+      return c;
+    })(),
+  })),
   {
     // 새 대화(이슈 483): 폴더 고르기 목록을 펼치고 새 폴더 이름 칸까지 연 모습
     name: "시작-폴더메뉴",

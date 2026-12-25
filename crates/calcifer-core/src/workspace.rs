@@ -13,6 +13,7 @@
 //! '겹친 파일'로 사용자가 고른다(내용이 같으면 겹친 것으로 보지 않는다).
 
 use crate::snapshot::{self, Snapshot};
+use crate::spot::Spot;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -92,13 +93,9 @@ fn split(rel: &str) -> Option<(Vec<OsString>, OsString)> {
     ))
 }
 
-/// 링크가 아닌 보통 파일이면 그 내용
-fn read_plain(path: &Path) -> Option<Vec<u8>> {
-    let m = fs::symlink_metadata(path).ok()?;
-    m.file_type()
-        .is_file()
-        .then(|| fs::read(path).ok())
-        .flatten()
+/// `root/rel` 이 링크를 지나지 않는 보통 파일이면 그 내용
+fn read_plain(root: &Path, rel: &str) -> Option<Vec<u8>> {
+    Spot::new(root, &root.join(rel)).ok()?.read().ok()
 }
 
 /// 경로의 폴더들이 모두 링크가 아닌 진짜 폴더인지(원래 폴더 밖으로 새지 않게)
@@ -231,7 +228,7 @@ impl Workspace {
         ] {
             for p in list {
                 // 원래 폴더가 이미 같으면(앞서 넣었거나 같게 바꿈) 넣을 것이 없다
-                if read_plain(&self.work_dir().join(p)) == read_plain(&self.origin.join(p)) {
+                if read_plain(&self.work, p) == read_plain(&self.origin, p) {
                     continue;
                 }
                 out.push(PlanFile {
@@ -272,7 +269,7 @@ impl Workspace {
             }
             let target = self.origin.join(&f.path);
             // 원래 파일이 있으면 보관해 둔다
-            if let Some(old) = read_plain(&target) {
+            if let Some(old) = read_plain(&self.origin, &f.path) {
                 let to = kept.join(&f.path);
                 if let Some(p) = to.parent() {
                     fs::create_dir_all(p).map_err(io)?;
@@ -286,7 +283,7 @@ impl Workspace {
             }
             match f.kind {
                 Kind::Added | Kind::Modified => {
-                    let Some(bytes) = read_plain(&self.work_dir().join(&f.path)) else {
+                    let Some(bytes) = read_plain(&self.work, &f.path) else {
                         done.skipped += 1;
                         continue;
                     };
@@ -297,7 +294,9 @@ impl Workspace {
                 }
                 Kind::Removed => {
                     if fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file()) {
-                        fs::remove_file(&target).map_err(io)?;
+                        Spot::new(&self.origin, &target)
+                            .and_then(|t| t.remove_file())
+                            .map_err(io)?;
                         done.removed += 1;
                     }
                 }

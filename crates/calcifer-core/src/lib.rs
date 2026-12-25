@@ -49,6 +49,7 @@ pub mod search;
 pub mod share;
 pub mod skillshop;
 pub mod snapshot;
+mod spot;
 pub mod store;
 pub mod team;
 pub mod teampack;

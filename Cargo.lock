@@ -411,6 +411,7 @@ dependencies = [
  "quick-xml",
  "regex",
  "ring",
+ "rustix",
  "security-framework",
  "serde",
  "serde_json",

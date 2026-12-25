@@ -10,6 +10,7 @@
 mod compare;
 pub use compare::{FileDiff, Line};
 
+use crate::spot::{Kind, Spot};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -164,61 +165,6 @@ fn mtime_ns(meta: &fs::Metadata) -> io::Result<i64> {
     })
 }
 
-/// 내용과 수정·접근 시각을 함께 복사한다(1.x `shutil.copy2`). 시각을 못 옮겨도 실패로 보지 않는다
-/// (다음 비교가 해시로 확인할 뿐이다).
-fn copy2(src: &Path, dst: &Path) -> io::Result<()> {
-    fs::copy(src, dst)?;
-    if let Ok(meta) = fs::metadata(src) {
-        let mut times = fs::FileTimes::new();
-        if let Ok(m) = meta.modified() {
-            times = times.set_modified(m);
-        }
-        if let Ok(a) = meta.accessed() {
-            times = times.set_accessed(a);
-        }
-        if let Ok(file) = open_for_times(dst) {
-            let _ = file.set_times(times);
-        }
-    }
-    Ok(())
-}
-
-/// 시각만 바꿀 수 있게 연다. 읽기 전용 파일이어도 열린다.
-fn open_for_times(path: &Path) -> io::Result<fs::File> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        const FILE_WRITE_ATTRIBUTES: u32 = 0x100;
-        fs::OpenOptions::new()
-            .access_mode(FILE_WRITE_ATTRIBUTES)
-            .open(path)
-    }
-    #[cfg(not(windows))]
-    {
-        fs::File::open(path)
-    }
-}
-
-/// 옮긴다(1.x `shutil.move`). 다른 디스크라 이름 바꾸기가 안 되면 링크는 링크째, 폴더는 통째로 복사한 뒤 지운다.
-/// 받는 자리에 이미 무엇이 있으면 덮지 않고 오류로 둔다(그사이 다른 앱이 만든 파일일 수 있다).
-fn move_any(src: &Path, dst: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(dst).is_ok() {
-        return Err(io::ErrorKind::AlreadyExists.into());
-    }
-    match fs::rename(src, dst) {
-        Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-            // 어느 쪽이 실패해도 원본만 온전히 남긴다. 덜 지운 폴더는 복사본에서 채운다
-            let copied = copy_tree(src, dst);
-            copied.and_then(|()| remove_any(src)).inspect_err(|_| {
-                if fill_back(dst, src).is_ok() {
-                    let _ = remove_any(dst);
-                }
-            })
-        }
-        other => other,
-    }
-}
-
 /// 빈 폴더만 안쪽부터 지운다. 파일이 하나라도 남으면 거짓.
 fn clear_empty(dir: &Path) -> bool {
     if let Ok(entries) = fs::read_dir(dir) {
@@ -232,26 +178,6 @@ fn clear_empty(dir: &Path) -> bool {
         Ok(()) => true,
         Err(e) => e.kind() == io::ErrorKind::NotFound,
     }
-}
-
-/// `src` 에 있고 `dst` 에 없는 것만 복사한다.
-fn fill_back(src: &Path, dst: &Path) -> io::Result<()> {
-    let Ok(meta) = fs::symlink_metadata(src) else {
-        return Ok(());
-    };
-    let Ok(there) = fs::symlink_metadata(dst) else {
-        return copy_tree(src, dst);
-    };
-    if meta.file_type() != there.file_type() {
-        return Err(io::ErrorKind::AlreadyExists.into()); // 링크로 바뀐 폴더를 따라가지 않는다
-    }
-    if meta.is_dir() {
-        for entry in fs::read_dir(src)? {
-            let entry = entry?;
-            fill_back(&entry.path(), &dst.join(entry.file_name()))?;
-        }
-    }
-    Ok(())
 }
 
 /// 되돌리기가 폴더에 한 일 하나. 실패하면 거꾸로 풀어 되돌리기 전으로 돌린다(이슈 420).
@@ -268,59 +194,27 @@ enum Step {
 }
 
 /// 한 일을 뒤에서부터 푼다. 하나가 안 풀려도 나머지는 계속 풀고, 못 푼 것이 있으면 거짓.
-fn roll_back(steps: Vec<Step>) -> bool {
+fn roll_back(steps: Vec<Step>, folder: &Path, place: &Path) -> bool {
+    let at = |path: &Path| Spot::new(folder, path);
     let mut clean = true;
     for step in steps.into_iter().rev() {
         let done = match step {
-            Step::Moved { from, to } => move_any(&to, &from),
-            Step::Copied(path) => match fs::remove_file(&path) {
+            Step::Moved { from, to } => {
+                Spot::new(place, &to).and_then(|to| to.move_to(&at(&from)?))
+            }
+            Step::Copied(path) => match at(&path).and_then(|p| p.remove_file()) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
                 _ => Ok(()),
             },
-            Step::MadeDir(path) => fs::remove_dir(&path),
-            Step::RemovedDir(path, mode) => {
-                fs::create_dir(&path).and_then(|()| fs::set_permissions(&path, mode))
-            }
+            Step::MadeDir(path) => at(&path).and_then(|p| p.remove_dir()),
+            Step::RemovedDir(path, mode) => at(&path).and_then(|p| {
+                p.create_dir()?;
+                p.set_mode(&mode)
+            }),
         };
         clean &= done.is_ok();
     }
     clean
-}
-
-fn copy_tree(src: &Path, dst: &Path) -> io::Result<()> {
-    let meta = fs::symlink_metadata(src)?;
-    if meta.file_type().is_symlink() {
-        let to = fs::read_link(src)?;
-        #[cfg(unix)]
-        return std::os::unix::fs::symlink(to, dst);
-        #[cfg(windows)]
-        return if fs::metadata(src).is_ok_and(|m| m.is_dir()) {
-            std::os::windows::fs::symlink_dir(to, dst)
-        } else {
-            std::os::windows::fs::symlink_file(to, dst)
-        };
-    }
-    if meta.is_dir() {
-        fs::create_dir(dst)?;
-        for entry in fs::read_dir(src)? {
-            let entry = entry?;
-            copy_tree(&entry.path(), &dst.join(entry.file_name()))?;
-        }
-        return Ok(());
-    }
-    copy2(src, dst)
-}
-
-fn remove_any(path: &Path) -> io::Result<()> {
-    let meta = fs::symlink_metadata(path)?;
-    if meta.file_type().is_symlink() {
-        return fs::remove_file(path).or_else(|_| fs::remove_dir(path));
-    }
-    if meta.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
-    }
 }
 
 /// `.`·`..` 를 글자로 정리한 절대 경로.
@@ -584,7 +478,7 @@ impl Snapshot {
             return Ok(changes.total());
         };
         // 다 풀었으면 옮긴 곳에는 빈 폴더만 남는다. 파일이 남았으면 하나뿐인 내용일 수 있어 지우지 않고 알린다
-        if roll_back(steps) && clear_empty(&undone) {
+        if roll_back(steps, &self.folder, &self.place) && clear_empty(&undone) {
             let _ = fs::remove_file(&mark);
             return Err(e);
         }
@@ -619,12 +513,14 @@ impl Snapshot {
             {
                 let made = undone.join(dir);
                 if fs::symlink_metadata(&made).is_err() {
-                    fs::create_dir(&made)?;
+                    // 앞서 옮겨 둔 것이 밖을 가리키는 링크일 수 있다(이슈 500)
+                    let made = Spot::new(&self.place, &made)?;
+                    made.create_dir()?;
                     #[cfg(unix)]
                     if let Ok(meta) = fs::metadata(self.folder.join(dir)) {
                         use std::os::unix::fs::PermissionsExt;
                         let mode = meta.permissions().mode() | 0o700;
-                        let _ = fs::set_permissions(&made, fs::Permissions::from_mode(mode));
+                        let _ = made.set_mode(&fs::Permissions::from_mode(mode));
                     }
                 }
             }
@@ -639,7 +535,7 @@ impl Snapshot {
                 target.set_file_name(name);
                 n += 1;
             }
-            move_any(path, &target)?;
+            Spot::new(&self.folder, path)?.move_to(&Spot::new(&self.place, &target)?)?;
             steps.push(Step::Moved {
                 from: path.to_path_buf(),
                 to: target,
@@ -664,7 +560,7 @@ impl Snapshot {
                     stash(&here, steps)?;
                 }
                 if !here.is_dir() {
-                    fs::create_dir(&here)?;
+                    Spot::new(&self.folder, &here)?.create_dir()?;
                     steps.push(Step::MadeDir(here.clone()));
                 }
             }
@@ -695,16 +591,21 @@ impl Snapshot {
                     break;
                 }
                 let mode = fs::metadata(&dir)?.permissions();
-                fs::remove_dir(&dir)?;
+                Spot::new(&self.folder, &dir)?.remove_dir()?;
                 steps.push(Step::RemovedDir(dir.clone(), mode));
                 here = dir.parent().map(Path::to_path_buf);
             }
         }
+        let temp = Spot::new(&self.folder, &self.folder.join(temp))?;
         for rel in changes.modified.iter().chain(&changes.removed) {
             let target = clear_way(rel, steps)?;
             steps.push(Step::Copied(target.clone())); // 쓰다 만 파일도 치우게 먼저 적는다
             let copy = self.place.join("files").join(rel);
-            copy_whole(&copy, &self.folder.join(temp), &target)?;
+            copy_whole(
+                &Spot::trusted(&copy)?,
+                &temp,
+                &Spot::new(&self.folder, &target)?,
+            )?;
         }
         Ok(())
     }
@@ -759,31 +660,23 @@ fn temp_name() -> String {
     format!(".calcifer-{}.tmp", uuid::Uuid::new_v4().simple())
 }
 
-/// 비어 있는 자리에만 복사한다. `fs::copy` 는 받는 자리에 링크가 있으면 따라가 덮어쓴다
-fn copy_new(src: &Path, dst: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(dst).is_ok() {
-        return Err(io::ErrorKind::AlreadyExists.into());
-    }
-    copy2(src, dst)
-}
-
 /// 임시 이름에 다 쓴 뒤 이름을 바꿔 끼운다. 도중에 꺼져도 잘린 파일이 제자리에 남지 않는다
-fn copy_whole(src: &Path, temp: &Path, dst: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(temp).is_ok() {
+fn copy_whole(src: &Spot, temp: &Spot, to: &Spot) -> io::Result<()> {
+    if temp.exists() {
         return Err(io::ErrorKind::AlreadyExists.into()); // 우리가 만든 것이 아니니 지우지도 않는다
     }
-    copy_new(src, temp)
-        .and_then(|()| fs::rename(temp, dst))
-        .or_else(|_| {
-            // 원본의 잠금이 따라와 이름을 바꿀 수 없는 때(Finder '잠금')
-            drop_temp(temp);
-            copy_new(src, dst)
-        })
+    let done = src.copy_file(temp).and_then(|()| temp.rename(to));
+    done.or_else(|_| {
+        // 원본의 잠금이 따라와 이름을 바꿀 수 없는 때(Finder '잠금')
+        drop_temp(temp);
+        src.copy_file(to)
+    })
 }
 
-fn drop_temp(temp: &Path) {
-    crate::paths::unlock_tree(temp);
-    let _ = fs::remove_file(temp);
+/// 되돌리다 남은 임시 파일을 치운다. 사본의 잠금이 따라왔을 수 있어 풀고 지운다
+fn drop_temp(temp: &Spot) {
+    let _ = temp.unlock();
+    let _ = temp.remove_file();
 }
 
 /// 파일이 하나도 없는지. Finder·탐색기가 만드는 파일은 세지 않는다
@@ -821,11 +714,14 @@ pub fn recover_all(base: &Path) -> Vec<PathBuf> {
             if let Ok((folder, temp, auto)) = serde_json::from_str::<(PathBuf, String, bool)>(&text)
                 && let Ok(folder) = folder.canonicalize()
             {
-                if temp.starts_with(".calcifer-") && !temp.contains(['/', '\\']) {
-                    drop_temp(&folder.join(temp));
+                if temp.starts_with(".calcifer-")
+                    && !temp.contains(['/', '\\'])
+                    && let Ok(temp) = Spot::new(&folder, &folder.join(temp))
+                {
+                    drop_temp(&temp);
                 }
                 if auto {
-                    put_back(&stash, &folder, &place.join("files"));
+                    put_back(&stash, &folder, &place.join("files"), Path::new(""));
                 }
             }
             let _ = fs::rename(&mark, stash.with_extension(KEPT));
@@ -841,27 +737,34 @@ pub fn recover_all(base: &Path) -> Vec<PathBuf> {
     left
 }
 
-/// `from` 을 `to` 자리로. 그 자리에 있는 것이 되돌리기가 넣은 사본(`copy`)일 때만 치우고, 아니면 `from` 을 그대로 둔다.
-/// 링크는 따라가지 않는다
-fn put_back(from: &Path, to: &Path, copy: &Path) {
-    let Ok(a) = fs::symlink_metadata(from) else {
+/// 옮겨 둔 `stash/rel` 을 `folder/rel` 자리로. 그 자리에 있는 것이 되돌리기가 넣은 사본(`files/rel`)일 때만 치우고,
+/// 아니면 그대로 둔다. 링크는 따라가지 않는다
+fn put_back(stash: &Path, folder: &Path, files: &Path, rel: &Path) {
+    let (from, to) = (stash.join(rel), folder.join(rel));
+    let Ok(a) = fs::symlink_metadata(&from) else {
         return;
     };
-    match fs::symlink_metadata(to) {
+    let back = |clear: bool| -> io::Result<()> {
+        let spot = Spot::new(folder, &to)?;
+        if clear {
+            if digest(&to)? != digest(&files.join(rel))? {
+                return Ok(());
+            }
+            spot.remove_file()?;
+        }
+        Spot::new(stash, &from)?.move_to(&spot)
+    };
+    match fs::symlink_metadata(&to) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            let _ = move_any(from, to);
+            let _ = back(false);
         }
         Ok(b) if a.is_dir() && b.is_dir() => {
-            for e in fs::read_dir(from).into_iter().flatten().flatten() {
-                let name = e.file_name();
-                put_back(&e.path(), &to.join(&name), &copy.join(&name));
+            for e in fs::read_dir(&from).into_iter().flatten().flatten() {
+                put_back(stash, folder, files, &rel.join(e.file_name()));
             }
         }
         Ok(b) if b.is_file() => {
-            let ours = || Ok::<_, io::Error>(digest(to)? == digest(copy)?);
-            if ours().unwrap_or(false) && fs::remove_file(to).is_ok() {
-                let _ = move_any(from, to);
-            }
+            let _ = back(true);
         }
         _ => {}
     }
@@ -1012,8 +915,13 @@ fn take_within(
                 let hash = match linked {
                     Some(h) => h,
                     None => {
-                        if let Err(e) = copy2(&source, &target) {
-                            if vanished(&source) {
+                        // 훑은 뒤 링크로 바뀌었으면 따라가지 않고 다시 훑는다: 폴더 밖 내용이 사본에 들어온다(이슈 500)
+                        let spot = Spot::new(folder, &source);
+                        let copied = spot.as_ref().map_err(|e| e.kind().into());
+                        let copied = copied.and_then(|s| s.copy_file(&Spot::trusted(&target)?));
+                        if let Err(e) = copied {
+                            let there = spot.is_ok_and(|s| s.kind().is_ok_and(|k| k == Kind::File));
+                            if !there {
                                 // 복사하다 사라졌다: 반쯤 쓴 사본을 남기지 않는다
                                 let _ = fs::remove_file(&target);
                                 missed = true;
@@ -1499,8 +1407,8 @@ mod tests {
         let link = folder.join("link");
         std::os::unix::fs::symlink(&out, &link).unwrap();
         let there = folder.join("새 자리.txt");
-        assert!(copy_whole(&src, &link, &there).is_err());
-        assert!(copy_new(&src, &link).is_err());
+        assert!(copy_whole(&spot(&tmp, &src), &spot(&tmp, &link), &spot(&tmp, &there)).is_err());
+        assert!(spot(&tmp, &src).copy_file(&spot(&tmp, &link)).is_err());
         assert!(link.is_symlink() && !there.exists());
         assert_eq!(read(&out), "밖의 내용");
         assert_ne!(temp_name(), temp_name());
@@ -1511,6 +1419,131 @@ mod tests {
         fs::write(stash.with_extension(REVERTING), mark).unwrap();
         recover_all(&base);
         assert_eq!(read(&out), "밖의 내용");
+    }
+
+    fn spot(tmp: &Temp, path: &Path) -> Spot {
+        Spot::new(&tmp.0, path).unwrap()
+    }
+
+    /// 자리를 정한 뒤 하위 폴더가 밖을 가리키는 링크로 바뀌어도 밖의 파일을 덮거나 옮기거나 지우지 않는다(이슈 500)
+    #[cfg(unix)]
+    #[test]
+    fn swapped_folder_does_not_lead_outside() {
+        let (tmp, folder, _base) = setup("swapped");
+        let (sub, out) = (folder.join("바뀔 곳"), tmp.0.join("밖"));
+        for name in ["a.txt", "b.txt", "in/c.txt", "del/d.txt"] {
+            write(&sub.join(name), "안");
+            write(&out.join(name), "밖");
+        }
+        write(&tmp.0.join("copy.txt"), "사본");
+        let at = |name: &str| Spot::new(&folder, &sub.join(name)).unwrap();
+        let (a, b, inner, new) = (at("a.txt"), at("b.txt"), at("in"), at("new.txt"));
+        let del = at("del");
+        let before = picture(&out);
+        fs::rename(&sub, folder.join("비켜 둔 곳")).unwrap();
+        std::os::unix::fs::symlink(&out, &sub).unwrap();
+        let (copy, temp) = (spot(&tmp, &tmp.0.join("copy.txt")), folder.join("t.tmp"));
+        copy_whole(&copy, &Spot::new(&folder, &temp).unwrap(), &a).unwrap();
+        b.move_to(&spot(&tmp, &tmp.0.join("moved.txt"))).unwrap();
+        inner.move_by_copy(&spot(&tmp, &tmp.0.join("in2"))).unwrap();
+        copy.copy_file(&new).unwrap();
+        del.remove_tree().unwrap();
+        assert_eq!(picture(&out), before, "밖은 그대로");
+        assert_eq!(read(&tmp.0.join("moved.txt")), "안");
+        assert_eq!(read(&tmp.0.join("in2").join("c.txt")), "안");
+        let kept = ["a.txt = 사본", "new.txt = 사본"];
+        assert_eq!(picture(&folder.join("비켜 둔 곳")), kept);
+        // 이미 바뀐 뒤에는 자리를 정하지 못한다
+        assert!(Spot::new(&folder, &sub.join("a.txt")).is_err());
+        assert!(Spot::new(&folder, &folder.join("..").join("copy.txt")).is_err());
+    }
+
+    /// 보통 파일이던 자리가 링크나 FIFO 로 바뀌면 읽지도 복사하지도 않는다(이슈 500)
+    #[cfg(unix)]
+    #[test]
+    fn swapped_file_is_not_read() {
+        let tmp = Temp::new("swapped-file");
+        write(&tmp.0.join("비밀.txt"), "밖의 내용");
+        let link = tmp.0.join("a.txt");
+        std::os::unix::fs::symlink("비밀.txt", &link).unwrap();
+        let pipe = tmp.0.join("b.txt");
+        let name = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+        // SAFETY: name 은 이 호출 동안 살아 있는, 0 으로 끝나는 글이다
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let to = tmp.0.join("copy.txt");
+        for from in [&link, &pipe] {
+            assert!(spot(&tmp, from).read().is_err());
+            assert!(spot(&tmp, from).copy_file(&spot(&tmp, &to)).is_err());
+        }
+        assert!(!to.exists());
+    }
+
+    /// 잠근 파일(Finder '잠금')도 되돌리고, 잠금이 따라온 임시 파일을 남기지 않는다(이슈 500)
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn locked_file_comes_back_without_leftovers() {
+        use std::os::macos::fs::MetadataExt;
+        let (tmp, folder, base) = setup("locked");
+        let file = folder.join("old.txt");
+        let lock = || {
+            let name = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
+            // SAFETY: name 은 이 호출 동안 살아 있는, 0 으로 끝나는 글이다
+            assert_eq!(
+                unsafe { libc::chflags(name.as_ptr(), libc::UF_IMMUTABLE) },
+                0
+            );
+        };
+        lock();
+        let snap = take(&folder, &base, &never).unwrap();
+        spot(&tmp, &file).unlock().unwrap();
+        write(&file, "바꾼 내용");
+        snap.restore(None).unwrap();
+        assert_eq!(read(&file), "지울 것");
+        assert_ne!(
+            fs::metadata(&file).unwrap().st_flags() & libc::UF_IMMUTABLE,
+            0
+        );
+        let left = picture(&folder)
+            .into_iter()
+            .filter(|l| l.contains(".calcifer-"));
+        assert_eq!(left.count(), 0);
+        spot(&tmp, &file).unlock().unwrap();
+        crate::paths::unlock_tree(&base);
+    }
+
+    /// 다른 디스크로 옮길 때 쓰는 복사도 내용·링크·권한·시각을 지킨다(이슈 500)
+    #[cfg(unix)]
+    #[test]
+    fn move_by_copy_keeps_everything() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = Temp::new("by-copy");
+        let (from, to) = (tmp.0.join("from"), tmp.0.join("to"));
+        write(&from.join("in").join("run.sh"), "내용");
+        let mode = fs::Permissions::from_mode(0o750);
+        fs::set_permissions(from.join("in").join("run.sh"), mode).unwrap();
+        std::os::unix::fs::symlink("in/run.sh", from.join("link")).unwrap();
+        let old = fs::metadata(from.join("in").join("run.sh")).unwrap();
+        spot(&tmp, &from).move_by_copy(&spot(&tmp, &to)).unwrap();
+        assert!(!from.exists());
+        assert_eq!(
+            fs::read_link(to.join("link")).unwrap(),
+            Path::new("in/run.sh")
+        );
+        // 받는 자리에 그사이 남의 파일이 생겼으면 덮지도 지우지도 않는다
+        let (mine, other) = (tmp.0.join("mine.txt"), tmp.0.join("other.txt"));
+        write(&mine, "내 것");
+        write(&other, "남의 것");
+        spot(&tmp, &mine)
+            .move_by_copy(&spot(&tmp, &other))
+            .unwrap_err();
+        assert_eq!(
+            (read(&mine), read(&other)),
+            ("내 것".into(), "남의 것".into())
+        );
+        let new = fs::metadata(to.join("in").join("run.sh")).unwrap();
+        assert_eq!(read(&to.join("link")), "내용");
+        assert_eq!(new.permissions().mode() & 0o777, 0o750);
+        assert_eq!(new.modified().unwrap(), old.modified().unwrap());
     }
 
     /// 되돌리기를 끝까지 한 뒤 표시만 되살린다: 표시를 지우기 직전에 꺼진 상태
@@ -1790,7 +1823,7 @@ mod tests {
             write(&copy.join(name), "복사본");
         }
         write(&left.join("a.txt"), "원본");
-        fill_back(&copy, &left).unwrap();
+        spot(&tmp, &copy).fill(&spot(&tmp, &left)).unwrap();
         assert_eq!(picture(&left), ["a.txt = 원본", "in/", "in/b.txt = 복사본"]);
     }
 
@@ -1819,7 +1852,7 @@ mod tests {
         fs::create_dir_all(&left).unwrap();
         fs::create_dir_all(&out).unwrap();
         std::os::unix::fs::symlink(&out, left.join("in")).unwrap();
-        fill_back(&copy, &left).unwrap_err();
+        spot(&tmp, &copy).fill(&spot(&tmp, &left)).unwrap_err();
         assert!(!out.join("b.txt").exists());
     }
 
@@ -1833,14 +1866,15 @@ mod tests {
             from: from.into(),
             to: to.into(),
         };
-        assert!(!roll_back(vec![
-            moved(&a, &b),
-            moved(&b, &tmp.0.join("없음"))
-        ]));
+        assert!(!roll_back(
+            vec![moved(&a, &b), moved(&b, &tmp.0.join("없음"))],
+            &tmp.0,
+            &tmp.0
+        ));
         assert_eq!(read(&a), "옮긴 것");
         // 제자리에 그사이 다른 파일이 생겼으면 덮지 않고 옮긴 곳에 남긴다
         write(&b, "그사이 생긴 것");
-        assert!(!roll_back(vec![moved(&b, &a)]));
+        assert!(!roll_back(vec![moved(&b, &a)], &tmp.0, &tmp.0));
         assert_eq!(
             (read(&a), read(&b)),
             ("옮긴 것".into(), "그사이 생긴 것".into())

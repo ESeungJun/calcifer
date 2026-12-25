@@ -51,7 +51,7 @@ pub(crate) fn unlock_tree(path: &Path) {
             && let Ok(name) = std::ffi::CString::new(path.as_os_str().as_bytes())
         {
             // SAFETY: name 은 이 호출 동안 살아 있는, 0 으로 끝나는 글이다
-            unsafe { libc::chflags(name.as_ptr(), meta.st_flags() & !locks) };
+            unsafe { libc::lchflags(name.as_ptr(), meta.st_flags() & !locks) };
         }
     }
     #[cfg(unix)]

@@ -33,7 +33,7 @@ pub(crate) fn remove_tree(dir: &Path) -> std::io::Result<()> {
 }
 
 /// 못 푼 것은 넘어간다: 다시 지울 때 그 오류가 나온다
-fn unlock_tree(path: &Path) {
+pub(crate) fn unlock_tree(path: &Path) {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return;
     };

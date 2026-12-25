@@ -594,6 +594,22 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Calcifer didn't start because it couldn't check the Codex version. Try sending again shortly. If it keeps happening, reinstall Codex.",
     ),
     (
+        "지난번에 변경을 되돌리다 멈춰서 일부 파일을 제자리에 돌려놓지 못했어요. 파일은 아래에 남겨 뒀어요. 꺼내거나 지우면 더 알리지 않아요.\n{place}",
+        "Undoing changes was interrupted last time, and some files couldn't be put back. They are kept here. Take them out or delete them to stop this message.\n{place}",
+    ),
+    (
+        "Gemini CLI 버전을 확인하지 못해서 시작하지 않았어요. 잠시 뒤 다시 보내 보고, 계속되면 Gemini CLI 를 다시 설치해 주세요.",
+        "Calcifer didn't start because it couldn't check the Gemini CLI version. Try sending again shortly. If it keeps happening, reinstall Gemini CLI.",
+    ),
+    (
+        "이 Gemini CLI 버전은 대화 기록을 따로 남겨서 시작하지 않았어요. Gemini CLI 를 최신 버전으로 업데이트한 뒤 다시 보내 주세요.",
+        "Calcifer didn't start because this Gemini CLI version keeps its own chat history. Update Gemini CLI to the latest version, then send again.",
+    ),
+    (
+        "기록을 남기지 않게 준비하지 못해서 시작하지 않았어요. 다시 보내 주세요. ({e})",
+        "Calcifer didn't start because it couldn't set up this chat to leave no history. Send it again. ({e})",
+    ),
+    (
         "이 Codex 버전에서는 비밀 폴더 읽기를 막을 수 없어서 시작하지 않았어요. Codex 를 최신 버전으로 업데이트한 뒤 다시 보내 주세요.",
         "Calcifer didn't start because this Codex version can't block reading private folders. Update Codex to the latest version, then send again.",
     ),

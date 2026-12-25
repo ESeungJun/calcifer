@@ -115,6 +115,18 @@ pub fn keep_temp(paths: &[String], base: &Path, chat: &str) -> io::Result<Vec<St
     keep_in(paths, base, Some(chat))
 }
 
+/// 기록을 남기지 않는 대화 `chat` 이 잠깐 쓸 빈 폴더(나만 볼 수 있음). 첨부 사본과 같은 이름 형식이라, 쓰는 쪽이 못 지우고
+/// 앱이 꺼져도 `drop_temps` 가 지운다(이슈 495).
+pub fn temp_place(base: &Path, chat: &str) -> io::Result<PathBuf> {
+    let place = new_place(base, Some(chat))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&place, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(place)
+}
+
 fn keep_in(paths: &[String], base: &Path, owner: Option<&str>) -> io::Result<Vec<String>> {
     if paths.is_empty() {
         return Ok(vec![]);

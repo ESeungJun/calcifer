@@ -883,7 +883,8 @@ impl Calcifer {
             self.stop(id);
         }
         let start = Instant::now();
-        while self.running() > 0 && start.elapsed() < wait {
+        // 되돌리는 중이면 끝나기를 기다린다: 사용자 파일을 옮기다가 앱이 꺼지지 않게(이슈 495)
+        while (self.running() > 0 || self.locks.held_by("revert:")) && start.elapsed() < wait {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         // 남은 것은 바로 끝낸다. 윈도에서는 기다릴 수 있어 기록 잠금을 놓고 부른다
@@ -905,6 +906,29 @@ impl Calcifer {
         let _ = groups;
         let _ = self.store.lock().unwrap().finish(); // 미뤄 둔 저장(이슈 429)
         self.drop_temps();
+        self.drop_secret_points();
+    }
+
+    /// 앱을 끌 때: 기록 남기지 않는 대화의 변경 전 사본을 지운다(이슈 495). 되돌리는 중인 대화 것은 건드리지 않는다.
+    /// 큰 폴더면 오래 걸려 잠깐만 기다리고, 못 지운 것은 다음에 켤 때 `prune` 이 지운다
+    fn drop_secret_points(&self) {
+        let gone: Vec<Snapshot> = {
+            let mut st = self.store.lock().unwrap();
+            st.sessions
+                .iter_mut()
+                .filter(|s| s.secret() && !self.locks.held_by(&format!("revert:{}:", s.id)))
+                .flat_map(discard_points)
+                .collect()
+        };
+        if gone.is_empty() {
+            return;
+        }
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            discard_all(gone);
+            let _ = done.send(());
+        });
+        let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
     }
 
     pub fn is_running(&self, id: &str) -> bool {
@@ -1267,6 +1291,15 @@ impl Calcifer {
         } else {
             format!("{}{prompt}", ask.folder_note)
         };
+        // 기록 남기지 않는 대화면 Gemini CLI 가 스스로 쓰는 기록이 임시 홈에 생기고, 이 단계가 끝나면 지워진다(이슈 495)
+        let private = if ask.service == ServiceId::Gemini && self.is_secret(&ask.id) {
+            let home = crate::attach::temp_place(&self.attachments(), &ask.id)
+                .and_then(crate::gemini::PrivateHome::new)
+                .map_err(|e| tr!("기록을 남기지 않게 준비하지 못해서 시작하지 않았어요. 다시 보내 주세요. ({e})", e))?;
+            Some(home)
+        } else {
+            None
+        };
         let mut req = StageRequest {
             service: ask.service,
             role,
@@ -1284,6 +1317,7 @@ impl Calcifer {
             commands: ask.commands.clone(),
             data: Some(self.base.clone()),
             account: crate::accounts::resolve(&self.base, ask.service, ask.account.as_deref())?,
+            private_home: private.as_ref().map(|h| h.path().to_path_buf()),
         };
         engine::seal_for_commands(&mut req);
         // 확인받은 단계를 앱 조작 도우미에 등록한다(이슈 310). 이 단계가 끝나 `_stage` 를 놓으면 등록도 풀린다.
@@ -2770,6 +2804,21 @@ impl Calcifer {
             .collect();
         let record = serde_json::to_string(&st.sessions).unwrap_or_default();
         drop(st);
+        // 되돌리다가 꺼졌으면 옮겨 둔 파일부터 제자리로(이슈 495). 못 돌려놓은 것은 켤 때 안내 창으로 알린다
+        let left = snapshot::recover_all(&self.snapshots());
+        if !left.is_empty() {
+            let place = left.iter().map(|p| p.display().to_string());
+            let place = place.collect::<Vec<_>>().join("\n");
+            let note = tr!(
+                "지난번에 변경을 되돌리다 멈춰서 일부 파일을 제자리에 돌려놓지 못했어요. 파일은 아래에 남겨 뒀어요. 꺼내거나 지우면 더 알리지 않아요.\n{place}",
+                place
+            );
+            let mut st = self.store.lock().unwrap();
+            if !st.notice.is_empty() {
+                st.notice += "\n\n";
+            }
+            st.notice += &note;
+        }
         snapshot::prune(&self.snapshots(), &keep);
         // 쓰지 않는 첨부 사본(이슈 418: 지우는 길이 없어 계속 쌓였다). 기록을 글로 못 만들면 지우지 않는다
         if !record.is_empty() {
@@ -3703,6 +3752,42 @@ mod tests {
             "대화를 만들지 않아요"
         );
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn secret_snapshots_go_when_quitting() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let base = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join("run-test")
+            .join(uuid::Uuid::new_v4().to_string());
+        let folder = base.join("가게");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("메뉴.txt"), "라떼").unwrap();
+        let calcifer = Calcifer::new(base.clone(), Box::new(Quiet), rt.handle().clone());
+        let changed = |secret: bool| {
+            let id = calcifer.create_with(&folder, secret).unwrap();
+            let snap = snapshot::take(&folder, &calcifer.snapshots(), &|| false).unwrap();
+            let place = snap.place.display().to_string();
+            calcifer.with_session(&id, |s| {
+                s.set_points(vec![crate::store::Point {
+                    place,
+                    restored: false,
+                    msg: None,
+                }])
+            });
+            (id, snap.place)
+        };
+        let (_, normal) = changed(false);
+        let (_, secret) = changed(true);
+        let (busy, reverting) = changed(true);
+        let key = format!("revert:{busy}:시험");
+        assert!(calcifer.locks.try_take(&folder, &key));
+        calcifer.shutdown(std::time::Duration::ZERO);
+        let left = [normal.exists(), secret.exists(), reverting.exists()];
+        std::fs::remove_dir_all(&base).ok();
+        assert_eq!(left, [true, false, true], "보통·기록 없는·되돌리는 중");
     }
 
     /// 되돌리는 동안에는 그 대화를 지우지 않는다(사본과 치워 둔 파일이 같이 사라지지 않게, #211)

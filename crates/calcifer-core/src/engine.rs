@@ -901,6 +901,8 @@ pub struct StageRequest {
     pub data: Option<PathBuf>,
     /// 고른 계정의 설정 폴더(#252). None 이면 기본 계정. `link_env` 와 달리 명령 단계에서도 비우지 않는다
     pub account: Option<PathBuf>,
+    /// 기록 남기지 않는 대화의 Gemini 단계가 쓸 임시 홈(`gemini::PrivateHome`, 이슈 495)
+    pub private_home: Option<PathBuf>,
 }
 
 /// 명령을 안전하게 돌릴 수 있는 컴퓨터인지(이슈 150). Claude Code 샌드박스는 macOS·Linux 에만 있어서 Windows 에서는 명령을 열지 않는다
@@ -1411,8 +1413,29 @@ const CODEX_READ_GUARD: bool = cfg!(target_os = "macos");
 /// 권한 프로필로 읽기가 막히는 것을 확인한 가장 낮은 Codex. 모르는 버전은 설정을 지나쳐 막지 않은 채 돌 수 있어 거절한다
 const CODEX_GUARD_MIN: (u32, u32, u32) = (0, 144, 5);
 
-/// "codex-cli 0.179.0" → (0, 179, 0). 읽지 못하면 None
-fn codex_version(out: &str) -> Option<(u32, u32, u32)> {
+/// CLI 에 버전을 묻는다. 답이 없거나 읽지 못하면 None.
+/// PATH 를 넣어 주는 command 로 띄운다: npm 으로 깐 CLI 는 node 가 있어야 답한다
+async fn version_of(
+    exe: &Path,
+    home: Option<&Path>,
+    stop: &Stop,
+) -> Result<Option<(u32, u32, u32)>, StageError> {
+    let mut probe = command(exe);
+    if let Some(home) = home {
+        probe.envs(crate::gemini::home_env(home));
+    }
+    probe.arg("--version").stdin(Stdio::null());
+    let out = tokio::select! {
+        o = output_within(&mut probe, Duration::from_secs(10)) => o.ok().flatten(),
+        _ = stop.wait() => return Err(StageError::Stopped),
+    };
+    Ok(out
+        .filter(|o| o.status.success())
+        .and_then(|o| cli_version(&String::from_utf8_lossy(&o.stdout))))
+}
+
+/// "codex-cli 0.179.0"·"0.64.0" → (0, 179, 0). 읽지 못하면 None
+fn cli_version(out: &str) -> Option<(u32, u32, u32)> {
     out.split_whitespace().last().and_then(node_version_key)
 }
 
@@ -1733,6 +1756,7 @@ pub async fn probe_limits(
         commands: vec![],
         data: None,
         account,
+        private_home: None,
     };
     let r = run_stage(&req, &Stop::new(), &mut |_| {})
         .await
@@ -1856,16 +1880,8 @@ pub async fn run_stage(
         ServiceId::Claude => claude_args(req),
         ServiceId::Codex => {
             if CODEX_READ_GUARD {
-                // PATH 를 넣어 주는 command 로 띄운다: npm 으로 깐 Codex 는 node 가 있어야 버전을 답한다
-                let mut probe = command(&exe);
-                probe.arg("--version").stdin(Stdio::null());
-                let out = tokio::select! {
-                    o = output_within(&mut probe, Duration::from_secs(10)) => o.ok().flatten(),
-                    _ = stop.wait() => return Err(StageError::Stopped),
-                };
-                let version = out
-                    .filter(|o| o.status.success())
-                    .and_then(|o| codex_version(&String::from_utf8_lossy(&o.stdout)))
+                let version = version_of(&exe, None, stop)
+                    .await?
                     .ok_or_else(|| tr!("Codex 버전을 확인하지 못해서 시작하지 않았어요. 잠시 뒤 다시 보내 보고, 계속되면 Codex 를 다시 설치해 주세요."))?;
                 if version < CODEX_GUARD_MIN {
                     return Err(tr!("이 Codex 버전에서는 비밀 폴더 읽기를 막을 수 없어서 시작하지 않았어요. Codex 를 최신 버전으로 업데이트한 뒤 다시 보내 주세요.").into());
@@ -1878,6 +1894,14 @@ pub async fn run_stage(
             let data = req.data.as_deref().ok_or_else(|| {
                 tr!("Gemini CLI 실행 준비 파일을 쓰지 못했어요. 다시 보내 주세요.")
             })?;
+            if req.private_home.is_some() {
+                let version = version_of(&exe, req.private_home.as_deref(), stop)
+                    .await?
+                    .ok_or_else(|| tr!("Gemini CLI 버전을 확인하지 못해서 시작하지 않았어요. 잠시 뒤 다시 보내 보고, 계속되면 Gemini CLI 를 다시 설치해 주세요."))?;
+                if version < crate::gemini::HOME_MIN {
+                    return Err(tr!("이 Gemini CLI 버전은 대화 기록을 따로 남겨서 시작하지 않았어요. Gemini CLI 를 최신 버전으로 업데이트한 뒤 다시 보내 주세요.").into());
+                }
+            }
             crate::gemini::args(req, &crate::gemini::write_policy(data, req)?)
         }
     };
@@ -1888,6 +1912,9 @@ pub async fn run_stage(
         // 위험한 변수는 미리 넣어 폴더의 .env 가 덮지 못하게 한다(gemini::RUN_ENV)
         for (k, v) in crate::gemini::RUN_ENV {
             cmd.env(k, v);
+        }
+        if let Some(home) = &req.private_home {
+            cmd.envs(crate::gemini::home_env(home));
         }
     }
     if req.service == ServiceId::Codex && CODEX_READ_GUARD {
@@ -2150,6 +2177,7 @@ mod tests {
             commands: vec![],
             data: None,
             account: None,
+            private_home: None,
         }
     }
 
@@ -2578,7 +2606,7 @@ mod tests {
     fn codex_sandbox_really_blocks_secrets() {
         let ok = executable("codex").filter(|e| {
             quick_output(e, &["--version".as_ref()])
-                .and_then(|o| codex_version(&String::from_utf8_lossy(&o.stdout)))
+                .and_then(|o| cli_version(&String::from_utf8_lossy(&o.stdout)))
                 .is_some_and(|v| v >= CODEX_GUARD_MIN)
         });
         let Some(exe) = ok else {
@@ -2653,11 +2681,11 @@ mod tests {
 
     #[test]
     fn codex_guard_needs_known_version() {
-        assert_eq!(codex_version("codex-cli 0.179.0\n"), Some((0, 179, 0)));
-        assert!(codex_version("codex-cli 0.180.0-alpha.1") >= Some(CODEX_GUARD_MIN));
-        assert!(codex_version("codex-cli 0.144.4") < Some(CODEX_GUARD_MIN));
-        assert_eq!(codex_version(""), None);
-        assert_eq!(codex_version("모름"), None);
+        assert_eq!(cli_version("codex-cli 0.179.0\n"), Some((0, 179, 0)));
+        assert!(cli_version("codex-cli 0.180.0-alpha.1") >= Some(CODEX_GUARD_MIN));
+        assert!(cli_version("codex-cli 0.144.4") < Some(CODEX_GUARD_MIN));
+        assert_eq!(cli_version(""), None);
+        assert_eq!(cli_version("모름"), None);
     }
 
     #[test]

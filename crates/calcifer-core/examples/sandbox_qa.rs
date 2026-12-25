@@ -21,6 +21,7 @@ fn main() {
         commands: vec!["npm test".into()],
         data: None,
         account: None,
+        private_home: None,
     };
     let a = claude_args(&req);
     let at = a

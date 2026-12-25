@@ -10,6 +10,8 @@
 //! - 확장·연결 도구(MCP)는 쓰지 않는다(`--extensions none`, 없는 이름만 허락).
 //! - 비대화 모드는 믿지 않는 폴더에서 바로 끝나서 폴더를 믿음으로 둔다(`GEMINI_CLI_TRUST_WORKSPACE`). 그러면 폴더의
 //!   `.gemini/settings.json`·`.env` 를 읽으므로, 실행을 바꾸는 값이 있으면 열지 않는다(`workspace_check`).
+//! - CLI 는 대화(요청·답·읽은 파일 내용)를 늘 홈의 `.gemini/tmp` 에 저장하고 끄는 인자가 없다. 기록 남기지 않는 대화는
+//!   임시 홈에서 돌리고 홈째 지운다([`PrivateHome`], 이슈 495, 0.64.0 실측).
 
 use crate::engine::{Activity, Readiness, StageRequest, StageResult, Usage};
 use crate::tr;
@@ -22,6 +24,100 @@ const NO_MCP: &str = "calcifer-none";
 const TAIL: &str = "(Follow the request above.)"; // i18n-ok: AI 에게 보내는 지시
 /// 비대화 실행이 폴더 믿음 확인을 건너뛰게 하는 공식 변수
 pub const TRUST_ENV: (&str, &str) = ("GEMINI_CLI_TRUST_WORKSPACE", "true");
+
+/// Gemini 가 홈 폴더 대신 쓰는 곳을 정하는 공식 변수
+pub const HOME_ENV: &str = "GEMINI_CLI_HOME";
+/// 그 변수를 아는 첫 버전
+pub const HOME_MIN: (u32, u32, u32) = (0, 25, 0);
+
+/// 임시 홈에서 돌릴 때 줄 환경 변수. 요청이 실패하면 CLI 가 대화 전문을 컴퓨터의 임시 폴더에 오류 보고로 남기므로
+/// 임시 폴더도 홈 안으로 돌린다(0.64.0 실측)
+pub fn home_env(home: &Path) -> [(&'static str, PathBuf); 4] {
+    let temp = home.join("temp");
+    [
+        (HOME_ENV, home.to_path_buf()),
+        ("TMPDIR", temp.clone()),
+        ("TEMP", temp.clone()),
+        ("TMP", temp),
+    ]
+}
+
+/// 기록 남기지 않는 대화의 한 단계가 쓰는 임시 홈(이슈 495). 놓으면 폴더째 지운다. 로그인·설정은 진짜 홈의 것을
+/// 링크로 이어 읽고, 대화를 저장하는 곳만 여기에 새로 생긴다. CLI 가 새로 받은 로그인 토큰은 링크 자리에 새 파일로
+/// 바꿔 써서 진짜 홈에 남지 않는다. 진짜 홈의 로그인은 그대로라 다음에 다시 받으면 된다.
+pub struct PrivateHome(PathBuf);
+
+impl PrivateHome {
+    /// `place` 는 비어 있는 새 폴더(`attach::temp_place`). 만들다 실패해도 지운다
+    pub fn new(place: PathBuf) -> std::io::Result<Self> {
+        let real = std::env::var_os(HOME_ENV)
+            .filter(|h| !h.is_empty())
+            .map(PathBuf::from)
+            .or_else(std::env::home_dir)
+            .ok_or(std::io::ErrorKind::NotFound)?;
+        Self::over(place, &std::path::absolute(real)?)
+    }
+
+    fn over(place: PathBuf, real: &Path) -> std::io::Result<Self> {
+        let home = Self(place);
+        let (from, to) = (real.join(".gemini"), home.0.join(".gemini"));
+        std::fs::create_dir_all(to.join("tmp"))?;
+        std::fs::create_dir(home.0.join("temp"))?;
+        match std::fs::read_dir(&from) {
+            Ok(entries) => {
+                for e in entries {
+                    let name = e?.file_name();
+                    if !keeps_chats(&name.to_string_lossy()) {
+                        link(&from.join(&name), &to.join(&name))?;
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        // CLI 가 받아 둔 검색 프로그램. 없으면 단계마다 다시 받는다
+        for (a, b) in [
+            (from.join("tmp/bin"), to.join("tmp/bin")),
+            (real.join(".env"), home.0.join(".env")),
+        ] {
+            if a.exists() {
+                link(&a, &b)?;
+            }
+        }
+        Ok(home)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for PrivateHome {
+    fn drop(&mut self) {
+        let _ = crate::paths::remove_tree(&self.0);
+    }
+}
+
+/// `.gemini` 안에서 대화 내용이나 일한 폴더 이름이 남는 것
+fn keeps_chats(name: &str) -> bool {
+    matches!(name, "tmp" | "history") || name.starts_with("projects.json")
+}
+
+#[cfg(unix)]
+fn link(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(from, to)
+}
+
+/// Windows 는 개발자 모드가 아니면 링크를 만들지 못한다. 파일은 하드 링크로 잇고, 폴더(사용자 명령·확장 등)는 없이 돈다
+#[cfg(windows)]
+fn link(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::fs::{symlink_dir, symlink_file};
+    if from.is_dir() {
+        let _ = symlink_dir(from, to);
+        return Ok(());
+    }
+    symlink_file(from, to).or_else(|_| std::fs::hard_link(from, to))
+}
 
 /// 로그인 확인. 상태 명령이 없어 `~/.gemini/settings.json` 의 고른 로그인 방식과 로그인 파일로 본다.
 /// `has_key` 는 시험용이다. 실제로는 사용자가 자기 셸에 둔 `GEMINI_API_KEY` 만 본다(Calcifer 는 키를 받지 않는다, 이슈 324).
@@ -639,6 +735,47 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{깨진");
         let _ = std::fs::remove_dir_all(&home);
     }
+
+    /// 임시 홈(이슈 495): 로그인·설정은 이어지고, 대화가 남는 곳은 이어지지 않고, 놓으면 진짜 홈은 그대로 둔 채 사라진다
+    #[test]
+    fn private_home_shares_login_but_not_chats() {
+        let root = std::env::temp_dir().join(format!("calcifer-home-{}", uuid::Uuid::new_v4()));
+        let (real, place) = (root.join("진짜"), root.join("임시"));
+        let write = |rel: &str| {
+            let p = real.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, rel).unwrap();
+        };
+        let all = [
+            ".env",
+            ".gemini/settings.json",
+            ".gemini/oauth_creds.json",
+            ".gemini/tmp/bin/rg",
+            ".gemini/tmp/f/chats/s.jsonl",
+            ".gemini/history/f/x",
+            ".gemini/projects.json",
+        ];
+        all.iter().for_each(|f| write(f));
+        std::fs::create_dir_all(&place).unwrap();
+        let home = PrivateHome::over(place.clone(), &real).unwrap();
+        let seen = all.map(|f| home.path().join(f).exists());
+        // CLI 처럼 새 토큰을 옆에 쓰고 이름을 바꿔 끼운다. 진짜 홈의 로그인은 망가지지 않는다
+        let creds = home.path().join(".gemini/oauth_creds.json");
+        std::fs::write(creds.with_extension("tmp"), "새 값").unwrap();
+        std::fs::rename(creds.with_extension("tmp"), &creds).unwrap();
+        std::fs::write(home.path().join(".gemini/tmp/새 기록"), "비밀").unwrap();
+        drop(home);
+        let creds = std::fs::read_to_string(real.join(".gemini/oauth_creds.json")).unwrap();
+        let kept = all.map(|f| real.join(f).exists());
+        let clean = !place.exists() && !real.join(".gemini/tmp/새 기록").exists();
+        // `.gemini` 가 없는 사람도 돈다
+        std::fs::create_dir_all(&place).unwrap();
+        let bare = PrivateHome::over(place.clone(), &root.join("없는 홈")).is_ok();
+        std::fs::remove_dir_all(&root).ok();
+        assert_eq!(seen, [true, true, true, true, false, false, false]);
+        assert_eq!(creds, ".gemini/oauth_creds.json");
+        assert!(kept.iter().all(|k| *k) && clean && bare);
+    }
     use crate::engine::{Role, ServiceId};
 
     fn req(role: Role, web: bool) -> StageRequest {
@@ -659,6 +796,7 @@ mod tests {
             commands: vec!["npm test".into()],
             data: None,
             account: None,
+            private_home: None,
         }
     }
 

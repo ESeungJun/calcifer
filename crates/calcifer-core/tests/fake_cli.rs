@@ -108,8 +108,13 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 
 /// 가짜 Gemini CLI(#253). 실행 인자·환경·정책 파일을 폴더에 남기고, 승인 방식(--approval-mode)을 진짜처럼 따른다:
 /// default(읽는 단계)에서는 쓰기를 시도해도 거절되고, auto_edit(쓰는 단계)에서만 파일을 바꾼다.
+/// 진짜처럼 요청을 홈 폴더에 저장한다(이슈 495): 임시 홈을 받았을 때만. 시험하는 사람의 진짜 홈에는 쓰지 않는다
 const FAKE_GEMINI: &str = r#"#!/bin/sh
+[ "$1" = --version ] && { echo 0.64.0; exit; }
 prompt=$(cat)
+printf '%s' "$GEMINI_CLI_HOME" > gemini-홈.txt
+[ -n "$GEMINI_CLI_HOME" ] && printf '%s' "$prompt" > "$TMPDIR/gemini-client-error.json" && printf '%s' "$TMPDIR" > gemini-임시.txt
+[ -n "$GEMINI_CLI_HOME" ] && mkdir -p "$GEMINI_CLI_HOME/.gemini/tmp/f/chats" && printf '%s' "$prompt" > "$GEMINI_CLI_HOME/.gemini/tmp/f/chats/s.jsonl" && cp "$GEMINI_CLI_HOME/.gemini/tmp/f/chats/s.jsonl" gemini-기록.txt
 mode=; policy=; prev=
 for a in "$@"; do
   case "$prev" in --approval-mode) mode=$a ;; --policy) policy=$a ;; esac
@@ -1762,6 +1767,36 @@ async fn gemini_answers_and_reads_only() {
         "true"
     );
     std::fs::remove_dir_all(&root).ok();
+}
+
+/// 이슈 495: 기록 남기지 않는 대화면 Gemini CLI 가 스스로 저장하는 대화 기록도 답을 받은 뒤 남지 않는다
+#[tokio::test(flavor = "multi_thread")]
+async fn gemini_leaves_no_record_of_secret_chats() {
+    let (calcifer, root, dirs) = setup("gemini-secret", &["가게"]);
+    let folder = &dirs[0];
+    let mut homes = vec![];
+    for secret in [false, true] {
+        let id = calcifer.create_with(folder, secret).unwrap();
+        let mut a = ask(&id, "메뉴가 뭐야");
+        a.service = ServiceId::Gemini;
+        calcifer.submit(a, None, None).unwrap();
+        assert!(until(Duration::from_secs(20), || !calcifer.is_running(&id)).await);
+        homes.push(std::fs::read_to_string(folder.join("gemini-홈.txt")).unwrap());
+    }
+    let record = std::fs::read_to_string(folder.join("gemini-기록.txt")).unwrap_or_default();
+    let left = std::path::Path::new(&homes[1]).exists();
+    let temp = std::fs::read_to_string(folder.join("gemini-임시.txt")).unwrap_or_default();
+    std::fs::remove_dir_all(&root).ok();
+    if std::env::var_os("GEMINI_CLI_HOME").is_none() {
+        assert_eq!(homes[0], "", "보통 대화는 사용자의 홈 그대로");
+    }
+    assert!(!homes[1].is_empty(), "기록 없는 대화는 임시 홈에서");
+    assert!(record.contains("메뉴가 뭐야"), "가짜가 기록을 썼어야 해요");
+    assert!(!left, "답을 받은 뒤 임시 홈이 남았어요");
+    assert!(
+        temp.starts_with(&homes[1]),
+        "오류 보고도 임시 홈 안에: {temp}"
+    );
 }
 
 /// #253: Gemini CLI 도 변경 계획을 확인받은 뒤에만 쓰는 단계(auto_edit)로 파일을 바꾼다

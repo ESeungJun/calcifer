@@ -31,6 +31,7 @@ async fn main() {
         commands,
         data: None,
         account: None,
+        private_home: None,
     };
     let mut seen: Vec<String> = vec![];
     let mut on =

@@ -10,7 +10,7 @@
 mod compare;
 pub use compare::{FileDiff, Line};
 
-use crate::spot::{Kind, Spot};
+use crate::spot::{Kind, Root, Spot};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -194,8 +194,8 @@ enum Step {
 }
 
 /// 한 일을 뒤에서부터 푼다. 하나가 안 풀려도 나머지는 계속 풀고, 못 푼 것이 있으면 거짓.
-fn roll_back(steps: Vec<Step>, folder: &Path, place: &Path) -> bool {
-    let at = |path: &Path| Spot::new(folder, path);
+fn roll_back(steps: Vec<Step>, root: &Root, place: &Root) -> bool {
+    let at = |path: &Path| Spot::new(root, path);
     let mut clean = true;
     for step in steps.into_iter().rev() {
         let done = match step {
@@ -374,7 +374,7 @@ impl Entry {
     }
 }
 
-/// 폴더 하나의 변경 전 사본. `place` 아래에 `files/`(사본)와 `manifest.json` 을 둔다.
+/// 폴더 하나의 변경 전 사본. `folder` 는 실제 경로다(대화가 처음 정한 것, 이슈 502). `place` 아래에 `files/`(사본)와 `manifest.json` 을 둔다.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
     pub folder: PathBuf,
@@ -412,6 +412,7 @@ impl Snapshot {
     /// 사본 때와 지금 폴더를 비교한다.
     pub fn diff(&self) -> io::Result<Changes> {
         let before = self.manifest()?;
+        Root::open(&self.folder)?; // 다른 곳을 가리키게 됐으면 견주지 않는다
         let (now, _) = walk(&self.folder)?;
         let known: std::collections::HashMap<&str, &Entry> =
             before.iter().map(|(k, v)| (k.as_str(), v)).collect();
@@ -453,6 +454,8 @@ impl Snapshot {
     /// 도중에 실패하면 한 일을 거꾸로 풀어 되돌리기 전 상태로 두고 오류를 돌려준다(이슈 420).
     /// 그동안은 옮긴 곳 옆에 표시([`REVERTING`])를 둔다. 도중에 앱이 꺼지면 다음에 켤 때 [`recover_all`] 이 푼다(이슈 495).
     pub fn restore(&self, only: Option<&[String]>) -> io::Result<usize> {
+        // 끝날 때까지 처음 연 폴더에서만 일한다. 도중에 작업 폴더가 링크로 바뀌어도 폴더 밖을 건드리지 않는다(이슈 502)
+        let root = Root::open(&self.folder)?;
         let mut changes = self.diff()?;
         if let Some(only) = only {
             let keep: HashSet<&str> = only.iter().map(String::as_str).collect();
@@ -467,10 +470,11 @@ impl Snapshot {
         let undone = self.undone_place();
         let mark = undone.with_extension(REVERTING);
         fs::create_dir_all(self.place.join("undone"))?;
+        let place = Root::trusted(&self.place)?;
         let temp = temp_name();
         fs::write(&mark, mark_text(&self.folder, &temp, true))?;
         let mut steps = Vec::new();
-        let Err(e) = self.apply(&changes, &undone, &temp, &mut steps) else {
+        let Err(e) = self.apply((&root, &place), &changes, &undone, &temp, &mut steps) else {
             // 표시를 못 지우면 비워서라도, 끝난 되돌리기를 다음에 켤 때 뒤집지 않게 한다
             if fs::remove_file(&mark).is_err() {
                 let _ = fs::write(&mark, "");
@@ -478,7 +482,7 @@ impl Snapshot {
             return Ok(changes.total());
         };
         // 다 풀었으면 옮긴 곳에는 빈 폴더만 남는다. 파일이 남았으면 하나뿐인 내용일 수 있어 지우지 않고 알린다
-        if roll_back(steps, &self.folder, &self.place) && clear_empty(&undone) {
+        if roll_back(steps, &root, &place) && clear_empty(&undone) {
             let _ = fs::remove_file(&mark);
             return Err(e);
         }
@@ -494,12 +498,13 @@ impl Snapshot {
     /// `restore` 의 본문. 폴더에 손댈 때마다 `steps` 에 적어, 실패하면 부르는 쪽이 푼다.
     fn apply(
         &self,
+        (root, place): (&Root, &Root),
         changes: &Changes,
         undone: &Path,
         temp: &str,
         steps: &mut Vec<Step>,
     ) -> io::Result<()> {
-        let root = self.folder.canonicalize()?;
+        let real = self.folder.canonicalize()?;
         let stash = |path: &Path, steps: &mut Vec<Step>| -> io::Result<()> {
             let rel = path.strip_prefix(&self.folder).map_err(io::Error::other)?;
             let mut target = undone.join(rel);
@@ -514,7 +519,7 @@ impl Snapshot {
                 let made = undone.join(dir);
                 if fs::symlink_metadata(&made).is_err() {
                     // 앞서 옮겨 둔 것이 밖을 가리키는 링크일 수 있다(이슈 500)
-                    let made = Spot::new(&self.place, &made)?;
+                    let made = Spot::new(place, &made)?;
                     made.create_dir()?;
                     #[cfg(unix)]
                     if let Ok(meta) = fs::metadata(self.folder.join(dir)) {
@@ -535,7 +540,7 @@ impl Snapshot {
                 target.set_file_name(name);
                 n += 1;
             }
-            Spot::new(&self.folder, path)?.move_to(&Spot::new(&self.place, &target)?)?;
+            Spot::new(root, path)?.move_to(&Spot::new(place, &target)?)?;
             steps.push(Step::Moved {
                 from: path.to_path_buf(),
                 to: target,
@@ -560,7 +565,7 @@ impl Snapshot {
                     stash(&here, steps)?;
                 }
                 if !here.is_dir() {
-                    Spot::new(&self.folder, &here)?.create_dir()?;
+                    Spot::new(root, &here)?.create_dir()?;
                     steps.push(Step::MadeDir(here.clone()));
                 }
             }
@@ -569,7 +574,7 @@ impl Snapshot {
                 stash(&target, steps)?;
             }
             let parent = target.parent().map(resolve).ok_or_else(outside)?;
-            if !parent.starts_with(&root) {
+            if !parent.starts_with(&real) {
                 return Err(outside());
             }
             Ok(target)
@@ -591,21 +596,17 @@ impl Snapshot {
                     break;
                 }
                 let mode = fs::metadata(&dir)?.permissions();
-                Spot::new(&self.folder, &dir)?.remove_dir()?;
+                Spot::new(root, &dir)?.remove_dir()?;
                 steps.push(Step::RemovedDir(dir.clone(), mode));
                 here = dir.parent().map(Path::to_path_buf);
             }
         }
-        let temp = Spot::new(&self.folder, &self.folder.join(temp))?;
+        let temp = Spot::new(root, &self.folder.join(temp))?;
         for rel in changes.modified.iter().chain(&changes.removed) {
             let target = clear_way(rel, steps)?;
             steps.push(Step::Copied(target.clone())); // 쓰다 만 파일도 치우게 먼저 적는다
             let copy = self.place.join("files").join(rel);
-            copy_whole(
-                &Spot::trusted(&copy)?,
-                &temp,
-                &Spot::new(&self.folder, &target)?,
-            )?;
+            copy_whole(&Spot::trusted(&copy)?, &temp, &Spot::new(root, &target)?)?;
         }
         Ok(())
     }
@@ -712,16 +713,17 @@ pub fn recover_all(base: &Path) -> Vec<PathBuf> {
             let mark = stash.with_extension(REVERTING);
             let text = fs::read_to_string(&mark).unwrap_or_default();
             if let Ok((folder, temp, auto)) = serde_json::from_str::<(PathBuf, String, bool)>(&text)
-                && let Ok(folder) = folder.canonicalize()
+                && let Ok(root) = Root::open(&folder)
+                && let Ok(held) = Root::trusted(&stash)
             {
                 if temp.starts_with(".calcifer-")
                     && !temp.contains(['/', '\\'])
-                    && let Ok(temp) = Spot::new(&folder, &folder.join(temp))
+                    && let Ok(temp) = Spot::new(&root, &folder.join(temp))
                 {
                     drop_temp(&temp);
                 }
                 if auto {
-                    put_back(&stash, &folder, &place.join("files"), Path::new(""));
+                    put_back(&held, &root, &place.join("files"), Path::new(""));
                 }
             }
             let _ = fs::rename(&mark, stash.with_extension(KEPT));
@@ -739,13 +741,13 @@ pub fn recover_all(base: &Path) -> Vec<PathBuf> {
 
 /// 옮겨 둔 `stash/rel` 을 `folder/rel` 자리로. 그 자리에 있는 것이 되돌리기가 넣은 사본(`files/rel`)일 때만 치우고,
 /// 아니면 그대로 둔다. 링크는 따라가지 않는다
-fn put_back(stash: &Path, folder: &Path, files: &Path, rel: &Path) {
-    let (from, to) = (stash.join(rel), folder.join(rel));
+fn put_back(stash: &Root, root: &Root, files: &Path, rel: &Path) {
+    let (from, to) = (stash.path().join(rel), root.path().join(rel));
     let Ok(a) = fs::symlink_metadata(&from) else {
         return;
     };
     let back = |clear: bool| -> io::Result<()> {
-        let spot = Spot::new(folder, &to)?;
+        let spot = Spot::new(root, &to)?;
         if clear {
             if digest(&to)? != digest(&files.join(rel))? {
                 return Ok(());
@@ -760,7 +762,7 @@ fn put_back(stash: &Path, folder: &Path, files: &Path, rel: &Path) {
         }
         Ok(b) if a.is_dir() && b.is_dir() => {
             for e in fs::read_dir(&from).into_iter().flatten().flatten() {
-                put_back(stash, folder, files, &rel.join(e.file_name()));
+                put_back(stash, root, files, &rel.join(e.file_name()));
             }
         }
         Ok(b) if b.is_file() => {
@@ -838,6 +840,7 @@ fn take_within(
     max_bytes: u64,
     prev: Option<&Snapshot>,
 ) -> Result<Snapshot, SnapError> {
+    let root = Root::open(folder)?;
     // 앞 사본의 경로 → (sha256, 크기·시각). 읽지 못하면 모두 복사한다
     let before: std::collections::HashMap<String, (String, (u64, i64))> = prev
         .and_then(|s| s.manifest().ok())
@@ -916,7 +919,7 @@ fn take_within(
                     Some(h) => h,
                     None => {
                         // 훑은 뒤 링크로 바뀌었으면 따라가지 않고 다시 훑는다: 폴더 밖 내용이 사본에 들어온다(이슈 500)
-                        let spot = Spot::new(folder, &source);
+                        let spot = Spot::new(&root, &source);
                         let copied = spot.as_ref().map_err(|e| e.kind().into());
                         let copied = copied.and_then(|s| s.copy_file(&Spot::trusted(&target)?));
                         if let Err(e) = copied {
@@ -1050,6 +1053,8 @@ mod tests {
     impl Temp {
         fn new(name: &str) -> Temp {
             let dir = std::env::temp_dir()
+                .canonicalize()
+                .unwrap()
                 .join(format!("calcifer-snapshot-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
@@ -1422,7 +1427,7 @@ mod tests {
     }
 
     fn spot(tmp: &Temp, path: &Path) -> Spot {
-        Spot::new(&tmp.0, path).unwrap()
+        Spot::new(&Root::open(&tmp.0).unwrap(), path).unwrap()
     }
 
     /// 자리를 정한 뒤 하위 폴더가 밖을 가리키는 링크로 바뀌어도 밖의 파일을 덮거나 옮기거나 지우지 않는다(이슈 500)
@@ -1436,14 +1441,19 @@ mod tests {
             write(&out.join(name), "밖");
         }
         write(&tmp.0.join("copy.txt"), "사본");
-        let at = |name: &str| Spot::new(&folder, &sub.join(name)).unwrap();
+        let at = |name: &str| Spot::new(&Root::open(&folder).unwrap(), &sub.join(name)).unwrap();
         let (a, b, inner, new) = (at("a.txt"), at("b.txt"), at("in"), at("new.txt"));
         let del = at("del");
         let before = picture(&out);
         fs::rename(&sub, folder.join("비켜 둔 곳")).unwrap();
         std::os::unix::fs::symlink(&out, &sub).unwrap();
         let (copy, temp) = (spot(&tmp, &tmp.0.join("copy.txt")), folder.join("t.tmp"));
-        copy_whole(&copy, &Spot::new(&folder, &temp).unwrap(), &a).unwrap();
+        copy_whole(
+            &copy,
+            &Spot::new(&Root::open(&folder).unwrap(), &temp).unwrap(),
+            &a,
+        )
+        .unwrap();
         b.move_to(&spot(&tmp, &tmp.0.join("moved.txt"))).unwrap();
         inner.move_by_copy(&spot(&tmp, &tmp.0.join("in2"))).unwrap();
         copy.copy_file(&new).unwrap();
@@ -1454,8 +1464,14 @@ mod tests {
         let kept = ["a.txt = 사본", "new.txt = 사본"];
         assert_eq!(picture(&folder.join("비켜 둔 곳")), kept);
         // 이미 바뀐 뒤에는 자리를 정하지 못한다
-        assert!(Spot::new(&folder, &sub.join("a.txt")).is_err());
-        assert!(Spot::new(&folder, &folder.join("..").join("copy.txt")).is_err());
+        assert!(Spot::new(&Root::open(&folder).unwrap(), &sub.join("a.txt")).is_err());
+        assert!(
+            Spot::new(
+                &Root::open(&folder).unwrap(),
+                &folder.join("..").join("copy.txt")
+            )
+            .is_err()
+        );
     }
 
     /// 보통 파일이던 자리가 링크나 FIFO 로 바뀌면 읽지도 복사하지도 않는다(이슈 500)
@@ -1588,7 +1604,10 @@ mod tests {
         let mark = undone.with_extension(REVERTING);
         fs::write(&mark, mark_text(&folder, "x", true)).unwrap();
         let changes = snap.diff().unwrap();
-        snap.apply(&changes, &undone, "x", &mut vec![]).unwrap();
+        let place = Root::trusted(&snap.place).unwrap();
+        let root = Root::open(&folder).unwrap();
+        snap.apply((&root, &place), &changes, &undone, "x", &mut vec![])
+            .unwrap();
         assert_eq!(recover_all(&base), [undone]);
         assert_eq!(read(&folder.join("foo-2")), "사용자 파일");
         assert_eq!(read(&folder.join("foo")), "원본");
@@ -1866,15 +1885,16 @@ mod tests {
             from: from.into(),
             to: to.into(),
         };
+        let root = Root::open(&tmp.0).unwrap();
         assert!(!roll_back(
             vec![moved(&a, &b), moved(&b, &tmp.0.join("없음"))],
-            &tmp.0,
-            &tmp.0
+            &root,
+            &root
         ));
         assert_eq!(read(&a), "옮긴 것");
         // 제자리에 그사이 다른 파일이 생겼으면 덮지 않고 옮긴 곳에 남긴다
         write(&b, "그사이 생긴 것");
-        assert!(!roll_back(vec![moved(&b, &a)], &tmp.0, &tmp.0));
+        assert!(!roll_back(vec![moved(&b, &a)], &root, &root));
         assert_eq!(
             (read(&a), read(&b)),
             ("옮긴 것".into(), "그사이 생긴 것".into())
@@ -1918,5 +1938,60 @@ mod tests {
             SnapError::Io("권한 없음".into()).to_string(),
             "변경 전 사본을 만들지 못해 이번 변경은 되돌릴 수 없어요. (권한 없음)"
         );
+    }
+
+    /// 작업 폴더 자체가 밖을 가리키게 되면 비교·되돌리기·켤 때 복구가 밖을 건드리지 않는다(이슈 502)
+    #[cfg(unix)]
+    #[test]
+    fn moved_folder_is_not_followed() {
+        let (tmp, folder, base) = setup("moved-root");
+        let out = tmp.0.join("밖");
+        let away = tmp.0.join("옮긴 진짜");
+        for f in ["menu.txt", "old.txt"] {
+            write(&out.join(f), "밖의 내용");
+        }
+        let snap = take(&folder, &base, &never).unwrap();
+        write(&folder.join("menu.txt"), "고침");
+        write(&folder.join("new.txt"), "새것");
+        let swap = || {
+            fs::rename(&folder, &away).unwrap();
+            std::os::unix::fs::symlink(&out, &folder).unwrap();
+        };
+        let unswap = || {
+            fs::remove_file(&folder).unwrap();
+            fs::rename(&away, &folder).unwrap();
+        };
+        let before = picture(&out);
+
+        swap();
+        let why = crate::spot::moved();
+        assert_eq!(snap.diff().unwrap_err().to_string(), why);
+        assert_eq!(snap.compare("menu.txt").unwrap_err().to_string(), why);
+        assert_eq!(snap.restore(None).unwrap_err().to_string(), why);
+        assert!(take(&folder, &base, &never).is_err());
+        assert_eq!(picture(&out), before);
+        unswap();
+
+        // 되돌리다 바뀌면 처음 연 폴더에서 푼다
+        let root = Root::open(&folder).unwrap();
+        let place = Root::trusted(&snap.place).unwrap();
+        let undone = snap.undone_place();
+        let changes = snap.diff().unwrap();
+        let mut steps = vec![];
+        snap.apply((&root, &place), &changes, &undone, "x", &mut steps)
+            .unwrap();
+        swap();
+        assert!(roll_back(steps, &root, &place) && clear_empty(&undone));
+        assert_eq!(picture(&out), before);
+        assert_eq!(read(&away.join("menu.txt")), "고침");
+        assert_eq!(read(&away.join("new.txt")), "새것");
+        unswap();
+
+        // 되돌리다 꺼진 뒤 바뀌었으면 옮기지 않고 남겨 둔다
+        crash_at_end(&snap);
+        swap();
+        assert_eq!(recover_all(&base).len(), 1);
+        assert_eq!(picture(&out), before);
+        unswap();
     }
 }

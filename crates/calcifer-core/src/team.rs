@@ -8,6 +8,7 @@
 //!
 //! 이 폴더는 되돌리기 사본·비교에서 뺀다(`snapshot::SKIP_DIRS`): 되돌릴 때 다른 사람의 파일을 옛것으로 덮지 않게.
 
+use crate::spot::{Root, Spot};
 use crate::store::Session;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -73,6 +74,11 @@ fn no_link(p: &Path) -> bool {
 
 fn dirs_ok(folder: &Path) -> bool {
     no_link(&dir(folder)) && no_link(&members_dir(folder))
+}
+
+/// `.calcifer-team` 아래 자리. `folder` 는 대화가 정한 실제 경로고, 다른 곳을 가리키게 됐으면 열지 않는다(이슈 502)
+fn spot(folder: &Path, path: &Path) -> std::io::Result<Spot> {
+    Spot::new(&Root::open(folder)?, path)
 }
 
 /// 팀원 id 꼴(16진수 12자). 파일 이름이 되므로 이 꼴만 받는다
@@ -235,12 +241,21 @@ pub fn publish(
         shared.pop();
     };
     if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == text.len() as u64)
-        && std::fs::read_to_string(&path).is_ok_and(|old| old == text)
+        && spot(folder, &path).is_ok_and(|p| p.read().is_ok_and(|old| old == text.as_bytes()))
     {
         return Ok(());
     }
-    crate::store::write_atomic(&path, &text, false)
-        .map_err(|e| crate::tr!("함께 쓰는 폴더에 쓰지 못했어요: {e}", e = e))
+    let root =
+        Root::open(folder).map_err(|e| crate::tr!("함께 쓰는 폴더에 쓰지 못했어요: {e}", e = e))?;
+    let name = format!("{me}.json");
+    crate::office::put_file(
+        &root,
+        &[DIR.into(), "members".into()],
+        name.as_ref(),
+        text.as_bytes(),
+    )
+    .map(drop)
+    .map_err(|e| crate::tr!("함께 쓰는 폴더에 쓰지 못했어요: {e}", e = e))
 }
 
 /// 남이 쓴 대화를 내가 쓰는 것과 같은 상한으로 줄이고, 같은 id 는 하나만 남긴다
@@ -306,7 +321,7 @@ pub fn others(folder: &Path, me: &str) -> Vec<Member> {
     let mut out: Vec<Member> = files
         .into_iter()
         .filter_map(|(id, path, _)| {
-            let m: Member = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+            let m: Member = serde_json::from_slice(&spot(folder, &path).ok()?.read().ok()?).ok()?;
             // 파일 이름과 다른 id 를 적어 남인 척하지 못하게 이름의 id 를 쓴다
             Some(Member {
                 id,
@@ -325,10 +340,12 @@ pub fn leave(folder: &Path, me: &str) {
     if !id_ok(me) || !dirs_ok(folder) {
         return;
     }
-    let _ = std::fs::remove_file(members_dir(folder).join(format!("{me}.json")));
+    let _ =
+        spot(folder, &members_dir(folder).join(format!("{me}.json"))).and_then(|p| p.remove_file());
     unlock_mine(folder, me);
-    let _ = std::fs::remove_dir(members_dir(folder));
-    let _ = std::fs::remove_dir(dir(folder));
+    for empty in [members_dir(folder), dir(folder)] {
+        let _ = spot(folder, &empty).and_then(|p| p.remove_dir());
+    }
 }
 
 fn read_lock(folder: &Path) -> Option<Lock> {
@@ -340,7 +357,7 @@ fn read_lock(folder: &Path) -> Option<Lock> {
     if !meta.is_file() || meta.len() > 4096 {
         return None;
     }
-    serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
+    serde_json::from_slice(&spot(folder, &p).ok()?.read().ok()?).ok()
 }
 
 /// 잠금이 아직 살아 있나. 지금부터 `LOCK_TTL`(+시계 차이 10분)보다 먼 시각을 적은 잠금은 믿지 않는다
@@ -371,12 +388,10 @@ pub fn lock(folder: &Path, me: &str, name: &str, run: &str, now: i64) -> Result<
         until: now + LOCK_TTL,
         run: run.to_string(),
     };
-    Ok(crate::store::write_atomic(
-        &dir(folder).join("lock.json"),
-        &serde_json::to_string(&l).unwrap_or_default(),
-        false,
-    )
-    .is_ok())
+    let text = serde_json::to_string(&l).unwrap_or_default();
+    Ok(Root::open(folder).is_ok_and(|root| {
+        crate::office::put_file(&root, &[DIR.into()], "lock.json".as_ref(), text.as_bytes()).is_ok()
+    }))
 }
 
 /// 지금 이 폴더를 바꾸는 다른 사람의 이름(없으면 None)
@@ -423,14 +438,14 @@ pub fn me(prefs: &mut crate::store::Prefs) -> (String, String) {
 /// `run` 요청이 잡은 내 잠금이면 푼다
 pub fn unlock(folder: &Path, me: &str, run: &str) {
     if read_lock(folder).is_some_and(|l| l.member == me && l.run == run) {
-        let _ = std::fs::remove_file(dir(folder).join("lock.json"));
+        let _ = spot(folder, &dir(folder).join("lock.json")).and_then(|p| p.remove_file());
     }
 }
 
 /// 내 잠금이면 어느 요청 것이든 푼다(나누기 끊기)
 fn unlock_mine(folder: &Path, me: &str) {
     if read_lock(folder).is_some_and(|l| l.member == me) {
-        let _ = std::fs::remove_file(dir(folder).join("lock.json"));
+        let _ = spot(folder, &dir(folder).join("lock.json")).and_then(|p| p.remove_file());
     }
 }
 
@@ -439,7 +454,10 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("calcifer-team-{name}-{}", std::process::id()));
+        let p = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("calcifer-team-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
         p
@@ -617,5 +635,36 @@ mod tests {
         assert!(joined(&prefs, &folder));
         set_joined(&mut prefs, &folder, false);
         assert!(!joined(&prefs, &folder));
+    }
+
+    /// 폴더가 다른 곳을 가리키게 되면 거기에 쓰거나 지우지 않는다(이슈 502)
+    #[cfg(unix)]
+    #[test]
+    fn moved_folder_is_not_written() {
+        let base = temp("moved");
+        let (folder, out) = (base.join("함께"), base.join("밖"));
+        for d in [&folder, &out] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let me = "0123456789ab";
+        assert!(lock(&folder, me, "나", "r", 1000).unwrap());
+        publish(&folder, me, "나", vec![], 1000).unwrap();
+        // 밖에도 같은 이름의 파일이 있다
+        std::fs::create_dir_all(members_dir(&out)).unwrap();
+        let theirs = [
+            dir(&out).join("lock.json"),
+            members_dir(&out).join(format!("{me}.json")),
+        ];
+        std::fs::copy(dir(&folder).join("lock.json"), &theirs[0]).unwrap();
+        std::fs::write(&theirs[1], "밖의 것").unwrap();
+        std::fs::rename(&folder, base.join("옮김")).unwrap();
+        std::os::unix::fs::symlink(&out, &folder).unwrap();
+        assert!(!lock(&folder, me, "나", "r2", 1000).unwrap());
+        assert!(publish(&folder, me, "나", vec![], 1000).is_err());
+        unlock(&folder, me, "r");
+        leave(&folder, me);
+        assert!(theirs[0].exists());
+        assert_eq!(std::fs::read_to_string(&theirs[1]).unwrap(), "밖의 것");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

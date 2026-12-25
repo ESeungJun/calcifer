@@ -1928,7 +1928,7 @@ async fn account_folder_env_reaches_the_cli() {
 async fn team_change_waits_while_another_member_changes() {
     use calcifer_core::team;
     let (calcifer, root, dirs) = setup("team", &["함께"]);
-    let folder = &dirs[0];
+    let folder = &dirs[0].canonicalize().unwrap(); // 앱은 대화가 정한 실제 경로를 넘긴다
     // 나: 나누기를 켠다
     let me = {
         let mut p = calcifer.prefs.lock().unwrap();
@@ -1989,5 +1989,55 @@ async fn team_change_waits_while_another_member_changes() {
         )
         .is_ok()
     );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 링크로 된 폴더를 고른 대화와 예전 기록의 대화는 예전처럼 바꾸고 되돌리고, 그 뒤 폴더가 다른 곳을 가리키게 되면
+/// 되돌리기도 다음 요청도 파일을 건드리지 않고 멈춘다(이슈 502)
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn linked_folder_works_and_moved_folder_stops() {
+    use std::os::unix::fs::symlink;
+    let (calcifer, root, dirs) = setup("moved", &["가게", "밖"]);
+    let (real, out) = (&dirs[0], &dirs[1]);
+    let link = root.join("고른 폴더");
+    symlink(real, &link).unwrap();
+    let id = calcifer.create(&link).unwrap();
+    // 예전 기록에는 실제 경로가 없다
+    calcifer.edit_extra(&id, |e| assert!(e.remove("real").is_some()));
+    let change = async || {
+        let mut a = ask(&id, "고쳐 줘");
+        a.trust = true;
+        calcifer.submit(a, None, None)?;
+        assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+        Ok::<_, String>(())
+    };
+    change().await.unwrap();
+    assert!(real.join("바뀜.txt").exists());
+    assert_eq!(calcifer.revert_preview(&id).unwrap().added, ["바뀜.txt"]);
+    calcifer.revert(&id, None).await.unwrap();
+    assert!(!real.join("바뀜.txt").exists());
+    change().await.unwrap();
+
+    // 고른 링크가 바뀐 때와, 진짜 폴더 자리에 링크가 들어온 때
+    std::fs::write(out.join("바뀜.txt"), "밖의 것").unwrap();
+    let stopped = |e: String| assert!(e.contains("다른 곳을 가리키고"), "{e}");
+    for real_too in [false, true] {
+        if real_too {
+            std::fs::remove_file(&link).unwrap();
+            symlink(real, &link).unwrap();
+            std::fs::rename(real, root.join("옮김")).unwrap();
+            symlink(out, real).unwrap();
+        } else {
+            std::fs::remove_file(&link).unwrap();
+            symlink(out, &link).unwrap();
+        }
+        stopped(calcifer.revert_preview(&id).unwrap_err());
+        stopped(calcifer.revert(&id, None).await.unwrap_err());
+        stopped(change().await.unwrap_err());
+        let left = std::fs::read_to_string(out.join("바뀜.txt")).unwrap();
+        assert_eq!(left, "밖의 것");
+        assert_eq!(std::fs::read_dir(out).unwrap().count(), 2);
+    }
     std::fs::remove_dir_all(&root).ok();
 }

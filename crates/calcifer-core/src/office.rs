@@ -9,6 +9,7 @@
 //! 표준 라이브러리만 쓰는 도우미(`assets/calcifer_docs.py`)로 파일을 만들고 명세를 지운다. AI 가 쓴 코드는 돌지 않아서
 //! 명령 허락이 필요 없고, 폴더에 스크립트가 남지 않는다. 인터넷이 막혀 패키지를 깔 수 없어도 된다.
 
+use crate::spot::{self, Root, Spot};
 use crate::tr;
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesRef, BytesStart, Event};
@@ -147,27 +148,30 @@ pub async fn make_docs(folder: &Path, stop: &crate::engine::Stop) -> Vec<Made> {
             _ = stop.wait() => break,
         }
     }
-    let _ = fs::remove_dir_all(&dir);
+    clear_specs(folder);
     made
+}
+
+/// 작업 폴더 안의 자리(이슈 502)
+fn spot_in(folder: &Path, path: &Path) -> Option<Spot> {
+    Spot::new(&Root::open(folder).ok()?, path).ok()
 }
 
 /// 명세 폴더가 진짜 폴더면 그 경로. 링크나 파일이면 따라가지 않고 그 이름만 지운다
 fn spec_dir(folder: &Path) -> Option<PathBuf> {
     let dir = folder.join(MAKE_DIR);
-    match fs::symlink_metadata(&dir) {
-        Ok(m) if m.is_dir() => Some(dir),
-        Ok(_) => {
-            let _ = fs::remove_file(&dir);
-            None
-        }
-        Err(_) => None,
+    let spot = spot_in(folder, &dir)?;
+    if spot.kind().ok()? == spot::Kind::Dir {
+        return Some(dir);
     }
+    let _ = spot.remove_file();
+    None
 }
 
 /// 만들지 않고 명세만 치운다(일을 중지했을 때)
 pub fn clear_specs(folder: &Path) {
-    if let Some(dir) = spec_dir(folder) {
-        let _ = fs::remove_dir_all(dir);
+    if let Some(dir) = spec_dir(folder).and_then(|d| spot_in(folder, &d)) {
+        let _ = dir.remove_tree();
     }
 }
 
@@ -183,11 +187,10 @@ async fn make_one(folder: &Path, spec: &Path, python: Option<&Path>) -> Made {
         error: Some(why.to_string()),
     };
     let ok = fs::symlink_metadata(spec).is_ok_and(|m| m.is_file() && m.len() <= MAX_SPEC);
-    let text = if ok {
-        fs::read_to_string(spec).ok()
-    } else {
-        None
-    };
+    let text = ok
+        .then(|| spot_in(folder, spec)?.read().ok())
+        .flatten()
+        .and_then(|b| String::from_utf8(b).ok());
     let Some(text) = text else {
         return fail(label(spec), tr!("만들 내용을 읽지 못했어요"));
     };
@@ -217,7 +220,10 @@ async fn make_one(folder: &Path, spec: &Path, python: Option<&Path>) -> Made {
         Ok(_) => return fail(file, tr!("만든 내용이 비어 있어요")),
         Err(e) => return fail(file, &tr!("만들다가 멈췄어요({e})", e)),
     };
-    match put_file(folder, &dirs, &name, &bytes) {
+    let Ok(root) = Root::open(folder) else {
+        return fail(file, tr!("작업 폴더를 찾지 못했어요"));
+    };
+    match put_file(&root, &dirs, &name, &bytes) {
         Ok(_) => Made { file, error: None },
         Err(why) => fail(file, why),
     }
@@ -266,143 +272,45 @@ fn plain_part(s: &OsStr) -> bool {
     !t.is_empty() && t != "." && t != ".." && !t.contains(['/', '\\', '\0']) && !bad_colon
 }
 
-/// 만든 내용을 작업 폴더 안에 둔다. 폴더를 한 단계씩 링크를 따라가지 않고 열어(openat·O_NOFOLLOW) 그 안에서
-/// 임시 파일을 새로 만들어 쓰고 바꿔 넣는다. 경로 문자열로 다시 찾지 않으므로 검사 뒤에 누가 폴더를 링크로
-/// 바꿔 끼워도 밖에 쓰지 않는다. 없는 하위 폴더는 만들고, 같은 이름의 링크·폴더가 있으면 거절한다
-#[cfg(unix)]
+/// 만든 내용을 연 폴더 안에 둔다. 폴더를 한 단계씩 링크를 따라가지 않고 열어(`Spot`) 그 안에 새 임시 파일로 다 쓴 뒤
+/// 바꿔 끼운다. 검사 뒤에 누가 폴더를 링크로 바꿔도 밖에 쓰지 않고, 쓰다 끊겨도 반쯤 쓴 파일이 남지 않는다(이슈 418).
+/// 없는 하위 폴더는 만들고, 같은 이름의 링크·폴더가 있으면 거절한다
 pub(crate) fn put_file(
-    folder: &Path,
+    root: &Root,
     dirs: &[OsString],
     name: &OsStr,
     bytes: &[u8],
 ) -> Result<PathBuf, &'static str> {
-    use std::ffi::CString;
-    use std::io::Write;
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::os::unix::ffi::OsStrExt;
+    let outside = || tr!("이 폴더 밖에는 만들 수 없어요");
     if !dirs.iter().all(|d| plain_part(d)) || !plain_part(name) {
-        return Err(tr!("이 폴더 밖에는 만들 수 없어요"));
+        return Err(outside());
     }
-    let root = fs::canonicalize(folder).map_err(|_| tr!("작업 폴더를 찾지 못했어요"))?;
-    let c =
-        |s: &OsStr| CString::new(s.as_bytes()).map_err(|_| tr!("이름에 쓸 수 없는 글자가 있어요"));
-    let open_dir = |at: libc::c_int, s: &CString| -> Option<OwnedFd> {
-        // SAFETY: s 는 NUL 로 끝나는 이름이고, 돌려받은 fd 는 OwnedFd 가 맡아 닫는다
-        let fd = unsafe {
-            libc::openat(
-                at,
-                s.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        };
-        (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
-    };
-    let mut dir =
-        open_dir(libc::AT_FDCWD, &c(root.as_os_str())?).ok_or(tr!("작업 폴더를 찾지 못했어요"))?;
-    for d in dirs {
-        let cd = c(d)?;
-        dir = match open_dir(dir.as_raw_fd(), &cd) {
-            Some(next) => next,
-            None => {
-                // 없으면 만든다. 링크·파일이 있으면 만들기가 실패하고 다시 열기도 실패한다(O_NOFOLLOW)
-                // SAFETY: dir 은 열린 폴더, cd 는 NUL 로 끝나는 이름
-                unsafe { libc::mkdirat(dir.as_raw_fd(), cd.as_ptr(), 0o755) };
-                open_dir(dir.as_raw_fd(), &cd).ok_or(tr!("이 폴더 밖에는 만들 수 없어요"))?
-            }
-        };
-    }
-    let cn = c(name)?;
-    // SAFETY: 0 으로 채운 stat 은 올바른 값이고, fstatat 이 채운다
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    let found = unsafe {
-        libc::fstatat(
-            dir.as_raw_fd(),
-            cn.as_ptr(),
-            &mut st,
-            libc::AT_SYMLINK_NOFOLLOW,
-        )
-    } == 0;
-    // st_mode·S_IFMT 는 둘 다 그 플랫폼의 mode_t(맥 u16, 리눅스 u32)라 바꾸지 않고 비교한다(이슈 217)
-    if found && (st.st_mode & libc::S_IFMT) != libc::S_IFREG {
-        return Err(tr!("같은 이름의 링크나 폴더가 있어요"));
-    }
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|t| t.as_nanos())
-        .unwrap_or_default();
-    let mut tmp = OsString::from(format!(
-        ".calcifer-만드는중-{}-{stamp}-", // i18n-ok: 임시 파일 이름
-        std::process::id()
-    ));
-    tmp.push(name);
-    let ct = c(&tmp)?;
-    // SAFETY: 새 이름으로만 만든다(O_EXCL). 링크가 있으면 실패한다
-    let fd = unsafe {
-        libc::openat(
-            dir.as_raw_fd(),
-            ct.as_ptr(),
-            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            0o644 as libc::c_uint,
-        )
-    };
-    if fd < 0 {
-        return Err(tr!("파일을 만들지 못했어요"));
-    }
-    let mut f = fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
-    let wrote = f.write_all(bytes).and_then(|_| f.sync_all()).is_ok();
-    drop(f);
-    // SAFETY: 같은 열린 폴더 안에서 이름만 바꾼다
-    let moved = wrote
-        && unsafe { libc::renameat(dir.as_raw_fd(), ct.as_ptr(), dir.as_raw_fd(), cn.as_ptr()) }
-            == 0;
-    if !moved {
-        unsafe { libc::unlinkat(dir.as_raw_fd(), ct.as_ptr(), 0) };
-        return Err(tr!("파일을 쓰지 못했어요"));
-    }
-    let mut at = root;
-    at.extend(dirs);
-    Ok(at.join(name))
-}
-
-/// 링크를 따라가지 않는 열기가 없는 곳(Windows). 문서 만들기는 오지 않지만 팀 꾸러미 스킬 넣기·스킬 받기·
-/// 작업 공간 넣기가 여기를 쓴다. 같은 폴더에 새 임시 파일(create_new)로 다 쓴 뒤 바꿔 끼워, 쓰다 끊겨도
-/// 반쯤 쓴 파일이 남지 않게 한다(이슈 418)
-#[cfg(not(unix))]
-pub(crate) fn put_file(
-    folder: &Path,
-    dirs: &[OsString],
-    name: &OsStr,
-    bytes: &[u8],
-) -> Result<PathBuf, &'static str> {
-    use std::io::Write;
-    if !dirs.iter().all(|d| plain_part(d)) || !plain_part(name) {
-        return Err(tr!("이 폴더 밖에는 만들 수 없어요"));
-    }
-    let mut at = fs::canonicalize(folder).map_err(|_| tr!("작업 폴더를 찾지 못했어요"))?;
+    let mut at = root.path().to_path_buf();
     for d in dirs {
         at.push(d);
-        match fs::symlink_metadata(&at) {
-            Ok(m) if m.is_dir() => {}
-            Ok(_) => return Err(tr!("이 폴더 밖에는 만들 수 없어요")),
-            Err(_) => fs::create_dir(&at).map_err(|_| tr!("폴더를 만들지 못했어요"))?,
+        let dir = Spot::new(root, &at).map_err(|_| outside())?;
+        if dir.kind().is_err() {
+            let _ = dir.create_dir(); // 그사이 남이 만들었어도 아래에서 폴더인지 본다
+        }
+        match dir.kind() {
+            Ok(spot::Kind::Dir) => {}
+            Ok(_) => return Err(outside()),
+            Err(_) => return Err(tr!("폴더를 만들지 못했어요")),
         }
     }
-    let tmp = at.join(format!(
-        ".calcifer-new-{}-{}",
-        std::process::id(),
-        uuid::Uuid::new_v4().simple()
-    ));
+    let temp = at.join(format!(".calcifer-new-{}", uuid::Uuid::new_v4().simple()));
     at.push(name);
-    if fs::symlink_metadata(&at).is_ok_and(|m| !m.is_file()) {
+    let to = Spot::new(root, &at).map_err(|_| outside())?;
+    if to.kind().is_ok_and(|k| k != spot::Kind::File) {
         return Err(tr!("같은 이름의 링크나 폴더가 있어요"));
     }
-    let wrote = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp)
-        .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()));
-    if wrote.is_err() || fs::rename(&tmp, &at).is_err() {
-        let _ = fs::remove_file(&tmp);
+    let temp = Spot::new(root, &temp).map_err(|_| outside())?;
+    if temp
+        .write_new(bytes)
+        .and_then(|()| temp.rename(&to))
+        .is_err()
+    {
+        let _ = temp.remove_file();
         return Err(tr!("파일을 쓰지 못했어요"));
     }
     Ok(at)
@@ -1146,7 +1054,10 @@ mod tests {
     }
 
     fn dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("calcifer-office-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("calcifer-office-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
@@ -1469,7 +1380,8 @@ mod tests {
     #[test]
     fn targets_stay_inside_the_folder() {
         let put = |d: &Path, file: &str| {
-            plan(file).and_then(|(dirs, name)| put_file(d, &dirs, &name, b"x"))
+            plan(file)
+                .and_then(|(dirs, name)| put_file(&Root::resolve(d).unwrap(), &dirs, &name, b"x"))
         };
         let target = put;
         let d = dir("target");

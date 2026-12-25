@@ -341,12 +341,14 @@ pub fn add_skill(root: &Path, skill: &PackSkill) -> Result<bool, String> {
 }
 
 fn write_skill(root: &Path, skill: &PackSkill) -> Result<(), String> {
+    let root = crate::spot::Root::resolve(root)
+        .map_err(|e| crate::tr!("스킬 폴더를 만들지 못했어요: {e}", e = e))?;
     for (rel, bytes) in &skill.data {
         let mut dirs: Vec<std::ffi::OsString> = vec![skill.name.clone().into()];
         let parts: Vec<&str> = rel.split('/').collect();
         let (file, sub) = parts.split_last().ok_or(crate::tr!("이름이 비었어요"))?;
         dirs.extend(sub.iter().map(std::ffi::OsString::from));
-        crate::office::put_file(root, &dirs, std::ffi::OsStr::new(file), bytes).map_err(|e| {
+        crate::office::put_file(&root, &dirs, std::ffi::OsStr::new(file), bytes).map_err(|e| {
             crate::tr!(
                 "'{name}' 스킬을 쓰지 못했어요: {e}",
                 name = skill.name,

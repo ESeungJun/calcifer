@@ -8,6 +8,7 @@
 //! - 깨진 파일은 옆에 `sessions.broken-<시각>.json` 으로 보관하고 읽은 만큼으로 시작한다.
 //! - 1.x 와 같은 잠금 파일(`sessions.json.lock`)을 잡아 두 판이 같은 기록을 동시에 쓰지 않게 한다.
 
+use crate::spot::{self, Root};
 use crate::tr;
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::ser::{SerializeSeq, Serializer};
@@ -346,6 +347,49 @@ impl Session {
             self.extra.insert("secret".into(), Value::Bool(true));
         } else {
             self.extra.remove("secret");
+        }
+    }
+
+    /// 처음 쓸 때 정한 실제 폴더 경로를 적는다(이슈 502). 이미 있으면 바꾸지 않는다: 그 뒤 폴더가 다른 곳을 가리키게 되면
+    /// [`Self::place`] 가 알아본다. 예전 기록은 다음에 보낼 때 적힌다
+    pub fn pin(&mut self) {
+        if !self.extra.contains_key("real")
+            && let Ok(real) = Path::new(&self.folder).canonicalize()
+        {
+            let real = real.display().to_string();
+            self.extra.insert("real".into(), Value::String(real));
+        }
+    }
+
+    /// 파일을 다룰 작업 폴더(실제 경로). 처음 정한 곳과 다른 곳을 가리키면 오류
+    pub fn place(&self) -> Result<PathBuf, String> {
+        let folder = Path::new(&self.folder);
+        let missing = || {
+            String::from(crate::tr!(
+                "폴더를 찾지 못했어요. 폴더가 옮겨졌거나 지워졌는지 확인해 주세요."
+            ))
+        };
+        if !folder.is_dir() {
+            return Err(missing());
+        }
+        let now = folder.canonicalize().map_err(|_| missing())?;
+        let place = self.known_place();
+        if let Some(real) = self.extra.get("real").and_then(Value::as_str)
+            && Path::new(real) != now
+            // 대소문자만 바꾼 이름처럼 글자가 달라도 같은 폴더일 수 있다
+            && !Root::open(Path::new(real)).is_ok_and(|r| r.is_at(folder))
+        {
+            return Err(spot::moved().into());
+        }
+        Ok(place)
+    }
+
+    /// 확인하지 않은 작업 폴더. 여는 쪽(`Root::open`)이 링크로 바뀌었는지 본다
+    pub fn known_place(&self) -> PathBuf {
+        let folder = PathBuf::from(&self.folder);
+        match self.extra.get("real").and_then(Value::as_str) {
+            Some(real) if cfg!(unix) => PathBuf::from(real),
+            _ => spot::real_of(&folder).unwrap_or(folder),
         }
     }
 
@@ -1480,5 +1524,44 @@ mod tests {
         assert!(again.notice.is_empty(), "{}", again.notice);
         assert_eq!(again.sessions.len(), 1);
         assert_eq!(again.sessions[0].messages[0].body, "요청 40");
+    }
+
+    /// 대화는 처음 정한 실제 폴더를 기억하고, 다른 곳을 가리키게 되면 알아본다(이슈 502)
+    #[cfg(unix)]
+    #[test]
+    fn place_remembers_the_first_real_folder() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().canonicalize().unwrap();
+        let base = base.join(format!("calcifer-place-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (a, b, link) = (base.join("a"), base.join("b"), base.join("고른 것"));
+        fs::create_dir_all(&a).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        symlink(&a, &link).unwrap();
+        let mut s = Session::new(link.to_str().unwrap());
+        // 예전 기록에는 없다: 지금 가리키는 곳을 쓴다
+        assert_eq!(s.place().unwrap(), a);
+        s.pin();
+        assert_eq!(s.place().unwrap(), a);
+        // 기록을 저장했다 읽어도 남고, 고른 경로는 그대로다
+        let mut s: Session = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(s.folder, link.to_str().unwrap());
+        // 고른 링크가 다른 폴더로 바뀌면 멈춘다. 다시 적어도 처음 것이 남는다
+        fs::remove_file(&link).unwrap();
+        symlink(&b, &link).unwrap();
+        s.pin();
+        assert_eq!(s.place().unwrap_err(), spot::moved());
+        // 지웠다 다시 만든 폴더는 같은 자리라 그대로 쓴다
+        fs::remove_file(&link).unwrap();
+        symlink(&a, &link).unwrap();
+        fs::remove_dir(&a).unwrap();
+        assert_ne!(
+            s.place().unwrap_err(),
+            spot::moved(),
+            "없어진 것은 따로 알린다"
+        );
+        fs::create_dir(&a).unwrap();
+        assert_eq!(s.place().unwrap(), a);
+        fs::remove_dir_all(&base).unwrap();
     }
 }

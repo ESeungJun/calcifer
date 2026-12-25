@@ -13,7 +13,7 @@
 //! '겹친 파일'로 사용자가 고른다(내용이 같으면 겹친 것으로 보지 않는다).
 
 use crate::snapshot::{self, Snapshot};
-use crate::spot::Spot;
+use crate::spot::{self, Root, Spot};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -35,8 +35,11 @@ pub fn default_work_root() -> Option<PathBuf> {
 
 #[derive(Serialize, Deserialize)]
 struct Meta {
+    /// 원래 폴더의 실제 경로. `real` 이 없는 옛 기록은 사용자가 고른 경로라 열 때 실제 경로로 바꾼다(이슈 502)
     origin: String,
     work: String,
+    #[serde(default)]
+    real: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,8 +97,8 @@ fn split(rel: &str) -> Option<(Vec<OsString>, OsString)> {
 }
 
 /// `root/rel` 이 링크를 지나지 않는 보통 파일이면 그 내용
-fn read_plain(root: &Path, rel: &str) -> Option<Vec<u8>> {
-    Spot::new(root, &root.join(rel)).ok()?.read().ok()
+fn read_plain(root: &Root, rel: &str) -> Option<Vec<u8>> {
+    Spot::new(root, &root.path().join(rel)).ok()?.read().ok()
 }
 
 /// 경로의 폴더들이 모두 링크가 아닌 진짜 폴더인지(원래 폴더 밖으로 새지 않게)
@@ -134,6 +137,7 @@ impl Workspace {
         }
         // 사본 자리가 원래 폴더 안이면 사본을 뜨는 동안 사본까지 다시 담긴다
         let o = fs::canonicalize(origin).map_err(io)?;
+        let origin = &spot::real_of(origin).map_err(io)?;
         // 아직 없는 자리면 있는 데까지 실제 경로로 푼다(/var → /private/var 같은 링크)
         let w = work_root
             .ancestors()
@@ -155,13 +159,13 @@ impl Workspace {
             .file_name()
             .map(|n| n.to_os_string())
             .unwrap_or_else(|| OsString::from("사본")); // i18n-ok: 폴더 이름
-        let ws = Workspace {
+        let mut ws = Workspace {
             work: work_root.join(&id[..8]).join(name),
             id,
             origin: origin.to_path_buf(),
             root,
         };
-        let made = (|| -> Result<(), String> {
+        let made = (|ws: &mut Workspace| -> Result<(), String> {
             let snap = snapshot::take(origin, &ws.root, cancelled).map_err(|e| match e {
                 snapshot::SnapError::TooBig(why) => {
                     crate::tr!("{why}. 너무 커서 따로 된 작업 공간을 만들 수 없어요.", why)
@@ -171,6 +175,7 @@ impl Workspace {
             fs::rename(&snap.place, ws.base_place()).map_err(io)?;
             let work = ws.work_dir();
             fs::create_dir_all(&work).map_err(io)?;
+            ws.work = spot::real_of(&work).map_err(io)?;
             let from = ws.base_place().join("files");
             for rel in snapshot::files(&from) {
                 let target = work.join(&rel);
@@ -182,10 +187,11 @@ impl Workspace {
             let meta = Meta {
                 origin: origin.display().to_string(),
                 work: ws.work.display().to_string(),
+                real: true,
             };
             let text = serde_json::to_string(&meta).map_err(io)?;
             crate::store::write_atomic(&ws.root.join("meta.json"), &text, true).map_err(io)
-        })();
+        })(&mut ws);
         if let Err(e) = made {
             let _ = ws.discard();
             return Err(e);
@@ -200,16 +206,33 @@ impl Workspace {
         let root = base.join(DIR).join(id);
         let meta: Meta =
             serde_json::from_str(&fs::read_to_string(root.join("meta.json")).ok()?).ok()?;
+        let real = |path: String| {
+            let path = PathBuf::from(path);
+            if meta.real {
+                return path;
+            }
+            spot::real_of(&path).unwrap_or(path)
+        };
         Some(Workspace {
             id: id.to_string(),
-            origin: PathBuf::from(meta.origin),
-            work: PathBuf::from(meta.work),
+            origin: real(meta.origin),
+            work: real(meta.work),
             root,
         })
     }
 
+    /// (사본, 원래 폴더)를 연다. 다른 곳을 가리키게 됐으면 열지 않는다(이슈 502)
+    fn roots(&self) -> Result<(Root, Root), String> {
+        let open = |p: &Path| Root::open(p).map_err(|e| e.to_string());
+        Ok((open(&self.work)?, open(&self.origin)?))
+    }
+
     /// 넣을 것 목록. 사본에서 바뀐 파일마다, 원래 폴더도 다르게 바뀌었으면 겹친 것으로 표시한다
     pub fn plan(&self) -> Result<Vec<PlanFile>, String> {
+        self.plan_in(&self.roots()?)
+    }
+
+    fn plan_in(&self, (work, origin): &(Root, Root)) -> Result<Vec<PlanFile>, String> {
         let place = self.base_place();
         let mine = Snapshot::new(self.work_dir(), &place).diff().map_err(io)?;
         let theirs = Snapshot::new(&self.origin, &place).diff().map_err(io)?;
@@ -228,7 +251,7 @@ impl Workspace {
         ] {
             for p in list {
                 // 원래 폴더가 이미 같으면(앞서 넣었거나 같게 바꿈) 넣을 것이 없다
-                if read_plain(&self.work, p) == read_plain(&self.origin, p) {
+                if read_plain(work, p) == read_plain(origin, p) {
                     continue;
                 }
                 out.push(PlanFile {
@@ -248,13 +271,15 @@ impl Workspace {
         if !self.origin.is_dir() {
             return Err(crate::tr!("원래 폴더를 찾지 못했어요. 옮기거나 지웠을 수 있어요.").into());
         }
+        let roots = self.roots()?;
+        let (work, origin) = &roots;
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
         let kept = self.root.join("kept").join(stamp.to_string());
         let mut done = Applied::default();
-        for f in self.plan()? {
+        for f in self.plan_in(&roots)? {
             if f.conflict && !mine.contains(&f.path) {
                 done.skipped += 1;
                 continue;
@@ -269,7 +294,7 @@ impl Workspace {
             }
             let target = self.origin.join(&f.path);
             // 원래 파일이 있으면 보관해 둔다
-            if let Some(old) = read_plain(&self.origin, &f.path) {
+            if let Some(old) = read_plain(origin, &f.path) {
                 let to = kept.join(&f.path);
                 if let Some(p) = to.parent() {
                     fs::create_dir_all(p).map_err(io)?;
@@ -283,18 +308,18 @@ impl Workspace {
             }
             match f.kind {
                 Kind::Added | Kind::Modified => {
-                    let Some(bytes) = read_plain(&self.work, &f.path) else {
+                    let Some(bytes) = read_plain(work, &f.path) else {
                         done.skipped += 1;
                         continue;
                     };
-                    crate::office::put_file(&self.origin, &dirs, &name, &bytes).map_err(|e| {
+                    crate::office::put_file(origin, &dirs, &name, &bytes).map_err(|e| {
                         crate::tr!("'{path}' 을(를) 넣지 못했어요. ({e})", path = f.path, e = e)
                     })?;
                     done.written += 1;
                 }
                 Kind::Removed => {
                     if fs::symlink_metadata(&target).is_ok_and(|m| m.file_type().is_file()) {
-                        Spot::new(&self.origin, &target)
+                        Spot::new(origin, &target)
                             .and_then(|t| t.remove_file())
                             .map_err(io)?;
                         done.removed += 1;
@@ -332,7 +357,10 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("calcifer-ws-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("calcifer-ws-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
@@ -450,5 +478,41 @@ mod tests {
         ] {
             let _ = fs::remove_dir_all(d);
         }
+    }
+
+    /// 링크로 된 폴더도 원래 폴더로 쓸 수 있고, 만든 뒤 원래 폴더가 다른 곳을 가리키게 되면 넣지 않는다(이슈 502)
+    #[cfg(unix)]
+    #[test]
+    fn linked_origin_works_and_moved_origin_stops() {
+        use std::os::unix::fs::symlink;
+        let base = tmp("link-base");
+        let real = base.join("진짜");
+        let out = base.join("밖");
+        for d in [&real, &out] {
+            fs::create_dir_all(d).unwrap();
+            fs::write(d.join("a.txt"), "처음").unwrap();
+        }
+        let link = base.join("고른 폴더");
+        symlink(&real, &link).unwrap();
+        let ws = Workspace::create(&base, &base.join("spaces"), &link, &|| false).unwrap();
+        fs::write(ws.work.join("a.txt"), "고침").unwrap();
+        // 실제 경로가 없는 예전 기록도 예전처럼 넣는다
+        let meta = ws.root.join("meta.json");
+        let new = fs::read_to_string(&meta).unwrap();
+        let old = serde_json::json!({ "origin": link, "work": ws.work });
+        fs::write(&meta, old.to_string()).unwrap();
+        let again = Workspace::open(&base, &ws.id).unwrap();
+        assert_eq!(again, ws);
+        assert_eq!(again.apply(&HashSet::new()).unwrap().written, 1);
+        assert_eq!(fs::read_to_string(real.join("a.txt")).unwrap(), "고침");
+
+        fs::write(&meta, new).unwrap();
+        fs::write(ws.work.join("a.txt"), "또 고침").unwrap();
+        fs::rename(&real, base.join("옮김")).unwrap();
+        symlink(&out, &real).unwrap();
+        let ws = Workspace::open(&base, &ws.id).unwrap();
+        assert_eq!(ws.apply(&HashSet::new()).unwrap_err(), spot::moved());
+        assert_eq!(fs::read_to_string(out.join("a.txt")).unwrap(), "처음");
+        let _ = fs::remove_dir_all(&base);
     }
 }

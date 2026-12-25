@@ -456,12 +456,7 @@ fn remove_chat(app: &AppHandle, core: &Core, id: &str) -> Result<(), String> {
     // 작업 공간 대화면 대화를 지운 뒤(지우기가 거절되면 그대로 두고) 사본도 지운다(이슈 144)
     let space = crate::workspaces::lookup(core, id);
     // 함께 쓰는 폴더면 지운 대화가 다른 사람에게 남지 않게 목록을 다시 쓴다(이슈 248)
-    let folder = core
-        .store
-        .lock()
-        .unwrap()
-        .get(id)
-        .map(|s| std::path::PathBuf::from(&s.folder));
+    let folder = core.store.lock().unwrap().get(id).map(|s| s.known_place());
     core.remove(id)?;
     if let Some(f) = folder {
         crate::team::republish(core, f);

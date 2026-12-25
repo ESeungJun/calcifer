@@ -14,7 +14,7 @@ fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
         .lock()
         .unwrap()
         .get(id)
-        .map(|s| PathBuf::from(&s.folder))
+        .map(|s| s.known_place())
         .ok_or_else(|| calcifer_core::tr!("대화를 찾지 못했어요.").to_string())
 }
 

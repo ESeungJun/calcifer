@@ -573,9 +573,10 @@ impl Snapshot {
         let undone = self.undone_place();
         let mark = undone.with_extension(REVERTING);
         fs::create_dir_all(self.place.join("undone"))?;
-        fs::write(&mark, self.folder.to_str().unwrap_or_default())?;
+        let temp = temp_name();
+        fs::write(&mark, mark_text(&self.folder, &temp, true))?;
         let mut steps = Vec::new();
-        let Err(e) = self.apply(&changes, &undone, &mut steps) else {
+        let Err(e) = self.apply(&changes, &undone, &temp, &mut steps) else {
             // 표시를 못 지우면 비워서라도, 끝난 되돌리기를 다음에 켤 때 뒤집지 않게 한다
             if fs::remove_file(&mark).is_err() {
                 let _ = fs::write(&mark, "");
@@ -597,7 +598,13 @@ impl Snapshot {
     }
 
     /// `restore` 의 본문. 폴더에 손댈 때마다 `steps` 에 적어, 실패하면 부르는 쪽이 푼다.
-    fn apply(&self, changes: &Changes, undone: &Path, steps: &mut Vec<Step>) -> io::Result<()> {
+    fn apply(
+        &self,
+        changes: &Changes,
+        undone: &Path,
+        temp: &str,
+        steps: &mut Vec<Step>,
+    ) -> io::Result<()> {
         let root = self.folder.canonicalize()?;
         let stash = |path: &Path, steps: &mut Vec<Step>| -> io::Result<()> {
             let rel = path.strip_prefix(&self.folder).map_err(io::Error::other)?;
@@ -625,7 +632,8 @@ impl Snapshot {
             let mut n = 2;
             while fs::symlink_metadata(&target).is_ok() {
                 // 이름이 달라져 제자리를 모르니, 도중에 꺼지면 저절로 풀지 않고 남겨 두게 한다
-                fs::write(undone.with_extension(REVERTING), "")?;
+                let mark = mark_text(&self.folder, temp, false);
+                fs::write(undone.with_extension(REVERTING), mark)?;
                 let mut name = path.file_name().unwrap_or_default().to_os_string();
                 name.push(format!("-{n}"));
                 target.set_file_name(name);
@@ -696,7 +704,7 @@ impl Snapshot {
             let target = clear_way(rel, steps)?;
             steps.push(Step::Copied(target.clone())); // 쓰다 만 파일도 치우게 먼저 적는다
             let copy = self.place.join("files").join(rel);
-            copy_whole(&copy, &writing(&self.folder, undone), &target)?;
+            copy_whole(&copy, &self.folder.join(temp), &target)?;
         }
         Ok(())
     }
@@ -741,20 +749,35 @@ fn stashes(place: &Path, ext: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// 폴더에 넣을 사본을 다 쓸 때까지 쓰는 임시 이름. 되돌리기 하나에 하나뿐이라 꺼진 뒤에도 찾아 지운다
-fn writing(folder: &Path, stash: &Path) -> PathBuf {
-    let stamp = stash.file_name().unwrap_or_default().to_string_lossy();
-    folder.join(format!(".calcifer-{stamp}.tmp"))
+/// 표시의 내용: 원래 폴더, 폴더에 넣을 사본을 다 쓸 때까지 쓰는 임시 이름(꺼진 뒤 찾아 지우려고), 저절로 풀어도 되는지
+fn mark_text(folder: &Path, temp: &str, auto: bool) -> String {
+    serde_json::json!([folder.to_str(), temp, auto]).to_string()
+}
+
+/// 작업 폴더에 남이 미리 만들어 둔 링크를 따라 폴더 밖에 쓰지 않게, 짐작할 수 없는 이름을 쓴다
+fn temp_name() -> String {
+    format!(".calcifer-{}.tmp", uuid::Uuid::new_v4().simple())
+}
+
+/// 비어 있는 자리에만 복사한다. `fs::copy` 는 받는 자리에 링크가 있으면 따라가 덮어쓴다
+fn copy_new(src: &Path, dst: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(dst).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    copy2(src, dst)
 }
 
 /// 임시 이름에 다 쓴 뒤 이름을 바꿔 끼운다. 도중에 꺼져도 잘린 파일이 제자리에 남지 않는다
 fn copy_whole(src: &Path, temp: &Path, dst: &Path) -> io::Result<()> {
-    copy2(src, temp)
+    if fs::symlink_metadata(temp).is_ok() {
+        return Err(io::ErrorKind::AlreadyExists.into()); // 우리가 만든 것이 아니니 지우지도 않는다
+    }
+    copy_new(src, temp)
         .and_then(|()| fs::rename(temp, dst))
         .or_else(|_| {
             // 원본의 잠금이 따라와 이름을 바꿀 수 없는 때(Finder '잠금')
             drop_temp(temp);
-            copy2(src, dst)
+            copy_new(src, dst)
         })
 }
 
@@ -794,10 +817,16 @@ pub fn recover_all(base: &Path) -> Vec<PathBuf> {
     for place in places.map(|e| e.path()) {
         for stash in stashes(&place, REVERTING) {
             let mark = stash.with_extension(REVERTING);
-            let folder = fs::read_to_string(&mark).and_then(|f| Path::new(&f).canonicalize());
-            if let Ok(folder) = folder {
-                drop_temp(&writing(&folder, &stash));
-                put_back(&stash, &folder, &place.join("files"));
+            let text = fs::read_to_string(&mark).unwrap_or_default();
+            if let Ok((folder, temp, auto)) = serde_json::from_str::<(PathBuf, String, bool)>(&text)
+                && let Ok(folder) = folder.canonicalize()
+            {
+                if temp.starts_with(".calcifer-") && !temp.contains(['/', '\\']) {
+                    drop_temp(&folder.join(temp));
+                }
+                if auto {
+                    put_back(&stash, &folder, &place.join("files"));
+                }
             }
             let _ = fs::rename(&mark, stash.with_extension(KEPT));
         }
@@ -1421,7 +1450,7 @@ mod tests {
         let crash = || {
             fs::create_dir_all(&stash).unwrap();
             let mark = stash.with_extension(REVERTING);
-            fs::write(mark, folder.to_str().unwrap()).unwrap();
+            fs::write(mark, mark_text(&folder, ".calcifer-1.tmp", true)).unwrap();
             fs::rename(&menu, stash.join("menu.txt")).unwrap();
         };
         crash();
@@ -1459,13 +1488,38 @@ mod tests {
         assert_eq!(prune(&base, &[]), 1);
     }
 
+    /// 작업 폴더에 심어 둔 링크를 따라 폴더 밖 파일을 덮거나 지우지 않는다(보안 검사, 이슈 495)
+    #[cfg(unix)]
+    #[test]
+    fn planted_link_is_not_written_through() {
+        let (tmp, folder, base) = setup("planted");
+        let (src, out) = (tmp.0.join("src.txt"), tmp.0.join("밖.txt"));
+        write(&src, "사본");
+        write(&out, "밖의 내용");
+        let link = folder.join("link");
+        std::os::unix::fs::symlink(&out, &link).unwrap();
+        let there = folder.join("새 자리.txt");
+        assert!(copy_whole(&src, &link, &there).is_err());
+        assert!(copy_new(&src, &link).is_err());
+        assert!(link.is_symlink() && !there.exists());
+        assert_eq!(read(&out), "밖의 내용");
+        assert_ne!(temp_name(), temp_name());
+        // 표시가 가리키는 임시 이름이 폴더 밖이면 지우지 않는다
+        let stash = base.join("p").join("undone").join("1");
+        fs::create_dir_all(&stash).unwrap();
+        let mark = mark_text(&folder, ".calcifer-/../../밖.txt", true);
+        fs::write(stash.with_extension(REVERTING), mark).unwrap();
+        recover_all(&base);
+        assert_eq!(read(&out), "밖의 내용");
+    }
+
     /// 되돌리기를 끝까지 한 뒤 표시만 되살린다: 표시를 지우기 직전에 꺼진 상태
     fn crash_at_end(snap: &Snapshot) {
         snap.restore(None).unwrap();
         let undone = snap.place.join("undone");
         let stash = fs::read_dir(undone).unwrap().next().unwrap().unwrap();
         let mark = stash.path().with_extension(REVERTING);
-        fs::write(mark, snap.folder.to_str().unwrap()).unwrap();
+        fs::write(mark, mark_text(&snap.folder, &temp_name(), true)).unwrap();
     }
 
     #[cfg(unix)]
@@ -1499,10 +1553,9 @@ mod tests {
         let undone = snap.undone_place();
         fs::create_dir_all(snap.place.join("undone")).unwrap();
         let mark = undone.with_extension(REVERTING);
-        fs::write(&mark, folder.to_str().unwrap()).unwrap();
+        fs::write(&mark, mark_text(&folder, "x", true)).unwrap();
         let changes = snap.diff().unwrap();
-        snap.apply(&changes, &undone, &mut vec![]).unwrap();
-        assert_eq!(read(&mark), "");
+        snap.apply(&changes, &undone, "x", &mut vec![]).unwrap();
         assert_eq!(recover_all(&base), [undone]);
         assert_eq!(read(&folder.join("foo-2")), "사용자 파일");
         assert_eq!(read(&folder.join("foo")), "원본");

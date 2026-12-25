@@ -60,14 +60,21 @@ pub fn start(app: AppHandle) {
 
 /// 예전 설정에 맡길 폴더의 실제 경로를 적는다. 앱을 켤 때 한 번(이슈 502)
 pub fn pin(core: &Core) {
+    let open = || Config::open(&core.base);
+    let old = {
+        let _held = m::lock();
+        open()
+    };
+    // 네트워크 폴더는 오래 걸릴 수 있어 설정 잠금 밖에서 찾는다
+    let (None, Some(folder)) = (&old.real, &old.folder) else {
+        return;
+    };
+    let Ok(real) = Path::new(folder).canonicalize() else {
+        return;
+    };
     let _held = m::lock();
-    let mut cfg = Config::open(&core.base);
-    if cfg.real.is_none()
-        && let Some(real) = cfg
-            .folder
-            .as_ref()
-            .and_then(|f| Path::new(f).canonicalize().ok())
-    {
+    let mut cfg = open();
+    if cfg.real.is_none() && cfg.folder == old.folder {
         cfg.real = real.to_str().map(str::to_string);
         let _ = cfg.save(&core.base);
     }
@@ -164,7 +171,6 @@ async fn begin(app: &AppHandle, cfg: &Config, chat: i64, text: String) -> Result
     let real = cfg.real.as_deref().ok_or(tr!(
         "맡길 폴더를 확인하지 못했어요. Calcifer 설정 › 모바일 연동 › 메신저에서 일할 폴더를 다시 골라 주세요."
     ))?;
-    calcifer_core::store::still(Path::new(&folder), Path::new(real))?;
     let core = app.state::<Core>().inner().clone();
     let memory = app.state::<crate::extras::Memory>().inner().clone();
     let (service, model, label, effort) = crate::schedules::choice(&core);
@@ -187,6 +193,13 @@ async fn begin(app: &AppHandle, cfg: &Config, chat: i64, text: String) -> Result
     let id = core
         .create_with(Path::new(&folder), false)
         .map_err(|e| tr!("대화를 만들지 못했어요: {e}", e = e))?;
+    // 새 대화에 적힌 실제 경로가 고를 때와 다르면 맡기지 않고 빈 대화를 치운다
+    let site = core.store.lock().unwrap().get(&id).map(|s| s.site());
+    let place = site.map(|s| s.known_place()).unwrap_or_default();
+    if let Err(e) = calcifer_core::store::still(&place, Path::new(real)) {
+        let _ = core.remove(&id);
+        return Err(e);
+    }
     // 아주 빨리 끝나도 답을 놓치지 않게 보내기 전에 표에 넣는다
     app.state::<Waiting>()
         .0

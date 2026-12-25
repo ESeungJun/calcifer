@@ -2124,3 +2124,73 @@ async fn stale_point_goes_even_when_the_link_moved() {
     assert!(calcifer.revert_preview(&x).is_err());
     std::fs::remove_dir_all(&root).ok();
 }
+
+/// 링크를 걷어 내고 그 자리에 진짜 폴더를 두면 새 대화를 만들 수 있다. 링크를 다시 두면 다시 골라야 한다
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn real_folder_in_place_of_a_link_is_accepted() {
+    use std::os::unix::fs::symlink;
+    let (calcifer, root, dirs) = setup("unlinked", &["가게"]);
+    let link = root.canonicalize().unwrap().join("고른");
+    symlink(&dirs[0], &link).unwrap();
+    let old = calcifer.create(&link).unwrap();
+    change(&calcifer, &old).await;
+    std::fs::remove_file(&link).unwrap();
+    std::fs::create_dir(&link).unwrap();
+    // 한 번 받은 뒤에는 같은 경로에 실제 경로가 둘이다. 그래도 계속 받는다
+    for _ in 0..2 {
+        assert_eq!(calcifer.picked(link.clone()), link);
+        let id = calcifer.create(&link).unwrap();
+        change(&calcifer, &id).await;
+    }
+    assert!(calcifer.revert(&old, None).await.is_err());
+    assert!(link.join("바뀜.txt").exists());
+
+    std::fs::rename(&link, root.join("옮김")).unwrap();
+    symlink(&dirs[0], &link).unwrap();
+    assert!(calcifer.create(&link).is_err());
+    assert!(calcifer.create(&calcifer.picked(link.clone())).is_ok());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 처음 정한 자리에 링크가 들어온 동안 그 링크가 가리키는 폴더를 다른 대화가 바꿔도, 앞선 되돌리기 사본은 남는다
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn point_stays_when_a_link_took_the_place() {
+    use std::os::unix::fs::symlink;
+    let (calcifer, root, dirs) = setup("taken", &["가게", "밖"]);
+    let away = root.join("옮김");
+    let x = calcifer.create(&dirs[0]).unwrap();
+    change(&calcifer, &x).await;
+    std::fs::rename(&dirs[0], &away).unwrap();
+    symlink(&dirs[1], &dirs[0]).unwrap();
+    let y = calcifer.create(&dirs[1]).unwrap();
+    change(&calcifer, &y).await;
+    std::fs::remove_file(&dirs[0]).unwrap();
+    std::fs::rename(&away, &dirs[0]).unwrap();
+    assert_eq!(calcifer.revert_preview(&x).unwrap().added, ["바뀜.txt"]);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 확인을 기다리는 동안 폴더가 없어지면(외장 디스크를 뺌) 무엇을 볼지 알린다
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn missing_folder_while_waiting_is_explained() {
+    let (calcifer, root, dirs) = setup("unplugged", &["가게"]);
+    let id = calcifer.create(&dirs[0]).unwrap();
+    calcifer.submit(ask(&id, "고쳐 줘"), None, None).unwrap();
+    let waiting = || {
+        let live = calcifer.live(&id);
+        live.is_some_and(|l| l.status == Status::Waiting)
+    };
+    assert!(until(Duration::from_secs(20), waiting).await);
+    std::fs::rename(&dirs[0], root.join("뺌")).unwrap();
+    assert!(calcifer.confirm(&id, true, false, false, false));
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+    let last = {
+        let st = calcifer.store.lock().unwrap();
+        st.get(&id).unwrap().messages.last().unwrap().body.clone()
+    };
+    assert!(last.contains("폴더를 찾지 못했어요"), "{last}");
+    std::fs::remove_dir_all(&root).ok();
+}

@@ -1156,15 +1156,20 @@ impl Calcifer {
     /// 내 말풍선을 기록하고 초안·첨부를 비운다. (폴더, 단계 번호, 맥락)
     fn record_ask(&self, ask: &Ask) -> Result<(PathBuf, i64, String), String> {
         let id = ask.id.clone();
+        let site = self.store.lock().unwrap().get(&id).map(Session::site);
+        let mut site = site.ok_or(tr!("대화를 찾지 못했어요."))?;
+        site.pin();
+        let folder = site.place()?;
+        // 예전에 홈 폴더 같은 넓은 폴더로 만든 대화도 보내기 전에 막는다(이슈 423). 메신저·예약도 이 길을 지난다
+        crate::scope::check_send(&folder)?;
         let (folder, number, ctx) = {
             let mut st = self.store.lock().unwrap();
             let Some(s) = st.get_mut(&id) else {
                 return Err(tr!("대화를 찾지 못했어요.").into());
             };
-            s.pin();
-            let folder = s.place()?;
-            // 예전에 홈 폴더 같은 넓은 폴더로 만든 대화도 보내기 전에 막는다(이슈 423). 메신저·예약도 이 길을 지난다
-            crate::scope::check_send(&folder)?;
+            if let (None, Some(real)) = (s.real(), site.real()) {
+                s.extra.insert("real".into(), real.into());
+            }
             let fstr = s.folder.clone();
             let number = 1 + st
                 .sessions
@@ -1782,9 +1787,7 @@ impl Calcifer {
             let mut gone = Vec::new();
             let mut told = Vec::new();
             for s in st.sessions.iter_mut() {
-                if snapshot::same_place(&s.known_place(), folder)
-                    && (s.id != ask.id || pending.is_none())
-                {
+                if s.touched_by(folder) && (s.id != ask.id || pending.is_none()) {
                     let lost = discard_points(s);
                     if !lost.is_empty() && s.id != ask.id {
                         told.push(s.id.clone());
@@ -2257,14 +2260,19 @@ impl Calcifer {
         if let Some(s) = pending {
             s.discard();
         }
-        self.push(id, Message::new(NOTE, e.to_string()));
+        let why = if folder.is_dir() {
+            e.to_string()
+        } else {
+            crate::store::missing()
+        };
+        self.push(id, Message::new(NOTE, why));
         true
     }
 
     /// 작업 폴더가 처음 정한 곳 그대로인지. 아니면 까닭을 돌려준다(이슈 502)
     fn check_place(&self, id: &str) -> Result<(), String> {
-        let st = self.store.lock().unwrap();
-        st.get(id).map_or(Ok(()), |s| s.place().map(drop))
+        let site = self.store.lock().unwrap().get(id).map(Session::site);
+        site.map_or(Ok(()), |s| s.place().map(drop))
     }
 
     /// 되돌리기 전 고를 목록.
@@ -2299,7 +2307,7 @@ impl Calcifer {
             let st = self.store.lock().unwrap();
             st.sessions
                 .iter()
-                .filter(|s| snapshot::same_place(&s.known_place(), folder))
+                .filter(|s| s.touched_by(folder))
                 .any(|s| self.is_running(&s.id))
         };
         if busy {
@@ -2321,7 +2329,7 @@ impl Calcifer {
                 let st = self.store.lock().unwrap();
                 st.sessions
                     .iter()
-                    .filter(|s| snapshot::same_place(&s.known_place(), folder))
+                    .filter(|s| s.touched_by(folder))
                     .map(|s| s.id.clone())
                     .collect()
             };
@@ -2420,8 +2428,10 @@ impl Calcifer {
         if !snap.exists() {
             return Err(tr!("그 변경의 사본을 찾지 못했어요.").into());
         }
-        s.place()?;
         let undo = points[k..].iter().filter(|p| !p.restored).count();
+        let site = s.site();
+        drop(st);
+        site.place()?;
         Ok((snap, undo))
     }
 
@@ -2493,8 +2503,9 @@ impl Calcifer {
 
     /// `secret` 이면 기록을 남기지 않는 대화(이슈 136): 기록 파일·기억에 쓰지 않는다.
     pub fn create_with(&self, folder: &Path, secret: bool) -> Result<String, String> {
-        self.check_folder(folder)?;
         let mut s = Self::new_session(folder)?;
+        // 확인한 뒤에 바뀌지 않게, 새 대화에 적힌 실제 경로로 본다
+        self.check_known(folder, &s.known_place())?;
         s.set_secret(secret);
         self.add(self.store.lock().unwrap(), s)
     }
@@ -2503,6 +2514,19 @@ impl Calcifer {
     /// 이어 만드는 대화가 바뀐 곳을 '처음 정한 곳'으로 새로 적지 않게 한다. 폴더 고르기 창에서
     /// 다시 고른 폴더는 [`Self::picked`] 가 실제 경로로 바꿔 줘서 여기에 걸리지 않는다
     pub fn check_folder(&self, folder: &Path) -> Result<(), String> {
+        self.check_known(folder, folder)
+    }
+
+    /// 앱이 `folder` 로 아는 실제 경로들이 `now` 와 같은 곳인지
+    fn check_known(&self, folder: &Path, now: &Path) -> Result<(), String> {
+        // 링크 없는 폴더면 다른 곳을 가리킬 수 없다. 링크를 걷어 내고 그 자리에 진짜 폴더를 둔 경우도 여기서 받는다
+        if now
+            .canonicalize()
+            .map(crate::spot::plain)
+            .is_ok_and(|p| p == folder)
+        {
+            return Ok(());
+        }
         let Some(text) = folder.to_str() else {
             return Ok(());
         };
@@ -2521,7 +2545,7 @@ impl Calcifer {
         }
         known
             .iter()
-            .try_for_each(|real| crate::store::still(folder, real))
+            .try_for_each(|real| crate::store::still(now, real))
     }
 
     /// 사용자가 폴더 고르기 창에서 방금 고른 폴더. 아는 폴더가 다른 곳을 가리키게 된 것이면 지금 가리키는 실제 경로로

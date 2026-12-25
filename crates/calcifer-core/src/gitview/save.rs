@@ -347,13 +347,13 @@ pub fn start(folder: &Path) -> Result<String, String> {
     if std::fs::symlink_metadata(&dot_git).is_ok() {
         return Err(crate::tr!("이 폴더의 .git 이 망가져 있어 시작하지 않았어요.").into());
     }
+    let root = Root::open(&real).map_err(|e| e.to_string())?;
     if !ok(&exe, &real, &["init", "-q"]) {
         return Err(crate::tr!("기록을 시작하지 못했어요.").into());
     }
     let _ = wgit(&exe, &real, &["symbolic-ref", "HEAD", "refs/heads/main"]);
     // 비밀 값·설치 폴더는 이 폴더의 .gitignore 와 상관없이 늘 뺀다(.gitignore 가 이미 있어도, 코드 리뷰)
     // git 이 만든 파일이라도 그사이 링크로 바뀌었을 수 있어 연 폴더 기준으로 읽고 쓰고 지운다(이슈 502)
-    let root = Root::open(&real).map_err(|e| e.to_string())?;
     let at = |path: &Path| Spot::new(&root, path);
     let info = dot_git.join("info");
     let old = at(&info.join("exclude")).and_then(|p| p.read());

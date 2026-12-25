@@ -609,10 +609,11 @@ fn ext_pick(folder: Option<&str>, path: &str) -> Result<Item, String> {
 
 #[tauri::command]
 pub fn ext_toggle(core: State<Core>, folder: Option<String>, path: String) -> Result<(), String> {
-    if let Some(f) = &folder {
-        core.check_folder(Path::new(f))?;
-    }
     let it = ext_pick(folder.as_deref(), &path)?;
+    // '모든 폴더' 것은 지금 폴더와 상관없다
+    if let Some(f) = &it.guard {
+        core.check_folder(f)?;
+    }
     extensions::toggle(&it)
         .map(|_| ())
         .map_err(|e| match e.kind() {
@@ -629,10 +630,11 @@ pub fn ext_toggle(core: State<Core>, folder: Option<String>, path: String) -> Re
 
 #[tauri::command]
 pub fn ext_trash(core: State<Core>, folder: Option<String>, path: String) -> Result<(), String> {
-    if let Some(f) = &folder {
-        core.check_folder(Path::new(f))?;
-    }
     let it = ext_pick(folder.as_deref(), &path)?;
+    // '모든 폴더' 것은 지금 폴더와 상관없다
+    if let Some(f) = &it.guard {
+        core.check_folder(f)?;
+    }
     extensions::trash(&it).map_err(|e| {
         calcifer_core::tr!(
             "휴지통으로 옮기지 못했어요: {reason}",

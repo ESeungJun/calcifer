@@ -288,6 +288,11 @@ pub fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
+/// 작업 폴더가 없을 때 보일 말
+pub(crate) fn missing() -> String {
+    crate::tr!("폴더를 찾지 못했어요. 폴더가 옮겨졌거나 지워졌는지 확인해 주세요.").into()
+}
+
 /// `folder` 가 처음 정한 실제 경로 `real` 을 아직 가리키는지. 아니면 까닭을 돌려준다(이슈 502)
 pub fn still(folder: &Path, real: &Path) -> Result<(), String> {
     // 대소문자만 바꾼 이름처럼 글자가 달라도 같은 폴더일 수 있다
@@ -362,13 +367,35 @@ impl Session {
     }
 
     /// 처음 쓸 때 정한 실제 폴더 경로를 적는다(이슈 502). 이미 있으면 바꾸지 않는다: 그 뒤 폴더가 다른 곳을 가리키게 되면
-    /// [`Self::place`] 가 알아본다. 예전 기록은 다음에 보낼 때 적힌다
+    /// [`Self::place`] 가 알아본다. 예전 기록은 앱을 켤 때 적힌다(`pin_all`)
     pub fn pin(&mut self) {
         if !self.extra.contains_key("real")
             && let Ok(real) = Path::new(&self.folder).canonicalize()
             && let Some(real) = real.to_str()
         {
             self.extra.insert("real".into(), real.into());
+        }
+    }
+
+    /// 폴더 칸만 옮겨 담은 대화. 응답 없는 네트워크 폴더를 기다리는 동안 다른 대화가 멈추지 않게,
+    /// 기록 잠금 안에서는 이것만 받아 두고 [`Self::pin`]·[`Self::place`]·[`Self::known_place`] 는 잠금 밖에서 부른다
+    pub fn site(&self) -> Session {
+        let mut s = Session::new(self.folder.clone());
+        if let Some(real) = self.real() {
+            s.extra.insert("real".into(), real.into());
+        }
+        s
+    }
+
+    /// `folder` 의 변경이 이 대화의 작업 폴더에 닿는지(같거나 한쪽이 다른 쪽 안).
+    /// 처음 정한 자리에 링크가 들어와 있으면 따라가지 않는다: 그 링크가 가리키는 곳은 이 대화의 폴더가 아니다
+    pub fn touched_by(&self, folder: &Path) -> bool {
+        match self.real().map(Path::new) {
+            Some(real) if cfg!(unix) && Root::open(real).is_err() => {
+                let folder = crate::snapshot::resolve(folder);
+                real.starts_with(&folder) || folder.starts_with(real)
+            }
+            _ => crate::snapshot::same_place(&self.known_place(), folder),
         }
     }
 
@@ -380,11 +407,6 @@ impl Session {
     /// 파일을 다룰 작업 폴더(실제 경로). 처음 정한 곳과 다른 곳을 가리키면 오류
     pub fn place(&self) -> Result<PathBuf, String> {
         let folder = Path::new(&self.folder);
-        let missing = || {
-            String::from(crate::tr!(
-                "폴더를 찾지 못했어요. 폴더가 옮겨졌거나 지워졌는지 확인해 주세요."
-            ))
-        };
         if !folder.is_dir() {
             return Err(missing());
         }

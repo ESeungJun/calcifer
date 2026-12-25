@@ -455,7 +455,8 @@ fn remove_chat(app: &AppHandle, core: &Core, id: &str) -> Result<(), String> {
     // 작업 공간 대화면 대화를 지운 뒤(지우기가 거절되면 그대로 두고) 사본도 지운다(이슈 144)
     let space = crate::workspaces::lookup(core, id);
     // 함께 쓰는 폴더면 지운 대화가 다른 사람에게 남지 않게 목록을 다시 쓴다(이슈 248)
-    let folder = core.store.lock().unwrap().get(id).map(|s| s.known_place());
+    let site = core.store.lock().unwrap().get(id).map(|s| s.site());
+    let folder = site.map(|s| s.known_place());
     core.remove(id)?;
     if let Some(f) = folder {
         crate::team::republish(core, f);
@@ -1157,16 +1158,15 @@ pub(crate) fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
 
 /// 폴더의 파일을 바꾸거나, 거기서 명령을 돌리거나, 밖에 내보낼 때 쓸 실제 경로. 처음 정한 곳이 아니면 까닭을 돌려준다(이슈 502)
 pub(crate) fn work_folder(core: &Core, id: &str) -> Result<PathBuf, String> {
-    let st = core.store.lock().unwrap();
-    let s = st
-        .get(id)
-        .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
-    s.place()
+    let site = core.store.lock().unwrap().get(id).map(|s| s.site());
+    site.ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?
+        .place()
 }
 
 fn roots(core: &Core, id: &str) -> Vec<PathBuf> {
     let mut r = vec![core.base.join("attachments")];
-    if let Some(s) = core.store.lock().unwrap().get(id) {
+    let site = core.store.lock().unwrap().get(id).map(|s| s.site());
+    if let Some(s) = site {
         // 답에 적힌 경로는 실제 경로일 수 있다
         r.extend([PathBuf::from(&s.folder), s.known_place()]);
     }

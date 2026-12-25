@@ -45,7 +45,7 @@ struct Choice {
 
 /// 원래 대화에서 작업 공간을 만들 수 있는지 보고 그 폴더를 돌려준다
 fn origin_of(core: &Core, id: &str) -> Result<std::path::PathBuf, String> {
-    let (origin, place) = {
+    let site = {
         let st = core.store.lock().unwrap();
         let s = st
             .get(id)
@@ -63,8 +63,9 @@ fn origin_of(core: &Core, id: &str) -> Result<std::path::PathBuf, String> {
             )
             .into());
         }
-        (s.folder.clone(), s.place()?)
+        s.site()
     };
+    let (origin, place) = (site.folder.clone(), site.place()?);
     if folders::Guides::open(core.base.join(folders::FILE)).readonly_for(&origin) {
         return Err(calcifer_core::tr!(
             "'읽기만' 폴더라 따로 된 작업 공간을 만들 수 없어요. 폴더 지침에서 바꿀 수 있어요."

@@ -9,7 +9,7 @@ use calcifer_core::folders::{self, FolderGuide, Guides};
 use calcifer_core::memory::{By, Item as Note, Why};
 use calcifer_core::{mcpprobe, share, update, usage};
 use serde::Serialize;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -608,7 +608,10 @@ fn ext_pick(folder: Option<&str>, path: &str) -> Result<Item, String> {
 }
 
 #[tauri::command]
-pub fn ext_toggle(folder: Option<String>, path: String) -> Result<(), String> {
+pub fn ext_toggle(core: State<Core>, folder: Option<String>, path: String) -> Result<(), String> {
+    if let Some(f) = &folder {
+        core.check_folder(Path::new(f))?;
+    }
     let it = ext_pick(folder.as_deref(), &path)?;
     extensions::toggle(&it)
         .map(|_| ())
@@ -625,7 +628,10 @@ pub fn ext_toggle(folder: Option<String>, path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn ext_trash(folder: Option<String>, path: String) -> Result<(), String> {
+pub fn ext_trash(core: State<Core>, folder: Option<String>, path: String) -> Result<(), String> {
+    if let Some(f) = &folder {
+        core.check_folder(Path::new(f))?;
+    }
     let it = ext_pick(folder.as_deref(), &path)?;
     extensions::trash(&it).map_err(|e| {
         calcifer_core::tr!(
@@ -671,13 +677,7 @@ pub fn ext_checkup(folder: Option<String>) -> String {
 
 #[tauri::command]
 pub async fn share_list(core: State<'_, Core>, id: String) -> Result<share::Candidates, String> {
-    let folder = core
-        .store
-        .lock()
-        .unwrap()
-        .get(&id)
-        .map(|s| PathBuf::from(&s.folder))
-        .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
+    let folder = crate::commands::work_folder(&core, &id)?;
     tauri::async_runtime::spawn_blocking(move || share::candidates(&folder))
         .await
         .map_err(|e| e.to_string())
@@ -691,13 +691,7 @@ pub async fn share_zip(
     id: String,
     rels: Vec<String>,
 ) -> Result<Option<String>, String> {
-    let folder = core
-        .store
-        .lock()
-        .unwrap()
-        .get(&id)
-        .map(|s| PathBuf::from(&s.folder))
-        .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
+    let folder = crate::commands::work_folder(&core, &id)?;
     let name = format!(
         "{}.zip",
         folder

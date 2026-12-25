@@ -135,6 +135,10 @@ pub async fn route_send(
                 name = p.folder
             ));
         }
+        // 붙인 폴더는 붙일 때 실제 경로로 적었다. 그 자리가 다른 곳을 가리키게 됐으면 맡기지 않는다(이슈 502)
+        if dir != main {
+            calcifer_core::store::still(&dir, &dir)?;
+        }
         targets.push((dir, p));
     }
     let mut done: Vec<RouteJob> = vec![];

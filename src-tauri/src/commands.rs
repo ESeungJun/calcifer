@@ -327,7 +327,7 @@ pub async fn set_open(core: State<'_, Core>, id: Option<String>) -> Result<(), S
 }
 
 #[tauri::command]
-pub async fn pick_folder(app: AppHandle) -> Option<String> {
+pub async fn pick_folder(app: AppHandle, core: State<'_, Core>) -> Result<Option<String>, ()> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
@@ -337,9 +337,8 @@ pub async fn pick_folder(app: AppHandle) -> Option<String> {
     .await
     .ok()
     .flatten();
-    picked
-        .and_then(|p| p.into_path().ok())
-        .map(|p| p.display().to_string())
+    let picked = picked.and_then(|p| p.into_path().ok());
+    Ok(picked.map(|p| core.picked(p).display().to_string()))
 }
 
 /// 고른 폴더를 대화 폴더로 쓸 수 있는지 미리 본다(이슈 483): 보낸 뒤가 아니라 고른 자리에서 알리려고.
@@ -1156,10 +1155,21 @@ pub(crate) fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| calcifer_core::tr!("대화를 찾지 못했어요.").into())
 }
 
+/// 폴더의 파일을 바꾸거나, 거기서 명령을 돌리거나, 밖에 내보내기 전에: 처음 정한 곳이 아니면 까닭을 돌려준다(이슈 502)
+pub(crate) fn work_folder(core: &Core, id: &str) -> Result<PathBuf, String> {
+    let st = core.store.lock().unwrap();
+    let s = st
+        .get(id)
+        .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
+    s.place()?;
+    Ok(PathBuf::from(&s.folder))
+}
+
 fn roots(core: &Core, id: &str) -> Vec<PathBuf> {
     let mut r = vec![core.base.join("attachments")];
-    if let Ok(f) = folder_of(core, id) {
-        r.push(f);
+    if let Some(s) = core.store.lock().unwrap().get(id) {
+        // 답에 적힌 경로는 실제 경로일 수 있다
+        r.extend([PathBuf::from(&s.folder), s.known_place()]);
     }
     r
 }
@@ -1203,7 +1213,7 @@ async fn git_job(
     moves: bool,
     job: impl FnOnce(&Path) -> Result<String, String> + Send + 'static,
 ) -> Result<String, String> {
-    let f = folder_of(core, id)?;
+    let f = work_folder(core, id)?;
     let g = f.clone();
     core.folder_job(&f, moves, move || job(&g)).await
 }
@@ -1322,7 +1332,7 @@ pub async fn git_pr_create(
     title: String,
     body: String,
 ) -> Result<String, String> {
-    let f = folder_of(&core, &id)?;
+    let f = work_folder(&core, &id)?;
     gitview::sync::pr_create(&f, &title, &body).await
 }
 

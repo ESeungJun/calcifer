@@ -8,6 +8,7 @@
 //! - 되돌릴 수 있게: 돌아가기는 지난 상태를 새 기록으로 남기고(기록을 지우지 않음), 합치기가 부딪히면 그만두고 원래대로 둔다.
 //! - AI 가 같은 폴더에서 일하는 중인지는 엔진(`run::Calcifer::folder_job`)이 본다.
 
+use crate::spot::{Root, Spot};
 use std::path::{Path, PathBuf};
 
 use super::{
@@ -351,26 +352,28 @@ pub fn start(folder: &Path) -> Result<String, String> {
     }
     let _ = wgit(&exe, &real, &["symbolic-ref", "HEAD", "refs/heads/main"]);
     // 비밀 값·설치 폴더는 이 폴더의 .gitignore 와 상관없이 늘 뺀다(.gitignore 가 이미 있어도, 코드 리뷰)
-    let exclude = real.join(".git").join("info").join("exclude");
-    let _ = std::fs::create_dir_all(real.join(".git").join("info"));
-    let old = std::fs::read_to_string(&exclude).unwrap_or_default();
-    if std::fs::write(&exclude, format!("{old}\n{}", default_ignore())).is_err() {
-        let _ = std::fs::remove_dir_all(&dot_git);
+    // git 이 만든 파일이라도 그사이 링크로 바뀌었을 수 있어 연 폴더 기준으로 읽고 쓰고 지운다(이슈 502)
+    let root = Root::open(&real).map_err(|e| e.to_string())?;
+    let at = |path: &Path| Spot::new(&root, path);
+    let info = dot_git.join("info");
+    let old = at(&info.join("exclude")).and_then(|p| p.read());
+    let old = String::from_utf8(old.unwrap_or_default()).unwrap_or_default();
+    let text = format!("{old}\n{}", default_ignore());
+    let dirs = [".git".into(), "info".into()];
+    if crate::office::put_file(&root, &dirs, "exclude".as_ref(), text.as_bytes()).is_err() {
+        let _ = at(&dot_git).and_then(|p| p.remove_tree());
         return Err(crate::tr!("기록을 시작하지 못했어요.").into());
     }
     let ignore = real.join(".gitignore");
     // 새로 만들 때만 쓴다. create_new 는 링크를 따라가지 않는다(보안 리뷰)
-    let made_ignore = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&ignore)
-        .and_then(|mut f| std::io::Write::write_all(&mut f, default_ignore().as_bytes()))
+    let made_ignore = at(&ignore)
+        .and_then(|p| p.write_new(default_ignore().as_bytes()))
         .is_ok();
     // 지금 만든 것만 치운다(실패하거나 너무 넓을 때)
     let undo = |why: String| -> Result<String, String> {
-        let _ = std::fs::remove_dir_all(&dot_git);
+        let _ = at(&dot_git).and_then(|p| p.remove_tree());
         if made_ignore {
-            let _ = std::fs::remove_file(&ignore);
+            let _ = at(&ignore).and_then(|p| p.remove_file());
         }
         Err(why)
     };

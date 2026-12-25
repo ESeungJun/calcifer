@@ -1594,6 +1594,10 @@ impl Calcifer {
         })
         .await
         .unwrap_or_else(|e| Err(snapshot::SnapError::Io(e.to_string())));
+        // 폴더가 다른 곳을 가리키게 돼서 못 떴으면 묻지 않고 여기서 멈춘다(이슈 502)
+        if taken.is_err() && self.stop_if_moved(&ask.id, folder, &None) {
+            return true;
+        }
         let (pending, note) = match taken {
             Ok(s) => (Some(s), String::new()),
             Err(snapshot::SnapError::Cancelled) => (None, String::new()),
@@ -1722,6 +1726,9 @@ impl Calcifer {
         // 확인을 기다리는 사이 다른 대화가 이 폴더를 바꿨으면 그 사본은 낡았으니 지금 상태로 다시 뜬다.
         // 함께 쓰는 폴더는 다른 사람의 변경을 알 수 없어 늘 다시 뜬다(되돌릴 때 남의 변경을 옛것으로 덮지 않게)
         let mut pending = pending;
+        if self.stop_if_moved(&ask.id, folder, &pending) {
+            return true;
+        }
         if pending.is_some() && (self.wrote_since(folder, mark) || team.is_some()) {
             if let Some(old) = pending.take() {
                 old.discard();
@@ -1765,6 +1772,9 @@ impl Calcifer {
                 );
             }
         }
+        if self.stop_if_moved(&ask.id, folder, &pending) {
+            return true;
+        }
         // 같은 폴더의 다른 대화 사본은 이번 변경 전 상태가 아니게 되므로 모두 지운다(1.x remember).
         // 이 대화는 이번 사본을 쌓는다(앞선 변경 시점으로 되돌리기, 이슈 210). 이번 사본이 없으면 앞 사본도 버린다
         let (gone, told) = {
@@ -1772,7 +1782,7 @@ impl Calcifer {
             let mut gone = Vec::new();
             let mut told = Vec::new();
             for s in st.sessions.iter_mut() {
-                if snapshot::same_place(Path::new(&s.folder), folder)
+                if snapshot::same_place(&s.known_place(), folder)
                     && (s.id != ask.id || pending.is_none())
                 {
                     let lost = discard_points(s);
@@ -2239,6 +2249,18 @@ impl Calcifer {
         s.messages.iter().rposition(|m| m.title == SUMMARY)
     }
 
+    /// 작업 폴더가 다른 곳을 가리키게 됐으면 이번 사본만 지우고 알린다. 앞서 쌓은 사본은 그대로 둔다(이슈 502)
+    fn stop_if_moved(&self, id: &str, folder: &Path, pending: &Option<Snapshot>) -> bool {
+        let Err(e) = Root::open(folder) else {
+            return false;
+        };
+        if let Some(s) = pending {
+            s.discard();
+        }
+        self.push(id, Message::new(NOTE, e.to_string()));
+        true
+    }
+
     /// 작업 폴더가 처음 정한 곳 그대로인지. 아니면 까닭을 돌려준다(이슈 502)
     fn check_place(&self, id: &str) -> Result<(), String> {
         let st = self.store.lock().unwrap();
@@ -2277,7 +2299,7 @@ impl Calcifer {
             let st = self.store.lock().unwrap();
             st.sessions
                 .iter()
-                .filter(|s| snapshot::same_place(Path::new(&s.folder), folder))
+                .filter(|s| snapshot::same_place(&s.known_place(), folder))
                 .any(|s| self.is_running(&s.id))
         };
         if busy {
@@ -2299,7 +2321,7 @@ impl Calcifer {
                 let st = self.store.lock().unwrap();
                 st.sessions
                     .iter()
-                    .filter(|s| snapshot::same_place(Path::new(&s.folder), folder))
+                    .filter(|s| snapshot::same_place(&s.known_place(), folder))
                     .map(|s| s.id.clone())
                     .collect()
             };
@@ -2471,9 +2493,65 @@ impl Calcifer {
 
     /// `secret` 이면 기록을 남기지 않는 대화(이슈 136): 기록 파일·기억에 쓰지 않는다.
     pub fn create_with(&self, folder: &Path, secret: bool) -> Result<String, String> {
+        self.check_folder(folder)?;
         let mut s = Self::new_session(folder)?;
         s.set_secret(secret);
         self.add(self.store.lock().unwrap(), s)
+    }
+
+    /// 앱이 이미 아는 폴더(대화·설정에 남은 경로)가 처음과 다른 곳을 가리키면 까닭을 돌려준다(이슈 502).
+    /// 이어 만드는 대화가 바뀐 곳을 '처음 정한 곳'으로 새로 적지 않게 한다. 폴더 고르기 창에서
+    /// 다시 고른 폴더는 [`Self::picked`] 가 실제 경로로 바꿔 줘서 여기에 걸리지 않는다
+    pub fn check_folder(&self, folder: &Path) -> Result<(), String> {
+        let Some(text) = folder.to_str() else {
+            return Ok(());
+        };
+        let known: std::collections::BTreeSet<PathBuf> = {
+            let st = self.store.lock().unwrap();
+            let all = st
+                .sessions
+                .iter()
+                .filter_map(|s| Some((&s.folder, s.real()?)));
+            all.filter(|(f, r)| *f == text || *r == text)
+                .map(|(_, r)| PathBuf::from(r))
+                .collect()
+        };
+        if !folder.is_dir() {
+            return Ok(()); // 없어진 폴더는 부르는 쪽이 따로 알린다
+        }
+        known
+            .iter()
+            .try_for_each(|real| crate::store::still(folder, real))
+    }
+
+    /// 사용자가 폴더 고르기 창에서 방금 고른 폴더. 아는 폴더가 다른 곳을 가리키게 된 것이면 지금 가리키는 실제 경로로
+    pub fn picked(&self, folder: PathBuf) -> PathBuf {
+        if self.check_folder(&folder).is_ok() {
+            return folder;
+        }
+        folder.canonicalize().map_or(folder, crate::spot::plain)
+    }
+
+    /// 실제 경로가 아직 없는 예전 기록에 지금 가리키는 곳을 적는다. 앱을 켤 때 뒤에서 한 번 부른다(이슈 502)
+    pub fn pin_all(&self) {
+        let folders: std::collections::BTreeSet<String> = {
+            let st = self.store.lock().unwrap();
+            let old = st.sessions.iter().filter(|s| s.real().is_none());
+            old.map(|s| s.folder.clone()).collect()
+        };
+        // 네트워크 폴더는 오래 걸릴 수 있어 기록 잠금 밖에서 찾는다
+        for folder in folders {
+            let mut found = Session::new(folder.clone());
+            found.pin();
+            let Some(real) = found.real() else { continue };
+            let mut st = self.store.lock().unwrap();
+            for s in st.sessions.iter_mut() {
+                if s.folder == folder && s.real().is_none() {
+                    s.extra.insert("real".into(), real.into());
+                }
+            }
+            self.save_soon(&st);
+        }
     }
 
     /// 이 폴더의 빈 대화. 쓸 수 없는 폴더면 까닭을 돌려준다

@@ -288,6 +288,17 @@ pub fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
+/// `folder` 가 처음 정한 실제 경로 `real` 을 아직 가리키는지. 아니면 까닭을 돌려준다(이슈 502)
+pub fn still(folder: &Path, real: &Path) -> Result<(), String> {
+    // 대소문자만 바꾼 이름처럼 글자가 달라도 같은 폴더일 수 있다
+    if folder.canonicalize().is_ok_and(|now| now == real)
+        || Root::open(real).is_ok_and(|r| r.is_at(folder))
+    {
+        return Ok(());
+    }
+    Err(spot::moved().into())
+}
+
 impl Session {
     pub fn new(folder: impl Into<String>) -> Self {
         Self {
@@ -355,10 +366,15 @@ impl Session {
     pub fn pin(&mut self) {
         if !self.extra.contains_key("real")
             && let Ok(real) = Path::new(&self.folder).canonicalize()
+            && let Some(real) = real.to_str()
         {
-            let real = real.display().to_string();
-            self.extra.insert("real".into(), Value::String(real));
+            self.extra.insert("real".into(), real.into());
         }
+    }
+
+    /// 처음 정한 실제 경로. 아직 적지 않은 예전 기록이면 없다
+    pub fn real(&self) -> Option<&str> {
+        self.extra.get("real").and_then(Value::as_str)
     }
 
     /// 파일을 다룰 작업 폴더(실제 경로). 처음 정한 곳과 다른 곳을 가리키면 오류
@@ -372,22 +388,16 @@ impl Session {
         if !folder.is_dir() {
             return Err(missing());
         }
-        let now = folder.canonicalize().map_err(|_| missing())?;
-        let place = self.known_place();
-        if let Some(real) = self.extra.get("real").and_then(Value::as_str)
-            && Path::new(real) != now
-            // 대소문자만 바꾼 이름처럼 글자가 달라도 같은 폴더일 수 있다
-            && !Root::open(Path::new(real)).is_ok_and(|r| r.is_at(folder))
-        {
-            return Err(spot::moved().into());
+        if let Some(real) = self.real() {
+            still(folder, Path::new(real))?;
         }
-        Ok(place)
+        Ok(self.known_place())
     }
 
     /// 확인하지 않은 작업 폴더. 여는 쪽(`Root::open`)이 링크로 바뀌었는지 본다
     pub fn known_place(&self) -> PathBuf {
         let folder = PathBuf::from(&self.folder);
-        match self.extra.get("real").and_then(Value::as_str) {
+        match self.real() {
             Some(real) if cfg!(unix) => PathBuf::from(real),
             _ => spot::real_of(&folder).unwrap_or(folder),
         }

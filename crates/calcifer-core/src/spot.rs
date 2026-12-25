@@ -51,6 +51,7 @@ pub enum Kind {
 #[derive(Clone)]
 pub struct Root {
     path: PathBuf,
+    #[cfg_attr(windows, allow(dead_code))]
     dir: imp::Dir,
 }
 
@@ -99,6 +100,14 @@ pub fn moved() -> &'static str {
     )
 }
 
+/// `canonicalize` 가 붙인 Windows 의 `\\?\` 를 뗀다. 그 모양의 폴더에서는 명령이 돌지 않는다
+pub fn plain(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(p) if p.as_bytes().get(1) == Some(&b':') => PathBuf::from(p),
+        _ => path,
+    }
+}
+
 /// 폴더의 실제 경로. Windows 는 명령이 `\\?\` 꼴 폴더에서 돌지 못해 고른 경로를 그대로 쓴다
 pub fn real_of(folder: &Path) -> io::Result<PathBuf> {
     let real = folder.canonicalize()?;
@@ -134,7 +143,13 @@ mod imp {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW_ANY | OFlags::CLOEXEC;
-        Ok(Rc::new(rfs::open(path, flags, Mode::empty())?))
+        let dir = rfs::open(path, flags, Mode::empty())?;
+        // 이 표시를 모르는 옛 맥은 오류 없이 링크를 따라간다. 그때도 바뀌어 있는 링크는 알아본다
+        let link = |p: &Path| p.symlink_metadata().is_ok_and(|m| m.is_symlink());
+        if path.ancestors().any(link) {
+            return Err(rustix::io::Errno::LOOP.into());
+        }
+        Ok(Rc::new(dir))
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -369,20 +384,22 @@ mod imp {
     use super::*;
     use std::fs;
 
-    pub type Dir = ();
+    /// 연 폴더를 들지 않고 경로로 일한다
+    #[derive(Clone)]
+    pub struct Dir;
 
     pub struct Spot(PathBuf);
 
     pub fn open_real(path: &Path) -> io::Result<Dir> {
-        open_any(path)
+        fs::read_dir(path).map(|_| Dir)
     }
 
     pub fn met_link(_: &io::Error) -> bool {
         false
     }
 
-    pub fn open_any(path: &Path) -> io::Result<Dir> {
-        fs::read_dir(path).map(|_| ())
+    pub fn open_any(_: &Path) -> io::Result<Dir> {
+        Ok(Dir)
     }
 
     pub fn same(root: &Root, path: &Path) -> bool {
@@ -604,6 +621,17 @@ impl Spot {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn plain_drops_only_the_drive_prefix() {
+        for (from, to) in [
+            (r"\\?\C:\a", r"C:\a"),
+            (r"\\?\UNC\nas\a", r"\\?\UNC\nas\a"),
+            ("/a", "/a"),
+        ] {
+            assert_eq!(super::plain(from.into()), std::path::Path::new(to));
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn root_opens_only_a_path_without_links() {

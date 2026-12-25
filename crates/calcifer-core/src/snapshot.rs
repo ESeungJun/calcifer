@@ -714,7 +714,6 @@ pub fn recover_all(base: &Path) -> Vec<PathBuf> {
             let text = fs::read_to_string(&mark).unwrap_or_default();
             if let Ok((folder, temp, auto)) = serde_json::from_str::<(PathBuf, String, bool)>(&text)
                 && let Ok(root) = Root::open(&folder)
-                && let Ok(held) = Root::trusted(&stash)
             {
                 if temp.starts_with(".calcifer-")
                     && !temp.contains(['/', '\\'])
@@ -722,7 +721,8 @@ pub fn recover_all(base: &Path) -> Vec<PathBuf> {
                 {
                     drop_temp(&temp);
                 }
-                if auto {
+                // 옮긴 파일이 없으면 옮겨 둔 폴더도 없다
+                if auto && let Ok(held) = Root::trusted(&stash) {
                     put_back(&held, &root, &place.join("files"), Path::new(""));
                 }
             }
@@ -1993,5 +1993,20 @@ mod tests {
         assert_eq!(recover_all(&base).len(), 1);
         assert_eq!(picture(&out), before);
         unswap();
+    }
+
+    /// 지운 파일만 되살리다 꺼지면 옮겨 둔 폴더가 없어도 임시 파일은 치운다(이슈 502 리뷰)
+    #[test]
+    fn recover_drops_the_temp_file_without_a_stash() {
+        let (_tmp, folder, base) = setup("temp-only");
+        let snap = take(&folder, &base, &never).unwrap();
+        let undone = snap.place.join("undone");
+        fs::create_dir_all(&undone).unwrap();
+        let temp = temp_name();
+        write(&folder.join(&temp), "쓰다 만 것");
+        let mark = undone.join("1").with_extension(REVERTING);
+        fs::write(mark, mark_text(&folder, &temp, true)).unwrap();
+        assert!(recover_all(&base).is_empty());
+        assert!(!folder.join(&temp).exists());
     }
 }

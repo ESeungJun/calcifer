@@ -36,7 +36,7 @@ pub async fn lan_start(
     lan: State<'_, Lan>,
     id: String,
 ) -> Result<Link, String> {
-    let f = folder(&core, &id)?;
+    let f = crate::commands::work_folder(&core, &id)?;
     lan.start(&id, &f).await
 }
 

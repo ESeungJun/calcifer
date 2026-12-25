@@ -206,17 +206,20 @@ impl Workspace {
         let root = base.join(DIR).join(id);
         let meta: Meta =
             serde_json::from_str(&fs::read_to_string(root.join("meta.json")).ok()?).ok()?;
-        let real = |path: String| {
-            let path = PathBuf::from(path);
-            if meta.real {
-                return path;
+        let (mut origin, mut work) = (PathBuf::from(meta.origin), PathBuf::from(meta.work));
+        if !meta.real {
+            origin = spot::real_of(&origin).unwrap_or(origin);
+            // 사본 폴더는 앱이 만든 것이라 그 이름이 링크일 까닭이 없다. 상위 폴더까지만 풀어 바뀐 것을 알아보게 둔다
+            if let (Some(up), Some(name)) = (work.parent(), work.file_name())
+                && let Ok(up) = spot::real_of(up)
+            {
+                work = up.join(name);
             }
-            spot::real_of(&path).unwrap_or(path)
-        };
+        }
         Some(Workspace {
             id: id.to_string(),
-            origin: real(meta.origin),
-            work: real(meta.work),
+            origin,
+            work,
             root,
         })
     }
@@ -505,6 +508,16 @@ mod tests {
         assert_eq!(again, ws);
         assert_eq!(again.apply(&HashSet::new()).unwrap().written, 1);
         assert_eq!(fs::read_to_string(real.join("a.txt")).unwrap(), "고침");
+
+        // 예전 기록이라도 사본 폴더 자리에 링크가 들어오면 따라가지 않는다
+        let kept = base.join("치운 사본");
+        fs::rename(&ws.work, &kept).unwrap();
+        symlink(&out, &ws.work).unwrap();
+        let again = Workspace::open(&base, &ws.id).unwrap();
+        assert_eq!(again.apply(&HashSet::new()).unwrap_err(), spot::moved());
+        assert_eq!(fs::read_to_string(real.join("a.txt")).unwrap(), "고침");
+        fs::remove_file(&ws.work).unwrap();
+        fs::rename(&kept, &ws.work).unwrap();
 
         fs::write(&meta, new).unwrap();
         fs::write(ws.work.join("a.txt"), "또 고침").unwrap();

@@ -145,6 +145,9 @@ async fn begin(app: &AppHandle, cfg: &Config, chat: i64, text: String) -> Result
                 .to_string(),
         );
     };
+    if let Some(real) = &cfg.real {
+        calcifer_core::store::still(Path::new(&folder), Path::new(real))?;
+    }
     let core = app.state::<Core>().inner().clone();
     let memory = app.state::<crate::extras::Memory>().inner().clone();
     let (service, model, label, effort) = crate::schedules::choice(&core);
@@ -287,6 +290,7 @@ pub async fn messenger_connect(core: State<'_, Core>, token: String) -> Result<V
         token,
         bot,
         folder: old.folder,
+        real: old.real,
         api: old.api,
         offset,
         ..Default::default()
@@ -336,6 +340,7 @@ pub fn messenger_folder(core: State<Core>, folder: String) -> Result<View, Strin
         return Err(tr!("먼저 봇을 연결해 주세요.").to_string());
     }
     cfg.folder = Some(folder);
+    cfg.real = real.to_str().map(str::to_string);
     cfg.save(&core.base)?;
     Ok(cfg.view(m::now()))
 }

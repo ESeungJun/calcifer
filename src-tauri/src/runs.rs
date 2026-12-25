@@ -3,7 +3,7 @@
 //!   (미리보기 창은 capabilities 밖, AI 는 앱 명령을 부르지 않음).
 //! - 출력은 0.1초마다 모아 'run-out' 으로 보낸다(설치처럼 줄이 쏟아져도 화면이 버티게).
 
-use crate::commands::{Core, folder_of};
+use crate::commands::{Core, folder_of, work_folder};
 use calcifer_core::runbox::{Button, Buttons, FILE, Notify, Runner, Status, needs_prep, suggest};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -82,7 +82,7 @@ pub fn run_start(
     id: String,
     command: String,
 ) -> Result<String, String> {
-    let folder = folder_of(&core, &id)?;
+    let folder = work_folder(&core, &id)?;
     let pending = runs.pending.clone();
     let notify: Notify = Arc::new(move |folder: &str, line: Option<&str>| {
         let Some(line) = line else {

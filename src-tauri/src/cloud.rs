@@ -1,5 +1,5 @@
 //! 클라우드로 넘기기(이슈 157): 화면이 부르는 명령. 엔진은 calcifer_core::cloud, 갈래 받기는 gitview::sync
-use crate::commands::{Core, folder_of};
+use crate::commands::{Core, folder_of, work_folder};
 use calcifer_core::cloud::{self, Handoff};
 use calcifer_core::engine::executable;
 use calcifer_core::gitview::{self, sync::CloudBranch};
@@ -72,7 +72,7 @@ pub async fn cloud_send(
     let exe = executable("claude").ok_or(calcifer_core::tr!(
         "Claude Code 를 찾지 못했어요. 설정 → AI 서비스에서 설치해 주세요."
     ))?;
-    let f = folder_of(&core, &id)?;
+    let f = work_folder(&core, &id)?;
     let at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -95,7 +95,7 @@ pub async fn cloud_branches(core: State<'_, Core>, id: String) -> Result<Vec<Clo
 /// 클라우드 갈래로 옮긴다(폴더 파일이 바뀐다). 같은 폴더에서 AI 가 일하는 중이면 하지 않는다.
 #[tauri::command]
 pub async fn cloud_take(core: State<'_, Core>, id: String, name: String) -> Result<String, String> {
-    let f = folder_of(&core, &id)?;
+    let f = work_folder(&core, &id)?;
     let g = f.clone();
     core.folder_job(&f, true, move || gitview::sync::take_cloud(&g, &name))
         .await

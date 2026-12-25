@@ -4471,6 +4471,10 @@ test("진행 카드: 승인한 계획은 늘 끝난 것으로, 실패·건너뜀
   expect(screen.getByText("만들 준비 중")).toBeTruthy();
   show(live({ stage: "보안 검토", step: 4 }), [{ log: { stage: "설계", failed: false, items: [] } }, { log: { stage: "구현", failed: true, items: [] } }]);
   expect(names()).toEqual(["계획(완료)", "만들기(실패)", "다듬기(건너뜀)", "안전 점검◀"]);
+  // 직접 멈춘 단계는 실패로 그리지 않는다(이슈 469)
+  show(live({ stage: "보안 검토", step: 4 }), [{ log: { stage: "구현", failed: true, items: [] }, stopped: true }]);
+  expect(names()).toContain("만들기(멈춤)");
+  expect(document.querySelector(".progress .failed")).toBeNull();
   show(live({ stage: "사본 보관 중", step: 0, steps: 0 }));
   expect(screen.getByText("사본 보관 중")).toBeTruthy();
 });
@@ -4650,4 +4654,47 @@ test("사본을 지우느라 오래 걸려도 기록에서 빠진 대화는 바�
   gone = true;
   ui.onEvent({ id: "a", kind: "list" });
   await waitFor(() => expect(ui.tabs).not.toContain("a"));
+});
+
+test("직접 멈춘 요청은 빨간 실패 카드가 아니라 멈춤으로 보인다(이슈 469)", async () => {
+  const fault = { cause: "stop", title: "여기서 멈췄어요", todo: "", raw: "" };
+  const failed = (stage: string) => ({ ...view("log", ""), log: { stage, model: "", seconds: 3, failed: true, items: [], tokens: 0 } });
+  const done = { ...view("summary", "1개를 수정했어요."), head: "1개를 수정했어요.", changes: [{ tag: "mod", path: "메뉴.md" }] };
+  const { default: AiTurn } = await import("./lib/AiTurn.svelte");
+  const { group } = await import("./lib/turns");
+  const show = (...views: unknown[]) => {
+    const [turn] = group([view("mine", "고쳐 줘"), ...views].map((x, index) => ({ ...(x as object), index })) as never);
+    return render(AiTurn, { id: "a", turn: turn.ai, last: true, canRevert: true, onrevert: () => {}, onresend: () => {} } as never);
+  };
+  const asked = show(failed("요청 확인"), { ...view("error", "중지했어요."), title: "요청 확인 실패", fault });
+  expect(asked.container.querySelector(".card.error")).toBeNull();
+  expect(screen.getByText("여기서 멈췄어요")).toBeTruthy();
+  expect(screen.getByText("파일은 바뀌지 않았어요.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "다시 보내기" })).toBeTruthy();
+  expect(screen.queryByText(/요청을 처리하지 못했어요|실패/)).toBeNull();
+  asked.unmount();
+  const report = (title: string) => ({ ...view("report", "중지했어요."), title, fault });
+  const cut = show(failed("구현"), report("구현"), report("보안 검토"), done);
+  expect(screen.getAllByText("여기서 멈췄어요")).toHaveLength(1);
+  expect(screen.getByText("여기까지 바꿨어요")).toBeTruthy();
+  expect(cut.container.querySelector(".card.error")).toBeNull();
+  expect(screen.queryByLabelText(/실패했어요/)).toBeNull();
+  // 카드는 하나로 줄여도 안전 점검을 못 한 것은 알린다
+  expect(screen.getByText("안전 점검은 끝까지 하지 않았어요.")).toBeTruthy();
+  expect(screen.getByText("바뀐 파일은 '변경 되돌리기'로 되돌릴 수 있어요.")).toBeTruthy();
+  cut.unmount();
+  // 변경 전 사본이 없어 목록을 못 만든 때도 알린다
+  const blind = show(failed("구현"), report("구현"), report("보안 검토"), view("summary", "변경 전 사본이 없어서 바뀐 파일 목록을 보여 드릴 수 없어요."));
+  expect(screen.getByText("안전 점검은 끝까지 하지 않았어요.")).toBeTruthy();
+  blind.unmount();
+  // 되돌릴 변경이 이 차례의 것이 아니면 권하지 않는다
+  const old = show(failed("구현"), report("구현"));
+  expect(screen.queryByText(/되돌릴 수 있어요/)).toBeNull();
+  old.unmount();
+  // 되돌려서 없어진 새 파일은 '바뀐 곳'으로 다른 파일을 열지 않는다
+  const [turn] = group([view("mine", "만들어 줘"), { ...done, changes: [{ tag: "new", path: "index.html", gone: true }, { tag: "mod", path: "메뉴.md", gone: false }] }].map((x, index) => ({ ...x, index })) as never);
+  render(AiTurn, { id: "a", turn: turn.ai, last: true, canRevert: true, onrevert: () => {}, onchanges: () => {} } as never);
+  expect(screen.getByText("지금은 없어요")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "index.html 바뀐 내용 보기" })).toBeNull();
+  expect(screen.getByRole("button", { name: "메뉴.md 바뀐 내용 보기" })).toBeTruthy();
 });

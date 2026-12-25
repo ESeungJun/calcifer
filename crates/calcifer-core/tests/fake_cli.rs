@@ -1660,6 +1660,13 @@ async fn queue_take_and_send_now() {
             .any(|m| m.title == calcifer_core::run::FAILED),
         "바로 보내기로 멈춘 요청에 실패 카드가 남았어요"
     );
+    // 화면이 그 안내를 '멈춤'으로 알아본다. 문장만 바꾸면 여기서 걸린다(이슈 469)
+    let stopped = |m: &calcifer_core::store::Message| {
+        let fault = calcifer_core::view::view(m).fault;
+        fault.is_some_and(|f| f.cause == "stop")
+    };
+    let kept = calcifer.store.lock().unwrap().get(&a).unwrap().clone();
+    assert!(kept.messages.iter().any(stopped));
     std::fs::remove_dir_all(&root).ok();
 }
 

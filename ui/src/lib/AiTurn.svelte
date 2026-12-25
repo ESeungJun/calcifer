@@ -88,7 +88,11 @@
   const lastPlan = $derived(turn.shown.findLastIndex((v) => v.kind === "plan"));
   const lastSummary = $derived(turn.shown.findLastIndex((v) => v.kind === "summary"));
   /** 이 차례에서 실패한 단계가 있는지: 완료라고 말하지 않는다(이슈 483) */
-  const broken = $derived(turn.stages.some((x) => x.log?.failed) || turn.shown.some((x) => x.kind === "error"));
+  const broken = $derived(turn.stages.some((x) => x.log?.failed && !x.stopped) || turn.shown.some((x) => x.kind === "error" && x.fault?.cause !== "stop"));
+  /** 사용자가 직접 멈춤: 실패로 보이지 않게 색 없이 알린다(이슈 469) */
+  const halted = $derived(!broken && turn.shown.some((x) => x.fault?.cause === "stop"));
+  /** 멈춤 때문에 안전 점검을 끝까지 못 함. 바뀐 파일 목록을 못 만든 때도 알린다 */
+  const unchecked = $derived(turn.stages.some((x) => x.report?.title === "보안 검토" && x.report.fault?.cause === "stop")); // i18n-ok: 엔진 단계 이름과 비교
   /** 안전 점검이 찾은 수정할 것 수: 남았으면 '다 됐어요'라고만 말하지 않는다 */
   const toFix = $derived(turn.shown.reduce((n, x) => n + (x.kind === "review" ? (x.fixes?.length ?? 0) + (x.fixes_left ?? 0) : 0), 0));
   /** 파일이 그대로라고 말해도 되는지: 바꾼 것이 없고, 파일을 쓸 수도 있는 연결한 도구를 쓰지 않았다 */
@@ -96,6 +100,8 @@
   const took = $derived(turn.stages.reduce((n, x) => n + (x.log?.seconds ?? 0), 0));
   /** 지금 되돌릴 수 있는 마지막 변경의 카드인지 */
   const mine = (v: View, i: number) => canRevert && (revertAt === undefined ? i === lastSummary : v.index === revertAt);
+  /** 이 차례의 변경을 되돌리는 버튼이 카드에 있는지 */
+  const revertable = $derived(turn.shown.some((x, k) => x.kind === "summary" && mine(x, k)));
   const waiting = $derived(!!live && live.status === "waiting");
 
   /** 보기 상자를 고르지 않고 닫았는지(이슈 323) */
@@ -128,8 +134,9 @@
   }
 
   /** 작업 내역의 단계 한 줄: 끝·실패, 걸린 시간, 토큰 */
-  function stageMeta(log: { failed: boolean; seconds: number; tokens?: number | null }): string {
+  function stageMeta(log: { failed: boolean; seconds: number; tokens?: number | null }, stopped = false): string {
     const time = seconds(log.seconds);
+    if (stopped) return t("멈춤 ({time})", { time });
     if (log.tokens) {
       const tok = tokens(log.tokens);
       return log.failed ? t("실패 ({time}, 토큰 {tokens})", { time, tokens: tok }) : t("끝 ({time}, 토큰 {tokens})", { time, tokens: tok });
@@ -170,7 +177,7 @@
                 <div class="stage">
                   <b>{stageName(st.log?.stage ?? st.report?.title ?? "")}</b>
                   {#if st.log}
-                    <span class="meta">{stageMeta(st.log)}</span>
+                    <span class="meta">{stageMeta(st.log, st.stopped)}</span>
                   {/if}
                   {#if st.report}
                     <button class="link" type="button" onclick={() => (openStage = openStage === i ? null : i)}>
@@ -262,8 +269,8 @@
           <div class="card summary">
             <div class="fin">
               {#if v.changes.length}
-                {#if broken}<StatusIcon status="failed" />{:else}<span class="ok" aria-hidden="true"><Icon name="check" size={11} /></span>{/if}
-                <b>{broken ? t("여기까지 바꿨어요") : toFix ? t("다 만들었어요. 수정할 것 {n}건", { n: toFix }) : t("다 됐어요")}</b>
+                {#if broken}<StatusIcon status="failed" />{:else if !halted}<span class="ok" aria-hidden="true"><Icon name="check" size={11} /></span>{/if}
+                <b>{broken || halted ? t("여기까지 바꿨어요") : toFix ? t("다 만들었어요. 수정할 것 {n}건", { n: toFix }) : t("다 됐어요")}</b>
               {/if}
               <span class="what">{v.head}{#if took && i === lastSummary}{" "}({seconds(took)}){/if}</span>
             </div>
@@ -272,8 +279,8 @@
                 {#each v.changes as c}
                   <li>
                     <Icon name={KIND_ICON[fileKind(c.path)]} size={17} />
-                    <span class="path" title={c.path}>{c.path}</span><span class="kind {c.tag}">{tag(c.tag)}</span>
-                    {#if mine(v, i) && onchanges}<button class="link sub" type="button" aria-label={t("{path} 바뀐 내용 보기", { path: c.path })} onclick={() => onchanges(c.path)}>{t("바뀐 곳")}</button>{/if}
+                    <span class="path" title={c.path}>{c.path}</span><span class="kind {c.gone ? "" : c.tag}">{c.gone ? t("지금은 없어요") : tag(c.tag)}</span>
+                    {#if mine(v, i) && onchanges && !c.gone}<button class="link sub" type="button" aria-label={t("{path} 바뀐 내용 보기", { path: c.path })} onclick={() => onchanges(c.path)}>{t("바뀐 곳")}</button>{/if}
                   </li>
                 {/each}
                 {#if v.more}<li class="more">{v.more}</li>{/if}
@@ -302,21 +309,23 @@
           </div>
         {:else if v.kind === "error"}
           {#if !hasLimit}
-            <div class="card error">
+            {@const stop = v.fault?.cause === "stop"}
+            <div class="card" class:error={!stop} class:stopped={stop}>
               <!-- 원인을 제목으로, 원인에 맞는 할 일을 버튼으로(이슈 483). 모르는 원인이면 어느 단계에서 멈췄는지 -->
               <!-- i18n-ok: 엔진이 보내는 단계 이름과 비교 -->
-              <div class="role"><Icon name="warn" size={16} />{v.fault ? v.fault.title : v.title === "요청 확인 실패" ? t("요청을 처리하지 못했어요") : t("{stage} 단계가 끝나지 않았어요", { stage: stageName(v.title) })}</div>
-              {#if v.fault}<p>{v.fault.todo}</p>{:else if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
+              <div class="role">{#if !stop}<Icon name="warn" size={16} />{/if}{v.fault ? v.fault.title : v.title === "요청 확인 실패" ? t("요청을 처리하지 못했어요") : t("{stage} 단계가 끝나지 않았어요", { stage: stageName(v.title) })}</div>
+              {#if v.fault}{#if v.fault.todo}<p>{v.fault.todo}</p>{/if}{:else if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
+              {#if stop && unchecked}<p class="next">{t("안전 점검은 끝까지 하지 않았어요.")}</p>{/if}
               <!-- i18n-ok: 요청 확인은 읽기만 하는 단계 -->
               {#if v.title === "요청 확인 실패"}
                 <!-- 이 단계에는 이번 요청의 변경이 없다. 앞 요청의 변경을 되돌리라고 권하지 않는다 -->
                 {#if untouched}<p class="next">{t("파일은 바뀌지 않았어요.")}</p>{/if}
-              {:else if canRevert}<p class="next">{t("바뀐 파일은 '변경 되돌리기'로 되돌릴 수 있어요.")}</p>{/if}
+              {:else if revertable}<p class="next">{t("바뀐 파일은 '변경 되돌리기'로 되돌릴 수 있어요.")}</p>{/if}
               {#if last && !live && (onresend || SETTING[v.fault?.cause ?? ""])}
                 {@const page = SETTING[v.fault?.cause ?? ""]}
                 <div class="acts">
                   {#if page}<button class="btn primary" type="button" onclick={() => (v.fault?.cause === "login" && onlogin ? onlogin() : ui.openSettings("general"))}>{v.fault?.cause === "login" ? t("로그인하기") : t("설정 열기")}</button>{/if}
-                  {#if onresend}<button class="btn" class:primary={!page && v.fault?.cause !== "credit" && v.fault?.cause !== "model"} type="button" onclick={onresend}>{t("다시 보내기")}</button>{/if}
+                  {#if onresend}<button class="btn" class:primary={!page && !stop && v.fault?.cause !== "credit" && v.fault?.cause !== "model"} type="button" onclick={onresend}>{t("다시 보내기")}</button>{/if}
                 </div>
               {/if}
               {#if v.fault?.raw}<details class="raw"><summary>{t("자세히")}</summary><p>{v.fault.raw}</p></details>{/if}
@@ -410,7 +419,8 @@
   .card.plan:not(.done) .role { color: var(--text-1); font-weight: 600; }
   .card.plan.done .role { color: var(--text-2); }
   .card.error .role { color: var(--danger-text); font-size: var(--fs-body); }
-  .card.error p { margin: 0; }
+  .card.stopped .role { color: var(--text-1); font-size: var(--fs-body); }
+  .card.error p, .card.stopped p { margin: 0; }
   .raw { margin-top: 10px; font-size: var(--fs-small); color: var(--text-3); }
   .when { margin: 0; font-weight: 500; word-break: keep-all; }
   .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }

@@ -3,7 +3,8 @@
 import type { Conversation, StageLog, View } from "../app";
 import { t, tk } from "../i18n/index.svelte";
 
-export type Stage = { log: StageLog | null; report: View | null };
+/** stopped: 실패가 아니라 사용자가 직접 멈춘 단계(이슈 469) */
+export type Stage = { log: StageLog | null; report: View | null; stopped?: boolean };
 export type AiTurn = {
   stages: Stage[];
   /** 밖에 보일 것: 답·계획·변경 요약·안내·오류·결과 보고 */
@@ -32,6 +33,7 @@ export function group(views: View[]): Turn[] {
   let cur: Turn | null = null;
   const fresh = (mine: View | null): Turn => ({ mine, ai: { stages: [], shown: [] } });
   for (const v of views) {
+    const stop = v.fault?.cause === "stop";
     if (v.kind === "mine") {
       cur = fresh(v);
       turns.push(cur);
@@ -52,6 +54,9 @@ export function group(views: View[]): Turn[] {
       // 실패한 단계와 구현 결과는 사람이 볼 수 있게 밖에도 둔다
       const ran = last?.log?.stage === v.title;
       const failed = ran && last?.log?.failed;
+      if (failed && stop) last.stopped = true;
+      // 멈추면 뒤 단계도 모두 '멈춤'으로 온다. 카드는 하나면 된다
+      if (stop && ai.shown.some((x) => x.fault?.cause === "stop")) continue;
       if (failed) ai.shown.push({ ...v, kind: "error" });
       // i18n-ok: 엔진 단계 이름과 비교하고, AiTurn 이 알아보는 표시 값(그릴 때 t 로 바꿈)
       else if (v.title === "구현") ai.shown.push({ ...v, kind: "answer", title: "결과 보고" });
@@ -62,6 +67,8 @@ export function group(views: View[]): Turn[] {
         else if (ai.stages.some((s) => s.log)) ai.shown.push({ ...v, kind: "error" });
       }
     } else {
+      const last = ai.stages[ai.stages.length - 1];
+      if (stop && last?.log?.failed) last.stopped = true;
       ai.shown.push(v);
     }
   }
@@ -102,10 +109,11 @@ export function summary(stages: Stage[]): string {
   if (agents) parts.push(t("도우미 {n}번", { n: agents }));
   // i18n-ok: 엔진 단계 이름과 비교
   const steps = names.some((n) => STAGE_NAMES.includes(n)) ? names.filter((n) => n !== "요청 확인").map(stageName).join(" → ") : "";
-  const failed = logs.some((l) => l.failed);
+  const bad = stages.filter((s) => s.log?.failed);
+  const failed = bad.some((s) => !s.stopped);
   const head = steps
-    ? failed ? t("{steps} 중 실패", { steps }) : t("{steps} 끝", { steps })
-    : failed ? t("요청 확인 실패") : t("요청 확인 끝");
+    ? failed ? t("{steps} 중 실패", { steps }) : bad.length ? t("{steps} 중 멈춤", { steps }) : t("{steps} 끝", { steps })
+    : failed ? t("요청 확인 실패") : bad.length ? t("요청 확인 중 멈춤") : t("요청 확인 끝");
   const what = parts.length ? `, ${parts.join(", ")}` : "";
   return `${head}${what} (${seconds(total)})`;
 }

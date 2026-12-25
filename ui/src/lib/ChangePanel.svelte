@@ -47,7 +47,7 @@
     {#if last.changes.length}
       <ul class="list">
         {#each last.changes as c (c.path)}
-          <li><span class="tag bare {c.tag}">{tag(c.tag)}</span><code>{c.path}</code></li>
+          <li><span class="tag bare {c.gone ? "" : c.tag}">{c.gone ? t("지금은 없어요") : tag(c.tag)}</span><code>{c.path}</code></li>
         {/each}
         {#if last.more}<li class="more">{last.more}</li>{/if}
       </ul>

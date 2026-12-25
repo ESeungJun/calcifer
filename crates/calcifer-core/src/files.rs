@@ -127,6 +127,19 @@ pub fn inside(path: &Path, roots: &[PathBuf]) -> bool {
         .any(|r| real.starts_with(&r))
 }
 
+/// 허용된 폴더의 파일을 못 여는 까닭: 없어졌는지, 폴더 밖인지(이슈 469)
+pub fn refused(path: &Path, roots: &[PathBuf]) -> &'static str {
+    let plain = !path
+        .components()
+        .any(|c| c == std::path::Component::ParentDir);
+    let gone = std::fs::symlink_metadata(path).is_err();
+    if gone && plain && roots.iter().any(|r| path.starts_with(r)) {
+        crate::tr!("파일이 없어요. 되돌렸거나 지웠을 수 있어요.")
+    } else {
+        crate::tr!("이 대화 폴더 밖의 파일은 열 수 없어요.")
+    }
+}
+
 /// 사진을 data: 주소로. 허용된 폴더 밖이거나 사진이 아니거나 크면 None.
 pub fn data_url(path: &Path, roots: &[PathBuf]) -> Option<String> {
     if !is_image(path) || !inside(path, roots) {
@@ -362,6 +375,16 @@ fn table(text: &str, sep: u8) -> (Vec<Vec<String>>, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_file_is_not_called_outside() {
+        let root = [PathBuf::from("/없는 폴더")];
+        let said = |p: &str| refused(Path::new(p), &root);
+        assert!(said("/없는 폴더/a.html").starts_with("파일이 없어요"));
+        for p in ["/다른 폴더/a.html", "/없는 폴더/../a.html"] {
+            assert!(said(p).contains("폴더 밖"), "{p}");
+        }
+    }
 
     fn peek_dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("calcifer-peek-{name}-{}", std::process::id()));

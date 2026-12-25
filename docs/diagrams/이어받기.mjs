@@ -2,7 +2,7 @@
 export default [{
   name: "handoff", type: "custom", title: "한도에 걸린 일을 이어받는 흐름",
   shape: "한도 카드의 버튼에서 시작해 남은 일에 따라 세 갈래로 갈라지고, 두 갈래는 새 AI 의 읽기만 하는 확인과 승인을 거쳐 폴더를 바꾸며, 보안 검토만 남은 갈래는 승인 없이 결과로 간다",
-  labels: { new: "새로 만드는 것", base: "지금 있는 것", infra: "" },
+  labels: { new: "새로 만드는 것", base: "지금 있는 것", infra: "인프라(이 그림에는 없음)" },
   boxes: [
     { id: "card", at: [0, 1], role: "start", title: "한도 카드", sub: "Codex 로 이어 하기" },
     { id: "q", at: [1, 1], role: "q", title: "무엇이 남았나?" },

@@ -1,0 +1,31 @@
+// 설계서 「한도에 걸린 일을 다른 AI 가 이어받기」(#481)
+export default [{
+  name: "handoff", type: "custom", title: "한도에 걸린 일을 이어받는 흐름",
+  shape: "한도 카드의 버튼에서 시작해 남은 일에 따라 세 갈래로 갈라지고, 두 갈래는 새 AI 의 읽기만 하는 확인과 승인을 거쳐 폴더를 바꾸며, 보안 검토만 남은 갈래는 승인 없이 결과로 간다",
+  labels: { new: "새로 만드는 것", base: "지금 있는 것", infra: "" },
+  boxes: [
+    { id: "card", at: [0, 1], role: "start", title: "한도 카드", sub: "Codex 로 이어 하기" },
+    { id: "q", at: [1, 1], role: "q", title: "무엇이 남았나?" },
+    { id: "resend", at: [2, 0], kind: "base", title: "같은 요청 다시 보내기", sub: "서비스만 바꿈" },
+    { id: "cont", at: [2, 1], kind: "new", title: "남은 일 이어 하기", sub: "처음 요청·바뀐 파일 전달" },
+    { id: "check", at: [2, 2], kind: "new", title: "보안 검토만", sub: "읽기만, 승인 없음" },
+    { id: "ask", at: [3, 1], kind: "base", title: "새 AI 가 확인", sub: "읽기만, 남은 계획 작성" },
+    { id: "ok", at: [4, 1], role: "q", title: "사용자가 승인?" },
+    { id: "keep", at: [4, 0], role: "skip", title: "그대로 둠", sub: "카드 버튼이 다시 나옴" },
+    { id: "run", at: [5, 1], kind: "base", title: "사본 뜨고 남은 일 하기" },
+    { id: "end", at: [5, 2], role: "end", title: "결과", sub: "변경 요약 또는 검토 답" },
+  ],
+  lines: [
+    { from: "card", to: "q", num: 1, label: "누름" },
+    { from: "q", to: "resend", fromSide: "top", toSide: "left", label: "계획 전" },
+    { from: "q", to: "cont", k: "ok", label: "바꾸는 중" },
+    { from: "q", to: "check", fromSide: "bottom", toSide: "left", label: "검토만" },
+    { from: "resend", to: "ask", fromSide: "right", toSide: "top" },
+    { from: "cont", to: "ask", k: "ok" },
+    { from: "ask", to: "ok", num: 2, label: "계획" },
+    { from: "ok", to: "keep", k: "skip", label: "거절" },
+    { from: "ok", to: "run", k: "ok", label: "승인" },
+    { from: "run", to: "end", num: 3 },
+    { from: "check", to: "end" },
+  ],
+}];

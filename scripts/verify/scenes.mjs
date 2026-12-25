@@ -1038,6 +1038,25 @@ export const scenes = [
     prefs: { theme: "dark", tabs: [ids[0]] },
     conversations: thread(limitError, view("limit", "한도", JSON.stringify({ service: "Claude Code", resets_at: in2h() }))),
   },
+  // 파일을 바꾸다가 한도에 걸림(이슈 481): 설계는 끝났고 구현이 메뉴.md 까지 바꾼 뒤 멈춤. 엔진은 한도 카드를 변경 요약보다 먼저 남긴다
+  ...["", "-다크"].map((dark) => ({
+    name: `대화-한도-바꾸는중${dark}`,
+    prefs: { theme: dark ? "dark" : "light", tabs: [ids[0]] },
+    conversations: (() => {
+      const raw = "Claude AI usage limit reached";
+      const fault = { cause: "limit", title: "사용량 한도에 걸렸어요", todo: "", raw };
+      const log = (stage, failed) => ({ ...view("log", "작업 내역"), log: { stage, model: "기본 모델", seconds: 41, failed, items: [], tokens: 0 } });
+      const c = thread(
+        view("plan", "변경 계획", "", { html: "<ul><li>메뉴.md: 겨울 메뉴 세 가지와 소개 글을 넣어요.</li><li>가격표.csv: 새 메뉴 가격을 더해요.</li></ul>" }),
+        log("설계", false), view("report", "설계", "메뉴.md 를 먼저 고치고 가격표.csv 를 맞춰요."),
+        log("구현", true), view("report", "구현", "사용량 한도에 걸렸어요.", { fault }),
+        view("limit", "한도", JSON.stringify({ service: "Claude Code", resets_at: in2h() })),
+        view("summary", "변경 요약", "", { head: "1개를 수정했어요.", changes: [{ tag: "mod", path: "메뉴.md" }], files: [] }),
+      );
+      c[ids[0]].can_revert = true;
+      return c;
+    })(),
+  })),
   {
     name: "대화-판",
     prefs: { theme: "light", tabs: [ids[0]] },

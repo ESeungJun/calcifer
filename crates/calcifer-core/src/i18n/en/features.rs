@@ -565,6 +565,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "First choose a working folder in Calcifer Settings › Mobile › Messenger.",
     ),
     (
+        "맡길 폴더를 확인하지 못했어요. Calcifer 설정 › 모바일 연동 › 메신저에서 일할 폴더를 다시 골라 주세요.",
+        "Couldn't confirm the working folder. Choose it again in Calcifer Settings › Mobile › Messenger.",
+    ),
+    (
         "대화를 만들지 못했어요: {e}",
         "Could not start a conversation: {e}",
     ),

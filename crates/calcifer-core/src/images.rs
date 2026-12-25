@@ -5,7 +5,7 @@
 //! - 이번 단계의 대화 ID 폴더 하나만 본다(다른 대화·프로젝트의 그림이 섞이지 않게). ID 꼴이 이상하면 아무것도 하지 않는다.
 //! - 그림 확장자의 보통 파일만(링크는 따라가지 않는다), 한 장 50MB 까지 옮긴다.
 //! - 폴더 안 `images` 가 링크면 옮기지 않는다(폴더 밖으로 쓰지 않게). 같은 이름이 있으면 `-2`, `-3` 을 붙인다.
-use crate::spot::Spot;
+use crate::spot::{Root, Spot};
 use crate::tr;
 use std::path::Path;
 
@@ -59,12 +59,18 @@ pub fn take_codex(codex_home: &Path, thread: &str, folder: &Path) -> Vec<String>
         return vec![];
     }
     files.sort();
+    let (Ok(root), Ok(home)) = (Root::open(folder), Root::trusted(&src)) else {
+        return vec![];
+    };
     let dest = folder.join(DIR);
     match std::fs::symlink_metadata(&dest) {
         Ok(m) if !m.is_dir() => return vec![],
         Ok(_) => {}
         Err(_) => {
-            if std::fs::create_dir(&dest).is_err() {
+            if Spot::new(&root, &dest)
+                .and_then(|d| d.create_dir())
+                .is_err()
+            {
                 return vec![];
             }
         }
@@ -75,11 +81,9 @@ pub fn take_codex(codex_home: &Path, thread: &str, folder: &Path) -> Vec<String>
             continue;
         };
         let name = free_name(&dest, name);
-        let copied = f.parent().is_some_and(|home| {
-            Spot::new(home, &f)
-                .and_then(|from| from.copy_file(&Spot::new(folder, &dest.join(&name))?))
-                .is_ok()
-        });
+        let copied = Spot::new(&home, &f)
+            .and_then(|from| from.copy_file(&Spot::new(&root, &dest.join(&name))?))
+            .is_ok();
         if copied {
             out.push(format!("{DIR}/{name}"));
         }
@@ -107,8 +111,10 @@ mod tests {
     const ID: &str = "01a268c1-eef5-7432-abc4-54dad6d80b7d";
 
     fn place(name: &str) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
-        let root =
-            std::env::temp_dir().join(format!("calcifer-images-{name}-{}", std::process::id()));
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("calcifer-images-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let home = root.join("codex");
         let folder = root.join("폴더");
@@ -166,5 +172,21 @@ mod tests {
     fn note_lists_files() {
         assert_eq!(note(&[]), None);
         assert!(note(&["images/a.png".into()]).unwrap().contains("1개"));
+    }
+
+    /// 폴더가 다른 곳을 가리키게 되면 그림을 넣지 않는다(이슈 502)
+    #[cfg(unix)]
+    #[test]
+    fn moved_folder_gets_no_images() {
+        let (root, home, folder) = place("moved");
+        let src = home.join("generated_images").join(ID);
+        std::fs::write(src.join("a.png"), "그림").unwrap();
+        let out = root.join("밖");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::remove_dir(&folder).unwrap();
+        std::os::unix::fs::symlink(&out, &folder).unwrap();
+        assert!(take_codex(&home, ID, &folder).is_empty());
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

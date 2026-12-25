@@ -9,7 +9,7 @@ use calcifer_core::folders::{self, FolderGuide, Guides};
 use calcifer_core::memory::{By, Item as Note, Why};
 use calcifer_core::{mcpprobe, share, update, usage};
 use serde::Serialize;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -608,8 +608,12 @@ fn ext_pick(folder: Option<&str>, path: &str) -> Result<Item, String> {
 }
 
 #[tauri::command]
-pub fn ext_toggle(folder: Option<String>, path: String) -> Result<(), String> {
+pub fn ext_toggle(core: State<Core>, folder: Option<String>, path: String) -> Result<(), String> {
     let it = ext_pick(folder.as_deref(), &path)?;
+    // '모든 폴더' 것은 지금 폴더와 상관없다
+    if let Some(f) = &it.guard {
+        core.check_folder(f)?;
+    }
     extensions::toggle(&it)
         .map(|_| ())
         .map_err(|e| match e.kind() {
@@ -625,8 +629,12 @@ pub fn ext_toggle(folder: Option<String>, path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn ext_trash(folder: Option<String>, path: String) -> Result<(), String> {
+pub fn ext_trash(core: State<Core>, folder: Option<String>, path: String) -> Result<(), String> {
     let it = ext_pick(folder.as_deref(), &path)?;
+    // '모든 폴더' 것은 지금 폴더와 상관없다
+    if let Some(f) = &it.guard {
+        core.check_folder(f)?;
+    }
     extensions::trash(&it).map_err(|e| {
         calcifer_core::tr!(
             "휴지통으로 옮기지 못했어요: {reason}",
@@ -671,13 +679,7 @@ pub fn ext_checkup(folder: Option<String>) -> String {
 
 #[tauri::command]
 pub async fn share_list(core: State<'_, Core>, id: String) -> Result<share::Candidates, String> {
-    let folder = core
-        .store
-        .lock()
-        .unwrap()
-        .get(&id)
-        .map(|s| PathBuf::from(&s.folder))
-        .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
+    let folder = crate::commands::work_folder(&core, &id)?;
     tauri::async_runtime::spawn_blocking(move || share::candidates(&folder))
         .await
         .map_err(|e| e.to_string())
@@ -691,13 +693,7 @@ pub async fn share_zip(
     id: String,
     rels: Vec<String>,
 ) -> Result<Option<String>, String> {
-    let folder = core
-        .store
-        .lock()
-        .unwrap()
-        .get(&id)
-        .map(|s| PathBuf::from(&s.folder))
-        .ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?;
+    let folder = crate::commands::folder_of(&core, &id)?;
     let name = format!(
         "{}.zip",
         folder
@@ -719,6 +715,8 @@ pub async fn share_zip(
     .and_then(|p| p.into_path().ok());
     let Some(t) = target else { return Ok(None) };
     let out = t.clone();
+    // 저장할 곳을 고르는 동안 바뀌었을 수 있어 고른 뒤에 본다
+    let folder = crate::commands::work_folder(&core, &id)?;
     tauri::async_runtime::spawn_blocking(move || share::make_zip(&folder, &rels, &t))
         .await
         .map_err(|e| e.to_string())??;

@@ -152,8 +152,10 @@ pub fn install(home: &Path, names: &[String]) -> Result<(Vec<String>, Vec<String
         }
         std::fs::create_dir_all(&dir)
             .map_err(|e| crate::tr!("스킬 폴더를 만들지 못했어요: {e}", e))?;
+        let root = crate::spot::Root::resolve(&dir)
+            .map_err(|e| crate::tr!("스킬 폴더를 만들지 못했어요: {e}", e))?;
         crate::office::put_file(
-            &dir,
+            &root,
             &[std::ffi::OsString::from(item.name)],
             std::ffi::OsStr::new("SKILL.md"),
             item.body.as_bytes(),

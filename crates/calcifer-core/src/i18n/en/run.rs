@@ -43,6 +43,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "폴더를 찾지 못했어요. 폴더가 옮겨졌거나 지워졌는지 확인해 주세요.",
         "Couldn't find the folder. Check whether it was moved or deleted.",
     ),
+    (
+        "작업 폴더가 처음 고른 곳이 아닌 다른 곳을 가리키고 있어서 멈췄어요. 폴더를 원래대로 돌려놓거나, '새 대화'에서 폴더를 다시 골라 주세요.",
+        "Stopped because this chat's folder now points somewhere other than the folder you first picked. Put the folder back, or pick the folder again in 'New chat'.",
+    ),
     ("새 대화", "New chat"),
     (
         "일부 변경이 거부됐어요({denied}). 실제로 바뀐 파일을 확인해 주세요.{blocked}",

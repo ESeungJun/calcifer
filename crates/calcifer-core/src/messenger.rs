@@ -42,6 +42,9 @@ pub struct Config {
     /// 맡긴 일을 할 폴더
     #[serde(default)]
     pub folder: Option<String>,
+    /// 고를 때 그 폴더의 실제 경로(이슈 502). 예전 설정에는 없다
+    #[serde(default)]
+    pub real: Option<String>,
     /// 묶인 1:1 채팅과 사람
     #[serde(default)]
     pub chat: Option<i64>,

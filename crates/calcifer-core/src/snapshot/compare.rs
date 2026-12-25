@@ -65,6 +65,7 @@ impl Snapshot {
                 "비밀값이 들었을 수 있는 파일이라 내용을 보여 주지 않아요."
             )));
         }
+        crate::spot::Root::open(&self.folder)?;
         let store = self.place.join("files");
         let before_path = store.join(rel);
         let after_path = self.folder.join(rel);
@@ -170,7 +171,10 @@ mod tests {
     use std::path::PathBuf;
 
     fn setup(name: &str) -> (PathBuf, Snapshot) {
-        let base = std::env::temp_dir().join(format!("calcifer-cmp-{name}-{}", std::process::id()));
+        let base = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("calcifer-cmp-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let folder = base.join("폴더");
         fs::create_dir_all(&folder).unwrap();
@@ -187,7 +191,10 @@ mod tests {
     /// CP949 로 저장한 CSV 도 바뀐 줄이 한글로 보여요(이슈 425).
     #[test]
     fn compare_reads_cp949() {
-        let base = std::env::temp_dir().join(format!("calcifer-cp949-{}", std::process::id()));
+        let base = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("calcifer-cp949-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let folder = base.join("가게");
         std::fs::create_dir_all(&folder).unwrap();

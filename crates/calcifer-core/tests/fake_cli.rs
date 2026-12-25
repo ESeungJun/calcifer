@@ -1928,7 +1928,7 @@ async fn account_folder_env_reaches_the_cli() {
 async fn team_change_waits_while_another_member_changes() {
     use calcifer_core::team;
     let (calcifer, root, dirs) = setup("team", &["함께"]);
-    let folder = &dirs[0];
+    let folder = &dirs[0].canonicalize().unwrap(); // 앱은 대화가 정한 실제 경로를 넘긴다
     // 나: 나누기를 켠다
     let me = {
         let mut p = calcifer.prefs.lock().unwrap();
@@ -1989,5 +1989,208 @@ async fn team_change_waits_while_another_member_changes() {
         )
         .is_ok()
     );
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 링크로 된 폴더를 고른 대화와 예전 기록의 대화는 예전처럼 바꾸고 되돌리고, 그 뒤 폴더가 다른 곳을 가리키게 되면
+/// 되돌리기도 다음 요청도 파일을 건드리지 않고 멈춘다(이슈 502)
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn linked_folder_works_and_moved_folder_stops() {
+    use std::os::unix::fs::symlink;
+    let (calcifer, root, dirs) = setup("moved", &["가게", "밖"]);
+    let (real, out) = (&dirs[0], &dirs[1]);
+    let link = root.join("고른 폴더");
+    symlink(real, &link).unwrap();
+    let id = calcifer.create(&link).unwrap();
+    // 예전 기록에는 실제 경로가 없다
+    calcifer.edit_extra(&id, |e| assert!(e.remove("real").is_some()));
+    let change = async || {
+        let mut a = ask(&id, "고쳐 줘");
+        a.trust = true;
+        calcifer.submit(a, None, None)?;
+        assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+        Ok::<_, String>(())
+    };
+    change().await.unwrap();
+    assert!(real.join("바뀜.txt").exists());
+    assert_eq!(calcifer.revert_preview(&id).unwrap().added, ["바뀜.txt"]);
+    calcifer.revert(&id, None).await.unwrap();
+    assert!(!real.join("바뀜.txt").exists());
+    change().await.unwrap();
+
+    // 고른 링크가 바뀐 때와, 진짜 폴더 자리에 링크가 들어온 때
+    std::fs::write(out.join("바뀜.txt"), "밖의 것").unwrap();
+    let stopped = |e: String| assert!(e.contains("다른 곳을 가리키고"), "{e}");
+    for real_too in [false, true] {
+        if real_too {
+            std::fs::remove_file(&link).unwrap();
+            symlink(real, &link).unwrap();
+            std::fs::rename(real, root.join("옮김")).unwrap();
+            symlink(out, real).unwrap();
+        } else {
+            std::fs::remove_file(&link).unwrap();
+            symlink(out, &link).unwrap();
+        }
+        stopped(calcifer.revert_preview(&id).unwrap_err());
+        stopped(calcifer.revert(&id, None).await.unwrap_err());
+        stopped(change().await.unwrap_err());
+        let left = std::fs::read_to_string(out.join("바뀜.txt")).unwrap();
+        assert_eq!(left, "밖의 것");
+        assert_eq!(std::fs::read_dir(out).unwrap().count(), 2);
+    }
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 멈춘 대화의 폴더로 새 대화를 만들면(가져오기·메신저·＋) 바뀐 곳을 받아들이지 않는다. 폴더 고르기 창에서 다시 고르면
+/// 받아들인다. 예전 기록은 앱을 켤 때 실제 경로를 적어 되돌리기가 바뀐 곳을 건드리지 않는다
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn moved_folder_is_not_taken_as_new() {
+    use std::os::unix::fs::symlink;
+    let (calcifer, root, dirs) = setup("repin", &["가게", "밖"]);
+    let (sub, out) = (&dirs[0], &dirs[1]);
+    let id = calcifer.create(sub).unwrap();
+    change(&calcifer, &id).await;
+    calcifer.edit_extra(&id, |e| assert!(e.remove("real").is_some()));
+    calcifer.pin_all();
+    assert_eq!(calcifer.picked(sub.clone()), *sub);
+
+    std::fs::write(out.join("바뀜.txt"), "밖의 것").unwrap();
+    std::fs::rename(sub, root.join("옮김")).unwrap();
+    symlink(out, sub).unwrap();
+    assert!(calcifer.revert(&id, None).await.is_err());
+    let moved = |e: String| assert!(e.contains("다른 곳을 가리키고"), "{e}");
+    moved(calcifer.create(sub).unwrap_err());
+    let said = vec![calcifer_core::store::Message::new("나", "안녕")];
+    moved(calcifer.import_chat(sub, "가져온 것", said).unwrap_err());
+    let text = std::fs::read_to_string(out.join("바뀜.txt")).unwrap();
+    assert_eq!(text, "밖의 것");
+
+    let picked = calcifer.picked(sub.clone());
+    assert_eq!(picked, out.canonicalize().unwrap());
+    assert!(calcifer.create(&picked).is_ok());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 묻는 동안이나 확인을 기다리는 동안 폴더가 바뀌면 아무것도 바꾸지 않고, 앞서 쌓은 되돌리기 사본도 그대로 둔다
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn moving_while_asking_keeps_undo_points() {
+    use std::os::unix::fs::symlink;
+    let (calcifer, root, dirs) = setup("moving", &["가게", "밖"]);
+    let (sub, out) = (&dirs[0], &dirs[1]);
+    let away = root.join("옮김");
+    let id = calcifer.create(sub).unwrap();
+    change(&calcifer, &id).await;
+    calcifer.submit(ask(&id, "고쳐 줘"), None, None).unwrap();
+    let waiting = || {
+        let live = calcifer.live(&id);
+        live.is_some_and(|l| l.status == Status::Waiting)
+    };
+    assert!(until(Duration::from_secs(20), waiting).await);
+    std::fs::rename(sub, &away).unwrap();
+    symlink(out, sub).unwrap();
+    assert!(calcifer.confirm(&id, true, false, false, false));
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+    std::fs::remove_file(sub).unwrap();
+    std::fs::rename(&away, sub).unwrap();
+    let last = {
+        let st = calcifer.store.lock().unwrap();
+        st.get(&id).unwrap().messages.last().unwrap().body.clone()
+    };
+    assert!(last.contains("다른 곳을 가리키고"), "{last}");
+    assert!(!out.join("바뀜.txt").exists());
+    assert_eq!(calcifer.revert_preview(&id).unwrap().added, ["바뀜.txt"]);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 고른 링크가 잠깐 다른 곳을 가리키는 동안 다른 대화가 진짜 폴더를 바꿔도, 낡은 사본은 내려간다
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn stale_point_goes_even_when_the_link_moved() {
+    use std::os::unix::fs::symlink;
+    let (calcifer, root, dirs) = setup("stale", &["가게", "밖"]);
+    let link = root.join("고른");
+    symlink(&dirs[0], &link).unwrap();
+    let x = calcifer.create(&link).unwrap();
+    change(&calcifer, &x).await;
+    std::fs::remove_file(&link).unwrap();
+    symlink(&dirs[1], &link).unwrap();
+    let y = calcifer.create(&dirs[0]).unwrap();
+    change(&calcifer, &y).await;
+    std::fs::remove_file(&link).unwrap();
+    symlink(&dirs[0], &link).unwrap();
+    assert!(calcifer.revert_preview(&x).is_err());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 링크를 걷어 내고 그 자리에 진짜 폴더를 두면 새 대화를 만들 수 있다. 링크를 다시 두면 다시 골라야 한다
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn real_folder_in_place_of_a_link_is_accepted() {
+    use std::os::unix::fs::symlink;
+    let (calcifer, root, dirs) = setup("unlinked", &["가게"]);
+    let link = root.canonicalize().unwrap().join("고른");
+    symlink(&dirs[0], &link).unwrap();
+    let old = calcifer.create(&link).unwrap();
+    change(&calcifer, &old).await;
+    std::fs::remove_file(&link).unwrap();
+    std::fs::create_dir(&link).unwrap();
+    // 한 번 받은 뒤에는 같은 경로에 실제 경로가 둘이다. 그래도 계속 받는다
+    for _ in 0..2 {
+        assert_eq!(calcifer.picked(link.clone()), link);
+        let id = calcifer.create(&link).unwrap();
+        change(&calcifer, &id).await;
+    }
+    assert!(calcifer.revert(&old, None).await.is_err());
+    assert!(link.join("바뀜.txt").exists());
+
+    std::fs::rename(&link, root.join("옮김")).unwrap();
+    symlink(&dirs[0], &link).unwrap();
+    assert!(calcifer.create(&link).is_err());
+    assert!(calcifer.create(&calcifer.picked(link.clone())).is_ok());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 처음 정한 자리에 링크가 들어온 동안 그 링크가 가리키는 폴더를 다른 대화가 바꿔도, 앞선 되돌리기 사본은 남는다
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn point_stays_when_a_link_took_the_place() {
+    use std::os::unix::fs::symlink;
+    let (calcifer, root, dirs) = setup("taken", &["가게", "밖"]);
+    let away = root.join("옮김");
+    let x = calcifer.create(&dirs[0]).unwrap();
+    change(&calcifer, &x).await;
+    std::fs::rename(&dirs[0], &away).unwrap();
+    symlink(&dirs[1], &dirs[0]).unwrap();
+    let y = calcifer.create(&dirs[1]).unwrap();
+    change(&calcifer, &y).await;
+    std::fs::remove_file(&dirs[0]).unwrap();
+    std::fs::rename(&away, &dirs[0]).unwrap();
+    assert_eq!(calcifer.revert_preview(&x).unwrap().added, ["바뀜.txt"]);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// 확인을 기다리는 동안 폴더가 없어지면(외장 디스크를 뺌) 무엇을 볼지 알린다
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn missing_folder_while_waiting_is_explained() {
+    let (calcifer, root, dirs) = setup("unplugged", &["가게"]);
+    let id = calcifer.create(&dirs[0]).unwrap();
+    calcifer.submit(ask(&id, "고쳐 줘"), None, None).unwrap();
+    let waiting = || {
+        let live = calcifer.live(&id);
+        live.is_some_and(|l| l.status == Status::Waiting)
+    };
+    assert!(until(Duration::from_secs(20), waiting).await);
+    std::fs::rename(&dirs[0], root.join("뺌")).unwrap();
+    assert!(calcifer.confirm(&id, true, false, false, false));
+    assert!(until(Duration::from_secs(60), || !calcifer.is_running(&id)).await);
+    let last = {
+        let st = calcifer.store.lock().unwrap();
+        st.get(&id).unwrap().messages.last().unwrap().body.clone()
+    };
+    assert!(last.contains("폴더를 찾지 못했어요"), "{last}");
     std::fs::remove_dir_all(&root).ok();
 }

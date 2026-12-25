@@ -9,6 +9,7 @@
 //! 끈 것은 지우지 않고 `<뿌리>/moru-off/` 아래로 옮겨 두며, 켜면 제자리로 돌려 놓는다.
 //! AI 를 부르지 않는다. AI 로 자세히 점검하거나 만들기 전 추천을 받을 때 넘길 글(`bundle`·`summary`)만 만든다.
 
+use crate::spot::{self, Root, Spot};
 use regex::Regex;
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
@@ -548,10 +549,28 @@ pub fn toggle(it: &Item) -> io::Result<Item> {
             crate::tr!("{path} 에 같은 이름이 있어요", path = dst.display()),
         ));
     }
-    if let Some(parent) = dst.parent() {
-        fs::create_dir_all(parent)?;
+    // '이 폴더' 것은 연 폴더 기준으로 옮긴다(이슈 502). 상위 폴더들은 그 폴더 안에서 한 단계씩 만든다
+    if let Some(folder) = guard
+        && let Ok(rel) = dst.strip_prefix(folder)
+        && let Ok(from) = src.strip_prefix(folder)
+    {
+        let root = Root::resolve(folder)?;
+        let mut at = root.path().to_path_buf();
+        for name in rel.parent().into_iter().flat_map(Path::components) {
+            at.push(name);
+            let dir = Spot::new(&root, &at)?;
+            if dir.kind().is_err() {
+                dir.create_dir()?;
+            }
+        }
+        let to = Spot::new(&root, &root.path().join(rel))?;
+        Spot::new(&root, &root.path().join(from))?.move_to(&to)?;
+    } else {
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::rename(&src, &dst)?; // 같은 디스크 안 이름 바꾸기라 링크(바로 가기)도 그대로 옮겨진다
     }
-    fs::rename(&src, &dst)?; // 같은 디스크 안 이름 바꾸기라 링크(바로 가기)도 그대로 옮겨진다
     let path = if it.kind == Kind::Skill {
         dst.join("SKILL.md")
     } else {
@@ -652,6 +671,21 @@ pub fn install(folder: &Path, before: &Staged) -> (Vec<String>, Vec<String>) {
             vec![crate::tr!("calcifer-new(링크라서 설치하지 않았어요)").into()],
         );
     }
+    // 확인한 뒤 경로로 다시 열지 않고, 연 폴더 기준으로 만들고 옮긴다(이슈 502)
+    let Ok(root) = Root::open(folder) else {
+        kept.push(crate::tr!(
+            "{name}(거치는 폴더가 링크라서 설치하지 않았어요)",
+            name = STAGE
+        ));
+        return (done, kept);
+    };
+    let make = |path: &Path| -> io::Result<()> {
+        let dir = Spot::new(&root, path)?;
+        match dir.kind() {
+            Ok(spot::Kind::Dir) => Ok(()),
+            _ => dir.create_dir(),
+        }
+    };
     let guard = Some(folder);
     for sub in ["skills", "agents"] {
         let source = stage.join(sub);
@@ -707,7 +741,7 @@ pub fn install(folder: &Path, before: &Staged) -> (Vec<String>, Vec<String>) {
                 kept.push(crate::tr!("{name}(같은 이름이 이미 있어요)", name));
                 continue;
             }
-            if let Err(e) = fs::create_dir_all(&home) {
+            if let Err(e) = make(&folder.join(".claude")).and_then(|()| make(&home)) {
                 kept.push(crate::tr!(
                     "{name}(옮기지 못했어요: {reason})",
                     name,
@@ -723,7 +757,7 @@ pub fn install(folder: &Path, before: &Staged) -> (Vec<String>, Vec<String>) {
                 ));
                 continue;
             }
-            match fs::rename(&place, &dst) {
+            match Spot::new(&root, &place).and_then(|p| p.move_to(&Spot::new(&root, &dst)?)) {
                 Ok(()) => done.push(name),
                 Err(e) => kept.push(crate::tr!(
                     "{name}(옮기지 못했어요: {reason})",
@@ -735,7 +769,7 @@ pub fn install(folder: &Path, before: &Staged) -> (Vec<String>, Vec<String>) {
     }
     for empty in [stage.join("skills"), stage.join("agents"), stage] {
         if !is_link(&empty) {
-            let _ = fs::remove_dir(&empty); // 남은 것이 있거나 처음부터 없으면 그대로
+            let _ = Spot::new(&root, &empty).and_then(|d| d.remove_dir()); // 남은 것이 있거나 처음부터 없으면 그대로
         }
     }
     (done, kept)
@@ -833,8 +867,8 @@ mod tests {
     struct Temp(PathBuf);
     impl Temp {
         fn new(name: &str) -> Temp {
-            let dir =
-                std::env::temp_dir().join(format!("calcifer-ext-{name}-{}", std::process::id()));
+            let dir = std::env::temp_dir().canonicalize().unwrap();
+            let dir = dir.join(format!("calcifer-ext-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             Temp(dir)
@@ -1251,6 +1285,40 @@ mod tests {
             let (done, kept) = install(&c.proj, &before);
             assert!(done.is_empty());
             assert_eq!(kept, ["calcifer-new(링크라서 설치하지 않았어요)"]);
+            assert_eq!(home_skills(&c), ["a", "b"]);
+        }
+
+        /// 이 폴더의 스킬은 연 폴더 기준으로 끄고 켠다. 링크로 고른 폴더도 된다(이슈 502)
+        #[test]
+        fn folder_skill_turns_off_and_on_through_a_link() {
+            let c = case("toggle");
+            skill(&c.proj, "own", &good("own"));
+            let link = c.tmp.0.join("고른 것");
+            symlink(&c.proj, &link).unwrap();
+            let own = || {
+                let items = find0(&c.home, Some(&link));
+                items.into_iter().find(|i| i.guard.is_some()).unwrap()
+            };
+            let place = c.proj.join(".claude/skills/own/SKILL.md");
+            assert!(place.exists() && own().on);
+            assert!(!toggle(&own()).unwrap().on);
+            assert!(!place.exists() && !own().on);
+            assert!(toggle(&own()).unwrap().on);
+            assert!(place.exists());
+        }
+
+        /// 대화 폴더가 다른 곳을 가리키게 되면 거기에 설치하지 않는다(이슈 502)
+        #[test]
+        fn install_stops_when_the_folder_moved() {
+            let c = case("moved");
+            let new = c.home.join(STAGE).join("skills/new");
+            fs::create_dir_all(&new).unwrap();
+            fs::write(new.join("SKILL.md"), good("new")).unwrap();
+            fs::remove_dir(&c.proj).unwrap();
+            symlink(&c.home, &c.proj).unwrap();
+            let (done, kept) = install(&c.proj, &Staged::default());
+            assert!(done.is_empty() && kept.len() == 1);
+            assert!(new.exists());
             assert_eq!(home_skills(&c), ["a", "b"]);
         }
 

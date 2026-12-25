@@ -327,7 +327,7 @@ pub async fn set_open(core: State<'_, Core>, id: Option<String>) -> Result<(), S
 }
 
 #[tauri::command]
-pub async fn pick_folder(app: AppHandle) -> Option<String> {
+pub async fn pick_folder(app: AppHandle, core: State<'_, Core>) -> Result<Option<String>, ()> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
@@ -337,9 +337,8 @@ pub async fn pick_folder(app: AppHandle) -> Option<String> {
     .await
     .ok()
     .flatten();
-    picked
-        .and_then(|p| p.into_path().ok())
-        .map(|p| p.display().to_string())
+    let picked = picked.and_then(|p| p.into_path().ok());
+    Ok(picked.map(|p| core.picked(p).display().to_string()))
 }
 
 /// 고른 폴더를 대화 폴더로 쓸 수 있는지 미리 본다(이슈 483): 보낸 뒤가 아니라 고른 자리에서 알리려고.
@@ -456,12 +455,8 @@ fn remove_chat(app: &AppHandle, core: &Core, id: &str) -> Result<(), String> {
     // 작업 공간 대화면 대화를 지운 뒤(지우기가 거절되면 그대로 두고) 사본도 지운다(이슈 144)
     let space = crate::workspaces::lookup(core, id);
     // 함께 쓰는 폴더면 지운 대화가 다른 사람에게 남지 않게 목록을 다시 쓴다(이슈 248)
-    let folder = core
-        .store
-        .lock()
-        .unwrap()
-        .get(id)
-        .map(|s| std::path::PathBuf::from(&s.folder));
+    let site = core.store.lock().unwrap().get(id).map(|s| s.site());
+    let folder = site.map(|s| s.known_place());
     core.remove(id)?;
     if let Some(f) = folder {
         crate::team::republish(core, f);
@@ -1161,10 +1156,19 @@ pub(crate) fn folder_of(core: &Core, id: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| calcifer_core::tr!("대화를 찾지 못했어요.").into())
 }
 
+/// 폴더의 파일을 바꾸거나, 거기서 명령을 돌리거나, 밖에 내보낼 때 쓸 실제 경로. 처음 정한 곳이 아니면 까닭을 돌려준다(이슈 502)
+pub(crate) fn work_folder(core: &Core, id: &str) -> Result<PathBuf, String> {
+    let site = core.store.lock().unwrap().get(id).map(|s| s.site());
+    site.ok_or(calcifer_core::tr!("대화를 찾지 못했어요."))?
+        .place()
+}
+
 fn roots(core: &Core, id: &str) -> Vec<PathBuf> {
     let mut r = vec![core.base.join("attachments")];
-    if let Ok(f) = folder_of(core, id) {
-        r.push(f);
+    let site = core.store.lock().unwrap().get(id).map(|s| s.site());
+    if let Some(s) = site {
+        // 답에 적힌 경로는 실제 경로일 수 있다
+        r.extend([PathBuf::from(&s.folder), s.known_place()]);
     }
     r
 }
@@ -1208,7 +1212,7 @@ async fn git_job(
     moves: bool,
     job: impl FnOnce(&Path) -> Result<String, String> + Send + 'static,
 ) -> Result<String, String> {
-    let f = folder_of(core, id)?;
+    let f = work_folder(core, id)?;
     let g = f.clone();
     core.folder_job(&f, moves, move || job(&g)).await
 }
@@ -1327,7 +1331,7 @@ pub async fn git_pr_create(
     title: String,
     body: String,
 ) -> Result<String, String> {
-    let f = folder_of(&core, &id)?;
+    let f = work_folder(&core, &id)?;
     gitview::sync::pr_create(&f, &title, &body).await
 }
 
@@ -1338,7 +1342,7 @@ pub async fn git_pr_checks(
     id: String,
     number: u32,
 ) -> Result<gitview::sync::Checks, String> {
-    let f = folder_of(&core, &id)?;
+    let f = work_folder(&core, &id)?;
     gitview::sync::pr_checks(&f, number).await
 }
 
@@ -1350,14 +1354,14 @@ pub async fn git_pr_merge(
     number: u32,
     head: String,
 ) -> Result<String, String> {
-    let f = folder_of(&core, &id)?;
+    let f = work_folder(&core, &id)?;
     gitview::sync::pr_merge(&f, number, &head).await
 }
 
 /// 검토 요청(PR) 목록. gh 가 없거나 로그인 전이면 그 상태를 돌려준다.
 #[tauri::command]
 pub async fn git_prs(core: State<'_, Core>, id: String) -> Result<gitview::Prs, String> {
-    let f = folder_of(&core, &id)?;
+    let f = work_folder(&core, &id)?;
     Ok(gitview::prs(&f).await)
 }
 

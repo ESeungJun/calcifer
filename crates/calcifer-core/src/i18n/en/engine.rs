@@ -128,14 +128,9 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     ("작업 폴더를 찾지 못했어요", "Couldn't find the work folder"),
     (
-        "이름에 쓸 수 없는 글자가 있어요",
-        "The name has characters that aren't allowed",
-    ),
-    (
         "같은 이름의 링크나 폴더가 있어요",
         "A link or folder with the same name already exists",
     ),
-    ("파일을 만들지 못했어요", "Couldn't create the file"),
     ("파일을 쓰지 못했어요", "Couldn't write the file"),
     ("폴더를 만들지 못했어요", "Couldn't create the folder"),
     // exportdoc.rs

@@ -4,8 +4,8 @@
 c4f40a2ade15cb930286c0d19146dc2daebfc76e evals/review/README.md
 0b0969c9560ac5c00b5d4328b18fdbee5273fd2c scripts/harness/check-ci.sh
 7bbb9812e6fb1222b8cbbb79bc9c57999a7c477b scripts/harness/check-drift.sh
-39bf895346906aafb62b3d266be873f80277986d scripts/harness/check-map.sh
-eb10b34f372d159bad6eb2daa8f06e962861fa48 scripts/harness/check-review-criteria.sh
+905197306813161d0aba1a4100f1eefc43b054e5 scripts/harness/check-map.sh
+3812b9cc648f3aabc03916369a6536a10957761d scripts/harness/check-review-criteria.sh
 3559def74d7afc682a7693ba54823fb886596366 scripts/harness/check-rules.sh
 4f8f435136cba02d1bab602dce965aacb7f9a61a scripts/harness/deps.sh
 4da7655483697879c8a0c4a867dcc3cdddb4261e scripts/harness/scenarios.py

@@ -5,6 +5,7 @@
 //! - 이번 단계의 대화 ID 폴더 하나만 본다(다른 대화·프로젝트의 그림이 섞이지 않게). ID 꼴이 이상하면 아무것도 하지 않는다.
 //! - 그림 확장자의 보통 파일만(링크는 따라가지 않는다), 한 장 50MB 까지 옮긴다.
 //! - 폴더 안 `images` 가 링크면 옮기지 않는다(폴더 밖으로 쓰지 않게). 같은 이름이 있으면 `-2`, `-3` 을 붙인다.
+use crate::spot::Spot;
 use crate::tr;
 use std::path::Path;
 
@@ -74,7 +75,12 @@ pub fn take_codex(codex_home: &Path, thread: &str, folder: &Path) -> Vec<String>
             continue;
         };
         let name = free_name(&dest, name);
-        if std::fs::copy(&f, dest.join(&name)).is_ok() {
+        let copied = f.parent().is_some_and(|home| {
+            Spot::new(home, &f)
+                .and_then(|from| from.copy_file(&Spot::new(folder, &dest.join(&name))?))
+                .is_ok()
+        });
+        if copied {
             out.push(format!("{DIR}/{name}"));
         }
     }

@@ -8,6 +8,7 @@
 
 use crate::engine::{self, Activity, Role, ServiceId, StageRequest, Stop, Usage};
 use crate::snapshot::{self, Snapshot};
+use crate::spot::Spot;
 use crate::store::{Message, Prefs, Session, Store};
 use crate::tr;
 use crate::view;
@@ -3052,12 +3053,8 @@ pub fn delete_allowed(
         if !inside || !covered(&path, &view::rel_key(rel), &meta, known) {
             continue;
         }
-        let ok = if meta.is_dir() {
-            std::fs::remove_dir_all(&path)
-        } else {
-            std::fs::remove_file(&path)
-        };
-        if ok.is_ok() {
+        // 확인한 뒤 상위 폴더가 링크로 바뀌어도 폴더 밖을 지우지 않게 자리를 열어 두고 지운다(이슈 500)
+        if Spot::new(folder, &path).is_ok_and(|p| p.remove_tree().is_ok()) {
             done.push(rel.clone());
         }
     }

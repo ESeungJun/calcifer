@@ -610,6 +610,24 @@ pub(super) fn taking(s: &Session, ask: &Ask) -> Result<Option<Taking>, String> {
     Ok(got)
 }
 
+/// 이어받은 적 없는 차례가 한도로 멈췄고 카드에 제한(읽기만·메신저)이 적혀 있으면, 다시 보내도 그 제한이 남게 하는 표시
+fn limited_mark(msgs: &[Message], index: usize) -> Option<Mark> {
+    let (start, end) = turns(msgs).into_iter().find(|(s, _)| *s == index)?;
+    let card = msgs[start..end].iter().rev().find_map(read_card)?;
+    (card.readonly || card.source == Source::Messenger).then(|| Mark {
+        origin: start,
+        kind: Kind::Resend,
+        from: card.hit.service,
+        at: 0,
+        tried: vec![],
+        auto: false,
+        autoed: false,
+        revise: false,
+        readonly: card.readonly,
+        source: card.source,
+    })
+}
+
 /// 넘기기·다시 보내기·계획 고치기마다 새 차례에 달 표시
 fn mark_for(s: &Session, ask: &Ask) -> Result<Option<Taking>, String> {
     let msgs = &s.messages;
@@ -640,7 +658,8 @@ fn mark_for(s: &Session, ask: &Ask) -> Result<Option<Taking>, String> {
         }));
     }
     if let Some(r) = &ask.rewind {
-        return Ok(mark_at(msgs, r.index).map(|m| Taking {
+        let old = mark_at(msgs, r.index).or_else(|| limited_mark(msgs, r.index));
+        return Ok(old.map(|m| Taking {
             mark: Mark {
                 auto: false,
                 at: now_secs() as i64,

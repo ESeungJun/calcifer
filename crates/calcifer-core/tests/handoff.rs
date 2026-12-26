@@ -746,6 +746,39 @@ async fn messenger_work_never_reaches_codex_by_resending() {
     assert!(b.mark().readonly);
 }
 
+/// 이어받은 적 없는 차례를 보통 다시 보내기로 보내도 카드에 적힌 제한이 남는다
+#[tokio::test(flavor = "multi_thread")]
+async fn a_limited_turn_keeps_its_limits_when_resent() {
+    for source in [Source::Messenger, Source::Schedule] {
+        let b = Bench::new(
+            &format!("limited-again-{source:?}"),
+            &[("claude", "한도\n답\n")],
+        );
+        let mut a = b.ask(ServiceId::Claude, ASK);
+        a.source = source;
+        a.readonly = true;
+        b.core.submit(a, None, None).unwrap();
+        b.idle().await;
+        let again = |service| Ask {
+            rewind: Some(Rewind {
+                index: 0,
+                body: None,
+            }),
+            ..b.ask(service, ASK)
+        };
+        if source == Source::Messenger {
+            let before = b.titles();
+            assert!(b.core.submit(again(ServiceId::Codex), None, None).is_err());
+            assert_eq!(b.titles(), before);
+        }
+        b.core.submit(again(ServiceId::Claude), None, None).unwrap();
+        b.idle().await;
+        let mark = b.mark();
+        assert!(mark.readonly);
+        assert_eq!(mark.source, source);
+    }
+}
+
 /// 읽기만으로 보낸 요청은 읽기만 폴더에서 멈췄어도 그 제한이 남는다. 폴더 설정만이면 남기지 않는다
 #[tokio::test(flavor = "multi_thread")]
 async fn a_readonly_request_stays_readonly_after_the_folder_is_unlocked() {

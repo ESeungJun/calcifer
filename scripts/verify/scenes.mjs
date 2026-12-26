@@ -3,6 +3,7 @@
 // 장면마다 필요한 상태만 덧씌운다. 나머지 명령의 답은 defaults 에 엔진과 같은 모양으로 둔다.
 import { readFileSync } from "node:fs";
 import { readmeScenes } from "./scenes/readme.mjs";
+import { handoffScenes } from "./scenes/handoff.mjs";
 
 // 설정 아래에 보이는 버전. 릴리스마다 고치지 않게 package.json 에서 읽는다
 const APP_VERSION = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
@@ -1810,8 +1811,10 @@ scenes.push({
   });
 }
 
+handoffScenes({ scenes, ids, view, thread, in2h });
+
 // 영어 화면(이슈 246): 몇 장면을 English 로 한 번 더 찍는다. 대화 내용·파일 이름은 자료라 한국어 그대로다
-for (const name of ["설정-화면", "설정-일반", "시작-처음", "대화-표답", "목록-상태", "패널-할일", "패널-여덟칸"]) {
+for (const name of ["설정-화면", "설정-일반", "시작-처음", "대화-표답", "목록-상태", "패널-할일", "패널-여덟칸", "이어받기-바꾸는중", "이어받기-설정-고름"]) {
   const base = scenes.find((s) => s.name === name);
   if (base) scenes.push({ ...base, name: `${name}-영어`, prefs: { ...base.prefs, lang: "en" } });
 }

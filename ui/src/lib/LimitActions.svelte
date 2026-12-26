@@ -112,9 +112,7 @@
   </p>
   {#if resume && oncarry}
     {#if scheduled}
-      <p class="line">{resend
-        ? t("{when}에 이 요청을 다시 보내요. 파일은 그때 상태 그대로 두고 보내요.", { when: upcoming(scheduled, now) })
-        : t("{when}에 {ai} 로 이어서 해요. 파일은 그때 상태 그대로 두고 해요.", { when: upcoming(scheduled, now), ai: lim.service })}</p>
+      <p class="line">{resend ? t("풀리면 이 요청을 다시 보내요.") : t("풀리면 {ai} 로 이어서 해요.", { ai: lim.service })}</p>
       <p class="line">{t("Calcifer 를 끄면 예약이 사라지고, 컴퓨터가 잠들어 있으면 깨어난 뒤 보내요.")}</p>
     {:else}
       <p class="line">{standing}</p>

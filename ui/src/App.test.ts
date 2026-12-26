@@ -56,6 +56,7 @@ afterEach(() => {
   ui.rows = [];
   ui.setup = {};
   ui.accounts = [];
+  ui.services = [];
   ui.prefs = {};
   installs.gh.msg = installs.node.msg = null;
   ui.loaded = false; // 앱은 늘 읽기 전에서 시작한다(이슈 383: 접힘을 설정·목록을 읽은 뒤 한 번 적용)
@@ -839,17 +840,21 @@ test("목록 줄 진행 정보: 한 줄에 제목·모델·시간(작업 중이�
 });
 
 // 이슈 129·120(P1-5·P1-8)·299: 실패·한도 카드의 다시 보내기·판 넘기기. 말풍선 버튼(수정·다시 보내기 등)는 두지 않는다
-function resendScene(messages: unknown[], calls: { cmd: string; args: unknown }[]) {
+function resendScene(messages: unknown[], calls: { cmd: string; args: unknown }[], more: Record<string, unknown> = {}) {
   mockIPC((cmd, args) => {
     calls.push({ cmd, args });
+    if (cmd in ipc) return ipc[cmd];
     if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개글", status: "idle" }];
-    if (cmd === "conversation") return chat("a", "소개글", messages);
+    if (cmd === "conversation") return { ...chat("a", "소개글", messages), ...more };
     if (cmd === "readiness") return "ready";
     if (cmd === "models") return [{ label: "기본 모델", value: null }];
     return undefined;
   });
   render(App);
 }
+/** 시험마다 정해 두는 명령의 답(이슈 481) */
+let ipc: Record<string, unknown> = {};
+afterEach(() => (ipc = {}));
 const sent = (calls: { cmd: string; args: unknown }[]) =>
   calls.filter((c) => c.cmd === "send").map((c) => (c.args as { input: { text: string; rewind?: number } }).input);
 
@@ -904,7 +909,7 @@ test("한도 카드는 풀리는 시각을 보이고 '풀리면 다시 보내기
   const at = Math.floor(Date.now() / 1000) + 2 * 3600;
   const limit = { ...view("limit", JSON.stringify({ service: "Claude Code", resets_at: at })), index: 2 };
   const error = { ...view("error", "사용량 한도에 걸렸어요.", "<p>사용량 한도에 걸렸어요.</p>"), title: "요청 확인 실패", index: 1 };
-  resendScene([view("mine", "소개글 써 줘"), error, limit], calls);
+  resendScene([view("mine", "소개글 써 줘"), error, limit], calls, { resume: { card: 2, kind: "resend", state: "before" } });
   await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
   expect(await screen.findByText(/에 풀려요\./)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "다시 보내기" }), "한도 카드가 있으면 오류 카드 버튼은 겹쳐 두지 않아요").toBeNull();
@@ -933,19 +938,272 @@ test("예약은 탭을 바꿔도 남고, 그 대화에서 새로 보내면 지�
     const calls: { cmd: string; args: unknown }[] = [];
     const at = Math.floor(Date.now() / 1000) + 60;
     const limit = { ...view("limit", JSON.stringify({ service: "Claude Code", resets_at: at })), index: 1 };
-    resendScene([view("mine", "소개글 써 줘"), limit], calls);
+    resendScene([view("mine", "소개글 써 줘"), limit], calls, { resume: { card: 1, kind: "resend", state: "before" } });
     await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
     await fireEvent.click(await screen.findByRole("button", { name: "풀리면 다시 보내기" }));
     ui.active = null; // 다른 화면으로 갔다가
     await vi.advanceTimersByTimeAsync(95_000); // 풀린 시각 + 30초가 지나면
     await waitFor(() => expect(sent(calls)).toEqual([expect.objectContaining({ text: "소개글 써 줘", rewind: 0 })]));
 
-    ui.resumeAt("a", at, { index: 0, text: "소개글 써 줘", files: [], body: "소개글 써 줘" });
+    ui.resumeAt("a", at, { card: 1, key: "", service: "Claude Code", account: null, model: null, label: "기본 모델", effort: "자동" });
     ui.cancelResume("a", true);
     expect(ui.resume.a).toBeUndefined();
   } finally {
     vi.useRealTimers();
   }
+});
+
+// 이슈 481: 한도로 멈춘 일을 다른 AI 가 이어받기
+type Calls = { cmd: string; args: unknown }[];
+const handoffs = (calls: Calls) => calls.filter((c) => c.cmd === "handoff").map((c) => (c.args as { input: unknown }).input);
+const SERVICES = [
+  { id: "Claude Code", name: "Claude Code", login: "", guide: "", company: "Anthropic" },
+  { id: "Codex", name: "Codex", login: "", guide: "", company: "OpenAI" },
+  { id: "Gemini CLI", name: "Gemini CLI", login: "", guide: "", company: "Google" },
+];
+const soonAt = () => Math.floor(Date.now() / 1000) + 2 * 3600;
+const limitCard = (more: Record<string, unknown> = {}, index = 1) => ({
+  ...view("limit", JSON.stringify({ service: "Claude Code", resets_at: soonAt(), card: "c1", effort: "깊게", ...more })), index,
+});
+const midway = { card: 1, kind: "continue", state: "changed" };
+const both = { ready: [{ service: "Codex", account: null }, { service: "Gemini CLI", account: null }], connect: false };
+/** 바꾸다가 멈춘 대화를 연다. 엔진은 한도 카드를 변경 요약보다 먼저 남긴다 */
+async function openMidway(calls: Calls, more: Record<string, unknown> = {}, card = limitCard()) {
+  const sum = { ...view("summary", ""), index: 2, head: "1개를 수정했어요.", changes: [{ tag: "mod", path: "메뉴.md" }] };
+  ipc = { services: SERVICES, ...ipc };
+  resendScene([{ ...view("mine", "메뉴 정리해 줘"), meta: "Claude Code, 기본 모델, 깊게" }, card, sum], calls, { can_revert: true, resume: midway, ...more });
+  await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
+  await screen.findByText("Claude Code 사용량 한도");
+}
+const names = () => [...document.querySelectorAll(".card.limit .acts button")].map((b) => b.textContent?.trim());
+
+test("바꾸다가 한도에 걸리면 다른 AI 로 이어 하는 버튼이 '풀리면' 뒤에 붙고, 누르면 글 없이 한 번만 넘긴다(이슈 481)", async () => {
+  const calls: Calls = [];
+  ipc.handoff_targets = both;
+  await openMidway(calls);
+  await screen.findByRole("button", { name: "Codex 로 이어 하기" });
+  expect(names()).toEqual(["풀리면 이어 하기", "Codex 로 이어 하기", "Gemini CLI 로 이어 하기", "지금 이어 하기"]);
+  expect(screen.getByText("다른 AI 로 이어 하면 이 대화와 폴더의 파일을 OpenAI 또는 Google 로 보내고, 그 AI 의 사용량을 써요.")).toBeTruthy();
+  expect(screen.getByText("바꾼 파일은 두고 남은 일만 해요. 먼저 남은 계획을 보여 드려요.")).toBeTruthy();
+  const cards = [...document.querySelectorAll(".card")].map((c) => c.classList.contains("limit"));
+  expect(cards.at(-1), "다음 할 일이 담긴 한도 카드가 변경 요약 아래에 있어요").toBe(true);
+  expect(document.querySelectorAll(".thread .btn.primary").length, "검은 버튼은 하나예요").toBe(1);
+  const go = screen.getByRole("button", { name: "Codex 로 이어 하기" });
+  void fireEvent.click(go);
+  await fireEvent.click(go);
+  await waitFor(() => expect(handoffs(calls)).toEqual([
+    { id: "a", index: 1, service: "Codex", model: null, model_label: "기본 모델", effort: "깊게", account: null },
+  ]));
+  expect(sent(calls)).toEqual([]);
+  expect(screen.getByRole("button", { name: "보내는 중" })).toBeTruthy();
+  expect((screen.getByRole("button", { name: "풀리면 이어 하기" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(calls.some((c) => c.cmd === "set_pref" && (c.args as { key: string }).key === "service"), "앱 전체 AI 는 그대로예요").toBe(false);
+});
+
+test("같은 AI 로 이어 할 때도 바꾸던 일이면 남은 일만 넘기고, 못 보내면 버튼이 다시 열린다(이슈 481)", async () => {
+  const calls: Calls = [];
+  ipc.handoff_targets = both;
+  await openMidway(calls);
+  await fireEvent.click(await screen.findByRole("button", { name: "지금 이어 하기" }));
+  await waitFor(() => expect(handoffs(calls)).toEqual([expect.objectContaining({ index: 1, service: "Claude Code", account: null })]));
+  expect(sent(calls)).toEqual([]);
+});
+
+test("바꾼 것이 없으면 다른 AI 는 이어받기로, 같은 AI 는 다시 보내기로 간다(이슈 481)", async () => {
+  const calls: Calls = [];
+  ipc = { services: SERVICES, handoff_targets: { ready: [both.ready[0]], connect: false } };
+  resendScene([view("mine", "소개글 써 줘"), limitCard()], calls, { resume: { card: 1, kind: "resend", state: "before" } });
+  await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Codex 로 이어 하기" }));
+  await waitFor(() => expect(handoffs(calls)).toEqual([expect.objectContaining({ service: "Codex", index: 1 })]));
+  expect(screen.getByText("파일은 아직 바꾸지 않았어요. 바꾸기 전에 계획을 보여 드려요.")).toBeTruthy();
+});
+
+test("이어받을 AI 가 없으면 버튼이 없고, 연결하면 되는 때만 연결을 권한다(이슈 481)", async () => {
+  const calls: Calls = [];
+  ipc.handoff_targets = { ready: [], connect: true };
+  await openMidway(calls);
+  await screen.findByText(/다른 AI 를 연결해 두면/);
+  expect(names()).toEqual(["풀리면 이어 하기", "지금 이어 하기"]);
+  expect(screen.queryByText(/다른 AI 로 이어 하면/)).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "연결하기" }));
+  expect(ui.active).toBe("settings");
+  cleanup();
+  clearMocks();
+  ipc.handoff_targets = { ready: [], connect: false }; // 연결했지만 다 씀
+  await openMidway([]);
+  await tick();
+  expect(screen.queryByText(/다른 AI 를 연결해 두면/)).toBeNull();
+});
+
+test("이미 풀렸으면 '지금'이 검은 버튼이고, 시각을 모르면 검은 버튼이 없다(이슈 481)", async () => {
+  ipc.handoff_targets = both;
+  await openMidway([], {}, limitCard({ resets_at: 1000 }));
+  await screen.findByRole("button", { name: "Codex 로 이어 하기" });
+  expect(names()).toEqual(["지금 이어 하기", "Codex 로 이어 하기", "Gemini CLI 로 이어 하기"]);
+  expect(screen.getByRole("button", { name: "지금 이어 하기" }).classList.contains("primary")).toBe(true);
+  cleanup();
+  clearMocks();
+  await openMidway([], {}, limitCard({ resets_at: null }));
+  expect(await screen.findByText("언제 풀리는지 알 수 없어요.")).toBeTruthy();
+  expect(document.querySelectorAll(".card.limit .btn.primary").length).toBe(0);
+});
+
+test("다른 요청이 뒤에 온 지난 한도 카드에는 버튼이 없다(이슈 481)", async () => {
+  const calls: Calls = [];
+  await openMidway(calls, { resume: null });
+  expect(names()).toEqual([]);
+  expect(calls.some((c) => c.cmd === "handoff_targets")).toBe(false);
+});
+
+test("풀리면 이어 하기로 예약한 뒤 카드가 바뀌면 보내지 않고, 그대로면 걸 때의 AI 로 남은 일만 잇는다(이슈 481)", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const calls: Calls = [];
+    const at = Math.floor(Date.now() / 1000) + 60;
+    let key = "c1";
+    const messages = () => [view("mine", "메뉴 정리해 줘"), limitCard({ resets_at: at, card: key, account: "acc1" })];
+    mockIPC((cmd, args) => {
+      calls.push({ cmd, args });
+      if (cmd === "list") return [{ id: "a", folder: "/x/카페", folder_name: "카페", title: "소개글", status: "idle" }];
+      if (cmd === "conversation") return { ...chat("a", "소개글", messages()), resume: midway };
+      if (cmd === "readiness") return "ready";
+      if (cmd === "models") return [{ label: "기본 모델", value: null }];
+      if (cmd === "services") return SERVICES;
+      if (cmd === "handoff_targets") return both;
+      return undefined;
+    });
+    render(App);
+    await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "풀리면 이어 하기" }));
+    expect(await screen.findByText(/Claude Code 로 이어서 해요/)).toBeTruthy();
+    expect(names()).toEqual(["예약 취소", "Codex 로 이어 하기", "Gemini CLI 로 이어 하기"]);
+    ui.setPref("service", "Codex"); // 그사이 다른 대화에서 AI 를 바꿔도
+    await vi.advanceTimersByTimeAsync(95_000);
+    await waitFor(() => expect(handoffs(calls)).toEqual([expect.objectContaining({ service: "Claude Code", account: "acc1", index: 1 })]));
+
+    const job = { card: 1, key: "c1", service: "Claude Code" as const, account: "", model: null, label: "기본 모델", effort: "자동" };
+    key = "c2"; // 다시 걸려 카드가 새로 생겼다
+    ui.resumeAt("a", 0, job);
+    await vi.advanceTimersByTimeAsync(31_000);
+    await waitFor(() => expect(ui.toast?.text ?? "").toMatch(/예약한 일은 시작하지 않았어요/));
+    expect(handoffs(calls).length).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("이어받은 차례는 누가 언제 이어받았는지 보이고, 자동이면 설정의 그 자리로 간다(이슈 481)", async () => {
+  for (const kind of ["resend", "continue"] as const) {
+    ipc.services = SERVICES;
+    const at = new Date();
+    at.setHours(9, 31, 0, 0);
+    const mark = { ...view("handoff", ""), index: 1, handoff: { kind, from: "Claude Code", auto: true, at: at.getTime() / 1000 } };
+    const plan = { ...view("plan", "", "<p>가격표만 남았어요</p>"), index: 2 };
+    const live = { status: "waiting", stage: "", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
+    resendScene([{ ...view("mine", "Codex 로 이어 하기 (자동)"), meta: "Codex, 기본 모델, 깊게" }, mark, plan], [], { live });
+    await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
+    const line = (await screen.findByText(/Codex 가 자동으로 이어받았어요\. \(오전 9:31\)/)).textContent;
+    expect(line).toMatch(kind === "resend" ? /\) 계획을 확인해 주세요\./ : /\) 남은 계획을 확인해 주세요\./);
+    expect(document.querySelector(".thread")?.textContent).not.toContain("이어받기");
+    if (kind === "continue") {
+      expect(screen.getByText("더 바꾸지 않아요. 이미 바꾼 파일은 그대로 남아요.")).toBeTruthy();
+      await fireEvent.click(screen.getByRole("button", { name: "자동으로 넘기기 설정" }));
+      expect(await screen.findByRole("combobox", { name: "사용량을 다 쓰면" })).toBe(document.activeElement);
+    } else expect(screen.getByText("아무 파일도 바꾸지 않아요.")).toBeTruthy();
+    cleanup();
+    clearMocks();
+    ui.tabs = [];
+    ui.active = null;
+  }
+});
+
+test("같은 AI 로 이은 차례에는 이어받았다고 하지 않는다(이슈 481)", async () => {
+  const mark = { ...view("handoff", ""), index: 1, handoff: { kind: "continue", from: "Claude Code", auto: false, at: 1 } };
+  resendScene([{ ...view("mine", "이어 하기"), meta: "Claude Code, 기본 모델, 깊게" }, mark, { ...view("answer", "다 했어요", "<p>다 했어요</p>"), index: 2 }], []);
+  await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
+  await screen.findByText("다 했어요");
+  expect(screen.queryByText(/이어받았어요/)).toBeNull();
+});
+
+test("자동으로 넘기지 못하면 까닭을 맨 위에 알린다(이슈 481)", async () => {
+  ipc.handoff_targets = { ready: [both.ready[1]], connect: false };
+  await openMidway([], {}, limitCard({ auto_failed: "used", auto_to: "Codex" }));
+  await screen.findByRole("button", { name: "Gemini CLI 로 이어 하기" });
+  expect([...document.querySelectorAll(".card.limit p")][0].textContent).toBe("Codex 사용량도 다 써서 넘기지 못했어요.");
+  cleanup();
+  clearMocks();
+  await openMidway([], {}, limitCard({ auto_failed: "gone", auto_to: "Codex" }));
+  expect(await screen.findByText(/Codex 연결이 끊겨 넘기지 못했어요\./)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "연결하기" })).toBeTruthy();
+});
+
+test("자동으로 넘기는 중에는 취소만 있고 진행 카드를 두지 않는다(이슈 481)", async () => {
+  const calls: Calls = [];
+  const live = { status: "running", stage: "넘기기", step: 0, steps: 0, activities: [], note: "", plan: [], started: 0, handing: "Codex" };
+  await openMidway(calls, { live, resume: null });
+  expect(screen.getByText("Codex 로 넘기는 중이에요.")).toBeTruthy();
+  expect(names()).toEqual(["취소"]);
+  expect(screen.queryByText(/요청을 살펴보는 중/)).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "취소" }));
+  await waitFor(() => expect(calls.some((c) => c.cmd === "stop")).toBe(true));
+});
+
+test("이어받은 대화의 입력창은 그 AI 로 보내고, 원래 AI 가 풀리면 돌아온다. 직접 고르면 앱 전체가 바뀐다(이슈 481)", async () => {
+  const calls: Calls = [];
+  ipc.services = SERVICES;
+  const ai = { service: "Codex", account: null, from: "Claude Code", until: soonAt() };
+  resendScene([view("mine", "소개글 써 줘")], calls, { ai });
+  await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
+  const trigger = await screen.findByRole("button", { name: /요청 설정/ });
+  await waitFor(() => expect(trigger.textContent).toContain("Codex"));
+  const box = screen.getByRole("textbox", { name: "요청 입력" });
+  await fireEvent.input(box, { target: { value: "이어서 해 줘" } });
+  await fireEvent.keyDown(box, { key: "Enter" });
+  await waitFor(() => expect(sent(calls)).toEqual([expect.objectContaining({ service: "Codex", model: null, account: "" })]));
+  await fireEvent.click(trigger);
+  await fireEvent.click(await screen.findByRole("radio", { name: /Gemini CLI/ }));
+  await waitFor(() => expect(calls.some((c) => c.cmd === "chat_ai_clear")).toBe(true));
+  expect(ui.prefs.service).toBe("Gemini CLI");
+  cleanup();
+  clearMocks();
+  ui.prefs = {};
+  resendScene([view("mine", "소개글 써 줘")], [], { ai: { ...ai, until: 1000 } });
+  await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
+  expect((await screen.findByRole("button", { name: /요청 설정/ })).textContent).toContain("Claude Code");
+});
+
+test("설정에서 사용량을 다 쓰면 넘길 AI 를 고른다: 기본은 물어보기, 연결 안 된 AI 는 고를 수 없다(이슈 481)", async () => {
+  const calls: Calls = [];
+  const state: Record<string, string> = { "Claude Code": "ready", Codex: "ready", "Gemini CLI": "logged_out" };
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    if (cmd === "services") return SERVICES;
+    if (cmd === "readiness") return state[args.service];
+    if (cmd === "list") return [];
+    return undefined;
+  });
+  ui.services = SERVICES as typeof ui.services;
+  render(SettingsLinks);
+  const pick = (await screen.findByRole("combobox", { name: "사용량을 다 쓰면" })) as HTMLSelectElement;
+  expect(pick.value).toBe("");
+  await waitFor(() => expect((screen.getByRole("option", { name: "Gemini CLI 로 넘기기 (연결 안 됨)" }) as HTMLOptionElement).disabled).toBe(true));
+  expect(screen.getByText(/AI 를 골라 두면 묻지 않고 넘겨요/)).toBeTruthy();
+  await fireEvent.change(pick, { target: { value: "Codex" } });
+  await waitFor(() => expect(calls).toContainEqual({ cmd: "set_pref", args: { key: "auto_handoff", value: "Codex" } }));
+  expect(screen.getByText("묻지 않고 Codex 로 넘겨요. 대화와 폴더의 파일을 OpenAI 로 보내고, Codex 사용량을 써요.")).toBeTruthy();
+  expect(screen.getByText(/Codex 는 폴더 밖 파일도 읽을 수 있어요/)).toBeTruthy();
+  ui.setPref("service", "Codex");
+  expect(await screen.findByText("지금 쓰는 AI 와 같아서, Codex 가 멈추면 넘길 곳이 없어요.")).toBeTruthy();
+  cleanup();
+  state.Codex = "logged_out"; // 연결이 끊김: 고른 값은 둔다
+  ui.setPref("service", "Claude Code");
+  render(SettingsLinks);
+  expect(await screen.findByText(/Codex 연결이 끊겨서 지금은 넘기지 않고 물어봐요\./)).toBeTruthy();
+  expect((screen.getByRole("combobox", { name: "사용량을 다 쓰면" }) as HTMLSelectElement).value).toBe("Codex");
+  await fireEvent.change(screen.getByRole("combobox", { name: "사용량을 다 쓰면" }), { target: { value: "" } });
+  expect(await screen.findByText(/다른 AI 를 연결하면 고를 수 있어요\./)).toBeTruthy();
+  expect((screen.getByRole("combobox", { name: "사용량을 다 쓰면" }) as HTMLSelectElement).disabled).toBe(true);
 });
 
 test("설정 › 웹·앱 쓰기에서 웹 검색을 끄면 설정에 저장한다(이슈 127)", async () => {
@@ -2936,14 +3194,14 @@ test("쓰던 도구의 대화 가져오기: 이 폴더에서 찾은 대화를 �
   ui.tabs = [];
 });
 
-test("일반 페이지 절 수: 일반은 꼭 보는 설정 6절이고, 웹·앱 쓰기·모바일 연동·스킬 스위치는 제 페이지에 있다(이슈 402)", async () => {
+test("일반 페이지 절 수: 일반은 꼭 보는 설정 7절이고, 웹·앱 쓰기·모바일 연동·스킬 스위치는 제 페이지에 있다(이슈 402)", async () => {
   mockIPC(() => undefined);
   ui.settingsPage = "general";
   let view = render(Settings);
   const heads = () => [...document.querySelectorAll(".sec h3")].map((h) => h.textContent?.trim());
-  // '계정'은 서비스가 잡혔을 때만 보이는 절이라 최대 6절
+  // '계정'은 서비스가 잡혔을 때만 보이는 절이라 최대 7절. '사용량을 다 쓰면'은 확정 시안대로 더했다(이슈 481)
   await waitFor(() => expect(heads()).toEqual(expect.arrayContaining(["AI 서비스", "새 요청의 기본값", "확인 방식", "알림", "창을 닫을 때"])));
-  expect(heads().length).toBeLessThanOrEqual(6);
+  expect(heads().length).toBeLessThanOrEqual(7);
   for (const gone of ["스킬·에이전트", "웹 검색", "웹사이트 대신 조작", "컴퓨터 앱 대신 조작", "휴대폰에서 보기", "메신저로 일 맡기기"]) expect(heads()).not.toContain(gone);
   view.unmount();
   ui.settingsPage = "control";

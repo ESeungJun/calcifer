@@ -1,4 +1,5 @@
 // 화면 전체 상태: 왼쪽 목록, 위쪽 탭, 고른 탭, 화면 설정. 대화 내용은 Chat 이 따로 읽는다.
+import { carryOn, type Carry } from "./carry";
 import { SvelteSet } from "svelte/reactivity";
 import { listen } from "@tauri-apps/api/event";
 import { isLang, setLang, systemLang, t, tk } from "../i18n/index.svelte";
@@ -574,8 +575,12 @@ class Ui {
     if (back) from?.focus();
   }
 
-  openSettings(page?: string) {
+  /** 설정을 열며 보여 줄 자리(요소 id). 설정 화면이 받아서 비운다 */
+  settingsSpot = $state<string | null>(null);
+
+  openSettings(page?: string, spot: string | null = null) {
     if (page) this.settingsPage = page;
+    this.settingsSpot = spot;
     // 탭을 만들지 않고 창 안 전체 페이지로 연다(이슈 322). 보던 탭은 그대로 두고 돌아갈 곳으로 기억한다
     if (this.active !== SETTINGS) this.settingsBack = this.active;
     this.select(SETTINGS);
@@ -770,8 +775,8 @@ class Ui {
   private resumeTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 
   /** 예약은 화면(Chat)이 아니라 여기서 보낸다: 탭을 바꿔 대화 화면이 새로 만들어져도 남게(사용자 리뷰).
-   *  파일은 지금 상태 그대로 두고, 그때 고른 AI·모델·생각할 시간으로 보낸다 */
-  resumeAt(id: string, at: number, job: { index: number; text: string; files: string[]; body: string }) {
+   *  파일은 지금 상태 그대로 두고, 예약할 때의 AI·계정·모델·생각할 시간으로 보낸다(이슈 481) */
+  resumeAt(id: string, at: number, job: Carry) {
     this.cancelResume(id);
     this.resume[id] = at;
     // 풀린 시각에 딱 맞추면 아직 막혀 있을 수 있어 30초 여유를 둔다. setTimeout 최대(약 24일)를 넘지 않게
@@ -783,19 +788,10 @@ class Ui {
     }, ms);
   }
 
-  private async fireResume(id: string, job: { index: number; text: string; files: string[]; body: string }) {
-    const service = this.prefs.service ?? "Claude Code";
-    const model = this.prefs.model ?? null;
-    let label = "기본 모델"; // i18n-ok: 엔진에 저장하는 모델 이름(목록 줄이 이 값과 비교함)
+  private async fireResume(id: string, job: Carry) {
     try {
-      label = (await api.models(service, this.accountOf(service))).find((m) => m.value === model)?.label ?? label;
-    } catch {
-      // 모델 이름을 못 읽어도 보내기는 한다
-    }
-    try {
-      // i18n-ok: 엔진에 넘기는 말투 값
-      await api.send({ id, text: job.text, service, model, model_label: label, effort: this.prefs.effort ?? "자동", files: job.files, rewind: job.index, rewind_body: job.body });
-      this.say(t("한도가 풀려 예약한 요청을 다시 보냈어요."));
+      const sent = await carryOn(await api.conversation(id), job);
+      this.say(sent ? t("한도가 풀려 예약한 요청을 다시 보냈어요.") : t("그사이 대화가 바뀌어서 예약한 일은 시작하지 않았어요."), !sent);
     } catch (e) {
       this.say(t("예약한 요청을 보내지 못했어요. {err}", { err: errText(e) }), true);
     }

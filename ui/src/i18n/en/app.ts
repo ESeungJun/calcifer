@@ -114,6 +114,7 @@ export default {
   "문서 폴더 안 Calcifer 폴더에 만들어요.": "It's created in the Calcifer folder inside Documents.",
 
   // 알림
+  "그사이 대화가 바뀌어서 예약한 일은 시작하지 않았어요.": "The chat changed in the meantime, so the scheduled work wasn't started.",
   "한도가 풀려 예약한 요청을 다시 보냈어요.": "Your limit reset, so the scheduled request was sent again.",
   "예약한 요청을 보내지 못했어요. {err}": "Couldn't send the scheduled request. {err}",
   "한도가 풀리면 보내기로 한 예약을 취소했어요.": "Canceled the request scheduled for when your limit resets.",

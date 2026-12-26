@@ -1,13 +1,15 @@
 <script lang="ts">
   import Caret from "./Caret.svelte";
   // AI 쪽 한 차례: 접힌 작업 내역 + 답 말풍선·변경 계획 카드·변경 요약 카드·안내. 지금 도는 차례면 진행 줄.
-  import { api, errText, type Live, type ServiceKind, type View } from "../app";
+  import { api, errText, type Live, type Resume, type ServiceKind, type Target, type View } from "../app";
   import Markdown from "../Markdown.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
   import StatusIcon from "./StatusIcon.svelte";
   import Thumb from "./Thumb.svelte";
   import { ui } from "./store.svelte";
-  import { upcoming } from "./time";
+  import { clockAt } from "./time";
+  import LimitActions from "./LimitActions.svelte";
+  import { limitOf } from "./carry";
   import { seconds, stageName, summary, tokens, type AiTurn } from "./turns";
   import DecideBox from "./DecideBox.svelte";
   import SplitCard from "./SplitCard.svelte";
@@ -19,7 +21,7 @@
   import { t } from "../i18n/index.svelte";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], onlogin, onrevert, onrevertto, onchanges, onresend, onlater, onpick, onsplit, onroute, space = false, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], onlogin, onrevert, onrevertto, onchanges, onresend, resume = null, oncarry, onlater, onsize, onpick, onsplit, onroute, space = false, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean;
     service?: ServiceKind;
@@ -36,8 +38,13 @@
     onlogin?: () => void;
     /** 이 차례의 요청을 그대로 다시 보내기(실패·중지·한도 뒤, #120 P1-8) */
     onresend?: () => void;
-    /** 한도가 풀리는 시각에 다시 보내기 예약(store 가 보낸다) */
-    onlater?: (at: number) => void;
+    /** 이 대화에서 이어 할 수 있는 한도 카드(이슈 481, 엔진이 정함) */
+    resume?: Resume | null;
+    /** 한도로 멈춘 일을 지금 잇기(to 가 없으면 멈춘 AI 로)·풀리는 시각에 잇기 예약(store 가 보낸다) */
+    oncarry?: (card: View, to?: Target) => Promise<boolean>;
+    onlater?: (card: View, at: number) => void;
+    /** 카드 높이가 바뀔 때 맨 아래에 붙어 있게 한다 */
+    onsize?: (change: () => void) => void;
     /** 보기 단추를 누르면 그 말을 보낸다(일하는 중이면 없음, #120 P1-3) */
     onpick?: (text: string) => unknown;
     /** 나눈 계획의 일을 따로 된 작업 공간에 맡긴다(이슈 145). 일하는 중이거나 작업 공간 안이면 없다 */
@@ -48,17 +55,10 @@
     space?: boolean;
   } = $props();
 
-  /** 한도 카드 본문: {"service", "resets_at"} */
-  function limitOf(v: View): { service: string; at: number | null } {
-    try {
-      const j = JSON.parse(v.body);
-      return { service: j.service ?? t("AI 서비스"), at: typeof j.resets_at === "number" ? j.resets_at : null };
-    } catch {
-      return { service: t("AI 서비스"), at: null };
-    }
-  }
-
-  const scheduled = $derived(ui.resume[id] ?? null);
+  /** 이 차례의 한도 카드에 이어 하기 버튼이 있는지. 있으면 검은 버튼은 그 카드에 양보한다(이슈 481) */
+  const carrying = $derived(!!resume && turn.shown.some((x) => x.kind === "limit" && x.index === resume.card));
+  /** 다른 AI 가 이어받은 차례(같은 AI 로 이은 것은 알리지 않는다) */
+  const handed = $derived(turn.handed && turn.handed.from !== turn.handed.to ? turn.handed : null);
   /** 한도 카드가 있으면 오류 카드는 따로 띄우지 않고, 원문은 한도 카드의 '자세히'에 접는다 */
   const hasLimit = $derived(turn.shown.some((x) => x.kind === "limit"));
   const limitError = $derived(hasLimit ? turn.shown.find((x) => x.kind === "error") : undefined);
@@ -145,10 +145,19 @@
   }
 </script>
 
-{#if turn.stages.length || turn.shown.length || live}
+{#if turn.stages.length || turn.shown.length || live || handed}
   <div class="ai">
     <span class="avatar"><ServiceIcon kind={service} /></span>
     <div class="col">
+      {#if handed}
+        <!-- 누가 이어받았는지는 새 차례에 둔다(이슈 481): 다시 보내기로 넘기면 한도 카드가 이전 판으로 들어가 사라진다 -->
+        <div class="handed">
+          <span>{handed.auto
+            ? t("{ai} 가 자동으로 이어받았어요. ({time})", { ai: handed.to, time: clockAt(handed.at, now) })
+            : t("{ai} 가 이어받았어요.", { ai: handed.to })}{#if handed.auto && waiting}{" "}{handed.kind === "resend" ? t("계획을 확인해 주세요.") : t("남은 계획을 확인해 주세요.")}{/if}</span>
+          {#if last}<button class="link sub" type="button" onclick={() => ui.openSettings("general", "limit-next")}>{t("자동으로 넘기기 설정")}</button>{/if}
+        </div>
+      {/if}
       {#if turn.stages.length}
         <div class="log">
           <button class="head" type="button" onclick={() => (open = !open)} aria-expanded={open}>
@@ -294,10 +303,10 @@
             <div class="acts">
               <!-- 먼저 할 일 하나만 주 단추(미리보기, 없으면 바뀐 내용 보기). 나머지는 조용하게, 공유는 맨 뒤(이슈 442) -->
               {#each pages as f, k}
-                <button class="btn" class:primary={k === 0 && i === lastSummary} type="button" onclick={() => openPage(f.path)}>{t("{name} 미리보기", { name: f.name })}</button>
+                <button class="btn" class:primary={k === 0 && i === lastSummary && !carrying} type="button" onclick={() => openPage(f.path)}>{t("{name} 미리보기", { name: f.name })}</button>
               {/each}
               {#if mine(v, i)}
-                {#if onchanges}<button class="btn {pages.length ? "ghost" : "primary"}" type="button" onclick={() => onchanges()}>{t("바뀐 내용 보기")}</button>{/if}
+                {#if onchanges}<button class="btn {pages.length ? "ghost" : carrying ? "" : "primary"}" type="button" onclick={() => onchanges()}>{t("바뀐 내용 보기")}</button>{/if}
                 <button class="btn ghost" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>
               {:else if onrevertto && earlier.includes(v.index)}
                 <button class="btn ghost" type="button" onclick={() => onrevertto(v.index)}>{t("이 변경 전으로 되돌리기")}</button>
@@ -332,31 +341,10 @@
             </div>
           {/if}
         {:else if v.kind === "limit"}
-          {@const lim = limitOf(v)}
           <div class="card limit">
-            <div class="role">{t("{service} 사용량 한도", { service: lim.service })}</div>
-            {#if lim.at && lim.at > now}
-              <p class="when">{t("{when}에 풀려요.", { when: upcoming(lim.at, now) })}</p>
-            {:else if lim.at}
-              <p class="when">{t("한도가 풀렸어요. 다시 보내 보세요.")}</p>
-            {:else}
-              <p class="when">{t("언제 풀리는지 알 수 없어요. 잠시 뒤 다시 보내 보세요.")}</p>
-            {/if}
-            {#if last && onresend}
-              {#if scheduled}
-                <p class="hint">{t("{when}에 이 요청을 다시 보내요. 파일은 그때 상태 그대로 두고 보내요.", { when: upcoming(scheduled, now) })}</p>
-                <p class="hint">{t("Calcifer 를 끄면 예약이 사라지고, 컴퓨터가 잠들어 있으면 깨어난 뒤 보내요.")}</p>
-                <div class="acts"><button class="btn" type="button" onclick={() => ui.cancelResume(id)}>{t("예약 취소")}</button></div>
-              {:else}
-                <div class="acts">
-                  {#if lim.at && lim.at > now}
-                    {#if onlater}<button class="btn primary" type="button" onclick={() => lim.at && onlater(lim.at)}>{t("풀리면 다시 보내기")}</button>{/if}
-                  {/if}
-                  <button class="btn" type="button" onclick={onresend}>{t("지금 다시 보내기")}</button>
-                </div>
-                <p class="hint">{t("다른 AI 로 보내려면 입력창 아래에서 서비스를 바꾸고 '지금 다시 보내기'를 눌러 주세요.")}</p>
-              {/if}
-            {/if}
+            <div class="role">{t("{service} 사용량 한도", { service: limitOf(v).service })}</div>
+            <LimitActions {id} {v} resume={resume?.card === v.index ? resume : null} handing={last ? live?.handing : null} {now} {onsize}
+              oncarry={oncarry && ((to) => oncarry(v, to))} onlater={(at) => onlater?.(v, at)} />
             {#if limitError}
               <details class="raw"><summary>{t("자세히")}</summary>{#if limitError.html}<Markdown html={limitError.html} />{:else}<p>{limitError.body}</p>{/if}</details>
             {/if}
@@ -377,7 +365,7 @@
       {/each}
 
       <!-- 확인을 기다릴 때는 입력창 위 결정 자리(PlanDecide)가 알리므로 진행 줄을 두지 않는다(이슈 431 진단: 같은 대기 표시 5번) -->
-      {#if live && last && live.status !== "waiting"}
+      {#if live && last && live.status !== "waiting" && !live.handing}
         <Progress {live} {now} logs={turn.stages} />
       {/if}
     </div>
@@ -392,6 +380,7 @@
     background: var(--ai-bubble); border: 1px solid transparent;
     border-radius: var(--r-xs) var(--r-xl) var(--r-xl) var(--r-xl); padding: 12px 16px;
   }
+  .handed { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 3px 4px; font-size: var(--fs-small); color: var(--text-2); word-break: keep-all; }
   .recalled { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: var(--fs-small); color: var(--text-3); word-break: keep-all; }
   .choices { margin-top: 8px; }
   .role { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
@@ -422,7 +411,6 @@
   .card.stopped .role { color: var(--text-1); font-size: var(--fs-body); }
   .card.error p, .card.stopped p { margin: 0; }
   .raw { margin-top: 10px; font-size: var(--fs-small); color: var(--text-3); }
-  .when { margin: 0; font-weight: 500; word-break: keep-all; }
   .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }
   .card.review .fixes { margin: 6px 0 0; padding-left: 20px; }
   .card.review .fixes li { margin: 2px 0; }

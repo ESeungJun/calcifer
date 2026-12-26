@@ -4,7 +4,7 @@
   import type { Snippet } from "svelte";
   import ServiceSetup from "./ServiceSetup.svelte";
   import ComposerOptions from "./ComposerOptions.svelte";
-  import { api, errText, UNREADABLE, type Choice, type Readiness, type SendMeta, type ServiceId } from "../app";
+  import { api, errText, UNREADABLE, type ChatAi, type Choice, type Readiness, type SendMeta, type ServiceId } from "../app";
   import { ui } from "./store.svelte";
   import Icon from "./Icon.svelte";
   import { covered, toMenuButton } from "./modal";
@@ -13,7 +13,7 @@
   import { t, tk } from "../i18n/index.svelte";
 
   let {
-    id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder, queued = 0, waiting = false, onback, start = false, hint, lead,
+    id, busy, draft = "", attaching = [], space = false, onsend, onstop, onfolder, queued = 0, waiting = false, onback, own = null, onadopt, start = false, hint, lead,
   }: {
     /** 새 대화 화면(이슈 483): 아직 대화가 없어 초안·첨부를 화면에만 두고, 대화가 있어야 하는 메뉴는 뺀다 */
     start?: boolean;
@@ -25,6 +25,10 @@
     waiting?: boolean;
     /** 확인을 기다릴 때의 Esc: 일을 멈추지 않고 선택지로 돌아간다 */
     onback?: () => void;
+    /** 이 대화에서만 쓰는 AI(이슈 481). 앱 전체 선택보다 먼저 쓰고 모델은 기본 모델이다 */
+    own?: ChatAi | null;
+    /** AI 를 직접 골랐다 */
+    onadopt?: () => void;
     /** 다른 폴더도 함께 쓰기(이슈 178). 작업 공간 대화에서는 없다 */
     onfolder?: () => void;
     /** 맡겨 둔 요청 수(이슈 259). 입력창이 비었을 때 ↑ 키로 마지막 것을 꺼내 고친다 */
@@ -61,12 +65,12 @@
   const loaded = $derived(mention?.slash ? skills !== null : folderFiles !== null);
   const skillNote = (n: string) => skills?.find((s) => s.name === n)?.description ?? "";
 
-  const service = $derived<ServiceId>(ui.prefs.service ?? "Claude Code");
+  const service = $derived<ServiceId>(own?.service ?? ui.prefs.service ?? "Claude Code");
   // 더한 계정(이슈 252). 고른 계정은 화면 설정에 남고 엔진이 보낼 때 읽는다
   const accounts = $derived(ui.accountsOf(service));
-  const account = $derived(ui.accountOf(service));
+  const account = $derived(own ? own.account : ui.accountOf(service));
   const accountName = $derived(accounts.find((a) => a.id === account)?.name ?? null);
-  const model = $derived(ui.prefs.model ?? null);
+  const model = $derived(own ? null : (ui.prefs.model ?? null));
   const effort = $derived(ui.prefs.effort ?? "자동"); // i18n-ok: 엔진에 저장하는 설정 값(화면에는 t 로)
   const tone = $derived(ui.prefs.tone ?? "보통"); // i18n-ok: 엔진에 저장하는 설정 값(화면에는 t 로)
 
@@ -225,6 +229,12 @@
     }
   }
 
+  export function pickedAccount(): string | null {
+    return account;
+  }
+  /** 이 대화에서만 쓰는 AI 면 그 계정까지 정해 보낸다(빈 글자는 기본 계정) */
+  const ownAccount = () => (own ? { account: own.account ?? "" } : {});
+
   /** 보냈더니 로그인이 풀려 있었다(이슈 483): 입력창 위에 로그인 칸을 띄운다 */
   export function askLogin() {
     ready = "logged_out";
@@ -236,13 +246,13 @@
   }
 
   /** 지금 고른 AI·모델·생각할 시간(다시 보내기에 씀). 설치·로그인이 안 됐으면 알리고 null */
-  export function current(): { service: ServiceId; model: string | null; label: string; effort: string } | null {
+  export function current(): { service: ServiceId; model: string | null; label: string; effort: string; account?: string } | null {
     if (ready === "missing" || ready === "logged_out") {
       ui.say(ready === "missing" ? t("{service} 를 먼저 설치해 주세요.", { service }) : loginAsk(), true);
       return null;
     }
     // i18n-ok: 엔진에 저장하는 모델 이름(대화 기록에 남음)
-    return { service, model, label: models.find((m) => m.value === model)?.label ?? "기본 모델", effort };
+    return { service, model, label: models.find((m) => m.value === model)?.label ?? "기본 모델", effort, ...ownAccount() };
   }
 
   async function send() {
@@ -258,7 +268,7 @@
     const label = models.find((m) => m.value === model)?.label ?? "기본 모델"; // i18n-ok: 엔진에 저장하는 모델 이름(대화 기록에 남음)
     // 0.5초 뒤 초안 저장이 보낸 뒤에 돌면 보낸 글이 초안으로 되살아난다(사용자 리뷰)
     api.dropDraft(id);
-    const ok = await onsend(body, files, { service, model, label, effort, research });
+    const ok = await onsend(body, files, { service, model, label, effort, research, ...ownAccount() });
     if (ok) {
       text = "";
       files = [];
@@ -457,7 +467,7 @@
     {/if}
   </div>
 </div>
-<ComposerOptions {service} {accounts} {account} {models} {model} {effort} {tone} />
+<ComposerOptions {service} {accounts} {account} {models} {model} {effort} {tone} own={!!own} {onadopt} />
 
 <style>
   .mention {

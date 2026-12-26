@@ -9,10 +9,12 @@
   import { t, tk } from "../i18n/index.svelte";
 
   let {
-    service, accounts, account, models, model, effort, tone,
+    service, accounts, account, models, model, effort, tone, own = false, onadopt,
   }: {
     service: ServiceId; accounts: Account[]; account: string | null;
     models: Choice[]; model: string | null; effort: string; tone: string;
+    /** 보이는 AI 가 이 대화에서만 쓰는 것인지(이슈 481). 직접 고르면 앱 전체 선택이 된다 */
+    own?: boolean; onadopt?: () => void;
   } = $props();
 
   // 고르기 전에 무엇이 되는지 보여 준다(이슈 133)
@@ -63,8 +65,19 @@
 
   function pickService(s: ServiceId) {
     if (s === service) return;
-    ui.setPref("service", s);
+    if (s !== (ui.prefs.service ?? "Claude Code")) {
+      ui.setPref("service", s);
+      ui.setPref("model", null);
+    }
+    onadopt?.();
+  }
+  /** 이 대화에서만 쓰던 AI 의 계정·모델을 고르면 그 AI 를 앱 전체 선택으로 삼는다 */
+  function adopt() {
+    if (!own) return;
+    ui.setPref("service", service);
+    ui.pickAccount(service, account);
     ui.setPref("model", null);
+    onadopt?.();
   }
 </script>
 
@@ -104,12 +117,12 @@
           <div class="sub" role="radiogroup" aria-label={t("계정")}>
             <span class="cap">{t("계정")}</span>
             <label class="opt" class:on={!account}>
-              <input type="radio" name="opt-account-{uid}" value="" checked={!account} onchange={() => ui.pickAccount(service, null)} />
+              <input type="radio" name="opt-account-{uid}" value="" checked={!account} onchange={() => { adopt(); ui.pickAccount(service, null); }} />
               <span class="nm">{t("기본 계정")}</span>
             </label>
             {#each accounts as a (a.id)}
               <label class="opt" class:on={a.id === account}>
-                <input type="radio" name="opt-account-{uid}" value={a.id} checked={a.id === account} onchange={() => ui.pickAccount(service, a.id)} />
+                <input type="radio" name="opt-account-{uid}" value={a.id} checked={a.id === account} onchange={() => { adopt(); ui.pickAccount(service, a.id); }} />
                 <span class="nm">{a.name}</span>
               </label>
             {/each}
@@ -122,7 +135,7 @@
         {#each models as m (m.value ?? "")}
           <label class="opt two" class:on={m.value === model}>
             <input type="radio" name="opt-model-{uid}" value={m.value ?? ""} checked={m.value === model}
-              onchange={() => ui.setPref("model", m.value ?? null)} />
+              onchange={() => { adopt(); ui.setPref("model", m.value ?? null); }} />
             <span class="nm">{t(m.label)}</span>
             {#if m.hint}<span class="note">{m.hint}</span>{/if}
           </label>

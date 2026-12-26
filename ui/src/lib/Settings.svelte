@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import More from "./More.svelte";
   // 창 안 설정 페이지(#99). 메뉴는 왼쪽 패널(Sidebar)이 설정 메뉴로 바뀌어 보여 준다.
   import ServiceSetup from "./ServiceSetup.svelte";
@@ -345,6 +345,32 @@
     unknown: [tk("확인 못 함"), "plain"], checking: [tk("확인 중"), "plain"],
   };
 
+  // 다른 화면이 짚어 준 자리(한도 카드의 '자동으로 넘기기 설정', 이슈 481)로 옮긴다
+  $effect(() => {
+    const spot = ui.settingsSpot;
+    if (!spot) return;
+    ui.settingsSpot = null;
+    void tick().then(() => {
+      const el = document.getElementById(spot);
+      el?.scrollIntoView?.({ block: "center" });
+      el?.querySelector("select")?.focus();
+    });
+  });
+
+  // 사용량을 다 쓰면(이슈 481): 묻지 않고 넘길 AI
+  const nextAi = $derived(ui.prefs.auto_handoff ?? null);
+  const mainAi = $derived<ServiceId>(ui.prefs.service ?? "Claude Code");
+  const offAi = (s: ServiceId) => {
+    const a = ui.accountOf(s);
+    const r = a ? accReady[a] : ready[s];
+    return r === "missing" || r === "logged_out";
+  };
+  const nextInfo = $derived(ui.services.find((s) => s.id === nextAi));
+  const nextOthers = $derived(ui.services.filter((s) => s.id !== mainAi));
+  /** 고를 것이 없어 잠근다. 이미 골라 둔 값은 바꿀 수 있게 둔다 */
+  const nextLocked = $derived(!nextAi && !!ui.services.length && nextOthers.every((s) => offAi(s.id)));
+  const toServices = () => document.getElementById("ai-services")?.scrollIntoView?.({ block: "start" });
+
   $effect(() => {
     const p = ui.settingsPage;
     if (p === "general") recheck();
@@ -596,7 +622,7 @@
       </div>
     {/if}
     {#if ui.settingsPage === "general"}
-      <div class="sec">
+      <div class="sec" id="ai-services">
         <div class="st"><h3>{t("AI 서비스")}</h3><p>{t("Calcifer 는 이 컴퓨터에 설치한 AI 프로그램으로 일해요.")}</p></div>
         <button class="btn" type="button" onclick={recheck}><Icon name="refresh" />{t("다시 확인")}</button>
       </div>
@@ -735,6 +761,43 @@
                 onclick={() => ui.setPref("confirm", v as "careful" | "trust")}>{l}</button>
             {/each}
           </div>
+        </div>
+      </div>
+
+      <div class="sec"><div class="st"><h3>{t("사용량을 다 쓰면")}</h3></div></div>
+      <div class="card" id="limit-next">
+        <div class="r">
+          <div class="txt">
+            <div class="name">{t("하던 일 이어 하기")}</div>
+            <div class="sub" id="limit-next-desc">
+              {#if nextLocked}
+                {#if nextOthers.length}
+                  <div>{t("다른 AI 를 연결하면 고를 수 있어요.")} <button class="link in" type="button" onclick={toServices}>{t("연결하기")}</button></div>
+                {:else}
+                  <div>{t("관리자 정책으로 다른 AI 를 쓸 수 없어요.")}</div>
+                {/if}
+              {:else if nextAi && !nextInfo}
+                <div>{t("관리자 정책으로 {ai} 를 쓸 수 없어서 지금은 넘기지 않고 물어봐요.", { ai: nextAi })}</div>
+              {:else if nextAi && offAi(nextAi)}
+                <div>{t("{ai} 연결이 끊겨서 지금은 넘기지 않고 물어봐요.", { ai: nextAi })} <button class="link in" type="button" onclick={toServices}>{t("연결하기")}</button></div>
+              {:else}
+                {#if nextAi === mainAi}<div>{t("지금 쓰는 AI 와 같아서, {ai} 가 멈추면 넘길 곳이 없어요.", { ai: nextAi })}</div>{/if}
+                <div>{nextAi
+                  ? t("묻지 않고 {ai} 로 넘겨요. 대화와 폴더의 파일을 {company} 로 보내고, {ai} 사용량을 써요.", { ai: nextAi, company: nextInfo?.company ?? nextAi })
+                  : t("AI 를 골라 두면 묻지 않고 넘겨요. 대화와 폴더의 파일을 그 AI 회사로 보내고, 그 AI 의 사용량을 써요.")}</div>
+                {#if nextAi === "Codex"}<div>{t("Codex 는 폴더 밖 파일도 읽을 수 있어요(비밀 폴더 제외).")}</div>{/if}
+                <div>{t("파일은 남은 계획을 확인해 주셔야 바꿔요. '믿고 맡기기'여도 확인을 받아요.")}</div>
+              {/if}
+            </div>
+          </div>
+          <select aria-label={t("사용량을 다 쓰면")} aria-describedby="limit-next-desc" disabled={nextLocked} value={nextAi ?? ""}
+            onchange={(e) => ui.setPref("auto_handoff", (e.currentTarget.value || null) as ServiceId | null)}>
+            <option value="">{t("물어보기")}</option>
+            {#each ui.services as sv (sv.id)}
+              <option value={sv.id} disabled={offAi(sv.id) && sv.id !== nextAi}>{offAi(sv.id) ? t("{ai} 로 넘기기 (연결 안 됨)", { ai: sv.name }) : t("{ai} 로 넘기기", { ai: sv.name })}</option>
+            {/each}
+            {#if nextAi && !nextInfo}<option value={nextAi}>{t("{ai} 로 넘기기", { ai: nextAi })}</option>{/if}
+          </select>
         </div>
       </div>
 

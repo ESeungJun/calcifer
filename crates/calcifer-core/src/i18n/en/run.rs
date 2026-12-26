@@ -19,7 +19,6 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "Couldn't find the message to resend. The chat may have changed.",
     ),
     // run/handoff.rs: 한도로 멈춘 일 이어받기
-    ("넘기는 중", "Handing over"),
     (
         "앞에서 바꾼 것도 되돌릴 수 없게 돼요.",
         "Earlier changes can't be undone either.",

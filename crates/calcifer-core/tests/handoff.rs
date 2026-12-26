@@ -8,7 +8,7 @@
 
 use calcifer_core::engine::ServiceId;
 use calcifer_core::run::handoff::{Card, Handoff, Kind, Mark, Source, State, Why};
-use calcifer_core::run::{Ask, Calcifer, Event, HANDOFF, LIMIT, Sent, Sink, Status};
+use calcifer_core::run::{Ask, Calcifer, Event, HANDOFF, LIMIT, Rewind, Sent, Sink, Status};
 use calcifer_core::store::Message;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -496,7 +496,7 @@ async fn resending_a_handed_turn_still_asks() {
         .rposition(|m| m.title.starts_with("나 "))
         .unwrap();
     let mut again = b.ask(ServiceId::Codex, "Codex 로 이어 하기");
-    again.rewind = Some(calcifer_core::run::Rewind { index, body: None });
+    again.rewind = Some(Rewind { index, body: None });
     b.core.submit(again, None, None).unwrap();
     b.waiting().await;
     assert_eq!(b.mark().kind, Kind::Continue);
@@ -713,6 +713,51 @@ async fn auto_never_takes_messenger_work_or_unknown_limits() {
     b.pref("auto_handoff", serde_json::json!("Codex"));
     b.first().await;
     assert_eq!(b.card().auto_failed, Some(Why::Unknown));
+}
+
+/// 다시 보내기로도 메신저 일을 Codex 에 넘기지 못한다
+#[tokio::test(flavor = "multi_thread")]
+async fn messenger_work_never_reaches_codex_by_resending() {
+    let b = Bench::new(
+        "messenger-again",
+        &[("claude", "한도\n"), ("gemini", "답\n")],
+    );
+    let mut a = b.ask(ServiceId::Claude, ASK);
+    a.source = Source::Messenger;
+    a.readonly = true;
+    b.core.submit(a, None, None).unwrap();
+    b.idle().await;
+    b.core
+        .submit(b.hand(ServiceId::Gemini), None, None)
+        .unwrap();
+    b.idle().await;
+    let again = |service| Ask {
+        rewind: Some(Rewind {
+            index: 0,
+            body: None,
+        }),
+        ..b.ask(service, ASK)
+    };
+    let before = b.titles();
+    assert!(b.core.submit(again(ServiceId::Codex), None, None).is_err());
+    assert_eq!(b.titles(), before);
+    b.core.submit(again(ServiceId::Gemini), None, None).unwrap();
+    b.idle().await;
+    assert!(b.mark().readonly);
+}
+
+/// 읽기만으로 보낸 요청은 읽기만 폴더에서 멈췄어도 그 제한이 남는다. 폴더 설정만이면 남기지 않는다
+#[tokio::test(flavor = "multi_thread")]
+async fn a_readonly_request_stays_readonly_after_the_folder_is_unlocked() {
+    for own in [true, false] {
+        let b = Bench::new(&format!("lock-{own}"), &[("claude", "한도\n")]);
+        let mut a = b.ask(ServiceId::Claude, ASK);
+        a.readonly = own;
+        a.locked = true;
+        b.core.submit(a, None, None).unwrap();
+        b.idle().await;
+        assert_eq!(b.card().readonly, own);
+    }
 }
 
 /// 직접 넘겨받은 계획을 거절한 뒤에는 앞 카드로 저절로 넘어가지 않는다

@@ -147,7 +147,7 @@ impl Run {
 
     fn handing(h: handoff::Handing) -> Run {
         let mut run = Run::new();
-        run.live.stage = tr!("넘기는 중").into();
+        run.live.stage = "넘기기".into(); // i18n-ok: 단계 이름(화면이 비교)
         run.live.handing = Some(engine::service(h.service).name);
         run.handing = Some(h);
         run
@@ -212,7 +212,7 @@ pub struct Ask {
     pub tone: String,
     /// 이 폴더 지침(folders::prompt, 이슈 137). 모든 단계 요청 맨 앞에 붙는다
     pub folder_note: String,
-    /// 폴더 설정에서 '읽기만'으로 둔 폴더(이슈 140). readonly 와 함께 켜지고, 바꾸자는 답에 까닭을 알린다
+    /// 폴더 설정에서 '읽기만'으로 둔 폴더(이슈 140). 바꾸자는 답에 까닭을 알린다. 요청 자신의 제한인 readonly 와 섞지 않는다
     pub locked: bool,
     /// 확인 방식 '믿고 맡기기'(이슈 149): 계획 확인 없이 바로 바꾼다. 지울 파일·돌릴 명령·연결한 도구로 할 일이 있거나 되돌릴 사본이 없으면 그때만 묻는다
     pub trust: bool,
@@ -239,6 +239,13 @@ pub struct Ask {
     pub revise: bool,
     /// 어디서 온 요청인지(이슈 481)
     pub source: handoff::Source,
+}
+
+impl Ask {
+    /// 답만 하고 파일을 바꾸지 않는 요청인지
+    pub fn reads_only(&self) -> bool {
+        self.readonly || self.locked
+    }
 }
 
 /// 기록한 요청을 돌리는 데 쓸 것
@@ -1217,8 +1224,8 @@ impl Calcifer {
             },
             card: uuid::Uuid::new_v4().simple().to_string(),
             source: ask.source,
-            // 폴더가 읽기만이라 그런 것은 빼고 적는다. 그 설정은 보낼 때마다 다시 본다
-            readonly: ask.readonly && !ask.locked,
+            // 폴더 설정(`locked`)은 적지 않는다. 보낼 때마다 다시 본다
+            readonly: ask.readonly,
             effort: ask.effort.clone(),
             auto_failed: None,
             auto_to: None,
@@ -1601,7 +1608,7 @@ impl Calcifer {
             String::new()
         };
         // 바꿀 수 있는 요청이면 지울 파일을 계획 끝에 따로 적게 한다(이슈 140)
-        let delete_guide = if ask.readonly {
+        let delete_guide = if ask.reads_only() {
             String::new()
         } else {
             format!(
@@ -1612,7 +1619,7 @@ impl Calcifer {
                 engine::image_guide(ask.service, true)
             )
         };
-        let tools_guide = if ask.readonly || ask.write_links.asks.is_empty() {
+        let tools_guide = if ask.reads_only() || ask.write_links.asks.is_empty() {
             String::new()
         } else {
             format!("\n{}", engine::tools_guide(&ask.write_links.asks))
@@ -1660,7 +1667,7 @@ impl Calcifer {
         };
         let trimmed = answer.trim();
         let (first, rest) = trimmed.split_once('\n').unwrap_or((trimmed, ""));
-        if !crate::view::is_edit_mark(first) || ask.readonly {
+        if !crate::view::is_edit_mark(first) || ask.reads_only() {
             let shown = if crate::view::is_edit_mark(first) {
                 rest.trim()
             } else {
@@ -3594,7 +3601,7 @@ mod tests {
             .unwrap();
         let locked = calcifer.narrow_queued(queued);
         assert!(
-            locked.readonly && locked.locked,
+            locked.reads_only() && locked.locked,
             "맡긴 뒤 '읽기만'으로 바꾸면 따른다"
         );
         std::fs::remove_dir_all(&base).ok();

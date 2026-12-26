@@ -314,7 +314,6 @@ impl Calcifer {
         });
         let guides = crate::folders::Guides::open(self.base.join(crate::folders::FILE));
         if origin.as_deref().is_some_and(|f| guides.readonly_for(f)) {
-            ask.readonly = true;
             ask.locked = true;
         }
         // 기억을 껐거나 지웠으면 따른다(이슈 449). 기억 없이 맡긴 요청(밖에서 온 글 등)에는 새로 붙이지 않는다

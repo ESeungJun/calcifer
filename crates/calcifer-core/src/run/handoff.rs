@@ -602,6 +602,16 @@ fn attach_files(ask: &mut Ask, files: &[String]) -> String {
 
 /// 이 요청이 이어받은 차례인지 정한다: 새로 넘기기, 이어받은 차례 다시 보내기, 이어받은 계획 고치기
 pub(super) fn taking(s: &Session, ask: &Ask) -> Result<Option<Taking>, String> {
+    let got = mark_for(s, ask)?;
+    let from = got.as_ref().map(|t| t.mark.source);
+    if from == Some(Source::Messenger) && ask.service == ServiceId::Codex {
+        return Err(tr!("Codex 는 폴더 밖 파일도 읽을 수 있어서 메신저로 맡긴 일에는 쓰지 않아요. 다른 AI 를 골라 주세요.").into());
+    }
+    Ok(got)
+}
+
+/// 넘기기·다시 보내기·계획 고치기마다 새 차례에 달 표시
+fn mark_for(s: &Session, ask: &Ask) -> Result<Option<Taking>, String> {
     let msgs = &s.messages;
     if let Some(h) = ask.handoff {
         let n = next(msgs).filter(|n| n.card == h.card).ok_or(tr!(
@@ -611,9 +621,6 @@ pub(super) fn taking(s: &Session, ask: &Ask) -> Result<Option<Taking>, String> {
         let last = turns(msgs).last().map_or(0, |t| t.0);
         let old = mark_at(msgs, last);
         let source = old.as_ref().map_or(card.source, |m| m.source);
-        if source == Source::Messenger && ask.service == ServiceId::Codex {
-            return Err(tr!("Codex 는 폴더 밖 파일도 읽을 수 있어서 메신저로 맡긴 일에는 쓰지 않아요. 다른 AI 를 골라 주세요.").into());
-        }
         let mark = Mark {
             origin: n.origin,
             kind: n.kind,
@@ -667,6 +674,7 @@ impl Taking {
         ask.readonly |= m.readonly;
         ask.source = m.source;
         if m.source == Source::Messenger {
+            ask.readonly = true;
             ask.extensions = false;
             ask.web = false;
             ask.grants = Default::default();

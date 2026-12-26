@@ -55,16 +55,23 @@ pub struct Target {
     account: Option<String>,
 }
 
-async fn ready(core: &Core, service: ServiceId, account: Option<&str>) -> bool {
-    let Ok(dir) = calcifer_core::accounts::resolve(&core.base, service, account) else {
-        return false;
-    };
-    engine::readiness(service, dir.as_deref()).await == Readiness::Ready
+/// 한도 카드가 보일 것: 버튼으로 낼 AI 들과, 하나도 없을 때 연결하면 쓸 수 있는 AI 가 있는지
+#[derive(Default, Serialize)]
+pub struct Targets {
+    ready: Vec<Target>,
+    connect: bool,
 }
 
-/// 한도 카드에 버튼으로 보일 AI 들(사용량이 남았고 로그인된 것만). 함께 확인해 하나가 늦어도 차례로 기다리지 않는다
+async fn readiness(core: &Core, service: ServiceId, account: Option<&str>) -> Readiness {
+    match calcifer_core::accounts::resolve(&core.base, service, account) {
+        Ok(dir) => engine::readiness(service, dir.as_deref()).await,
+        Err(_) => Readiness::LoggedOut,
+    }
+}
+
+/// 사용량이 남은 AI 들이 로그인돼 있는지 함께 확인한다(하나가 늦어도 차례로 기다리지 않게)
 #[tauri::command]
-pub async fn handoff_targets(core: State<'_, Core>, id: String) -> Result<Vec<Target>, String> {
+pub async fn handoff_targets(core: State<'_, Core>, id: String) -> Result<Targets, String> {
     let core = core.inner().clone();
     let checks: Vec<_> = core
         .offers(&id)
@@ -72,19 +79,21 @@ pub async fn handoff_targets(core: State<'_, Core>, id: String) -> Result<Vec<Ta
         .map(|(service, account)| {
             let core = core.clone();
             tauri::async_runtime::spawn(async move {
-                ready(&core, service, account.as_deref())
-                    .await
-                    .then_some(Target {
-                        service: engine::service(service).name,
-                        account,
-                    })
+                let state = readiness(&core, service, account.as_deref()).await;
+                let service = engine::service(service).name;
+                (state, Target { service, account })
             })
         })
         .collect();
-    let mut out = vec![];
+    let mut out = Targets::default();
     for c in checks {
-        out.extend(c.await.ok().flatten());
+        match c.await {
+            Ok((Readiness::Ready, target)) => out.ready.push(target),
+            Ok((Readiness::Missing | Readiness::LoggedOut, _)) => out.connect = true,
+            _ => {}
+        }
     }
+    out.connect &= out.ready.is_empty();
     Ok(out)
 }
 
@@ -114,7 +123,7 @@ async fn prepare(core: &Core, memory: &Memory, id: &str, h: &Handing) -> Result<
         .into_iter()
         .find(|(s, _)| *s == h.service)
         .ok_or(Why::Used)?;
-    if !ready(core, h.service, account.as_deref()).await {
+    if readiness(core, h.service, account.as_deref()).await != Readiness::Ready {
         return Err(Why::Gone);
     }
     let card = Handoff {

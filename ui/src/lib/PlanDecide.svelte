@@ -10,8 +10,10 @@
   import { stageName } from "./turns";
   import { t } from "../i18n/index.svelte";
 
-  let { id, plan, live, folderName, service = "claude", onwrite }: {
+  let { id, plan, live, folderName, service = "claude", carried = false, onwrite }: {
     id: string; plan: View; live: Live; folderName: string; service?: ServiceKind;
+    /** 바꾸던 일을 이어받은 계획(이슈 481): 그대로 두어도 앞에서 바꾼 파일은 남는다 */
+    carried?: boolean;
     /** '계획 수정': 답을 보내지 않고 입력창으로. 거기 적어 보내면 계획을 고쳐 다시 보여 준다(이슈 483) */
     onwrite?: () => void;
   } = $props();
@@ -47,7 +49,7 @@
     const d = dels.length > 0;
     const r = runs.length > 0;
     const o = outs.length > 0;
-    const keep: Pick = { opt: { label: t("그대로 두기"), desc: o ? t("아무것도 하지 않아요.") : t("아무 파일도 바꾸지 않아요.") }, go: (at) => answer(at, false, false, false) };
+    const keep: Pick = { opt: { label: t("그대로 두기"), desc: carried ? t("더 바꾸지 않아요. 이미 바꾼 파일은 그대로 남아요.") : o ? t("아무것도 하지 않아요.") : t("아무 파일도 바꾸지 않아요.") }, go: (at) => answer(at, false, false, false) };
     const edit: Pick = { opt: { label: t("계획 수정"), desc: t("아래에 바꿀 점을 적어 주세요.") }, go: () => onwrite?.() };
     if (!d && !r && !o) {
       return [{ opt: { label: t("변경 시작"), desc: live.note ? t("계획대로 파일을 바꿔요.") : t("계획대로 파일을 바꿔요. 끝난 뒤 되돌릴 수 있어요.") }, go: (at) => answer(at, true, false, false, tools) }, edit, keep];

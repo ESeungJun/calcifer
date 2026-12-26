@@ -70,7 +70,7 @@ export type FileRef = { path: string; name: string; image: boolean; page: boolea
 export const UNREADABLE = ["hwp", "hwpx", "xls", "doc", "ppt", "key", "numbers", "pages", "odt", "ods", "odp"];
 export type Change = { tag: "new" | "mod" | "del"; path: string; /** 새로 만들었지만 되돌리거나 지워서 지금은 없음(이슈 469) */ gone?: boolean };
 export type View = {
-  kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert" | "limit" | "review" | "recalled";
+  kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert" | "limit" | "review" | "recalled" | "handoff";
   title: string;
   body: string;
   html: string | null;
@@ -105,6 +105,24 @@ export type View = {
   recalled?: [string, string][];
   /** 아는 오류의 까닭과 할 일(이슈 483). 예전 장면 자료에는 없을 수 있다 */
   fault?: { cause: "login" | "network" | "model" | "credit" | "busy" | "old" | "stop"; title: string; todo: string; raw: string } | null;
+  /** 한도로 멈춘 일을 이어받은 차례의 표시(이슈 481, kind "handoff") */
+  handoff?: Handed | null;
+};
+/** 이어받는 방법: 같은 요청 다시 보내기·남은 일 이어 하기·안전 점검만 */
+export type CarryKind = "resend" | "continue" | "check";
+/** 누가 멈춰서 언제 이어받았는지(Rust view::Handed). auto 는 묻지 않고 넘긴 것 */
+export type Handed = { kind: CarryKind; from: string; auto: boolean; at: number };
+/** 이어 할 수 있는 한도 카드와 지금 상태(Rust handoff::Resume): 바꾸기 전·바꾸던 중·안전 점검만 남음·되돌림 */
+export type Resume = { card: number; kind: CarryKind; state: "before" | "changed" | "check" | "reverted" };
+/** 이 대화에서만 쓰는 AI(이슈 481). until 은 원래 AI 가 풀리는 시각 */
+export type ChatAi = { service: ServiceId; account: string | null; from: string; until: number | null };
+/** 이어받을 수 있는 AI 와 고른 계정 */
+export type Target = { service: ServiceId; account: string | null };
+/** connect: 버튼으로 낼 AI 가 없지만 연결하면 쓸 수 있는 AI 가 있다 */
+export type HandoffTargets = {
+  ready: Target[]; connect: boolean;
+  /** 이 일에서 먼저 한도에 걸린 다른 AI 들이 풀리는 시각 */
+  resting?: { service: ServiceId; at: number }[];
 };
 export type Live = {
   status: Status;
@@ -116,6 +134,8 @@ export type Live = {
   plan: string[];
   /** 시작을 고르면 '확인한 뒤에만' 연결 도구도 열리는지(꼼꼼히, 이슈 452) */
   tools?: boolean;
+  /** 자동으로 넘기는 중이면 넘겨받을 AI(이슈 481). 아직 보내지 않았고 취소할 수 있다 */
+  handing?: ServiceId | null;
   started: number;
 };
 export type Conversation = {
@@ -136,6 +156,9 @@ export type Conversation = {
   /** 앞선 변경 시점으로 되돌릴 수 있는 변경 요약 자리(이슈 210). 예전 장면 자료에는 없을 수 있다 */
   earlier?: number[];
   marks: [string[], string[]];
+  /** 한도로 멈춘 일을 이어 할 수 있는 카드(이슈 481). 없거나 일하는 중이면 null */
+  resume?: Resume | null;
+  ai?: ChatAi | null;
   /** 일하는 중에 맡겨 둔 다음 요청(이슈 208). 예전 장면 자료에는 없을 수 있다 */
   queued?: QueueView;
   /** 기록을 남기지 않는 대화(이슈 136): 탭을 닫거나 앱을 끄면 사라져요 */
@@ -170,7 +193,7 @@ export type SpaceApplied = { written: number; removed: number; skipped: number; 
 export type QueueView = { items: { text: string; files: number }[]; held: boolean };
 /** 모델 고르기 칸. hint 는 고르기 전에 보여 주는 쉬운 설명(이슈 133) */
 export type Choice = { label: string; value: string | null; hint?: string | null };
-export type ServiceInfo = { id: ServiceId; name: string; login: string; guide: string };
+export type ServiceInfo = { id: ServiceId; name: string; login: string; guide: string; /** 대화와 파일을 받는 회사(이슈 481) */ company?: string };
 /** 서비스 하나의 설치·로그인 진행(이슈 124). 엔진이 서비스마다 하나만 두고 "setup" 이벤트로 알린다 */
 export type SetupState = {
   phase: "idle" | "installing" | "logging";
@@ -270,6 +293,8 @@ export type Prefs = {
   folded?: string[];
   /** 확인 방식(이슈 149): 꼼꼼히(계획을 확인받음, 기본) · 믿고 맡기기(바로 바꿈) */
   confirm?: "careful" | "trust";
+  /** 사용량을 다 쓰면 묻지 않고 넘길 AI(이슈 481). 없으면 물어본다 */
+  auto_handoff?: ServiceId | null;
   /** 일하는 동안 작은 불씨 친구 보이기(기본 켬, 이슈 160) */
   buddy?: boolean;
   /** 어디서나 부르는 단축키 ⌘⇧Space(기본 끔, 이슈 160) */
@@ -365,10 +390,10 @@ export type SendInput = {
 };
 
 /** 입력창에서 고른 것: AI·모델·생각할 시간과 이번 요청에만 켜는 것 */
-export type SendMeta = { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean; plain?: boolean };
+export type SendMeta = { service: ServiceId; model: string | null; label: string; effort: string; research?: boolean; plain?: boolean; /** 이 대화에서만 쓰는 AI 의 계정(이슈 481). 빼면 고른 계정 */ account?: string };
 /** 입력창의 글·첨부·고른 것을 엔진에 보낼 모양으로 */
 export const toInput = (id: string, text: string, files: string[], m: SendMeta): SendInput => ({
-  id, text, files, service: m.service, model: m.model, model_label: m.label, effort: m.effort, research: m.research || undefined, plain: m.plain || undefined,
+  id, text, files, service: m.service, model: m.model, model_label: m.label, effort: m.effort, research: m.research || undefined, plain: m.plain || undefined, account: m.account,
 });
 
 /** 실행 단추(이슈 151) */
@@ -493,6 +518,11 @@ export const api = {
   queueTake: (id: string, index?: number) => invoke<{ text: string; files: string[] }>("queue_take", { id, index: index ?? null }),
   queueNow: (id: string, index: number) => invoke<void>("queue_now", { id, index }),
   stop: (id: string) => invoke<void>("stop", { id }),
+  /** 한도로 멈춘 일을 고른 AI 로 잇는다(이슈 481). index 는 한도 카드 자리. 보낼 글은 엔진이 기록에서 만든다 */
+  handoff: (input: { id: string; index: number; service: ServiceId; model: string | null; model_label: string; effort: string; account: string | null }) =>
+    invoke<void>("handoff", { input }),
+  handoffTargets: (id: string) => invoke<HandoffTargets>("handoff_targets", { id }),
+  chatAiClear: (id: string) => invoke<void>("chat_ai_clear", { id }),
   switchVersion: (id: string, index: number, k: number) => invoke<void>("switch_version", { id, index, k }),
   search: (query: string) => invoke<Hit[]>("search", { query }),
   /** delete: 계획에 적힌 지울 파일까지 허락하는지(이슈 140) */

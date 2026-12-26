@@ -292,6 +292,30 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     ("답이 왔어요.", "An answer is ready."),
     (
+        "{from} 사용량을 다 써서 {ai} 가 이어받았어요.",
+        "{from} ran out of usage, so {ai} took over.",
+    ),
+    (
+        "{from} 사용량을 다 써서 멈췄어요. {ai} 로 넘기지 못했어요.",
+        "{from} ran out of usage and work stopped. Couldn't hand it over to {ai}.",
+    ),
+    (
+        "{from} 사용량을 다 써서 멈췄어요. 열어서 어떻게 이을지 골라 주세요.",
+        "{from} ran out of usage and work stopped. Open it to choose how to continue.",
+    ),
+    (
+        "이어받은 {ai} 도 사용량을 다 써서 멈췄어요.",
+        "{ai} took over but ran out of usage too.",
+    ),
+    (
+        "{ai} 가 이어받았지만 끝내지 못했어요. 열어서 이유를 확인해 주세요.",
+        "{ai} took over but couldn't finish. Open it to see why.",
+    ),
+    (
+        "{ai} 사용량을 다 써서 여기서 멈췄어요.",
+        "{ai} ran out of usage, so work stopped here.",
+    ),
+    (
         "안드로이드 에뮬레이터 ({model})",
         "Android emulator ({model})",
     ),

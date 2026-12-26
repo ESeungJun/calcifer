@@ -48,7 +48,7 @@ fn parts(s: &Session) -> Vec<Part> {
         .iter()
         .filter_map(|m| {
             let v = view::view(m);
-            if v.kind == "log" {
+            if matches!(v.kind, "log" | "handoff") {
                 return None;
             }
             let mine = v.kind == "mine";
@@ -68,6 +68,10 @@ fn parts(s: &Session) -> Vec<Part> {
             };
             let body = if v.kind == "answer" {
                 v.body.clone()
+            } else if v.kind == "limit" {
+                // 카드 본문은 앱이 읽는 값이라 그대로 내보내지 않는다(이슈 481)
+                let ai = crate::run::handoff::limited_ai(&m.body);
+                tr!("{ai} 사용량을 다 써서 여기서 멈췄어요.", ai)
             } else {
                 m.body.clone()
             };

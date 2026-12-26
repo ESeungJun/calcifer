@@ -3,7 +3,7 @@
   // 말풍선 아래 단추(복사·듣기·저장·곁가지·새 대화·고치기·다시 보내기)는 두지 않는다(이슈 299, 2026-12-17 사용자: 단추가 너무 많음).
   import { untrack } from "svelte";
   import { escFree, escStops } from "./escstop";
-  import { api, errText, type Conversation, type Linked, svcKind, toInput, type SendMeta } from "../app";
+  import { api, errText, type Conversation, type Linked, svcKind, toInput, type SendMeta, type Target, type View } from "../app";
   import Icon from "./Icon.svelte";
   import LinkHelper from "./LinkHelper.svelte";
   import { tokenLike } from "./linkcards";
@@ -21,6 +21,7 @@
   import Thumb from "./Thumb.svelte";
   import { ui } from "./store.svelte";
   import { chatStat, group } from "./turns";
+  import { carryOn, limitOf, type Carry } from "./carry";
   import PlanDecide from "./PlanDecide.svelte";
   import Privacy from "./Privacy.svelte";
   import { t, tk } from "../i18n/index.svelte";
@@ -106,7 +107,7 @@
     if (conv?.live?.status !== "waiting" || !turns.length) return null;
     const tn = turns[turns.length - 1];
     const i = tn.ai.shown.findLastIndex((v) => v.kind === "plan");
-    return i >= 0 ? { plan: tn.ai.shown[i], service: serviceOf(tn.mine?.meta, ui.prefs.service ?? "Claude Code") } : null;
+    return i >= 0 ? { plan: tn.ai.shown[i], carried: !!tn.ai.handed && tn.ai.handed.kind !== "resend", service: serviceOf(tn.mine?.meta, ui.prefs.service ?? "Claude Code") } : null;
   });
   const stat = $derived(conv ? chatStat(conv) : null);
   // '변경 되돌리기'는 마지막 변경을 되돌리므로 그 변경의 요약 카드에만 붙인다(엔진이 자리를 알려 줌, #211 리뷰).
@@ -376,7 +377,7 @@
     choosing = true;
     try {
       ui.cancelResume(id, true);
-      const how = await api.send({ id, text: "", service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files: [], summary: true });
+      const how = await api.send({ id, text: "", service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files: [], summary: true, account: meta.account });
       if (how === "now") chase();
     } catch (e) {
       ui.say(errText(e), true);
@@ -420,7 +421,7 @@
     ui.cancelResume(id, true);
     try {
       if (revertFirst) ui.say(await api.revert(id, null));
-      await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files, rewind: index, rewind_body: bodyAt(index) });
+      await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, account: meta.account, files, rewind: index, rewind_body: bodyAt(index) });
       chase();
       if (!revertFirst) ui.say(t("앞 답은 요청 아래 ‹ › 로 다시 볼 수 있어요."));
       return true;
@@ -428,6 +429,53 @@
       ui.say(errText(e), true);
       return false;
     }
+  }
+
+  /** 이 대화에서만 쓰는 AI(이슈 481). 원래 AI 가 풀리는 시각이 지나면 원래대로 돌아간다 */
+  /** 도는 중이지만 파일은 바뀌지 않는 때(계획 확인·넘기는 중). 바뀐 내용은 계속 볼 수 있다 */
+  const still = $derived(conv?.live?.status === "waiting" || !!conv?.live?.handing);
+  const chatAi = $derived(conv?.ai && (busy || conv.ai.until === null || conv.ai.until > ui.now) ? conv.ai : null);
+  /** 입력창에서 AI 를 직접 골랐다: 이 대화에만 쓰던 것을 지우고 앱 전체 선택을 따른다 */
+  function dropAi() {
+    if (!conv?.ai) return;
+    conv.ai = null;
+    api.chatAiClear(id).catch((e) => ui.say(errText(e), true));
+  }
+
+  /** 한도로 멈춘 일을 무엇으로 이을지. to 가 없으면 멈춘 AI 로, later 면 풀리는 그 계정으로 */
+  function carryJob(card: View, to?: Target, later = false): Carry | null {
+    const lim = limitOf(card);
+    const job: Carry = {
+      card: card.index, key: lim.key, service: to?.service ?? lim.service, account: to ? to.account : later ? (lim.account ?? "") : null,
+      model: null, label: "기본 모델", effort: lim.effort || (ui.prefs.effort ?? "자동"), // i18n-ok: 엔진에 저장하는 값
+    };
+    if (to || composer?.picked() !== job.service) return job;
+    // 멈춘 AI 를 입력창에서 고른 채면 거기서 고른 모델·생각할 시간을 쓴다
+    const meta = composer.current();
+    if (!meta) return null; // 설치·로그인이 안 됐으면 입력창이 까닭을 알린다
+    const same = !later || lim.account === composer.pickedAccount();
+    return { ...job, account: later ? job.account : (meta.account ?? null), effort: meta.effort, ...(same ? { model: meta.model, label: meta.label } : {}) };
+  }
+  async function carry(card: View, to?: Target): Promise<void> {
+    const job = conv && !busy ? carryJob(card, to) : null;
+    if (!conv || !job) return;
+    const resend = conv.resume?.kind === "resend";
+    try {
+      if (!(await carryOn(conv, job))) {
+        ui.say(t("그사이 대화가 바뀌었어요. 다시 확인해 주세요."), true);
+        return;
+      }
+      ui.cancelResume(id, true);
+      chase();
+      if (resend) ui.say(t("앞 답은 요청 아래 ‹ › 로 다시 볼 수 있어요."));
+      await load();
+    } catch (e) {
+      ui.say(errText(e), true);
+    }
+  }
+  function carryLater(card: View, at: number) {
+    const job = carryJob(card, undefined, true);
+    if (job) ui.resumeAt(id, at, job);
   }
 
   function pick(choice: "revert" | "keep" | null) {
@@ -554,10 +602,10 @@
             </div>
           {/if}
           <AiTurn {id} turn={tn.ai} live={i === turns.length - 1 ? conv.live : null} last={i === turns.length - 1}
-            canRevert={conv.can_revert && !busy} {revertAt} onrevert={() => (reverting = true)} onchanges={(p) => ((viewFirst = p), (viewingChanges = true))}
+            canRevert={conv.can_revert && (!busy || still)} locked={busy} ai={chatAi} {revertAt} onrevert={() => (reverting = true)} onchanges={(p) => ((viewFirst = p), (viewingChanges = true))}
             earlier={busy ? [] : (conv.earlier ?? [])} onrevertto={(msg: number) => (revertingTo = msg)}
             onlogin={() => login(tn.mine?.meta)} onresend={tn.mine && !busy ? () => tn.mine && resend(tn.mine.index, tn.mine.body, tn.mine.files.map((f) => f.path)) : undefined}
-            onlater={tn.mine ? (at: number) => tn.mine && ui.resumeAt(id, at, { index: tn.mine.index, text: tn.mine.body, files: tn.mine.files.map((f) => f.path), body: tn.mine.body }) : undefined}
+            resume={conv.resume} oncarry={busy ? undefined : carry} onlater={carryLater} onsize={(change) => show(false, change)}
             onpick={busy || choosing ? undefined : choose}
             onsplit={busy || conv.workspace ? undefined : split}
             onroute={busy || conv.workspace ? undefined : route}
@@ -590,10 +638,10 @@
       {#if conv.queued?.items.length}<QueueStrip {id} queued={conv.queued} {busy} onedit={(text, f) => composer?.restore(text, f)} />{/if}
       {#if pendingPlan && conv.live}
         {#key pendingPlan.plan.index}
-          <PlanDecide bind:this={decide} {id} plan={pendingPlan.plan} live={conv.live} folderName={conv.folder_name} service={pendingPlan.service} onwrite={() => composer?.focus()} />
+          <PlanDecide bind:this={decide} {id} plan={pendingPlan.plan} live={conv.live} folderName={conv.folder_name} service={pendingPlan.service} carried={pendingPlan.carried} onwrite={() => composer?.focus()} />
         {/key}
       {/if}
-      <Composer bind:this={composer} {id} {busy} waiting={!!pendingPlan} onback={() => decide?.focus()} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
+      <Composer bind:this={composer} {id} {busy} own={chatAi} onadopt={dropAi} waiting={!!pendingPlan} onback={() => decide?.focus()} draft={conv.draft} attaching={conv.attaching} space={!!conv.workspace || !!conv.helper} queued={conv.queued?.items.length ?? 0}
         onsend={(text, files, meta) => send(text, files, meta, !!pendingPlan)} onstop={() => api.stop(id)} onfolder={conv.workspace || conv.helper ? undefined : addFolder} />
       {#if blank && !conv.helper}<div class="ex"><Examples onpick={(text) => composer?.fill(text)} /></div>{/if}
       {#if !conv.messages.length}<Privacy secret={!!conv.secret} />{/if}
@@ -606,7 +654,7 @@
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}
   {#if revertingTo !== null}<RevertToBox {id} msg={revertingTo} onclose={() => (revertingTo = null)} />{/if}
-  {#if viewingChanges}<ChangesBox {id} first={viewFirst} page={lastChange?.files.find((f) => f.page)?.path} onclose={() => (viewingChanges = false)} onrevert={() => ((viewingChanges = false), (reverting = true))} />{/if}
+  {#if viewingChanges}<ChangesBox {id} first={viewFirst} page={lastChange?.files.find((f) => f.page)?.path} onclose={() => (viewingChanges = false)} onrevert={busy ? undefined : () => ((viewingChanges = false), (reverting = true))} />{/if}
   {#if pending}<ResendBox changes={pending.changes} files={pending.changed} canRevert={!!conv.can_revert} onpick={pick} />{/if}
 {/if}
 

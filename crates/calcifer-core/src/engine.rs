@@ -168,6 +168,8 @@ pub struct Service {
     pub status_args: &'static [&'static str],
     pub login: &'static str,
     pub guide: &'static str,
+    /// 대화와 파일을 받는 회사(다른 AI 로 넘기기 전에 알린다, 이슈 481)
+    pub company: &'static str,
 }
 
 // 설치·로그인 방법: code.claude.com/docs/en/terminal-guide, github.com/openai/codex README (2026-12-12 확인)
@@ -179,6 +181,7 @@ pub const SERVICES: [Service; 3] = [
         status_args: &["auth", "status"],
         login: "claude auth login",
         guide: "https://code.claude.com/docs/en/terminal-guide",
+        company: "Anthropic",
     },
     Service {
         id: ServiceId::Codex,
@@ -187,6 +190,7 @@ pub const SERVICES: [Service; 3] = [
         status_args: &["login", "status"],
         login: "codex login",
         guide: "https://github.com/openai/codex#quickstart",
+        company: "OpenAI",
     },
     // github.com/google-gemini/gemini-cli docs/cli/headless.md·reference/policy-engine.md (2026-12-16 확인).
     // 로그인 상태 명령이 없어 `gemini_ready` 가 따로 본다(status_args 는 쓰지 않음)
@@ -197,11 +201,17 @@ pub const SERVICES: [Service; 3] = [
         status_args: &[],
         login: "gemini",
         guide: "https://github.com/google-gemini/gemini-cli#-installation",
+        company: "Google",
     },
 ];
 
 pub fn service(id: ServiceId) -> &'static Service {
     SERVICES.iter().find(|s| s.id == id).expect("서비스 표") // i18n-ok: 패닉
+}
+
+/// 설정·기록에 적힌 이름의 서비스. 모르는 이름이면 없다
+pub fn named(name: &str) -> Option<ServiceId> {
+    SERVICES.iter().find(|s| s.name == name).map(|s| s.id)
 }
 
 // i18n-ok-begin: 말투 이름은 화면이 비교하고 안내는 AI 에게 보내는 글

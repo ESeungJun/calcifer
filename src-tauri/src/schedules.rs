@@ -45,6 +45,23 @@ fn view(j: Job) -> JobView {
     }
 }
 
+/// 예약이 쓸 서비스·모델·생각할 시간·계정: 이 대화만 다른 AI 가 이어받고 있으면 그 AI 의 기본 모델과 그 계정(이슈 481)
+fn choice_in(
+    core: &Core,
+    chat: &str,
+) -> (ServiceId, Option<String>, String, String, Option<String>) {
+    let (service, model, label, effort) = choice(core);
+    let own = core.chat_ai(chat);
+    match own.and_then(|a| Some((calcifer_core::engine::named(&a.service)?, a.account))) {
+        // i18n-ok: 화면이 비교하는 모델 이름. 빈 계정은 기본 계정으로 고정한다
+        Some((ai, account)) => {
+            let account = Some(account.unwrap_or_default());
+            (ai, None, "기본 모델".into(), effort, account) // i18n-ok: 위와 같음
+        }
+        None => (service, model, label, effort, None),
+    }
+}
+
 /// 화면 밖에서 보내는 요청(예약·메신저)이 쓸 지금 설정의 서비스·모델·생각할 시간
 pub(crate) fn choice(core: &Core) -> (ServiceId, Option<String>, String, String) {
     let p = core.prefs.lock().unwrap();
@@ -172,7 +189,7 @@ async fn tick(app: &AppHandle) {
         due
     };
     for j in due {
-        let (service, model, model_label, effort) = choice(&core);
+        let (service, model, model_label, effort, account) = choice_in(&core, &j.chat);
         if core.store.lock().unwrap().get(&j.chat).is_none() {
             forget(&core.base, &j.chat);
             continue;
@@ -184,6 +201,7 @@ async fn tick(app: &AppHandle) {
             model,
             model_label,
             effort,
+            account,
         );
         if let Err(e) = crate::commands::send_with(&core, &memory, input).await {
             eprintln!("예약 요청을 보내지 못했어요({}): {e}", j.when()); // i18n-ok: 로그

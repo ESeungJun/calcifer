@@ -17,6 +17,9 @@
 
 | 번호 | 규칙 | 출처 | 장치 | 시험 | 메모 |
 |---|---|---|---|---|---|
+| 24 | 자동으로 다른 AI 에 넘기는 것은 방금 한도로 끝난 일을 한 번, 설정 화면에서 고른 AI 하나로만 한다. `auto_handoff` 는 정한 파일에만 둔다 | 설계서 S9(이슈 481) | `scripts/harness/check-handoff.sh` | `scripts/harness/tests/check-handoff.test.sh`, `crates/calcifer-core/tests/handoff.rs` | 켜지면 대화와 파일이 묻지 않고 다른 회사로 가요. 휴대폰·메신저·팀 설정에서 바꾸는 길을 만들지 않아요 |
+| 23 | 이어받은 차례는 앞 AI 에게 한 허락을 물려받지 않고 파일을 바꾸기 전에 다시 묻는다 | 설계서 S8(이슈 481) | `crates/calcifer-core/tests/handoff.rs` | `crates/calcifer-core/tests/handoff.rs` | '믿고 맡기기'여도 물어요 |
+| 22 | 이어받기로 보낼 글은 엔진이 기록에서 만들고, 화면이 보낸 글은 받지 않는다 | 설계서 S7(이슈 481) | `src-tauri/src/handoff.rs` | `src-tauri/src/handoff.rs` | 모르는 칸이 있으면 거절해요(`handoff_input_takes_no_text`) |
 | 21 | 화면을 덮는 창은 `ui/src/lib/Dialog.svelte` 로만 만들고, 덮개·초점·Esc·바깥 누르기를 화면마다 다시 적지 않는다. 확인 상자의 '예'에는 처음 초점을 두지 않는다 | 이슈 427(같은 코드가 15곳에 복사돼, 창 장면 31개 중 12개는 열려도 초점이 안으로 가지 않음) | `ui/src/dialogs.test.ts` | `ui/src/dialogs.test.ts`, `ui/src/lib/modal.test.ts` | 상자 없는 덮개(사진 크게 보기 `Thumb`)와 좁은 창에서만 대화를 덮는 오른쪽 패널(`RightPanel`)이 예외이고 초점은 같은 `modal` 을 쓴다. 패널은 옆 칸 방식(`modal(…, true)`)이라 늘 다른 창 아래이고, 초점이 패널 안에 있을 때만 Esc·Tab 을 받는다 |
 | 20 | 강조색(`--accent`·`--accent-soft`)은 상태·뜻이 있는 작은 표시(꼬리표·점·스위치·진행 막대·고른 칸)에만 바탕으로 쓰고, 제목 띠·카드 바탕을 꾸미는 데 깔지 않는다 | 이슈 431(사용자 2026-12-21 "억지로 색상 쓰지마") | `ui/src/colors.test.ts` | `ui/src/colors.test.ts` | 시험을 넣을 때 있던 자리는 BASELINE(전체 점검 때 줄일 대상). 새 자리는 무채색으로 되는지 먼저 본다 |
 | 19 | 단추 모양(색·테두리·그림자·굵기·투명도)은 `ui/src/base.css` 의 공용 `.btn`·`.btn.primary`·`.btn.ghost`·`.btn.primary.danger` 에서만 정하고, 크기도 보통·`.s`·`.l` 셋만 쓰고(이슈 483), 화면 코드는 놓는 자리(flex·margin·width)만 정한다. 불꽃색(`--action`) 단추도 공용 `.btn.primary` 로만 만든다 | 이슈 431(같은 규칙이 32곳에 복사돼 모양이 갈라짐), 483(크기만 풀어 줬더니 높이가 여섯 가지가 됨) | `ui/src/buttons.test.ts` | `ui/src/buttons.test.ts` | 위험 단추의 빨간 글자(`.btn.danger` color)만 예외. 주 행동 색은 `--action` |

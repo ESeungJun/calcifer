@@ -73,6 +73,8 @@ pub struct View {
     pub recalled: Vec<(String, String)>,
     /// 아는 오류의 까닭과 할 일(이슈 483, kind "error"·실패한 단계). 모르는 오류면 None
     pub fault: Option<Fault>,
+    /// 이어받은 차례의 표시(이슈 481, kind "handoff")
+    pub handoff: Option<Handed>,
 }
 
 /// 오류 카드가 원인을 제목으로, 원인에 맞는 버튼을 보이게 나눈 것(이슈 483)
@@ -702,6 +704,28 @@ pub fn mark_reads(views: &mut [View], running: bool) {
     }
 }
 
+/// 이어받은 차례의 표시(이슈 481). 넘겨받은 AI 는 그 차례 내 요청의 `meta` 에 있다
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Handed {
+    pub kind: run::handoff::Kind,
+    /// 멈춘 AI 이름
+    pub from: String,
+    pub auto: bool,
+    /// 이어받은 때(유닉스 초)
+    pub at: i64,
+}
+
+impl From<run::handoff::Mark> for Handed {
+    fn from(m: run::handoff::Mark) -> Handed {
+        Handed {
+            kind: m.kind,
+            from: m.from,
+            auto: m.auto,
+            at: m.at,
+        }
+    }
+}
+
 fn base(kind: &'static str, m: &Message) -> View {
     View {
         kind,
@@ -727,6 +751,7 @@ fn base(kind: &'static str, m: &Message) -> View {
         outs_left: 0,
         recalled: vec![],
         fault: None,
+        handoff: None,
     }
 }
 
@@ -837,6 +862,14 @@ pub fn view(m: &Message) -> View {
         }
         run::REVERT => base("revert", m),
         run::LIMIT => base("limit", m),
+        run::HANDOFF => {
+            // 말풍선으로 보이지 않는다. 화면은 누가 언제 이어받았는지만 그린다(이슈 481)
+            let mut v = base("handoff", m);
+            v.body = String::new();
+            let mark: Option<run::handoff::Mark> = serde_json::from_str(&m.body).ok();
+            v.handoff = mark.filter(|m| m.handed()).map(Handed::from);
+            v
+        }
         // i18n-ok-begin: 대화 기록 제목 비교
         run::FAILED | "오류" => {
             let mut v = base("error", m);

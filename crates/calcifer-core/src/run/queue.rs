@@ -116,6 +116,7 @@ impl Calcifer {
                     let mut queue = self.queue.lock().unwrap();
                     let w = queue.entry(id.clone()).or_default();
                     ask.trust = false;
+                    ask.revise = true;
                     ask.guide = [ask.guide.as_str(), crate::engine::REVISE_GUIDE]
                         .join("\n")
                         .trim()
@@ -130,6 +131,8 @@ impl Calcifer {
                 }
                 None => {
                     drop(runs);
+                    // 그사이 답이 정해졌으면 계획 수정이 아니라 보통 요청이다
+                    ask.revise = false;
                     return self.send_or_queue(ask, remember, after);
                 }
             }
@@ -218,7 +221,9 @@ impl Calcifer {
                 .remove(index)
                 .ok_or(tr!("그 요청을 찾지 못했어요."))?;
             w.items.push_front(q);
-            let running = runs.contains_key(id);
+            // 자동으로 넘기는 중이면 멈출 작업이 없다. 넘기기를 취소하고 이 요청부터 보낸다(이슈 481)
+            let handing = runs.get(id).is_some_and(|r| r.handing.is_some());
+            let running = runs.contains_key(id) && !handing;
             if running {
                 w.jump = true;
                 w.held = false;
@@ -230,6 +235,7 @@ impl Calcifer {
             self.emit(id, "messages");
             Ok(())
         } else {
+            self.cancel_handing(id);
             self.queue_resume(id)
         }
     }
@@ -255,15 +261,31 @@ impl Calcifer {
         self.start_queued(id, next)
     }
 
+    /// 넘기기를 그만두고 자리를 놓을 때: 맡겨 둔 요청은 멈춘 채로 둔다. `runs` 를 쥔 채 부르면 그사이 끼어들지 않는다
+    pub(super) fn hold_queue(&self, id: &str) {
+        if let Some(w) = self.queue.lock().unwrap().get_mut(id) {
+            w.held = true;
+        }
+    }
+
     /// 일 하나가 끝났을 때(`runs` 에서 빼는 자리). 잘 끝났으면 다음 요청을 꺼내 자리를 새로 잡아 두고,
     /// 아니면 자리를 놓고 대기열을 멈춘다. 자리를 이어 잡아야 그사이 들어온 보내기가 앞지르지 않는다.
+    /// `hold` 를 주면(자동으로 넘기기, 이슈 481) 중지하지 않았을 때 자리를 '넘기는 중'으로 이어 잡고 대기열은 멈춘다.
     /// 돌려주는 값: (사용자가 중지했는지, 보낼 다음 요청)
-    pub(super) fn end_run(&self, id: &str, ok: bool) -> (bool, Option<Queued>) {
+    pub(super) fn end_run(
+        &self,
+        id: &str,
+        ok: bool,
+        hold: Option<super::handoff::Handing>,
+    ) -> (bool, Option<Queued>) {
         let mut runs = self.runs.lock().unwrap();
         let stopped = runs
             .remove(id)
             .map(|r| r.stop.is_stopped())
             .unwrap_or(false);
+        if let Some(h) = hold.filter(|_| !stopped) {
+            runs.insert(id.to_string(), super::Run::handing(h));
+        }
         let mut queue = self.queue.lock().unwrap();
         let Some(w) = queue.get_mut(id) else {
             return (stopped, None);
@@ -301,7 +323,6 @@ impl Calcifer {
         });
         let guides = crate::folders::Guides::open(self.base.join(crate::folders::FILE));
         if origin.as_deref().is_some_and(|f| guides.readonly_for(f)) {
-            ask.readonly = true;
             ask.locked = true;
         }
         // 기억을 껐거나 지웠으면 따른다(이슈 449). 기억 없이 맡긴 요청(밖에서 온 글 등)에는 새로 붙이지 않는다

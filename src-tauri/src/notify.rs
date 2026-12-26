@@ -40,11 +40,13 @@ fn show(app: &AppHandle, title: &str, body: &str) -> bool {
         .is_ok()
 }
 
-/// 엔진이 알린 끝남("done")·확인 필요("ask"). `replied` 는 그 답을 이미 텔레그램으로 보냈는지
+/// 엔진이 알린 끝남("done")·확인 필요("ask")·자동으로 넘김("handed", 이슈 481). `replied` 는 그 답을 이미 텔레그램으로 보냈는지
 pub fn on_event(app: &AppHandle, id: &str, kind: &str, replied: bool) {
     let Some(core) = app.try_state::<Core>() else {
         return;
     };
+    let to = core.auto_outcome(id);
+    let to = to.as_ref();
     let (title, status, secret) = {
         let st = core.store.lock().unwrap();
         let Some(s) = st.get(id) else {
@@ -61,7 +63,7 @@ pub fn on_event(app: &AppHandle, id: &str, kind: &str, replied: bool) {
             ask: true,
             ..prefs
         };
-        if let Some(mut n) = notice::notice(kind, &title, status.clone(), false, all) {
+        if let Some(mut n) = notice::notice(kind, &title, status.clone(), false, all, to) {
             // 텔레그램에 답장하면 새 일이 되므로 답할 곳을 적는다
             if kind == "ask" {
                 n.body = format!("{} {}", n.body, crate::lan::where_to_answer(app));
@@ -69,7 +71,7 @@ pub fn on_event(app: &AppHandle, id: &str, kind: &str, replied: bool) {
             crate::messenger::alert(app, &n);
         }
     }
-    let Some(n) = notice::notice(kind, &title, status, focused, prefs) else {
+    let Some(n) = notice::notice(kind, &title, status, focused, prefs, to) else {
         return;
     };
     if show(app, &n.title, &n.body)

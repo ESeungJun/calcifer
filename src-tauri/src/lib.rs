@@ -4,6 +4,7 @@ mod cloud;
 mod commands;
 mod deeplink;
 mod extras;
+mod handoff;
 mod hotkey;
 mod importer;
 mod keep;
@@ -315,6 +316,9 @@ pub fn run() {
             commands::switch_version,
             commands::search,
             commands::confirm,
+            handoff::handoff,
+            handoff::handoff_targets,
+            handoff::chat_ai_clear,
             commands::revert_preview,
             commands::change_diff,
             commands::queue_remove,

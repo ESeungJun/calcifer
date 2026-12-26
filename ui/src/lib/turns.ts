@@ -1,6 +1,6 @@
 // 기록 → 화면 묶음. 내 요청 하나와 그 뒤 AI 쪽 기록을 한 차례(turn)로 묶고,
 // 시스템 기록(작업 내역·단계 보고서)은 접히는 '작업 내역'으로, 사람이 볼 것은 밖으로 나눈다(#99).
-import type { Conversation, StageLog, View } from "../app";
+import type { Conversation, Handed, StageLog, View } from "../app";
 import { t, tk } from "../i18n/index.svelte";
 
 /** stopped: 실패가 아니라 사용자가 직접 멈춘 단계(이슈 469) */
@@ -9,6 +9,8 @@ export type AiTurn = {
   stages: Stage[];
   /** 밖에 보일 것: 답·계획·변경 요약·안내·오류·결과 보고 */
   shown: View[];
+  /** 한도로 멈춘 일을 이어받은 차례(이슈 481). to 는 이 차례의 AI */
+  handed: (Handed & { to: string }) | null;
 };
 export type Turn = { mine: View | null; ai: AiTurn };
 
@@ -22,6 +24,7 @@ const STAGE_LABELS: Readonly<Record<string, string>> = {
   구현: tk("만들기"), // i18n-ok: 엔진 값
   유지보수: tk("다듬기"), // i18n-ok: 엔진 값
   "보안 검토": tk("안전 점검"), // i18n-ok: 엔진 값
+  넘기기: tk("넘기기"),
 };
 export function stageName(stage: string): string {
   const shown = STAGE_LABELS[stage];
@@ -31,7 +34,7 @@ export function stageName(stage: string): string {
 export function group(views: View[]): Turn[] {
   const turns: Turn[] = [];
   let cur: Turn | null = null;
-  const fresh = (mine: View | null): Turn => ({ mine, ai: { stages: [], shown: [] } });
+  const fresh = (mine: View | null): Turn => ({ mine, ai: { stages: [], shown: [], handed: null } });
   for (const v of views) {
     const stop = v.fault?.cause === "stop";
     if (v.kind === "mine") {
@@ -44,7 +47,9 @@ export function group(views: View[]): Turn[] {
       turns.push(cur);
     }
     const ai: AiTurn = cur.ai;
-    if (v.kind === "log") {
+    if (v.kind === "handoff") {
+      if (v.handoff) ai.handed = { ...v.handoff, to: (cur.mine?.meta ?? "").split(",")[0].trim() };
+    } else if (v.kind === "log") {
       ai.stages.push({ log: v.log, report: null });
     } else if (v.kind === "report") {
       // 단계 보고서는 바로 앞 작업 내역(같은 단계)에 붙인다
@@ -71,6 +76,10 @@ export function group(views: View[]): Turn[] {
       if (stop && last?.log?.failed) last.stopped = true;
       ai.shown.push(v);
     }
+  }
+  // 엔진은 한도 카드를 변경 요약보다 먼저 남긴다. 다음에 할 일이 담긴 카드라 그 차례의 맨 아래에 둔다(이슈 481)
+  for (const { ai } of turns) {
+    ai.shown = [...ai.shown.filter((v) => v.kind !== "limit"), ...ai.shown.filter((v) => v.kind === "limit")];
   }
   return turns;
 }

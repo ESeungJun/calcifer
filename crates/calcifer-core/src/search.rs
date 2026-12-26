@@ -4,7 +4,7 @@
 //! - 대화마다 처음 맞은 자리 하나와 맞은 메시지 수를 돌려준다. 미리보기는 마크다운 기호를 걷고 앞뒤를 줄인다.
 //! - 지금 보이는 판만 찾는다(다시 보내기 전 판은 ‹ › 로 볼 때만).
 
-use crate::run::{LIMIT, LOG};
+use crate::run::{HANDOFF, LIMIT, LOG};
 use crate::store::Session;
 use serde::Serialize;
 
@@ -37,7 +37,7 @@ pub fn search(sessions: &[Session], query: &str) -> Vec<Hit> {
             let mut first = None;
             let mut count = 0;
             for (i, m) in s.messages.iter().enumerate() {
-                if m.title == LOG || m.title == LIMIT {
+                if [LOG, LIMIT, HANDOFF].contains(&m.title.as_str()) {
                     continue;
                 }
                 let text = plain(&m.body);

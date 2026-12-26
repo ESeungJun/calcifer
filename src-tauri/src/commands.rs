@@ -2,6 +2,7 @@
 //! 경로를 받는 명령은 그 대화 폴더·첨부 보관 폴더 안인지 엔진 함수로 확인한다(신뢰 경계).
 
 use calcifer_core::engine::{self, Readiness, ServiceId};
+use calcifer_core::run::handoff::{Handoff, Prepared, Source};
 use calcifer_core::run::{Ask, Calcifer, Event, Live, MINE, Sink, Status};
 use calcifer_core::{files, gitview, view};
 use serde::{Deserialize, Serialize};
@@ -23,7 +24,9 @@ impl Sink for AppSink {
         // 따로 돌린다(#122)
         match event.kind {
             // 컴퓨터 알림으로만 쓰고 화면에는 보내지 않는다
-            "done" | "ask" => {
+            // 엔진이 자동으로 넘길 자리를 잡았다: 고른 AI 를 쓸 수 있는지 보고 답한다(이슈 481)
+            "handoff" => crate::handoff::on_handing(&self.0, &event.id),
+            "done" | "ask" | "handed" => {
                 let app = self.0.clone();
                 tauri::async_runtime::spawn(async move {
                     let mut replied = false;
@@ -243,6 +246,10 @@ pub struct Conversation {
     marks: (Vec<String>, Vec<String>),
     /// 일하는 중에 맡겨 둔 다음 요청(이슈 208)
     queued: calcifer_core::run::QueueView,
+    /// 이어받을 수 있는 한도 카드(이슈 481)
+    resume: Option<calcifer_core::run::handoff::Resume>,
+    /// 이 대화에서만 쓰는 AI(이슈 481)
+    ai: Option<calcifer_core::run::handoff::ChatAi>,
     /// 도구 연결 도우미 대화면 그 연결 이름(이슈 348). 화면이 입력창 위에 연결 칸을 보인다
     helper: Option<String>,
     /// 기록을 남기지 않는 대화(이슈 136)
@@ -304,6 +311,8 @@ pub(crate) fn chat(core: &Calcifer, id: &str) -> Result<Conversation, String> {
         earlier: core.earlier_points(id),
         marks: s.marks(),
         queued: core.queued(id),
+        resume: core.resume(id),
+        ai: core.chat_ai(id),
         secret: s.secret(),
         helper: s.link_helper().map(|(name, _)| name),
         workspace: s.workspace().map(|(_, origin, label)| SpaceView {
@@ -514,6 +523,12 @@ pub struct SendInput {
     /// 그 폴더만 보고 답한다. 화면에서는 켤 수 없다
     #[serde(skip)]
     remote: bool,
+    /// 한도로 멈춘 일을 이어받는 요청(이슈 481). `handoff` 명령과 자동으로 넘기기만 채운다
+    #[serde(skip)]
+    handoff: Option<Handoff>,
+    /// 어디서 온 요청인지(이슈 481)
+    #[serde(skip)]
+    source: Source,
 }
 
 impl SendInput {
@@ -525,11 +540,42 @@ impl SendInput {
         model: Option<String>,
         model_label: String,
         effort: String,
+        account: Option<String>,
     ) -> SendInput {
-        SendInput::plain(id, text, service, model, model_label, effort, true)
+        SendInput {
+            account,
+            source: Source::Schedule,
+            ..SendInput::plain(id, text, service, model, model_label, effort, true)
+        }
     }
 
-    /// 화면 밖에서 보내는 요청(예약·작업 공간 여러 안): 첨부·조사·되돌려 보내기 없이
+    /// 한도로 멈춘 일을 이어받는 요청(이슈 481). 글과 첨부는 엔진이 기록에서 채운다
+    pub(crate) fn handing(
+        id: String,
+        service: ServiceId,
+        model: Option<String>,
+        model_label: String,
+        effort: String,
+        account: Option<String>,
+        handoff: Handoff,
+    ) -> SendInput {
+        SendInput {
+            account,
+            handoff: Some(handoff),
+            source: Source::Direct,
+            ..SendInput::plain(
+                id,
+                String::new(),
+                service,
+                model,
+                model_label,
+                effort,
+                false,
+            )
+        }
+    }
+
+    /// 화면 밖에서 보내는 요청(나눠 맡긴 일·작업 공간 여러 안): 첨부·조사·되돌려 보내기 없이
     pub(crate) fn plain(
         id: String,
         text: String,
@@ -557,6 +603,8 @@ impl SendInput {
             revise: false,
             account: None,
             remote: false,
+            handoff: None,
+            source: Source::Kid,
         }
     }
 
@@ -571,6 +619,7 @@ impl SendInput {
     ) -> SendInput {
         SendInput {
             remote: true,
+            source: Source::Messenger,
             ..SendInput::plain(id, text, service, model, model_label, effort, true)
         }
     }
@@ -592,12 +641,33 @@ pub(crate) async fn send_with(
     memory: &crate::extras::Memory,
     input: SendInput,
 ) -> Result<calcifer_core::run::Sent, String> {
+    let (revise, handing) = (input.revise, input.handoff.is_some());
+    let (ask, remember, after) = prepare_send(core, memory, input).await?;
+    if handing {
+        core.submit(ask, remember, after)
+            .map(|()| calcifer_core::run::Sent::Now)
+    } else if revise {
+        core.revise(ask, remember, after)
+    } else {
+        core.send_or_queue(ask, remember, after)
+    }
+}
+
+/// 보낼 요청에 설정·정책·계정·폴더 지침을 붙인다. 기록은 아직 바꾸지 않는다
+pub(crate) async fn prepare_send(
+    core: &Core,
+    memory: &crate::extras::Memory,
+    input: SendInput,
+) -> Result<Prepared, String> {
+    let handing = input.handoff.is_some();
     let text = if input.summary {
         calcifer_core::run::SUMMARY_ASK.to_string()
+    } else if handing {
+        core.handoff_text(&input.id) // 조사 요청이면 웹 검색을 켜려고 본다. 실제로 보낼 글은 엔진이 채운다
     } else {
         input.text.trim().to_string()
     };
-    if text.is_empty() {
+    if text.is_empty() && !handing {
         return Err(calcifer_core::tr!("보낼 글을 적어 주세요.").into());
     }
     // 도구 연결 도우미 대화(이슈 348): 어느 길로 보내든(입력창·보기 단추·다시 보내기) 도우미 안내와 그 연결의 사실을 붙인다
@@ -684,7 +754,6 @@ pub(crate) async fn send_with(
         )
     };
     let remote = input.remote;
-    let revise = input.revise;
     // 도우미 대화는 안내만 한다: 웹 검색·스킬·다른 연결 도구를 주지 않는다(연결 실패 글처럼 밖에서 온 글이 섞여도 할 수 있는 일이 없게)
     if remote || helping {
         extensions = false;
@@ -722,6 +791,9 @@ pub(crate) async fn send_with(
             index,
             body: input.rewind_body.clone(),
         }),
+        handoff: input.handoff,
+        revise: input.revise,
+        source: input.source,
     };
     let (mut ask, mut remember, after) = crate::extras::prepare(core, memory, ask);
     if remote || helping {
@@ -741,11 +813,7 @@ pub(crate) async fn send_with(
     if research {
         ask.tone = format!("{}\n{}", ask.tone, engine::RESEARCH_GUIDE);
     }
-    if revise {
-        core.revise(ask, remember, after)
-    } else {
-        core.send_or_queue(ask, remember, after)
-    }
+    Ok((ask, remember, after))
 }
 
 /// 맡겨 둔 요청 하나 빼기(이슈 208).
@@ -956,6 +1024,8 @@ pub struct ServiceInfo {
     name: &'static str,
     login: &'static str,
     guide: &'static str,
+    /// 대화와 파일을 받는 회사(이슈 481)
+    company: &'static str,
 }
 
 #[tauri::command]
@@ -969,6 +1039,7 @@ pub fn services() -> Vec<ServiceInfo> {
             name: s.name,
             login: s.login,
             guide: s.guide,
+            company: s.company,
         })
         .collect()
 }
@@ -1011,6 +1082,8 @@ const PREF_KEYS: &[&str] = &[
     "desktop_apps",
     // 서비스마다 고른 계정(#252)
     "accounts",
+    // 사용량을 다 쓰면 넘길 AI(이슈 481)
+    "auto_handoff",
 ];
 
 /// 설정 한 칸의 값이 맞는 꼴인지
@@ -1022,6 +1095,10 @@ fn pref_ok(key: &str, value: &Value) -> bool {
         // 화면 언어(이슈 246)
         "lang" => value.as_str().is_some_and(|v| matches!(v, "ko" | "en")),
         "service" | "model" | "effort" => value.is_string() || value.is_null(),
+        // 넘길 AI(이슈 481): 물어보기(null)이거나 아는 서비스 이름만
+        "auto_handoff" => {
+            value.is_null() || value.as_str().is_some_and(|v| engine::named(v).is_some())
+        }
         "tabs" => value
             .as_array()
             .is_some_and(|a| a.len() <= 50 && a.iter().all(Value::is_string)),
@@ -1685,6 +1762,11 @@ mod tests {
         }
         assert!(PREF_KEYS.contains(&"confirm") && PREF_KEYS.contains(&"usage_auto"));
         assert!(!pref_ok("confirm", &json!("yolo")));
+        assert!(PREF_KEYS.contains(&"auto_handoff"));
+        assert!(pref_ok("auto_handoff", &json!(null)) && pref_ok("auto_handoff", &json!("Codex")));
+        assert!(
+            !pref_ok("auto_handoff", &json!("codex")) && !pref_ok("auto_handoff", &json!(true))
+        );
         // 목록 폭(이슈 372): 범위 밖·정수 아닌 값은 받지 않는다
         assert!(pref_ok("sidebar_width", &json!(220)) && pref_ok("sidebar_width", &json!(420)));
         assert!(!pref_ok("sidebar_width", &json!(219)) && !pref_ok("sidebar_width", &json!(9999)));

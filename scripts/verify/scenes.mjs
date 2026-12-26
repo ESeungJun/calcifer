@@ -3,6 +3,7 @@
 // 장면마다 필요한 상태만 덧씌운다. 나머지 명령의 답은 defaults 에 엔진과 같은 모양으로 둔다.
 import { readFileSync } from "node:fs";
 import { readmeScenes } from "./scenes/readme.mjs";
+import { handoffScenes } from "./scenes/handoff.mjs";
 
 // 설정 아래에 보이는 버전. 릴리스마다 고치지 않게 package.json 에서 읽는다
 const APP_VERSION = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
@@ -1038,6 +1039,25 @@ export const scenes = [
     prefs: { theme: "dark", tabs: [ids[0]] },
     conversations: thread(limitError, view("limit", "한도", JSON.stringify({ service: "Claude Code", resets_at: in2h() }))),
   },
+  // 파일을 바꾸다가 한도에 걸림(이슈 481): 설계는 끝났고 구현이 메뉴.md 까지 바꾼 뒤 멈춤. 엔진은 한도 카드를 변경 요약보다 먼저 남긴다
+  ...["", "-다크"].map((dark) => ({
+    name: `대화-한도-바꾸는중${dark}`,
+    prefs: { theme: dark ? "dark" : "light", tabs: [ids[0]] },
+    conversations: (() => {
+      const raw = "Claude AI usage limit reached";
+      const fault = { cause: "limit", title: "사용량 한도에 걸렸어요", todo: "", raw };
+      const log = (stage, failed) => ({ ...view("log", "작업 내역"), log: { stage, model: "기본 모델", seconds: 41, failed, items: [], tokens: 0 } });
+      const c = thread(
+        view("plan", "변경 계획", "", { html: "<ul><li>메뉴.md: 겨울 메뉴 세 가지와 소개 글을 넣어요.</li><li>가격표.csv: 새 메뉴 가격을 더해요.</li></ul>" }),
+        log("설계", false), view("report", "설계", "메뉴.md 를 먼저 고치고 가격표.csv 를 맞춰요."),
+        log("구현", true), view("report", "구현", "사용량 한도에 걸렸어요.", { fault }),
+        view("limit", "한도", JSON.stringify({ service: "Claude Code", resets_at: in2h() })),
+        view("summary", "변경 요약", "", { head: "1개를 수정했어요.", changes: [{ tag: "mod", path: "메뉴.md" }], files: [] }),
+      );
+      c[ids[0]].can_revert = true;
+      return c;
+    })(),
+  })),
   {
     name: "대화-판",
     prefs: { theme: "light", tabs: [ids[0]] },
@@ -1791,8 +1811,10 @@ scenes.push({
   });
 }
 
+handoffScenes({ scenes, ids, view, thread, in2h });
+
 // 영어 화면(이슈 246): 몇 장면을 English 로 한 번 더 찍는다. 대화 내용·파일 이름은 자료라 한국어 그대로다
-for (const name of ["설정-화면", "설정-일반", "시작-처음", "대화-표답", "목록-상태", "패널-할일", "패널-여덟칸"]) {
+for (const name of ["설정-화면", "설정-일반", "시작-처음", "대화-표답", "목록-상태", "패널-할일", "패널-여덟칸", "이어받기-바꾸는중", "이어받기-설정-고름"]) {
   const base = scenes.find((s) => s.name === name);
   if (base) scenes.push({ ...base, name: `${name}-영어`, prefs: { ...base.prefs, lang: "en" } });
 }

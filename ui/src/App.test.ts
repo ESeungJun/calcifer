@@ -1062,6 +1062,32 @@ test("계획 확인·넘기는 중에는 바뀐 내용을 볼 수 있지만 되�
   }
 });
 
+test("이어받은 줄은 언제까지 그 AI 로 가는지 알리고, 시각이 지났거나 그 AI 도 멈췄으면 시각을 말하지 않는다(이슈 481)", async () => {
+  const mark = { ...view("handoff", ""), index: 1, handoff: { kind: "continue", from: "Claude Code", auto: true, at: 1000 } };
+  const live = { status: "waiting", stage: "", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
+  const plan = { ...view("plan", "", "<p>가격표</p>"), index: 2 };
+  const now = Math.floor(Date.now() / 1000);
+  for (const [until, stopped, text] of [
+    [soonAt(), false, /까지 이 대화만 Codex 로 보내요\./],
+    [now - 600, false, "이 일이 끝날 때까지 이 대화만 Codex 로 보내요."],
+    [soonAt(), true, null],
+  ] as const) {
+    ipc.services = SERVICES;
+    const rest = stopped ? limitCard({ service: "Codex" }, 2) : plan;
+    resendScene([{ ...view("mine", "Codex 로 이어 하기 (자동)"), meta: "Codex, 기본 모델, 깊게" }, mark, rest], [], {
+      live: stopped ? null : live, ai: { service: "Codex", account: null, from: "Claude Code", until },
+    });
+    await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
+    await screen.findByText(/자동으로 이어받았어요/);
+    if (text) expect(screen.getByText(text).textContent).not.toContain("곧");
+    else expect(screen.queryByText(/이 대화만 Codex 로/)).toBeNull();
+    cleanup();
+    clearMocks();
+    ui.tabs = [];
+    ui.active = null;
+  }
+});
+
 test("이어받은 대화에서 다시 보내면 그 AI 의 계정으로 간다(이슈 481)", async () => {
   const calls: Calls = [];
   ipc.services = SERVICES;
@@ -1249,7 +1275,8 @@ test("설정에서 사용량을 다 쓰면 넘길 AI 를 고른다: 기본은 �
   expect(screen.getByText("묻지 않고 Codex 로 넘겨요. 대화와 폴더의 파일을 OpenAI 로 보내고, Codex 사용량을 써요.")).toBeTruthy();
   expect(screen.getByText(/Codex 는 폴더 밖 파일도 읽을 수 있어요/)).toBeTruthy();
   ui.setPref("service", "Gemini CLI");
-  expect(await screen.findByText("Gemini CLI 는 언제 풀리는지 알려 주지 않아서, 멈추면 넘기지 않고 물어봐요.")).toBeTruthy();
+  expect(await screen.findByText("지금 쓰는 Gemini CLI 는 언제 풀리는지 알려 주지 않아서, 멈추면 넘기지 않고 물어봐요.")).toBeTruthy();
+  expect(screen.queryByText(/^묻지 않고 Codex 로 넘겨요/), "바로 위 문장과 반대로 말하지 않아요").toBeNull();
   ui.setPref("service", "Codex");
   expect(await screen.findByText("지금 쓰는 AI 와 같아서, Codex 가 멈추면 넘길 곳이 없어요.")).toBeTruthy();
   cleanup();

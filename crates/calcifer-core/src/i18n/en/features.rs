@@ -300,6 +300,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "{from} ran out of usage and work stopped. Couldn't hand it over to {ai}.",
     ),
     (
+        "{from} 사용량을 다 써서 멈췄어요. 열어서 어떻게 이을지 골라 주세요.",
+        "{from} ran out of usage and work stopped. Open it to choose how to continue.",
+    ),
+    (
         "이어받은 {ai} 도 사용량을 다 써서 멈췄어요.",
         "{ai} took over but ran out of usage too.",
     ),

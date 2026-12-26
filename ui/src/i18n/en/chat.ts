@@ -136,7 +136,7 @@ export default {
   "자동으로 넘길 AI 가 지금 멈춘 {ai} 라서 넘기지 않았어요.": "Not handed over because {ai}, the AI you picked for that, is the one that stopped.",
   "기록에 남기지 않는 대화라 자동으로 넘기지 않았어요.": "Off-the-record chats aren't handed over automatically.",
   "메신저로 맡긴 일이라 자동으로 넘기지 않았어요.": "Work sent from a messenger isn't handed over automatically.",
-  "나눠 맡긴 일이라 자동으로 넘기지 않았어요.": "Split-up work isn't handed over automatically.",
+  "나눠 맡긴 일이라 자동으로 넘기지 않았어요.": "Split work isn't handed over automatically.",
   "언제 풀리는지 알 수 없어 자동으로 넘기지 않았어요.": "Not handed over automatically because it's not clear when the limit resets.",
   "이어받은 {ai} 도 사용량을 다 써서 멈췄어요. 자동으로는 한 번만 넘겨요.": "{ai} took over but ran out of usage too. Automatic handover happens only once.",
   "{ai} 로 넘기기를 시작하지 못했어요.": "Couldn't start handing over to {ai}.",

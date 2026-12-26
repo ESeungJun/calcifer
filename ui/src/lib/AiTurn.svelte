@@ -159,8 +159,8 @@
           <span>{handed.auto
             ? t("{from} 사용량을 다 써서 {ai} 가 자동으로 이어받았어요. ({time})", { from: handed.from, ai: handed.to, time: clockAt(handed.at, now) })
             : t("{ai} 가 이어받았어요.", { ai: handed.to })}{#if handed.auto && waiting}{" "}{handed.kind === "resend" ? t("계획을 확인해 주세요.") : t("남은 계획을 확인해 주세요.")}{/if}</span>
-          {#if last && ai?.service === handed.to}
-            <span>{ai.until ? t("{when}까지 이 대화만 {ai} 로 보내요.", { when: upcoming(ai.until, now), ai: ai.service }) : t("이 일이 끝날 때까지 이 대화만 {ai} 로 보내요.", { ai: ai.service })}</span>
+          {#if last && !hasLimit && ai?.service === handed.to}
+            <span>{ai.until && ai.until > now ? t("{when}까지 이 대화만 {ai} 로 보내요.", { when: upcoming(ai.until, now), ai: ai.service }) : t("이 일이 끝날 때까지 이 대화만 {ai} 로 보내요.", { ai: ai.service })}</span>
           {/if}
           {#if last}<button class="link sub" type="button" onclick={() => ui.openSettings("general", "limit-next")}>{t("자동으로 넘기기 설정")}</button>{/if}
         </div>

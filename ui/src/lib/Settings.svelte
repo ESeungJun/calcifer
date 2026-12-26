@@ -782,12 +782,15 @@
                 <div>{t("{ai} 연결이 끊겨서 지금은 넘기지 않고 물어봐요.", { ai: nextAi })} <button class="link in" type="button" onclick={toServices}>{t("연결하기")}</button></div>
               {:else}
                 {#if nextAi === mainAi}<div>{t("지금 쓰는 AI 와 같아서, {ai} 가 멈추면 넘길 곳이 없어요.", { ai: nextAi })}</div>{/if}
-                <div>{nextAi
+                {@const never = !!nextAi && nextAi !== mainAi && mainAi === "Gemini CLI"}
+                {#if never}<div>{t("지금 쓰는 Gemini CLI 는 언제 풀리는지 알려 주지 않아서, 멈추면 넘기지 않고 물어봐요.")}</div>{/if}
+                <div>{nextAi && never
+                  ? t("다른 AI 를 쓰다 멈추면 묻지 않고 {ai} 로 넘겨요. 대화와 폴더의 파일을 {company} 로 보내고, {ai} 사용량을 써요.", { ai: nextAi, company: nextInfo?.company ?? nextAi })
+                  : nextAi
                   ? t("묻지 않고 {ai} 로 넘겨요. 대화와 폴더의 파일을 {company} 로 보내고, {ai} 사용량을 써요.", { ai: nextAi, company: nextInfo?.company ?? nextAi })
                   : t("AI 를 골라 두면 묻지 않고 넘겨요. 대화와 폴더의 파일을 그 AI 회사로 보내고, 그 AI 의 사용량을 써요.")}</div>
                 {#if nextAi === "Codex"}<div>{t("Codex 는 폴더 밖 파일도 읽을 수 있어요(비밀 폴더 제외).")}</div>{/if}
-                {#if nextAi && nextAi !== mainAi && mainAi === "Gemini CLI"}<div>{t("Gemini CLI 는 언제 풀리는지 알려 주지 않아서, 멈추면 넘기지 않고 물어봐요.")}</div>{/if}
-                <div>{t("파일을 바꾸기 전에는 늘 남은 계획을 보여 드리고 확인을 받아요.")}</div>
+                <div>{t("넘겨받은 AI 는 '믿고 맡기기'여도 파일을 바꾸기 전에 계획을 보여 드리고 확인을 받아요.")}</div>
               {/if}
             </div>
           </div>

@@ -693,8 +693,12 @@ fn mark_for(s: &Session, ask: &Ask) -> Result<Option<Taking>, String> {
         }));
     }
     if ask.revise {
-        let last = turns(msgs).last().map(|t| t.0);
-        return Ok(last.and_then(|i| mark_at(msgs, i)).map(|m| Taking {
+        let last = turns(msgs).last().map_or(&[][..], |&(a, b)| &msgs[a..b]);
+        // 멈춘 대기열에 남은 수정 글이 그사이 돈 다른 요청(예약 등)의 제한을 물려받지 않게,
+        // 제한만 적은 표시는 아직 시작하지 않은 계획이 있을 때만 잇는다
+        let planned = last.iter().any(|m| m.title == PLAN) && !started(last);
+        let old = mark_of(last).filter(|m| m.handed() || planned);
+        return Ok(old.map(|m| Taking {
             mark: Mark {
                 // 제한만 적은 표시면 고친 계획도 새 일로 본다
                 origin: if m.handed() { m.origin } else { msgs.len() },
@@ -897,8 +901,8 @@ pub fn auto_to(
 pub struct AutoOutcome {
     /// 사용량을 다 쓴 AI
     pub from: String,
-    /// 넘겨받았거나 넘기려던 AI
-    pub ai: String,
+    /// 넘겨받았거나 넘기려던 AI. 넘기려던 곳이 없으면 None
+    pub ai: Option<String>,
     /// 실제로 이어받았는지. 이어받은 뒤에는 그 AI 가 실패해도 '못 넘겼다'가 아니다
     pub took: bool,
     /// 이어받은 AI 도 한도에 걸렸는지
@@ -995,17 +999,25 @@ impl Calcifer {
 
     /// 이 일에서 한도에 걸린 **다른** AI 들이 풀리는 시각. 카드의 AI 보다 먼저 풀리면 그것을 고를 수 있다
     pub fn resting(&self, id: &str) -> Vec<(String, i64)> {
-        let st = self.store.lock().unwrap();
-        let Some((s, n)) = st.get(id).and_then(|s| Some((s, next(&s.messages)?))) else {
-            return vec![];
+        let (here, tried) = {
+            let st = self.store.lock().unwrap();
+            let Some((s, n)) = st.get(id).and_then(|s| Some((s, next(&s.messages)?))) else {
+                return vec![];
+            };
+            let here = read_card(&s.messages[n.card]).map(|c| c.hit.service);
+            (here, hits(&s.messages, &n))
         };
-        let here = read_card(&s.messages[n.card]).map(|c| c.hit.service);
         let now = now_secs() as i64;
         let policy = crate::policy::current();
-        hits(&s.messages, &n)
+        // 버튼으로 나올 계정(지금 고른 계정)의 것만. 그래야 AI 마다 한 줄이고 버튼과 어긋나지 않는다
+        let picked = |h: &Hit| {
+            engine::named(&h.service)
+                .is_some_and(|s| policy.allows(s) && self.picked_account(s) == h.account)
+        };
+        tried
             .into_iter()
             .filter(|h| Some(&h.service) != here.as_ref())
-            .filter(|h| engine::named(&h.service).is_some_and(|s| policy.allows(s)))
+            .filter(picked)
             .filter_map(|h| Some((h.service, h.resets_at.filter(|t| *t > now)?)))
             .collect()
     }
@@ -1059,16 +1071,20 @@ impl Calcifer {
             let who = view::mine_meta(&turn[0].title);
             return Some(AutoOutcome {
                 from: m.from,
-                ai: who.split(',').next().unwrap_or("").to_string(),
+                ai: who.split(',').next().map(String::from),
                 took: true,
                 limited: card.is_some(),
             });
         }
         let card = card?;
-        card.auto_failed?;
+        // 고른 AI 가 멈췄거나 이미 한 번 넘긴 일이면 넘기려던 곳이 없다
+        let ai = match card.auto_failed? {
+            Why::Same | Why::Once => None,
+            _ => Some(card.auto_to?),
+        };
         Some(AutoOutcome {
             from: card.hit.service,
-            ai: card.auto_to?,
+            ai,
             took: false,
             limited: false,
         })

@@ -875,7 +875,7 @@ async fn a_failure_after_taking_over_is_not_a_failed_handover() {
         let got = b.core.auto_outcome(&b.id).unwrap();
         assert_eq!((got.took, got.limited), (true, limited));
         assert_eq!(
-            (got.from.as_str(), got.ai.as_str()),
+            (got.from.as_str(), got.ai.as_deref().unwrap()),
             ("Claude Code", "Codex")
         );
         if limited {
@@ -884,6 +884,61 @@ async fn a_failure_after_taking_over_is_not_a_failed_handover() {
             assert_eq!(b.core.resting(&b.id)[0].0, "Claude Code");
         }
     }
+}
+
+/// 먼저 멈춘 AI 가 풀리는 시각은 지금 고른 계정 것만: AI 마다 한 줄이고, 버튼이 나온 AI 는 뺀다
+#[tokio::test(flavor = "multi_thread")]
+async fn resting_follows_the_picked_account() {
+    let b = Bench::new(
+        "resting",
+        &[("claude", "한도\n한도\n"), ("codex", "한도\n")],
+    );
+    let accounts = || calcifer_core::accounts::Accounts::open(&b.root.join("data"));
+    let more = |name| accounts().add(ServiceId::Claude, name).unwrap().id.clone();
+    let (second, third) = (more("둘째"), more("셋째"));
+    b.core
+        .submit(b.ask(ServiceId::Claude, ASK), None, None)
+        .unwrap();
+    b.idle().await;
+    let mut h = b.hand(ServiceId::Claude);
+    h.account = Some(second.clone());
+    b.core.submit(h, None, None).unwrap();
+    b.idle().await;
+    b.core.submit(b.hand(ServiceId::Codex), None, None).unwrap();
+    b.idle().await;
+    let names = || -> Vec<String> {
+        let got = b.core.resting(&b.id);
+        got.into_iter().map(|r| r.0).collect()
+    };
+    assert_eq!(names(), ["Claude Code"]);
+    b.pref("accounts", serde_json::json!({ "Claude Code": second }));
+    assert_eq!(names(), ["Claude Code"]);
+    b.pref("accounts", serde_json::json!({ "Claude Code": third }));
+    assert!(names().is_empty());
+    assert!(
+        b.core
+            .offers(&b.id)
+            .iter()
+            .any(|o| o.0 == ServiceId::Claude)
+    );
+}
+
+/// 멈춘 대기열에 남은 계획 수정은 그사이 돈 예약의 제한을 물려받지 않는다
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_revision_does_not_take_another_requests_limits() {
+    let b = Bench::new("held-revise", &[("claude", "답\n계획\n")]);
+    let mut a = b.ask(ServiceId::Claude, "예약한 일");
+    a.source = Source::Schedule;
+    a.readonly = true;
+    b.core.submit(a, None, None).unwrap();
+    b.idle().await;
+    let mut late = b.ask(ServiceId::Claude, "제목만 바꿔 줘");
+    late.revise = true;
+    b.core.submit(late, None, None).unwrap();
+    b.waiting().await;
+    assert_eq!(b.count(HANDOFF), 1, "예약에만 있어요: {:#?}", b.titles());
+    b.core.stop(&b.id);
+    b.idle().await;
 }
 
 /// 읽기만으로 보낸 요청은 읽기만 폴더에서 멈췄어도 그 제한이 남는다. 폴더 설정만이면 남기지 않는다

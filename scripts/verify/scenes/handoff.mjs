@@ -63,7 +63,9 @@ export function handoffScenes({ scenes, ids, view, thread, in2h }) {
   add("시각모름", chat(midway({ resets_at: null })), { act: ready });
   add("못넘김", chat(midway({ auto_failed: "used", auto_to: "Codex" })), { targets: { ready: [both.ready[1]], connect: false }, act: ready });
   const codex = (more) => midway({ service: "Codex", ...more });
-  add("이어받은AI도한도", chat([...codex({ auto_failed: "once", auto_to: "Codex" })]), { targets: { ready: [both.ready[1]], connect: false, resting: [{ service: "Claude Code", at: in2h() }] }, act: until("이어받은 Codex 도") });
+  add("이어받은AI도한도", chat([...midway(), view("mine", "나", "Codex 로 이어 하기 (자동)", { meta: "Codex, 기본 모델, 자동" }),
+    view("handoff", "이어받기", "", { handoff: { kind: "continue", from: "Claude Code", auto: true, at: at931() } }),
+    ...codex({ auto_failed: "once", auto_to: "Codex" })], { ai: { service: "Codex", account: null, from: "Claude Code", until: in2h() } }), { targets: { ready: [both.ready[1]], connect: false, resting: [{ service: "Claude Code", at: in2h() }] }, act: until("이어받은 Codex 도") });
   add("보내는중", chat(midway()), { act: async (page) => { await ready(page); await page.getByRole("button", { name: "Codex 로 이어 하기" }).evaluate((b) => b.click()); await until("보내는 중")(page); }, mocks: { handoff: { $never: true } } });
   add("넘기는중", chat(midway(), { resume: null, live: live({ stage: "넘기기", handing: "Codex" }) }), { act: until("Codex 로 넘기는 중이에요.") });
   add("이어받음-누름", taken(false, [view("answer", "답변", "", { html: "<p>가격표.csv 에 새 메뉴 가격까지 넣었어요.</p>" })]), { act: until("이어받았어요") });

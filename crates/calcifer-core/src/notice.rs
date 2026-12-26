@@ -40,24 +40,28 @@ pub fn notice(
             crate::tr!(
                 "{from} 사용량을 다 써서 {ai} 가 이어받았어요.",
                 from = a.from,
-                ai = a.ai
+                ai = a.ai.as_ref()?
             )
         }
         "done" if prefs.done && status == Status::Failed && auto.is_some() => {
             let a = auto?;
-            if !a.took {
-                crate::tr!(
+            match &a.ai {
+                None => crate::tr!(
+                    "{from} 사용량을 다 써서 멈췄어요. 열어서 어떻게 이을지 골라 주세요.",
+                    from = a.from
+                ),
+                Some(ai) if !a.took => crate::tr!(
                     "{from} 사용량을 다 써서 멈췄어요. {ai} 로 넘기지 못했어요.",
                     from = a.from,
-                    ai = a.ai
-                )
-            } else if a.limited {
-                crate::tr!("이어받은 {ai} 도 사용량을 다 써서 멈췄어요.", ai = a.ai)
-            } else {
-                crate::tr!(
+                    ai = ai
+                ),
+                Some(ai) if a.limited => {
+                    crate::tr!("이어받은 {ai} 도 사용량을 다 써서 멈췄어요.", ai = ai)
+                }
+                Some(ai) => crate::tr!(
                     "{ai} 가 이어받았지만 끝내지 못했어요. 열어서 이유를 확인해 주세요.",
-                    ai = a.ai
-                )
+                    ai = ai
+                ),
             }
         }
         "done" if prefs.done && status == Status::Failed => {
@@ -116,10 +120,21 @@ mod tests {
     /// 자동으로 넘긴 결과(이슈 481)
     #[test]
     fn notice_tells_who_took_over() {
+        let nowhere = AutoOutcome {
+            from: "Codex".into(),
+            ai: None,
+            took: false,
+            limited: false,
+        };
+        let n = notice("done", "a", Status::Failed, false, ON, Some(&nowhere));
+        assert_eq!(
+            n.unwrap().body,
+            "Codex 사용량을 다 써서 멈췄어요. 열어서 어떻게 이을지 골라 주세요."
+        );
         let body = |kind, status, took, limited| {
             let auto = AutoOutcome {
                 from: "Claude Code".into(),
-                ai: "Codex".into(),
+                ai: Some("Codex".into()),
                 took,
                 limited,
             };

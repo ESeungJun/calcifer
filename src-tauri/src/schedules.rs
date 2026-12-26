@@ -45,6 +45,16 @@ fn view(j: Job) -> JobView {
     }
 }
 
+/// 예약이 쓸 서비스·모델·생각할 시간: 이 대화만 다른 AI 가 이어받고 있으면 그 AI 의 기본 모델(이슈 481)
+fn choice_in(core: &Core, chat: &str) -> (ServiceId, Option<String>, String, String) {
+    let (service, model, label, effort) = choice(core);
+    let own = core.chat_ai(chat);
+    match own.and_then(|a| calcifer_core::engine::named(&a.service)) {
+        Some(ai) => (ai, None, "기본 모델".into(), effort), // i18n-ok: 화면이 비교하는 모델 이름
+        None => (service, model, label, effort),
+    }
+}
+
 /// 화면 밖에서 보내는 요청(예약·메신저)이 쓸 지금 설정의 서비스·모델·생각할 시간
 pub(crate) fn choice(core: &Core) -> (ServiceId, Option<String>, String, String) {
     let p = core.prefs.lock().unwrap();
@@ -172,7 +182,7 @@ async fn tick(app: &AppHandle) {
         due
     };
     for j in due {
-        let (service, model, model_label, effort) = choice(&core);
+        let (service, model, model_label, effort) = choice_in(&core, &j.chat);
         if core.store.lock().unwrap().get(&j.chat).is_none() {
             forget(&core.base, &j.chat);
             continue;

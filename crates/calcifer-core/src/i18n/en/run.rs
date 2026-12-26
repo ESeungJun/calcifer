@@ -18,6 +18,23 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "다시 보낼 요청을 찾지 못했어요. 대화가 바뀌었을 수 있어요.",
         "Couldn't find the message to resend. The chat may have changed.",
     ),
+    // run/handoff.rs: 한도로 멈춘 일 이어받기
+    ("넘기는 중", "Handing over"),
+    (
+        "앞에서 바꾼 것도 되돌릴 수 없게 돼요.",
+        "Earlier changes can't be undone either.",
+    ),
+    (
+        "이 카드로는 이어서 할 수 없어요. 대화가 바뀌었을 수 있어요.",
+        "Can't continue from this card. The chat may have changed.",
+    ),
+    (
+        "Codex 는 폴더 밖 파일도 읽을 수 있어서 메신저로 맡긴 일에는 쓰지 않아요. 다른 AI 를 골라 주세요.",
+        "Codex can read files outside the folder, so it isn't used for requests from a messenger. Choose another AI.",
+    ),
+    ("이어 하기", "Continue"),
+    ("{ai} 로 이어 하기", "Continue with {ai}"),
+    ("{ai} 로 이어 하기 (자동)", "Continue with {ai} (automatic)"),
     (
         "이 대화는 아직 작업 중이에요.",
         "This chat is still working.",

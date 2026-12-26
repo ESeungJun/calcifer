@@ -18,7 +18,8 @@ pub struct NoticePrefs {
     pub name: bool,
 }
 
-/// 엔진이 알린 일(`kind`: "done" 끝남 · "ask" 확인 필요)로 알림을 정한다.
+/// 엔진이 알린 일(`kind`: "done" 끝남 · "ask" 확인 필요 · "handed" 자동으로 넘김)로 알림을 정한다.
+/// `auto` 는 한도에 걸려 자동으로 넘겼거나 넘기려던 AI 이름(이슈 481).
 /// Calcifer 창을 보고 있으면(`focused`) 화면에서 바로 보이므로 띄우지 않는다.
 pub fn notice(
     kind: &str,
@@ -26,16 +27,24 @@ pub fn notice(
     status: Status,
     focused: bool,
     prefs: NoticePrefs,
+    auto: Option<&str>,
 ) -> Option<Notice> {
     if focused {
         return None;
     }
-    let body = match kind {
-        "ask" if prefs.ask => crate::tr!("변경을 시작할지 확인해 주세요."),
-        "done" if prefs.done && status == Status::Failed => {
-            crate::tr!("요청이 실패했어요. 열어서 이유를 확인해 주세요.")
+    let body: String = match kind {
+        "ask" if prefs.ask => crate::tr!("변경을 시작할지 확인해 주세요.").into(),
+        "handed" if prefs.done => {
+            crate::tr!("사용량을 다 써서 {ai} 가 이어받았어요.", ai = auto?)
         }
-        "done" if prefs.done => crate::tr!("답이 왔어요."),
+        "done" if prefs.done && status == Status::Failed && auto.is_some() => crate::tr!(
+            "사용량을 다 써서 멈췄어요. {ai} 로 넘기지 못했어요.",
+            ai = auto?
+        ),
+        "done" if prefs.done && status == Status::Failed => {
+            crate::tr!("요청이 실패했어요. 열어서 이유를 확인해 주세요.").into()
+        }
+        "done" if prefs.done => crate::tr!("답이 왔어요.").into(),
         _ => return None,
     };
     let shown = if prefs.name { title } else { "" };
@@ -43,10 +52,7 @@ pub fn notice(
     if title.is_empty() {
         title = "Calcifer".into();
     }
-    Some(Notice {
-        title,
-        body: body.into(),
-    })
+    Some(Notice { title, body })
 }
 
 /// Dock 숫자: 사용자가 봐 줘야 하는 대화(확인 대기·새 답·실패) 수.
@@ -69,33 +75,60 @@ mod tests {
 
     #[test]
     fn notice_words_for_each_kind_only_when_not_looking() {
-        let n = notice("ask", "가게 홈페이지", Status::Waiting, false, ON).unwrap();
+        let n = notice("ask", "가게 홈페이지", Status::Waiting, false, ON, None).unwrap();
         assert_eq!(n.title, "가게 홈페이지");
         assert_eq!(n.body, "변경을 시작할지 확인해 주세요.");
         assert_eq!(
-            notice("done", "a", Status::Unread, false, ON).unwrap().body,
+            notice("done", "a", Status::Unread, false, ON, None)
+                .unwrap()
+                .body,
             "답이 왔어요."
         );
         assert!(
-            notice("done", "a", Status::Failed, false, ON)
+            notice("done", "a", Status::Failed, false, ON, None)
                 .unwrap()
                 .body
                 .starts_with("요청이 실패했어요")
         );
-        assert_eq!(notice("done", "a", Status::Unread, true, ON), None);
-        assert_eq!(notice("live", "a", Status::Running, false, ON), None);
+        assert_eq!(notice("done", "a", Status::Unread, true, ON, None), None);
+        assert_eq!(notice("live", "a", Status::Running, false, ON, None), None);
+    }
+
+    /// 자동으로 넘긴 결과(이슈 481)
+    #[test]
+    fn notice_tells_who_took_over() {
+        let body = |kind, status| {
+            notice(kind, "a", status, false, ON, Some("Codex"))
+                .unwrap()
+                .body
+        };
+        assert_eq!(
+            body("handed", Status::Running),
+            "사용량을 다 써서 Codex 가 이어받았어요."
+        );
+        assert_eq!(
+            body("done", Status::Failed),
+            "사용량을 다 써서 멈췄어요. Codex 로 넘기지 못했어요."
+        );
+        assert_eq!(body("done", Status::Unread), "답이 왔어요.");
     }
 
     #[test]
     fn notice_respects_switches_and_long_titles() {
         let off_done = NoticePrefs { done: false, ..ON };
-        assert_eq!(notice("done", "a", Status::Unread, false, off_done), None);
-        assert!(notice("ask", "a", Status::Waiting, false, off_done).is_some());
+        assert_eq!(
+            notice("done", "a", Status::Unread, false, off_done, None),
+            None
+        );
+        assert!(notice("ask", "a", Status::Waiting, false, off_done, None).is_some());
         let off_ask = NoticePrefs { ask: false, ..ON };
-        assert_eq!(notice("ask", "a", Status::Waiting, false, off_ask), None);
+        assert_eq!(
+            notice("ask", "a", Status::Waiting, false, off_ask, None),
+            None
+        );
         let long = "가".repeat(60);
         assert_eq!(
-            notice("done", &long, Status::Unread, false, ON)
+            notice("done", &long, Status::Unread, false, ON, None)
                 .unwrap()
                 .title
                 .chars()
@@ -103,7 +136,7 @@ mod tests {
             40
         );
         assert_eq!(
-            notice("done", " ", Status::Unread, false, ON)
+            notice("done", " ", Status::Unread, false, ON, None)
                 .unwrap()
                 .title,
             "Calcifer"
@@ -119,6 +152,7 @@ mod tests {
             Status::Unread,
             false,
             no_name,
+            None,
         )
         .unwrap();
         assert_eq!(n.title, "Calcifer");

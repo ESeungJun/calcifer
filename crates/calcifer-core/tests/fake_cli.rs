@@ -226,6 +226,9 @@ fn ask(id: &str, text: &str) -> Ask {
         commands: vec![],
         account: None,
         rewind: None,
+        handoff: None,
+        revise: false,
+        source: Default::default(),
     }
 }
 

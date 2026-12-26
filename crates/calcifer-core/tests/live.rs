@@ -57,6 +57,9 @@ async fn claude_answers_a_question_end_to_end() {
         commands: vec![],
         account: None,
         rewind: None,
+        handoff: None,
+        revise: false,
+        source: Default::default(),
     };
     calcifer.submit(ask, None, None).unwrap();
     for _ in 0..240 {
@@ -138,6 +141,9 @@ async fn claude_changes_files_after_confirm_and_reverts() {
         commands: vec![],
         account: None,
         rewind: None,
+        handoff: None,
+        revise: false,
+        source: Default::default(),
     };
     calcifer.submit(ask, None, None).unwrap();
     // 계획을 보여 주고 확인을 기다릴 때까지

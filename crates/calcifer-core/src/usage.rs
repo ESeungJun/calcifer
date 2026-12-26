@@ -250,6 +250,11 @@ pub fn reset_time(
     if let Some(t) = from_text {
         return Some(t);
     }
+    full_until(base, service, account, now)
+}
+
+/// 저장된 한도 값에서 다 쓴 창(99.5% 이상)이 풀리는 가장 늦은 시각. 다 쓴 창이 없거나 모두 초기화됐으면 빈칸
+fn full_until(base: &Path, service: ServiceId, account: Option<&str>, now: i64) -> Option<i64> {
     limits(base)
         .into_iter()
         .find(|l| l.service == crate::accounts::usage_key(key(service), account))?
@@ -259,6 +264,11 @@ pub fn reset_time(
         .filter_map(|w| w.resets_at)
         .filter(|t| *t > now)
         .max()
+}
+
+/// 저장된 한도 값으로 보아 지금 다 쓴 AI 인지(다른 AI 로 이어받을 후보에서 뺀다, 이슈 481)
+pub fn used_up(base: &Path, service: ServiceId, account: Option<&str>, now: i64) -> bool {
+    full_until(base, service, account, now).is_some()
 }
 
 /// 마지막 한도 값을 남긴다(limits.json). 더한 계정은 `claude@<id>` 처럼 따로 둔다(#252)

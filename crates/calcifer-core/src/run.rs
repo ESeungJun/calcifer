@@ -14,7 +14,9 @@ use crate::tr;
 use crate::view;
 
 pub mod grants;
+pub mod handoff;
 mod queue;
+pub use handoff::HANDOFF;
 pub use queue::{QUEUE_MAX, QueueView, QueuedItem, Sent, Taken};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -40,7 +42,7 @@ pub const FAILED: &str = "요청 확인 실패"; // i18n-ok: 대화 기록 제�
 pub const REMEMBERED: &str = "기억했어요: "; // i18n-ok: 저장된 안내 글을 starts_with 로 다시 찾음
 /// AI 에게 참고로 넘긴 같은 폴더의 지난 대화(이슈 138). 본문은 줄마다 `id\t제목`
 pub const RECALLED: &str = "참고한 대화"; // i18n-ok: 대화 기록 제목(저장·비교)
-/// 사용량 한도 카드. 본문은 {"service": 이름, "resets_at": 유닉스 초 또는 null} (#120 P1-5)
+/// 사용량 한도 카드(#120 P1-5). 본문은 `handoff::Card`: {"service": 이름, "resets_at": 유닉스 초 또는 null, …}
 pub const LIMIT: &str = "한도"; // i18n-ok: 대화 기록 제목(저장·비교)
 /// 요청마다 AI 에게 넘기는 지난 기록의 끝 글자 수(이슈 131). 화면의 대화 상태 칸도 이 값으로 잰다(이슈 300)
 pub const CONTEXT_CHARS: usize = 10_000;
@@ -78,6 +80,8 @@ pub struct Live {
     pub plan: Vec<String>,
     /// 이 확인에서 시작을 고르면 '확인한 뒤에만' 연결 도구도 열리는지(꼼꼼히, 이슈 452). 확인 카드가 알린다
     pub tools: bool,
+    /// 자동으로 넘기는 중이면 넘겨받을 AI 이름(이슈 481). 아직 아무것도 보내지 않았고 취소할 수 있다
+    pub handing: Option<&'static str>,
     pub started: u64,
 }
 
@@ -92,6 +96,7 @@ impl Live {
             note: String::new(),
             plan: vec![],
             tools: false,
+            handing: None,
             started: now_secs(),
         }
     }
@@ -121,6 +126,8 @@ struct Run {
     confirm: Option<oneshot::Sender<Answer>>,
     /// 지금 기다리는 확인의 번호(`TICKETS`). 휴대폰 답은 이 번호가 같을 때만 받는다(이슈 418)
     ticket: u64,
+    /// 자동으로 넘길 AI 를 확인하는 동안 쥔 자리(이슈 481). 도는 작업은 없다
+    handing: Option<handoff::Handing>,
     live: Live,
 }
 
@@ -133,8 +140,17 @@ impl Run {
             stop: Stop::new(),
             confirm: None,
             ticket: 0,
+            handing: None,
             live: Live::new(),
         }
+    }
+
+    fn handing(h: handoff::Handing) -> Run {
+        let mut run = Run::new();
+        run.live.stage = tr!("넘기는 중").into();
+        run.live.handing = Some(engine::service(h.service).name);
+        run.handing = Some(h);
+        run
     }
 }
 
@@ -217,6 +233,35 @@ pub struct Ask {
     pub commands: Vec<String>,
     /// 고른 계정 id(#252). None 이면 기본 계정
     pub account: Option<String>,
+    /// 한도로 멈춘 일을 이어받는 요청(이슈 481). 글과 첨부는 엔진이 기록에서 채운다
+    pub handoff: Option<handoff::Handoff>,
+    /// 바로 앞 계획을 고쳐 달라는 요청(이슈 483)
+    pub revise: bool,
+    /// 어디서 온 요청인지(이슈 481)
+    pub source: handoff::Source,
+}
+
+/// 기록한 요청을 돌리는 데 쓸 것
+struct Recorded {
+    folder: PathBuf,
+    number: i64,
+    ctx: String,
+    /// 이어받은 차례면 AI 에게 넘길 참고 자료
+    brief: Option<handoff::Brief>,
+    /// 이 일의 설계를 앞에서 끝냈다: 설계 단계를 건너뛴다
+    designed: bool,
+}
+
+/// `Calcifer::request` 가 도는 데 쓸 것
+struct Job {
+    number: i64,
+    /// 질문 단계에 넘길 맥락
+    ctx: String,
+    /// 승인 뒤 단계에 넘길 맥락. 없으면 `ctx`
+    write: Option<String>,
+    designed: bool,
+    /// 앞 차례의 변경을 지금 되돌릴 수 있는 이어받은 일: 새 사본을 못 뜨면 그것까지 잃는다고 알린다
+    keeps: bool,
 }
 
 /// 답에서 받은 기억 줄을 저장하고 저장된 글을 돌려준다(memory 가 맡는다).
@@ -411,6 +456,11 @@ pub fn plan(number: i64) -> Vec<Role> {
     v
 }
 
+/// 내 요청 말풍선인지
+fn is_mine(m: &Message) -> bool {
+    m.title == MINE || m.title.starts_with(&format!("{MINE} "))
+}
+
 /// `index` 의 내 요청과 그 뒤 기록을 떼어 낸다. 돌려주는 것은 모든 판(지금 보이던 판을 제 순서 `at` 에
 /// 끼운 목록)이고, messages 에는 그 앞까지만 남는다.
 /// `body` 를 주면 그 자리 요청 글이 같을 때만 뗀다(판을 바꾼 뒤 낡은 자리로 엉뚱한 요청을 밀지 않게).
@@ -419,11 +469,10 @@ fn rewind(
     index: usize,
     body: Option<&str>,
 ) -> Result<Vec<crate::store::Version>, String> {
-    let is_mine = messages.get(index).is_some_and(|m| {
-        (m.title == MINE || m.title.starts_with(&format!("{MINE} ")))
-            && body.is_none_or(|b| m.body == b)
-    });
-    if !is_mine {
+    let found = messages
+        .get(index)
+        .is_some_and(|m| is_mine(m) && body.is_none_or(|b| m.body == b));
+    if !found {
         return Err(tr!("다시 보낼 요청을 찾지 못했어요. 대화가 바뀌었을 수 있어요.").into());
     }
     let mut tail = messages.split_off(index);
@@ -565,9 +614,7 @@ pub const SUMMARY_ASK: &str = "지금까지 나눈 대화를 다음에 이어서
 fn since_summary(messages: &[Message]) -> &[Message] {
     let at = messages
         .iter()
-        .rposition(|m| {
-            (m.title == MINE || m.title.starts_with(&format!("{MINE} "))) && m.body == SUMMARY_ASK
-        })
+        .rposition(|m| is_mine(m) && m.body == SUMMARY_ASK)
         .unwrap_or(0);
     &messages[at..]
 }
@@ -599,6 +646,7 @@ fn context_lines(messages: &[Message]) -> Vec<String> {
             m.title != LOG
                 && m.title != LIMIT
                 && m.title != RECALLED
+                && m.title != HANDOFF
                 && !(m.title == NOTE && m.body.starts_with(REMEMBERED))
         })
         .map(|m| {
@@ -624,6 +672,16 @@ fn context_lines(messages: &[Message]) -> Vec<String> {
 /// 이전 기록 → 요청 맥락(1.x 와 같은 꼴). 작업 내역과 기억 안내 줄은 넣지 않는다.
 /// '요약하고 이어가기'를 했으면 그 요약부터만 넣는다(이슈 131).
 pub fn context(messages: &[Message], text: &str, files_note: &str) -> String {
+    // i18n-ok-begin: AI 맥락
+    format!(
+        "이전 기록\n{}\n현재 요청\n{text}{files_note}",
+        history(messages)
+    )
+    // i18n-ok-end
+}
+
+/// 맥락으로 넘길 지난 기록의 끝 `CONTEXT_CHARS` 글자
+fn history(messages: &[Message]) -> String {
     let joined = context_lines(messages).join("\n");
     let cut = joined
         .char_indices()
@@ -631,12 +689,7 @@ pub fn context(messages: &[Message], text: &str, files_note: &str) -> String {
         .nth(CONTEXT_CHARS - 1)
         .map(|(i, _)| i)
         .unwrap_or(0);
-    // i18n-ok-begin: AI 맥락
-    format!(
-        "이전 기록\n{}\n현재 요청\n{text}{files_note}",
-        &joined[cut..]
-    )
-    // i18n-ok-end
+    joined[cut..].to_string()
 }
 
 /// 작업 내역 한 단계(기록에는 JSON 으로 남긴다).
@@ -979,6 +1032,9 @@ impl Calcifer {
 
     /// 중지. 확인을 기다리던 중이면 "그대로 두기".
     pub fn stop(&self, id: &str) {
+        if self.cancel_handing(id) {
+            return;
+        }
         // 끝내기(윈도에서는 기다릴 수 있음)는 잠금 밖에서 한다. 그동안 다른 대화의 진행 알림이 멈추지 않게(이슈 418)
         let taken = self
             .runs
@@ -1044,8 +1100,7 @@ impl Calcifer {
             ask.remember = false;
             remember = None;
         }
-        let recorded = self.record_ask(&ask);
-        let (folder, number, ctx) = match recorded {
+        let rec = match self.record_ask(&mut ask) {
             Ok(v) => v,
             Err(e) => {
                 self.runs.lock().unwrap().remove(&id);
@@ -1057,18 +1112,44 @@ impl Calcifer {
         let guard = RunGuard {
             before: self.newest_point(&id).map(|s| s.place),
             me: Arc::clone(self),
-            folder,
+            folder: rec.folder.clone(),
             id,
             ended: false,
         };
         self.rt.spawn(async move {
-            let ok = guard
-                .me
-                .request(&ask, &guard.folder, number, ctx, remember, after)
-                .await;
+            let ok = guard.me.begin(&ask, rec, remember, after).await;
             guard.finish(ok);
         });
         Ok(())
+    }
+
+    /// 기록한 요청을 돌린다. 이어받은 차례면 바뀐 파일을 견줘 참고 자료를 채우고, 보안 검토만 남았으면 그것만 돌린다
+    async fn begin(
+        &self,
+        ask: &Ask,
+        rec: Recorded,
+        remember: Option<Remember>,
+        after: Option<AfterChange>,
+    ) -> bool {
+        let folder = &rec.folder;
+        let mut job = Job {
+            number: rec.number,
+            ctx: rec.ctx,
+            write: None,
+            designed: rec.designed,
+            keeps: false,
+        };
+        if let Some(b) = rec.brief {
+            let files = self.changed_files(&ask.id, folder, &b).await;
+            let (question, write) = b.texts(&files);
+            if b.check_only() {
+                return self.workflow(ask, folder, &[Role::Check], question).await;
+            }
+            job.ctx = question;
+            job.write = Some(write);
+            job.keeps = b.has_point();
+        }
+        self.request(ask, folder, job, remember, after).await
     }
 
     /// 요청 하나의 끝맺음: 폴더 잠금과 자리를 놓고, 상태를 적고, 맡겨 둔 다음 요청을 보낸다. `RunGuard` 만 부른다.
@@ -1078,9 +1159,18 @@ impl Calcifer {
         self.team_release(folder, id);
         // 자리를 놓으면서 맡겨 둔 다음 요청을 꺼낸다(잘 끝났을 때만, 이슈 208).
         // 중지했는지도 같은 잠금 안에서 읽어, 그 틈에 누른 중지가 다음 요청을 막게 한다
-        let (stopped, next) = self.end_run(id, ok);
+        // 방금 한도로 끝났고 설정에서 넘길 AI 를 골라 뒀으면 자리를 놓지 않고 '넘기는 중'으로 이어 잡는다(이슈 481)
+        let auto = if ok { None } else { self.auto_next(id) };
+        let hold = auto.as_ref().and_then(|a| a.as_ref().ok()).cloned();
+        let (stopped, next) = self.end_run(id, ok, hold);
+        if !stopped && let Some(Err((to, why))) = auto {
+            self.note_auto_failed(id, to, why);
+        }
+        let handing = self.handing(id).is_some();
         let open = self.open.lock().unwrap().clone();
-        let status = if !ok && !stopped {
+        let status = if handing {
+            None // 결과가 정해질 때까지 실패로 적지 않는다
+        } else if !ok && !stopped {
             Some("failed")
         } else if open.as_deref() != Some(id)
             || !self.watching.load(std::sync::atomic::Ordering::Relaxed)
@@ -1097,7 +1187,9 @@ impl Calcifer {
         self.emit(id, "messages");
         self.emit(id, "list");
         // 컴퓨터 알림(#122). 사용자가 직접 멈춘 것은 알리지 않는다
-        if !stopped {
+        if handing {
+            self.emit(id, "handoff");
+        } else if !stopped {
             self.emit(id, "done");
         }
         if let Some(next) = next {
@@ -1117,11 +1209,22 @@ impl Calcifer {
             error,
             now_secs() as i64,
         );
-        let body = serde_json::json!({
-            "service": engine::service(ask.service).name,
-            "resets_at": at,
-        });
-        self.push(&ask.id, Message::new(LIMIT, body.to_string()));
+        let card = handoff::Card {
+            hit: handoff::Hit {
+                service: engine::service(ask.service).name.into(),
+                account: ask.account.clone(),
+                resets_at: at,
+            },
+            card: uuid::Uuid::new_v4().simple().to_string(),
+            source: ask.source,
+            // 폴더가 읽기만이라 그런 것은 빼고 적는다. 그 설정은 보낼 때마다 다시 본다
+            readonly: ask.readonly && !ask.locked,
+            effort: ask.effort.clone(),
+            auto_failed: None,
+            auto_to: None,
+        };
+        let body = serde_json::to_string(&card).unwrap_or_default();
+        self.push(&ask.id, Message::new(LIMIT, body));
     }
 
     /// 내 요청의 다른 판 보기(‹ 1/2 ›). 일하는 중에는 바꾸지 않는다(#129).
@@ -1153,8 +1256,9 @@ impl Calcifer {
         Ok(())
     }
 
-    /// 내 말풍선을 기록하고 초안·첨부를 비운다. (폴더, 단계 번호, 맥락)
-    fn record_ask(&self, ask: &Ask) -> Result<(PathBuf, i64, String), String> {
+    /// 내 말풍선을 기록하고 초안·첨부를 비운다. 이어받는 요청이면 글과 첨부를 기록에서 채운다.
+    /// 저장하지 못하면 대화를 바꾸기 전으로 되돌린다
+    fn record_ask(&self, ask: &mut Ask) -> Result<Recorded, String> {
         let id = ask.id.clone();
         let site = self.store.lock().unwrap().get(&id).map(Session::site);
         let mut site = site.ok_or(tr!("대화를 찾지 못했어요."))?;
@@ -1162,11 +1266,15 @@ impl Calcifer {
         let folder = site.place()?;
         // 예전에 홈 폴더 같은 넓은 폴더로 만든 대화도 보내기 전에 막는다(이슈 423). 메신저·예약도 이 길을 지난다
         crate::scope::check_send(&folder)?;
-        let (folder, number, ctx) = {
+        {
             let mut st = self.store.lock().unwrap();
             let Some(s) = st.get_mut(&id) else {
                 return Err(tr!("대화를 찾지 못했어요.").into());
             };
+            // 이어받을 수 있는지와 넘길 내용은 뒤 기록을 밀기 전에, 같은 잠금 안에서 읽는다(이슈 481)
+            let taking = handoff::taking(s, ask)?;
+            let before = s.clone();
+            let shown = taking.as_ref().map(|t| t.fit(s, ask));
             if let (None, Some(real)) = (s.real(), site.real()) {
                 s.extra.insert("real".into(), real.into());
             }
@@ -1179,15 +1287,19 @@ impl Calcifer {
                 .sum::<i64>();
             let s = st.get_mut(&id).expect("있음"); // i18n-ok: 개발자용 패닉 글
             // 다시 보내기·고쳐 보내기: 그 요청과 뒤 기록을 이전 판으로 옮기고 그 앞까지만 맥락으로 쓴다
-            let earlier = match &ask.rewind {
-                Some(r) => {
-                    let all = rewind(&mut s.messages, r.index, r.body.as_deref())?;
-                    unlink_points_from(s, r.index);
+            let own = ask.rewind.as_ref().map(|r| (r.index, r.body.clone()));
+            let push = taking.as_ref().and_then(|t| t.rewind.map(|i| (i, None)));
+            let earlier = match own.or(push) {
+                Some((index, body)) => {
+                    let all = rewind(&mut s.messages, index, body.as_deref())?;
+                    unlink_points_from(s, index);
                     Some(all)
                 }
                 None => None,
             };
             let mut ctx = context(&s.messages, &ask.text, &ask.files_note);
+            let brief = taking.as_ref().and_then(|t| t.brief(s, ask));
+            let designed = taking.as_ref().is_some_and(|t| t.designed(s));
             let resend = earlier.is_some();
             // 제목은 처음 보낼 때만 정한다(맨 앞 요청을 고쳐 보내도 대화 이름은 그대로)
             // 도구 연결 도우미 대화는 만들 때 붙인 이름을 그대로 둔다(이슈 348)
@@ -1209,17 +1321,22 @@ impl Calcifer {
                 "{MINE}   ·   {svc}   /   {}   /   {}",
                 ask.model_label, ask.effort
             );
-            let files: Vec<String> = ask
-                .files
-                .iter()
-                .map(|(p, _)| p.display().to_string())
-                .collect();
+            let files: Vec<String> = shown.unwrap_or_else(|| {
+                let own = ask.files.iter();
+                own.map(|(p, _)| p.display().to_string()).collect()
+            });
             let mut mine = Message::new(title, ask.text.clone()).with_files(files);
             if let Some(versions) = earlier {
                 mine.at = versions.len();
                 mine.versions = versions;
             }
             s.messages.push(mine);
+            if let Some(t) = &taking {
+                s.messages.push(t.message());
+                if ask.handoff.is_some() {
+                    t.set_ai(s, ask);
+                }
+            }
             // 같은 폴더의 지난 대화를 참고로 넘기고, 무엇을 참고했는지 남긴다(이슈 138)
             if ask.recall {
                 let found = recall(&st.sessions, &id, &fstr, &ask.text);
@@ -1242,18 +1359,25 @@ impl Calcifer {
                 }
             }
             let s = st.get_mut(&id).expect("있음"); // i18n-ok: 개발자용 패닉 글
-            // 다시 보내기는 입력창 글을 쓰지 않으므로 쓰던 초안·첨부는 둔다(코드 리뷰)
-            if !resend {
+            // 다시 보내기와 이어받기는 입력창 글을 쓰지 않으므로 쓰던 초안·첨부는 둔다(코드 리뷰)
+            if !resend && ask.handoff.is_none() {
                 s.draft.clear();
                 s.set_attaching(&[]);
             }
             s.set_status(None);
             s.set_updated(now_secs());
-            st.save()
-                .map_err(|e| tr!("대화 기록을 저장하지 못했어요: {e}", e))?;
-            (folder, number, ctx)
-        };
-        Ok((folder, number, ctx))
+            if let Err(e) = st.save() {
+                *st.get_mut(&id).expect("있음") = before; // i18n-ok: 개발자용 패닉 글
+                return Err(tr!("대화 기록을 저장하지 못했어요: {e}", e));
+            }
+            Ok(Recorded {
+                folder,
+                number,
+                ctx,
+                brief,
+                designed,
+            })
+        }
     }
 
     /// '바로 보내기'로 멈춘 단계에 남길 글(이슈 326). 사용자가 끼워 넣은 일이라 실패처럼 말하지 않는다
@@ -1461,11 +1585,11 @@ impl Calcifer {
         &self,
         ask: &Ask,
         folder: &Path,
-        number: i64,
-        ctx: String,
+        job: Job,
         remember: Option<Remember>,
         after: Option<AfterChange>,
     ) -> bool {
+        let ctx = &job.ctx;
         let guide = if ask.guide.is_empty() {
             String::new()
         } else {
@@ -1618,7 +1742,18 @@ impl Calcifer {
                 ),
             ),
         };
-        let stages = plan(number);
+        // 이어받은 일에서 앞의 변경까지 되돌릴 수 없게 되면 승인 전에 함께 알린다(이슈 481)
+        let lost = |note: String| {
+            if note.is_empty() || !job.keeps {
+                return note;
+            }
+            format!("{note} {}", tr!("앞에서 바꾼 것도 되돌릴 수 없게 돼요."))
+        };
+        let note = lost(note);
+        let mut stages = plan(job.number);
+        if job.designed {
+            stages.retain(|r| *r != Role::Design);
+        }
         let names: Vec<String> = stages.iter().map(|r| r.name().to_string()).collect();
         // 믿고 맡기기(이슈 149): 지울 파일·돌릴 명령·연결한 도구로 할 일이 없고 되돌릴 사본이 있을 때만 묻지 않고 시작한다
         // 명령은 지우기처럼 늘 따로 묻는다(이슈 150, 보안 검토: 명령 실행 동의가 이 기능의 핵심)
@@ -1768,13 +1903,8 @@ impl Calcifer {
                     );
                     return true;
                 }
-                self.push(
-                    &ask.id,
-                    Message::new(
-                        NOTE,
-                        tr!("변경 전 사본을 다시 만들지 못해 이번 변경은 되돌릴 수 없어요."),
-                    ),
-                );
+                let note = tr!("변경 전 사본을 다시 만들지 못해 이번 변경은 되돌릴 수 없어요.");
+                self.push(&ask.id, Message::new(NOTE, lost(note.into())));
             }
         }
         if self.stop_if_moved(&ask.id, folder, &pending) {
@@ -1911,6 +2041,7 @@ impl Calcifer {
         if !tools {
             granted.write_links = granted.read_links.clone();
         }
+        let ctx = job.write.as_ref().unwrap_or(ctx);
         let ok = self
             .workflow(
                 &granted,
@@ -3381,6 +3512,9 @@ mod tests {
             commands: vec![],
             account: None,
             rewind: None,
+            handoff: None,
+            revise: false,
+            source: Default::default(),
         }
     }
 

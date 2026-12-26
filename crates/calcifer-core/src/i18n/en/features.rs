@@ -292,6 +292,14 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ),
     ("답이 왔어요.", "An answer is ready."),
     (
+        "사용량을 다 써서 {ai} 가 이어받았어요.",
+        "Usage ran out, so {ai} took over.",
+    ),
+    (
+        "사용량을 다 써서 멈췄어요. {ai} 로 넘기지 못했어요.",
+        "Usage ran out and work stopped. Couldn't hand it over to {ai}.",
+    ),
+    (
         "안드로이드 에뮬레이터 ({model})",
         "Android emulator ({model})",
     ),

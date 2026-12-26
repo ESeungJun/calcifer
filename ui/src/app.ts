@@ -119,7 +119,11 @@ export type ChatAi = { service: ServiceId; account: string | null; from: string;
 /** 이어받을 수 있는 AI 와 고른 계정 */
 export type Target = { service: ServiceId; account: string | null };
 /** connect: 버튼으로 낼 AI 가 없지만 연결하면 쓸 수 있는 AI 가 있다 */
-export type HandoffTargets = { ready: Target[]; connect: boolean };
+export type HandoffTargets = {
+  ready: Target[]; connect: boolean;
+  /** 이 일에서 먼저 한도에 걸린 다른 AI 들이 풀리는 시각 */
+  resting?: { service: ServiceId; at: number }[];
+};
 export type Live = {
   status: Status;
   stage: string;

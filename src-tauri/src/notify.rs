@@ -46,7 +46,7 @@ pub fn on_event(app: &AppHandle, id: &str, kind: &str, replied: bool) {
         return;
     };
     let to = core.auto_outcome(id);
-    let to = to.as_deref();
+    let to = to.as_ref();
     let (title, status, secret) = {
         let st = core.store.lock().unwrap();
         let Some(s) = st.get(id) else {

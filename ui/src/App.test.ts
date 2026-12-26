@@ -914,7 +914,7 @@ test("한도 카드는 풀리는 시각을 보이고 '풀리면 다시 보내기
   expect(await screen.findByText(/에 풀려요\./)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "다시 보내기" }), "한도 카드가 있으면 오류 카드 버튼은 겹쳐 두지 않아요").toBeNull();
   await fireEvent.click(screen.getByRole("button", { name: "풀리면 다시 보내기" }));
-  expect(await screen.findByText(/이 요청을 다시 보내요\./)).toBeTruthy();
+  expect(await screen.findByText(/이 요청을 다시 보내요\./, { selector: "p" })).toBeTruthy();
   expect(ui.resume.a).toBe(at);
   expect(screen.getByText("자세히"), "오류 원문은 한도 카드 안에 접혀요").toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "예약 취소" }));
@@ -983,19 +983,23 @@ test("바꾸다가 한도에 걸리면 다른 AI 로 이어 하는 버튼이 '�
   await openMidway(calls);
   await screen.findByRole("button", { name: "Codex 로 이어 하기" });
   expect(names()).toEqual(["풀리면 이어 하기", "Codex 로 이어 하기", "Gemini CLI 로 이어 하기", "지금 이어 하기"]);
-  expect(screen.getByText("다른 AI 로 이어 하면 이 대화와 폴더의 파일을 OpenAI 또는 Google 로 보내고, 그 AI 의 사용량을 써요.")).toBeTruthy();
+  expect(screen.getByText("다른 AI 로 이어 하면 이 대화와 폴더의 파일을 OpenAI 또는 Google 로 보내고, 그 AI 의 사용량을 써요. Codex 는 폴더 밖 파일도 읽을 수 있어요(비밀 폴더 제외).")).toBeTruthy();
   expect(screen.getByText("바꾼 파일은 두고 남은 일만 해요. 먼저 남은 계획을 보여 드려요.")).toBeTruthy();
   const cards = [...document.querySelectorAll(".card")].map((c) => c.classList.contains("limit"));
   expect(cards.at(-1), "다음 할 일이 담긴 한도 카드가 변경 요약 아래에 있어요").toBe(true);
   expect(document.querySelectorAll(".thread .btn.primary").length, "검은 버튼은 하나예요").toBe(1);
   const go = screen.getByRole("button", { name: "Codex 로 이어 하기" });
+  ipc.handoff = new Promise(() => {}); // 보내는 동안
   void fireEvent.click(go);
   await fireEvent.click(go);
   await waitFor(() => expect(handoffs(calls)).toEqual([
     { id: "a", index: 1, service: "Codex", model: null, model_label: "기본 모델", effort: "깊게", account: null },
   ]));
   expect(sent(calls)).toEqual([]);
-  expect(screen.getByRole("button", { name: "보내는 중" })).toBeTruthy();
+  const sending = screen.getByRole("button", { name: "보내는 중" }) as HTMLButtonElement;
+  expect(sending.disabled, "누른 버튼은 초점을 잃지 않게 잠그지 않고 표시만 해요").toBe(false);
+  expect(sending.getAttribute("aria-disabled")).toBe("true");
+  expect(document.querySelector('.card.limit [role="status"]')?.textContent).toBe("보내는 중");
   expect((screen.getByRole("button", { name: "풀리면 이어 하기" }) as HTMLButtonElement).disabled).toBe(true);
   expect(calls.some((c) => c.cmd === "set_pref" && (c.args as { key: string }).key === "service"), "앱 전체 AI 는 그대로예요").toBe(false);
 });
@@ -1016,7 +1020,56 @@ test("바꾼 것이 없으면 다른 AI 는 이어받기로, 같은 AI 는 다�
   await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
   await fireEvent.click(await screen.findByRole("button", { name: "Codex 로 이어 하기" }));
   await waitFor(() => expect(handoffs(calls)).toEqual([expect.objectContaining({ service: "Codex", index: 1 })]));
-  expect(screen.getByText("파일은 아직 바꾸지 않았어요. 바꾸기 전에 계획을 보여 드려요.")).toBeTruthy();
+  expect(screen.getByText("이번 요청으로 바꾼 파일은 없어요. 바꾸기 전에 계획을 보여 드려요.")).toBeTruthy();
+});
+
+test("보냈는데 시작하자마자 끝나 같은 카드로 돌아오면 버튼이 다시 열린다(이슈 481)", async () => {
+  const calls: Calls = [];
+  ipc.handoff_targets = both;
+  await openMidway(calls);
+  await fireEvent.click(await screen.findByRole("button", { name: "Codex 로 이어 하기" }));
+  await waitFor(() => expect(handoffs(calls).length).toBe(1));
+  await waitFor(() => expect((screen.getByRole("button", { name: "Codex 로 이어 하기" }) as HTMLButtonElement).getAttribute("aria-disabled")).toBe("false"));
+});
+
+test("먼저 멈춘 AI 가 언제 풀리는지 보이고, 풀리면 그 버튼이 생기게 다시 본다(이슈 481)", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const calls: Calls = [];
+    const at = Math.floor(Date.now() / 1000) + 60;
+    ipc.handoff_targets = { ready: [], connect: false, resting: [{ service: "Claude Code", at }] };
+    await openMidway(calls, {}, limitCard({ service: "Codex", auto_failed: "once", auto_to: "Codex" })).catch(() => {});
+    expect(await screen.findByText(/^Claude Code 는 .*에 풀려요\.$/)).toBeTruthy();
+    expect(screen.getByText("이어받은 Codex 도 사용량을 다 써서 멈췄어요. 자동으로는 한 번만 넘겨요.")).toBeTruthy();
+    ipc.handoff_targets = { ready: [{ service: "Claude Code", account: null }], connect: false, resting: [] };
+    await vi.advanceTimersByTimeAsync(95_000);
+    expect(await screen.findByRole("button", { name: "Claude Code 로 이어 하기" })).toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("계획 확인·넘기는 중에는 바뀐 내용을 볼 수 있지만 되돌리기는 없고, 바꾸는 중에는 둘 다 없다(이슈 481)", async () => {
+  const live = { status: "waiting", stage: "", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
+  for (const [now, seen] of [[live, true], [{ ...live, status: "running", handing: "Codex" }, true], [{ ...live, status: "running" }, false]] as const) {
+    await openMidway([], { resume: null, live: now });
+    expect(!!screen.queryByRole("button", { name: "바뀐 내용 보기" })).toBe(seen);
+    expect(screen.queryByRole("button", { name: "변경 되돌리기" })).toBeNull();
+    cleanup();
+    clearMocks();
+    ui.tabs = [];
+    ui.active = null;
+  }
+});
+
+test("이어받은 대화에서 다시 보내면 그 AI 의 계정으로 간다(이슈 481)", async () => {
+  const calls: Calls = [];
+  ipc.services = SERVICES;
+  const error = { ...view("error", "실행 실패.", "<p>실행 실패.</p>"), title: "요청 확인 실패", index: 1 };
+  resendScene([view("mine", "소개글 써 줘"), error], calls, { ai: { service: "Codex", account: "acc2", from: "Claude Code", until: soonAt() } });
+  await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "다시 보내기" }));
+  await waitFor(() => expect(sent(calls)).toEqual([expect.objectContaining({ service: "Codex", account: "acc2", rewind: 0 })]));
 });
 
 test("이어받을 AI 가 없으면 버튼이 없고, 연결하면 되는 때만 연결을 권한다(이슈 481)", async () => {
@@ -1028,6 +1081,7 @@ test("이어받을 AI 가 없으면 버튼이 없고, 연결하면 되는 때만
   expect(screen.queryByText(/다른 AI 로 이어 하면/)).toBeNull();
   await fireEvent.click(screen.getByRole("button", { name: "연결하기" }));
   expect(ui.active).toBe("settings");
+  await waitFor(() => expect(document.activeElement?.textContent).toContain("다시 확인"));
   cleanup();
   clearMocks();
   ipc.handoff_targets = { ready: [], connect: false }; // 연결했지만 다 씀
@@ -1076,7 +1130,8 @@ test("풀리면 이어 하기로 예약한 뒤 카드가 바뀌면 보내지 않
     render(App);
     await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
     await fireEvent.click(await screen.findByRole("button", { name: "풀리면 이어 하기" }));
-    expect(await screen.findByText(/Claude Code 로 이어서 해요/)).toBeTruthy();
+    expect(await screen.findByText("풀리면 Claude Code 가 남은 계획을 만들어요. 확인해 주시면 이어서 바꿔요.", { selector: "p" })).toBeTruthy();
+    expect(document.activeElement?.textContent?.trim(), "예약하면 바뀐 첫 버튼으로 초점이 가요").toBe("예약 취소");
     expect(names()).toEqual(["예약 취소", "Codex 로 이어 하기", "Gemini CLI 로 이어 하기"]);
     ui.setPref("service", "Codex"); // 그사이 다른 대화에서 AI 를 바꿔도
     await vi.advanceTimersByTimeAsync(95_000);
@@ -1103,7 +1158,7 @@ test("이어받은 차례는 누가 언제 이어받았는지 보이고, 자동�
     const live = { status: "waiting", stage: "", step: 0, steps: 0, activities: [], note: "", plan: ["구현"], started: 0 };
     resendScene([{ ...view("mine", "Codex 로 이어 하기 (자동)"), meta: "Codex, 기본 모델, 깊게" }, mark, plan], [], { live });
     await fireEvent.click(await screen.findByRole("button", { name: "소개글" }));
-    const line = (await screen.findByText(/Codex 가 자동으로 이어받았어요\. \(오전 9:31\)/)).textContent;
+    const line = (await screen.findByText(/^Claude Code 사용량을 다 써서 Codex 가 자동으로 이어받았어요\. \(오전 9:31\)/)).textContent;
     expect(line).toMatch(kind === "resend" ? /\) 계획을 확인해 주세요\./ : /\) 남은 계획을 확인해 주세요\./);
     expect(document.querySelector(".thread")?.textContent).not.toContain("이어받기");
     if (kind === "continue") {
@@ -1142,7 +1197,7 @@ test("자동으로 넘기는 중에는 취소만 있고 진행 카드를 두지 
   const calls: Calls = [];
   const live = { status: "running", stage: "넘기기", step: 0, steps: 0, activities: [], note: "", plan: [], started: 0, handing: "Codex" };
   await openMidway(calls, { live, resume: null });
-  expect(screen.getByText("Codex 로 넘기는 중이에요.")).toBeTruthy();
+  expect(screen.getByText("Codex 로 넘기는 중이에요.", { selector: "p" })).toBeTruthy();
   expect(names()).toEqual(["취소"]);
   expect(screen.queryByText(/요청을 살펴보는 중/)).toBeNull();
   await fireEvent.click(screen.getByRole("button", { name: "취소" }));
@@ -1193,6 +1248,8 @@ test("설정에서 사용량을 다 쓰면 넘길 AI 를 고른다: 기본은 �
   await waitFor(() => expect(calls).toContainEqual({ cmd: "set_pref", args: { key: "auto_handoff", value: "Codex" } }));
   expect(screen.getByText("묻지 않고 Codex 로 넘겨요. 대화와 폴더의 파일을 OpenAI 로 보내고, Codex 사용량을 써요.")).toBeTruthy();
   expect(screen.getByText(/Codex 는 폴더 밖 파일도 읽을 수 있어요/)).toBeTruthy();
+  ui.setPref("service", "Gemini CLI");
+  expect(await screen.findByText("Gemini CLI 는 언제 풀리는지 알려 주지 않아서, 멈추면 넘기지 않고 물어봐요.")).toBeTruthy();
   ui.setPref("service", "Codex");
   expect(await screen.findByText("지금 쓰는 AI 와 같아서, Codex 가 멈추면 넘길 곳이 없어요.")).toBeTruthy();
   cleanup();

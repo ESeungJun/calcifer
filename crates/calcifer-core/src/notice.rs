@@ -1,6 +1,7 @@
 //! 컴퓨터 알림 글과 Dock 숫자(#122). 띄우는 일은 앱(src-tauri)이 하고, 무엇을 띄울지만 여기서 정한다.
 
 use crate::run::Status;
+use crate::run::handoff::AutoOutcome;
 
 /// 알림 한 개. 제목은 대화 이름(끄면 Calcifer), 본문은 사용자가 할 일.
 #[derive(Debug, PartialEq, Eq)]
@@ -19,7 +20,7 @@ pub struct NoticePrefs {
 }
 
 /// 엔진이 알린 일(`kind`: "done" 끝남 · "ask" 확인 필요 · "handed" 자동으로 넘김)로 알림을 정한다.
-/// `auto` 는 한도에 걸려 자동으로 넘겼거나 넘기려던 AI 이름(이슈 481).
+/// `auto` 는 한도에 걸려 자동으로 넘겼거나 넘기려던 결과(이슈 481).
 /// Calcifer 창을 보고 있으면(`focused`) 화면에서 바로 보이므로 띄우지 않는다.
 pub fn notice(
     kind: &str,
@@ -27,7 +28,7 @@ pub fn notice(
     status: Status,
     focused: bool,
     prefs: NoticePrefs,
-    auto: Option<&str>,
+    auto: Option<&AutoOutcome>,
 ) -> Option<Notice> {
     if focused {
         return None;
@@ -35,12 +36,30 @@ pub fn notice(
     let body: String = match kind {
         "ask" if prefs.ask => crate::tr!("변경을 시작할지 확인해 주세요.").into(),
         "handed" if prefs.done => {
-            crate::tr!("사용량을 다 써서 {ai} 가 이어받았어요.", ai = auto?)
+            let a = auto?;
+            crate::tr!(
+                "{from} 사용량을 다 써서 {ai} 가 이어받았어요.",
+                from = a.from,
+                ai = a.ai
+            )
         }
-        "done" if prefs.done && status == Status::Failed && auto.is_some() => crate::tr!(
-            "사용량을 다 써서 멈췄어요. {ai} 로 넘기지 못했어요.",
-            ai = auto?
-        ),
+        "done" if prefs.done && status == Status::Failed && auto.is_some() => {
+            let a = auto?;
+            if !a.took {
+                crate::tr!(
+                    "{from} 사용량을 다 써서 멈췄어요. {ai} 로 넘기지 못했어요.",
+                    from = a.from,
+                    ai = a.ai
+                )
+            } else if a.limited {
+                crate::tr!("이어받은 {ai} 도 사용량을 다 써서 멈췄어요.", ai = a.ai)
+            } else {
+                crate::tr!(
+                    "{ai} 가 이어받았지만 끝내지 못했어요. 열어서 이유를 확인해 주세요.",
+                    ai = a.ai
+                )
+            }
+        }
         "done" if prefs.done && status == Status::Failed => {
             crate::tr!("요청이 실패했어요. 열어서 이유를 확인해 주세요.").into()
         }
@@ -97,20 +116,34 @@ mod tests {
     /// 자동으로 넘긴 결과(이슈 481)
     #[test]
     fn notice_tells_who_took_over() {
-        let body = |kind, status| {
-            notice(kind, "a", status, false, ON, Some("Codex"))
-                .unwrap()
-                .body
+        let body = |kind, status, took, limited| {
+            let auto = AutoOutcome {
+                from: "Claude Code".into(),
+                ai: "Codex".into(),
+                took,
+                limited,
+            };
+            let n = notice(kind, "a", status, false, ON, Some(&auto));
+            n.unwrap().body
         };
         assert_eq!(
-            body("handed", Status::Running),
-            "사용량을 다 써서 Codex 가 이어받았어요."
+            body("handed", Status::Running, true, false),
+            "Claude Code 사용량을 다 써서 Codex 가 이어받았어요."
         );
         assert_eq!(
-            body("done", Status::Failed),
-            "사용량을 다 써서 멈췄어요. Codex 로 넘기지 못했어요."
+            body("done", Status::Failed, false, false),
+            "Claude Code 사용량을 다 써서 멈췄어요. Codex 로 넘기지 못했어요."
         );
-        assert_eq!(body("done", Status::Unread), "답이 왔어요.");
+        // 이어받은 뒤의 실패를 '넘기지 못했다'고 하지 않는다
+        assert_eq!(
+            body("done", Status::Failed, true, true),
+            "이어받은 Codex 도 사용량을 다 써서 멈췄어요."
+        );
+        assert_eq!(
+            body("done", Status::Failed, true, false),
+            "Codex 가 이어받았지만 끝내지 못했어요. 열어서 이유를 확인해 주세요."
+        );
+        assert_eq!(body("done", Status::Unread, true, false), "답이 왔어요.");
     }
 
     #[test]

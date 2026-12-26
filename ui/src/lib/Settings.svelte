@@ -352,8 +352,8 @@
     ui.settingsSpot = null;
     void tick().then(() => {
       const el = document.getElementById(spot);
-      el?.scrollIntoView?.({ block: "center" });
-      el?.querySelector("select")?.focus();
+      el?.scrollIntoView?.({ block: el.matches(".sec") ? "start" : "center" });
+      (el?.querySelector("select") ?? el?.querySelector("button"))?.focus();
     });
   });
 
@@ -369,7 +369,7 @@
   const nextOthers = $derived(ui.services.filter((s) => s.id !== mainAi));
   /** 고를 것이 없어 잠근다. 이미 골라 둔 값은 바꿀 수 있게 둔다 */
   const nextLocked = $derived(!nextAi && !!ui.services.length && nextOthers.every((s) => offAi(s.id)));
-  const toServices = () => document.getElementById("ai-services")?.scrollIntoView?.({ block: "start" });
+  const toServices = () => (ui.settingsSpot = "ai-services");
 
   $effect(() => {
     const p = ui.settingsPage;
@@ -786,7 +786,8 @@
                   ? t("묻지 않고 {ai} 로 넘겨요. 대화와 폴더의 파일을 {company} 로 보내고, {ai} 사용량을 써요.", { ai: nextAi, company: nextInfo?.company ?? nextAi })
                   : t("AI 를 골라 두면 묻지 않고 넘겨요. 대화와 폴더의 파일을 그 AI 회사로 보내고, 그 AI 의 사용량을 써요.")}</div>
                 {#if nextAi === "Codex"}<div>{t("Codex 는 폴더 밖 파일도 읽을 수 있어요(비밀 폴더 제외).")}</div>{/if}
-                <div>{t("파일은 남은 계획을 확인해 주셔야 바꿔요. '믿고 맡기기'여도 확인을 받아요.")}</div>
+                {#if nextAi && nextAi !== mainAi && mainAi === "Gemini CLI"}<div>{t("Gemini CLI 는 언제 풀리는지 알려 주지 않아서, 멈추면 넘기지 않고 물어봐요.")}</div>{/if}
+                <div>{t("파일을 바꾸기 전에는 늘 남은 계획을 보여 드리고 확인을 받아요.")}</div>
               {/if}
             </div>
           </div>

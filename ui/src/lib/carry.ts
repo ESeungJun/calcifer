@@ -16,6 +16,8 @@ export type Limit = {
   failed: Why | null;
   /** 자동으로 넘기려던 AI */
   to: string;
+  /** 요청이 온 곳(Rust handoff::Source) */
+  source: "direct" | "schedule" | "messenger" | "kid";
 };
 export function limitOf(v: View): Limit {
   let j: Record<string, any> = {};
@@ -32,6 +34,7 @@ export function limitOf(v: View): Limit {
     effort: j.effort ?? "",
     failed: j.auto_failed ?? null,
     to: j.auto_to ?? "",
+    source: j.source ?? "direct",
   };
 }
 

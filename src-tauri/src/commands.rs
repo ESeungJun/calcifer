@@ -540,8 +540,10 @@ impl SendInput {
         model: Option<String>,
         model_label: String,
         effort: String,
+        account: Option<String>,
     ) -> SendInput {
         SendInput {
+            account,
             source: Source::Schedule,
             ..SendInput::plain(id, text, service, model, model_label, effort, true)
         }

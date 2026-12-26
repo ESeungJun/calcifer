@@ -746,36 +746,143 @@ async fn messenger_work_never_reaches_codex_by_resending() {
     assert!(b.mark().readonly);
 }
 
-/// 이어받은 적 없는 차례를 보통 다시 보내기로 보내도 카드에 적힌 제한이 남는다
+/// 요청에 붙은 제한은 한도로 끝나든 다른 오류로 끝나든 보통 다시 보내기 뒤에도 남는다
 #[tokio::test(flavor = "multi_thread")]
-async fn a_limited_turn_keeps_its_limits_when_resent() {
-    for source in [Source::Messenger, Source::Schedule] {
-        let b = Bench::new(
-            &format!("limited-again-{source:?}"),
-            &[("claude", "한도\n답\n")],
-        );
-        let mut a = b.ask(ServiceId::Claude, ASK);
-        a.source = source;
-        a.readonly = true;
-        b.core.submit(a, None, None).unwrap();
-        b.idle().await;
-        let again = |service| Ask {
-            rewind: Some(Rewind {
-                index: 0,
-                body: None,
-            }),
-            ..b.ask(service, ASK)
-        };
-        if source == Source::Messenger {
-            let before = b.titles();
-            assert!(b.core.submit(again(ServiceId::Codex), None, None).is_err());
-            assert_eq!(b.titles(), before);
+async fn a_requests_limits_stay_however_it_ended() {
+    for end in ["한도", "실패"] {
+        for (source, readonly) in [
+            (Source::Messenger, true),
+            (Source::Schedule, true),
+            (Source::Kid, false),
+        ] {
+            let b = Bench::new(
+                &format!("limits-{end}-{source:?}"),
+                &[("claude", &format!("{end}\n한도\n"))],
+            );
+            b.pref("auto_handoff", serde_json::json!("Codex"));
+            let mut a = b.ask(ServiceId::Claude, ASK);
+            a.source = source;
+            a.readonly = readonly;
+            // 예약은 자동으로 넘길 수 있는 일이라, 끄고 제한만 본다
+            if source == Source::Schedule {
+                b.pref("auto_handoff", serde_json::Value::Null);
+            }
+            b.core.submit(a, None, None).unwrap();
+            b.idle().await;
+            assert!(!b.mark().handed());
+            let again = |service| Ask {
+                rewind: Some(Rewind {
+                    index: 0,
+                    body: None,
+                }),
+                ..b.ask(service, ASK)
+            };
+            if source == Source::Messenger {
+                let before = b.titles();
+                assert!(b.core.submit(again(ServiceId::Codex), None, None).is_err());
+                assert_eq!(b.titles(), before);
+            }
+            b.core.submit(again(ServiceId::Claude), None, None).unwrap();
+            b.idle().await;
+            let card = b.card();
+            assert_eq!((card.source, card.readonly), (source, readonly));
+            if source != Source::Schedule {
+                assert_eq!(card.auto_failed, Some(Why::Source), "{end}");
+            }
         }
-        b.core.submit(again(ServiceId::Claude), None, None).unwrap();
+    }
+}
+
+/// 풀리는 시각을 모른 채 넘긴 AI 는 그 일이 끝나면 다음 일에서 되살아나지 않는다
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ai_for_one_job_does_not_come_back() {
+    let b = Bench::new(
+        "stale-ai",
+        &[
+            ("claude", "한도\n한도\n"),
+            ("codex", "답\n"),
+            ("gemini", "답\n"),
+        ],
+    );
+    b.reset_at(None);
+    b.core
+        .submit(b.ask(ServiceId::Claude, ASK), None, None)
+        .unwrap();
+    b.idle().await;
+    b.core.submit(b.hand(ServiceId::Codex), None, None).unwrap();
+    b.idle().await;
+    b.reset_at(Some(now() + 3600));
+    b.core
+        .submit(b.ask(ServiceId::Claude, "새 일"), None, None)
+        .unwrap();
+    assert_eq!(b.core.chat_ai(&b.id), None);
+    b.idle().await;
+    assert_eq!(b.core.chat_ai(&b.id), None);
+    b.core
+        .submit(b.hand(ServiceId::Gemini), None, None)
+        .unwrap();
+    b.idle().await;
+    assert_eq!(b.core.chat_ai(&b.id).unwrap().service, "Gemini CLI");
+}
+
+/// 넘기는 중에 맡긴 요청은 넘기기를 그만두면 멈춘 채로 남아 '지금 보내기'가 보인다
+#[tokio::test(flavor = "multi_thread")]
+async fn work_queued_while_handing_waits_when_it_is_called_off() {
+    for cancel in [true, false] {
+        let b = Bench::new(&format!("held-{cancel}"), &[("claude", "한도\n")]);
+        b.pref("auto_handoff", serde_json::json!("Codex"));
+        b.core
+            .submit(b.ask(ServiceId::Claude, ASK), None, None)
+            .unwrap();
+        assert!(until(|| b.core.handing(&b.id).is_some()).await);
+        let h = b.core.handing(&b.id).unwrap();
+        b.core
+            .send_or_queue(b.ask(ServiceId::Claude, "다음 일"), None, None)
+            .unwrap();
+        if cancel {
+            b.core.stop(&b.id);
+        } else {
+            b.core.hand_over(&b.id, h.seq, Err(Why::Gone));
+        }
+        assert!(!b.core.is_running(&b.id));
+        assert!(b.core.queued(&b.id).held);
+    }
+}
+
+/// 자동으로 이어받은 AI 가 다른 까닭으로 실패하면 '넘기지 못했다'고 하지 않는다
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failure_after_taking_over_is_not_a_failed_handover() {
+    for (end, limited) in [("실패", false), ("한도", true)] {
+        let b = Bench::new(
+            &format!("took-{limited}"),
+            &[("claude", "한도\n"), ("codex", &format!("{end}\n"))],
+        );
+        b.pref("auto_handoff", serde_json::json!("Codex"));
+        b.core
+            .submit(b.ask(ServiceId::Claude, ASK), None, None)
+            .unwrap();
+        assert!(until(|| b.core.handing(&b.id).is_some()).await);
+        let h = b.core.handing(&b.id).unwrap();
+        let a = Ask {
+            handoff: Some(Handoff {
+                card: h.card,
+                auto: true,
+            }),
+            ..b.ask(ServiceId::Codex, "")
+        };
+        b.core.hand_over(&b.id, h.seq, Ok((a, None, None)));
         b.idle().await;
-        let mark = b.mark();
-        assert!(mark.readonly);
-        assert_eq!(mark.source, source);
+        let got = b.core.auto_outcome(&b.id).unwrap();
+        assert_eq!((got.took, got.limited), (true, limited));
+        assert_eq!(
+            (got.from.as_str(), got.ai.as_str()),
+            ("Claude Code", "Codex")
+        );
+        if limited {
+            // 같은 AI 라서가 아니라 이미 한 번 넘겨서다
+            assert_eq!(b.card().auto_failed, Some(Why::Once));
+            assert_eq!(b.core.resting(&b.id)[0].0, "Claude Code");
+        }
     }
 }
 

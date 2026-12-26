@@ -131,6 +131,8 @@ impl Calcifer {
                 }
                 None => {
                     drop(runs);
+                    // 그사이 답이 정해졌으면 계획 수정이 아니라 보통 요청이다
+                    ask.revise = false;
                     return self.send_or_queue(ask, remember, after);
                 }
             }
@@ -257,6 +259,13 @@ impl Calcifer {
             next
         };
         self.start_queued(id, next)
+    }
+
+    /// 넘기기를 그만두고 자리를 놓을 때: 맡겨 둔 요청은 멈춘 채로 둔다. `runs` 를 쥔 채 부르면 그사이 끼어들지 않는다
+    pub(super) fn hold_queue(&self, id: &str) {
+        if let Some(w) = self.queue.lock().unwrap().get_mut(id) {
+            w.held = true;
+        }
     }
 
     /// 일 하나가 끝났을 때(`runs` 에서 빼는 자리). 잘 끝났으면 다음 요청을 꺼내 자리를 새로 잡아 두고,

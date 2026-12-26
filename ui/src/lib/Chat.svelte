@@ -421,7 +421,7 @@
     ui.cancelResume(id, true);
     try {
       if (revertFirst) ui.say(await api.revert(id, null));
-      await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, files, rewind: index, rewind_body: bodyAt(index) });
+      await api.send({ id, text, service: meta.service, model: meta.model, model_label: meta.label, effort: meta.effort, account: meta.account, files, rewind: index, rewind_body: bodyAt(index) });
       chase();
       if (!revertFirst) ui.say(t("앞 답은 요청 아래 ‹ › 로 다시 볼 수 있어요."));
       return true;
@@ -432,7 +432,9 @@
   }
 
   /** 이 대화에서만 쓰는 AI(이슈 481). 원래 AI 가 풀리는 시각이 지나면 원래대로 돌아간다 */
-  const chatAi = $derived(conv?.ai && (conv.ai.until === null || conv.ai.until > ui.now) ? conv.ai : null);
+  /** 도는 중이지만 파일은 바뀌지 않는 때(계획 확인·넘기는 중). 바뀐 내용은 계속 볼 수 있다 */
+  const still = $derived(conv?.live?.status === "waiting" || !!conv?.live?.handing);
+  const chatAi = $derived(conv?.ai && (busy || conv.ai.until === null || conv.ai.until > ui.now) ? conv.ai : null);
   /** 입력창에서 AI 를 직접 골랐다: 이 대화에만 쓰던 것을 지우고 앱 전체 선택을 따른다 */
   function dropAi() {
     if (!conv?.ai) return;
@@ -454,22 +456,21 @@
     const same = !later || lim.account === composer.pickedAccount();
     return { ...job, account: later ? job.account : (meta.account ?? null), effort: meta.effort, ...(same ? { model: meta.model, label: meta.label } : {}) };
   }
-  async function carry(card: View, to?: Target): Promise<boolean> {
+  async function carry(card: View, to?: Target): Promise<void> {
     const job = conv && !busy ? carryJob(card, to) : null;
-    if (!conv || !job) return false;
+    if (!conv || !job) return;
     const resend = conv.resume?.kind === "resend";
     try {
       if (!(await carryOn(conv, job))) {
         ui.say(t("그사이 대화가 바뀌었어요. 다시 확인해 주세요."), true);
-        return false;
+        return;
       }
       ui.cancelResume(id, true);
       chase();
       if (resend) ui.say(t("앞 답은 요청 아래 ‹ › 로 다시 볼 수 있어요."));
-      return true;
+      await load();
     } catch (e) {
       ui.say(errText(e), true);
-      return false;
     }
   }
   function carryLater(card: View, at: number) {
@@ -601,7 +602,7 @@
             </div>
           {/if}
           <AiTurn {id} turn={tn.ai} live={i === turns.length - 1 ? conv.live : null} last={i === turns.length - 1}
-            canRevert={conv.can_revert && !busy} {revertAt} onrevert={() => (reverting = true)} onchanges={(p) => ((viewFirst = p), (viewingChanges = true))}
+            canRevert={conv.can_revert && (!busy || still)} locked={busy} ai={chatAi} {revertAt} onrevert={() => (reverting = true)} onchanges={(p) => ((viewFirst = p), (viewingChanges = true))}
             earlier={busy ? [] : (conv.earlier ?? [])} onrevertto={(msg: number) => (revertingTo = msg)}
             onlogin={() => login(tn.mine?.meta)} onresend={tn.mine && !busy ? () => tn.mine && resend(tn.mine.index, tn.mine.body, tn.mine.files.map((f) => f.path)) : undefined}
             resume={conv.resume} oncarry={busy ? undefined : carry} onlater={carryLater} onsize={(change) => show(false, change)}
@@ -653,7 +654,7 @@
   </div>
   {#if reverting}<RevertBox {id} onclose={() => (reverting = false)} />{/if}
   {#if revertingTo !== null}<RevertToBox {id} msg={revertingTo} onclose={() => (revertingTo = null)} />{/if}
-  {#if viewingChanges}<ChangesBox {id} first={viewFirst} page={lastChange?.files.find((f) => f.page)?.path} onclose={() => (viewingChanges = false)} onrevert={() => ((viewingChanges = false), (reverting = true))} />{/if}
+  {#if viewingChanges}<ChangesBox {id} first={viewFirst} page={lastChange?.files.find((f) => f.page)?.path} onclose={() => (viewingChanges = false)} onrevert={busy ? undefined : () => ((viewingChanges = false), (reverting = true))} />{/if}
   {#if pending}<ResendBox changes={pending.changes} files={pending.changed} canRevert={!!conv.can_revert} onpick={pick} />{/if}
 {/if}
 

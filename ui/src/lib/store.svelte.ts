@@ -790,8 +790,10 @@ class Ui {
 
   private async fireResume(id: string, job: Carry) {
     try {
-      const sent = await carryOn(await api.conversation(id), job);
-      this.say(sent ? t("한도가 풀려 예약한 요청을 다시 보냈어요.") : t("그사이 대화가 바뀌어서 예약한 일은 시작하지 않았어요."), !sent);
+      const conv = await api.conversation(id);
+      const again = conv.resume?.kind === "resend";
+      const sent = await carryOn(conv, job);
+      this.say(sent ? (again ? t("한도가 풀려 예약한 요청을 다시 보냈어요.") : t("한도가 풀려서 남은 일을 이어서 하고 있어요.")) : t("그사이 대화가 바뀌어서 예약한 일은 시작하지 않았어요."), !sent);
     } catch (e) {
       this.say(t("예약한 요청을 보내지 못했어요. {err}", { err: errText(e) }), true);
     }

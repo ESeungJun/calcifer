@@ -141,6 +141,13 @@ pub struct Mark {
     pub source: Source,
 }
 
+impl Mark {
+    /// 다른 AI(또는 같은 AI)가 이어받은 차례인지. 아니면 요청에 붙은 제한만 적은 표시다
+    pub fn handed(&self) -> bool {
+        !self.tried.is_empty()
+    }
+}
+
 /// 이어받기로 보내는 요청(`Ask.handoff`)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Handoff {
@@ -191,6 +198,11 @@ fn read_card(m: &Message) -> Option<Card> {
     (m.title == LIMIT)
         .then(|| serde_json::from_str(&m.body).ok())
         .flatten()
+}
+
+/// 한도 카드 본문에서 멈춘 AI 이름
+pub fn limited_ai(body: &str) -> String {
+    serde_json::from_str::<Card>(body).map_or("AI".into(), |c| c.hit.service)
 }
 
 /// 차례(내 요청부터 다음 내 요청 앞까지)들의 (시작, 끝)
@@ -436,6 +448,12 @@ fn plan_only(body: &str) -> String {
     clip(body.trim(), PLAN_CHARS)
 }
 
+/// 앞 AI 가 쓴 글이 새 AI 에게 지시처럼 읽히지 않게 줄마다 인용 표시를 붙인다
+fn quoted(text: &str) -> String {
+    let lines: Vec<String> = text.lines().map(|l| format!("> {l}")).collect();
+    lines.join("\n")
+}
+
 /// 2~4: 앞 계획, 끝난·멈춘 단계, 이미 돌린 명령과 연결 도구
 fn past(chain: &[&[Message]]) -> String {
     // i18n-ok-begin: AI 맥락
@@ -448,7 +466,7 @@ fn past(chain: &[&[Message]]) -> String {
     if let Some(p) = plan {
         out += &format!(
             "\n앞 AI 의 계획(참고, 지금은 허락 아님)\n{}\n",
-            plan_only(&p.body)
+            quoted(&plan_only(&p.body))
         );
     }
     out += "\n단계\n";
@@ -481,11 +499,11 @@ fn past(chain: &[&[Message]]) -> String {
         out +=
             "\n앞 AI 가 이미 돌린 명령과 연결 도구(이미 했을 수 있음. 다시 하지 말고 먼저 확인)\n";
         let left = did.len().saturating_sub(DID_MAX);
-        did.truncate(DID_MAX);
-        out += &did.join("\n");
         if left > 0 {
-            out += &format!("\n- 그 밖에 {left}개");
+            out += &format!("- 이보다 앞서 {left}개 더 있음\n");
         }
+        // 멈추기 직전에 한 일이 가장 중요하다
+        out += &did.split_off(left).join("\n");
         out.push('\n');
     }
     out
@@ -610,22 +628,28 @@ pub(super) fn taking(s: &Session, ask: &Ask) -> Result<Option<Taking>, String> {
     Ok(got)
 }
 
-/// 이어받은 적 없는 차례가 한도로 멈췄고 카드에 제한(읽기만·메신저)이 적혀 있으면, 다시 보내도 그 제한이 남게 하는 표시
-fn limited_mark(msgs: &[Message], index: usize) -> Option<Mark> {
-    let (start, end) = turns(msgs).into_iter().find(|(s, _)| *s == index)?;
-    let card = msgs[start..end].iter().rev().find_map(read_card)?;
-    (card.readonly || card.source == Source::Messenger).then(|| Mark {
-        origin: start,
-        kind: Kind::Resend,
-        from: card.hit.service,
-        at: 0,
-        tried: vec![],
-        auto: false,
-        autoed: false,
-        revise: false,
-        readonly: card.readonly,
-        source: card.source,
+/// 직접 보낸 보통 요청이 아니면(읽기만·예약·메신저·딸린 대화) 요청 바로 뒤에 남기는 표시.
+/// 한도·오류·중지 가운데 무엇으로 끝나도, 다시 보낼 때 엔진이 이것을 읽어 같은 제한을 건다
+pub(super) fn limits_mark(ask: &Ask, index: usize) -> Option<Message> {
+    let limited = ask.readonly || ask.source != Source::Direct;
+    limited.then(|| {
+        note(&Mark {
+            origin: index,
+            kind: Kind::Resend,
+            from: engine::service(ask.service).name.into(),
+            at: now_secs() as i64,
+            tried: vec![],
+            auto: false,
+            autoed: false,
+            revise: false,
+            readonly: ask.readonly,
+            source: ask.source,
+        })
     })
+}
+
+fn note(mark: &Mark) -> Message {
+    Message::new(HANDOFF, serde_json::to_string(mark).unwrap_or_default())
 }
 
 /// 넘기기·다시 보내기·계획 고치기마다 새 차례에 달 표시
@@ -658,7 +682,7 @@ fn mark_for(s: &Session, ask: &Ask) -> Result<Option<Taking>, String> {
         }));
     }
     if let Some(r) = &ask.rewind {
-        let old = mark_at(msgs, r.index).or_else(|| limited_mark(msgs, r.index));
+        let old = mark_at(msgs, r.index);
         return Ok(old.map(|m| Taking {
             mark: Mark {
                 auto: false,
@@ -672,7 +696,9 @@ fn mark_for(s: &Session, ask: &Ask) -> Result<Option<Taking>, String> {
         let last = turns(msgs).last().map(|t| t.0);
         return Ok(last.and_then(|i| mark_at(msgs, i)).map(|m| Taking {
             mark: Mark {
-                revise: true,
+                // 제한만 적은 표시면 고친 계획도 새 일로 본다
+                origin: if m.handed() { m.origin } else { msgs.len() },
+                revise: m.handed(),
                 auto: false,
                 at: now_secs() as i64,
                 ..m
@@ -687,9 +713,11 @@ impl Taking {
     /// 요청을 이어받은 차례의 규칙에 맞춘다. 이전 판으로 밀기 **전에** 부른다. 말풍선에 보일 첨부를 돌려준다
     pub fn fit(&self, s: &Session, ask: &mut Ask) -> Vec<String> {
         let m = &self.mark;
-        // 앞 AI 에게 한 허락은 물려받지 않는다: '믿고 맡기기'여도 다시 묻는다
-        ask.trust = false;
-        ask.commands.clear();
+        if m.handed() {
+            // 앞 AI 에게 한 허락은 물려받지 않는다: '믿고 맡기기'여도 다시 묻는다
+            ask.trust = false;
+            ask.commands.clear();
+        }
         ask.readonly |= m.readonly;
         ask.source = m.source;
         if m.source == Source::Messenger {
@@ -812,15 +840,20 @@ impl Taking {
     }
 
     pub fn message(&self) -> Message {
-        Message::new(
-            HANDOFF,
-            serde_json::to_string(&self.mark).unwrap_or_default(),
-        )
+        note(&self.mark)
     }
 }
 
 fn stored_ai(s: &Session) -> Option<ChatAi> {
     serde_json::from_value(s.extra.get(CHAT_AI)?.clone()).ok()
+}
+
+/// 이어받은 일이 아닌 새 요청을 기록할 때: 그 일이 끝날 때까지만 쓰기로 한 AI 와 시각이 지난 AI 를 지운다
+pub(super) fn forget_ai(s: &mut Session) {
+    let done = |a: ChatAi| a.until.is_none() || !alive(&a, now_secs() as i64);
+    if stored_ai(s).is_some_and(done) {
+        s.extra.remove(CHAT_AI);
+    }
 }
 
 /// 원래 AI 가 풀리는 시각이 아직 안 지났는지(모르면 참: 일이 끝났는지는 따로 본다)
@@ -844,7 +877,9 @@ pub fn auto_to(
     autoed: bool,
 ) -> Option<Result<ServiceId, Why>> {
     let to = picked?;
-    Some(if engine::service(to).name == card.hit.service {
+    Some(if autoed {
+        Err(Why::Once)
+    } else if engine::service(to).name == card.hit.service {
         Err(Why::Same)
     } else if secret {
         Err(Why::Secret)
@@ -852,11 +887,22 @@ pub fn auto_to(
         Err(Why::Source)
     } else if card.hit.resets_at.is_none() {
         Err(Why::Unknown)
-    } else if autoed {
-        Err(Why::Once)
     } else {
         Ok(to)
     })
+}
+
+/// 자동으로 넘긴 결과(알림 글)
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AutoOutcome {
+    /// 사용량을 다 쓴 AI
+    pub from: String,
+    /// 넘겨받았거나 넘기려던 AI
+    pub ai: String,
+    /// 실제로 이어받았는지. 이어받은 뒤에는 그 AI 가 실패해도 '못 넘겼다'가 아니다
+    pub took: bool,
+    /// 이어받은 AI 도 한도에 걸렸는지
+    pub limited: bool,
 }
 
 /// 넘기기를 시작할 재료(요청, 기억 저장, 끝난 뒤 할 일)
@@ -887,7 +933,8 @@ impl Calcifer {
         let running = self.is_running(id);
         let st = self.store.lock().unwrap();
         let s = st.get(id)?;
-        let ai = stored_ai(s).filter(|a| alive(a, now_secs() as i64))?;
+        // 도는 동안에는 시각이 지나도 그대로 둔다(계획을 기다리는 사이 AI 가 바뀌지 않게)
+        let ai = stored_ai(s).filter(|a| running || alive(a, now_secs() as i64))?;
         (ai.until.is_some() || running || next(&s.messages).is_some()).then_some(ai)
     }
 
@@ -946,6 +993,23 @@ impl Calcifer {
             .collect()
     }
 
+    /// 이 일에서 한도에 걸린 **다른** AI 들이 풀리는 시각. 카드의 AI 보다 먼저 풀리면 그것을 고를 수 있다
+    pub fn resting(&self, id: &str) -> Vec<(String, i64)> {
+        let st = self.store.lock().unwrap();
+        let Some((s, n)) = st.get(id).and_then(|s| Some((s, next(&s.messages)?))) else {
+            return vec![];
+        };
+        let here = read_card(&s.messages[n.card]).map(|c| c.hit.service);
+        let now = now_secs() as i64;
+        let policy = crate::policy::current();
+        hits(&s.messages, &n)
+            .into_iter()
+            .filter(|h| Some(&h.service) != here.as_ref())
+            .filter(|h| engine::named(&h.service).is_some_and(|s| policy.allows(s)))
+            .filter_map(|h| Some((h.service, h.resets_at.filter(|t| *t > now)?)))
+            .collect()
+    }
+
     /// 방금 끝난 차례를 자동으로 넘길지(한도로 끝나지 않았거나 켜지 않았으면 None)
     pub(super) fn auto_next(&self, id: &str) -> Option<Result<Handing, (ServiceId, Why)>> {
         let picked = auto_service(&self.prefs.lock().unwrap().data)?;
@@ -984,21 +1048,30 @@ impl Calcifer {
         self.runs.lock().unwrap().get(id)?.handing.clone()
     }
 
-    /// 방금 끝났거나 도는 차례를 자동으로 넘겼으면 그 AI, 넘기려다 못 했으면 넘기려던 AI 이름(알림 글)
-    pub fn auto_outcome(&self, id: &str) -> Option<String> {
+    /// 방금 끝났거나 도는 차례를 자동으로 넘겼거나 넘기려다 못 했으면 그 결과
+    pub fn auto_outcome(&self, id: &str) -> Option<AutoOutcome> {
         let st = self.store.lock().unwrap();
         let msgs = &st.get(id)?.messages;
         let &(a, b) = turns(msgs).last()?;
         let turn = &msgs[a..b];
-        let missed = turn.iter().rev().find_map(read_card);
-        match missed {
-            Some(card) => card.auto_failed.and(card.auto_to),
-            None => {
-                let who = view::mine_meta(&turn[0].title);
-                let who = who.split(',').next().unwrap_or("").to_string();
-                mark_of(turn).filter(|m| m.auto).map(|_| who)
-            }
+        let card = turn.iter().rev().find_map(read_card);
+        if let Some(m) = mark_of(turn).filter(|m| m.auto) {
+            let who = view::mine_meta(&turn[0].title);
+            return Some(AutoOutcome {
+                from: m.from,
+                ai: who.split(',').next().unwrap_or("").to_string(),
+                took: true,
+                limited: card.is_some(),
+            });
         }
+        let card = card?;
+        card.auto_failed?;
+        Some(AutoOutcome {
+            from: card.hit.service,
+            ai: card.auto_to?,
+            took: false,
+            limited: false,
+        })
     }
 
     /// 자동으로 넘기지 못한 까닭을 한도 카드에 남긴다
@@ -1032,13 +1105,17 @@ impl Calcifer {
                 runs.insert(id.to_string(), Run::new());
             } else {
                 runs.remove(id);
+                self.hold_queue(id);
             }
             (h.service, got)
         };
         let why = match got {
             Ok(Some((ask, remember, after))) => match self.launch(ask, remember, after) {
                 Ok(()) => return self.emit(id, "handed"),
-                Err(_) => Some(Why::Failed),
+                Err(_) => {
+                    self.hold_queue(id);
+                    Some(Why::Failed)
+                }
             },
             Ok(None) => None,
             Err(why) => Some(why),
@@ -1059,6 +1136,7 @@ impl Calcifer {
                 return false;
             }
             runs.remove(id);
+            self.hold_queue(id);
         }
         self.settled(id);
         true

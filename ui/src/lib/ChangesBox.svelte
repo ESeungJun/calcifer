@@ -9,7 +9,7 @@
   import { t, tk } from "../i18n/index.svelte";
 
   let { id, onclose, onrevert, page, first }: {
-    id: string; onclose: () => void; onrevert: () => void;
+    id: string; onclose: () => void; onrevert?: () => void;
     /** 결과로 미리 볼 웹페이지 경로(있으면) */
     page?: string;
     /** 이 파일을 펼쳐서 연다(완료 카드의 '보기', 이슈 483) */
@@ -78,7 +78,7 @@
     </div>
   {/if}
   <div class="acts">
-    {#if all.length}<button class="btn" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>{/if}
+    {#if all.length && onrevert}<button class="btn" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>{/if}
     <button class="btn" type="button" onclick={onclose}>{t("닫기")}</button>
   </div>
 </Dialog>

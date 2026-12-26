@@ -60,6 +60,14 @@ pub struct Target {
 pub struct Targets {
     ready: Vec<Target>,
     connect: bool,
+    /// 이 일에서 먼저 한도에 걸린 AI 들이 풀리는 시각
+    resting: Vec<Resting>,
+}
+
+#[derive(Serialize)]
+pub struct Resting {
+    service: String,
+    at: i64,
 }
 
 async fn readiness(core: &Core, service: ServiceId, account: Option<&str>) -> Readiness {
@@ -94,6 +102,10 @@ pub async fn handoff_targets(core: State<'_, Core>, id: String) -> Result<Target
         }
     }
     out.connect &= out.ready.is_empty();
+    let resting = core.resting(&id).into_iter();
+    out.resting = resting
+        .map(|(service, at)| Resting { service, at })
+        .collect();
     Ok(out)
 }
 
@@ -123,8 +135,11 @@ async fn prepare(core: &Core, memory: &Memory, id: &str, h: &Handing) -> Result<
         .into_iter()
         .find(|(s, _)| *s == h.service)
         .ok_or(Why::Used)?;
-    if readiness(core, h.service, account.as_deref()).await != Readiness::Ready {
-        return Err(Why::Gone);
+    match readiness(core, h.service, account.as_deref()).await {
+        Readiness::Ready => {}
+        // 확인이 늦었을 뿐이면 연결이 끊겼다고 말하지 않는다
+        Readiness::Unknown => return Err(Why::Failed),
+        Readiness::Missing | Readiness::LoggedOut => return Err(Why::Gone),
     }
     let card = Handoff {
         card: h.card,

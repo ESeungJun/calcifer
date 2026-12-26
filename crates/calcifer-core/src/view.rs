@@ -867,7 +867,7 @@ pub fn view(m: &Message) -> View {
             let mut v = base("handoff", m);
             v.body = String::new();
             let mark: Option<run::handoff::Mark> = serde_json::from_str(&m.body).ok();
-            v.handoff = mark.map(Handed::from);
+            v.handoff = mark.filter(|m| m.handed()).map(Handed::from);
             v
         }
         // i18n-ok-begin: 대화 기록 제목 비교

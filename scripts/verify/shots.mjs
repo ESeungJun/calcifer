@@ -62,6 +62,7 @@ function fakeTauri({ data, defaults }) {
         // 고른 답이 다시 { $by } 면 한 번 더 고른다(서비스별 → 계정별, 이슈 324)
         let v = defaults[cmd];
         while (v && typeof v === "object" && "$by" in v) v = v.map[args?.[v.$by] ?? ""] ?? v.else;
+        if (v?.$never) return new Promise(() => {}); // 끝나지 않는 명령: '보내는 중' 같은 화면을 찍을 때(이슈 481)
         return v;
       }
       if (!/^(set_|save_|memory_|link_|ext_)/.test(cmd)) unknown.push(cmd);

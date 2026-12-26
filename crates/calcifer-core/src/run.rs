@@ -1337,12 +1337,18 @@ impl Calcifer {
                 mine.at = versions.len();
                 mine.versions = versions;
             }
+            let at = s.messages.len();
             s.messages.push(mine);
+            if !taking.as_ref().is_some_and(|t| t.mark.handed()) {
+                handoff::forget_ai(s);
+            }
             if let Some(t) = &taking {
                 s.messages.push(t.message());
                 if ask.handoff.is_some() {
                     t.set_ai(s, ask);
                 }
+            } else if let Some(limits) = handoff::limits_mark(ask, at) {
+                s.messages.push(limits);
             }
             // 같은 폴더의 지난 대화를 참고로 넘기고, 무엇을 참고했는지 남긴다(이슈 138)
             if ask.recall {

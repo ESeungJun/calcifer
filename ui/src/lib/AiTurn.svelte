@@ -1,13 +1,13 @@
 <script lang="ts">
   import Caret from "./Caret.svelte";
   // AI 쪽 한 차례: 접힌 작업 내역 + 답 말풍선·변경 계획 카드·변경 요약 카드·안내. 지금 도는 차례면 진행 줄.
-  import { api, errText, type Live, type Resume, type ServiceKind, type Target, type View } from "../app";
+  import { api, errText, type ChatAi, type Live, type Resume, type ServiceKind, type Target, type View } from "../app";
   import Markdown from "../Markdown.svelte";
   import ServiceIcon from "./ServiceIcon.svelte";
   import StatusIcon from "./StatusIcon.svelte";
   import Thumb from "./Thumb.svelte";
   import { ui } from "./store.svelte";
-  import { clockAt } from "./time";
+  import { clockAt, upcoming } from "./time";
   import LimitActions from "./LimitActions.svelte";
   import { limitOf } from "./carry";
   import { seconds, stageName, summary, tokens, type AiTurn } from "./turns";
@@ -21,9 +21,13 @@
   import { t } from "../i18n/index.svelte";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, revertAt = undefined, earlier = [], onlogin, onrevert, onrevertto, onchanges, onresend, resume = null, oncarry, onlater, onsize, onpick, onsplit, onroute, space = false, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, locked = false, ai = null, revertAt = undefined, earlier = [], onlogin, onrevert, onrevertto, onchanges, onresend, resume = null, oncarry, onlater, onsize, onpick, onsplit, onroute, space = false, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean;
+    /** 바뀐 내용은 볼 수 있지만 지금은 되돌릴 수 없는지(계획 확인·넘기는 중) */
+    locked?: boolean;
+    /** 이 대화에서만 쓰는 AI */
+    ai?: ChatAi | null;
     service?: ServiceKind;
     onrevert: () => void;
     /** 바뀐 내용 보기(이슈 206). 없으면 단추를 숨긴다 */
@@ -41,7 +45,7 @@
     /** 이 대화에서 이어 할 수 있는 한도 카드(이슈 481, 엔진이 정함) */
     resume?: Resume | null;
     /** 한도로 멈춘 일을 지금 잇기(to 가 없으면 멈춘 AI 로)·풀리는 시각에 잇기 예약(store 가 보낸다) */
-    oncarry?: (card: View, to?: Target) => Promise<boolean>;
+    oncarry?: (card: View, to?: Target) => Promise<void>;
     onlater?: (card: View, at: number) => void;
     /** 카드 높이가 바뀔 때 맨 아래에 붙어 있게 한다 */
     onsize?: (change: () => void) => void;
@@ -101,7 +105,7 @@
   /** 지금 되돌릴 수 있는 마지막 변경의 카드인지 */
   const mine = (v: View, i: number) => canRevert && (revertAt === undefined ? i === lastSummary : v.index === revertAt);
   /** 이 차례의 변경을 되돌리는 버튼이 카드에 있는지 */
-  const revertable = $derived(turn.shown.some((x, k) => x.kind === "summary" && mine(x, k)));
+  const revertable = $derived(!locked && turn.shown.some((x, k) => x.kind === "summary" && mine(x, k)));
   const waiting = $derived(!!live && live.status === "waiting");
 
   /** 보기 상자를 고르지 않고 닫았는지(이슈 323) */
@@ -153,8 +157,11 @@
         <!-- 누가 이어받았는지는 새 차례에 둔다(이슈 481): 다시 보내기로 넘기면 한도 카드가 이전 판으로 들어가 사라진다 -->
         <div class="handed">
           <span>{handed.auto
-            ? t("{ai} 가 자동으로 이어받았어요. ({time})", { ai: handed.to, time: clockAt(handed.at, now) })
+            ? t("{from} 사용량을 다 써서 {ai} 가 자동으로 이어받았어요. ({time})", { from: handed.from, ai: handed.to, time: clockAt(handed.at, now) })
             : t("{ai} 가 이어받았어요.", { ai: handed.to })}{#if handed.auto && waiting}{" "}{handed.kind === "resend" ? t("계획을 확인해 주세요.") : t("남은 계획을 확인해 주세요.")}{/if}</span>
+          {#if last && ai?.service === handed.to}
+            <span>{ai.until ? t("{when}까지 이 대화만 {ai} 로 보내요.", { when: upcoming(ai.until, now), ai: ai.service }) : t("이 일이 끝날 때까지 이 대화만 {ai} 로 보내요.", { ai: ai.service })}</span>
+          {/if}
           {#if last}<button class="link sub" type="button" onclick={() => ui.openSettings("general", "limit-next")}>{t("자동으로 넘기기 설정")}</button>{/if}
         </div>
       {/if}
@@ -303,11 +310,11 @@
             <div class="acts">
               <!-- 먼저 할 일 하나만 주 단추(미리보기, 없으면 바뀐 내용 보기). 나머지는 조용하게, 공유는 맨 뒤(이슈 442) -->
               {#each pages as f, k}
-                <button class="btn" class:primary={k === 0 && i === lastSummary && !carrying} type="button" onclick={() => openPage(f.path)}>{t("{name} 미리보기", { name: f.name })}</button>
+                <button class="btn" class:primary={k === 0 && i === lastSummary && !carrying && !locked} type="button" onclick={() => openPage(f.path)}>{t("{name} 미리보기", { name: f.name })}</button>
               {/each}
               {#if mine(v, i)}
-                {#if onchanges}<button class="btn {pages.length ? "ghost" : carrying ? "" : "primary"}" type="button" onclick={() => onchanges()}>{t("바뀐 내용 보기")}</button>{/if}
-                <button class="btn ghost" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>
+                {#if onchanges}<button class="btn {pages.length ? "ghost" : carrying || locked ? "" : "primary"}" type="button" onclick={() => onchanges()}>{t("바뀐 내용 보기")}</button>{/if}
+                {#if !locked}<button class="btn ghost" type="button" onclick={onrevert}>{t("변경 되돌리기")}</button>{/if}
               {:else if onrevertto && earlier.includes(v.index)}
                 <button class="btn ghost" type="button" onclick={() => onrevertto(v.index)}>{t("이 변경 전으로 되돌리기")}</button>
               {/if}

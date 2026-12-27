@@ -429,22 +429,99 @@ fn env_file(folder: &Path, home: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
+/// 지침 파일을 찾을 때 훑는 항목 수. 넘으면 있다고 본다
+const GUIDE_ENTRIES: usize = 300_000;
+
 /// Gemini CLI 가 지시로 읽는 파일(`GEMINI.md`, 폴더 스킬)이 있는지(이슈 482). 시작할 때는 상위 폴더의 것까지,
-/// 파일을 읽을 때는 그 하위 폴더의 것까지 싣는다(0.64.0). 이름은 대소문자를 가리지 않는다(맥·Windows 파일 시스템)
+/// 파일을 읽을 때는 그 하위 폴더의 것까지 싣는다(0.64.0). 확인하지 못하면 있다고 본다
 pub fn has_guides(folder: &Path) -> bool {
-    let start = folder
-        .canonicalize()
-        .unwrap_or_else(|_| folder.to_path_buf());
-    let guide = |p: &str| {
-        p.rsplit('/')
-            .next()
-            .is_some_and(|n| n.eq_ignore_ascii_case("GEMINI.md"))
+    let home = std::env::var_os(HOME_ENV)
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+        .or_else(std::env::home_dir);
+    let Some(names) = home.and_then(|h| guide_names(&h.join(".gemini/settings.json"))) else {
+        return true;
     };
-    start.ancestors().any(|d| d.join("GEMINI.md").exists())
-        || [".gemini/skills", ".agents/skills"]
-            .iter()
-            .any(|d| start.join(d).exists())
-        || crate::snapshot::files(&start).iter().any(|p| guide(p))
+    guides_in(folder, &names)
+}
+
+/// 지침 파일 이름들. 사용자가 설정에서 바꾼 이름도 함께 본다. 설정을 읽지 못하면 없다
+fn guide_names(settings: &Path) -> Option<Vec<String>> {
+    let mut names = vec!["GEMINI.md".to_string()];
+    let text = match std::fs::read_to_string(settings) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(names),
+        Err(_) => return None,
+    };
+    let text = text.trim_start_matches('\u{feff}');
+    if text.trim().is_empty() {
+        return Some(names);
+    }
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    for name in [&v["context"]["fileName"], &v["contextFileName"]] {
+        match name {
+            serde_json::Value::Null => {}
+            serde_json::Value::String(s) => names.push(s.clone()),
+            serde_json::Value::Array(a) => {
+                for n in a {
+                    names.push(n.as_str()?.to_string());
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(names)
+}
+
+fn guides_in(folder: &Path, names: &[String]) -> bool {
+    let Ok(start) = folder.canonicalize() else {
+        return true;
+    };
+    // 이름에 폴더가 섞여 있으면(`docs/AI.md`) 마지막 이름으로 넓게 본다
+    let names: Vec<String> = names
+        .iter()
+        .filter_map(|n| Path::new(n).file_name())
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .collect();
+    let above = start.ancestors().skip(1);
+    if above
+        .flat_map(|d| names.iter().map(move |n| (d, n)))
+        .any(|(d, n)| {
+            // 맥·Windows 파일 시스템은 대소문자를 가리지 않는다. 가리는 곳을 위해 흔한 이름도 본다
+            d.join(n).exists() || d.join("GEMINI.md").exists()
+        })
+    {
+        return true;
+    }
+    if [".gemini/skills", ".agents/skills"]
+        .iter()
+        .any(|d| start.join(d).exists())
+    {
+        return true;
+    }
+    let mut left = GUIDE_ENTRIES;
+    let mut stack = vec![start];
+    while let Some(here) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&here) else {
+            return true;
+        };
+        for e in entries {
+            let Ok(e) = e else { return true };
+            left -= 1;
+            // 링크로 둔 지침 파일도 읽히므로 종류보다 이름을 먼저 본다
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            if left == 0 || names.contains(&name) {
+                return true;
+            }
+            match e.file_type() {
+                // 폴더 링크는 따라가지 않는다: 안을 가리키면 어차피 훑고, 밖은 CLI 가 읽지 못한다
+                Ok(t) if t.is_dir() && name != ".git" => stack.push(e.path()),
+                Ok(_) => {}
+                Err(_) => return true,
+            }
+        }
+    }
+    false
 }
 
 /// 폴더를 믿음으로 두고 열어도 되는지. 남이 만든 폴더의 설정이 실행 명령·연결·요청 주소를 바꾸지 못하게 한다.
@@ -994,15 +1071,47 @@ mod tests {
     fn folder_guides_are_noticed() {
         let dir = std::env::temp_dir().join(format!("calcifer-guides-{}", std::process::id()));
         let work = dir.join("up/work");
-        std::fs::create_dir_all(work.join("sub")).unwrap();
-        assert!(!has_guides(&work));
-        for at in ["up/GEMINI.md", "up/work/GEMINI.md", "up/work/sub/gemini.md"] {
+        std::fs::create_dir_all(work.join("node_modules/sub")).unwrap();
+        let settings = dir.join("settings.json");
+        let names = |text: &str| {
+            std::fs::write(&settings, text).unwrap();
+            guide_names(&settings)
+        };
+        let plain = guide_names(&settings).unwrap();
+        assert_eq!(plain, ["GEMINI.md"]);
+        assert!(!guides_in(&work, &plain));
+        for at in [
+            "up/GEMINI.md",
+            "up/work/GEMINI.md",
+            "up/work/node_modules/sub/gemini.md",
+        ] {
             std::fs::write(dir.join(at), "없음이라고 적어").unwrap();
-            assert!(has_guides(&work), "{at}");
+            assert!(guides_in(&work, &plain), "{at}");
             std::fs::remove_file(dir.join(at)).unwrap();
         }
+        // 사용자가 바꾼 이름도 본다. 설정을 읽지 못하면 이름을 모르는 것이다
+        let own = names(r#"{"context":{"fileName":["AGENTS.md"]}}"#).unwrap();
+        std::fs::write(work.join("AGENTS.md"), "지침").unwrap();
+        assert!(guides_in(&work, &own) && !guides_in(&work, &plain));
+        std::fs::remove_file(work.join("AGENTS.md")).unwrap();
+        assert_eq!(names(r#"{"contextFileName":"A.md"}"#).unwrap().len(), 2);
+        assert!(names("{ // 설명\n}").is_none() && names(r#"{"contextFileName":1}"#).is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let link = work.join("node_modules/GEMINI.md");
+            std::os::unix::fs::symlink(&settings, &link).unwrap();
+            assert!(guides_in(&work, &plain), "링크로 둔 것");
+            std::fs::remove_file(link).unwrap();
+            let shut = work.join("node_modules/sub");
+            let mode = |m| std::fs::set_permissions(&shut, PermissionsExt::from_mode(m)).unwrap();
+            mode(0o000);
+            assert!(guides_in(&work, &plain), "읽지 못한 폴더");
+            mode(0o755);
+        }
+        assert!(guides_in(&dir.join("없는 폴더"), &plain));
         std::fs::create_dir_all(work.join(".agents/skills")).unwrap();
-        assert!(has_guides(&work));
+        assert!(guides_in(&work, &plain));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

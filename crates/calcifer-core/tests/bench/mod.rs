@@ -78,6 +78,8 @@ pub fn fake_path() {
         unsafe { std::env::set_var("CODEX_HOME", dir.join("codex-home")) };
         // SAFETY: 위와 같다
         unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", dir.join("claude-home")) };
+        // SAFETY: 위와 같다
+        unsafe { std::env::set_var("GEMINI_CLI_HOME", dir.join("gemini-home")) };
         let mut dirs = vec![dir];
         dirs.extend(std::env::split_paths(&old));
         // SAFETY: 시험 시작 때 한 번, 엔진이 실행 파일을 찾기 전에만 바꾼다

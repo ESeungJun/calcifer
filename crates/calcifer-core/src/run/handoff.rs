@@ -232,6 +232,18 @@ fn mark_at(messages: &[Message], index: usize) -> Option<Mark> {
     mark_of(&messages[start..end]).filter(|k| k.origin <= start && is_mine(&messages[k.origin]))
 }
 
+/// 메신저로 맡겼거나 나눠 맡긴 대화인지. 뒤에 직접 이어 써도 앞 기록이 함께 가므로 대화 전체로 본다(이슈 482)
+pub(super) fn came_from(s: &Session) -> Option<Source> {
+    if s.workspace().is_some() {
+        return Some(Source::Kid);
+    }
+    let marks = s.messages.iter().filter(|m| m.title == HANDOFF);
+    marks
+        .filter_map(|m| serde_json::from_str::<Mark>(&m.body).ok())
+        .map(|m| m.source)
+        .find(|s| matches!(s, Source::Messenger | Source::Kid))
+}
+
 fn work_stage(title: &str) -> Option<Role> {
     Role::from_name(title).filter(|r| *r != Role::Chat)
 }
@@ -400,6 +412,10 @@ fn basis_at(s: &Session, origin: usize, running: bool) -> Basis {
             undone: undone(at, msgs.len()),
         };
     }
+    // 도는 중인데 견줄 사본이 없으면 앞 차례의 요약으로 짐작하지 않는다: 이번에 바꾼 것이 거기 없다
+    if running {
+        return Basis::Unknown;
+    }
     match sums.iter().rev().find(|&&i| !unchanged(&msgs[i])) {
         None if !sums.is_empty() => Basis::Nothing,
         Some(&i) if undone(i, msgs.len()) => Basis::Reverted,
@@ -438,6 +454,8 @@ pub(super) struct Brief {
     kind: Kind,
     /// 이 일 앞의 기록
     before: String,
+    /// 점검을 맡은 다른 AI 에게 줄 앞 기록(허락한 것을 뺌)
+    plain: String,
     /// 처음 요청과 첨부
     first: String,
     /// 앞 계획, 단계, 이미 한 일
@@ -462,9 +480,10 @@ pub(super) fn plan_only(body: &str) -> String {
     clip(body.trim(), PLAN_CHARS)
 }
 
-/// 앞 AI 가 쓴 글이 새 AI 에게 지시처럼 읽히지 않게 줄마다 인용 표시를 붙인다
+/// 앞 AI 가 쓴 글이 새 AI 에게 지시처럼 읽히지 않게 줄마다 인용 표시를 붙인다.
+/// `> ` 는 쓰지 않는다: 그 표시는 사용자가 고른 부분이라는 뜻이다(`engine::COMMON`)
 pub(super) fn quoted(text: &str) -> String {
-    let lines: Vec<String> = text.lines().map(|l| format!("> {l}")).collect();
+    let lines: Vec<String> = text.lines().map(|l| format!("| {l}")).collect();
     lines.join("\n")
 }
 
@@ -569,6 +588,16 @@ impl Brief {
     /// 승인 뒤 쓰는 단계에 넘길 글: 계획을 둘 보지 않게 처음 요청만 남긴다
     fn write(&self) -> String {
         self.write_up("", WRITE_ASK)
+    }
+    /// 점검을 맡은 다른 AI 에게 넘길 글: 이어서 만들라는 말 없이 처음 요청만 남긴다(이슈 482)
+    pub fn bare(&self) -> String {
+        let said = &self.said;
+        // i18n-ok-begin: AI 맥락
+        format!(
+            "이전 기록\n{}\n현재 요청\n{}\n{said}",
+            self.plain, self.first
+        )
+        // i18n-ok-end
     }
     fn write_up(&self, past: &str, ask: &str) -> String {
         let said = &self.said;
@@ -816,6 +845,7 @@ impl Taking {
         Some(Brief {
             kind: m.kind,
             before: history(&around),
+            plain: history(&super::without_grants(&around)),
             first,
             past: past(&begun),
             basis: basis(s, m.origin),
@@ -977,12 +1007,13 @@ impl Calcifer {
         id.as_str().filter(|a| !a.is_empty()).map(String::from)
     }
 
-    /// 그 AI(고른 계정)의 사용량이 남았는지. 저장된 한도와 이 일에서 걸린 것을 함께 본다
+    /// 그 AI(고른 계정)의 사용량이 남았는지. 저장된 한도, 이 일에서 걸린 것, 점검하다 걸린 것(이슈 482)을 함께 본다
     pub(super) fn has_room(&self, service: ServiceId, tried: &[Hit], now: i64) -> bool {
         let account = self.picked_account(service);
         let name = engine::service(service).name;
+        let checks = self.check_hits.lock().unwrap();
         !crate::usage::used_up(&self.base, service, account.as_deref(), now)
-            && !tried.iter().any(|h| {
+            && !tried.iter().chain(checks.iter()).any(|h| {
                 h.service == name && h.account == account && h.resets_at.is_none_or(|t| t > now)
             })
     }
@@ -1055,7 +1086,7 @@ impl Calcifer {
             (card, n.card, s.secret(), autoed, hits(&s.messages, &n))
         };
         let to = match auto_to(Some(picked), &card, secret, autoed)? {
-            Ok(to) if !crate::policy::current().allows(to) => Err(Why::Policy),
+            Ok(to) if !crate::policy::current().allows_unasked(to) => Err(Why::Policy),
             Ok(to) if !self.has_room(to, &tried, now_secs() as i64) => Err(Why::Used),
             other => other,
         };
@@ -1458,6 +1489,8 @@ mod tests {
         assert!(matches!(basis(&s, 0), Basis::Unknown));
         s.messages.push(msg(REVERT, "되돌렸어요"));
         assert!(matches!(basis(&s, 0), Basis::Reverted));
+        // 도는 중이면 앞 차례의 요약으로 짐작하지 않는다(이슈 482)
+        assert!(matches!(basis_at(&s, 0, true), Basis::Unknown));
 
         let root = std::env::temp_dir().join(format!("calcifer-basis-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();

@@ -291,6 +291,20 @@ pub fn codex_home_for(home: &Path, account: Option<&Path>) -> PathBuf {
         .unwrap_or_else(|| home.join(".codex"))
 }
 
+/// 사용자가 Codex 를 따로 정한 주소로 쓰는지(회사 프록시 등). 점검은 사용자 설정을 빼고 돌아서
+/// 이때 부르면 정한 주소가 아니라 기본 주소로 나간다. 설정을 읽지 못하면 그렇다고 본다
+pub fn codex_rerouted(home: &Path, account: Option<&Path>) -> bool {
+    match std::fs::read_to_string(codex_home_for(home, account).join("config.toml")) {
+        Ok(text) => text.lines().map(str::trim).any(|l| {
+            !l.starts_with('#')
+                && (l.contains("model_provider")
+                    || l.contains("base_url")
+                    || l.starts_with("profile"))
+        }),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 pub fn codex_models(home: &Path, account: Option<&Path>) -> Vec<String> {
     let base = codex_home_for(home, account);
     let Ok(text) = std::fs::read_to_string(base.join("models_cache.json")) else {
@@ -1564,6 +1578,8 @@ fn codex_args_with(req: &StageRequest, guard: bool) -> Vec<String> {
         // `-c mcp_servers={}` 는 합쳐지기만 해서 서버가 그대로 뜬다(0.179 에서 확인). 로그인은 이 인자와 상관없이 읽는다.
         // 폴더의 `.codex/config.toml` 도 믿는 폴더 목록이 사용자 설정에 있어 함께 빠진다
         a.push("--ignore-user-config".into());
+        // 폴더의 AGENTS.md 가 점검 지시로 읽히지 않게 한다. 내려받은 폴더가 점검을 무력하게 만들 수 있다
+        a.extend(["-c".into(), "project_doc_max_bytes=0".into()]);
     }
     if guard {
         a.extend(codex_profile(req.role.writes(), &codex_rules(req)));
@@ -2933,5 +2949,25 @@ mod tests {
             assert_eq!(Role::from_name(r.name()), Some(r));
         }
         assert!(Role::Build.writes() && Role::Care.writes() && !Role::Check.writes());
+    }
+
+    /// 점검은 사용자 설정 없이 돈다. 주소를 따로 정해 쓰는 Codex 를 기본 주소로 부르지 않는다(이슈 482)
+    #[test]
+    fn a_custom_codex_address_is_noticed() {
+        let dir = std::env::temp_dir().join(format!("calcifer-reroute-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let on = |text: &str| {
+            std::fs::write(dir.join("config.toml"), text).unwrap();
+            codex_rerouted(Path::new("/"), Some(&dir))
+        };
+        assert!(!on(
+            "model = \"gpt\"\n# model_provider = \"x\"\n[mcp_servers.a]\ncommand = \"b\""
+        ));
+        assert!(on("model_provider = \"corp\""));
+        assert!(on("chatgpt_base_url = \"https://proxy.example\""));
+        assert!(on("  profile = \"work\""));
+        std::fs::remove_file(dir.join("config.toml")).unwrap();
+        assert!(!codex_rerouted(Path::new("/"), Some(&dir)));
+        std::fs::remove_dir(&dir).unwrap();
     }
 }

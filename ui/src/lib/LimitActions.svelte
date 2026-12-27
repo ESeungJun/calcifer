@@ -150,7 +150,7 @@
       <p class="line">{t("{ai} 는 {when}에 풀려요.", { ai: r.service, when: upcoming(r.at, now) })}</p>
     {/each}
     {#if others.length}
-      <p class="line">{t("다른 AI 로 이어 하면 이 대화와 폴더의 파일을 {company} 로 보내고, 그 AI 의 사용량을 써요.", { company: companies })}{#if others.some((o) => o.service === "Codex")}{" "}{t("Codex 는 폴더 밖 파일도 읽을 수 있어요(비밀 폴더 제외).")}{/if}</p>
+      <p class="line">{t("다른 AI 로 이어 하면 이 대화와 첨부, 폴더의 파일을 {company} 로 보내고, 그 AI 의 사용량을 써요.", { company: companies })}{#if others.some((o) => o.service === "Codex")}{" "}{t("Codex 는 폴더 밖 파일도 읽을 수 있어요.")}{/if}</p>
     {/if}
     <div class="acts" bind:this={acts}>
       <!-- 첫 자리는 고정이다. 다른 회사로 보내는 버튼은 늘 그 뒤에 더해, 누르려던 버튼과 자리가 바뀌지 않게 한다 -->

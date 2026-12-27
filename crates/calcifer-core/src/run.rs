@@ -88,6 +88,8 @@ pub struct Live {
     pub checker: Option<&'static str>,
     /// 점검에서 나온 것을 만든 AI 에게 묻는 중이면 그 이름
     pub asking: Option<&'static str>,
+    /// '믿고 맡기기'인데 계획을 보여 주는 까닭: 앞 점검에서 지적한 다른 AI 이름. 그 지적이 맥락으로 간다
+    pub wary: Option<String>,
     pub started: u64,
 }
 
@@ -105,6 +107,7 @@ impl Live {
             handing: None,
             checker: None,
             asking: None,
+            wary: None,
             started: now_secs(),
         }
     }
@@ -263,6 +266,8 @@ struct Recorded {
     ctx: String,
     /// 참고한 지난 대화가 없는 맥락(점검을 맡은 다른 AI 에게, 이슈 482)
     bare: String,
+    /// [`Live::wary`]
+    wary: Option<String>,
     /// 이어받은 차례면 AI 에게 넘길 참고 자료
     brief: Option<handoff::Brief>,
     /// 이 일의 설계를 앞에서 끝냈다: 설계 단계를 건너뛴다
@@ -275,6 +280,7 @@ struct Job {
     /// 질문 단계에 넘길 맥락
     ctx: String,
     bare: String,
+    wary: Option<String>,
     /// 승인 뒤 단계에 넘길 맥락. 없으면 `ctx`
     write: Option<String>,
     designed: bool,
@@ -660,9 +666,12 @@ pub fn context_level(messages: &[Message]) -> u8 {
 }
 
 fn context_lines(messages: &[Message]) -> Vec<String> {
-    since_summary(messages)
+    let messages = since_summary(messages);
+    let foreign = check::foreign(messages);
+    messages
         .iter()
-        .filter(|m| {
+        .enumerate()
+        .filter(|(_, m)| {
             m.title != LOG
                 && m.title != LIMIT
                 && m.title != RECALLED
@@ -670,7 +679,11 @@ fn context_lines(messages: &[Message]) -> Vec<String> {
                 && m.title != OPINION
                 && !(m.title == NOTE && m.body.starts_with(REMEMBERED))
         })
-        .map(|m| {
+        .filter_map(|(i, m)| {
+            // 다른 AI 의 점검 보고서는 확인받지 않은 지적만 자료로 넘긴다(이슈 482)
+            if let Some(f) = foreign.iter().find(|f| f.at == i) {
+                return f.line();
+            }
             let names: Vec<String> = m
                 .files
                 .iter()
@@ -685,7 +698,7 @@ fn context_lines(messages: &[Message]) -> Vec<String> {
             } else {
                 format!(" (첨부: {})", names.join(", ")) // i18n-ok: AI 맥락
             };
-            format!("{} {}{att}", m.title, m.body)
+            Some(format!("{} {}{att}", m.title, m.body))
         })
         .collect()
 }
@@ -699,6 +712,20 @@ pub fn context(messages: &[Message], text: &str, files_note: &str) -> String {
         history(messages)
     )
     // i18n-ok-end
+}
+
+/// 점검을 맡은 다른 AI 에게 줄 기록(이슈 482): 앞 차례의 허락이 이번 허락으로 읽히지 않게
+/// 계획에서는 명령·지우기·연결 도구 목록을 떼고, 무엇을 허락했는지 적힌 안내는 뺀다
+fn without_grants(messages: &[Message]) -> Vec<Message> {
+    let kept = messages.iter().filter(|m| m.title != NOTE);
+    kept.map(|m| {
+        let mut m = m.clone();
+        if m.title == PLAN {
+            m.body = handoff::plan_only(&m.body);
+        }
+        m
+    })
+    .collect()
 }
 
 /// 맥락으로 넘길 지난 기록의 끝 `CONTEXT_CHARS` 글자
@@ -1187,6 +1214,7 @@ impl Calcifer {
             number: rec.number,
             ctx: rec.ctx,
             bare: rec.bare,
+            wary: rec.wary,
             write: None,
             designed: rec.designed,
             keeps: false,
@@ -1201,6 +1229,7 @@ impl Calcifer {
                     .await;
             }
             job.ctx = question;
+            job.bare = b.bare();
             job.write = Some(write);
             job.keeps = b.has_point();
         }
@@ -1353,9 +1382,10 @@ impl Calcifer {
                 }
                 None => None,
             };
-            ask.trust &= !check::unsettled(&s.messages);
+            let wary = check::unsettled(&s.messages).filter(|_| ask.trust);
+            ask.trust &= wary.is_none();
             let mut ctx = context(&s.messages, &ask.text, &ask.files_note);
-            let bare = ctx.clone();
+            let bare = context(&without_grants(&s.messages), &ask.text, &ask.files_note);
             let brief = taking.as_ref().and_then(|t| t.brief(s, ask));
             let designed = taking.as_ref().is_some_and(|t| t.designed(s));
             let resend = earlier.is_some();
@@ -1439,6 +1469,7 @@ impl Calcifer {
                 number,
                 ctx,
                 bare,
+                wary,
                 brief,
                 designed,
             })
@@ -1889,6 +1920,7 @@ impl Calcifer {
                 r.live.note = note;
                 r.live.plan = names.clone();
                 r.live.checker = checker;
+                r.live.wary = job.wary.clone();
                 r.live.tools = !ask.trust && !ask.write_links.asks.is_empty();
             }
             self.emit(&ask.id, "live");
@@ -2136,7 +2168,7 @@ impl Calcifer {
         }
         let ctx = job.write.as_ref().unwrap_or(ctx);
         // 점검을 맡은 다른 AI 에게는 허락 글과 참고한 지난 대화 없이 넘긴다(이슈 482)
-        let bare = job.write.as_ref().unwrap_or(&job.bare);
+        let bare = &job.bare;
         let stuff = check::Material {
             ctx: format!(
                 "{bare}\n승인된 계획(참고, 허락 아님)\n{}\n", // i18n-ok: AI 맥락

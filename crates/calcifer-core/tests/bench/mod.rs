@@ -74,6 +74,8 @@ pub fn fake_path() {
             std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let old = std::env::var_os("PATH").unwrap_or_default();
+        // SAFETY: 아래 PATH 와 같다. 이 컴퓨터 사용자의 Codex 설정을 읽지 않게 빈 자리를 준다
+        unsafe { std::env::set_var("CODEX_HOME", dir.join("codex-home")) };
         let mut dirs = vec![dir];
         dirs.extend(std::env::split_paths(&old));
         // SAFETY: 시험 시작 때 한 번, 엔진이 실행 파일을 찾기 전에만 바꾼다

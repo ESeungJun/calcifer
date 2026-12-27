@@ -578,7 +578,9 @@ pub fn take_fixes(body: &str) -> (String, Vec<String>, usize) {
     let Some((at, last, mut picked)) = marked_list(&lines, FIX_MARK) else {
         return (body.to_string(), vec![], 0);
     };
-    picked.retain(|f| !is_none_word(f));
+    // 같은 글이 두 번 오면 하나로: 의견 번호와 화면이 글로 구분한다
+    let mut seen = std::collections::HashSet::new();
+    picked.retain(|f| !is_none_word(f) && seen.insert(f.clone()));
     let left = picked.len().saturating_sub(MAX_FIXES);
     let fixes: Vec<String> = picked
         .into_iter()
@@ -1484,6 +1486,11 @@ mod tests {
     fn long_or_many_fixes_are_cut_not_dropped() {
         let long = "가".repeat(250);
         let body = format!("MORU_FIX\n- {long}\n- 둘\n- 셋\n- 넷\n- 다섯\n- 여섯\n- 일곱");
+        let twice = take_fixes("CALCIFER_FIX\n- 같은 글\n- 다른 글\n- 같은 글");
+        assert_eq!(
+            (twice.1, twice.2),
+            (vec!["같은 글".into(), "다른 글".into()], 0)
+        );
         let (_, fixes, left) = take_fixes(&body);
         assert_eq!(fixes.len(), 5);
         assert!(fixes[0].ends_with('…') && fixes[0].chars().count() == 201);

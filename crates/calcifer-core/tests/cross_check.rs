@@ -76,7 +76,8 @@ async fn another_ai_checks_and_the_maker_answers() {
         assert!(!got.contains(part), "{part}\n---\n{got}");
     }
     assert_eq!(b.stage("codex", 1), "읽기");
-    assert!(b.args("codex", 1).contains("--ignore-user-config"));
+    let args = b.args("codex", 1);
+    assert!(args.contains("--ignore-user-config") && args.contains("project_doc_max_bytes=0"));
     let asked = b.got("claude", 4);
     assert!(asked.contains(r#"2. "전화번호가 보여요""#), "{asked}");
     assert_eq!(b.stage("claude", 4), "읽기");
@@ -145,6 +146,22 @@ async fn a_used_up_checker_is_remembered() {
     assert_eq!((last.why, last.note), (Missed::Used, None));
 }
 
+/// 점검하다 한도에 걸린 AI 는 다음 요청에서도 이어받을 AI 로 내놓지 않는다
+#[tokio::test(flavor = "multi_thread")]
+async fn a_used_up_checker_is_not_offered_later() {
+    let b = bench("used-later", "답\n계획\n답\n쓰다한도 가.txt", "한도\n");
+    b.pref("auto_handoff", json!("Codex"));
+    b.first().await;
+    b.first().await;
+    assert_eq!(b.card().hit.service, "Claude Code");
+    let offers = b.core.offers(&b.id);
+    assert!(
+        offers.iter().all(|(s, _)| *s == ServiceId::Gemini),
+        "{offers:?}"
+    );
+    assert_eq!(b.calls("codex"), 1, "자동으로도 넘기지 않는다");
+}
+
 /// 둘 다 한도면 #481 의 한도 카드가 나오고, 점검하려던 AI 는 이어받을 AI 에서 빠진다
 #[tokio::test(flavor = "multi_thread")]
 async fn both_used_up_leaves_one_card() {
@@ -199,6 +216,21 @@ async fn unfinished_work_is_checked_after_it_is_taken_over() {
     for part in [ASK, r#""가.txt""#, r#""나.txt""#] {
         assert!(got.contains(part), "{part}\n---\n{got}");
     }
+    assert!(!got.contains("남은 일만"), "이어서 만들라는 말: {got}");
+}
+
+/// 메신저로 맡긴 대화는 뒤에 컴퓨터에서 이어 써도 앞 기록이 함께 가므로 만든 AI 가 점검한다
+#[tokio::test(flavor = "multi_thread")]
+async fn a_messenger_chat_stays_with_the_maker_later() {
+    let b = bench("messenger-later", &format!("답\n{MAKE}답"), "답\n");
+    let mut a = b.ask(ServiceId::Claude, ASK);
+    a.source = Source::Messenger;
+    b.core.submit(a, None, None).unwrap();
+    b.pass().await;
+    b.first().await;
+    assert_eq!(b.calls("codex"), 0);
+    let last = b.checks().pop().unwrap().by.unwrap();
+    assert_eq!(last.instead.unwrap().why, Missed::Source);
 }
 
 /// 비밀 대화가 아닌 메신저 일은 만든 AI 가 점검한다. 화면에 미리 알리는 이름도 같은 판단이다
@@ -286,9 +318,17 @@ async fn after_another_ais_findings_the_plan_is_shown_once() {
     };
     send("그거 전부 고쳐 줘");
     b.waiting().await;
+    let live = b.core.live(&b.id).unwrap();
+    assert_eq!(live.wary.as_deref(), Some("Codex"), "까닭을 함께 보인다");
     b.core.confirm(&b.id, true, false, false, false);
     b.idle().await;
     assert_eq!(b.calls("codex"), 2);
+    // 앞 차례의 계획에 있던 명령과 허락 안내는 가지 않는다
+    let got = b.got("codex", 2);
+    assert!(got.contains(ASK) && got.contains("파일을 만들어요"));
+    for part in ["npm test", "실행하지 않아요", "해도 된다고"] {
+        assert!(!got.contains(part), "{part}\n---\n{got}");
+    }
     // 이번 점검에서는 나온 것이 없다: 다음 요청은 묻지 않고 바꾼다
     send("제목을 바꿔 줘");
     let done = || {

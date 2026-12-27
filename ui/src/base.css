@@ -85,6 +85,7 @@ button { font: inherit; color: inherit; }
 }
 .seg > button:hover, .seg > label:hover { color: var(--text-1); }
 .seg > .on { background: var(--seg-on); color: var(--text-1); font-weight: 600; box-shadow: var(--shadow-card); }
+fieldset:disabled .seg > label { color: var(--text-3); cursor: default; }
 .seg input[type="radio"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .seg > label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
 

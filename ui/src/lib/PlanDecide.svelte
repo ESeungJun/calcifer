@@ -105,7 +105,8 @@
       <div class="body" role="group" aria-label={t("계획 내용")} tabindex="0">
         <p class="sum" class:steps={live.plan.length > 1}><Icon name="folder" size={15} /><span>{#if live.plan.length > 1}<More text={`${where} ${steps}`} />{:else}{where}{/if}</span></p>
         <!-- 만든 AI 가 아닌 회사로 대화와 파일이 간다: 접지 않고 고르기 전에 알린다(이슈 482) -->
-        {#if live.checker}<p class="sum steps"><Icon name="check" size={15} /><span>{t("끝나면 {ai} 가 안전 점검을 해요. 이 대화와 폴더의 파일을 {company} 로 보내요.", { ai: live.checker, company: ui.services.find((s) => s.id === live.checker)?.company ?? live.checker })}</span></p>{/if}
+        {#if live.wary}<p class="sum steps"><Icon name="guide" size={15} /><span>{t("앞 안전 점검에서 {ai} 가 말한 것이 있어, '믿고 맡기기'여도 이번 계획은 먼저 보여 드려요.", { ai: live.wary })}</span></p>{/if}
+        {#if live.checker}<p class="sum steps"><Icon name="external" size={15} /><span>{t("끝나면 {ai} 가 안전 점검을 해요. 이 대화와 첨부, 폴더의 파일을 {company} 로 보내요.", { ai: live.checker, company: ui.services.find((s) => s.id === live.checker)?.company ?? live.checker })}</span></p>{/if}
         {#if dels.length || runs.length || outs.length}
           <ul class="plan">
             <!-- 바깥에 하는 일은 되돌릴 수 없어 맨 앞에, 줄이지 않고 모두 보인다(이슈 452) -->
@@ -148,9 +149,10 @@
   .dock { margin: 0 var(--gutter, 28px) 10px; }
   .dock :global(.decide) { box-shadow: var(--shadow-raise); }
   .body { display: flex; flex-direction: column; gap: 8px; max-height: 34vh; overflow: auto;
-    /* 넘치면 아래(위) 끝에 옅은 선이 보인다: 다 내리면 글과 함께 움직이는 바탕이 선을 가린다 */
+    /* 넘치면 아래(위) 끝에 옅은 선이 보인다: 다 내리면 글과 함께 움직이는 바탕이 선을 가린다.
+       아래 선은 1px 올려 둔다: 칸 높이에 소수점이 있으면 넘치지 않아도 바탕 밑으로 선이 새어 보인다 */
     background: linear-gradient(var(--surface), var(--surface)) top / 100% 6px no-repeat local, linear-gradient(var(--surface), var(--surface)) bottom / 100% 6px no-repeat local,
-      linear-gradient(var(--border-strong), var(--border-strong)) top / 100% 1px no-repeat scroll, linear-gradient(var(--border-strong), var(--border-strong)) bottom / 100% 1px no-repeat scroll;
+      linear-gradient(var(--border-strong), var(--border-strong)) top / 100% 1px no-repeat scroll, linear-gradient(var(--border-strong), var(--border-strong)) left 0 bottom 1px / 100% 1px no-repeat scroll;
   }
   .body:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .sum { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--text-1); font-size: var(--fs-small); }

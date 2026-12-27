@@ -983,7 +983,7 @@ test("바꾸다가 한도에 걸리면 다른 AI 로 이어 하는 버튼이 '�
   await openMidway(calls);
   await screen.findByRole("button", { name: "Codex 로 이어 하기" });
   expect(names()).toEqual(["풀리면 이어 하기", "Codex 로 이어 하기", "Gemini CLI 로 이어 하기", "지금 이어 하기"]);
-  expect(screen.getByText("다른 AI 로 이어 하면 이 대화와 폴더의 파일을 OpenAI 또는 Google 로 보내고, 그 AI 의 사용량을 써요. Codex 는 폴더 밖 파일도 읽을 수 있어요(비밀 폴더 제외).")).toBeTruthy();
+  expect(screen.getByText("다른 AI 로 이어 하면 이 대화와 첨부, 폴더의 파일을 OpenAI 또는 Google 로 보내고, 그 AI 의 사용량을 써요. Codex 는 폴더 밖 파일도 읽을 수 있어요.")).toBeTruthy();
   expect(screen.getByText("바꾼 파일은 두고 남은 일만 해요. 먼저 남은 계획을 보여 드려요.")).toBeTruthy();
   const cards = [...document.querySelectorAll(".card")].map((c) => c.classList.contains("limit"));
   expect(cards.at(-1), "다음 할 일이 담긴 한도 카드가 변경 요약 아래에 있어요").toBe(true);
@@ -1272,7 +1272,7 @@ test("설정에서 사용량을 다 쓰면 넘길 AI 를 고른다: 기본은 �
   expect(screen.getByText(/AI 를 골라 두면 묻지 않고 넘겨요/)).toBeTruthy();
   await fireEvent.change(pick, { target: { value: "Codex" } });
   await waitFor(() => expect(calls).toContainEqual({ cmd: "set_pref", args: { key: "auto_handoff", value: "Codex" } }));
-  expect(screen.getByText("묻지 않고 Codex 로 넘겨요. 대화와 폴더의 파일을 OpenAI 로 보내고, Codex 사용량을 써요.")).toBeTruthy();
+  expect(screen.getByText("묻지 않고 Codex 로 넘겨요. 대화, 첨부, 폴더의 파일을 OpenAI 로 보내고, Codex 사용량을 써요.")).toBeTruthy();
   const row = () => within(document.getElementById("limit-next")!); // 안전 점검 칸에도 같은 안내가 있다(이슈 482)
   expect(row().getByText(/Codex 는 폴더 밖 파일도 읽을 수 있어요/)).toBeTruthy();
   ui.setPref("service", "Gemini CLI");
@@ -1571,7 +1571,7 @@ test("안전 점검: 의견이 갈린 것은 두 까닭을 보고 고르고, 그
   const review = checked({ fixes: ["가격이 달라요", "전화번호가 보여요", "설명이 없어요"], opinion });
   const { unmount } = checkCard(review, { onpick: (s: string) => sent.push(s) });
   expect(screen.getByText("안전 점검 결과: 수정할 것 1건, 의견이 다른 것 2건")).toBeTruthy();
-  expect(screen.getByText("Codex 가 점검하고, 만든 Claude Code 에게도 물어봤어요.")).toBeTruthy();
+  expect(screen.getByText("Codex 가 점검하고, 파일을 만든 Claude Code 에게도 물어봤어요.")).toBeTruthy();
   const box = screen.getByRole("group", { name: "전화번호가 보여요" });
   expect(within(box).getByText("가게 번호예요")).toBeTruthy();
   expect(within(box).getAllByRole("radio").every((r) => !(r as HTMLInputElement).checked), "처음에는 고르지 않은 상태").toBe(true);
@@ -1593,7 +1593,16 @@ test("안전 점검: 의견이 갈린 것은 두 까닭을 보고 고르고, 그
   expect(screen.getAllByText("그대로 두기로 했어요.")).toHaveLength(1);
   cleanup();
   checkCard(review, { last: false, next: "제목을 바꿔 줘" });
-  expect(screen.getAllByText("고르지 않고 넘어갔어요.")).toHaveLength(2);
+  // '수정'으로 골라 두고 보내지 않은 것은 요청하지 않은 것이고, 그대로 두기로 고른 것은 고른 대로 보인다
+  expect(screen.getAllByText("이 카드에서 수정을 요청하지 않았어요.")).toHaveLength(2);
+  cleanup();
+  ui.checkPicks = { "a|7|1|설명이 없어요": "keep" };
+  checkCard(review, { last: false, next: "제목을 바꿔 줘" });
+  expect(screen.getAllByText("그대로 두기로 했어요.")).toHaveLength(1);
+  cleanup();
+  // 다시 보내 새 판이 되면 앞 판에서 고른 값이 붙지 않는다
+  checkCard({ ...review, version: 2 }, { onpick: () => {} });
+  expect(screen.getAllByRole("radio").every((r) => !(r as HTMLInputElement).checked)).toBe(true);
   ui.prefs = {};
 });
 
@@ -1607,6 +1616,9 @@ test("안전 점검: 모두 갈리면 고르기 전에는 보낼 수 없고, 일
   expect(screen.getByText(/'수정'을 고르면 보낼 수 있어요/)).toBeTruthy();
   await fireEvent.click(screen.getByRole("radio", { name: "수정" }));
   expect(button().disabled).toBe(false);
+  await fireEvent.click(screen.getByRole("radio", { name: "그대로 두기" }));
+  expect(button().disabled).toBe(true);
+  expect(screen.getByRole("status").textContent).toBe("모두 그대로 둘게요. 더 할 일은 없어요.");
   cleanup();
   checkCard(review);
   expect(button().disabled).toBe(true);
@@ -1622,15 +1634,18 @@ test("안전 점검: 누가 왜 점검했는지와 찾지 못함을 구분해 �
     [{ fixes_none: true }, "Codex 가 점검했어요."],
     [{ fixes_none: true }, "수정할 것을 찾지 못했어요."],
     [{}, "목록으로 정리된 수정할 것은 없어요. 자세한 내용은 '보고서 보기'에서 확인해 주세요."],
-    [{ fixes, opinion: agree }, "Codex 가 점검하고, 만든 Claude Code 도 같은 의견이에요."],
+    [{ fixes, opinion: agree }, "Codex 가 점검했고, 파일을 만든 Claude Code 도 같은 의견이에요."],
     [{ fixes }, "Codex 가 점검했어요. Claude Code 의 의견은 받지 못했어요."],
-    [{ fixes: [...fixes, "둘"], opinion: agree }, "Codex 만 말한 것"],
-    [{ by: { service: "Claude Code" } }, "만든 Claude Code 가 점검했어요."],
+    [{ fixes: [...fixes, "둘"], opinion: agree }, "Codex 가 수정하자고 해요 (Claude Code 는 답하지 않았어요)"],
+    [{ by: { service: "Claude Code" } }, "파일을 만든 Claude Code 가 점검도 했어요."],
     [{ by: { service: "Claude Code", taken: true } }, "Claude Code 가 이어받아 점검했어요."],
-    [maker("used"), "Codex 사용량을 다 써서, 만든 AI 인 Claude Code 가 대신 점검했어요."],
-    [maker("policy"), "관리자 정책으로 Codex 를 쓸 수 없어서, 만든 AI 인 Claude Code 가 대신 점검했어요."],
+    [maker("used"), "Codex 사용량을 다 써서, 파일을 만든 Claude Code 가 대신 점검했어요."],
+    [maker("policy"), "관리자 정책으로 Codex 를 쓸 수 없어서, 파일을 만든 Claude Code 가 대신 점검했어요."],
     [maker("failed", "가짜 실패"), "가짜 실패"],
-    [maker("source"), "이런 대화는 다른 AI 에 보내지 않아서, 만든 AI 인 Claude Code 가 점검했어요."],
+    [maker("source"), "메신저로 맡겼거나 나눠 맡긴 일이라 다른 AI 에 보내지 않고, Claude Code 가 점검했어요."],
+    [maker("secret"), "기록에 남기지 않는 대화라 다른 AI 에 보내지 않고, Claude Code 가 점검했어요."],
+    [maker("address"), "Codex 를 따로 정한 주소로 쓰고 있어서, 파일을 만든 Claude Code 가 점검했어요."],
+    [{ fixes, fixes_left: 2 }, "안전 점검 결과: 수정할 것 3건"],
     [maker("gone"), "연결하기"],
   ];
   for (const [more, text] of cases) {
@@ -1642,6 +1657,7 @@ test("안전 점검: 누가 왜 점검했는지와 찾지 못함을 구분해 �
   const live = { status: "running", stage: "보안 검토", step: 2, steps: 2, activities: [], note: "", plan: ["구현", "보안 검토"], checker: "Codex", asking: "Claude Code", started: 0 };
   checkCard(checked({ fixes }), { live });
   expect(screen.getByText("Codex 가 점검했어요.")).toBeTruthy();
+  expect(screen.getByText("안전 점검 결과: 확인할 것 1건")).toBeTruthy();
 });
 
 test("안전 점검: 시작하기 전에 어느 회사로 보내는지, 도는 동안 누가 점검하는지 보인다(이슈 482)", () => {
@@ -1650,7 +1666,11 @@ test("안전 점검: 시작하기 전에 어느 회사로 보내는지, 도는 �
   const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현", "보안 검토"], checker: "Codex", started: 0 };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   render(PlanDecide, { id: "a", plan: view("plan", "계획"), live, folderName: "카페" } as any);
-  expect(screen.getByText("끝나면 Codex 가 안전 점검을 해요. 이 대화와 폴더의 파일을 OpenAI 로 보내요.")).toBeTruthy();
+  expect(screen.getByText("끝나면 Codex 가 안전 점검을 해요. 이 대화와 첨부, 폴더의 파일을 OpenAI 로 보내요.")).toBeTruthy();
+  cleanup();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(PlanDecide, { id: "a", plan: view("plan", "계획"), live: { ...live, wary: "Codex" }, folderName: "카페" } as any);
+  expect(screen.getByText("앞 안전 점검에서 Codex 가 말한 것이 있어, '믿고 맡기기'여도 이번 계획은 먼저 보여 드려요.")).toBeTruthy();
   cleanup();
   const run = { ...live, status: "running", stage: "보안 검토", step: 2, steps: 2 };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

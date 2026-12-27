@@ -75,7 +75,7 @@ export function group(views: View[]): Turn[] {
       // 보안 검토는 결과 카드로 밖에 둔다(이슈 149). 돌지 않은 검토(중지)는 '고칠 것 없음'으로 보이지 않게 오류로.
       // 작업 내역이 아예 없는 1.x 기록은 예전처럼 접어 둔다
       else if (v.title === "보안 검토") { // i18n-ok: 엔진 단계 이름과 비교
-        if (ran) ai.shown.push({ ...v, kind: "review", by: last?.log?.by, maker: makerOf(cur) });
+        if (ran) ai.shown.push({ ...v, kind: "review", by: last?.log?.by, maker: makerOf(cur), version: cur.mine?.versions });
         else if (ai.stages.some((s) => s.log)) ai.shown.push({ ...v, kind: "error" });
       }
     } else {

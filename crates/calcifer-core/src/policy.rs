@@ -96,6 +96,11 @@ impl Policy {
         self.services.is_empty() || self.services.contains(&id)
     }
 
+    /// 묻지 않고 다른 회사로 보내는 일에 써도 되는지. 정책 파일을 읽지 못했으면 보내지 않는다
+    pub fn allows_unasked(&self, id: ServiceId) -> bool {
+        !self.broken && self.allows(id)
+    }
+
     /// 설정 칸 하나를 잠근 값(잠그지 않았으면 None)
     pub fn locked(&self, key: &str) -> Option<bool> {
         match key {
@@ -190,6 +195,7 @@ mod tests {
                 (Some(false), Some(false))
             );
             assert!(!b.links_ok() && b.allows(ServiceId::Codex));
+            assert!(!b.allows_unasked(ServiceId::Codex));
         }
     }
 }

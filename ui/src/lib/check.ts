@@ -14,7 +14,12 @@ export type Sorted = {
 };
 
 /** 점검 결과 카드 자료. turns.ts 가 점검 보고서에 만든 AI 와 점검한 AI 를 붙인다 */
-export type Review = View & { by?: By | null; maker?: string };
+export type Review = View & {
+  by?: By | null;
+  maker?: string;
+  /** 요청의 판 수. 같은 자리에 다시 보낸 뒤 앞 판에서 고른 값이 붙지 않게 한다 */
+  version?: number;
+};
 
 export function sorted(v: Review): Sorted {
   const out: Sorted = { same: [], only: [], split: [] };
@@ -62,25 +67,30 @@ export function whoChecked(v: Review, live = false): string {
   if (i) {
     const say = { ai: i.service, maker: ai };
     switch (i.why) {
-      case "policy": return t("관리자 정책으로 {ai} 를 쓸 수 없어서, 만든 AI 인 {maker} 가 대신 점검했어요.", say);
-      case "used": return t("{ai} 사용량을 다 써서, 만든 AI 인 {maker} 가 대신 점검했어요.", say);
-      case "gone": return t("{ai} 연결이 끊겨서, 만든 AI 인 {maker} 가 대신 점검했어요.", say);
-      case "failed": return t("{ai} 가 점검을 끝내지 못해서, 만든 AI 인 {maker} 가 대신 점검했어요.", say);
-      default: return t("이런 대화는 다른 AI 에 보내지 않아서, 만든 AI 인 {maker} 가 점검했어요.", say);
+      case "policy": return t("관리자 정책으로 {ai} 를 쓸 수 없어서, 파일을 만든 {maker} 가 대신 점검했어요.", say);
+      case "used": return t("{ai} 사용량을 다 써서, 파일을 만든 {maker} 가 대신 점검했어요.", say);
+      case "gone": return t("{ai} 연결이 끊겨서, 파일을 만든 {maker} 가 대신 점검했어요.", say);
+      case "failed": return t("{ai} 가 점검을 끝내지 못해서, 파일을 만든 {maker} 가 대신 점검했어요.", say);
+      case "address": return t("{ai} 를 따로 정한 주소로 쓰고 있어서, 파일을 만든 {maker} 가 점검했어요.", say);
+      case "secret": return t("기록에 남기지 않는 대화라 다른 AI 에 보내지 않고, {maker} 가 점검했어요.", say);
+      default: return t("메신저로 맡겼거나 나눠 맡긴 일이라 다른 AI 에 보내지 않고, {maker} 가 점검했어요.", say);
     }
   }
-  if (ai === maker) return t("만든 {ai} 가 점검했어요.", { ai });
+  if (ai === maker) return t("파일을 만든 {ai} 가 점검도 했어요.", { ai });
   if (!v.fixes?.length || (live && !v.opinion)) return t("{ai} 가 점검했어요.", { ai });
   if (!v.opinion) return t("{ai} 가 점검했어요. {maker} 의 의견은 받지 못했어요.", { ai, maker });
   const s = sorted(v);
   return s.split.length || s.only.length
-    ? t("{ai} 가 점검하고, 만든 {maker} 에게도 물어봤어요.", { ai, maker })
-    : t("{ai} 가 점검하고, 만든 {maker} 도 같은 의견이에요.", { ai, maker });
+    ? t("{ai} 가 점검하고, 파일을 만든 {maker} 에게도 물어봤어요.", { ai, maker })
+    : t("{ai} 가 점검했고, 파일을 만든 {maker} 도 같은 의견이에요.", { ai, maker });
 }
 
-export function reviewTitle(v: Review): string {
+/** live: 아직 도는 차례. 의견을 묻는 동안에는 고칠지 정해지지 않아 '확인할 것'이라고 한다 */
+export function reviewTitle(v: Review, live = false): string {
   const { same, only, split } = sorted(v);
-  const n = same.length + only.length;
+  // 카드에 다 싣지 못한 것도 센다: 위 변경 카드가 말하는 수와 같게
+  const n = same.length + only.length + (v.fixes_left ?? 0);
+  if (n && live && !v.opinion) return t("안전 점검 결과: 확인할 것 {n}건", { n });
   const m = split.length;
   if (n && m) return t("안전 점검 결과: 수정할 것 {n}건, 의견이 다른 것 {m}건", { n, m });
   if (m) return t("안전 점검 결과: 의견이 다른 것 {m}건", { m });

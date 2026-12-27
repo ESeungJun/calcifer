@@ -58,7 +58,7 @@ export type Activity = { kind: string; detail: string; id?: string; done?: boole
 /** 안전 점검을 한 AI(Rust check::By). instead: 만든 AI 가 대신한 때 고른 AI 와 까닭 */
 export type By = {
   service: string;
-  instead?: { service: string; why: "secret" | "source" | "policy" | "used" | "gone" | "failed"; note?: string } | null;
+  instead?: { service: string; why: "secret" | "source" | "policy" | "used" | "gone" | "address" | "failed"; note?: string } | null;
   /** 한도 뒤 점검만 이어받은 차례 */
   taken?: boolean;
 };
@@ -155,6 +155,8 @@ export type Live = {
   checker?: ServiceId | null;
   /** 점검에서 나온 것을 묻고 있는 만든 AI(이슈 482) */
   asking?: ServiceId | null;
+  /** '믿고 맡기기'인데 계획을 보여 주는 까닭: 앞 점검에서 지적한 다른 AI(이슈 482) */
+  wary?: string | null;
   started: number;
 };
 export type Conversation = {

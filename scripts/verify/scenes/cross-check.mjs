@@ -52,7 +52,7 @@ export function crossCheckScenes({ scenes, ids, view, thread }) {
   add("이상없음", made(codex, [], null, { fixes_none: true }), { act: card });
   add("대신점검", made(instead("used"), [PRICE, PHOTO]), { act: card });
   add("대신점검-연결끊김", made(instead("gone"), []), { act: card });
-  add("대신점검-실패", made(instead("failed", "10분 안에 끝나지 않아 멈췄어요."), [PRICE]), { act: card });
+  add("대신점검-실패", made(instead("failed", "10분 안에 끝내지 못했어요."), [PRICE]), { act: card });
   const next = `검토에서 나온 것을 수정해 줘.\n- ${PRICE}\n- ${PHOTO}\n\n그대로 둘 것:\n- ${PHONE}`;
   add("지난차례", [...made(codex, three, split), view("mine", "나", next, { meta: "Claude Code, 기본 모델, 자동" }), view("answer", "답변", "", { html: "<p>가격과 사진을 고쳤어요.</p>" })], { act: card });
   const reads = [{ kind: "읽기", detail: "index.html", done: true }, { kind: "읽기", detail: "style.css", done: true }, { kind: "읽기", detail: "가격표.csv" }];
@@ -60,6 +60,9 @@ export function crossCheckScenes({ scenes, ids, view, thread }) {
   add("의견묻는중", made(codex, three).slice(0, 5), { act: until("Claude Code 에게 의견을 묻는 중"), conv: { live: live({ stage: "보안 검토", asking: "Claude Code", activities: reads.slice(0, 1) }) } });
   add("시작전확인", [made(codex, [])[0], view("plan", "변경 계획", "", { html: "<ul><li>index.html: 가게 소개와 메뉴, 문의 양식을 넣어요.</li><li>style.css: 색과 글자 크기를 정해요.</li></ul>" })],
     { act: until("끝나면 Codex 가 안전 점검을 해요."), conv: { live: live({ status: "waiting", stage: "확인 기다림", step: 0, steps: 0 }) } });
+
+  add("믿고맡기기확인", [...made(codex, three, split), view("mine", "나", "제목을 '달빛 카페'로 바꿔 줘.", { meta: "Claude Code, 기본 모델, 자동" }), view("plan", "변경 계획", "", { html: "<ul><li>index.html: 제목을 '달빛 카페'로 바꿔요.</li></ul>" })],
+    { act: until("앞 안전 점검에서 Codex 가 말한 것이 있어"), conv: { live: live({ status: "waiting", stage: "확인 기다림", step: 0, steps: 0, wary: "Codex" }) } });
 
   // 설정 › 일반의 '다 만든 뒤 안전 점검'
   const off = { $by: "service", map: { Codex: "logged_out" }, else: "ready" };

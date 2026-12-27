@@ -782,11 +782,11 @@
                 <div>{t("{ai} 연결이 끊겨서 지금은 만든 AI 가 점검해요.", { ai: checkAi })} <button class="link in" type="button" onclick={toServices}>{t("연결하기")}</button></div>
               {:else}
                 {#if checkAi && checkAi === mainAi}<div>{t("지금 쓰는 AI 와 같아서, 다른 AI 로 만들 때만 {ai} 가 따로 점검해요.", { ai: checkAi })}</div>
-                {:else}<div>{checkAi ? t("{ai} 가 만든 AI 가 놓친 것까지 살펴보고, 의견이 다르면 둘 다 보여 드려요.", { ai: checkAi }) : t("다른 AI 를 고르면 만든 AI 가 놓친 것까지 한 번 더 살펴봐요.")}</div>{/if}
+                {:else}<div>{checkAi ? t("만든 AI 가 놓친 것까지 {ai} 가 한 번 더 살펴봐요. 의견이 다르면 둘 다 보여 드려요.", { ai: checkAi }) : t("다른 AI 를 고르면 만든 AI 가 놓친 것까지 한 번 더 살펴봐요.")}</div>{/if}
                 <div>{checkAi
-                  ? t("점검할 때마다 대화와 폴더의 파일을 {company} 로 보내고, {ai} 사용량을 써요. 파일은 바꾸지 않아요.", { ai: checkAi, company: checkInfo?.company ?? checkAi })
-                  : t("점검할 때마다 대화와 폴더의 파일을 그 AI 회사로 보내고, 그 AI 의 사용량을 써요.")}</div>
-                {#if !checkAi || checkAi === "Codex"}<div>{t("Codex 는 폴더 밖 파일도 읽을 수 있어요(비밀 폴더 제외).")}</div>{/if}
+                  ? t("점검할 때마다 대화, 첨부, 폴더의 파일을 {company} 로 보내고, {ai} 사용량을 써요. 파일은 바꾸지 않아요.", { ai: checkAi, company: checkInfo?.company ?? checkAi })
+                  : t("점검할 때마다 대화, 첨부, 폴더의 파일을 그 AI 회사로 보내고, 그 AI 의 사용량을 써요.")}</div>
+                {#if !checkAi || checkAi === "Codex"}<div>{t("Codex 는 폴더 밖 파일도 읽을 수 있어요.")}</div>{/if}
                 <div><More text={t("수정할 것이 나오면 만든 AI 에게도 물어봐서 시간과 사용량이 더 들어요. 기록에 남기지 않는 대화, 메신저로 맡긴 일, 나눠 맡긴 일은 만든 AI 가 점검해요. 예약한 일은 고른 AI 가 점검해요.")} /></div>
               {/if}
             </div>
@@ -823,11 +823,11 @@
                 {@const never = !!nextAi && nextAi !== mainAi && mainAi === "Gemini CLI"}
                 {#if never}<div>{t("지금 쓰는 Gemini CLI 는 언제 풀리는지 알려 주지 않아서, 멈추면 넘기지 않고 물어봐요.")}</div>{/if}
                 <div>{nextAi && never
-                  ? t("다른 AI 를 쓰다 멈추면 묻지 않고 {ai} 로 넘겨요. 대화와 폴더의 파일을 {company} 로 보내고, {ai} 사용량을 써요.", { ai: nextAi, company: nextInfo?.company ?? nextAi })
+                  ? t("다른 AI 를 쓰다 멈추면 묻지 않고 {ai} 로 넘겨요. 대화, 첨부, 폴더의 파일을 {company} 로 보내고, {ai} 사용량을 써요.", { ai: nextAi, company: nextInfo?.company ?? nextAi })
                   : nextAi
-                  ? t("묻지 않고 {ai} 로 넘겨요. 대화와 폴더의 파일을 {company} 로 보내고, {ai} 사용량을 써요.", { ai: nextAi, company: nextInfo?.company ?? nextAi })
-                  : t("AI 를 골라 두면 묻지 않고 넘겨요. 대화와 폴더의 파일을 그 AI 회사로 보내고, 그 AI 의 사용량을 써요.")}</div>
-                {#if nextAi === "Codex"}<div>{t("Codex 는 폴더 밖 파일도 읽을 수 있어요(비밀 폴더 제외).")}</div>{/if}
+                  ? t("묻지 않고 {ai} 로 넘겨요. 대화, 첨부, 폴더의 파일을 {company} 로 보내고, {ai} 사용량을 써요.", { ai: nextAi, company: nextInfo?.company ?? nextAi })
+                  : t("AI 를 골라 두면 묻지 않고 넘겨요. 대화, 첨부, 폴더의 파일을 그 AI 회사로 보내고, 그 AI 의 사용량을 써요.")}</div>
+                {#if nextAi === "Codex"}<div>{t("Codex 는 폴더 밖 파일도 읽을 수 있어요.")}</div>{/if}
                 <div>{t("넘겨받은 AI 는 '믿고 맡기기'여도 파일을 바꾸기 전에 계획을 보여 드리고 확인을 받아요.")}</div>
               {/if}
             </div>

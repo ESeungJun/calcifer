@@ -89,6 +89,10 @@ pub const ENTRIES: &[(&str, &str)] = &[
         "{minutes}분이 지나도 끝나지 않아 멈췄어요. 요청을 작게 나눠 다시 보내 주세요.",
         "It didn't finish after {minutes} minutes, so it was stopped. Split the request into smaller parts and send again.",
     ),
+    (
+        "{n}분 안에 끝내지 못했어요.",
+        "It didn't finish within {n} minutes.",
+    ),
     (" (끝난 번호 {c})", " (exit code {c})"),
     ("응답이 없었어요", "No response"),
     (

@@ -194,20 +194,26 @@
   }
 
   /** 맨 아래로. 고를 것이 있는 점검 카드가 칸보다 길면 한쪽 의견만 보이지 않게 카드 머리에 멈춘다(이슈 482) */
-  function toEnd() {
+  function toEnd(past = false) {
     if (!thread) return;
     thread.scrollTop = thread.scrollHeight;
-    const card = [...thread.querySelectorAll("[data-head]")].at(-1);
-    const over = card ? card.getBoundingClientRect().top - thread.getBoundingClientRect().top - 12 : 0;
+    const over = past ? 0 : overHead();
     if (over < 0) thread.scrollTop += over;
+  }
+  /** 고를 카드의 머리가 칸 위로 얼마나 넘어갔는지(0보다 작으면 넘어감) */
+  function overHead(): number {
+    const card = thread && [...thread.querySelectorAll("[data-head]")].at(-1);
+    return card && thread ? card.getBoundingClientRect().top - thread.getBoundingClientRect().top - 12 : 0;
   }
 
   /** 화면을 바꾸면서 맨 아래에 있었으면 계속 붙인다. more: 새 답이 온 것인지 */
   function show(more: boolean, change: () => void) {
     stick = !thread || chasing || gap() < 80;
     const before = thread?.scrollHeight ?? 0;
+    // 버튼을 누르려고 카드를 다 내려 읽었으면 머리로 되돌리지 않는다
+    const past = !chasing && overHead() < -4;
     change();
-    if (stick && ui.focus?.id !== id) queueMicrotask(() => { toEnd(); away = false; fresh = false; });
+    if (stick && ui.focus?.id !== id) queueMicrotask(() => { toEnd(past); away = false; fresh = false; });
     // 올려 보는 중에 아래가 길어졌으면 새 답이 온 것
     else if (!stick) queueMicrotask(() => { if (more && thread && thread.scrollHeight > before + 8) fresh = true; mark(); });
   }

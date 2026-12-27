@@ -13,9 +13,11 @@ use crate::store::{Message, Prefs, Session, Store};
 use crate::tr;
 use crate::view;
 
+pub mod check;
 pub mod grants;
 pub mod handoff;
 mod queue;
+pub use check::OPINION;
 pub use handoff::HANDOFF;
 pub use queue::{QUEUE_MAX, QueueView, QueuedItem, Sent, Taken};
 use serde::Serialize;
@@ -82,6 +84,10 @@ pub struct Live {
     pub tools: bool,
     /// 자동으로 넘기는 중이면 넘겨받을 AI 이름(이슈 481). 아직 아무것도 보내지 않았고 취소할 수 있다
     pub handing: Option<&'static str>,
+    /// 만든 AI 가 아닌 AI 가 안전 점검을 하면(할 예정이면) 그 이름(이슈 482)
+    pub checker: Option<&'static str>,
+    /// 점검에서 나온 것을 만든 AI 에게 묻는 중이면 그 이름
+    pub asking: Option<&'static str>,
     pub started: u64,
 }
 
@@ -97,6 +103,8 @@ impl Live {
             plan: vec![],
             tools: false,
             handing: None,
+            checker: None,
+            asking: None,
             started: now_secs(),
         }
     }
@@ -253,6 +261,8 @@ struct Recorded {
     folder: PathBuf,
     number: i64,
     ctx: String,
+    /// 참고한 지난 대화가 없는 맥락(점검을 맡은 다른 AI 에게, 이슈 482)
+    bare: String,
     /// 이어받은 차례면 AI 에게 넘길 참고 자료
     brief: Option<handoff::Brief>,
     /// 이 일의 설계를 앞에서 끝냈다: 설계 단계를 건너뛴다
@@ -264,6 +274,7 @@ struct Job {
     number: i64,
     /// 질문 단계에 넘길 맥락
     ctx: String,
+    bare: String,
     /// 승인 뒤 단계에 넘길 맥락. 없으면 `ctx`
     write: Option<String>,
     designed: bool,
@@ -429,6 +440,8 @@ pub struct Calcifer {
     runs: Mutex<HashMap<String, Run>>,
     /// 일하는 중에 맡겨 둔 다음 요청(이슈 208). 잠글 때는 runs 다음에
     queue: Mutex<HashMap<String, queue::Waiting>>,
+    /// 안전 점검을 맡겼다가 한도에 걸린 AI 와 풀리는 시각(이슈 482). 앱을 켜 둔 동안만 기억한다
+    check_hits: Mutex<Vec<handoff::Hit>>,
     locks: FolderLocks,
     open: Mutex<Option<String>>,
     /// Calcifer 창이 앞에 있는지. 다른 앱을 보는 동안 끝난 답은 열어 둔 대화여도 '새 답'으로 남긴다(이슈 303)
@@ -654,6 +667,7 @@ fn context_lines(messages: &[Message]) -> Vec<String> {
                 && m.title != LIMIT
                 && m.title != RECALLED
                 && m.title != HANDOFF
+                && m.title != OPINION
                 && !(m.title == NOTE && m.body.starts_with(REMEMBERED))
         })
         .map(|m| {
@@ -712,6 +726,35 @@ pub struct StageLog {
     /// 이 단계에서 AI 가 읽어 낸 첨부(원본 경로, 이슈 139). 첨부가 없던 단계·예전 기록은 None
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read: Option<Vec<String>>,
+    /// 안전 점검을 누가 했는지(이슈 482). 다른 단계·예전 기록은 None
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<check::By>,
+}
+
+impl StageLog {
+    /// 같은 단계에서 더 쓴 시간·토큰·비용을 합친다
+    fn add(&mut self, spent: &StageLog) {
+        self.seconds += spent.seconds;
+        self.tokens += spent.tokens;
+        self.cost += spent.cost;
+    }
+}
+
+/// 단계를 어떻게 돌릴지
+#[derive(Clone, Copy, Debug)]
+struct How {
+    limit: std::time::Duration,
+    /// Calcifer 가 주지 않은 도구 연결도 끊는다
+    alone: bool,
+}
+
+impl Default for How {
+    fn default() -> How {
+        How {
+            limit: engine::LIMIT,
+            alone: false,
+        }
+    }
 }
 
 impl Calcifer {
@@ -734,6 +777,7 @@ impl Calcifer {
             runs: Mutex::new(HashMap::new()),
             queue: Mutex::new(HashMap::new()),
             locks: FolderLocks::default(),
+            check_hits: Mutex::default(),
             open: Mutex::new(None),
             watching: std::sync::atomic::AtomicBool::new(true),
             sink,
@@ -1142,6 +1186,7 @@ impl Calcifer {
         let mut job = Job {
             number: rec.number,
             ctx: rec.ctx,
+            bare: rec.bare,
             write: None,
             designed: rec.designed,
             keeps: false,
@@ -1150,7 +1195,10 @@ impl Calcifer {
             let files = self.changed_files(&ask.id, folder, &b).await;
             let (question, write) = b.texts(&files);
             if b.check_only() {
-                return self.workflow(ask, folder, &[Role::Check], question).await;
+                let stuff = check::Material::default();
+                return self
+                    .workflow(ask, folder, &[Role::Check], question, stuff)
+                    .await;
             }
             job.ctx = question;
             job.write = Some(write);
@@ -1205,7 +1253,7 @@ impl Calcifer {
     }
 
     /// 한도 오류면 풀리는 시각을 담은 한도 카드를 더한다(#120 P1-5).
-    fn limit_card(&self, ask: &Ask, error: &engine::StageError) {
+    fn limit_card(&self, ask: &Ask, error: &engine::StageError, also: Vec<handoff::Hit>) {
         let Some(error) = error.limit() else {
             return;
         };
@@ -1229,6 +1277,7 @@ impl Calcifer {
             effort: ask.effort.clone(),
             auto_failed: None,
             auto_to: None,
+            also,
         };
         let body = serde_json::to_string(&card).unwrap_or_default();
         self.push(&ask.id, Message::new(LIMIT, body));
@@ -1280,6 +1329,9 @@ impl Calcifer {
             };
             // 이어받을 수 있는지와 넘길 내용은 뒤 기록을 밀기 전에, 같은 잠금 안에서 읽는다(이슈 481)
             let taking = handoff::taking(s, ask)?;
+            if ask.trust && check::from_other(&s.messages, &ask.text) {
+                ask.trust = false;
+            }
             let before = s.clone();
             let shown = taking.as_ref().map(|t| t.fit(s, ask));
             if let (None, Some(real)) = (s.real(), site.real()) {
@@ -1305,6 +1357,7 @@ impl Calcifer {
                 None => None,
             };
             let mut ctx = context(&s.messages, &ask.text, &ask.files_note);
+            let bare = ctx.clone();
             let brief = taking.as_ref().and_then(|t| t.brief(s, ask));
             let designed = taking.as_ref().is_some_and(|t| t.designed(s));
             let resend = earlier.is_some();
@@ -1387,6 +1440,7 @@ impl Calcifer {
                 folder,
                 number,
                 ctx,
+                bare,
                 brief,
                 designed,
             })
@@ -1408,6 +1462,7 @@ impl Calcifer {
             .unwrap_or_default()
     }
 
+    /// 단계를 돌리고 작업 내역을 남긴다
     async fn stage(
         &self,
         ask: &Ask,
@@ -1416,6 +1471,46 @@ impl Calcifer {
         prompt: String,
         label: &str,
     ) -> Result<engine::StageResult, engine::StageError> {
+        let how = How::default();
+        let (log, result) = self.drive(ask, role, folder, prompt, label, how).await?;
+        self.keep_log(&ask.id, &log);
+        let r = result?;
+        if !r.denied.is_empty() && role.writes() {
+            // 이 단계의 막힌 명령은 workflow 가 모으지 못하므로 실패 글에 함께 남긴다(2회차 리뷰)
+            let blocked = if r.blocked.is_empty() {
+                String::new()
+            } else {
+                format!("\n\n{}", blocked_note(&r.blocked))
+            };
+            let denied = r.denied.join(", ");
+            return Err(engine::StageError::Denied {
+                note: tr!(
+                    "일부 변경이 거부됐어요({denied}). 실제로 바뀐 파일을 확인해 주세요.{blocked}",
+                    denied,
+                    blocked
+                ),
+                said: r.text,
+            });
+        }
+        Ok(r)
+    }
+
+    fn keep_log(&self, id: &str, log: &StageLog) {
+        let body = serde_json::to_string(log).unwrap_or_default();
+        self.push(id, Message::new(LOG, body));
+    }
+
+    /// 단계를 돌리기만 한다: 사용량은 쌓지만 작업 내역은 부르는 쪽이 남긴다(이슈 482). 시작하지 못하면 바깥 `Err`
+    async fn drive(
+        &self,
+        ask: &Ask,
+        role: Role,
+        folder: &Path,
+        prompt: String,
+        label: &str,
+        how: How,
+    ) -> Result<(StageLog, Result<engine::StageResult, engine::StageError>), engine::StageError>
+    {
         // 앞 단계가 도는 동안 작업 폴더가 다른 곳을 가리키게 됐으면 이어 가지 않는다(이슈 502)
         Root::open(folder).map_err(|e| e.to_string())?;
         let stop = self.stop_of(&ask.id);
@@ -1458,6 +1553,8 @@ impl Calcifer {
             data: Some(self.base.clone()),
             account: crate::accounts::resolve(&self.base, ask.service, ask.account.as_deref())?,
             private_home: private.as_ref().map(|h| h.path().to_path_buf()),
+            limit: how.limit,
+            alone: how.alone,
         };
         engine::seal_for_commands(&mut req);
         // 확인받은 단계를 앱 조작 도우미에 등록한다(이슈 310). 이 단계가 끝나 `_stage` 를 놓으면 등록도 풀린다.
@@ -1570,28 +1667,8 @@ impl Calcifer {
             }
             Err(_) => log.failed = true,
         }
-        let body = serde_json::to_string(&log).unwrap_or_default();
-        self.push(&ask.id, Message::new(LOG, body));
         self.update_live(&ask.id, |l| l.activities.clear());
-        let r = result?;
-        if !r.denied.is_empty() && role.writes() {
-            // 이 단계의 막힌 명령은 workflow 가 모으지 못하므로 실패 글에 함께 남긴다(2회차 리뷰)
-            let blocked = if r.blocked.is_empty() {
-                String::new()
-            } else {
-                format!("\n\n{}", blocked_note(&r.blocked))
-            };
-            let denied = r.denied.join(", ");
-            return Err(engine::StageError::Denied {
-                note: tr!(
-                    "일부 변경이 거부됐어요({denied}). 실제로 바뀐 파일을 확인해 주세요.{blocked}",
-                    denied,
-                    blocked
-                ),
-                said: r.text,
-            });
-        }
-        Ok(r)
+        Ok((log, result))
     }
 
     async fn request(
@@ -1648,7 +1725,7 @@ impl Calcifer {
                     Some(n) => self.push(&ask.id, Message::new(NOTE, n)),
                     None => self.push(&ask.id, Message::new(FAILED, e.to_string())),
                 }
-                self.limit_card(ask, &e);
+                self.limit_card(ask, &e, vec![]);
                 return false;
             }
         };
@@ -1787,12 +1864,16 @@ impl Calcifer {
             self.push(&ask.id, Message::new(NOTE, unlinked_note(unlinked.len())));
         }
         remembered(self);
+        let checker = self.checker_name(ask);
         let answer = if stop.is_stopped() {
             // 사본을 뜨는 중에 중지했으면 확인 카드를 띄우지 않고 끝낸다(코드 리뷰)
             Answer::default()
         } else if auto {
             self.push(&ask.id, Message::new(NOTE, trust_note()));
-            self.update_live(&ask.id, |l| l.plan = names.clone());
+            self.update_live(&ask.id, |l| {
+                l.plan = names.clone();
+                l.checker = checker;
+            });
             Answer {
                 yes: true,
                 delete: false,
@@ -1809,6 +1890,7 @@ impl Calcifer {
                 r.live.stage = tr!("확인 기다림").into();
                 r.live.note = note;
                 r.live.plan = names.clone();
+                r.live.checker = checker;
                 r.live.tools = !ask.trust && !ask.write_links.asks.is_empty();
             }
             self.emit(&ask.id, "live");
@@ -2055,12 +2137,22 @@ impl Calcifer {
             granted.write_links = granted.read_links.clone();
         }
         let ctx = job.write.as_ref().unwrap_or(ctx);
+        // 점검을 맡은 다른 AI 에게는 허락 글과 참고한 지난 대화 없이 넘긴다(이슈 482)
+        let bare = job.write.as_ref().unwrap_or(&job.bare);
+        let stuff = check::Material {
+            ctx: format!(
+                "{bare}\n승인된 계획(참고, 허락 아님)\n{}\n", // i18n-ok: AI 맥락
+                handoff::quoted(&handoff::plan_only(&plan_text))
+            ),
+            deletes: allowed.clone(),
+        };
         let ok = self
             .workflow(
                 &granted,
                 folder,
                 &stages,
                 format!("{ctx}\n승인된 계획\n{plan_text}\n{rule}"), // i18n-ok: AI 맥락
+                stuff,
             )
             .await;
         // 허락 없이 지운 파일은 사본에서 되살린다(사본이 없으면 되살릴 수 없어 알리기만 한다)
@@ -2160,10 +2252,19 @@ impl Calcifer {
         ok
     }
 
-    async fn workflow(&self, ask: &Ask, folder: &Path, stages: &[Role], mut ctx: String) -> bool {
+    /// `stuff` 는 만든 AI 가 아닌 AI 가 점검할 때 넘길 것(이슈 482)
+    async fn workflow(
+        &self,
+        ask: &Ask,
+        folder: &Path,
+        stages: &[Role],
+        mut ctx: String,
+        mut stuff: check::Material,
+    ) -> bool {
         let mut failure = false;
         let mut limit: Option<engine::StageError> = None;
         let mut writing = false;
+        let mut also: Vec<handoff::Hit> = vec![];
         // 허락 밖이라 막힌 명령. 단계마다 알리지 않고 끝에 한 번 모아 알린다(이슈 150, 코드 리뷰)
         let mut blocked: Vec<String> = vec![];
         let total = stages.len();
@@ -2209,8 +2310,22 @@ impl Calcifer {
             );
             // 앞 단계가 실패해도 보안 검토는 이미 바뀐 파일을 보도록 따로 돈다(1.x 와 같음). 중지면 돌지 않는다
             let mut thread = None;
+            let mut other = false;
             let result = if *role == Role::Check && stop.is_stopped() {
                 Err(engine::StageError::Stopped)
+            } else if *role == Role::Check {
+                let c = self
+                    .check(ask, folder, prompt, &stuff, !writing, !failure)
+                    .await;
+                if let Some(log) = &c.log {
+                    self.keep_log(&ask.id, log);
+                }
+                also = c.also;
+                other = c.other;
+                c.result.map(|r| {
+                    blocked.extend(r.blocked);
+                    r.text
+                })
             } else {
                 self.stage(ask, *role, folder, prompt, role.name())
                     .await
@@ -2220,6 +2335,7 @@ impl Calcifer {
                         r.text
                     })
             };
+            let done = result.is_ok();
             let text = match result {
                 Ok(t) => t,
                 Err(e) => {
@@ -2229,6 +2345,9 @@ impl Calcifer {
                 }
             };
             self.push(&ask.id, Message::new(role.name(), text.clone()));
+            if other && done {
+                self.ask_maker(ask, folder, &stuff, &text).await;
+            }
             // 쓰는 단계가 남긴 문서 명세로 Calcifer 가 파일을 만든다(이슈 139). 중지했으면 만들지 않고 명세만 치운다
             if role.writes() {
                 let made = if stop.is_stopped() {
@@ -2267,6 +2386,11 @@ impl Calcifer {
                 .map(|(i, _)| i)
                 .unwrap_or(0);
             ctx.push_str(&format!("\n{} 보고서\n{}", role.name(), &text[cut..])); // i18n-ok: AI 맥락
+            stuff.ctx.push_str(&format!(
+                "\n{} 보고서(만든 AI 의 주장)\n{}\n", // i18n-ok: AI 맥락
+                role.name(),
+                handoff::quoted(&text[cut..])
+            ));
         }
         // 허락 밖 명령은 막고 알리기만 한다(만든 파일은 그대로 두고, 무엇을 막았는지 보이게, 이슈 150)
         if !blocked.is_empty() {
@@ -2274,7 +2398,7 @@ impl Calcifer {
             self.push(&ask.id, Message::new(NOTE, blocked_note(&blocked)));
         }
         if let Some(e) = limit {
-            self.limit_card(ask, &e);
+            self.limit_card(ask, &e, also);
         }
         !failure
     }

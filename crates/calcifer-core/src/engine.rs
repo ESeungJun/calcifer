@@ -925,6 +925,10 @@ pub struct StageRequest {
     pub account: Option<PathBuf>,
     /// 기록 남기지 않는 대화의 Gemini 단계가 쓸 임시 홈(`gemini::PrivateHome`, 이슈 495)
     pub private_home: Option<PathBuf>,
+    /// 이 단계의 최대 실행 시간. 보통 [`LIMIT`]
+    pub limit: Duration,
+    /// Calcifer 가 주지 않은 도구 연결까지 끊는다(이슈 482). Codex 는 사용자·폴더 설정에 있는 MCP 서버를 읽기 단계에서도 띄운다
+    pub alone: bool,
 }
 
 /// 명령을 안전하게 돌릴 수 있는 컴퓨터인지(이슈 150). Claude Code 샌드박스는 macOS·Linux 에만 있어서 Windows 에서는 명령을 열지 않는다
@@ -1556,6 +1560,11 @@ fn codex_args_with(req: &StageRequest, guard: bool) -> Vec<String> {
     let mut a: Vec<String> = ["exec", "--ephemeral", "--skip-git-repo-check", "--json"]
         .map(String::from)
         .to_vec();
+    if req.alone {
+        // `-c mcp_servers={}` 는 합쳐지기만 해서 서버가 그대로 뜬다(0.179 에서 확인). 로그인은 이 인자와 상관없이 읽는다.
+        // 폴더의 `.codex/config.toml` 도 믿는 폴더 목록이 사용자 설정에 있어 함께 빠진다
+        a.push("--ignore-user-config".into());
+    }
     if guard {
         a.extend(codex_profile(req.role.writes(), &codex_rules(req)));
     } else {
@@ -1779,6 +1788,8 @@ pub async fn probe_limits(
         data: None,
         account,
         private_home: None,
+        limit: LIMIT,
+        alone: false,
     };
     let r = run_stage(&req, &Stop::new(), &mut |_| {})
         .await
@@ -2045,7 +2056,7 @@ pub async fn run_stage(
         result
     };
     let outcome = tokio::select! {
-        r = tokio::time::timeout(LIMIT, read) => r.ok(),
+        r = tokio::time::timeout(req.limit, read) => r.ok(),
         _ = stop.wait() => None,
     };
     let timed_out = outcome.is_none() && !stop.is_stopped();
@@ -2063,7 +2074,7 @@ pub async fn run_stage(
     if timed_out {
         return Err(StageError::Timeout(tr!(
             "{minutes}분이 지나도 끝나지 않아 멈췄어요. 요청을 작게 나눠 다시 보내 주세요.",
-            minutes = LIMIT.as_secs() / 60
+            minutes = req.limit.as_secs() / 60
         )));
     }
     match outcome.flatten() {
@@ -2200,6 +2211,8 @@ mod tests {
             data: None,
             account: None,
             private_home: None,
+            limit: LIMIT,
+            alone: false,
         }
     }
 

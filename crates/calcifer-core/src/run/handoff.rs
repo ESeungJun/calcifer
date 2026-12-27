@@ -112,6 +112,9 @@ pub struct Card {
     /// 자동으로 넘기려던 AI 이름
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_to: Option<String>,
+    /// 안전 점검을 맡기려다 함께 한도에 걸린 다른 AI(이슈 482)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<Hit>,
 }
 
 /// 이어받은 차례의 표시
@@ -337,7 +340,8 @@ fn hits(messages: &[Message], next: &Next) -> Vec<Hit> {
     let last = turns(messages).last().map_or(0, |t| t.0);
     let mut out: Vec<Hit> = mark_at(messages, last).map_or(vec![], |m| m.tried);
     let cards = std::iter::once(next.card).chain(last..messages.len());
-    for hit in cards.filter_map(|i| read_card(&messages[i])).map(|c| c.hit) {
+    let found = cards.filter_map(|i| read_card(&messages[i]));
+    for hit in found.flat_map(|c| c.also.into_iter().chain([c.hit])) {
         out.retain(|h| (&h.service, &h.account) != (&hit.service, &hit.account));
         out.push(hit);
     }
@@ -360,6 +364,11 @@ enum Basis {
 }
 
 fn basis(s: &Session, origin: usize) -> Basis {
+    basis_at(s, origin, false)
+}
+
+/// `running` 은 그 차례가 아직 도는 중인지. 도는 동안 이번 사본은 자리(`msg`)가 없는 가장 새 것이다
+fn basis_at(s: &Session, origin: usize, running: bool) -> Basis {
     let msgs = &s.messages;
     let sums: Vec<usize> = (origin..msgs.len())
         .filter(|&i| msgs[i].title == SUMMARY)
@@ -374,6 +383,11 @@ fn basis(s: &Session, origin: usize) -> Basis {
             let snap = snap_of(s, &p.place);
             snap.exists().then_some((at, snap))
         });
+    let point = point.or_else(|| {
+        let newest = s.points().pop().filter(|p| running && p.msg.is_none())?;
+        let snap = snap_of(s, &newest.place);
+        snap.exists().then_some((msgs.len(), snap))
+    });
     if let Some((at, snap)) = point {
         let partial = sums
             .iter()
@@ -441,7 +455,7 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 /// 앞 계획에서 지울 파일·명령·연결 도구 목록을 뗀 글
-fn plan_only(body: &str) -> String {
+pub(super) fn plan_only(body: &str) -> String {
     let (body, _) = view::take_deletes(body);
     let (body, _, _) = view::take_runs(&body);
     let (body, _, _) = view::take_outs(&body);
@@ -449,7 +463,7 @@ fn plan_only(body: &str) -> String {
 }
 
 /// 앞 AI 가 쓴 글이 새 AI 에게 지시처럼 읽히지 않게 줄마다 인용 표시를 붙인다
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     let lines: Vec<String> = text.lines().map(|l| format!("> {l}")).collect();
     lines.join("\n")
 }
@@ -492,6 +506,8 @@ fn past(chain: &[&[Message]]) -> String {
             } else {
                 "끝남"
             };
+            // 안전 점검은 만든 AI 가 아닌 AI 가 했을 수 있다(이슈 482)
+            let who = log.by.as_ref().map_or(&who, |b| &b.service);
             out += &format!("- {who}: {} {how}\n", role.name());
         }
     }
@@ -955,14 +971,14 @@ impl Calcifer {
         }
     }
 
-    fn picked_account(&self, service: ServiceId) -> Option<String> {
+    pub(super) fn picked_account(&self, service: ServiceId) -> Option<String> {
         let p = self.prefs.lock().unwrap();
         let id = p.data.get("accounts")?.get(engine::service(service).name)?;
         id.as_str().filter(|a| !a.is_empty()).map(String::from)
     }
 
     /// 그 AI(고른 계정)의 사용량이 남았는지. 저장된 한도와 이 일에서 걸린 것을 함께 본다
-    fn has_room(&self, service: ServiceId, tried: &[Hit], now: i64) -> bool {
+    pub(super) fn has_room(&self, service: ServiceId, tried: &[Hit], now: i64) -> bool {
         let account = self.picked_account(service);
         let name = engine::service(service).name;
         !crate::usage::used_up(&self.base, service, account.as_deref(), now)
@@ -1166,34 +1182,78 @@ impl Calcifer {
 
     /// 바뀐 파일을 견준다. 다른 대화가 이 폴더를 바꾸는 중이면 기다리지 않고 '확인할 수 없음'으로 넘긴다
     pub(super) async fn changed_files(&self, id: &str, folder: &Path, brief: &Brief) -> String {
+        let _held = match &brief.basis {
+            Basis::Compare { .. } => match self.locks.hold(folder, format!("handoff:{id}")) {
+                None => return UNKNOWN.into(),
+                held => held,
+            },
+            _ => None,
+        };
+        basis_text(&brief.basis).await
+    }
+
+    /// 이 차례가 지금까지 바꾼 파일(안전 점검을 맡은 다른 AI 에게, 이슈 482). 이 차례가 이미 폴더를 잡고 있어 잠금을 새로 잡지 않는다.
+    /// 이어받은 차례면 처음 요청 때와 견준다
+    pub(super) async fn changed_now(&self, id: &str, deletes: &[String]) -> String {
+        let found = {
+            let st = self.store.lock().unwrap();
+            st.get(id).map(|s| {
+                let last = turns(&s.messages).last().map_or(0, |t| t.0);
+                let mark = mark_at(&s.messages, last).filter(Mark::handed);
+                basis_at(s, mark.map_or(last, |m| m.origin), true)
+            })
+        };
+        let mut out = match found {
+            Some(b) => basis_text(&b).await,
+            None => UNKNOWN.into(),
+        };
         // i18n-ok-begin: AI 맥락
-        const UNKNOWN: &str =
-            "\n바뀐 파일은 확인할 수 없어요. 폴더를 직접 읽고 무엇이 되어 있는지 판단하세요.\n";
-        match &brief.basis {
-            Basis::Nothing => "\n바뀐 파일 없음\n".into(),
-            Basis::Reverted => {
-                "\n사용자가 앞 변경을 되돌렸어요. 폴더는 바꾸기 전 상태예요.\n".into()
-            }
-            Basis::Unknown => UNKNOWN.into(),
-            Basis::Compare {
-                snap,
-                partial,
-                undone,
-            } => {
-                let Some(held) = self.locks.hold(folder, format!("handoff:{id}")) else {
-                    return UNKNOWN.into();
-                };
-                let snap = snap.clone();
-                let diff = tokio::task::spawn_blocking(move || snap.diff()).await;
-                drop(held);
-                match diff {
-                    Ok(Ok(c)) => files_text(&c, *partial, *undone),
-                    _ => UNKNOWN.into(),
-                }
+        if !deletes.is_empty() {
+            out += &format!(
+                "점검이 끝나면 앱이 지울 파일(사용자가 허락함. 아직 있는 것이 맞음): {}\n",
+                serde_json::to_string(deletes).unwrap_or_default()
+            );
+        }
+        out += "허락 없이 지워진 파일은 점검이 끝나면 앱이 되살려요.\n";
+        // i18n-ok-end
+        out
+    }
+
+    /// 이 차례가 이어받은 일이면 앞에서 한도에 걸린 AI 들
+    pub(super) fn tried_here(&self, id: &str) -> Vec<Hit> {
+        let st = self.store.lock().unwrap();
+        let mark = st.get(id).and_then(|s| {
+            let last = turns(&s.messages).last()?.0;
+            mark_at(&s.messages, last)
+        });
+        mark.map_or(vec![], |m| m.tried)
+    }
+}
+
+const UNKNOWN: &str =
+    "\n바뀐 파일은 확인할 수 없어요. 폴더를 직접 읽고 무엇이 되어 있는지 판단하세요.\n"; // i18n-ok: AI 맥락
+
+/// 바뀐 파일을 견줘 AI 에게 넘길 글로 적는다. 폴더 잠금은 부르는 쪽이 쥔다
+async fn basis_text(basis: &Basis) -> String {
+    // i18n-ok-begin: AI 맥락
+    match basis {
+        Basis::Nothing => "\n바뀐 파일 없음\n".into(),
+        Basis::Reverted => "\n사용자가 앞 변경을 되돌렸어요. 폴더는 바꾸기 전 상태예요.\n".into(),
+        Basis::Unknown => UNKNOWN.into(),
+        Basis::Compare {
+            snap,
+            partial,
+            undone,
+        } => {
+            let snap = snap.clone();
+            let diff = tokio::task::spawn_blocking(move || snap.diff()).await;
+            match diff {
+                Ok(Ok(c)) => files_text(&c, *partial, *undone),
+                _ => UNKNOWN.into(),
             }
         }
-        // i18n-ok-end
     }
+    // i18n-ok-end
 }
 
 impl Brief {
@@ -1228,6 +1288,7 @@ mod tests {
             effort: String::new(),
             auto_failed: None,
             auto_to: None,
+            also: vec![],
         }
     }
 

@@ -1084,6 +1084,8 @@ const PREF_KEYS: &[&str] = &[
     "accounts",
     // 사용량을 다 쓰면 넘길 AI(이슈 481)
     "auto_handoff",
+    // 안전 점검을 맡길 AI(이슈 482)
+    "check_ai",
 ];
 
 /// 설정 한 칸의 값이 맞는 꼴인지
@@ -1095,8 +1097,8 @@ fn pref_ok(key: &str, value: &Value) -> bool {
         // 화면 언어(이슈 246)
         "lang" => value.as_str().is_some_and(|v| matches!(v, "ko" | "en")),
         "service" | "model" | "effort" => value.is_string() || value.is_null(),
-        // 넘길 AI(이슈 481): 물어보기(null)이거나 아는 서비스 이름만
-        "auto_handoff" => {
+        // 넘길 AI(이슈 481)·점검할 AI(이슈 482): 고르지 않음(null)이거나 아는 서비스 이름만
+        "auto_handoff" | "check_ai" => {
             value.is_null() || value.as_str().is_some_and(|v| engine::named(v).is_some())
         }
         "tabs" => value

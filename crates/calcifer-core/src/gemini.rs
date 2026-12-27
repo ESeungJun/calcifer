@@ -797,6 +797,8 @@ mod tests {
             data: None,
             account: None,
             private_home: None,
+            limit: crate::engine::LIMIT,
+            alone: false,
         }
     }
 

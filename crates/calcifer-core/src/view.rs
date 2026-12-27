@@ -75,6 +75,10 @@ pub struct View {
     pub fault: Option<Fault>,
     /// 이어받은 차례의 표시(이슈 481, kind "handoff")
     pub handoff: Option<Handed>,
+    /// 점검한 AI 가 고칠 것이 없다고 분명히 적었는지(이슈 482). 목록만 비었으면 단정하지 않는다
+    pub fixes_none: bool,
+    /// 점검에서 나온 것에 대한 만든 AI 의 의견(이슈 482, kind "opinion")
+    pub opinion: Option<run::check::Opinion>,
 }
 
 /// 오류 카드가 원인을 제목으로, 원인에 맞는 버튼을 보이게 나눈 것(이슈 483)
@@ -553,13 +557,28 @@ pub const FIX_MARK: &str = "CALCIFER_FIX";
 const MAX_FIXES: usize = 5;
 const FIX_CHARS: usize = 200;
 
+/// 고칠 것이 없다는 뜻으로 적은 항목인지. AI 가 화면 언어로 답할 수 있어 영어도 본다
+fn is_none_word(item: &str) -> bool {
+    let word = item.trim_matches(|c: char| !c.is_alphanumeric());
+    // i18n-ok: AI 답과 비교
+    ["없음", "없어요", "없습니다"].contains(&word) || word.eq_ignore_ascii_case("none")
+}
+
+/// 점검한 AI 가 목록 자리에 '없음'이라고 적었는지(이슈 482)
+fn says_none(body: &str) -> bool {
+    let lines: Vec<&str> = body.lines().collect();
+    marked_list(&lines, FIX_MARK)
+        .is_some_and(|(_, _, picked)| picked.iter().any(|f| is_none_word(f)))
+}
+
 /// 검토 보고서에서 고칠 것 목록을 떼어 낸다. 표식이 없으면 그대로.
 /// 돌려주는 값: (남은 본문, 카드에 실을 고칠 것, 못 실은 수). 긴 항목은 빼지 않고 줄인다(빠진 줄 모르게 사라지지 않게)
 pub fn take_fixes(body: &str) -> (String, Vec<String>, usize) {
     let lines: Vec<&str> = body.lines().collect();
-    let Some((at, last, picked)) = marked_list(&lines, FIX_MARK) else {
+    let Some((at, last, mut picked)) = marked_list(&lines, FIX_MARK) else {
         return (body.to_string(), vec![], 0);
     };
+    picked.retain(|f| !is_none_word(f));
     let left = picked.len().saturating_sub(MAX_FIXES);
     let fixes: Vec<String> = picked
         .into_iter()
@@ -752,6 +771,8 @@ fn base(kind: &'static str, m: &Message) -> View {
         recalled: vec![],
         fault: None,
         handoff: None,
+        fixes_none: false,
+        opinion: None,
     }
 }
 
@@ -862,6 +883,13 @@ pub fn view(m: &Message) -> View {
         }
         run::REVERT => base("revert", m),
         run::LIMIT => base("limit", m),
+        run::OPINION => {
+            // 화면이 앞 점검 카드에 붙인다
+            let mut v = base("opinion", m);
+            v.body = String::new();
+            v.opinion = serde_json::from_str(&m.body).ok();
+            v
+        }
         run::HANDOFF => {
             // 말풍선으로 보이지 않는다. 화면은 누가 언제 이어받았는지만 그린다(이슈 481)
             let mut v = base("handoff", m);
@@ -886,6 +914,7 @@ pub fn view(m: &Message) -> View {
                 v.html = Some(markdown::render(&body));
                 v.body = body;
                 v.fixes = fixes;
+                v.fixes_none = v.fixes.is_empty() && says_none(&m.body);
                 v.fixes_left = left;
             } else {
                 v.html = Some(markdown::render(&m.body));

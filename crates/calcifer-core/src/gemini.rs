@@ -477,22 +477,19 @@ fn guides_in(folder: &Path, names: &[String]) -> bool {
     let Ok(start) = folder.canonicalize() else {
         return true;
     };
-    // 이름에 폴더가 섞여 있으면(`docs/AI.md`) 마지막 이름으로 넓게 본다
+    // 상위 폴더는 적힌 이름 그대로 찾는다(`docs/AI.md` 처럼 폴더가 섞인 이름도 있다)
+    if start
+        .ancestors()
+        .any(|d| names.iter().any(|n| d.join(n).exists()))
+    {
+        return true;
+    }
+    // 아래로는 마지막 이름만 대소문자 없이 넓게 본다
     let names: Vec<String> = names
         .iter()
         .filter_map(|n| Path::new(n).file_name())
         .map(|n| n.to_string_lossy().to_lowercase())
         .collect();
-    let above = start.ancestors().skip(1);
-    if above
-        .flat_map(|d| names.iter().map(move |n| (d, n)))
-        .any(|(d, n)| {
-            // 맥·Windows 파일 시스템은 대소문자를 가리지 않는다. 가리는 곳을 위해 흔한 이름도 본다
-            d.join(n).exists() || d.join("GEMINI.md").exists()
-        })
-    {
-        return true;
-    }
     if [".gemini/skills", ".agents/skills"]
         .iter()
         .any(|d| start.join(d).exists())
@@ -1095,6 +1092,11 @@ mod tests {
         assert!(guides_in(&work, &own) && !guides_in(&work, &plain));
         std::fs::remove_file(work.join("AGENTS.md")).unwrap();
         assert_eq!(names(r#"{"contextFileName":"A.md"}"#).unwrap().len(), 2);
+        let deep = names(r#"{"contextFileName":"docs/AI.md"}"#).unwrap();
+        assert!(!guides_in(&work, &deep));
+        std::fs::create_dir_all(dir.join("up/docs")).unwrap();
+        std::fs::write(dir.join("up/docs/AI.md"), "지침").unwrap();
+        assert!(guides_in(&work, &deep), "상위 폴더의 docs/AI.md");
         assert!(names("{ // 설명\n}").is_none() && names(r#"{"contextFileName":1}"#).is_none());
         #[cfg(unix)]
         {

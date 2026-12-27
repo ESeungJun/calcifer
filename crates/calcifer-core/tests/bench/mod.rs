@@ -80,6 +80,10 @@ pub fn fake_path() {
         unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", dir.join("claude-home")) };
         // SAFETY: 위와 같다
         unsafe { std::env::set_var("GEMINI_CLI_HOME", dir.join("gemini-home")) };
+        // SAFETY: 위와 같다. 로그인도 이 컴퓨터 것을 보지 않는다: 빈 홈에 가짜 키를 주면 Gemini 는 늘 준비됨이다
+        unsafe { std::env::set_var("HOME", dir.join("home")) };
+        // SAFETY: 위와 같다
+        unsafe { std::env::set_var("GEMINI_API_KEY", "fake") };
         let mut dirs = vec![dir];
         dirs.extend(std::env::split_paths(&old));
         // SAFETY: 시험 시작 때 한 번, 엔진이 실행 파일을 찾기 전에만 바꾼다

@@ -1329,9 +1329,6 @@ impl Calcifer {
             };
             // 이어받을 수 있는지와 넘길 내용은 뒤 기록을 밀기 전에, 같은 잠금 안에서 읽는다(이슈 481)
             let taking = handoff::taking(s, ask)?;
-            if ask.trust && check::from_other(&s.messages, &ask.text) {
-                ask.trust = false;
-            }
             let before = s.clone();
             let shown = taking.as_ref().map(|t| t.fit(s, ask));
             if let (None, Some(real)) = (s.real(), site.real()) {
@@ -1356,6 +1353,7 @@ impl Calcifer {
                 }
                 None => None,
             };
+            ask.trust &= !check::unsettled(&s.messages);
             let mut ctx = context(&s.messages, &ask.text, &ask.files_note);
             let bare = ctx.clone();
             let brief = taking.as_ref().and_then(|t| t.brief(s, ask));

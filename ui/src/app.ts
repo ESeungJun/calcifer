@@ -55,6 +55,15 @@ export type Row = {
 };
 /** 작업 내역 한 줄. 하위 에이전트는 호출 번호(id)와 끝났는지(done)를 함께 든다(#132) */
 export type Activity = { kind: string; detail: string; id?: string; done?: boolean };
+/** 안전 점검을 한 AI(Rust check::By). instead: 만든 AI 가 대신한 때 고른 AI 와 까닭 */
+export type By = {
+  service: string;
+  instead?: { service: string; why: "secret" | "source" | "policy" | "used" | "gone" | "failed"; note?: string } | null;
+  /** 한도 뒤 점검만 이어받은 차례 */
+  taken?: boolean;
+};
+/** 점검에서 나온 것에 대한 만든 AI 의 의견(Rust check::Opinion). fix 는 fixes 의 자리, 답하지 않은 것은 없다 */
+export type Opinion = { service: string; views: { fix: number; agree: boolean; why: string }[] };
 export type StageLog = {
   stage: string;
   seconds: number;
@@ -63,6 +72,8 @@ export type StageLog = {
   items: Activity[];
   denied: string[];
   failed: boolean;
+  /** 안전 점검을 누가 했는지(이슈 482). 다른 단계·예전 기록에는 없다 */
+  by?: By | null;
 };
 // read: 내 요청의 첨부를 AI 가 열어 봤는지(이슈 139). 일이 끝나기 전에는 없다
 export type FileRef = { path: string; name: string; image: boolean; page: boolean; read?: boolean; unreadable?: boolean };
@@ -70,7 +81,7 @@ export type FileRef = { path: string; name: string; image: boolean; page: boolea
 export const UNREADABLE = ["hwp", "hwpx", "xls", "doc", "ppt", "key", "numbers", "pages", "odt", "ods", "odp"];
 export type Change = { tag: "new" | "mod" | "del"; path: string; /** 새로 만들었지만 되돌리거나 지워서 지금은 없음(이슈 469) */ gone?: boolean };
 export type View = {
-  kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert" | "limit" | "review" | "recalled" | "handoff";
+  kind: "mine" | "answer" | "plan" | "report" | "log" | "summary" | "note" | "memory" | "error" | "revert" | "limit" | "review" | "recalled" | "handoff" | "opinion";
   title: string;
   body: string;
   html: string | null;
@@ -107,6 +118,10 @@ export type View = {
   fault?: { cause: "login" | "network" | "model" | "credit" | "busy" | "old" | "stop"; title: string; todo: string; raw: string } | null;
   /** 한도로 멈춘 일을 이어받은 차례의 표시(이슈 481, kind "handoff") */
   handoff?: Handed | null;
+  /** 점검한 AI 가 고칠 것이 없다고 적음(이슈 482) */
+  fixes_none?: boolean;
+  /** 만든 AI 의 의견(이슈 482, kind "opinion") */
+  opinion?: Opinion | null;
 };
 /** 이어받는 방법: 같은 요청 다시 보내기·남은 일 이어 하기·안전 점검만 */
 export type CarryKind = "resend" | "continue" | "check";
@@ -136,6 +151,10 @@ export type Live = {
   tools?: boolean;
   /** 자동으로 넘기는 중이면 넘겨받을 AI(이슈 481). 아직 보내지 않았고 취소할 수 있다 */
   handing?: ServiceId | null;
+  /** 만든 AI 가 아닌 AI 가 안전 점검을 하면(할 예정이면) 그 이름(이슈 482) */
+  checker?: ServiceId | null;
+  /** 점검에서 나온 것을 묻고 있는 만든 AI(이슈 482) */
+  asking?: ServiceId | null;
   started: number;
 };
 export type Conversation = {
@@ -295,6 +314,8 @@ export type Prefs = {
   confirm?: "careful" | "trust";
   /** 사용량을 다 쓰면 묻지 않고 넘길 AI(이슈 481). 없으면 물어본다 */
   auto_handoff?: ServiceId | null;
+  /** 다 만든 뒤 안전 점검을 맡길 AI(이슈 482). 없으면 만든 AI */
+  check_ai?: ServiceId | null;
   /** 일하는 동안 작은 불씨 친구 보이기(기본 켬, 이슈 160) */
   buddy?: boolean;
   /** 어디서나 부르는 단축키 ⌘⇧Space(기본 끔, 이슈 160) */

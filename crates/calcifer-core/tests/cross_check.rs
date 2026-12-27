@@ -266,37 +266,36 @@ async fn comparing_for_the_check_keeps_the_summary() {
     assert_eq!(sums[0], sums[1]);
 }
 
-/// 다른 AI 의 지적으로 고쳐 달라는 요청은 '믿고 맡기기'여도 계획을 보여 준다
+/// 다른 AI 의 지적이 기록에 있으면 어떤 말로 부탁해도 '믿고 맡기기'여도 계획을 보여 준다. 한 번 확인받으면 풀린다
 #[tokio::test(flavor = "multi_thread")]
-async fn fixes_from_another_ai_show_the_plan_first() {
-    let plan = r"말 CALCIFER_EDIT\n고쳐요";
-    let b = bench(
+async fn after_another_ais_findings_the_plan_is_shown_once() {
+    let again = "말 CALCIFER_EDIT\\n고쳐요\n답\n쓰기 가.txt\n";
+    let b = Bench::new(
         "trust",
-        &format!("{VIEWS}\n{plan}\n답\n쓰기 가.txt"),
-        &format!("{FOUND}\n답\n"),
+        &[
+            ("claude", &format!("{MAKE}{VIEWS}\n{again}{again}")),
+            ("codex", &format!("{FOUND}\n말 CALCIFER_FIX\\n- 없음\n")),
+        ],
     );
+    b.pref("check_ai", json!("Codex"));
     b.first().await;
-    let text = "검토에서 나온 것을 수정해 줘.\n- 전화번호가 보여요";
-    b.core
-        .submit(b.ask(ServiceId::Claude, text), None, None)
-        .unwrap();
-    b.waiting().await;
-    b.core.confirm(&b.id, false, false, false, false);
-    b.idle().await;
-    // 다른 요청은 묻지 않고 바꾼다
-    let c = bench(
-        "trust-plain",
-        &format!("{VIEWS}\n{plan}\n답\n쓰기 가.txt"),
-        &format!("{FOUND}\n답\n"),
-    );
-    c.first().await;
-    c.core
-        .submit(c.ask(ServiceId::Claude, "제목을 바꿔 줘"), None, None)
-        .unwrap();
-    let asked = || {
-        let live = c.core.live(&c.id);
-        assert!(live.is_none_or(|l| l.status != Status::Waiting));
-        !c.core.is_running(&c.id)
+    let send = |text: &str| {
+        b.core
+            .submit(b.ask(ServiceId::Claude, text), None, None)
+            .unwrap();
     };
-    assert!(until(asked).await);
+    send("그거 전부 고쳐 줘");
+    b.waiting().await;
+    b.core.confirm(&b.id, true, false, false, false);
+    b.idle().await;
+    assert_eq!(b.calls("codex"), 2);
+    // 이번 점검에서는 나온 것이 없다: 다음 요청은 묻지 않고 바꾼다
+    send("제목을 바꿔 줘");
+    let done = || {
+        let live = b.core.live(&b.id);
+        assert!(live.is_none_or(|l| l.status != Status::Waiting));
+        !b.core.is_running(&b.id)
+    };
+    assert!(until(done).await);
+    assert_eq!(b.calls("codex"), 3);
 }

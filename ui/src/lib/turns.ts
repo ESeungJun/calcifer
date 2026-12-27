@@ -1,6 +1,7 @@
 // 기록 → 화면 묶음. 내 요청 하나와 그 뒤 AI 쪽 기록을 한 차례(turn)로 묶고,
 // 시스템 기록(작업 내역·단계 보고서)은 접히는 '작업 내역'으로, 사람이 볼 것은 밖으로 나눈다(#99).
 import type { Conversation, Handed, StageLog, View } from "../app";
+import type { Review } from "./check";
 import { t, tk } from "../i18n/index.svelte";
 
 /** stopped: 실패가 아니라 사용자가 직접 멈춘 단계(이슈 469) */
@@ -8,7 +9,7 @@ export type Stage = { log: StageLog | null; report: View | null; stopped?: boole
 export type AiTurn = {
   stages: Stage[];
   /** 밖에 보일 것: 답·계획·변경 요약·안내·오류·결과 보고 */
-  shown: View[];
+  shown: Review[];
   /** 한도로 멈춘 일을 이어받은 차례(이슈 481). to 는 이 차례의 AI */
   handed: (Handed & { to: string }) | null;
 };
@@ -31,6 +32,9 @@ export function stageName(stage: string): string {
   return shown ? t(shown) : stage;
 }
 
+/** 이 차례에 일한 AI 이름 */
+const makerOf = (turn: Turn) => (turn.mine?.meta ?? "").split(",")[0].trim();
+
 export function group(views: View[]): Turn[] {
   const turns: Turn[] = [];
   let cur: Turn | null = null;
@@ -48,7 +52,10 @@ export function group(views: View[]): Turn[] {
     }
     const ai: AiTurn = cur.ai;
     if (v.kind === "handoff") {
-      if (v.handoff) ai.handed = { ...v.handoff, to: (cur.mine?.meta ?? "").split(",")[0].trim() };
+      if (v.handoff) ai.handed = { ...v.handoff, to: makerOf(cur) };
+    } else if (v.kind === "opinion") {
+      const review = ai.shown.findLast((x) => x.kind === "review");
+      if (review) review.opinion = v.opinion;
     } else if (v.kind === "log") {
       ai.stages.push({ log: v.log, report: null });
     } else if (v.kind === "report") {
@@ -68,7 +75,7 @@ export function group(views: View[]): Turn[] {
       // 보안 검토는 결과 카드로 밖에 둔다(이슈 149). 돌지 않은 검토(중지)는 '고칠 것 없음'으로 보이지 않게 오류로.
       // 작업 내역이 아예 없는 1.x 기록은 예전처럼 접어 둔다
       else if (v.title === "보안 검토") { // i18n-ok: 엔진 단계 이름과 비교
-        if (ran) ai.shown.push({ ...v, kind: "review" });
+        if (ran) ai.shown.push({ ...v, kind: "review", by: last?.log?.by, maker: makerOf(cur) });
         else if (ai.stages.some((s) => s.log)) ai.shown.push({ ...v, kind: "error" });
       }
     } else {
@@ -77,10 +84,9 @@ export function group(views: View[]): Turn[] {
       ai.shown.push(v);
     }
   }
-  // 엔진은 한도 카드를 변경 요약보다 먼저 남긴다. 다음에 할 일이 담긴 카드라 그 차례의 맨 아래에 둔다(이슈 481)
-  for (const { ai } of turns) {
-    ai.shown = [...ai.shown.filter((v) => v.kind !== "limit"), ...ai.shown.filter((v) => v.kind === "limit")];
-  }
+  // 엔진은 점검 결과와 한도 카드를 변경 요약보다 먼저 남긴다. 다음에 할 일이 담긴 카드라 그 차례의 맨 아래에 둔다(이슈 481·482)
+  const late = (v: View) => (v.kind === "limit" ? 2 : v.kind === "review" && v.fixes?.length ? 1 : 0);
+  for (const { ai } of turns) ai.shown.sort((a, b) => late(a) - late(b));
   return turns;
 }
 

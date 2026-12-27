@@ -1769,6 +1769,10 @@ mod tests {
         assert!(
             !pref_ok("auto_handoff", &json!("codex")) && !pref_ok("auto_handoff", &json!(true))
         );
+        // 안전 점검을 맡길 AI(이슈 482)
+        assert!(PREF_KEYS.contains(&"check_ai"));
+        assert!(pref_ok("check_ai", &json!(null)) && pref_ok("check_ai", &json!("Codex")));
+        assert!(!pref_ok("check_ai", &json!("codex")) && !pref_ok("check_ai", &json!(true)));
         // 목록 폭(이슈 372): 범위 밖·정수 아닌 값은 받지 않는다
         assert!(pref_ok("sidebar_width", &json!(220)) && pref_ok("sidebar_width", &json!(420)));
         assert!(!pref_ok("sidebar_width", &json!(219)) && !pref_ok("sidebar_width", &json!(9999)));

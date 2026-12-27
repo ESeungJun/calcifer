@@ -229,29 +229,31 @@ fn lone(ask: &Ask, service: ServiceId, account: Option<String>) -> Ask {
     a
 }
 
-/// 이 요청이 다른 AI 의 지적으로 고쳐 달라는 것인지. 그 글은 폴더 안의 나쁜 글에 속아 쓰였을 수 있어,
-/// '믿고 맡기기'여도 계획을 한 번 보여 준다. 화면이 알려 주는 값이 아니라 기록으로 본다
-pub(super) fn from_other(messages: &[Message], text: &str) -> bool {
+/// AI 에게 갈 기록에 사용자가 아직 확인하지 않은 다른 AI 의 지적이 있는지. 그 글은 폴더 안의 나쁜 글에 속아 쓰였을 수 있어,
+/// '믿고 맡기기'여도 계획을 한 번 보여 준다. 요청 문구로 가리면 "그거 다 고쳐 줘"가 빠져나가므로 기록으로 본다.
+/// 그동안 만들기는 늘 계획을 확인받고 돌아서, 뒤에 만들기가 있으면 확인받은 것이다
+pub(super) fn unsettled(messages: &[Message]) -> bool {
     let mut maker = String::new();
     let mut other = false;
+    let mut found = false;
     for m in messages {
         if is_mine(m) {
             let who = view::mine_meta(&m.title);
             maker = who.split(',').next().unwrap_or("").trim().to_string();
             other = false;
         } else if m.title == LOG {
-            let by = serde_json::from_str::<StageLog>(&m.body)
-                .ok()
-                .and_then(|l| l.by);
-            other = by.is_some_and(|b| b.service != maker);
-        } else if other && Role::from_name(&m.title) == Some(Role::Check) {
-            let (_, fixes, _) = view::take_fixes(&m.body);
-            if fixes.iter().any(|f| text.contains(f.as_str())) {
-                return true;
+            let Ok(log) = serde_json::from_str::<StageLog>(&m.body) else {
+                continue;
+            };
+            if Role::from_name(&log.stage).is_some_and(|r| r.writes()) {
+                found = false;
             }
+            other = log.by.is_some_and(|b| b.service != maker);
+        } else if other && Role::from_name(&m.title) == Some(Role::Check) {
+            found |= !view::take_fixes(&m.body).1.is_empty();
         }
     }
-    false
+    found
 }
 
 /// 점검 단계의 결과
@@ -593,11 +595,11 @@ mod tests {
     }
 
     #[test]
-    fn a_request_from_another_ais_list_is_noticed() {
-        let log = |by: &str| {
+    fn another_ais_findings_stay_until_a_plan_is_confirmed() {
+        let log = |role: Role, by: Option<&str>| {
             let log = StageLog {
-                stage: Role::Check.name().into(),
-                by: Some(By {
+                stage: role.name().into(),
+                by: by.map(|by| By {
                     service: by.into(),
                     instead: None,
                     taken: false,
@@ -606,19 +608,30 @@ mod tests {
             };
             Message::new(LOG, serde_json::to_string(&log).unwrap())
         };
-        let turn = |by: &str| {
+        let mine = || {
+            Message::new(
+                "나   ·   Claude Code   /   기본 모델   /   자동",
+                "만들어 줘",
+            )
+        };
+        let turn = |by: &str, report: &str| {
             vec![
-                Message::new(
-                    "나   ·   Claude Code   /   기본 모델   /   자동",
-                    "만들어 줘",
-                ),
-                log(by),
-                Message::new(Role::Check.name(), "보고\nCALCIFER_FIX\n- 가격이 달라요"),
+                mine(),
+                log(Role::Build, None),
+                log(Role::Check, Some(by)),
+                Message::new(Role::Check.name(), report),
             ]
         };
-        let ask = "검토에서 나온 것을 수정해 줘.\n- 가격이 달라요";
-        assert!(from_other(&turn("Codex"), ask));
-        assert!(!from_other(&turn("Codex"), "다른 일을 해 줘"));
-        assert!(!from_other(&turn("Claude Code"), ask));
+        let found = "보고\nCALCIFER_FIX\n- 가격이 달라요";
+        let none = "보고\nCALCIFER_FIX\n- 없음";
+        assert!(unsettled(&turn("Codex", found)));
+        assert!(!unsettled(&turn("Codex", none)));
+        assert!(!unsettled(&turn("Claude Code", found)));
+        // 질문만 오간 뒤에도 남고, 확인받아 만든 뒤에는 풀린다
+        let mut later = turn("Codex", found);
+        later.extend([mine(), Message::new(ANSWER, "답")]);
+        assert!(unsettled(&later));
+        later.extend(turn("Codex", none));
+        assert!(!unsettled(&later));
     }
 }

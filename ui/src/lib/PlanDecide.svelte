@@ -104,6 +104,8 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div class="body" role="group" aria-label={t("계획 내용")} tabindex="0">
         <p class="sum" class:steps={live.plan.length > 1}><Icon name="folder" size={15} /><span>{#if live.plan.length > 1}<More text={`${where} ${steps}`} />{:else}{where}{/if}</span></p>
+        <!-- 만든 AI 가 아닌 회사로 대화와 파일이 간다: 접지 않고 고르기 전에 알린다(이슈 482) -->
+        {#if live.checker}<p class="sum steps"><Icon name="check" size={15} /><span>{t("끝나면 {ai} 가 안전 점검을 해요. 이 대화와 폴더의 파일을 {company} 로 보내요.", { ai: live.checker, company: ui.services.find((s) => s.id === live.checker)?.company ?? live.checker })}</span></p>{/if}
         {#if dels.length || runs.length || outs.length}
           <ul class="plan">
             <!-- 바깥에 하는 일은 되돌릴 수 없어 맨 앞에, 줄이지 않고 모두 보인다(이슈 452) -->

@@ -193,12 +193,21 @@
     }
   }
 
+  /** 맨 아래로. 고를 것이 있는 점검 카드가 칸보다 길면 한쪽 의견만 보이지 않게 카드 머리에 멈춘다(이슈 482) */
+  function toEnd() {
+    if (!thread) return;
+    thread.scrollTop = thread.scrollHeight;
+    const card = [...thread.querySelectorAll("[data-head]")].at(-1);
+    const over = card ? card.getBoundingClientRect().top - thread.getBoundingClientRect().top - 12 : 0;
+    if (over < 0) thread.scrollTop += over;
+  }
+
   /** 화면을 바꾸면서 맨 아래에 있었으면 계속 붙인다. more: 새 답이 온 것인지 */
   function show(more: boolean, change: () => void) {
     stick = !thread || chasing || gap() < 80;
     const before = thread?.scrollHeight ?? 0;
     change();
-    if (stick && ui.focus?.id !== id) queueMicrotask(() => { if (thread) thread.scrollTop = thread.scrollHeight; away = false; fresh = false; });
+    if (stick && ui.focus?.id !== id) queueMicrotask(() => { toEnd(); away = false; fresh = false; });
     // 올려 보는 중에 아래가 길어졌으면 새 답이 온 것
     else if (!stick) queueMicrotask(() => { if (more && thread && thread.scrollHeight > before + 8) fresh = true; mark(); });
   }
@@ -609,7 +618,7 @@
             onpick={busy || choosing ? undefined : choose}
             onsplit={busy || conv.workspace ? undefined : split}
             onroute={busy || conv.workspace ? undefined : route}
-            space={!!conv.workspace}
+            space={!!conv.workspace} next={turns[i + 1]?.mine?.body}
             service={serviceOf(tn.mine?.meta, ui.prefs.service ?? "Claude Code")} />
         {/each}
       </div>

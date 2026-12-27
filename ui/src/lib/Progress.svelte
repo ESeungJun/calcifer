@@ -11,9 +11,12 @@
 
   let { live, now, logs = [] }: { live: Live; now: number; logs?: Stage[] } = $props();
 
+  /** 다른 AI 가 점검하면 그 이름까지(이슈 482) */
+  // i18n-ok: 엔진 단계 이름과 비교
+  const nameOf = (stage: string) => (stage === "보안 검토" && live.checker ? t("안전 점검({ai})", { ai: live.checker }) : stageName(stage));
   /** 단계 이름들. 계획은 이미 확인까지 받았으므로 늘 끝난 것으로 맨 앞에 둔다. 엔진의 첫 단계 '설계'는 만들 준비라
    *  '계획'이 다시 도는 것처럼 보이지 않게 '만들기'에 넣어 보인다. 이름을 다 모르면(예전 자료) 숫자로만 */
-  const names = $derived(live.steps > 0 && live.plan.length === live.steps ? live.plan.map(stageName) : []);
+  const names = $derived(live.steps > 0 && live.plan.length === live.steps ? live.plan.map(nameOf) : []);
   const plan = $derived(t("계획"));
   const steps = $derived(names.length && names[0] !== plan ? [plan, ...names] : names);
   const at = $derived(names.length && names[0] !== plan ? live.step : Math.max(1, live.step - 1));
@@ -27,7 +30,7 @@
   /** 아직 아무 활동이 없을 때의 한 줄 */
   const opening = $derived(
     live.steps
-      ? live.stage === "설계" ? t("만들 준비 중") : t("{stage} 시작 중", { stage: stageName(live.stage) }) // i18n-ok: 엔진 단계 이름과 비교
+      ? live.stage === "설계" ? t("만들 준비 중") : t("{stage} 시작 중", { stage: nameOf(live.stage) }) // i18n-ok: 엔진 단계 이름과 비교
       : live.stage && live.stage !== "요청 확인" ? live.stage : t("요청을 살펴보는 중"), // i18n-ok: 엔진 단계 이름과 비교
   );
   const act = $derived(live.activities.at(-1));
@@ -54,7 +57,7 @@
           {/each}
         </ol>
       {:else}
-        <span class="count">{t("{step}/{steps} {stage} 중", { step: live.step, steps: live.steps, stage: stageName(live.stage) })}</span>
+        <span class="count">{t("{step}/{steps} {stage} 중", { step: live.step, steps: live.steps, stage: nameOf(live.stage) })}</span>
       {/if}
       <span class="time" aria-hidden="true">{time}</span>
     </div>
@@ -64,7 +67,7 @@
     {#if live.status === "queued"}
       <span>{t("같은 폴더를 쓰는 다른 대화가 끝나면 시작해요")}</span>
     {:else}
-      <b>{agents.length ? t("도우미 {n}명이 작업 중", { n: agents.length }) : act ? doing(act) : opening}</b>
+      <b>{live.asking ? t("{ai} 에게 의견을 묻는 중", { ai: live.asking }) : agents.length ? t("도우미 {n}명이 작업 중", { n: agents.length }) : act ? doing(act) : opening}</b>
       {#if !live.steps}<span class="time" aria-hidden="true">{time}</span>{/if}
     {/if}
   </div>

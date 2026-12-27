@@ -1,5 +1,5 @@
 // 한도로 멈춘 일을 다른 AI 가 이어받는 화면(이슈 481). 카드 상태마다 한 장면씩 둔다
-const SERVICES = [
+export const SERVICES = [
   { id: "Claude Code", name: "Claude Code", login: "claude auth login", guide: "https://docs.claude.com/claude-code", company: "Anthropic" },
   { id: "Codex", name: "Codex", login: "codex login", guide: "https://developers.openai.com/codex", company: "OpenAI" },
   { id: "Gemini CLI", name: "Gemini CLI", login: "gemini", guide: "https://github.com/google-gemini/gemini-cli", company: "Google" },

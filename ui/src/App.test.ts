@@ -1273,7 +1273,8 @@ test("설정에서 사용량을 다 쓰면 넘길 AI 를 고른다: 기본은 �
   await fireEvent.change(pick, { target: { value: "Codex" } });
   await waitFor(() => expect(calls).toContainEqual({ cmd: "set_pref", args: { key: "auto_handoff", value: "Codex" } }));
   expect(screen.getByText("묻지 않고 Codex 로 넘겨요. 대화와 폴더의 파일을 OpenAI 로 보내고, Codex 사용량을 써요.")).toBeTruthy();
-  expect(screen.getByText(/Codex 는 폴더 밖 파일도 읽을 수 있어요/)).toBeTruthy();
+  const row = () => within(document.getElementById("limit-next")!); // 안전 점검 칸에도 같은 안내가 있다(이슈 482)
+  expect(row().getByText(/Codex 는 폴더 밖 파일도 읽을 수 있어요/)).toBeTruthy();
   ui.setPref("service", "Gemini CLI");
   expect(await screen.findByText("지금 쓰는 Gemini CLI 는 언제 풀리는지 알려 주지 않아서, 멈추면 넘기지 않고 물어봐요.")).toBeTruthy();
   expect(screen.queryByText(/^묻지 않고 Codex 로 넘겨요/), "바로 위 문장과 반대로 말하지 않아요").toBeNull();
@@ -1286,7 +1287,7 @@ test("설정에서 사용량을 다 쓰면 넘길 AI 를 고른다: 기본은 �
   expect(await screen.findByText(/Codex 연결이 끊겨서 지금은 넘기지 않고 물어봐요\./)).toBeTruthy();
   expect((screen.getByRole("combobox", { name: "사용량을 다 쓰면" }) as HTMLSelectElement).value).toBe("Codex");
   await fireEvent.change(screen.getByRole("combobox", { name: "사용량을 다 쓰면" }), { target: { value: "" } });
-  expect(await screen.findByText(/다른 AI 를 연결하면 고를 수 있어요\./)).toBeTruthy();
+  expect(await row().findByText(/다른 AI 를 연결하면 고를 수 있어요\./)).toBeTruthy();
   expect((screen.getByRole("combobox", { name: "사용량을 다 쓰면" }) as HTMLSelectElement).disabled).toBe(true);
 });
 
@@ -1551,9 +1552,135 @@ test("검토 결과 카드의 '모두 수정'은 수정할 것을 그대로 요�
   mockIPC(() => undefined);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   render(AiTurn, { id: "a", turn: { stages: [], shown: [review] }, live: null, last: true, folderName: "카페", onrevert: () => {}, onpick: (t: string) => picked.push(t) } as any);
-  expect(screen.getByText(/검토 결과: 수정할 것 2건/)).toBeTruthy();
+  expect(screen.getByText(/안전 점검 결과: 수정할 것 2건/)).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "모두 수정" }));
   expect(picked[0]).toBe("검토에서 나온 것을 수정해 줘.\n- 비밀번호를 글자로 저장해요\n- 오류 문구에 경로가 보여요");
+});
+
+const checked = (more: object) => ({ ...view("review", "보고", "<p>보고</p>"), title: "보안 검토", index: 7, maker: "Claude Code", by: { service: "Codex" }, ...more });
+const checkCard = (review: object, props: object = {}) =>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(AiTurn, { id: "a", turn: { stages: [], shown: [review] }, live: null, last: true, onrevert: () => {}, ...props } as any);
+
+test("안전 점검: 의견이 갈린 것은 두 까닭을 보고 고르고, 그대로 둘 것도 함께 보낸다(이슈 482)", async () => {
+  mockIPC(() => undefined);
+  ui.checkPicks = {};
+  ui.prefs = { confirm: "trust" };
+  const sent: string[] = [];
+  const opinion = { service: "Claude Code", views: [{ fix: 0, agree: true, why: "맞아요" }, { fix: 1, agree: false, why: "가게 번호예요" }, { fix: 2, agree: false, why: "이미 있어요" }] };
+  const review = checked({ fixes: ["가격이 달라요", "전화번호가 보여요", "설명이 없어요"], opinion });
+  const { unmount } = checkCard(review, { onpick: (s: string) => sent.push(s) });
+  expect(screen.getByText("안전 점검 결과: 수정할 것 1건, 의견이 다른 것 2건")).toBeTruthy();
+  expect(screen.getByText("Codex 가 점검하고, 만든 Claude Code 에게도 물어봤어요.")).toBeTruthy();
+  const box = screen.getByRole("group", { name: "전화번호가 보여요" });
+  expect(within(box).getByText("가게 번호예요")).toBeTruthy();
+  expect(within(box).getAllByRole("radio").every((r) => !(r as HTMLInputElement).checked), "처음에는 고르지 않은 상태").toBe(true);
+  expect(screen.getByRole("button", { name: "1건 수정하기" })).toBeTruthy();
+  expect(screen.getByText("고르지 않은 2건은 그대로 둬요.")).toBeTruthy();
+  await fireEvent.click(within(box).getByRole("radio", { name: "수정" }));
+  // 다른 대화에 다녀와도 고른 값이 남는다. 다른 AI 의 지적이면 '믿고 맡기기'여도 계획을 먼저 보여 준다
+  unmount();
+  checkCard(review, { onpick: (s: string) => sent.push(s) });
+  expect(screen.getByText(/새 요청으로 보내고 계획을 먼저 보여 드려요\./)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "2건 수정하기" }));
+  const text = "검토에서 나온 것을 수정해 줘.\n- 가격이 달라요\n- 전화번호가 보여요\n\n그대로 둘 것:\n- 설명이 없어요";
+  expect(sent).toEqual([text]);
+  cleanup();
+  // 지난 차례: 다음 요청 글에서 읽는다
+  checkCard(review, { last: false, next: text });
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.getAllByText("수정하기로 했어요.")).toHaveLength(2);
+  expect(screen.getAllByText("그대로 두기로 했어요.")).toHaveLength(1);
+  cleanup();
+  checkCard(review, { last: false, next: "제목을 바꿔 줘" });
+  expect(screen.getAllByText("고르지 않고 넘어갔어요.")).toHaveLength(2);
+  ui.prefs = {};
+});
+
+test("안전 점검: 모두 갈리면 고르기 전에는 보낼 수 없고, 일하는 중에는 고를 수 없다(이슈 482)", async () => {
+  mockIPC(() => undefined);
+  ui.checkPicks = {};
+  const review = checked({ fixes: ["전화번호가 보여요"], opinion: { service: "Claude Code", views: [{ fix: 0, agree: false, why: "가게 번호예요" }] } });
+  checkCard(review, { onpick: () => {} });
+  const button = () => screen.getByRole("button", { name: /수정하기/ }) as HTMLButtonElement;
+  expect(button().disabled).toBe(true);
+  expect(screen.getByText(/'수정'을 고르면 보낼 수 있어요/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("radio", { name: "수정" }));
+  expect(button().disabled).toBe(false);
+  cleanup();
+  checkCard(review);
+  expect(button().disabled).toBe(true);
+  expect((screen.getByRole("group", { name: "전화번호가 보여요" }) as HTMLFieldSetElement).disabled).toBe(true);
+});
+
+test("안전 점검: 누가 왜 점검했는지와 찾지 못함을 구분해 알린다(이슈 482)", () => {
+  mockIPC(() => undefined);
+  const maker = (why: string, note?: string) => ({ by: { service: "Claude Code", instead: { service: "Codex", why, note } } });
+  const fixes = ["가격이 달라요"];
+  const agree = { service: "Claude Code", views: [{ fix: 0, agree: true, why: "" }] };
+  const cases: [object, string][] = [
+    [{ fixes_none: true }, "Codex 가 점검했어요."],
+    [{ fixes_none: true }, "수정할 것을 찾지 못했어요."],
+    [{}, "목록으로 정리된 수정할 것은 없어요. 자세한 내용은 '보고서 보기'에서 확인해 주세요."],
+    [{ fixes, opinion: agree }, "Codex 가 점검하고, 만든 Claude Code 도 같은 의견이에요."],
+    [{ fixes }, "Codex 가 점검했어요. Claude Code 의 의견은 받지 못했어요."],
+    [{ fixes: [...fixes, "둘"], opinion: agree }, "Codex 만 말한 것"],
+    [{ by: { service: "Claude Code" } }, "만든 Claude Code 가 점검했어요."],
+    [{ by: { service: "Claude Code", taken: true } }, "Claude Code 가 이어받아 점검했어요."],
+    [maker("used"), "Codex 사용량을 다 써서, 만든 AI 인 Claude Code 가 대신 점검했어요."],
+    [maker("policy"), "관리자 정책으로 Codex 를 쓸 수 없어서, 만든 AI 인 Claude Code 가 대신 점검했어요."],
+    [maker("failed", "가짜 실패"), "가짜 실패"],
+    [maker("source"), "이런 대화는 다른 AI 에 보내지 않아서, 만든 AI 인 Claude Code 가 점검했어요."],
+    [maker("gone"), "연결하기"],
+  ];
+  for (const [more, text] of cases) {
+    checkCard(checked(more), { onpick: () => {} });
+    expect(screen.getByText(text), text).toBeTruthy();
+    cleanup();
+  }
+  // 의견을 묻는 중에는 받지 못했다고 하지 않는다
+  const live = { status: "running", stage: "보안 검토", step: 2, steps: 2, activities: [], note: "", plan: ["구현", "보안 검토"], checker: "Codex", asking: "Claude Code", started: 0 };
+  checkCard(checked({ fixes }), { live });
+  expect(screen.getByText("Codex 가 점검했어요.")).toBeTruthy();
+});
+
+test("안전 점검: 시작하기 전에 어느 회사로 보내는지, 도는 동안 누가 점검하는지 보인다(이슈 482)", () => {
+  mockIPC(() => undefined);
+  ui.services = SERVICES as typeof ui.services;
+  const live = { status: "waiting", stage: "확인 기다림", step: 0, steps: 0, activities: [], note: "", plan: ["구현", "보안 검토"], checker: "Codex", started: 0 };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(PlanDecide, { id: "a", plan: view("plan", "계획"), live, folderName: "카페" } as any);
+  expect(screen.getByText("끝나면 Codex 가 안전 점검을 해요. 이 대화와 폴더의 파일을 OpenAI 로 보내요.")).toBeTruthy();
+  cleanup();
+  const run = { ...live, status: "running", stage: "보안 검토", step: 2, steps: 2 };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { rerender } = render(AiTurn, { id: "a", turn: { stages: [], shown: [] }, live: run, last: true, onrevert: () => {} } as any);
+  expect(screen.getByText("안전 점검(Codex)")).toBeTruthy();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  void rerender({ live: { ...run, asking: "Claude Code" } } as any);
+  return waitFor(() => expect(screen.getByText("Claude Code 에게 의견을 묻는 중")).toBeTruthy());
+});
+
+test("설정에서 안전 점검을 맡길 AI 를 고른다: 기본은 만든 AI(이슈 482)", async () => {
+  const calls: Calls = [];
+  mockIPC((cmd, args: any) => {
+    calls.push({ cmd, args });
+    return cmd === "services" ? SERVICES : cmd === "readiness" ? (args.service === "Gemini CLI" ? "logged_out" : "ready") : cmd === "list" ? [] : undefined;
+  });
+  ui.prefs = {};
+  ui.services = SERVICES as typeof ui.services;
+  render(SettingsLinks);
+  const pick = (await screen.findByRole("combobox", { name: "다 만든 뒤 안전 점검" })) as HTMLSelectElement;
+  expect(pick.value).toBe("");
+  const row = within(document.getElementById("check-ai")!);
+  expect(row.getByText(/그 AI 회사로 보내고/)).toBeTruthy();
+  await waitFor(() => expect((row.getByRole("option", { name: "Gemini CLI 가 점검 (연결 안 됨)" }) as HTMLOptionElement).disabled).toBe(true));
+  await fireEvent.change(pick, { target: { value: "Codex" } });
+  await waitFor(() => expect(calls).toContainEqual({ cmd: "set_pref", args: { key: "check_ai", value: "Codex" } }));
+  expect(row.getByText(/파일을 OpenAI 로 보내고, Codex 사용량을 써요/)).toBeTruthy();
+  ui.setPref("service", "Codex");
+  expect(await row.findByText("지금 쓰는 AI 와 같아서, 다른 AI 로 만들 때만 Codex 가 따로 점검해요.")).toBeTruthy();
+  ui.prefs = {};
 });
 
 test("알림 설정: 설정 › 일반에 알림 스위치 두 개와 시험 알림 버튼이 있고, 끄면 저장한다(이슈 122)", async () => {

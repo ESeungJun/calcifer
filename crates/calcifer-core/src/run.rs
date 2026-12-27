@@ -1893,7 +1893,7 @@ impl Calcifer {
             self.push(&ask.id, Message::new(NOTE, unlinked_note(unlinked.len())));
         }
         remembered(self);
-        let checker = self.checker_name(ask);
+        let checker = self.checker_name(ask, folder).await;
         let answer = if stop.is_stopped() {
             // 사본을 뜨는 중에 중지했으면 확인 카드를 띄우지 않고 끝낸다(코드 리뷰)
             Answer::default()

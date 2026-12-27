@@ -37,6 +37,8 @@ pub enum Missed {
     Gone,
     /// 따로 정한 주소로 쓰는 AI. 점검은 사용자 설정 없이 돌아 다른 곳으로 보내게 된다
     Address,
+    /// 폴더에 그 AI 가 지시로 읽는 파일이 있음. 점검을 무력하게 만들 수 있다
+    Folder,
     /// 점검을 끝내지 못함
     Failed,
 }
@@ -60,6 +62,9 @@ pub struct By {
     /// 한도 뒤 점검만 이어받은 차례
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub taken: bool,
+    /// 이어받은 차례에서, 앞에서 파일을 만든 AI. 기록에서 찾지 못했으면 없다
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maker: Option<String>,
 }
 
 /// 고칠 것 하나에 대한 만든 AI 의 의견
@@ -102,6 +107,8 @@ pub struct Facts {
     pub allowed: bool,
     /// 설정에서 정한 주소로 보내게 되는지
     pub direct: bool,
+    /// 폴더에 그 AI 가 지시로 읽는 파일이 있는지
+    pub steered: bool,
     /// 사용량이 남았는지
     pub room: bool,
 }
@@ -131,6 +138,8 @@ pub fn pick(picked: Option<ServiceId>, maker: ServiceId, f: &Facts) -> Pick {
         Missed::Policy
     } else if !f.direct {
         Missed::Address
+    } else if f.steered {
+        Missed::Folder
     } else if !f.room {
         Missed::Used
     } else {
@@ -248,7 +257,7 @@ pub(super) struct Foreign {
 
 /// 기록에 남은 다른 AI 의 점검 보고서들. 맥락에 넣을 글(`context_lines`)과 계획을 보여 줄지(`unsettled`)가 같은 목록을 쓴다.
 /// 지적이 남은 동안 만들기는 늘 계획을 확인받고 돌아서, 뒤에 만들기가 끝났으면 확인받은 것이다.
-/// 이어받은 점검(`taken`)은 이 차례의 AI 가 했어도 파일을 만든 AI 와 다르다
+/// 이어받은 점검(`taken`)은 이 차례의 AI 가 아니라 앞에서 파일을 만든 AI 와 견준다
 pub(super) fn foreign(messages: &[Message]) -> Vec<Foreign> {
     let mut maker = String::new();
     let mut other = None;
@@ -265,19 +274,43 @@ pub(super) fn foreign(messages: &[Message]) -> Vec<Foreign> {
             if !log.failed && Role::from_name(&log.stage).is_some_and(|r| r.writes()) {
                 out.iter_mut().for_each(|f| f.fixes.clear());
             }
-            let by = log.by.filter(|b| b.taken || b.service != maker);
-            other = by.map(|b| b.service);
+            other = log.by.and_then(|b| {
+                let made = if b.taken {
+                    b.maker
+                } else {
+                    Some(maker.clone())
+                };
+                (made.as_ref() != Some(&b.service)).then_some(b.service)
+            });
         } else if let Some(by) = &other
             && Role::from_name(&m.title) == Some(Role::Check)
         {
             out.push(Foreign {
                 at,
                 by: by.clone(),
-                fixes: view::take_fixes(&m.body).1,
+                fixes: view::all_fixes(&m.body),
             });
         }
     }
     out
+}
+
+/// 마지막으로 만들기·다듬기를 끝까지 한 AI 이름
+fn built_by(messages: &[Message]) -> Option<String> {
+    let mut maker = String::new();
+    let mut built = None;
+    for m in messages {
+        if is_mine(m) {
+            let who = view::mine_meta(&m.title);
+            maker = who.split(',').next().unwrap_or("").trim().to_string();
+        } else if m.title == LOG
+            && serde_json::from_str::<StageLog>(&m.body)
+                .is_ok_and(|l| !l.failed && Role::from_name(&l.stage).is_some_and(|r| r.writes()))
+        {
+            built = Some(maker.clone());
+        }
+    }
+    built
 }
 
 /// 다른 AI 의 지적이 맥락으로 가면 그 AI 이름. 이때는 '믿고 맡기기'여도 계획을 한 번 보여 준다.
@@ -315,11 +348,15 @@ pub(super) struct Checked {
 
 impl Calcifer {
     /// 지금 상태로 누가 점검할지
-    fn pick_checker(&self, ask: &Ask, taken: bool, finished: bool) -> Pick {
+    async fn pick_checker(&self, ask: &Ask, folder: &Path, taken: bool, finished: bool) -> Pick {
         let picked = check_service(&self.prefs.lock().unwrap().data);
         let Some(to) = picked else {
             return Pick::Maker(None);
         };
+        // 폴더를 훑으므로 큰 폴더에서 다른 대화를 막지 않게 따로 돌린다. 끝나지 못하면 부르지 않는다
+        let place = folder.to_path_buf();
+        let steered = tokio::task::spawn_blocking(move || engine::steered(to, &place));
+        let steered = steered.await.unwrap_or(true);
         let hits = self.tried_here(&ask.id);
         let came = {
             let st = self.store.lock().unwrap();
@@ -331,25 +368,28 @@ impl Calcifer {
             secret: self.is_secret(&ask.id),
             source: came.unwrap_or(ask.source),
             direct: !self.rerouted(to, self.picked_account(to).as_deref()),
+            steered,
             allowed: crate::policy::current().allows_unasked(to),
             room: self.has_room(to, &hits, now_secs() as i64),
         };
         pick(Some(to), ask.service, &facts)
     }
 
-    /// 점검은 사용자 설정을 빼고 돌아서([`How::alone`]), 따로 정한 주소로 쓰는 Codex 를 부르면 다른 곳으로 보내게 된다
+    /// 점검은 사용자 설정을 빼고 돌아서([`How::alone`]), 설정 파일에 주소를 따로 정해 쓰는 AI 를 부르면 다른 곳으로 보내게 된다
     fn rerouted(&self, service: ServiceId, account: Option<&str>) -> bool {
-        if service != ServiceId::Codex {
-            return false;
-        }
         let dir = crate::accounts::resolve(&self.base, service, account).ok();
         let home = std::env::home_dir().unwrap_or_default();
-        engine::codex_rerouted(&home, dir.flatten().as_deref())
+        engine::rerouted(service, &home, dir.flatten().as_deref())
+    }
+
+    /// 설정 화면에 알릴 것: 이 AI 를 지금 고른 계정으로 점검에 부를 수 있는지(따로 정한 주소)
+    pub fn checks_directly(&self, service: ServiceId) -> bool {
+        !self.rerouted(service, self.picked_account(service).as_deref())
     }
 
     /// 시작하기 전에 알릴 '점검할 다른 AI' 이름. 한도와 로그인은 그사이 바뀔 수 있다
-    pub(super) fn checker_name(&self, ask: &Ask) -> Option<&'static str> {
-        match self.pick_checker(ask, false, true) {
+    pub(super) async fn checker_name(&self, ask: &Ask, folder: &Path) -> Option<&'static str> {
+        match self.pick_checker(ask, folder, false, true).await {
             Pick::Other(to) => Some(engine::service(to).name),
             Pick::Maker(_) => None,
         }
@@ -366,14 +406,18 @@ impl Calcifer {
         finished: bool,
     ) -> Checked {
         let maker = engine::service(ask.service).name;
+        let built = taken
+            .then(|| built_by(&self.store.lock().unwrap().get(&ask.id)?.messages))
+            .flatten();
         let by = |service: &str, instead| By {
             service: service.into(),
             instead,
             taken,
+            maker: built.clone(),
         };
         let mut also = vec![];
         let mut spent = StageLog::default();
-        let instead = match self.pick_checker(ask, taken, finished) {
+        let instead = match self.pick_checker(ask, folder, taken, finished).await {
             Pick::Maker(why) => why.map(|(to, why)| (to, why, None)),
             Pick::Other(to) => {
                 let account = self.picked_account(to);
@@ -579,6 +623,7 @@ mod tests {
         source: Source::Direct,
         allowed: true,
         direct: true,
+        steered: false,
         room: true,
     };
 
@@ -646,6 +691,13 @@ mod tests {
             }),
             missed(Missed::Address)
         );
+        assert_eq!(
+            who(Facts {
+                steered: true,
+                ..FINE
+            }),
+            missed(Missed::Folder)
+        );
         assert_eq!(unready(Readiness::LoggedOut), Some(Missed::Gone));
         assert_eq!(unready(Readiness::Missing), Some(Missed::Gone));
         assert_eq!(unready(Readiness::Unknown), None);
@@ -693,6 +745,7 @@ mod tests {
                     service: service.into(),
                     instead: None,
                     taken: false,
+                    maker: None,
                 }),
                 ..Default::default()
             };
@@ -724,6 +777,7 @@ mod tests {
                     service: by.into(),
                     instead: None,
                     taken,
+                    maker: None,
                 }),
                 ..Default::default()
             };
@@ -761,12 +815,46 @@ mod tests {
         assert!(unsettled(&later), "만들기가 끝나지 못했으면 아직이다");
         later.extend(turn("Codex", none));
         assert!(!unsettled(&later));
-        // 이어받은 점검은 이 차례의 AI 가 했어도 만든 AI 와 다르다
-        let taken = [
-            mine(),
-            logged(Role::Check, Some("Claude Code"), true, false),
-            Message::new(Role::Check.name(), found),
-        ];
-        assert!(unsettled(&taken));
+        // 이어받은 점검은 이 차례의 AI 가 아니라 앞에서 만든 AI 와 견준다
+        let took = |maker: Option<&str>| {
+            let by = By {
+                service: "Claude Code".into(),
+                instead: None,
+                taken: true,
+                maker: maker.map(String::from),
+            };
+            let log = StageLog {
+                stage: Role::Check.name().into(),
+                by: Some(by),
+                ..Default::default()
+            };
+            let log = Message::new(LOG, serde_json::to_string(&log).unwrap());
+            [mine(), log, Message::new(Role::Check.name(), found)]
+        };
+        assert!(unsettled(&took(Some("Codex"))));
+        assert!(
+            !unsettled(&took(Some("Claude Code"))),
+            "자기 점검을 이어 함"
+        );
+        assert!(unsettled(&took(None)), "누가 만들었는지 모름");
+        let mut built = vec![mine(), log(Role::Build, None)];
+        assert_eq!(built_by(&built).as_deref(), Some("Claude Code"));
+        built.extend([
+            Message::new("나   ·   Codex   /   기본 모델   /   자동", "이어서"),
+            logged(Role::Build, None, false, true),
+        ]);
+        assert_eq!(built_by(&built).as_deref(), Some("Claude Code"));
+        assert_eq!(built_by(&[]), None);
+    }
+
+    /// 카드에 못 실은 여섯 번째 지적도 만드는 AI 는 받는다(카드가 "보고서에 있어요"라고 안내한다)
+    #[test]
+    fn findings_beyond_the_card_reach_the_maker() {
+        let list: Vec<String> = (1..=7).map(|n| format!("- 문제 {n}")).collect();
+        let report = format!("보고\nCALCIFER_FIX\n{}", list.join("\n"));
+        assert_eq!(view::take_fixes(&report).1.len(), 5);
+        assert_eq!(view::all_fixes(&report).len(), 7);
+        let long = format!("CALCIFER_FIX\n- {}", "가".repeat(300));
+        assert_eq!(view::all_fixes(&long)[0].chars().count(), 300);
     }
 }

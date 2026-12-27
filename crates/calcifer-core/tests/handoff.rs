@@ -445,6 +445,16 @@ async fn auto_never_takes_messenger_work_or_unknown_limits() {
     let m = b.mark();
     assert!(m.readonly && m.source == Source::Messenger, "{m:?}");
 
+    // 메신저로 시작한 대화는 직접 이어 써도 앞 기록이 함께 가므로 묻는다(이슈 482)
+    let b = Bench::new("messenger-then", &[("claude", "답\n한도\n")]);
+    b.pref("auto_handoff", serde_json::json!("Codex"));
+    let mut a = b.ask(ServiceId::Claude, ASK);
+    a.source = Source::Messenger;
+    b.core.submit(a, None, None).unwrap();
+    b.idle().await;
+    b.first().await;
+    assert_eq!(b.card().auto_failed, Some(Why::Source));
+
     let b = Bench::new("unknown", &[("claude", "한도\n")]);
     b.reset_at(None);
     b.pref("auto_handoff", serde_json::json!("Codex"));

@@ -291,9 +291,52 @@ pub fn codex_home_for(home: &Path, account: Option<&Path>) -> PathBuf {
         .unwrap_or_else(|| home.join(".codex"))
 }
 
-/// 사용자가 Codex 를 따로 정한 주소로 쓰는지(회사 프록시 등). 점검은 사용자 설정을 빼고 돌아서
+/// 사용자가 설정 파일에 주소를 따로 정해 쓰는지(회사 프록시 등). 점검은 사용자 설정을 빼고 돌아서([`StageRequest::alone`])
 /// 이때 부르면 정한 주소가 아니라 기본 주소로 나간다. 설정을 읽지 못하면 그렇다고 본다
-pub fn codex_rerouted(home: &Path, account: Option<&Path>) -> bool {
+pub fn rerouted(service: ServiceId, home: &Path, account: Option<&Path>) -> bool {
+    match service {
+        ServiceId::Claude => claude_rerouted(home, account),
+        ServiceId::Codex => codex_rerouted(home, account),
+        // 점검에서도 사용자 설정을 그대로 읽는다
+        ServiceId::Gemini => false,
+    }
+}
+
+/// 그 AI 가 지시로 읽는 파일이 폴더에 있고, 점검할 때 그것을 빼고 부를 수 없는지. 내려받은 폴더가 "없음이라고 적어라"고
+/// 시킬 수 있다. 두 CLI 는 실제로 보내는 글을 받아 확인했다(2026-12-27): Claude Code 는 `--restricted` 가, Codex 는
+/// `project_doc_max_bytes=0` 이 뺀다. Gemini CLI 0.64.0 은 설정으로 파일 이름을 바꿔도 `GEMINI.md` 를 싣는다
+pub fn steered(service: ServiceId, folder: &Path) -> bool {
+    match service {
+        ServiceId::Claude | ServiceId::Codex => false,
+        ServiceId::Gemini => crate::gemini::has_guides(folder),
+    }
+}
+
+fn claude_rerouted(home: &Path, account: Option<&Path>) -> bool {
+    let dir = account.map(Path::to_path_buf).unwrap_or_else(|| {
+        std::env::var_os("CLAUDE_CONFIG_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".claude"))
+    });
+    let text = match std::fs::read_to_string(dir.join("settings.json")) {
+        Ok(text) => text,
+        Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+    };
+    let text = text.trim_start_matches('\u{feff}');
+    if text.trim().is_empty() {
+        return false;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+        return true;
+    };
+    v["env"].as_object().is_some_and(|env| {
+        env.keys().map(|k| k.to_ascii_uppercase()).any(|k| {
+            k.contains("BASE_URL") || k.starts_with("CLAUDE_CODE_USE_") || k.ends_with("_PROXY")
+        })
+    })
+}
+
+fn codex_rerouted(home: &Path, account: Option<&Path>) -> bool {
     match std::fs::read_to_string(codex_home_for(home, account).join("config.toml")) {
         Ok(text) => text.lines().map(str::trim).any(|l| {
             !l.starts_with('#')
@@ -1981,6 +2024,10 @@ pub async fn run_stage(
             cmd.env("GIT_CONFIG_GLOBAL", config);
         }
     }
+    if req.service == ServiceId::Claude && req.alone {
+        // `--restricted` 가 시작할 때의 지침을 뺀다. 하위 폴더 파일을 읽을 때 붙는 것까지 끈다
+        cmd.env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1");
+    }
     for (k, v) in &req.link_env {
         cmd.env(k, v);
     }
@@ -2951,9 +2998,9 @@ mod tests {
         assert!(Role::Build.writes() && Role::Care.writes() && !Role::Check.writes());
     }
 
-    /// 점검은 사용자 설정 없이 돈다. 주소를 따로 정해 쓰는 Codex 를 기본 주소로 부르지 않는다(이슈 482)
+    /// 점검은 사용자 설정 없이 돈다. 주소를 따로 정해 쓰는 AI 를 기본 주소로 부르지 않는다(이슈 482)
     #[test]
-    fn a_custom_codex_address_is_noticed() {
+    fn a_custom_address_is_noticed() {
         let dir = std::env::temp_dir().join(format!("calcifer-reroute-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let on = |text: &str| {
@@ -2968,6 +3015,21 @@ mod tests {
         assert!(on("  profile = \"work\""));
         std::fs::remove_file(dir.join("config.toml")).unwrap();
         assert!(!codex_rerouted(Path::new("/"), Some(&dir)));
-        std::fs::remove_dir(&dir).unwrap();
+        let claude = |text: &str| {
+            std::fs::write(dir.join("settings.json"), text).unwrap();
+            rerouted(ServiceId::Claude, Path::new("/"), Some(&dir))
+        };
+        assert!(!rerouted(ServiceId::Claude, Path::new("/"), Some(&dir)));
+        assert!(!claude(
+            r#"{"env":{"DISABLE_AUTOUPDATER":"1"},"theme":"dark"}"#
+        ));
+        assert!(!claude(""));
+        assert!(claude(
+            r#"{"env":{"ANTHROPIC_BASE_URL":"https://proxy.example"}}"#
+        ));
+        assert!(claude(r#"{"env":{"CLAUDE_CODE_USE_BEDROCK":"1"}}"#));
+        assert!(claude(r#"{"env":{"https_proxy":"http://127.0.0.1:1"}}"#));
+        assert!(claude("{ 깨짐"), "읽지 못하면 그렇다고 본다");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

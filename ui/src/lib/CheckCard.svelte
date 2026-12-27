@@ -26,7 +26,7 @@
   const who = $derived(whoChecked(v, live));
   const past = $derived(last ? null : chosen(v, next));
   /** 다른 AI 가 점검했는지. 그 지적으로 보내는 요청은 '믿고 맡기기'여도 엔진이 계획을 먼저 보여 준다 */
-  const other = $derived(!!v.by && (!!v.by.taken || (!!v.maker && v.by.service !== v.maker)));
+  const other = $derived(!!v.by && (v.by.taken ? v.by.service !== v.by.maker : !!v.maker && v.by.service !== v.maker));
 
   // 고른 값은 앱을 켜 둔 동안 대화를 옮겨도 남는다
   const keyOf = (fix: string) => `${id}|${v.index}|${v.version ?? 1}|${fix}`;
@@ -41,9 +41,10 @@
 
   let foot = $state<HTMLElement>();
   function pick(fix: string, p: Pick) {
+    const before = undecided;
     ui.checkPicks[keyOf(fix)] = p;
-    // 다 골랐으면 보내기 버튼이 보이게 한다(작은 창에서는 화면 아래에 있다)
-    if (!undecided) void tick().then(() => foot?.scrollIntoView?.({ block: "nearest" }));
+    // 방금 다 골랐으면 보내기 버튼이 보이게 한다(작은 창에서는 화면 아래에 있다)
+    if (before && !undecided) void tick().then(() => foot?.scrollIntoView?.({ block: "nearest" }));
   }
 
   let report = $state(false);

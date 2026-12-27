@@ -1614,10 +1614,16 @@ test("안전 점검: 모두 갈리면 고르기 전에는 보낼 수 없고, 일
   const button = () => screen.getByRole("button", { name: /수정하기/ }) as HTMLButtonElement;
   expect(button().disabled).toBe(true);
   expect(screen.getByText(/'수정'을 고르면 보낼 수 있어요/)).toBeTruthy();
+  const scroll = vi.fn();
+  const old = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = scroll;
   await fireEvent.click(screen.getByRole("radio", { name: "수정" }));
   expect(button().disabled).toBe(false);
   await fireEvent.click(screen.getByRole("radio", { name: "그대로 두기" }));
   expect(button().disabled).toBe(true);
+  await tick();
+  expect(scroll, "방금 다 골랐을 때만 버튼으로 내린다").toHaveBeenCalledTimes(1);
+  Element.prototype.scrollIntoView = old;
   expect(screen.getByRole("status").textContent).toBe("모두 그대로 둘게요. 더 할 일은 없어요.");
   cleanup();
   checkCard(review);
@@ -1645,6 +1651,7 @@ test("안전 점검: 누가 왜 점검했는지와 찾지 못함을 구분해 �
     [maker("source"), "메신저로 맡겼거나 나눠 맡긴 일이라 다른 AI 에 보내지 않고, Claude Code 가 점검했어요."],
     [maker("secret"), "기록에 남기지 않는 대화라 다른 AI 에 보내지 않고, Claude Code 가 점검했어요."],
     [maker("address"), "Codex 를 따로 정한 주소로 쓰고 있어서, 파일을 만든 Claude Code 가 점검했어요."],
+    [maker("folder"), "폴더에 Codex 에게 주는 지침 파일이 있어서, 파일을 만든 Claude Code 가 점검했어요."],
     [{ fixes, fixes_left: 2 }, "안전 점검 결과: 수정할 것 3건"],
     [maker("gone"), "연결하기"],
   ];
@@ -1700,6 +1707,13 @@ test("설정에서 안전 점검을 맡길 AI 를 고른다: 기본은 만든 AI
   expect(row.getByText(/파일을 OpenAI 로 보내고, Codex 사용량을 써요/)).toBeTruthy();
   ui.setPref("service", "Codex");
   expect(await row.findByText("지금 쓰는 AI 와 같아서, 다른 AI 로 만들 때만 Codex 가 따로 점검해요.")).toBeTruthy();
+  // 엔진이 부르지 않는 AI 는 보낸다고 적지 않는다
+  const only = (more: object) => (ui.services = SERVICES.map((s) => ({ ...s, ...more })) as typeof ui.services);
+  only({ direct: false });
+  expect(await row.findByText("Codex 를 따로 정한 주소로 쓰고 있어서 지금은 만든 AI 가 점검해요.")).toBeTruthy();
+  only({ unasked: false });
+  expect(await row.findByText("관리자 정책으로 Codex 를 쓸 수 없어서 지금은 만든 AI 가 점검해요.")).toBeTruthy();
+  ui.services = SERVICES as typeof ui.services;
   ui.prefs = {};
 });
 

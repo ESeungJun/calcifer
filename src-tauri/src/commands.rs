@@ -1026,10 +1026,14 @@ pub struct ServiceInfo {
     guide: &'static str,
     /// 대화와 파일을 받는 회사(이슈 481)
     company: &'static str,
+    /// 묻지 않고 보내도 되는지. 정책 파일을 읽지 못하면 거짓(이슈 482)
+    unasked: bool,
+    /// 안전 점검에 부를 수 있는지. 주소를 따로 정해 쓰면 거짓(이슈 482)
+    direct: bool,
 }
 
 #[tauri::command]
-pub fn services() -> Vec<ServiceInfo> {
+pub fn services(core: State<'_, Core>) -> Vec<ServiceInfo> {
     let policy = calcifer_core::policy::current();
     engine::SERVICES
         .iter()
@@ -1040,6 +1044,8 @@ pub fn services() -> Vec<ServiceInfo> {
             login: s.login,
             guide: s.guide,
             company: s.company,
+            unasked: policy.allows_unasked(s.id),
+            direct: core.checks_directly(s.id),
         })
         .collect()
 }

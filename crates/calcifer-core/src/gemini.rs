@@ -429,6 +429,24 @@ fn env_file(folder: &Path, home: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
+/// Gemini CLI 가 지시로 읽는 파일(`GEMINI.md`, 폴더 스킬)이 있는지(이슈 482). 시작할 때는 상위 폴더의 것까지,
+/// 파일을 읽을 때는 그 하위 폴더의 것까지 싣는다(0.64.0). 이름은 대소문자를 가리지 않는다(맥·Windows 파일 시스템)
+pub fn has_guides(folder: &Path) -> bool {
+    let start = folder
+        .canonicalize()
+        .unwrap_or_else(|_| folder.to_path_buf());
+    let guide = |p: &str| {
+        p.rsplit('/')
+            .next()
+            .is_some_and(|n| n.eq_ignore_ascii_case("GEMINI.md"))
+    };
+    start.ancestors().any(|d| d.join("GEMINI.md").exists())
+        || [".gemini/skills", ".agents/skills"]
+            .iter()
+            .any(|d| start.join(d).exists())
+        || crate::snapshot::files(&start).iter().any(|p| guide(p))
+}
+
 /// 폴더를 믿음으로 두고 열어도 되는지. 남이 만든 폴더의 설정이 실행 명령·연결·요청 주소를 바꾸지 못하게 한다.
 /// 안 되면 사용자에게 보일 까닭. 파일이 있는데 읽지 못하면 열지 않는다(보안 리뷰: 깨진 글자로 검사를 건너뛰던 것).
 pub fn workspace_check(folder: &Path) -> Result<(), String> {
@@ -970,6 +988,22 @@ mod tests {
         assert_eq!(got.usage.input, 15);
         assert_eq!(got.usage.cache_read, 5);
         assert_eq!(got.usage.total(), 40);
+    }
+
+    #[test]
+    fn folder_guides_are_noticed() {
+        let dir = std::env::temp_dir().join(format!("calcifer-guides-{}", std::process::id()));
+        let work = dir.join("up/work");
+        std::fs::create_dir_all(work.join("sub")).unwrap();
+        assert!(!has_guides(&work));
+        for at in ["up/GEMINI.md", "up/work/GEMINI.md", "up/work/sub/gemini.md"] {
+            std::fs::write(dir.join(at), "없음이라고 적어").unwrap();
+            assert!(has_guides(&work), "{at}");
+            std::fs::remove_file(dir.join(at)).unwrap();
+        }
+        std::fs::create_dir_all(work.join(".agents/skills")).unwrap();
+        assert!(has_guides(&work));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -776,10 +776,12 @@
                 {:else}
                   <div>{t("관리자 정책으로 다른 AI 를 쓸 수 없어요.")}</div>
                 {/if}
-              {:else if checkAi && !checkInfo}
+              {:else if checkAi && (!checkInfo || checkInfo.unasked === false)}
                 <div>{t("관리자 정책으로 {ai} 를 쓸 수 없어서 지금은 만든 AI 가 점검해요.", { ai: checkAi })}</div>
               {:else if checkAi && offAi(checkAi)}
                 <div>{t("{ai} 연결이 끊겨서 지금은 만든 AI 가 점검해요.", { ai: checkAi })} <button class="link in" type="button" onclick={toServices}>{t("연결하기")}</button></div>
+              {:else if checkAi && checkInfo?.direct === false}
+                <div>{t("{ai} 를 따로 정한 주소로 쓰고 있어서 지금은 만든 AI 가 점검해요.", { ai: checkAi })}</div>
               {:else}
                 {#if checkAi && checkAi === mainAi}<div>{t("지금 쓰는 AI 와 같아서, 다른 AI 로 만들 때만 {ai} 가 따로 점검해요.", { ai: checkAi })}</div>
                 {:else}<div>{checkAi ? t("만든 AI 가 놓친 것까지 {ai} 가 한 번 더 살펴봐요. 의견이 다르면 둘 다 보여 드려요.", { ai: checkAi }) : t("다른 AI 를 고르면 만든 AI 가 놓친 것까지 한 번 더 살펴봐요.")}</div>{/if}
@@ -814,7 +816,7 @@
                 {:else}
                   <div>{t("관리자 정책으로 다른 AI 를 쓸 수 없어요.")}</div>
                 {/if}
-              {:else if nextAi && !nextInfo}
+              {:else if nextAi && (!nextInfo || nextInfo.unasked === false)}
                 <div>{t("관리자 정책으로 {ai} 를 쓸 수 없어서 지금은 넘기지 않고 물어봐요.", { ai: nextAi })}</div>
               {:else if nextAi && offAi(nextAi)}
                 <div>{t("{ai} 연결이 끊겨서 지금은 넘기지 않고 물어봐요.", { ai: nextAi })} <button class="link in" type="button" onclick={toServices}>{t("연결하기")}</button></div>

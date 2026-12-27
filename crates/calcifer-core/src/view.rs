@@ -571,27 +571,43 @@ fn says_none(body: &str) -> bool {
         .is_some_and(|(_, _, picked)| picked.iter().any(|f| is_none_word(f)))
 }
 
+/// 만드는 AI 에게 넘길 고칠 것 전부(이슈 482). 카드에 못 실은 것도 "보고서에 있어요"라고 안내하므로 함께 간다
+pub fn all_fixes(body: &str) -> Vec<String> {
+    let lines: Vec<&str> = body.lines().collect();
+    let mut fixes =
+        marked_list(&lines, FIX_MARK).map_or(vec![], |(_, _, picked)| real_fixes(picked));
+    fixes.truncate(40);
+    fixes.iter_mut().for_each(|f| *f = clip(f, 2000));
+    fixes
+}
+
+/// '없음'과 같은 글을 뺀 목록. 의견 번호와 화면이 글로 구분하므로 같은 글은 하나만 둔다
+fn real_fixes(mut picked: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    picked.retain(|f| !is_none_word(f) && seen.insert(f.clone()));
+    picked
+}
+
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    format!("{}…", text.chars().take(max).collect::<String>())
+}
+
 /// 검토 보고서에서 고칠 것 목록을 떼어 낸다. 표식이 없으면 그대로.
 /// 돌려주는 값: (남은 본문, 카드에 실을 고칠 것, 못 실은 수). 긴 항목은 빼지 않고 줄인다(빠진 줄 모르게 사라지지 않게)
 pub fn take_fixes(body: &str) -> (String, Vec<String>, usize) {
     let lines: Vec<&str> = body.lines().collect();
-    let Some((at, last, mut picked)) = marked_list(&lines, FIX_MARK) else {
+    let Some((at, last, picked)) = marked_list(&lines, FIX_MARK) else {
         return (body.to_string(), vec![], 0);
     };
-    // 같은 글이 두 번 오면 하나로: 의견 번호와 화면이 글로 구분한다
-    let mut seen = std::collections::HashSet::new();
-    picked.retain(|f| !is_none_word(f) && seen.insert(f.clone()));
+    let picked = real_fixes(picked);
     let left = picked.len().saturating_sub(MAX_FIXES);
     let fixes: Vec<String> = picked
         .into_iter()
         .take(MAX_FIXES)
-        .map(|f| {
-            if f.chars().count() <= FIX_CHARS {
-                f
-            } else {
-                format!("{}…", f.chars().take(FIX_CHARS).collect::<String>())
-            }
-        })
+        .map(|f| clip(&f, FIX_CHARS))
         .collect();
     let rest: Vec<&str> = lines[..at]
         .iter()

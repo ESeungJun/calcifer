@@ -72,6 +72,7 @@ export function whoChecked(v: Review, live = false): string {
       case "gone": return t("{ai} 연결이 끊겨서, 파일을 만든 {maker} 가 대신 점검했어요.", say);
       case "failed": return t("{ai} 가 점검을 끝내지 못해서, 파일을 만든 {maker} 가 대신 점검했어요.", say);
       case "address": return t("{ai} 를 따로 정한 주소로 쓰고 있어서, 파일을 만든 {maker} 가 점검했어요.", say);
+      case "folder": return t("폴더에 {ai} 에게 주는 지침 파일이 있어서, 파일을 만든 {maker} 가 점검했어요.", say);
       case "secret": return t("기록에 남기지 않는 대화라 다른 AI 에 보내지 않고, {maker} 가 점검했어요.", say);
       default: return t("메신저로 맡겼거나 나눠 맡긴 일이라 다른 AI 에 보내지 않고, {maker} 가 점검했어요.", say);
     }

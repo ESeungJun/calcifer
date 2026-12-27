@@ -1082,7 +1082,9 @@ impl Calcifer {
                 return None;
             }
             let autoed = mark_at(&s.messages, last).is_some_and(|m| m.autoed);
-            let card = read_card(&s.messages[n.card])?;
+            let mut card = read_card(&s.messages[n.card])?;
+            // 앞 기록이 함께 가므로 이번 요청이 아니라 대화로 본다: 메신저로 시작한 대화는 직접 이어 써도 묻는다(이슈 482)
+            card.source = came_from(s).unwrap_or(card.source);
             (card, n.card, s.secret(), autoed, hits(&s.messages, &n))
         };
         let to = match auto_to(Some(picked), &card, secret, autoed)? {

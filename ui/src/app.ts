@@ -58,9 +58,11 @@ export type Activity = { kind: string; detail: string; id?: string; done?: boole
 /** 안전 점검을 한 AI(Rust check::By). instead: 만든 AI 가 대신한 때 고른 AI 와 까닭 */
 export type By = {
   service: string;
-  instead?: { service: string; why: "secret" | "source" | "policy" | "used" | "gone" | "address" | "failed"; note?: string } | null;
+  instead?: { service: string; why: "secret" | "source" | "policy" | "used" | "gone" | "address" | "folder" | "failed"; note?: string } | null;
   /** 한도 뒤 점검만 이어받은 차례 */
   taken?: boolean;
+  /** 이어받은 차례에서, 앞에서 파일을 만든 AI */
+  maker?: string;
 };
 /** 점검에서 나온 것에 대한 만든 AI 의 의견(Rust check::Opinion). fix 는 fixes 의 자리, 답하지 않은 것은 없다 */
 export type Opinion = { service: string; views: { fix: number; agree: boolean; why: string }[] };
@@ -214,7 +216,7 @@ export type SpaceApplied = { written: number; removed: number; skipped: number; 
 export type QueueView = { items: { text: string; files: number }[]; held: boolean };
 /** 모델 고르기 칸. hint 는 고르기 전에 보여 주는 쉬운 설명(이슈 133) */
 export type Choice = { label: string; value: string | null; hint?: string | null };
-export type ServiceInfo = { id: ServiceId; name: string; login: string; guide: string; /** 대화와 파일을 받는 회사(이슈 481) */ company?: string };
+export type ServiceInfo = { id: ServiceId; name: string; login: string; guide: string; /** 대화와 파일을 받는 회사(이슈 481) */ company?: string; /** 묻지 않고 보내도 되는지(이슈 482) */ unasked?: boolean; /** 안전 점검에 부를 수 있는지 */ direct?: boolean };
 /** 서비스 하나의 설치·로그인 진행(이슈 124). 엔진이 서비스마다 하나만 두고 "setup" 이벤트로 알린다 */
 export type SetupState = {
   phase: "idle" | "installing" | "logging";

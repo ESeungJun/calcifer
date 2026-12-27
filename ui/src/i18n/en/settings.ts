@@ -469,6 +469,7 @@ export default {
   "지금 쓰는 AI 와 같아서, 다른 AI 로 만들 때만 {ai} 가 따로 점검해요.": "This is the AI you're using now, so {ai} checks separately only when another AI does the work.",
   "만든 AI 가 놓친 것까지 {ai} 가 한 번 더 살펴봐요. 의견이 다르면 둘 다 보여 드려요.": "{ai} looks again for what the first AI missed. If they disagree, you see both sides.",
   "다른 AI 를 고르면 만든 AI 가 놓친 것까지 한 번 더 살펴봐요.": "Choose another AI to look again for what the first AI missed.",
+  "{ai} 를 따로 정한 주소로 쓰고 있어서 지금은 만든 AI 가 점검해요.": "{ai} is set to a custom address, so for now the AI that made the files checks them.",
   "점검할 때마다 대화, 첨부, 폴더의 파일을 {company} 로 보내고, {ai} 사용량을 써요. 파일은 바꾸지 않아요.": "Each check sends the chat, its attachments, and the folder's files to {company} and uses your {ai} usage. It doesn't change files.",
   "점검할 때마다 대화, 첨부, 폴더의 파일을 그 AI 회사로 보내고, 그 AI 의 사용량을 써요.": "Each check sends the chat, its attachments, and the folder's files to that AI's company and uses that AI's usage.",
   "수정할 것이 나오면 만든 AI 에게도 물어봐서 시간과 사용량이 더 들어요. 기록에 남기지 않는 대화, 메신저로 맡긴 일, 나눠 맡긴 일은 만든 AI 가 점검해요. 예약한 일은 고른 AI 가 점검해요.": "If it finds something to fix, the first AI is asked too, which takes more time and usage. Unsaved chats, work sent from a messenger, and split-up work are checked by the AI that did them. Scheduled work is checked by the AI you choose.",

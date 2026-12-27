@@ -17,6 +17,8 @@
 
 | 번호 | 규칙 | 출처 | 장치 | 시험 | 메모 |
 |---|---|---|---|---|---|
+| 26 | 다른 AI 의 안전 점검과 의견 묻기가 실패하거나 멈춰도 만든 일의 성공·실패와 한도 카드는 `check_ai` 가 `null` 일 때와 같다 | 설계서 S11(이슈 482) | `crates/calcifer-core/tests/cross_check.rs` | `crates/calcifer-core/tests/cross_check.rs` | 점검한 AI 의 한도로 한도 카드가 생기지 않아요 |
+| 25 | 설정(`check_ai`)으로 바꾼 안전 점검은 고른 AI 하나로만 하고, 읽기만 하며 Calcifer 의 도구 연결·허락한 명령과 허락 글·스킬을 받지 않는다 | 설계서 S10(이슈 482) | `crates/calcifer-core/tests/cross_check.rs`, `scripts/harness/check-handoff.sh` | `crates/calcifer-core/tests/cross_check.rs`, `scripts/harness/tests/check-handoff.test.sh` | 다른 AI 의 지적 뒤 첫 변경은 "믿고 맡기기"여도 계획을 보여 줘요 |
 | 24 | 자동으로 다른 AI 에 넘기는 것은 방금 한도로 끝난 일을 한 번, 설정 화면에서 고른 AI 하나로만 한다. `auto_handoff` 는 정한 파일에만 둔다 | 설계서 S9(이슈 481) | `scripts/harness/check-handoff.sh` | `scripts/harness/tests/check-handoff.test.sh`, `crates/calcifer-core/tests/handoff.rs` | 켜지면 대화와 파일이 묻지 않고 다른 회사로 가요. 휴대폰·메신저·팀 설정에서 바꾸는 길을 만들지 않아요 |
 | 23 | 이어받은 차례는 앞 AI 에게 한 허락을 물려받지 않고 파일을 바꾸기 전에 다시 묻는다 | 설계서 S8(이슈 481) | `crates/calcifer-core/tests/handoff.rs` | `crates/calcifer-core/tests/handoff.rs` | '믿고 맡기기'여도 물어요 |
 | 22 | 이어받기로 보낼 글은 엔진이 기록에서 만들고, 화면이 보낸 글은 받지 않는다 | 설계서 S7(이슈 481) | `src-tauri/src/handoff.rs` | `src-tauri/src/handoff.rs` | 모르는 칸이 있으면 거절해요(`handoff_input_takes_no_text`) |

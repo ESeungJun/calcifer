@@ -103,3 +103,20 @@ test("직접 멈춘 단계는 실패가 아니라 멈춤으로 적고, 멈춤 �
   expect(summary(both.ai.stages)).toContain("만들기 중 실패");
   expect(both.ai.shown.map((x) => x.title)).toEqual(["구현", "보안 검토"]);
 });
+
+test("점검한 AI 와 만든 AI 의 의견을 점검 카드에 붙이고, 고칠 것이 있으면 변경 요약 아래에 둔다(이슈 482)", () => {
+  const v = (kind: string, title: string, more: object = {}) => ({ kind, title, body: "", html: null, meta: "", files: [], log: null, head: "", changes: [], more: "", ...more }) as unknown as View;
+  const by = { service: "Codex" };
+  const opinion = { service: "Claude Code", views: [{ fix: 0, agree: true, why: "" }] };
+  const turn = (fixes: string[]) => group([
+    v("mine", "나", { meta: "Claude Code, 기본 모델, 자동" }),
+    v("log", "작업 내역", { log: { stage: "보안 검토", seconds: 1, tokens: 0, cost: 0, items: [], denied: [], failed: false, by } }),
+    v("report", "보안 검토", { fixes }),
+    v("opinion", "점검 의견", { opinion }),
+    v("summary", "변경 요약"),
+  ])[0].ai.shown;
+  const shown = turn(["가격"]);
+  expect(shown.map((x) => x.kind)).toEqual(["summary", "review"]);
+  expect(shown[1]).toMatchObject({ by, opinion, maker: "Claude Code" });
+  expect(turn([]).map((x) => x.kind)).toEqual(["review", "summary"]);
+});

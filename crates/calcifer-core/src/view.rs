@@ -75,6 +75,10 @@ pub struct View {
     pub fault: Option<Fault>,
     /// 이어받은 차례의 표시(이슈 481, kind "handoff")
     pub handoff: Option<Handed>,
+    /// 점검한 AI 가 고칠 것이 없다고 분명히 적었는지(이슈 482). 목록만 비었으면 단정하지 않는다
+    pub fixes_none: bool,
+    /// 점검에서 나온 것에 대한 만든 AI 의 의견(이슈 482, kind "opinion")
+    pub opinion: Option<run::check::Opinion>,
 }
 
 /// 오류 카드가 원인을 제목으로, 원인에 맞는 버튼을 보이게 나눈 것(이슈 483)
@@ -553,6 +557,44 @@ pub const FIX_MARK: &str = "CALCIFER_FIX";
 const MAX_FIXES: usize = 5;
 const FIX_CHARS: usize = 200;
 
+/// 고칠 것이 없다는 뜻으로 적은 항목인지. AI 가 화면 언어로 답할 수 있어 영어도 본다
+fn is_none_word(item: &str) -> bool {
+    let word = item.trim_matches(|c: char| !c.is_alphanumeric());
+    // i18n-ok: AI 답과 비교
+    ["없음", "없어요", "없습니다"].contains(&word) || word.eq_ignore_ascii_case("none")
+}
+
+/// 점검한 AI 가 목록 자리에 '없음'이라고 적었는지(이슈 482)
+fn says_none(body: &str) -> bool {
+    let lines: Vec<&str> = body.lines().collect();
+    marked_list(&lines, FIX_MARK)
+        .is_some_and(|(_, _, picked)| picked.iter().any(|f| is_none_word(f)))
+}
+
+/// 만드는 AI 에게 넘길 고칠 것 전부(이슈 482). 카드에 못 실은 것도 "보고서에 있어요"라고 안내하므로 함께 간다
+pub fn all_fixes(body: &str) -> Vec<String> {
+    let lines: Vec<&str> = body.lines().collect();
+    let mut fixes =
+        marked_list(&lines, FIX_MARK).map_or(vec![], |(_, _, picked)| real_fixes(picked));
+    fixes.truncate(40);
+    fixes.iter_mut().for_each(|f| *f = clip(f, 2000));
+    fixes
+}
+
+/// '없음'과 같은 글을 뺀 목록. 의견 번호와 화면이 글로 구분하므로 같은 글은 하나만 둔다
+fn real_fixes(mut picked: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    picked.retain(|f| !is_none_word(f) && seen.insert(f.clone()));
+    picked
+}
+
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    format!("{}…", text.chars().take(max).collect::<String>())
+}
+
 /// 검토 보고서에서 고칠 것 목록을 떼어 낸다. 표식이 없으면 그대로.
 /// 돌려주는 값: (남은 본문, 카드에 실을 고칠 것, 못 실은 수). 긴 항목은 빼지 않고 줄인다(빠진 줄 모르게 사라지지 않게)
 pub fn take_fixes(body: &str) -> (String, Vec<String>, usize) {
@@ -560,17 +602,12 @@ pub fn take_fixes(body: &str) -> (String, Vec<String>, usize) {
     let Some((at, last, picked)) = marked_list(&lines, FIX_MARK) else {
         return (body.to_string(), vec![], 0);
     };
+    let picked = real_fixes(picked);
     let left = picked.len().saturating_sub(MAX_FIXES);
     let fixes: Vec<String> = picked
         .into_iter()
         .take(MAX_FIXES)
-        .map(|f| {
-            if f.chars().count() <= FIX_CHARS {
-                f
-            } else {
-                format!("{}…", f.chars().take(FIX_CHARS).collect::<String>())
-            }
-        })
+        .map(|f| clip(&f, FIX_CHARS))
         .collect();
     let rest: Vec<&str> = lines[..at]
         .iter()
@@ -752,6 +789,8 @@ fn base(kind: &'static str, m: &Message) -> View {
         recalled: vec![],
         fault: None,
         handoff: None,
+        fixes_none: false,
+        opinion: None,
     }
 }
 
@@ -862,6 +901,13 @@ pub fn view(m: &Message) -> View {
         }
         run::REVERT => base("revert", m),
         run::LIMIT => base("limit", m),
+        run::OPINION => {
+            // 화면이 앞 점검 카드에 붙인다
+            let mut v = base("opinion", m);
+            v.body = String::new();
+            v.opinion = serde_json::from_str(&m.body).ok();
+            v
+        }
         run::HANDOFF => {
             // 말풍선으로 보이지 않는다. 화면은 누가 언제 이어받았는지만 그린다(이슈 481)
             let mut v = base("handoff", m);
@@ -886,6 +932,7 @@ pub fn view(m: &Message) -> View {
                 v.html = Some(markdown::render(&body));
                 v.body = body;
                 v.fixes = fixes;
+                v.fixes_none = v.fixes.is_empty() && says_none(&m.body);
                 v.fixes_left = left;
             } else {
                 v.html = Some(markdown::render(&m.body));
@@ -1455,6 +1502,11 @@ mod tests {
     fn long_or_many_fixes_are_cut_not_dropped() {
         let long = "가".repeat(250);
         let body = format!("MORU_FIX\n- {long}\n- 둘\n- 셋\n- 넷\n- 다섯\n- 여섯\n- 일곱");
+        let twice = take_fixes("CALCIFER_FIX\n- 같은 글\n- 다른 글\n- 같은 글");
+        assert_eq!(
+            (twice.1, twice.2),
+            (vec!["같은 글".into(), "다른 글".into()], 0)
+        );
         let (_, fixes, left) = take_fixes(&body);
         assert_eq!(fixes.len(), 5);
         assert!(fixes[0].ends_with('…') && fixes[0].chars().count() == 201);

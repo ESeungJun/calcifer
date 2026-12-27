@@ -291,6 +291,63 @@ pub fn codex_home_for(home: &Path, account: Option<&Path>) -> PathBuf {
         .unwrap_or_else(|| home.join(".codex"))
 }
 
+/// 사용자가 설정 파일에 주소를 따로 정해 쓰는지(회사 프록시 등). 점검은 사용자 설정을 빼고 돌아서([`StageRequest::alone`])
+/// 이때 부르면 정한 주소가 아니라 기본 주소로 나간다. 설정을 읽지 못하면 그렇다고 본다
+pub fn rerouted(service: ServiceId, home: &Path, account: Option<&Path>) -> bool {
+    match service {
+        ServiceId::Claude => claude_rerouted(home, account),
+        ServiceId::Codex => codex_rerouted(home, account),
+        // 점검에서도 사용자 설정을 그대로 읽는다
+        ServiceId::Gemini => false,
+    }
+}
+
+/// 그 AI 가 지시로 읽는 파일이 폴더에 있고, 점검할 때 그것을 빼고 부를 수 없는지. 내려받은 폴더가 "없음이라고 적어라"고
+/// 시킬 수 있다. 두 CLI 는 실제로 보내는 글을 받아 확인했다(2026-12-27): Claude Code 는 `--restricted` 가, Codex 는
+/// `project_doc_max_bytes=0` 이 뺀다. Gemini CLI 0.64.0 은 설정으로 파일 이름을 바꿔도 `GEMINI.md` 를 싣는다
+pub fn steered(service: ServiceId, folder: &Path) -> bool {
+    match service {
+        ServiceId::Claude | ServiceId::Codex => false,
+        ServiceId::Gemini => crate::gemini::has_guides(folder),
+    }
+}
+
+fn claude_rerouted(home: &Path, account: Option<&Path>) -> bool {
+    let dir = account.map(Path::to_path_buf).unwrap_or_else(|| {
+        std::env::var_os("CLAUDE_CONFIG_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".claude"))
+    });
+    let text = match std::fs::read_to_string(dir.join("settings.json")) {
+        Ok(text) => text,
+        Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+    };
+    let text = text.trim_start_matches('\u{feff}');
+    if text.trim().is_empty() {
+        return false;
+    }
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+        return true;
+    };
+    v["env"].as_object().is_some_and(|env| {
+        env.keys().map(|k| k.to_ascii_uppercase()).any(|k| {
+            k.contains("BASE_URL") || k.starts_with("CLAUDE_CODE_USE_") || k.ends_with("_PROXY")
+        })
+    })
+}
+
+fn codex_rerouted(home: &Path, account: Option<&Path>) -> bool {
+    match std::fs::read_to_string(codex_home_for(home, account).join("config.toml")) {
+        Ok(text) => text.lines().map(str::trim).any(|l| {
+            !l.starts_with('#')
+                && (l.contains("model_provider")
+                    || l.contains("base_url")
+                    || l.starts_with("profile"))
+        }),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 pub fn codex_models(home: &Path, account: Option<&Path>) -> Vec<String> {
     let base = codex_home_for(home, account);
     let Ok(text) = std::fs::read_to_string(base.join("models_cache.json")) else {
@@ -925,6 +982,10 @@ pub struct StageRequest {
     pub account: Option<PathBuf>,
     /// 기록 남기지 않는 대화의 Gemini 단계가 쓸 임시 홈(`gemini::PrivateHome`, 이슈 495)
     pub private_home: Option<PathBuf>,
+    /// 이 단계의 최대 실행 시간. 보통 [`LIMIT`]
+    pub limit: Duration,
+    /// Calcifer 가 주지 않은 도구 연결까지 끊는다(이슈 482). Codex 는 사용자·폴더 설정에 있는 MCP 서버를 읽기 단계에서도 띄운다
+    pub alone: bool,
 }
 
 /// 명령을 안전하게 돌릴 수 있는 컴퓨터인지(이슈 150). Claude Code 샌드박스는 macOS·Linux 에만 있어서 Windows 에서는 명령을 열지 않는다
@@ -1556,6 +1617,13 @@ fn codex_args_with(req: &StageRequest, guard: bool) -> Vec<String> {
     let mut a: Vec<String> = ["exec", "--ephemeral", "--skip-git-repo-check", "--json"]
         .map(String::from)
         .to_vec();
+    if req.alone {
+        // `-c mcp_servers={}` 는 합쳐지기만 해서 서버가 그대로 뜬다(0.179 에서 확인). 로그인은 이 인자와 상관없이 읽는다.
+        // 폴더의 `.codex/config.toml` 도 믿는 폴더 목록이 사용자 설정에 있어 함께 빠진다
+        a.push("--ignore-user-config".into());
+        // 폴더의 AGENTS.md 가 점검 지시로 읽히지 않게 한다. 내려받은 폴더가 점검을 무력하게 만들 수 있다
+        a.extend(["-c".into(), "project_doc_max_bytes=0".into()]);
+    }
     if guard {
         a.extend(codex_profile(req.role.writes(), &codex_rules(req)));
     } else {
@@ -1779,6 +1847,8 @@ pub async fn probe_limits(
         data: None,
         account,
         private_home: None,
+        limit: LIMIT,
+        alone: false,
     };
     let r = run_stage(&req, &Stop::new(), &mut |_| {})
         .await
@@ -1954,6 +2024,10 @@ pub async fn run_stage(
             cmd.env("GIT_CONFIG_GLOBAL", config);
         }
     }
+    if req.service == ServiceId::Claude && req.alone {
+        // `--restricted` 가 시작할 때의 지침을 뺀다. 하위 폴더 파일을 읽을 때 붙는 것까지 끈다
+        cmd.env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1");
+    }
     for (k, v) in &req.link_env {
         cmd.env(k, v);
     }
@@ -2045,7 +2119,7 @@ pub async fn run_stage(
         result
     };
     let outcome = tokio::select! {
-        r = tokio::time::timeout(LIMIT, read) => r.ok(),
+        r = tokio::time::timeout(req.limit, read) => r.ok(),
         _ = stop.wait() => None,
     };
     let timed_out = outcome.is_none() && !stop.is_stopped();
@@ -2063,7 +2137,7 @@ pub async fn run_stage(
     if timed_out {
         return Err(StageError::Timeout(tr!(
             "{minutes}분이 지나도 끝나지 않아 멈췄어요. 요청을 작게 나눠 다시 보내 주세요.",
-            minutes = LIMIT.as_secs() / 60
+            minutes = req.limit.as_secs() / 60
         )));
     }
     match outcome.flatten() {
@@ -2200,6 +2274,8 @@ mod tests {
             data: None,
             account: None,
             private_home: None,
+            limit: LIMIT,
+            alone: false,
         }
     }
 
@@ -2920,5 +2996,40 @@ mod tests {
             assert_eq!(Role::from_name(r.name()), Some(r));
         }
         assert!(Role::Build.writes() && Role::Care.writes() && !Role::Check.writes());
+    }
+
+    /// 점검은 사용자 설정 없이 돈다. 주소를 따로 정해 쓰는 AI 를 기본 주소로 부르지 않는다(이슈 482)
+    #[test]
+    fn a_custom_address_is_noticed() {
+        let dir = std::env::temp_dir().join(format!("calcifer-reroute-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let on = |text: &str| {
+            std::fs::write(dir.join("config.toml"), text).unwrap();
+            codex_rerouted(Path::new("/"), Some(&dir))
+        };
+        assert!(!on(
+            "model = \"gpt\"\n# model_provider = \"x\"\n[mcp_servers.a]\ncommand = \"b\""
+        ));
+        assert!(on("model_provider = \"corp\""));
+        assert!(on("chatgpt_base_url = \"https://proxy.example\""));
+        assert!(on("  profile = \"work\""));
+        std::fs::remove_file(dir.join("config.toml")).unwrap();
+        assert!(!codex_rerouted(Path::new("/"), Some(&dir)));
+        let claude = |text: &str| {
+            std::fs::write(dir.join("settings.json"), text).unwrap();
+            rerouted(ServiceId::Claude, Path::new("/"), Some(&dir))
+        };
+        assert!(!rerouted(ServiceId::Claude, Path::new("/"), Some(&dir)));
+        assert!(!claude(
+            r#"{"env":{"DISABLE_AUTOUPDATER":"1"},"theme":"dark"}"#
+        ));
+        assert!(!claude(""));
+        assert!(claude(
+            r#"{"env":{"ANTHROPIC_BASE_URL":"https://proxy.example"}}"#
+        ));
+        assert!(claude(r#"{"env":{"CLAUDE_CODE_USE_BEDROCK":"1"}}"#));
+        assert!(claude(r#"{"env":{"https_proxy":"http://127.0.0.1:1"}}"#));
+        assert!(claude("{ 깨짐"), "읽지 못하면 그렇다고 본다");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

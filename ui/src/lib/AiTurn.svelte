@@ -11,6 +11,8 @@
   import LimitActions from "./LimitActions.svelte";
   import { limitOf } from "./carry";
   import { seconds, stageName, summary, tokens, type AiTurn } from "./turns";
+  import CheckCard from "./CheckCard.svelte";
+  import { sorted } from "./check";
   import DecideBox from "./DecideBox.svelte";
   import SplitCard from "./SplitCard.svelte";
   import { parseRoute, parseSplit, type Part } from "./split";
@@ -21,7 +23,7 @@
   import { t } from "../i18n/index.svelte";
 
   let {
-    id, turn, live = null, last = false, canRevert = false, locked = false, ai = null, revertAt = undefined, earlier = [], onlogin, onrevert, onrevertto, onchanges, onresend, resume = null, oncarry, onlater, onsize, onpick, onsplit, onroute, space = false, service = "claude",
+    id, turn, live = null, last = false, canRevert = false, locked = false, ai = null, revertAt = undefined, earlier = [], onlogin, onrevert, onrevertto, onchanges, onresend, resume = null, oncarry, onlater, onsize, onpick, onsplit, onroute, next, space = false, service = "claude",
   }: {
     id: string; turn: AiTurn; live?: Live | null; last?: boolean; canRevert?: boolean;
     /** 바뀐 내용은 볼 수 있지만 지금은 되돌릴 수 없는지(계획 확인·넘기는 중) */
@@ -55,6 +57,8 @@
     onsplit?: (index: number, parts: Part[]) => Promise<boolean>;
     /** 폴더마다 맡기기(이슈 178). 일하는 중이면 없다 */
     onroute?: (index: number, parts: Part[]) => Promise<boolean>;
+    /** 다음 요청 글(지난 점검 카드가 무엇을 골랐는지 읽는다, 이슈 482) */
+    next?: string;
     /** 따로 된 작업 공간의 대화(이어받은 계획 카드는 보이지 않게, 이슈 145) */
     space?: boolean;
   } = $props();
@@ -99,6 +103,8 @@
   const unchecked = $derived(turn.stages.some((x) => x.report?.title === "보안 검토" && x.report.fault?.cause === "stop")); // i18n-ok: 엔진 단계 이름과 비교
   /** 안전 점검이 찾은 수정할 것 수: 남았으면 '다 됐어요'라고만 말하지 않는다 */
   const toFix = $derived(turn.shown.reduce((n, x) => n + (x.kind === "review" ? (x.fixes?.length ?? 0) + (x.fixes_left ?? 0) : 0), 0));
+  /** 두 AI 의 의견이 갈렸으면 고칠 것이라고 단정하지 않는다(이슈 482) */
+  const disputed = $derived(turn.shown.some((x) => x.kind === "review" && sorted(x).split.length));
   /** 파일이 그대로라고 말해도 되는지: 바꾼 것이 없고, 파일을 쓸 수도 있는 연결한 도구를 쓰지 않았다 */
   const untouched = $derived(lastSummary < 0 && !turn.stages.some((x) => x.log?.items.some((a) => a.kind === "연결"))); // i18n-ok: 엔진이 보내는 작업 종류와 비교
   const took = $derived(turn.stages.reduce((n, x) => n + (x.log?.seconds ?? 0), 0));
@@ -110,12 +116,6 @@
 
   /** 보기 상자를 고르지 않고 닫았는지(이슈 323) */
   let choicesClosed = $state(false);
-  /** 검토 결과 카드에서 펼친 보고서(이슈 149) */
-  let openReview = $state<number | null>(null);
-  /** 검토가 꼽은 고칠 것을 그대로 고쳐 달라는 요청 글 */
-  function fixRequest(fixes: string[]): string {
-    return t("검토에서 나온 것을 수정해 줘.\n{list}", { list: fixes.map((f) => `- ${f}`).join("\n") });
-  }
   /** 설정에서 풀 수 있는 원인: 로그인, 오래된 AI 프로그램 */
   const SETTING: Record<string, boolean> = { login: true, old: true };
   function tag(kind: string) {
@@ -255,38 +255,14 @@
             {/if}
           </div>
         {:else if v.kind === "review"}
-          <!-- 검토 결과(이슈 149): 고칠 것을 목록으로, 마지막 차례면 한 번에 고쳐 달라고 보낼 수 있다 -->
-          <div class="card review">
-            <div class="role" class:has-fix={v.fixes?.length}>{v.fixes?.length ? t("검토 결과: 수정할 것 {n}건", { n: v.fixes.length + (v.fixes_left ?? 0) }) : t("검토 결과")}</div>
-            {#if v.fixes?.length}
-              <ul class="fixes">{#each v.fixes as f}<li>{f}</li>{/each}</ul>
-              {#if v.fixes_left}<div class="hint">{t("그 밖에 {n}건은 보고서에 있어요.", { n: v.fixes_left })}</div>{/if}
-              {#if last}
-                <div class="acts">
-                  <button class="btn" type="button" disabled={!onpick} title={onpick ? undefined : t("지금 일이 끝나면 누를 수 있어요")}
-                    onclick={() => onpick?.(fixRequest(v.fixes ?? []))}>{t("모두 수정")}</button>
-                </div>
-                <div class="hint">
-                  {ui.prefs.confirm === "trust"
-                    ? t("목록을 새 요청으로 보내요(바로 수정해요). 수정하고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.")
-                    : t("목록을 새 요청으로 보내요(계획을 먼저 보여 드려요). 수정하고 나면 지금 변경은 '변경 되돌리기'로 돌릴 수 없어요.")}
-                </div>
-              {/if}
-            {:else}
-              <div>{t("목록으로 정리된 수정할 것은 없어요. 자세한 내용은 '보고서 보기'에서 확인해 주세요.")}</div>
-            {/if}
-            {#if v.html}
-              <button class="link" type="button" aria-expanded={openReview === i} onclick={() => (openReview = openReview === i ? null : i)}>{openReview === i ? t("보고서 접기") : t("보고서 보기")}</button>
-              {#if openReview === i}<div class="report"><Markdown html={v.html} /></div>{/if}
-            {/if}
-          </div>
+          <CheckCard {id} {v} {last} live={!!live} {next} revertable={canRevert && lastSummary >= 0} {onpick} />
         {:else if v.kind === "summary"}
           {@const pages = v.files.filter((f) => f.page)}
           <div class="card summary">
             <div class="fin">
               {#if v.changes.length}
                 {#if broken}<StatusIcon status="failed" />{:else if !halted}<span class="ok" aria-hidden="true"><Icon name="check" size={11} /></span>{/if}
-                <b>{broken || halted ? t("여기까지 바꿨어요") : toFix ? t("다 만들었어요. 수정할 것 {n}건", { n: toFix }) : t("다 됐어요")}</b>
+                <b>{broken || halted ? t("여기까지 바꿨어요") : toFix ? (disputed ? t("다 만들었어요. 확인할 것 {n}건", { n: toFix }) : t("다 만들었어요. 수정할 것 {n}건", { n: toFix })) : t("다 됐어요")}</b>
               {/if}
               <span class="what">{v.head}{#if took && i === lastSummary}{" "}({seconds(took)}){/if}</span>
             </div>
@@ -329,8 +305,10 @@
             <div class="card" class:error={!stop} class:stopped={stop}>
               <!-- 원인을 제목으로, 원인에 맞는 할 일을 버튼으로(이슈 483). 모르는 원인이면 어느 단계에서 멈췄는지 -->
               <!-- i18n-ok: 엔진이 보내는 단계 이름과 비교 -->
-              <div class="role">{#if !stop}<Icon name="warn" size={16} />{/if}{v.fault ? v.fault.title : v.title === "요청 확인 실패" ? t("요청을 처리하지 못했어요") : t("{stage} 단계가 끝나지 않았어요", { stage: stageName(v.title) })}</div>
+              <div class="role">{#if !stop}<Icon name="warn" size={16} />{/if}{v.fault ? v.fault.title : v.title === "요청 확인 실패" ? t("요청을 처리하지 못했어요") : v.title === "보안 검토" ? t("안전 점검을 끝내지 못했어요") : t("{stage} 단계가 끝나지 않았어요", { stage: stageName(v.title) })}</div>
               {#if v.fault}{#if v.fault.todo}<p>{v.fault.todo}</p>{/if}{:else if v.html}<Markdown html={v.html} />{:else}<p>{v.body}</p>{/if}
+              <!-- i18n-ok: 엔진 단계 이름과 비교 -->
+              {#if !v.fault && v.title === "보안 검토"}<p class="next">{t("만든 파일은 그대로 있어요.")}</p>{/if}
               {#if stop && unchecked}<p class="next">{t("안전 점검은 끝까지 하지 않았어요.")}</p>{/if}
               <!-- i18n-ok: 요청 확인은 읽기만 하는 단계 -->
               {#if v.title === "요청 확인 실패"}
@@ -418,10 +396,6 @@
   .card.stopped .role { color: var(--text-1); font-size: var(--fs-body); }
   .card.error p, .card.stopped p { margin: 0; }
   .raw { margin-top: 10px; font-size: var(--fs-small); color: var(--text-3); }
-  .hint { font-size: var(--fs-small); color: var(--text-3); margin-top: 8px; text-wrap: pretty; }
-  .card.review .fixes { margin: 6px 0 0; padding-left: 20px; }
-  .card.review .fixes li { margin: 2px 0; }
-  .card.review > .link { margin-top: 8px; }
   .planned { margin: 8px 0 0; padding-left: 18px; color: var(--text-2); font-size: var(--fs-small); }
   .planned ul { margin: 0; padding-left: 16px; }
   .planned code { font: var(--fs-tiny)/1.5 "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
@@ -451,5 +425,4 @@
   .think .first { flex: 1; max-width: none; color: var(--text-2); }
   .think p { margin: -1.4em 0 2px 72px; white-space: pre-line; color: var(--text-2); word-break: keep-all; overflow-wrap: anywhere; }
   .next { margin: 8px 0 0; color: var(--text-2); font-size: var(--fs-small); }
-  .review .role.has-fix::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: middle; }
 </style>

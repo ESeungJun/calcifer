@@ -1026,10 +1026,14 @@ pub struct ServiceInfo {
     guide: &'static str,
     /// 대화와 파일을 받는 회사(이슈 481)
     company: &'static str,
+    /// 묻지 않고 보내도 되는지. 정책 파일을 읽지 못하면 거짓(이슈 482)
+    unasked: bool,
+    /// 안전 점검에 부를 수 있는지. 주소를 따로 정해 쓰면 거짓(이슈 482)
+    direct: bool,
 }
 
 #[tauri::command]
-pub fn services() -> Vec<ServiceInfo> {
+pub fn services(core: State<'_, Core>) -> Vec<ServiceInfo> {
     let policy = calcifer_core::policy::current();
     engine::SERVICES
         .iter()
@@ -1040,6 +1044,8 @@ pub fn services() -> Vec<ServiceInfo> {
             login: s.login,
             guide: s.guide,
             company: s.company,
+            unasked: policy.allows_unasked(s.id),
+            direct: core.checks_directly(s.id),
         })
         .collect()
 }
@@ -1084,6 +1090,8 @@ const PREF_KEYS: &[&str] = &[
     "accounts",
     // 사용량을 다 쓰면 넘길 AI(이슈 481)
     "auto_handoff",
+    // 안전 점검을 맡길 AI(이슈 482)
+    "check_ai",
 ];
 
 /// 설정 한 칸의 값이 맞는 꼴인지
@@ -1095,8 +1103,8 @@ fn pref_ok(key: &str, value: &Value) -> bool {
         // 화면 언어(이슈 246)
         "lang" => value.as_str().is_some_and(|v| matches!(v, "ko" | "en")),
         "service" | "model" | "effort" => value.is_string() || value.is_null(),
-        // 넘길 AI(이슈 481): 물어보기(null)이거나 아는 서비스 이름만
-        "auto_handoff" => {
+        // 넘길 AI(이슈 481)·점검할 AI(이슈 482): 고르지 않음(null)이거나 아는 서비스 이름만
+        "auto_handoff" | "check_ai" => {
             value.is_null() || value.as_str().is_some_and(|v| engine::named(v).is_some())
         }
         "tabs" => value
@@ -1767,6 +1775,10 @@ mod tests {
         assert!(
             !pref_ok("auto_handoff", &json!("codex")) && !pref_ok("auto_handoff", &json!(true))
         );
+        // 안전 점검을 맡길 AI(이슈 482)
+        assert!(PREF_KEYS.contains(&"check_ai"));
+        assert!(pref_ok("check_ai", &json!(null)) && pref_ok("check_ai", &json!("Codex")));
+        assert!(!pref_ok("check_ai", &json!("codex")) && !pref_ok("check_ai", &json!(true)));
         // 목록 폭(이슈 372): 범위 밖·정수 아닌 값은 받지 않는다
         assert!(pref_ok("sidebar_width", &json!(220)) && pref_ok("sidebar_width", &json!(420)));
         assert!(!pref_ok("sidebar_width", &json!(219)) && !pref_ok("sidebar_width", &json!(9999)));

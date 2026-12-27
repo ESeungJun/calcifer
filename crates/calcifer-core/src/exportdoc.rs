@@ -48,7 +48,7 @@ fn parts(s: &Session) -> Vec<Part> {
         .iter()
         .filter_map(|m| {
             let v = view::view(m);
-            if matches!(v.kind, "log" | "handoff") {
+            if matches!(v.kind, "log" | "handoff" | "opinion") {
                 return None;
             }
             let mine = v.kind == "mine";

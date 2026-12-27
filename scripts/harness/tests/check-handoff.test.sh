@@ -8,6 +8,7 @@ check() { if eval "$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "실�
 run() { bash "$ch" "$work" 2>&1; }
 
 echo 'pref("auto_handoff")' > "$work/crates/calcifer-core/src/run/handoff.rs"
+echo 'pref("check_ai")' > "$work/crates/calcifer-core/src/run/check.rs"
 echo 'auto_handoff?: string' > "$work/ui/src/app.ts"
 check "정한 파일에만 있으면 통과" 'run >/dev/null'
 echo 'set("auto_handoff")' > "$work/crates/calcifer-core/src/messenger.rs"
@@ -19,6 +20,14 @@ check "정한 곳 밖의 화면에서 쓰면 실패" '! run >/dev/null'
 rm "$work/ui/src/lib/Other.svelte"
 echo '// 비었음' > "$work/crates/calcifer-core/src/run/handoff.rs"
 check "이름이 바뀌어 아무것도 못 찾으면 실패" '! run >/dev/null'
+
+echo 'pref("auto_handoff")' > "$work/crates/calcifer-core/src/run/handoff.rs"
+check "되돌리면 다시 통과" 'run >/dev/null'
+echo 'set("check_ai")' > "$work/crates/calcifer-core/src/messenger.rs"
+check "점검할 AI 를 메신저 코드에서 쓰면 실패" '! run >/dev/null && run | grep -q "S10"'
+rm "$work/crates/calcifer-core/src/messenger.rs"
+echo 'pref("check_ai")' >> "$work/crates/calcifer-core/src/run/handoff.rs"
+check "두 설정의 읽는 자리를 섞으면 실패" '! run >/dev/null'
 
 echo "check-handoff 시험: 통과 $pass, 실패 $fail"
 [ "$fail" -eq 0 ]

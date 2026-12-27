@@ -577,6 +577,8 @@ class Ui {
 
   /** 설정을 열며 보여 줄 자리(요소 id). 설정 화면이 받아서 비운다 */
   settingsSpot = $state<string | null>(null);
+  /** 안전 점검 카드에서 고른 값(이슈 482, CheckCard). 앱을 켜 둔 동안만 기억한다 */
+  checkPicks = $state<Record<string, "fix" | "keep">>({});
 
   openSettings(page?: string, spot: string | null = null) {
     if (page) this.settingsPage = page;

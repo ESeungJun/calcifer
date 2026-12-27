@@ -8,7 +8,7 @@ import { rules, short, styleOf, svelteFiles } from "./cssrules";
 
 const BASELINE = new Set([
   // 남은 자리는 모두 '내 확인이 필요해요'·경고다(이슈 431 사용자 결정: 주황은 그 신호에만)
-  "lib/AiTurn.svelte:.review .role.has-fix::before", // 검토가 고칠 것을 찾음
+  "lib/CheckCard.svelte:.role.has-fix::before", // 검토가 고칠 것을 찾음
   "lib/Chat.svelte:.long.over", // 대화가 넘쳐 요약이 필요함
   "lib/GitHistory.svelte:.handoff", // 이어받을 일이 있음(role=alert)
   "lib/Settings.svelte:.bar i.warn", // 사용 한도가 가까움

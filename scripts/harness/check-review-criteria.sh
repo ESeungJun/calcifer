@@ -14,7 +14,7 @@ set -u
 doc="docs/리뷰기준.md"; cases="evals/review"
 [ -f "$doc" ] && [ ! -L "$doc" ] || { [ -d "$cases" ] || { echo "[check-review-criteria] $doc 이 없어 건너뛰어요"; exit 0; }; }
 command -v python3 >/dev/null 2>&1 || { echo "[check-review-criteria] python3 이 없어 건너뛰어요"; exit 0; }
-python3 -I - "$doc" "$cases" "${REVIEW_CRITERIA_MAX:-80}" <<'PY'
+python3 -X utf8 -I - "$doc" "$cases" "${REVIEW_CRITERIA_MAX:-80}" <<'PY'
 import os, re, sys, unicodedata
 doc, cases, cap = sys.argv[1], sys.argv[2], int(sys.argv[3])
 bad, warn = [], []

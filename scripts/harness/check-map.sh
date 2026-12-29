@@ -10,7 +10,7 @@ map="${1:-docs/기능지도.md}"; sc_doc="${CHECK_MAP_SCENARIOS:-docs/시나리�
 here="$(cd "$(dirname "$0")" && pwd)"; sc_ids=""
 if [ -f "$sc_doc" ]; then
   if command -v python3 >/dev/null 2>&1 && [ -f "$here/scenarios.py" ]; then
-    sc_ids=$(python3 -I "$here/scenarios.py" ids "$sc_doc")
+    sc_ids=$(python3 -X utf8 -I "$here/scenarios.py" ids "$sc_doc")
   else
     sc_ids=$(grep -oE '^\|[[:space:]]*SC-[0-9]+' "$sc_doc" | grep -oE 'SC-[0-9]+')
   fi
